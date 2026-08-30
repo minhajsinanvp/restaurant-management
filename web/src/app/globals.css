@@ -1,0 +1,17 @@
+:root {
+  --gold: #c9a227;
+  --gold-soft: #f5ecd4;
+  --ink: #1a1a1a;
+  --paper: #faf8f4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}

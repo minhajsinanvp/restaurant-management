@@ -1,0 +1,432 @@
+/* Superadmin shell — Lavender dawn (aligned with inspect view) */
+
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@450;500;600&display=swap");
+
+html:has(.superadmin-app) body {
+  background: #eef0f8;
+  color: #3d4460;
+}
+
+.superadmin-app {
+  /* Main workspace — lavender dawn */
+  --bg: #eef0f8;
+  --bg-elev: #ffffff;
+  --bg-card: #ffffff;
+  --bg-soft: #f7f8fc;
+  --line: #d5dae8;
+  --text: #1a1d2e;
+  --mute: #5c6478;
+  --mute-dim: #7a8296;
+  --cream: #1a1d2e;
+  --gold: #5b5fc7;
+  --gold-deep: #4a4eb0;
+  --gold-soft: #7478d8;
+  --ok: #059669;
+  --warn: #d97706;
+  --bad: #dc2626;
+  --info: #5b5fc7;
+  --font: "DM Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --card-shadow: 0 1px 3px rgba(26, 29, 46, 0.06), 0 4px 14px rgba(91, 95, 199, 0.07);
+  --card-shadow-hover: 0 12px 28px rgba(91, 95, 199, 0.14), 0 6px 16px rgba(26, 29, 46, 0.08);
+
+  /* Sidebar — warm dark (matches restaurant admin shell) */
+  --sa-sidebar-bg: #1c1815;
+  --sa-sidebar-soft: #2e2823;
+  --sa-sidebar-line: #3a322b;
+  --sa-sidebar-cream: #f5efe6;
+  --sa-sidebar-mute: #a89f93;
+  --sa-sidebar-mute-dim: #7a7268;
+  --sa-sidebar-gold: #c4a574;
+  --sa-sidebar-gold-soft: #e3c28e;
+
+  min-height: 100vh;
+  font-family: var(--font);
+  color: var(--mute);
+  background:
+    radial-gradient(ellipse 90% 60% at 10% -10%, rgba(91, 95, 199, 0.09), transparent 50%),
+    radial-gradient(ellipse 70% 50% at 95% 0%, rgba(13, 148, 136, 0.07), transparent 45%),
+    var(--bg);
+}
+
+/* —— Sidebar —— warm dark */
+.superadmin-app .sidebar {
+  background:
+    linear-gradient(180deg, #241f1b 0%, var(--sa-sidebar-bg) 32%, var(--sa-sidebar-bg) 100%);
+  border-right: 1px solid var(--sa-sidebar-line);
+  box-shadow: 4px 0 24px rgba(20, 17, 15, 0.18);
+}
+
+.superadmin-app .sidebar-brand {
+  padding: 20px 16px 16px;
+  border-bottom: 1px solid var(--sa-sidebar-line);
+}
+
+.superadmin-app .sidebar-brand strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--sa-sidebar-cream);
+}
+
+.superadmin-app .sidebar-brand span {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sa-sidebar-gold);
+}
+
+.superadmin-app .nav-link {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  color: var(--sa-sidebar-mute);
+  font-weight: 600;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.superadmin-app .nav-link:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--sa-sidebar-cream);
+  border-color: rgba(196, 165, 116, 0.2);
+}
+
+.superadmin-app .nav-link.is-active {
+  background: rgba(196, 165, 116, 0.14);
+  color: var(--sa-sidebar-gold-soft);
+  border-color: rgba(196, 165, 116, 0.35);
+  box-shadow: inset 3px 0 0 var(--sa-sidebar-gold);
+}
+
+.superadmin-app .nav-link .material-symbols-outlined {
+  color: inherit;
+  opacity: 0.92;
+}
+
+.superadmin-app .sidebar-foot {
+  border-top: 1px solid var(--sa-sidebar-line);
+  padding-top: 12px;
+}
+
+.superadmin-app .sidebar-foot .nav-link {
+  width: 100%;
+  background: none;
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.superadmin-app .sidebar-foot .nav-link.sa-logout {
+  color: var(--sa-sidebar-mute);
+}
+
+.superadmin-app .sidebar-foot .nav-link.sa-logout:hover {
+  background: rgba(224, 122, 110, 0.12);
+  color: #ffb4ab;
+  border-color: rgba(224, 122, 110, 0.28);
+}
+
+/* —— Main / topbar —— */
+.superadmin-app .shell-main {
+  background: transparent;
+}
+
+.superadmin-app .topbar {
+  padding: 12px 24px;
+  background: rgba(245, 239, 230, 0.82);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #e8dfd0;
+}
+
+.sa-topbar-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sa-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.sa-breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sa-breadcrumb a {
+  color: #8a7355;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.sa-breadcrumb a:hover {
+  color: #5c4a32;
+}
+
+.sa-breadcrumb-sep {
+  color: #c4b5a0;
+  user-select: none;
+}
+
+.sa-topbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sa-topbar-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8a6d42;
+  background: rgba(196, 165, 116, 0.18);
+  border: 1px solid rgba(196, 165, 116, 0.35);
+}
+
+.sa-topbar-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #2a241f;
+  line-height: 1.2;
+}
+
+.superadmin-app .content {
+  padding: 20px 24px 32px;
+}
+
+/* —— Page head —— */
+.superadmin-app .page-head h1 {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.superadmin-app .page-head p {
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.superadmin-app .page-head-compact {
+  margin-bottom: 14px;
+}
+
+.superadmin-app .page-head-compact .page-lede {
+  margin: 0;
+  max-width: 640px;
+  line-height: 1.5;
+}
+
+.superadmin-app .page-lede strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.superadmin-app .page-lede .mono {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--mute-dim);
+}
+
+/* —— Buttons —— */
+.superadmin-app .btn {
+  box-shadow: 0 1px 2px rgba(26, 29, 46, 0.04);
+}
+
+.superadmin-app .btn:hover {
+  border-color: #c5c9f0;
+  box-shadow: var(--card-shadow);
+}
+
+.superadmin-app .btn-primary {
+  background: #c4a574;
+  border-color: #a88858;
+  color: #1a1410;
+}
+
+.superadmin-app .btn-primary:hover {
+  background: #e3c28e;
+  border-color: #c4a574;
+  color: #1a1410;
+}
+
+.superadmin-app .btn-ghost {
+  background: var(--bg-elev);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.superadmin-app .btn-ghost:hover {
+  background: #faf6f0;
+  border-color: rgba(196, 165, 116, 0.45);
+  color: #7a6238;
+}
+
+.superadmin-app .btn-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: var(--bad);
+}
+
+.superadmin-app .btn-danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+/* —— Tables —— */
+.superadmin-app .table-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+.superadmin-app .data-table th,
+.superadmin-app .data-table td {
+  border-bottom: 1px solid #e8ebf4;
+}
+
+.superadmin-app .data-table th {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 12px;
+  color: #4a5168;
+  background: #f7f8fc;
+}
+
+.superadmin-app .data-table td {
+  color: var(--mute);
+}
+
+.superadmin-app .data-table strong {
+  color: var(--text);
+}
+
+.superadmin-app .data-table .mono {
+  color: var(--text);
+}
+
+.superadmin-app .data-table tbody tr:hover {
+  background: #eef0ff;
+}
+
+.superadmin-app .data-table tbody tr.is-selected,
+.superadmin-app .data-table tbody tr[style*="background"] {
+  background: #eef0ff !important;
+}
+
+/* —— Badges —— */
+.superadmin-app .badge {
+  background: var(--bg-soft);
+  color: var(--mute);
+  border: 1px solid var(--line);
+}
+
+.superadmin-app .badge-info {
+  background: #eef0ff;
+  color: var(--gold);
+  border-color: #c5c9f0;
+}
+
+/* —— Confirm modal —— */
+.superadmin-app .confirm-backdrop {
+  background: rgba(26, 29, 46, 0.4);
+}
+
+.superadmin-app .confirm-dialog {
+  background: var(--bg-elev);
+  border-color: var(--line);
+  box-shadow: 0 20px 50px rgba(26, 29, 46, 0.15);
+}
+
+.superadmin-app .confirm-dialog h2 {
+  color: var(--text);
+}
+
+.superadmin-app .confirm-dialog p {
+  color: var(--mute);
+}
+
+/* —— Offcanvas / drawer —— */
+.superadmin-app .drawer-backdrop {
+  background: rgba(26, 29, 46, 0.4);
+}
+
+.superadmin-app .drawer {
+  background: var(--bg-elev);
+  border-left-color: var(--line);
+  box-shadow: -8px 0 32px rgba(26, 29, 46, 0.1);
+}
+
+.superadmin-app .drawer-head h2 {
+  color: var(--text);
+}
+
+.superadmin-app .field label {
+  color: #4a5168;
+  font-weight: 600;
+}
+
+.superadmin-app .field input,
+.superadmin-app .field select,
+.superadmin-app .field textarea {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.superadmin-app .field input:focus,
+.superadmin-app .field select:focus,
+.superadmin-app .field textarea:focus {
+  border-color: #c5c9f0;
+  box-shadow: 0 0 0 3px rgba(91, 95, 199, 0.12);
+}
+
+.superadmin-app .field input:-webkit-autofill,
+.superadmin-app .field input:-webkit-autofill:hover,
+.superadmin-app .field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  box-shadow: 0 0 0 1000px var(--bg-soft) inset;
+}
+
+.superadmin-app .icon-btn {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  color: var(--mute);
+}
+
+.superadmin-app .icon-btn:hover {
+  background: #eef0ff;
+  color: var(--gold);
+  border-color: #c5c9f0;
+}
+
+.superadmin-app .password-toggle {
+  color: var(--mute-dim);
+}
+
+.superadmin-app .password-toggle:hover,
+.superadmin-app .password-toggle:focus-visible {
+  color: var(--gold);
+}

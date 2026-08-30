@@ -1,0 +1,61 @@
+from rest_framework import serializers
+
+from apps.orders.models import Order, OrderItem
+
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    menu_item_id = serializers.UUIDField(source="menu_item_id", read_only=True, allow_null=True)
+
+    class Meta:
+        model = OrderItem
+        fields = ("id", "menu_item_id", "name", "unit_price", "qty", "note", "created_at")
+        read_only_fields = ("id", "created_at")
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+    table_id = serializers.UUIDField(source="table.id", read_only=True)
+    table_name = serializers.CharField(source="table.name", read_only=True)
+    staff_name = serializers.CharField(source="staff.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = Order
+        fields = (
+            "id", "table_id", "table_name", "staff", "staff_name", "status", "note",
+            "items", "placed_at", "closed_at", "created_at", "updated_at",
+        )
+        read_only_fields = ("id", "placed_at", "closed_at", "created_at", "updated_at")
+
+
+class OrderItemCreateSerializer(serializers.Serializer):
+    menu_item_id = serializers.UUIDField(required=False, allow_null=True)
+    menuItemId = serializers.UUIDField(required=False, allow_null=True)
+    name = serializers.CharField()
+    unit_price = serializers.IntegerField(required=False)
+    unitPrice = serializers.IntegerField(required=False)
+    qty = serializers.IntegerField(min_value=1, default=1)
+    note = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        unit_price = attrs.get("unit_price") or attrs.get("unitPrice")
+        if unit_price is None:
+            raise serializers.ValidationError("unit_price is required")
+        attrs["unit_price"] = unit_price
+        menu_item_id = attrs.get("menu_item_id") or attrs.get("menuItemId")
+        if menu_item_id:
+            attrs["menu_item_id"] = menu_item_id
+        return attrs
+
+
+class OrderCreateSerializer(serializers.Serializer):
+    table_id = serializers.UUIDField(required=False)
+    tableId = serializers.UUIDField(required=False)
+    note = serializers.CharField(required=False, allow_blank=True)
+    items = OrderItemCreateSerializer(many=True)
+
+    def validate(self, attrs):
+        table_id = attrs.get("table_id") or attrs.get("tableId")
+        if not table_id:
+            raise serializers.ValidationError("table_id is required")
+        attrs["table_id"] = table_id
+        return attrs

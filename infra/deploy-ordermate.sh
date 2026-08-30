@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run on the server (requires root for nginx/certbot — execute manually as root)
+set -euo pipefail
+
+APP_DIR="/opt/ordermate"
+DOMAIN="ordermate.danvelo.in"
+
+echo "Deploy OrderMate to $DOMAIN"
+echo "1. Clone repo to $APP_DIR"
+echo "2. docker compose -f infra/docker-compose.yml up -d postgres"
+echo "3. cd backend && python3.12 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python manage.py migrate"
+echo "4. gunicorn config.wsgi:application --bind 127.0.0.1:8000 --chdir backend"
+echo "5. cd web && npm ci && npm run build && npm start -- -p 3000"
+echo "6. Copy infra/nginx-ordermate.conf to /etc/nginx/sites-available/ordermate"
+echo "7. certbot --nginx -d $DOMAIN"
+echo ""
+echo "Environment variables (backend/.env):"
+echo "  DJANGO_SETTINGS_MODULE=config.settings.prod"
+echo "  SECRET_KEY=<strong-secret>"
+echo "  POSTGRES_HOST=localhost"
+echo "  POSTGRES_DB=ordermate"
+echo "  POSTGRES_USER=ordermate"
+echo "  POSTGRES_PASSWORD=<password>"
+echo "  ALLOWED_HOSTS=$DOMAIN"
+echo "  CORS_ALLOWED_ORIGINS=https://$DOMAIN"
+echo ""
+echo "Web (.env.local):"
+echo "  NEXT_PUBLIC_API_URL=https://$DOMAIN/api"
+echo "  NEXT_PUBLIC_APP_URL=https://$DOMAIN"
+echo "  NEXT_PUBLIC_PRODUCT_NAME=OrderMate"

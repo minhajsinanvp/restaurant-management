@@ -1,0 +1,205 @@
+/* Restaurant / cafe login — dark POS theme (isolated from superadmin lavender shell) */
+
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Outfit:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=swap");
+
+html:has(.login-page--venue) body {
+  background: #14110f;
+  color: #f3eee6;
+  font-family: "Outfit", system-ui, sans-serif;
+}
+
+.login-page--venue {
+  --bg: #14110f;
+  --bg-elev: #1c1815;
+  --bg-soft: #2e2823;
+  --line: #3a322b;
+  --text: #f3eee6;
+  --mute: #a89f93;
+  --mute-dim: #7a7268;
+  --gold: #c4a574;
+  --gold-deep: #a88858;
+  --gold-soft: #e3c28e;
+  --cream: #f5efe6;
+  --bad: #e07a6e;
+  --radius-sm: 12px;
+  --card-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  --card-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 20% 10%, rgba(196, 165, 116, 0.18), transparent 50%),
+    var(--bg);
+  font-family: "Outfit", system-ui, sans-serif;
+  color: var(--text);
+}
+
+.login-page--venue .material-symbols-outlined {
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  font-size: 20px;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.login-page--venue .login-card {
+  width: min(400px, 100%);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 28px 26px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--card-shadow);
+  transition:
+    transform 0.28s var(--card-ease),
+    box-shadow 0.28s var(--card-ease),
+    border-color 0.2s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .login-page--venue .login-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(196, 165, 116, 0.18);
+    border-color: rgba(196, 165, 116, 0.32);
+  }
+}
+
+.login-page--venue .login-card h1 {
+  margin: 0;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--cream);
+}
+
+.login-page--venue .login-card .lede {
+  margin: 0 0 8px;
+  text-align: center;
+  color: var(--mute);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.login-page--venue .field label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mute);
+  margin-bottom: 6px;
+}
+
+.login-page--venue .field input {
+  width: 100%;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  background: var(--bg-soft);
+  color: var(--cream);
+  font: inherit;
+}
+
+.login-page--venue .field input::placeholder {
+  color: var(--mute-dim);
+}
+
+.login-page--venue .field input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(196, 165, 116, 0.2);
+}
+
+.login-page--venue .field input:-webkit-autofill,
+.login-page--venue .field input:-webkit-autofill:hover,
+.login-page--venue .field input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-soft) inset;
+  -webkit-text-fill-color: var(--cream);
+  caret-color: var(--cream);
+}
+
+.login-page--venue .password-input-wrap {
+  position: relative;
+}
+
+.login-page--venue .password-input-wrap input {
+  padding-right: 44px;
+}
+
+.login-page--venue .password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mute-dim);
+  cursor: pointer;
+}
+
+.login-page--venue .password-toggle:hover,
+.login-page--venue .password-toggle:focus-visible {
+  color: var(--gold-soft);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.login-page--venue .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cream);
+  cursor: pointer;
+  font: inherit;
+}
+
+.login-page--venue .btn-primary {
+  width: 100%;
+  margin-top: 4px;
+  background: var(--gold);
+  border-color: var(--gold-deep);
+  color: #1a1410;
+}
+
+.login-page--venue .btn-primary:hover {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+}
+
+.login-page--venue .btn-primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.login-page--venue .login-error {
+  color: var(--bad);
+  margin: 0;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-page--venue .login-card {
+    transition: none;
+  }
+
+  .login-page--venue .login-card:hover {
+    transform: none;
+  }
+}

@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.local
+*.pyc
+__pycache__/
+.venv/
+db.sqlite3
+staticfiles/
+.DS_Store
+.next/
+*.log
+mobile/android/.gradle/
+mobile/ios/Pods/

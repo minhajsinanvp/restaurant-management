@@ -1,0 +1,891 @@
+/* Restaurant admin — Cafe POS light (all admin pages)
+   Dark sidebar + warm cream workspace */
+
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Outfit:wght@400;500;600;700&display=swap");
+
+html:has(.admin-app.admin-theme-warm) body {
+  background: #f7f2ea;
+  color: #5c5248;
+}
+
+.admin-app.admin-theme-warm {
+  --bg: #f7f2ea;
+  --bg-elev: #fffdf9;
+  --bg-card: #fffdf9;
+  --bg-soft: #ebe4d9;
+  --line: #d4c9b8;
+  --line-soft: #e5ddd0;
+  --text: #1f1814;
+  --mute: #5c5248;
+  --mute-dim: #7a6f62;
+  --cream: #1f1814;
+  --sidebar-bg: #2a221c;
+  --sidebar-line: #3d332b;
+  --sidebar-text: #f5efe6;
+  --sidebar-mute: #b8aa98;
+  --gold: #c4a574;
+  --gold-deep: #a88858;
+  --gold-soft: #dbb87a;
+  --ok: #2f8f57;
+  --warn: #b87218;
+  --bad: #c44b3c;
+  --info: #6a8fa8;
+  --font: "Outfit", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius: 14px;
+  --radius-sm: 12px;
+  --card-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --card-lift: -4px;
+  --card-shadow: 0 1px 3px rgba(31, 24, 20, 0.06), 0 4px 14px rgba(31, 24, 20, 0.05);
+  --card-shadow-hover: 0 10px 26px rgba(31, 24, 20, 0.11), 0 0 0 1px rgba(196, 165, 116, 0.22);
+
+  min-height: 100vh;
+  font-family: var(--font);
+  color: var(--mute);
+  background: var(--bg);
+}
+
+/* —— Sidebar (dark cafe POS) —— */
+.admin-app.admin-theme-warm .sidebar {
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-line);
+  box-shadow: 2px 0 20px rgba(31, 24, 20, 0.18);
+}
+
+.admin-app.admin-theme-warm .sidebar-brand {
+  padding: 20px 16px 16px;
+  border-bottom: 1px solid var(--sidebar-line);
+}
+
+.admin-app.admin-theme-warm .sidebar-brand strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--sidebar-text);
+}
+
+.admin-app.admin-theme-warm .sidebar-brand span {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.admin-app.admin-theme-warm .nav-link {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 14.5px;
+  padding: 12px 14px;
+  color: var(--sidebar-mute);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.admin-app.admin-theme-warm .nav-link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sidebar-text);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.admin-app.admin-theme-warm .nav-link.is-active {
+  background: rgba(196, 165, 116, 0.18);
+  color: var(--sidebar-text);
+  border-color: rgba(196, 165, 116, 0.35);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+
+.admin-app.admin-theme-warm .sidebar-foot {
+  border-top: 1px solid var(--sidebar-line);
+  padding-top: 12px;
+}
+
+.admin-app.admin-theme-warm .sidebar-foot .nav-link {
+  width: 100%;
+  background: none;
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-app.admin-theme-warm .sidebar-foot .nav-link.admin-logout:hover {
+  background: rgba(196, 75, 60, 0.12);
+  color: #f0a89e;
+  border-color: rgba(196, 75, 60, 0.3);
+}
+
+/* —— Topbar —— */
+.admin-app.admin-theme-warm .shell-main {
+  background: transparent;
+}
+
+.admin-app.admin-theme-warm .topbar {
+  padding: 12px 24px;
+  background: rgba(255, 253, 249, 0.95);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-app.admin-theme-warm .topbar-search input {
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--text);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.admin-app.admin-theme-warm .topbar-search input:focus {
+  border-color: rgba(196, 165, 116, 0.65);
+  box-shadow: 0 0 0 3px rgba(196, 165, 116, 0.18);
+}
+
+.admin-app.admin-theme-warm .menu-toggle {
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.admin-app.admin-theme-warm .user-chip {
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .user-chip strong {
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .avatar {
+  background: rgba(196, 165, 116, 0.22);
+  color: var(--gold-deep);
+  border-color: rgba(196, 165, 116, 0.4);
+}
+
+.admin-app.admin-theme-warm .icon-btn {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .icon-btn:hover {
+  background: rgba(196, 165, 116, 0.14);
+  color: var(--gold-deep);
+  border-color: rgba(196, 165, 116, 0.45);
+}
+
+/* —— Content —— */
+.admin-app.admin-theme-warm .content {
+  padding: 20px 24px 32px;
+}
+
+.admin-app.admin-theme-warm .page-head {
+  margin-bottom: 20px;
+}
+
+.admin-app.admin-theme-warm .page-head h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .page-head p {
+  font-size: 15px;
+  line-height: 1.5;
+  max-width: 560px;
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .stat-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--mute-dim);
+}
+
+.admin-app.admin-theme-warm .stat-value {
+  color: var(--text);
+  font-size: 28px;
+}
+
+.admin-app.admin-theme-warm .stat-hint {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.admin-app.admin-theme-warm .stat-row .stat:first-child .stat-value {
+  color: var(--ok);
+}
+
+.admin-app.admin-theme-warm .section-title {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+/* —— Buttons —— */
+.admin-app.admin-theme-warm .btn {
+  min-height: 42px;
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(31, 24, 20, 0.06);
+}
+
+.admin-app.admin-theme-warm .btn:hover {
+  border-color: rgba(196, 165, 116, 0.5);
+  box-shadow: var(--card-shadow);
+}
+
+.admin-app.admin-theme-warm .btn-primary {
+  background: var(--gold);
+  border-color: var(--gold-deep);
+  color: #1f1814;
+}
+
+.admin-app.admin-theme-warm .btn-primary:hover {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: #1f1814;
+}
+
+.admin-app.admin-theme-warm .btn-ghost {
+  background: var(--bg-elev);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .btn-ghost:hover {
+  background: rgba(196, 165, 116, 0.12);
+  border-color: rgba(196, 165, 116, 0.45);
+  color: var(--gold-deep);
+}
+
+.admin-app.admin-theme-warm .btn-danger {
+  background: #faf0ee;
+  border-color: #e8c4bf;
+  color: var(--bad);
+}
+
+/* —— Cards & panels (with lift animation) —— */
+.admin-app.admin-theme-warm .stat,
+.admin-app.admin-theme-warm .panel,
+.admin-app.admin-theme-warm .menu-card,
+.admin-app.admin-theme-warm .order-card,
+.admin-app.admin-theme-warm .bill-card,
+.admin-app.admin-theme-warm .split-list,
+.admin-app.admin-theme-warm .split-detail {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  box-shadow: var(--card-shadow);
+  transition:
+    transform 0.28s var(--card-ease),
+    box-shadow 0.28s var(--card-ease),
+    border-color 0.2s ease;
+}
+
+.admin-app.admin-theme-warm .floor-tile {
+  box-shadow: var(--card-shadow);
+  transition:
+    transform 0.28s var(--card-ease),
+    box-shadow 0.28s var(--card-ease),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.admin-app.admin-theme-warm .panel-toolbar strong,
+.admin-app.admin-theme-warm .data-table strong {
+  color: var(--text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .admin-app.admin-theme-warm .stat:hover,
+  .admin-app.admin-theme-warm .panel:hover,
+  .admin-app.admin-theme-warm .floor-tile:hover,
+  .admin-app.admin-theme-warm .order-card:hover,
+  .admin-app.admin-theme-warm .bill-card:hover {
+    transform: translateY(var(--card-lift));
+    box-shadow: var(--card-shadow-hover);
+    border-color: rgba(196, 165, 116, 0.45);
+  }
+
+  .admin-app.admin-theme-warm .menu-card:hover {
+    transform: translateY(-5px) scale(1.008);
+    box-shadow: var(--card-shadow-hover);
+    border-color: rgba(196, 165, 116, 0.45);
+  }
+}
+
+/* —— Menu grid —— */
+.admin-app.admin-theme-warm .menu-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.admin-app.admin-theme-warm .menu-card-head strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.admin-app.admin-theme-warm .menu-card-head span {
+  color: var(--text);
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.admin-app.admin-theme-warm .menu-card > p {
+  margin: 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+.admin-app.admin-theme-warm .menu-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.admin-app.admin-theme-warm .menu-avail-label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--mute-dim);
+}
+
+.admin-app.admin-theme-warm .menu-avail-label.is-on {
+  color: var(--ok);
+}
+
+.admin-app.admin-theme-warm .menu-cat-off {
+  color: var(--warn);
+  font-weight: 650;
+}
+
+.admin-app.admin-theme-warm .cat-toggle-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-app.admin-theme-warm .menu-card-body h3 {
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .menu-card-body .price {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.admin-app.admin-theme-warm .menu-card-body .cat {
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .menu-card-img.placeholder {
+  color: var(--gold-deep);
+  background:
+    radial-gradient(circle at 30% 25%, rgba(196, 165, 116, 0.18), transparent 55%),
+    linear-gradient(160deg, #f0ebe3 0%, #ebe4d9 100%);
+  border: 1px dashed rgba(196, 165, 116, 0.45);
+}
+
+.admin-app.admin-theme-warm .menu-card-actions .icon-btn {
+  background: rgba(255, 253, 249, 0.94);
+  color: var(--text);
+  border-color: var(--line-soft);
+}
+
+/* —— Floor tiles (large, clear status) —— */
+.admin-app.admin-theme-warm .floor-tile {
+  color: var(--text);
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 16px 12px;
+  min-height: 72px;
+}
+
+.admin-app.admin-theme-warm .floor-tile strong {
+  font-size: 16px;
+}
+
+.admin-app.admin-theme-warm .floor-tile small {
+  color: var(--mute);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-free {
+  background: #edf6f0;
+  border-color: #8fc9a8;
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-free small {
+  color: var(--ok);
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-busy {
+  background: #fef6e8;
+  border-color: #e8c078;
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-busy small {
+  color: var(--warn);
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-bill {
+  background: rgba(196, 165, 116, 0.16);
+  border-color: rgba(168, 136, 88, 0.55);
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-bill small {
+  color: var(--gold-deep);
+}
+
+/* —— Chips —— */
+.admin-app.admin-theme-warm .chip {
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .chip:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.admin-app.admin-theme-warm .chip.is-active {
+  background: var(--gold);
+  border-color: var(--gold-deep);
+  color: #1f1814;
+}
+
+/* —— Tables —— */
+.admin-app.admin-theme-warm .table-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+.admin-app.admin-theme-warm .data-table th {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--mute-dim);
+  background: var(--bg-soft);
+}
+
+.admin-app.admin-theme-warm .data-table th,
+.admin-app.admin-theme-warm .data-table td {
+  border-bottom: 1px solid var(--line-soft);
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.admin-app.admin-theme-warm .data-table td {
+  color: var(--mute);
+  font-size: 14px;
+}
+
+.admin-app.admin-theme-warm .data-table .mono {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.admin-app.admin-theme-warm .data-table tbody tr:hover {
+  background: rgba(196, 165, 116, 0.08);
+}
+
+/* —— Badges —— */
+.admin-app.admin-theme-warm .badge {
+  background: var(--bg-soft);
+  border: 1px solid var(--line-soft);
+  color: var(--mute);
+  font-weight: 600;
+}
+
+.admin-app.admin-theme-warm .badge-ok {
+  background: #edf6f0;
+  color: var(--ok);
+  border-color: #8fc9a8;
+}
+
+.admin-app.admin-theme-warm .badge-warn {
+  background: #fef6e8;
+  color: var(--warn);
+  border-color: #e8c078;
+}
+
+.admin-app.admin-theme-warm .badge-bad {
+  background: #faf0ee;
+  color: var(--bad);
+  border-color: #e8c4bf;
+}
+
+.admin-app.admin-theme-warm .badge-info {
+  background: #eef2f6;
+  color: var(--info);
+  border-color: #c8d4e0;
+}
+
+/* —— Drawer / forms —— */
+.admin-app.admin-theme-warm .drawer-backdrop {
+  background: rgba(31, 24, 20, 0.5);
+}
+
+.admin-app.admin-theme-warm .drawer {
+  background: var(--bg-elev);
+  border-left-color: var(--line);
+  box-shadow: -8px 0 32px rgba(31, 24, 20, 0.12);
+}
+
+.admin-app.admin-theme-warm .drawer-head h2 {
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .field label {
+  color: var(--mute-dim);
+  font-weight: 600;
+}
+
+.admin-app.admin-theme-warm .field input,
+.admin-app.admin-theme-warm .field select,
+.admin-app.admin-theme-warm .field textarea {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .field input:focus,
+.admin-app.admin-theme-warm .field select:focus,
+.admin-app.admin-theme-warm .field textarea:focus {
+  border-color: rgba(196, 165, 116, 0.65);
+  box-shadow: 0 0 0 3px rgba(196, 165, 116, 0.18);
+}
+
+.admin-app.admin-theme-warm .field input:-webkit-autofill,
+.admin-app.admin-theme-warm .field input:-webkit-autofill:hover,
+.admin-app.admin-theme-warm .field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  box-shadow: 0 0 0 1000px var(--bg-soft) inset;
+}
+
+.admin-app.admin-theme-warm .password-toggle:hover,
+.admin-app.admin-theme-warm .password-toggle:focus-visible {
+  color: var(--gold-deep);
+}
+
+/* —— Confirm modal —— */
+.admin-app.admin-theme-warm .confirm-backdrop {
+  background: rgba(31, 24, 20, 0.5);
+}
+
+.admin-app.admin-theme-warm .confirm-dialog {
+  background: var(--bg-elev);
+  border-color: var(--line);
+  box-shadow: 0 20px 50px rgba(31, 24, 20, 0.16);
+}
+
+.admin-app.admin-theme-warm .confirm-dialog h2 {
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .confirm-dialog p {
+  color: var(--mute);
+}
+
+/* —— Orders / billing extras —— */
+.admin-app.admin-theme-warm .order-card,
+.admin-app.admin-theme-warm .detail-panel {
+  background: var(--bg-card);
+  border-color: var(--line);
+}
+
+.admin-app.admin-theme-warm .table-foot {
+  border-top-color: var(--line-soft);
+  color: var(--mute-dim);
+}
+
+/* —— Billing / split / detail —— */
+.admin-app.admin-theme-warm .split-list,
+.admin-app.admin-theme-warm .split-detail {
+  border: 1px solid var(--line);
+}
+
+.admin-app.admin-theme-warm .split-list .panel-toolbar,
+.admin-app.admin-theme-warm .split-detail .detail-head {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.admin-app.admin-theme-warm .detail-head h2,
+.admin-app.admin-theme-warm .bill-card h3,
+.admin-app.admin-theme-warm .order-card header strong {
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .line-row {
+  border-bottom-color: var(--line-soft);
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .line-row .mono {
+  color: var(--text);
+}
+
+.admin-app.admin-theme-warm .line-row .qty {
+  color: var(--gold-deep);
+}
+
+.admin-app.admin-theme-warm .stack-block h3 {
+  color: var(--gold-deep);
+}
+
+.admin-app.admin-theme-warm .total-row {
+  border-top-color: var(--line);
+}
+
+.admin-app.admin-theme-warm .total-row strong {
+  color: var(--ok);
+}
+
+.admin-app.admin-theme-warm .detail-foot {
+  border-top-color: var(--line-soft);
+}
+
+.admin-app.admin-theme-warm .floor-tile.is-selected {
+  background: rgba(196, 165, 116, 0.22);
+  border-color: var(--gold-deep);
+  box-shadow: 0 0 0 2px rgba(196, 165, 116, 0.25), var(--card-shadow);
+}
+
+/* —— Order cards —— */
+.admin-app.admin-theme-warm .order-card {
+  border-radius: var(--radius);
+}
+
+.admin-app.admin-theme-warm .order-card footer {
+  border-top-color: var(--line-soft);
+}
+
+.admin-app.admin-theme-warm .order-card li em {
+  color: var(--mute-dim);
+}
+
+/* —— Toggle switch —— */
+.admin-app.admin-theme-warm .toggle {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+}
+
+.admin-app.admin-theme-warm .toggle.on {
+  background: var(--gold);
+  border-color: var(--gold-deep);
+}
+
+.admin-app.admin-theme-warm .toggle::after {
+  background: #fffdf9;
+  box-shadow: 0 1px 3px rgba(31, 24, 20, 0.15);
+}
+
+/* —— Pager —— */
+.admin-app.admin-theme-warm .pager button {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .pager button.is-active,
+.admin-app.admin-theme-warm .pager button:hover:not(:disabled) {
+  background: rgba(196, 165, 116, 0.16);
+  border-color: rgba(196, 165, 116, 0.45);
+  color: var(--gold-deep);
+}
+
+/* —— Forms & misc —— */
+.admin-app.admin-theme-warm .banner-ok {
+  color: var(--ok);
+  background: #edf6f0;
+  border: 1px solid #8fc9a8;
+}
+
+.admin-app.admin-theme-warm .meta-line,
+.admin-app.admin-theme-warm .empty-hint {
+  color: var(--mute-dim);
+}
+
+.admin-app.admin-theme-warm .settings-form {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-app.admin-theme-warm .field-check {
+  color: var(--mute);
+}
+
+.admin-app.admin-theme-warm .data-table tbody tr.is-selected {
+  background: rgba(196, 165, 116, 0.12);
+}
+
+.admin-app.admin-theme-warm .row-actions .icon-btn:hover {
+  background: rgba(196, 165, 116, 0.14);
+  color: var(--gold-deep);
+}
+
+.admin-app.admin-theme-warm .content input[type="date"],
+.admin-app.admin-theme-warm .content input[type="time"],
+.admin-app.admin-theme-warm .content select:not(.field select) {
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  color: var(--text);
+  color-scheme: light;
+}
+
+.admin-app.admin-theme-warm .panel > p,
+.admin-app.admin-theme-warm .panel > .field {
+  padding: 0 18px 16px;
+}
+
+.admin-app.admin-theme-warm .panel > .section-title,
+.admin-app.admin-theme-warm .panel > strong.section-title {
+  display: block;
+  padding: 16px 18px 8px;
+}
+
+.admin-app.admin-theme-warm .panel > .btn-primary {
+  margin: 0 18px 18px;
+}
+
+/* —— Responsive —— */
+@media (max-width: 1100px) {
+  .admin-app.admin-theme-warm .stat-row,
+  .admin-app.admin-theme-warm .menu-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-app.admin-theme-warm .two-col {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-app.admin-theme-warm .floor-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .admin-app.admin-theme-warm .split,
+  .admin-app.admin-theme-warm .detail-body {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-app.admin-theme-warm .stat-row-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-app.admin-theme-warm .sidebar {
+    box-shadow: 12px 0 40px rgba(31, 24, 20, 0.3);
+  }
+
+  .admin-app.admin-theme-warm .topbar {
+    padding: 10px 12px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .admin-app.admin-theme-warm .topbar-search {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .admin-app.admin-theme-warm .content {
+    padding: 16px 14px 28px;
+  }
+
+  .admin-app.admin-theme-warm .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .admin-app.admin-theme-warm .page-actions {
+    flex-wrap: wrap;
+  }
+
+  .admin-app.admin-theme-warm .page-actions .btn {
+    flex: 1;
+    min-width: 140px;
+  }
+
+  .admin-app.admin-theme-warm .stat-value {
+    font-size: 24px;
+  }
+
+  .admin-app.admin-theme-warm .menu-grid,
+  .admin-app.admin-theme-warm .stat-row,
+  .admin-app.admin-theme-warm .orders-board,
+  .admin-app.admin-theme-warm .billing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-app.admin-theme-warm .floor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-app.admin-theme-warm .floor-tile {
+    min-height: 64px;
+    padding: 14px 10px;
+  }
+
+  .admin-app.admin-theme-warm .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .admin-app.admin-theme-warm .data-table {
+    min-width: 520px;
+  }
+
+  .admin-app.admin-theme-warm .drawer {
+    width: min(100vw, 420px);
+  }
+
+  .admin-app.admin-theme-warm .panel-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-app.admin-theme-warm .stat,
+  .admin-app.admin-theme-warm .panel,
+  .admin-app.admin-theme-warm .menu-card,
+  .admin-app.admin-theme-warm .floor-tile,
+  .admin-app.admin-theme-warm .order-card,
+  .admin-app.admin-theme-warm .bill-card {
+    transition: none !important;
+  }
+
+  .admin-app.admin-theme-warm .stat:hover,
+  .admin-app.admin-theme-warm .panel:hover,
+  .admin-app.admin-theme-warm .menu-card:hover,
+  .admin-app.admin-theme-warm .floor-tile:hover,
+  .admin-app.admin-theme-warm .order-card:hover,
+  .admin-app.admin-theme-warm .bill-card:hover {
+    transform: none !important;
+  }
+}
