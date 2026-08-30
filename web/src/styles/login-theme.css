@@ -1,30 +1,30 @@
-/* Restaurant / cafe login — dark POS theme (isolated from superadmin lavender shell) */
+/* Restaurant / cafe login — warm light theme (matches admin shell) */
 
 @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Outfit:wght@400;500;600;700&display=swap");
 @import url("https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=swap");
 
 html:has(.login-page--venue) body {
-  background: #14110f;
-  color: #f3eee6;
+  background: #f7f2ea;
+  color: #1f1814;
   font-family: "Outfit", system-ui, sans-serif;
 }
 
 .login-page--venue {
-  --bg: #14110f;
-  --bg-elev: #1c1815;
-  --bg-soft: #2e2823;
-  --line: #3a322b;
-  --text: #f3eee6;
-  --mute: #a89f93;
-  --mute-dim: #7a7268;
+  --bg: #f7f2ea;
+  --bg-elev: #fffdf9;
+  --bg-soft: #ebe4d9;
+  --line: #d4c9b8;
+  --line-soft: #e5ddd0;
+  --text: #1f1814;
+  --mute: #5c5248;
+  --mute-dim: #7a6f62;
   --gold: #c4a574;
   --gold-deep: #a88858;
-  --gold-soft: #e3c28e;
-  --cream: #f5efe6;
-  --bad: #e07a6e;
+  --gold-soft: #dbb87a;
+  --bad: #c44b3c;
   --radius-sm: 12px;
-  --card-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
   --card-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --card-shadow: 0 1px 3px rgba(31, 24, 20, 0.06), 0 4px 14px rgba(31, 24, 20, 0.05);
 
   min-height: 100vh;
   display: flex;
@@ -32,8 +32,7 @@ html:has(.login-page--venue) body {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(ellipse at 20% 10%, rgba(196, 165, 116, 0.18), transparent 50%),
-    var(--bg);
+    linear-gradient(165deg, #faf8f4 0%, #f0ebe0 45%, #e8dfd0 100%);
   font-family: "Outfit", system-ui, sans-serif;
   color: var(--text);
 }
@@ -48,7 +47,7 @@ html:has(.login-page--venue) body {
 .login-page--venue .login-card {
   width: min(400px, 100%);
   background: var(--bg-elev);
-  border: 1px solid var(--line);
+  border: 1px solid rgba(201, 162, 39, 0.2);
   border-radius: 24px;
   padding: 28px 26px 24px;
   display: flex;
@@ -64,8 +63,8 @@ html:has(.login-page--venue) body {
 @media (hover: hover) and (pointer: fine) {
   .login-page--venue .login-card:hover {
     transform: translateY(-3px);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(196, 165, 116, 0.18);
-    border-color: rgba(196, 165, 116, 0.32);
+    box-shadow: 0 10px 26px rgba(31, 24, 20, 0.11), 0 0 0 1px rgba(196, 165, 116, 0.22);
+    border-color: rgba(196, 165, 116, 0.35);
   }
 }
 
@@ -74,7 +73,7 @@ html:has(.login-page--venue) body {
   text-align: center;
   font-size: 22px;
   font-weight: 650;
-  color: var(--cream);
+  color: var(--text);
 }
 
 .login-page--venue .login-card .lede {
@@ -99,8 +98,8 @@ html:has(.login-page--venue) body {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   padding: 0 12px;
-  background: var(--bg-soft);
-  color: var(--cream);
+  background: #fff;
+  color: var(--text);
   font: inherit;
 }
 
@@ -111,15 +110,15 @@ html:has(.login-page--venue) body {
 .login-page--venue .field input:focus {
   outline: none;
   border-color: var(--gold);
-  box-shadow: 0 0 0 2px rgba(196, 165, 116, 0.2);
+  box-shadow: 0 0 0 2px rgba(196, 165, 116, 0.25);
 }
 
 .login-page--venue .field input:-webkit-autofill,
 .login-page--venue .field input:-webkit-autofill:hover,
 .login-page--venue .field input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 1000px var(--bg-soft) inset;
-  -webkit-text-fill-color: var(--cream);
-  caret-color: var(--cream);
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
 }
 
 .login-page--venue .password-input-wrap {
@@ -149,8 +148,8 @@ html:has(.login-page--venue) body {
 
 .login-page--venue .password-toggle:hover,
 .login-page--venue .password-toggle:focus-visible {
-  color: var(--gold-soft);
-  background: rgba(255, 255, 255, 0.04);
+  color: var(--gold-deep);
+  background: rgba(196, 165, 116, 0.12);
 }
 
 .login-page--venue .btn {
@@ -165,7 +164,7 @@ html:has(.login-page--venue) body {
   background: var(--bg-elev);
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--cream);
+  color: var(--text);
   cursor: pointer;
   font: inherit;
 }
@@ -175,7 +174,8 @@ html:has(.login-page--venue) body {
   margin-top: 4px;
   background: var(--gold);
   border-color: var(--gold-deep);
-  color: #1a1410;
+  color: #1f1814;
+  box-shadow: 0 2px 8px rgba(196, 165, 116, 0.3);
 }
 
 .login-page--venue .btn-primary:hover {
