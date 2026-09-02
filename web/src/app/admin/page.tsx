@@ -1,9 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AdminGuard } from "@/components/admin/AdminGuard";
+import {
+  DashboardOrderPanel,
+  type DashOrder,
+} from "@/components/admin/DashboardOrderPanel";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
+import { useIntervalPoll } from "@/lib/useIntervalPoll";
 import "@/styles/admin-dashboard.css";
 
 type Report = {
@@ -20,18 +25,13 @@ type Report = {
 };
 
 type Table = { id: string; name: string; status: string };
-type Order = {
-  id: string;
-  table_name: string;
-  status: string;
-  placed_at: string;
-  items: { qty: number; unit_price: number }[];
-};
+type Order = DashOrder;
 
 const PIPELINE_CLASS: Record<string, string> = {
   OPEN: "",
   SENT: "is-kitchen",
-  READY: "is-ready",
+  READY: "is-kitchen",
+  TAKEN: "is-ready",
   SERVED: "is-bill",
 };
 
@@ -43,7 +43,8 @@ const PAYMENT_CLASS: Record<string, string> = {
 const STATUS_BADGE: Record<string, string> = {
   OPEN: "badge-info",
   SENT: "badge-warn",
-  READY: "badge-ok",
+  READY: "badge-warn",
+  TAKEN: "badge-ok",
   SERVED: "badge-warn",
   PAID: "badge-ok",
   CANCELLED: "badge-bad",
@@ -61,18 +62,47 @@ export default function DashboardPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [tables, setTables] = useState<Table[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [panelOrderId, setPanelOrderId] = useState<string | null>(null);
+  const [panelTableId, setPanelTableId] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
 
-  useEffect(() => {
-    Promise.all([
+  const load = useCallback(() => {
+    return Promise.all([
       apiFetch<Report>("/reports/today"),
       apiFetch<Paginated<Table> | Table[]>("/tables/"),
       apiFetch<Paginated<Order> | Order[]>("/orders/"),
     ]).then(([r, t, o]) => {
       setReport(r);
       setTables(unwrapList<Table>(t));
-      setOrders(unwrapList<Order>(o).slice(0, 8));
+      setOrders(unwrapList<Order>(o));
     });
   }, []);
+
+  useIntervalPoll(load, 5000);
+
+  function openOrder(order: Order) {
+    setPanelOrderId(order.id);
+    setPanelTableId(order.table_id);
+    setPanelOpen(true);
+  }
+
+  function openTable(table: Table) {
+    if (table.status === "FREE") return;
+    const active = orders.find(
+      (o) => o.table_id === table.id && !["PAID", "CANCELLED"].includes(o.status),
+    );
+    setPanelOrderId(active?.id ?? null);
+    setPanelTableId(table.id);
+    setPanelOpen(true);
+  }
+
+  function closePanel() {
+    setPanelOpen(false);
+    setPanelOrderId(null);
+    setPanelTableId(null);
+  }
+
+  const recentOrders = orders.slice(0, 8);
 
   const todayLabel = useMemo(
     () =>
@@ -92,7 +122,7 @@ export default function DashboardPage() {
   const maxHourly = Math.max(...(report?.hourly_sales.map((h) => h.revenue) ?? [0]), 1);
   const maxPayment = Math.max(...(report?.payments_by_method.map((p) => p.total) ?? [0]), 1);
   const pipelineItems = (report?.orders_by_status ?? []).filter((s) =>
-    ["OPEN", "SENT", "READY", "SERVED"].includes(s.status),
+    ["OPEN", "SENT", "READY", "TAKEN", "SERVED"].includes(s.status),
   );
   const maxPipeline = Math.max(...pipelineItems.map((s) => s.count), 1);
 
@@ -106,14 +136,35 @@ export default function DashboardPage() {
           <p>{todayLabel} — sales, tables, and live orders at a glance</p>
         </div>
         <div className="page-actions">
-          <Link className="btn btn-ghost" href="/admin/orders">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              const active = orders.find((o) => !["PAID", "CANCELLED"].includes(o.status));
+              document.getElementById("dash-recent")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              if (active) openOrder(active);
+            }}
+          >
             <span className="material-symbols-outlined">receipt_long</span>
             Orders
-          </Link>
-          <Link className="btn btn-primary" href="/admin/billing">
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              const billTable =
+                tables.find((t) => t.status === "BILLING") ??
+                tables.find((t) => t.status === "OCCUPIED");
+              if (billTable) {
+                openTable(billTable);
+                return;
+              }
+              document.getElementById("dash-floor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          >
             <span className="material-symbols-outlined">payments</span>
             Billing
-          </Link>
+          </button>
         </div>
       </div>
 
@@ -310,11 +361,11 @@ export default function DashboardPage() {
       </div>
 
       <div className="dash-grid-bottom" style={{ marginTop: 14 }}>
-        <section className="dash-panel">
+        <section className="dash-panel" id="dash-floor">
           <div className="dash-panel-head">
             <div>
               <h2>Live floor</h2>
-              <p>Tap a table in Tables to manage</p>
+              <p>Tap busy table to view order &amp; bill</p>
             </div>
             <Link className="btn btn-ghost" href="/admin/tables">Manage</Link>
           </div>
@@ -322,17 +373,20 @@ export default function DashboardPage() {
             {tables.length ? (
               <div className="dash-floor-compact">
                 {tables.map((t) => (
-                  <div
+                  <button
                     key={t.id}
+                    type="button"
                     className={`floor-tile ${
                       t.status === "FREE" ? "is-free" : t.status === "BILLING" ? "is-bill" : "is-busy"
-                    }`}
+                    }${t.status !== "FREE" ? " is-clickable" : ""}`}
+                    onClick={() => openTable(t)}
+                    disabled={t.status === "FREE"}
                   >
                     <strong>{t.name}</strong>
                     <small>
                       {t.status === "FREE" ? "Free" : t.status === "BILLING" ? "Bill" : "Busy"}
                     </small>
-                  </div>
+                  </button>
                 ))}
               </div>
             ) : (
@@ -341,16 +395,15 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        <section className="dash-panel dash-recent">
+        <section className="dash-panel dash-recent" id="dash-recent">
           <div className="dash-panel-head">
             <div>
               <h2>Recent orders</h2>
-              <p>{activeOrders.length} active · {orders.length} shown</p>
+              <p>{activeOrders.length} active · {recentOrders.length} shown</p>
             </div>
-            <Link className="btn btn-ghost" href="/admin/orders">View all</Link>
           </div>
           <div className="dash-panel-body" style={{ padding: 0 }}>
-            {orders.length ? (
+            {recentOrders.length ? (
               <div className="table-wrap" style={{ border: "none", boxShadow: "none", borderRadius: 0 }}>
                 <table className="data-table">
                   <thead>
@@ -362,8 +415,20 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {orders.map((o) => (
-                      <tr key={o.id}>
+                    {recentOrders.map((o) => (
+                      <tr
+                        key={o.id}
+                        className="dash-order-row"
+                        tabIndex={0}
+                        role="button"
+                        onClick={() => openOrder(o)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openOrder(o);
+                          }
+                        }}
+                      >
                         <td className="mono">{o.table_name}</td>
                         <td>{formatMoney(orderTotal(o.items))}</td>
                         <td>
@@ -374,7 +439,11 @@ export default function DashboardPage() {
                         </td>
                         <td>
                           <span className={`badge ${STATUS_BADGE[o.status] ?? ""}`}>
-                            {o.status === "SENT" ? "Kitchen" : o.status === "SERVED" ? "Bill pending" : o.status}
+                            {o.status === "SENT" || o.status === "READY" || o.status === "TAKEN"
+                              ? "Unserved"
+                              : o.status === "SERVED"
+                                ? "Served"
+                                : o.status}
                           </span>
                         </td>
                       </tr>
@@ -388,6 +457,15 @@ export default function DashboardPage() {
           </div>
         </section>
       </div>
+
+      <DashboardOrderPanel
+        open={panelOpen}
+        orderId={panelOrderId}
+        tableId={panelTableId}
+        orders={orders}
+        onClose={closePanel}
+        onChanged={load}
+      />
     </AdminGuard>
   );
 }

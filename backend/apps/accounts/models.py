@@ -3,6 +3,7 @@ import uuid
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 
+from apps.common.models import AllObjectsManager, SoftDeleteQuerySet
 from apps.tenants.models import Tenant
 
 
@@ -13,7 +14,21 @@ class Role(models.TextChoices):
     MONITOR = "MONITOR", "Monitor"
 
 
-class UserManager(BaseUserManager):
+class StaffDuty(models.TextChoices):
+    """Mobile app job — only applies when role=STAFF."""
+    FLOOR = "FLOOR", "Floor"  # take orders; see status; no serve actions
+    SERVER = "SERVER", "Server"  # Served / Unserved board
+    KITCHEN = "KITCHEN", "Kitchen"  # kitchen tickets only
+
+
+class UserQuerySet(SoftDeleteQuerySet):
+    pass
+
+
+class UserManager(BaseUserManager.from_queryset(UserQuerySet)):
+    def get_queryset(self):
+        return super().get_queryset().filter(is_active=True)
+
     def create_user(self, username, password=None, **extra_fields):
         if not username:
             raise ValueError("Username is required")
@@ -29,8 +44,14 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("role", Role.SUPERADMIN)
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
-        extra_fields.setdefault("active", True)
+        extra_fields.setdefault("is_active", True)
         return self.create_user(username, password, **extra_fields)
+
+
+class UserAllManager(BaseUserManager.from_queryset(UserQuerySet)):
+    """Includes soft-deleted users (Django admin recovery)."""
+
+    use_in_migrations = False
 
 
 class User(AbstractBaseUser, PermissionsMixin):
@@ -44,13 +65,24 @@ class User(AbstractBaseUser, PermissionsMixin):
     login_key = models.CharField(max_length=128, unique=True, editable=False)
     pin_hash = models.CharField(max_length=128, blank=True, null=True)
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.STAFF)
-    active = models.BooleanField(default=True)
+    duty = models.CharField(
+        max_length=16,
+        choices=StaffDuty.choices,
+        default=StaffDuty.FLOOR,
+        help_text="FLOOR = take orders; SERVER = Served/Unserved; KITCHEN = kitchen tickets only",
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="False = soft-deleted / deactivated. Set True in Django admin to recover.",
+    )
     is_staff = models.BooleanField(default=False)
     last_login_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     objects = UserManager()
+    all_objects = UserAllManager()
 
     USERNAME_FIELD = "login_key"
     REQUIRED_FIELDS = ["name", "username"]
@@ -72,9 +104,16 @@ class User(AbstractBaseUser, PermissionsMixin):
             self.login_key = self.username
         super().save(*args, **kwargs)
 
+    def delete(self, using=None, keep_parents=False):
+        self.is_active = False
+        self.save(using=using, update_fields=["is_active", "updated_at"])
+
+    def hard_delete(self, using=None, keep_parents=False):
+        return super().delete(using=using, keep_parents=keep_parents)
+
+    def restore(self):
+        self.is_active = True
+        self.save(update_fields=["is_active", "updated_at"])
+
     def __str__(self):
         return self.username
-
-    @property
-    def is_active(self):
-        return self.active

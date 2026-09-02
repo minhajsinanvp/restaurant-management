@@ -11,6 +11,12 @@ class TableStatus(models.TextChoices):
     BILLING = "BILLING", "Billing"
 
 
+class TableGroupKind(models.TextChoices):
+    SHARED = "SHARED", "Shared seating"
+    FAMILY = "FAMILY", "Family group"
+    COMBINED = "COMBINED", "Combined tables"
+
+
 class RestaurantFloor(TenantOwnedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=64)
@@ -62,10 +68,42 @@ class FloorArea(TenantOwnedModel):
         return self.name
 
 
+class TableGroup(TenantOwnedModel):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=64)
+    kind = models.CharField(max_length=16, choices=TableGroupKind.choices, default=TableGroupKind.FAMILY)
+    primary_table = models.ForeignKey(
+        "DiningTable",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="primary_for_groups",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "name"], name="uniq_table_group_per_tenant"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class DiningTable(TenantOwnedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=64)
     seats = models.IntegerField(default=4)
+    is_shareable = models.BooleanField(default=False)
+    group = models.ForeignKey(
+        TableGroup,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tables",
+    )
     zone = models.CharField(max_length=64, blank=True, null=True)
     area = models.ForeignKey(
         FloorArea,

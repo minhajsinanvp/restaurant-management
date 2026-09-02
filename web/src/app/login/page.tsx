@@ -20,8 +20,8 @@ export default function LoginPage() {
     try {
       await login(String(fd.get("username") || ""), String(fd.get("password") || ""));
       router.push("/admin");
-    } catch {
-      setError("Invalid username or password");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid username or password");
     } finally {
       setLoading(false);
     }
@@ -32,6 +32,9 @@ export default function LoginPage() {
       <form className="login-card" onSubmit={onSubmit}>
         <h1>{brand.name}</h1>
         <p className="lede">Sign in to manage your restaurant or cafe</p>
+        <p className="lede" style={{ marginTop: 0, fontSize: 13 }}>
+          Server staff: use <a href="/serve/login">/serve/login</a>
+        </p>
         <div className="field">
           <label htmlFor="username">Username</label>
           <input id="username" name="username" type="text" autoComplete="username" placeholder="Your username" required />

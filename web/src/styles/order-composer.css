@@ -1,4 +1,4 @@
-/* Admin — create order (table + menu + cart) */
+/* Admin — create order (stepped: table → menu) */
 
 .order-composer {
   margin-bottom: 8px;
@@ -10,6 +10,45 @@
 
 .order-composer-head .meta-line {
   margin: 4px 0 0;
+}
+
+.order-composer-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.order-composer-steps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}
+
+.order-step {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mute-dim);
+}
+
+.order-step.is-active {
+  color: var(--gold-deep);
+}
+
+.order-step.is-done {
+  color: var(--ok);
+}
+
+.order-step-sep {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  max-width: 48px;
 }
 
 .order-composer-tabs {
@@ -26,50 +65,125 @@
   font-size: 13px;
 }
 
-.order-composer-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.order-composer-floor {
-  min-width: 0;
-  padding: 12px;
-  background: var(--bg-soft);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.order-composer-floor-label {
+.order-composer-step {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.order-composer-step-table .order-composer-floor-label {
   font-size: 13px;
   color: var(--mute);
 }
 
-.order-composer-floor-label strong {
+.order-composer-step-table .order-composer-floor-label strong {
   color: var(--text);
 }
 
-.order-composer-menu {
+.order-composer-step-table .fp-floor-wrap {
+  width: 100%;
+  max-width: 100%;
+}
+
+.order-composer-step-table .fp-floor-stage {
+  min-height: 560px;
+  max-height: min(72vh, 800px);
+  overflow: hidden;
+}
+
+.order-composer-step-table .fp-floor-stage.is-zoomed {
+  overflow: auto;
+}
+
+.order-composer-step-table .fp-floor-zoom-pad {
+  min-height: 560px;
+}
+
+.order-composer-step-table .fp-floor {
+  width: 100%;
+  max-width: 920px;
+  margin-inline: auto;
+  min-height: 560px;
+}
+
+.order-composer-step-table .fp-floor-compass {
+  padding-right: 0;
+}
+
+.order-composer-step-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.order-composer-step-menu {
   display: flex;
   flex-direction: column;
-  min-height: 420px;
-  max-height: 620px;
+  min-height: 480px;
+  max-height: min(78vh, 720px);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elev);
   overflow: hidden;
 }
 
+.order-composer-menu-toolbar {
+  padding: 12px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .order-composer-search {
-  padding: 12px 12px 0;
   margin: 0;
+}
+
+.order-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.order-filter-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mute-dim);
+}
+
+.order-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-filter-chips .chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--mute);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.order-filter-chips .chip:hover {
+  border-color: rgba(196, 165, 116, 0.55);
+  color: var(--text);
+}
+
+.order-filter-chips .chip.is-active {
+  background: rgba(196, 165, 116, 0.14);
+  border-color: var(--gold-deep);
+  color: var(--gold-deep);
 }
 
 .order-composer-menu-scroll {
@@ -117,28 +231,42 @@
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-.order-menu-item:hover:not(:disabled) {
+.order-menu-item:hover {
   border-color: rgba(196, 165, 116, 0.55);
   box-shadow: 0 2px 8px rgba(31, 24, 20, 0.06);
 }
 
-.order-menu-item:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 .order-menu-item-name {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   font-weight: 600;
   font-size: 14px;
 }
 
-.order-menu-item-meta {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--mute-dim);
+.order-diet-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.order-diet-tag.is-veg {
+  background: #e8f5ec;
+  color: #2f6b42;
+  border: 1px solid #b8dfc4;
+}
+
+.order-diet-tag.is-nonveg {
+  background: #fdecea;
+  color: #a8382e;
+  border: 1px solid #f0c4bf;
 }
 
 .order-menu-item-price {
@@ -255,16 +383,6 @@
   min-width: 160px;
 }
 
-@media (max-width: 980px) {
-  .order-composer-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .order-composer-menu {
-    max-height: none;
-  }
-}
-
 @media (max-width: 640px) {
   .order-composer-foot {
     flex-direction: column;
@@ -273,5 +391,14 @@
 
   .order-composer-foot .btn-primary {
     width: 100%;
+  }
+
+  .order-composer-head-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .order-composer-head-actions .btn {
+    flex: 1;
   }
 }

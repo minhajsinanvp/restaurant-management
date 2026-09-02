@@ -22,7 +22,7 @@ class Command(BaseCommand):
             defaults={
                 "name": "Danvelo Superadmin",
                 "email": "superadmin@danvelo.in",
-                "active": True,
+                "is_active": True,
                 "is_staff": True,
                 "is_superuser": True,
             },
@@ -33,7 +33,7 @@ class Command(BaseCommand):
 
         tenant, _ = Tenant.objects.get_or_create(
             slug="bigdaycafe",
-            defaults={"name": "Big Day Cafe", "active": True},
+            defaults={"name": "Big Day Cafe", "is_active": True},
         )
         RestaurantSettings.objects.update_or_create(
             tenant=tenant,
@@ -54,7 +54,7 @@ class Command(BaseCommand):
                 "name": "Owner Admin",
                 "email": "admin@bigdaycafe.in",
                 "role": Role.ADMIN,
-                "active": True,
+                "is_active": True,
                 "is_staff": True,
             },
         )
@@ -62,14 +62,19 @@ class Command(BaseCommand):
             admin.set_password("admin123")
             admin.save()
 
-        for username, name in [("arjun", "Arjun Kumar"), ("meera", "Meera Nair")]:
+        for username, name, duty in [
+            ("arjun", "Arjun Kumar", "FLOOR"),
+            ("meera", "Meera Nair", "SERVER"),
+            ("ravi", "Ravi Kitchen", "KITCHEN"),
+        ]:
             user, _ = User.objects.update_or_create(
                 tenant=tenant,
                 username=username,
-                defaults={"name": name, "role": Role.STAFF, "active": True},
+                defaults={"name": name, "role": Role.STAFF, "is_active": True, "duty": duty},
             )
             user.pin_hash = make_password("1234")
-            user.save(update_fields=["pin_hash"])
+            user.duty = duty
+            user.save(update_fields=["pin_hash", "duty"])
 
         categories_data = [
             ("Biryani", 1, [
@@ -91,7 +96,7 @@ class Command(BaseCommand):
 
         for cat_name, sort_order, items in categories_data:
             cat, _ = Category.objects.update_or_create(
-                tenant=tenant, name=cat_name, defaults={"sort_order": sort_order, "active": True}
+                tenant=tenant, name=cat_name, defaults={"sort_order": sort_order, "is_active": True}
             )
             for item_name, price, is_veg in items:
                 MenuItem.objects.update_or_create(
@@ -100,6 +105,9 @@ class Command(BaseCommand):
                     name=item_name,
                     defaults={"price": price, "is_veg": is_veg, "available": True},
                 )
+
+        favourites = ("Thalassery Chicken Biryani", "Beef Biryani", "Chai")
+        MenuItem.objects.filter(tenant=tenant, name__in=favourites).update(is_favourite=True)
 
         for i in range(1, 9):
             DiningTable.objects.update_or_create(
@@ -111,15 +119,15 @@ class Command(BaseCommand):
         Printer.objects.update_or_create(
             tenant=tenant,
             name="Kitchen Printer",
-            defaults={"host": "192.168.1.50", "port": 9100, "active": True},
+            defaults={"host": "192.168.1.50", "port": 9100, "is_active": True},
         )
         Printer.objects.update_or_create(
             tenant=tenant,
             name="Cashier Printer",
-            defaults={"host": "192.168.1.51", "port": 9100, "active": True},
+            defaults={"host": "192.168.1.51", "port": 9100, "is_active": True},
         )
 
         self.stdout.write(self.style.SUCCESS(f"Seeded tenant '{tenant.name}' (slug: {tenant.slug})"))
         self.stdout.write("  Superadmin: superadmin / superadmin123")
         self.stdout.write("  Admin: admin / admin123")
-        self.stdout.write("  Staff: arjun / 1234, meera / 1234")
+        self.stdout.write("  Floor: arjun / 1234 · Server: meera / 1234 · Kitchen: ravi / 1234")

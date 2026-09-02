@@ -99,7 +99,7 @@ export default function SuperAdminPage() {
               <tr key={r.id}>
                 <td>{r.name}</td>
                 <td className="mono">{r.slug}</td>
-                <td>{r.active ? "Active" : "Suspended"}</td>
+                <td>{r.is_active ? "Active" : "Suspended"}</td>
                 <td>{r.staff_count}</td>
                 <td>{r.order_count}</td>
                 <td>{new Date(r.created_at).toLocaleDateString("en-IN")}</td>

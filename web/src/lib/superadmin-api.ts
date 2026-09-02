@@ -78,7 +78,7 @@ export type Restaurant = {
   id: string;
   name: string;
   slug: string;
-  active: boolean;
+  is_active: boolean;
   created_at: string;
   admin_count: number;
   staff_count: number;
@@ -137,7 +137,7 @@ export type RestaurantOverview = {
     id: string;
     name: string;
     username: string;
-    active: boolean;
+    is_active: boolean;
     last_login_at: string | null;
   }[];
 };

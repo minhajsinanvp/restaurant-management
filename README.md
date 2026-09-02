@@ -32,6 +32,10 @@ cd mobile && npm run android
 
 ## Demo credentials
 
+Full list: **[LOGIN_CREDENTIALS.md](LOGIN_CREDENTIALS.md)**
+
+Pending product work (ops speed + missing modules): **[docs/PENDING_DEVELOPMENT.md](docs/PENDING_DEVELOPMENT.md)**
+
 | Role | Username | Secret | Restaurant code |
 |------|----------|--------|-----------------|
 | **Superadmin** | superadmin | superadmin123 | *(none)* |

@@ -2,6 +2,17 @@ import { brand } from "@/brand";
 
 const TOKEN_KEY = "access_token";
 const REFRESH_KEY = "refresh_token";
+const USER_KEY = "session_user";
+
+export type SessionUser = {
+  id: string;
+  name: string;
+  username: string;
+  role?: string;
+  duty?: string;
+  tenant_name?: string | null;
+  tenant_slug?: string | null;
+};
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -13,9 +24,32 @@ export function setTokens(access: string, refresh: string) {
   localStorage.setItem(REFRESH_KEY, refresh);
 }
 
+export function setSessionUser(user: SessionUser | null) {
+  if (typeof window === "undefined") return;
+  if (!user) localStorage.removeItem(USER_KEY);
+  else localStorage.setItem(USER_KEY, JSON.stringify(user));
+}
+
+export function getSessionUser(): SessionUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SessionUser;
+  } catch {
+    return null;
+  }
+}
+
 export function clearTokens() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_KEY);
+  localStorage.removeItem(USER_KEY);
+}
+
+function loginRedirectPath() {
+  if (typeof window === "undefined") return "/login";
+  return window.location.pathname.startsWith("/serve") ? "/serve/login" : "/login";
 }
 
 async function request<T = unknown>(url: string, options: RequestInit = {}): Promise<T> {
@@ -29,7 +63,7 @@ async function request<T = unknown>(url: string, options: RequestInit = {}): Pro
   }
   if (res.status === 401) {
     clearTokens();
-    if (typeof window !== "undefined") window.location.href = "/login";
+    if (typeof window !== "undefined") window.location.href = loginRedirectPath();
     throw new Error("Unauthorized");
   }
   if (!res.ok) {
@@ -55,18 +89,39 @@ export async function apiFetch<T = unknown>(
 }
 
 export async function login(username: string, password: string) {
-  const data = await request<{ access: string; refresh: string }>(`${brand.apiUrl}/auth/login`, {
+  const data = await request<{
+    access: string;
+    refresh: string;
+    user?: SessionUser;
+  }>(`${brand.apiUrl}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
   setTokens(data.access, data.refresh);
+  if (data.user) setSessionUser(data.user);
+  else setSessionUser(null);
   return data;
 }
 
-export function logout() {
+export async function staffLogin(username: string, pin: string, tenantSlug = "bigdaycafe") {
+  const data = await request<{
+    access: string;
+    refresh: string;
+    user: SessionUser;
+  }>(`${brand.apiUrl}/auth/staff-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, pin, tenant_slug: tenantSlug }),
+  });
+  setTokens(data.access, data.refresh);
+  setSessionUser(data.user);
+  return data;
+}
+
+export function logout(toLogin = "/login") {
   clearTokens();
-  window.location.href = "/login";
+  window.location.href = toLogin;
 }
 
 export interface Paginated<T> {

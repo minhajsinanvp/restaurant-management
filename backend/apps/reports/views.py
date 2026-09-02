@@ -14,7 +14,8 @@ from apps.tenants.viewsets import get_request_tenant
 STATUS_LABELS = {
     OrderStatus.OPEN: "New orders",
     OrderStatus.SENT: "In kitchen",
-    OrderStatus.READY: "Ready to serve",
+    OrderStatus.READY: "At pass",
+    OrderStatus.TAKEN: "Taken — to table",
     OrderStatus.SERVED: "Waiting for bill",
     OrderStatus.PAID: "Paid today",
     OrderStatus.CANCELLED: "Cancelled",
@@ -72,7 +73,13 @@ class TodayReportView(APIView):
 
         open_tables = Order.objects.filter(
             tenant=tenant,
-            status__in=[OrderStatus.OPEN, OrderStatus.SENT, OrderStatus.READY, OrderStatus.SERVED],
+            status__in=[
+                OrderStatus.OPEN,
+                OrderStatus.SENT,
+                OrderStatus.READY,
+                OrderStatus.TAKEN,
+                OrderStatus.SERVED,
+            ],
         ).values("table_id").distinct().count()
 
         print_jobs = Order.objects.filter(
@@ -88,6 +95,7 @@ class TodayReportView(APIView):
                 OrderStatus.OPEN,
                 OrderStatus.SENT,
                 OrderStatus.READY,
+                OrderStatus.TAKEN,
                 OrderStatus.SERVED,
             ):
                 orders_by_status.append({"status": status, "label": label, "count": count})
@@ -95,7 +103,13 @@ class TodayReportView(APIView):
         active_pipeline = sum(
             row["count"]
             for row in orders_by_status
-            if row["status"] in (OrderStatus.OPEN, OrderStatus.SENT, OrderStatus.READY, OrderStatus.SERVED)
+            if row["status"] in (
+                OrderStatus.OPEN,
+                OrderStatus.SENT,
+                OrderStatus.READY,
+                OrderStatus.TAKEN,
+                OrderStatus.SERVED,
+            )
         )
 
         hourly_rows = (

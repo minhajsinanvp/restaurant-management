@@ -11,10 +11,13 @@ class CategoryViewSet(TenantScopedViewSet):
     permission_classes = [IsTenantStaff]
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        tenant = get_request_tenant(self.request)
+        if tenant is None:
+            return Category.objects.none()
+        # Admins see soft-deleted too (recover via is_active toggle)
         if self.request.user.role == Role.STAFF:
-            qs = qs.filter(active=True)
-        return qs
+            return Category.objects.filter(tenant=tenant, is_active=True)
+        return Category.all_objects.filter(tenant=tenant)
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):
@@ -28,10 +31,14 @@ class MenuItemViewSet(TenantScopedViewSet):
     permission_classes = [IsTenantStaff]
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        tenant = get_request_tenant(self.request)
+        if tenant is None:
+            return MenuItem.objects.none()
         if self.request.user.role == Role.STAFF:
-            qs = qs.filter(category__active=True, available=True)
-        return qs
+            return MenuItem.objects.filter(
+                tenant=tenant, category__is_active=True, available=True
+            ).select_related("category")
+        return MenuItem.all_objects.filter(tenant=tenant).select_related("category")
 
     def get_permissions(self):
         if self.action in ("create", "update", "partial_update", "destroy"):

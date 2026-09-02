@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getToken } from "@/lib/api";
+import { getSessionUser, getToken } from "@/lib/api";
 import { AdminShell } from "./AdminShell";
 
 export function AdminGuard({
@@ -18,6 +18,11 @@ export function AdminGuard({
   useEffect(() => {
     if (!getToken()) {
       router.replace("/login");
+      return;
+    }
+    const user = getSessionUser();
+    if (user?.role === "STAFF" && (user.duty || "").toUpperCase() === "SERVER") {
+      router.replace("/serve");
       return;
     }
     setReady(true);

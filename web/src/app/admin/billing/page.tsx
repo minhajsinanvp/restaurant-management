@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AdminGuard } from "@/components/admin/AdminGuard";
+import {
+  CashTenderPanel,
+  cashTenderBlocksClose,
+  parseCashTendered,
+} from "@/components/admin/CashTenderPanel";
 import {
   FloorDesigner,
   type FloorArea,
@@ -18,7 +24,10 @@ type Order = {
   items: { unit_price: number; qty: number }[];
 };
 
-export default function BillingPage() {
+type Settings = { tax_percent: number };
+
+function BillingPageInner() {
+  const searchParams = useSearchParams();
   const [floors, setFloors] = useState<RestaurantFloor[]>([]);
   const [selectedFloorId, setSelectedFloorId] = useState("");
   const [areas, setAreas] = useState<FloorArea[]>([]);
@@ -26,27 +35,51 @@ export default function BillingPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selected, setSelected] = useState<string>("");
   const [method, setMethod] = useState("CASH");
+  const [cashGiven, setCashGiven] = useState("");
+  const [taxPercent, setTaxPercent] = useState(5);
+  const [closing, setClosing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [rotated, setRotated] = useState(false);
 
   async function load() {
-    const [f, a, t, o] = await Promise.all([
+    const [f, a, t, o, s] = await Promise.all([
       apiFetch<Paginated<RestaurantFloor> | RestaurantFloor[]>("/floors/"),
       apiFetch<Paginated<FloorArea> | FloorArea[]>("/floor-areas/"),
       apiFetch<Paginated<FloorTable> | FloorTable[]>("/tables/"),
       apiFetch<Paginated<Order> | Order[]>("/orders/"),
+      apiFetch<Settings>("/settings").catch(() => ({ tax_percent: 5 })),
     ]);
     const floorList = unwrapList(f);
+    const tableList = unwrapList(t);
     setFloors(floorList);
     setAreas(unwrapList(a));
-    setTables(unwrapList(t));
+    setTables(tableList);
     setOrders(unwrapList(o));
+    setTaxPercent(s.tax_percent ?? 5);
     setSelectedFloorId((prev) => {
       if (prev && floorList.some((fl) => fl.id === prev)) return prev;
       return floorList[0]?.id || "";
     });
+    return tableList;
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
+
+  useEffect(() => {
+    const tid = searchParams.get("table");
+    if (!tid || tables.length === 0) return;
+    const match = tables.find((t) => t.id === tid);
+    if (!match) return;
+    setSelected(tid);
+    if (match.floor_id) setSelectedFloorId(match.floor_id);
+  }, [searchParams, tables]);
+
+  useEffect(() => {
+    setCashGiven("");
+    setError(null);
+  }, [selected, method]);
 
   const selectedFloor = floors.find((f) => f.id === selectedFloorId);
   const floorAreas = areas.filter((a) => a.floor_id === selectedFloorId);
@@ -59,24 +92,45 @@ export default function BillingPage() {
     (s, o) => s + o.items.reduce((a, i) => a + i.unit_price * i.qty, 0),
     0,
   );
+  const tax = Math.round(subtotal * taxPercent / 100);
+  const billTotal = subtotal + tax;
 
   const billableCount = useMemo(
     () => tables.filter((t) => t.status === "OCCUPIED" || t.status === "BILLING").length,
     [tables],
   );
 
+  const blockClose = method === "CASH" && cashTenderBlocksClose(billTotal, cashGiven);
+
   useEffect(() => {
-    if (selected && !floorTables.some((t) => t.id === selected)) setSelected("");
-  }, [selectedFloorId, floorTables, selected]);
+    if (selected && !tables.some((t) => t.id === selected)) setSelected("");
+  }, [selectedFloorId, tables, selected]);
 
   async function closeBill() {
-    if (!selected) return;
-    await apiFetch("/billing/close", {
-      method: "POST",
-      body: JSON.stringify({ table_id: selected, method }),
-    });
-    setSelected("");
-    load();
+    if (!selected || blockClose) return;
+    setClosing(true);
+    setError(null);
+    try {
+      const body: { table_id: string; method: string; amount_tendered?: number } = {
+        table_id: selected,
+        method,
+      };
+      if (method === "CASH") {
+        const tendered = parseCashTendered(cashGiven);
+        if (tendered != null) body.amount_tendered = tendered;
+      }
+      await apiFetch("/billing/close", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setSelected("");
+      setCashGiven("");
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not close bill");
+    } finally {
+      setClosing(false);
+    }
   }
 
   return (
@@ -138,23 +192,43 @@ export default function BillingPage() {
                   {selectedTable.area_name ? ` · ${selectedTable.area_name}` : ""}
                   {selectedFloor && floors.length > 1 ? ` · ${selectedFloor.name}` : ""}
                 </p>
-                <p className="stat-value" style={{ fontSize: 28, margin: "8px 0 16px" }}>
-                  ₹{subtotal.toLocaleString("en-IN")}
+                <p className="stat-value" style={{ fontSize: 28, margin: "8px 0 8px" }}>
+                  ₹{billTotal.toLocaleString("en-IN")}
                 </p>
                 <p className="meta-line" style={{ marginBottom: 16 }}>
                   {tableOrders.length} open order{tableOrders.length === 1 ? "" : "s"}
+                  {tax > 0 ? ` · subtotal ₹${subtotal.toLocaleString("en-IN")} + tax ₹${tax.toLocaleString("en-IN")}` : ""}
                 </p>
                 <div className="field">
                   <label>Payment method</label>
-                  <select value={method} onChange={(e) => setMethod(e.target.value)}>
+                  <select
+                    value={method}
+                    onChange={(e) => setMethod(e.target.value)}
+                    disabled={closing}
+                  >
                     <option value="CASH">Cash</option>
                     <option value="UPI">UPI</option>
                     <option value="CARD">Card</option>
                     <option value="OTHER">Other</option>
                   </select>
                 </div>
-                <button className="btn btn-primary" type="button" onClick={closeBill} style={{ marginTop: 8 }}>
-                  Close bill
+                {method === "CASH" ? (
+                  <CashTenderPanel
+                    billTotal={billTotal}
+                    cashGiven={cashGiven}
+                    onCashGivenChange={setCashGiven}
+                    disabled={closing}
+                  />
+                ) : null}
+                {error ? <p className="cash-tender-balance is-short">{error}</p> : null}
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={closeBill}
+                  style={{ marginTop: 8 }}
+                  disabled={closing || blockClose || billTotal <= 0}
+                >
+                  {closing ? "Closing…" : "Close bill"}
                 </button>
               </>
             ) : (
@@ -164,5 +238,13 @@ export default function BillingPage() {
         </div>
       </div>
     </AdminGuard>
+  );
+}
+
+export default function BillingPage() {
+  return (
+    <Suspense fallback={<AdminGuard><p className="meta-line">Loading billing…</p></AdminGuard>}>
+      <BillingPageInner />
+    </Suspense>
   );
 }

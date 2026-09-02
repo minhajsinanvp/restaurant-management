@@ -50,7 +50,7 @@ def provision_restaurant(
     if restaurant_username_taken(admin_username):
         raise ValueError(f"Username '{admin_username}' is already used by another restaurant account")
 
-    tenant = Tenant.objects.create(name=name, slug=slug, active=True)
+    tenant = Tenant.objects.create(name=name, slug=slug, is_active=True)
     RestaurantSettings.objects.create(
         tenant=tenant,
         restaurant_name=name,
@@ -67,14 +67,14 @@ def provision_restaurant(
         email=admin_email or None,
         tenant=tenant,
         role=Role.ADMIN,
-        active=True,
+        is_active=True,
         is_staff=True,
     )
 
     if seed_demo:
         for cat_name, sort_order, items in DEFAULT_MENU:
             cat = Category.objects.create(
-                tenant=tenant, name=cat_name, sort_order=sort_order, active=True
+                tenant=tenant, name=cat_name, sort_order=sort_order, is_active=True
             )
             for item_name, price, is_veg in items:
                 MenuItem.objects.create(
@@ -95,10 +95,10 @@ def provision_restaurant(
                 sort_order=i,
             )
         Printer.objects.create(
-            tenant=tenant, name="Kitchen Printer", host="192.168.1.50", port=9100, active=True
+            tenant=tenant, name="Kitchen Printer", host="192.168.1.50", port=9100, is_active=True
         )
         Printer.objects.create(
-            tenant=tenant, name="Cashier Printer", host="192.168.1.51", port=9100, active=True
+            tenant=tenant, name="Cashier Printer", host="192.168.1.51", port=9100, is_active=True
         )
 
     log_action(

@@ -4,8 +4,9 @@ import { FormEvent, useEffect, useState } from "react";
 import { AdminGuard } from "@/components/admin/AdminGuard";
 import { Offcanvas } from "@/components/admin/Offcanvas";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
+import { useAppNotice } from "@/components/ui/useAppNotice";
 
-type Printer = { id: string; name: string; host: string | null; port: number; active: boolean };
+type Printer = { id: string; name: string; host: string | null; port: number; is_active: boolean };
 
 const emptyForm = { name: "", host: "", port: "" };
 
@@ -13,6 +14,7 @@ export default function PrintersPage() {
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const { alert, dialog } = useAppNotice();
 
   async function load() {
     setPrinters(unwrapList(await apiFetch<Paginated<Printer> | Printer[]>("/printers/")));
@@ -33,7 +35,7 @@ export default function PrintersPage() {
 
   async function testPrint(id: string) {
     await apiFetch(`/printers/${id}/test`, { method: "POST" });
-    alert("Test print queued (stub)");
+    alert("Test print queued", "Stub printer received the job.");
   }
 
   return (
@@ -62,6 +64,7 @@ export default function PrintersPage() {
         <div className="field"><label>Host IP</label><input value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} placeholder="192.168.1.50" /></div>
         <div className="field"><label>Port</label><input value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} placeholder="9100" inputMode="numeric" required /></div>
       </Offcanvas>
+      {dialog}
     </AdminGuard>
   );
 }

@@ -2,12 +2,13 @@ import uuid
 
 from django.db import models
 
+from apps.common.models import SoftDeleteModel
 
-class Tenant(models.Model):
+
+class Tenant(SoftDeleteModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=128)
     slug = models.SlugField(max_length=64, unique=True)
-    active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -18,14 +19,14 @@ class Tenant(models.Model):
         return self.name
 
 
-class TenantOwnedModel(models.Model):
+class TenantOwnedModel(SoftDeleteModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="%(class)ss")
 
     class Meta:
         abstract = True
 
 
-class AuditLog(models.Model):
+class AuditLog(SoftDeleteModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="audit_logs", null=True, blank=True

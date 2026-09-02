@@ -39,7 +39,7 @@ def build_restaurant_overview(tenant) -> dict:
     orders_today = Order.objects.filter(tenant=tenant, placed_at__gte=today_start).count()
     open_orders = Order.objects.filter(
         tenant=tenant,
-        status__in=[OrderStatus.OPEN, OrderStatus.SENT, OrderStatus.READY, OrderStatus.SERVED],
+        status__in=[OrderStatus.OPEN, OrderStatus.SENT, OrderStatus.READY, OrderStatus.TAKEN, OrderStatus.SERVED],
     ).count()
 
     orders_by_day = []
@@ -89,7 +89,7 @@ def build_restaurant_overview(tenant) -> dict:
     staff = list(
         User.objects.filter(tenant=tenant, role=Role.STAFF)
         .order_by("name")
-        .values("id", "name", "username", "active", "last_login_at")
+        .values("id", "name", "username", "is_active", "last_login_at")
     )
     for member in staff:
         member["id"] = str(member["id"])
@@ -102,7 +102,7 @@ def build_restaurant_overview(tenant) -> dict:
             "menu_items": MenuItem.objects.filter(tenant=tenant).count(),
             "menu_items_available": MenuItem.objects.filter(tenant=tenant, available=True).count(),
             "staff": User.objects.filter(tenant=tenant, role=Role.STAFF).count(),
-            "staff_active": User.objects.filter(tenant=tenant, role=Role.STAFF, active=True).count(),
+            "staff_active": User.objects.filter(tenant=tenant, role=Role.STAFF, is_active=True).count(),
             "tables": DiningTable.objects.filter(tenant=tenant).count(),
             "orders_total": Order.objects.filter(tenant=tenant).count(),
             "orders_open": open_orders,

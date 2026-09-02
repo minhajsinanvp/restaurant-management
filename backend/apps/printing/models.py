@@ -2,6 +2,7 @@ import uuid
 
 from django.db import models
 
+from apps.common.models import SoftDeleteModel
 from apps.orders.models import Order
 from apps.tenants.models import TenantOwnedModel
 
@@ -11,7 +12,6 @@ class Printer(TenantOwnedModel):
     name = models.CharField(max_length=128)
     host = models.CharField(max_length=128, blank=True, null=True)
     port = models.IntegerField(default=9100)
-    active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -19,7 +19,7 @@ class Printer(TenantOwnedModel):
         return self.name
 
 
-class PrintJob(models.Model):
+class PrintJob(SoftDeleteModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="print_jobs")
     printer = models.ForeignKey(Printer, on_delete=models.SET_NULL, null=True, blank=True, related_name="jobs")

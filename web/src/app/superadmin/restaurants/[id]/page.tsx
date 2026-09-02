@@ -69,7 +69,7 @@ function revenueTrend(today: number, yesterday: number) {
 
 function orderStatusClass(status: string) {
   if (status === "PAID") return "iv-status iv-status-paid";
-  if (["OPEN", "SENT", "READY", "SERVED"].includes(status)) return "iv-status iv-status-open";
+  if (["OPEN", "SENT", "READY", "TAKEN", "SERVED"].includes(status)) return "iv-status iv-status-open";
   return "iv-status iv-status-other";
 }
 
@@ -109,7 +109,7 @@ export default function RestaurantInspectPage() {
     try {
       await superadminFetch(`/superadmin/restaurants/${id}/`, {
         method: "PATCH",
-        body: JSON.stringify({ active: pendingActive }),
+        body: JSON.stringify({ is_active: pendingActive }),
       });
       setConfirmOpen(false);
       setPendingActive(null);
@@ -171,8 +171,8 @@ export default function RestaurantInspectPage() {
             <div className="iv-header-actions">
               <span className="iv-pill iv-pill-readonly">Read-only inspect</span>
               {restaurant && (
-                <span className={`iv-pill ${restaurant.active ? "iv-pill-active" : "iv-pill-suspended"}`}>
-                  {restaurant.active ? "Active" : "Suspended"}
+                <span className={`iv-pill ${restaurant.is_active ? "iv-pill-active" : "iv-pill-suspended"}`}>
+                  {restaurant.is_active ? "Active" : "Suspended"}
                 </span>
               )}
               <Link className="iv-btn iv-btn-ghost" href={`/superadmin/restaurants/${id}/logs`}>
@@ -182,10 +182,10 @@ export default function RestaurantInspectPage() {
               {editMode && restaurant && (
                 <button
                   type="button"
-                  className={`iv-btn ${restaurant.active ? "iv-btn-danger" : "iv-btn-accent"}`}
-                  onClick={() => requestStatusChange(!restaurant.active)}
+                  className={`iv-btn ${restaurant.is_active ? "iv-btn-danger" : "iv-btn-accent"}`}
+                  onClick={() => requestStatusChange(!restaurant.is_active)}
                 >
-                  {restaurant.active ? "Suspend" : "Activate"}
+                  {restaurant.is_active ? "Suspend" : "Activate"}
                 </button>
               )}
             </div>
@@ -415,8 +415,8 @@ export default function RestaurantInspectPage() {
                             <td className="iv-td-strong">{s.name}</td>
                             <td className="iv-mono iv-mono-muted">{s.username}</td>
                             <td>
-                              <span className={s.active ? "iv-status iv-status-paid" : "iv-status iv-status-off"}>
-                                {s.active ? "Active" : "Inactive"}
+                              <span className={s.is_active ? "iv-status iv-status-paid" : "iv-status iv-status-off"}>
+                                {s.is_active ? "Active" : "Inactive"}
                               </span>
                             </td>
                             <td>{s.last_login_at ? fmtWhen(s.last_login_at) : "Never"}</td>

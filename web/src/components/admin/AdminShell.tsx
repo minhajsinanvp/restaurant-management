@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { brand } from "@/brand";
+import { AdminGlobalSearch } from "@/components/admin/AdminGlobalSearch";
+import { OrderComposer } from "@/components/admin/OrderComposer";
 import { apiFetch, logout } from "@/lib/api";
 import "@/styles/admin-shell-polish.css";
 
@@ -12,7 +14,7 @@ const NAV = [
   { href: "/admin/menu", label: "Menu", icon: "restaurant_menu" },
   { href: "/admin/categories", label: "Categories", icon: "category" },
   { href: "/admin/tables", label: "Tables", icon: "table_restaurant" },
-  { href: "/admin/orders", label: "Orders", icon: "receipt_long" },
+  { href: "/admin/orders", label: "Serve", icon: "room_service" },
   { href: "/admin/billing", label: "Billing", icon: "payments" },
   { href: "/admin/staff", label: "Staff", icon: "badge" },
   { href: "/admin/printers", label: "Printers", icon: "print" },
@@ -22,7 +24,7 @@ const NAV = [
 
 export function AdminShell({
   children,
-  searchPlaceholder = "Search…",
+  searchPlaceholder = "Search menu, tables, orders…",
 }: {
   children: React.ReactNode;
   searchPlaceholder?: string;
@@ -30,6 +32,9 @@ export function AdminShell({
   const pathname = usePathname();
   const [navOpen, setNavOpen] = useState(false);
   const [restaurantName, setRestaurantName] = useState("Restaurant");
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeTableId, setComposeTableId] = useState<string | null>(null);
+  const [searchToken, setSearchToken] = useState(0);
 
   useEffect(() => {
     apiFetch<{ tenant_name?: string | null; name?: string }>("/me")
@@ -45,6 +50,21 @@ export function AdminShell({
     document.body.classList.toggle("admin-nav-open", navOpen);
     return () => document.body.classList.remove("admin-nav-open");
   }, [navOpen]);
+
+  function takeOrder(tableId: string) {
+    setComposeTableId(tableId);
+    setComposeOpen(true);
+  }
+
+  function closeComposer() {
+    setComposeOpen(false);
+    setComposeTableId(null);
+  }
+
+  function onOrderCreated() {
+    setSearchToken((n) => n + 1);
+    closeComposer();
+  }
 
   return (
     <div className={`app admin-app admin-theme-warm${navOpen ? " nav-open" : ""}`}>
@@ -99,10 +119,11 @@ export function AdminShell({
           >
             <span className="material-symbols-outlined">menu</span>
           </button>
-          <label className="topbar-search">
-            <span className="material-symbols-outlined">search</span>
-            <input type="search" placeholder={searchPlaceholder} aria-label="Search" />
-          </label>
+          <AdminGlobalSearch
+            placeholder={searchPlaceholder}
+            onTakeOrder={takeOrder}
+            refreshToken={searchToken}
+          />
           <div className="topbar-right">
             <div className="user-chip">
               <span className="avatar">
@@ -114,7 +135,18 @@ export function AdminShell({
             </div>
           </div>
         </header>
-        <main className="content">{children}</main>
+        <main className="content">
+          {composeOpen ? (
+            <OrderComposer
+              open={composeOpen}
+              initialTableId={composeTableId}
+              onClose={closeComposer}
+              onCreated={onOrderCreated}
+            />
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </div>
   );

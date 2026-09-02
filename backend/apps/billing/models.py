@@ -2,6 +2,7 @@ import uuid
 
 from django.db import models
 
+from apps.common.models import SoftDeleteModel
 from apps.orders.models import Order
 from apps.tenants.models import Tenant
 
@@ -13,7 +14,7 @@ class PaymentMethod(models.TextChoices):
     OTHER = "OTHER", "Other"
 
 
-class RestaurantSettings(models.Model):
+class RestaurantSettings(SoftDeleteModel):
     tenant = models.OneToOneField(Tenant, on_delete=models.CASCADE, related_name="settings")
     restaurant_name = models.CharField(max_length=128, default="Restaurant")
     phone = models.CharField(max_length=32, blank=True, null=True)
@@ -26,11 +27,21 @@ class RestaurantSettings(models.Model):
         return f"Settings for {self.tenant.name}"
 
 
-class Payment(models.Model):
+class Payment(SoftDeleteModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="payment")
     method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
     amount = models.IntegerField()
+    amount_tendered = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Cash given by guest (table total). Optional.",
+    )
+    change_due = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Change returned (tendered − bill). Optional.",
+    )
     paid_at = models.DateTimeField(auto_now_add=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

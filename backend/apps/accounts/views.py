@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.accounts.models import Role, User
+from apps.accounts.models import Role, StaffDuty, User
 from apps.accounts.validators import restaurant_username_taken
 from apps.tenants.logging import log_action
 from apps.tenants.viewsets import get_request_tenant
@@ -20,7 +20,7 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = (
-            "id", "name", "username", "email", "role", "active",
+            "id", "name", "username", "email", "role", "duty", "is_active",
             "last_login_at", "tenant", "tenant_name", "tenant_slug",
         )
         read_only_fields = ("id", "last_login_at", "tenant", "tenant_name", "tenant_slug")
@@ -31,7 +31,7 @@ class StaffCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "name", "username", "pin", "active", "role")
+        fields = ("id", "name", "username", "pin", "is_active", "role", "duty")
         read_only_fields = ("id",)
 
     def validate_username(self, value):
@@ -45,6 +45,7 @@ class StaffCreateSerializer(serializers.ModelSerializer):
         pin = validated_data.pop("pin")
         validated_data["pin_hash"] = make_password(pin)
         validated_data["role"] = Role.STAFF
+        validated_data["duty"] = validated_data.get("duty") or StaffDuty.FLOOR
         validated_data["tenant"] = get_request_tenant(self.context["request"])
         return super().create(validated_data)
 
@@ -53,6 +54,7 @@ def _issue_tokens(user: User):
     refresh = RefreshToken.for_user(user)
     refresh["tenant_id"] = str(user.tenant_id) if user.tenant_id else None
     refresh["role"] = user.role
+    refresh["duty"] = getattr(user, "duty", None) or StaffDuty.FLOOR
     return {
         "access": str(refresh.access_token),
         "refresh": str(refresh),
@@ -68,7 +70,7 @@ class AdminLoginView(APIView):
         password = request.data.get("password", "")
         tenant_slug = request.data.get("tenant_slug", "").strip()
 
-        qs = User.objects.filter(username=username, role=Role.ADMIN, active=True).select_related("tenant")
+        qs = User.objects.filter(username=username, role=Role.ADMIN, is_active=True).select_related("tenant")
         if tenant_slug:
             qs = qs.filter(tenant__slug=tenant_slug)
         try:
@@ -80,6 +82,8 @@ class AdminLoginView(APIView):
                 request=request,
             )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
+        if user.tenant_id and not user.tenant.is_active:
+            return Response({"detail": "Restaurant suspended"}, status=status.HTTP_403_FORBIDDEN)
         if not user.check_password(password):
             log_action(
                 tenant=user.tenant,
@@ -109,7 +113,7 @@ class SuperAdminLoginView(APIView):
         password = request.data.get("password", "")
 
         try:
-            user = User.objects.get(username=username, role=Role.SUPERADMIN, active=True)
+            user = User.objects.get(username=username, role=Role.SUPERADMIN, is_active=True)
         except User.DoesNotExist:
             log_action(
                 action="auth.superadmin_login_failed",
@@ -146,7 +150,7 @@ class StaffLoginView(APIView):
         pin = request.data.get("pin", "")
         tenant_slug = request.data.get("tenant_slug", "").strip()
 
-        qs = User.objects.filter(username=username, role=Role.STAFF, active=True)
+        qs = User.objects.filter(username=username, role=Role.STAFF, is_active=True)
         if tenant_slug:
             qs = qs.filter(tenant__slug=tenant_slug)
         users = list(qs.select_related("tenant"))
@@ -163,6 +167,8 @@ class StaffLoginView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         user = users[0]
+        if user.tenant_id and not user.tenant.is_active:
+            return Response({"detail": "Restaurant suspended"}, status=status.HTTP_403_FORBIDDEN)
         if not user.pin_hash or not check_password(pin, user.pin_hash):
             log_action(
                 tenant=user.tenant,

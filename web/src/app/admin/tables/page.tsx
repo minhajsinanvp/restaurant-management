@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AdminGuard } from "@/components/admin/AdminGuard";
 import { Offcanvas } from "@/components/admin/Offcanvas";
 import {
@@ -16,14 +17,20 @@ import {
   type LandmarkPick,
   type RestaurantFloor,
 } from "@/components/admin/FloorDesigner";
+import { TableGroupsManager } from "@/components/admin/TableGroupsManager";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
+import { useAppNotice } from "@/components/ui/useAppNotice";
 
 const AREA_PRESETS = ["Main hall", "Patio", "AC room", "Private room", "Bar"];
 const SEAT_PRESETS = [2, 4, 6, 8, 10];
 
 type PendingSpot = { area: FloorArea; x: number; y: number };
 
-export default function TablesPage() {
+function TablesPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const focusTableId = searchParams.get("table");
+  const focusedRef = useRef<string | null>(null);
   const [mode, setMode] = useState<FloorMode>("plan");
   const [rotated, setRotated] = useState(false);
   const [floors, setFloors] = useState<RestaurantFloor[]>([]);
@@ -42,7 +49,8 @@ export default function TablesPage() {
   const [areaName, setAreaName] = useState("");
   const [floorName, setFloorName] = useState("");
   const [pendingSpot, setPendingSpot] = useState<PendingSpot | null>(null);
-  const [tableForm, setTableForm] = useState({ name: "", seats: "4" });
+  const { alert, confirm, dialog } = useAppNotice();
+  const [tableForm, setTableForm] = useState({ name: "", seats: "4", is_shareable: false });
 
   async function load() {
     const [f, a, t] = await Promise.all([
@@ -63,6 +71,18 @@ export default function TablesPage() {
 
   useEffect(() => { load(); }, []);
 
+  useEffect(() => {
+    if (!focusTableId || !tables.length) return;
+    if (focusedRef.current === focusTableId) return;
+    const table = tables.find((t) => t.id === focusTableId);
+    if (!table) return;
+    focusedRef.current = focusTableId;
+    if (table.floor_id) setSelectedFloorId(table.floor_id);
+    if (table.area_id) setSelectedAreaId(table.area_id);
+    setSelectedTableId(table.id);
+    router.replace("/admin/tables", { scroll: false });
+  }, [focusTableId, tables, router]);
+
   const selectedFloor = floors.find((f) => f.id === selectedFloorId);
   const floorAreas = areas.filter((a) => a.floor_id === selectedFloorId);
   const floorTables = tables.filter((t) => t.floor_id === selectedFloorId);
@@ -74,11 +94,16 @@ export default function TablesPage() {
       if (prev && floorAreas.some((a) => a.id === prev)) return prev;
       return floorAreas[0]?.id || "";
     });
-    setSelectedTableId("");
+    setSelectedTableId((prev) => {
+      if (prev && tables.some((t) => t.id === prev && t.floor_id === selectedFloorId)) {
+        return prev;
+      }
+      return "";
+    });
     setMovingId(null);
     setMovingAreaId(null);
     setLandmarkPick(null);
-  }, [selectedFloorId, areas]);
+  }, [selectedFloorId, areas, tables]);
 
   async function addFloor(name: string) {
     const trimmed = name.trim();
@@ -130,7 +155,7 @@ export default function TablesPage() {
     const trimmed = name.trim();
     if (!trimmed || trimmed === area.name) return;
     if (floorAreas.some((a) => a.id !== area.id && a.name.toLowerCase() === trimmed.toLowerCase())) {
-      window.alert("An area with that name already exists on this floor.");
+      alert("An area with that name already exists on this floor.");
       return;
     }
     await patchArea(area.id, { name: trimmed });
@@ -140,17 +165,18 @@ export default function TablesPage() {
     const areaTables = floorTables.filter((t) => t.area_id === area.id);
     const busy = areaTables.filter((t) => t.status !== "FREE");
     if (busy.length) {
-      window.alert(`Cannot remove ${area.name} — ${busy.length} table(s) are occupied or billing. Clear them first.`);
+      alert(`Cannot remove ${area.name} — ${busy.length} table(s) are occupied or billing. Clear them first.`);
       return;
     }
     const msg = areaTables.length
       ? `Remove ${area.name} and its ${areaTables.length} table(s)?`
       : `Remove ${area.name}?`;
-    if (!window.confirm(msg)) return;
-    await apiFetch(`/floor-areas/${area.id}/`, { method: "DELETE" });
-    if (selectedAreaId === area.id) setSelectedAreaId("");
-    if (movingAreaId === area.id) setMovingAreaId(null);
-    await load();
+    confirm("Remove area?", msg, async () => {
+      await apiFetch(`/floor-areas/${area.id}/`, { method: "DELETE" });
+      if (selectedAreaId === area.id) setSelectedAreaId("");
+      if (movingAreaId === area.id) setMovingAreaId(null);
+      await load();
+    }, { primaryLabel: "Remove", tone: "danger" });
   }
 
   async function moveArea(area: FloorArea, x: number, y: number) {
@@ -173,7 +199,7 @@ export default function TablesPage() {
 
   function openPlaceTable(area: FloorArea, x: number, y: number) {
     setPendingSpot({ area, x, y });
-    setTableForm({ name: nextTableName(area.id, tables), seats: "4" });
+    setTableForm({ name: nextTableName(area.id, tables), seats: "4", is_shareable: false });
     setTableOpen(true);
   }
 
@@ -184,7 +210,7 @@ export default function TablesPage() {
     const name = tableForm.name.trim();
     if (!name || seats < 1) return;
     if (tables.some((t) => t.name.toLowerCase() === name.toLowerCase())) {
-      window.alert(`Table name "${name}" is already in use. Choose a different name.`);
+      alert(`Table name "${name}" is already in use. Choose a different name.`);
       return;
     }
     try {
@@ -203,7 +229,7 @@ export default function TablesPage() {
       setPendingSpot(null);
       await load();
     } catch {
-      window.alert("Could not place table. That name may already exist — try another.");
+      alert("Could not place table. That name may already exist — try another.");
     }
   }
 
@@ -214,21 +240,31 @@ export default function TablesPage() {
     if (!tableForm.name.trim() || seats < 1) return;
     await apiFetch(`/tables/${selectedTable.id}/`, {
       method: "PATCH",
-      body: JSON.stringify({ name: tableForm.name.trim(), seats }),
+      body: JSON.stringify({
+        name: tableForm.name.trim(),
+        seats,
+        is_shareable: tableForm.is_shareable,
+      }),
     });
     await load();
   }
 
   async function removeTable(table: FloorTable) {
     if (table.status !== "FREE") {
-      window.alert(`Cannot remove ${table.name} — table is ${table.status === "BILLING" ? "billing" : "occupied"}. Clear it first.`);
+      alert(`Cannot remove ${table.name} — table is ${table.status === "BILLING" ? "billing" : "occupied"}. Clear it first.`);
       return;
     }
-    if (!window.confirm(`Remove ${table.name} (${table.seats} seats) from the floor?`)) return;
-    await apiFetch(`/tables/${table.id}/`, { method: "DELETE" });
-    if (selectedTableId === table.id) setSelectedTableId("");
-    if (movingId === table.id) setMovingId(null);
-    await load();
+    confirm(
+      "Remove table?",
+      `Remove ${table.name} (${table.seats} seats) from the floor?`,
+      async () => {
+        await apiFetch(`/tables/${table.id}/`, { method: "DELETE" });
+        if (selectedTableId === table.id) setSelectedTableId("");
+        if (movingId === table.id) setMovingId(null);
+        await load();
+      },
+      { primaryLabel: "Remove", tone: "danger" },
+    );
   }
 
   async function moveTable(table: FloorTable, area: FloorArea, x: number, y: number) {
@@ -272,7 +308,7 @@ export default function TablesPage() {
     }
     if (movingId) return;
     setSelectedTableId(table.id);
-    setTableForm({ name: table.name, seats: String(table.seats) });
+    setTableForm({ name: table.name, seats: String(table.seats), is_shareable: !!table.is_shareable });
     setTableEditOpen(true);
   }
 
@@ -323,6 +359,15 @@ export default function TablesPage() {
           <span className="fp-step-num">3</span>
           Place tables
         </button>
+        <button
+          type="button"
+          className={`fp-step${mode === "groups" ? " is-active" : ""}`}
+          onClick={() => switchMode("groups")}
+          disabled={!floorTables.length}
+        >
+          <span className="fp-step-num">4</span>
+          Table groups
+        </button>
         <button type="button" className={`fp-step${mode === "live" ? " is-active" : ""}`} onClick={() => switchMode("live")}>
           <span className="fp-step-num">✓</span>
           Live view
@@ -344,6 +389,11 @@ export default function TablesPage() {
           Click open space inside an area to add a table, or <strong>drag a table</strong> to move it. No grid squares inside areas — just the table icons.
         </p>
       ) : null}
+      {mode === "groups" ? (
+        <p className="fp-setup-intro">
+          Set up <strong>shared seating</strong> for communal tables, or link multiple tables as a <strong>family / combined</strong> party that bills together.
+        </p>
+      ) : null}
 
       <div className="fp-floor-tabs">
         {floors.map((floor) => (
@@ -362,6 +412,9 @@ export default function TablesPage() {
         </button>
       </div>
 
+      {mode === "groups" ? (
+        <TableGroupsManager tables={tables} onChanged={load} />
+      ) : (
       <div className="fp-design-full">
         {mode === "plan" ? (
           <div className="fp-floor-toolbar">
@@ -467,6 +520,7 @@ export default function TablesPage() {
           onLandmarkMove={mode === "plan" ? (kind, leftPct, topPct) => updateLandmark(kind, leftPct, topPct) : undefined}
         />
       </div>
+      )}
 
       <Offcanvas
         open={tableEditOpen && !!selectedTable}
@@ -507,6 +561,24 @@ export default function TablesPage() {
                 </button>
               ))}
             </div>
+            {!selectedTable.group_id ? (
+              <label className="fp-shareable-toggle">
+                <input
+                  type="checkbox"
+                  checked={tableForm.is_shareable}
+                  onChange={(e) => setTableForm({ ...tableForm, is_shareable: e.target.checked })}
+                />
+                <span>
+                  <strong>Shared seating</strong>
+                  <span className="meta-line">Allow multiple parties to order at this table</span>
+                </span>
+              </label>
+            ) : (
+              <p className="meta-line">
+                In group <strong>{selectedTable.group_name}</strong> ({selectedTable.group_kind?.toLowerCase()}).
+                Edit membership under Table groups.
+              </p>
+            )}
             <button
               type="button"
               className="btn btn-ghost"
@@ -586,6 +658,15 @@ export default function TablesPage() {
         ) : null}
       </Offcanvas>
       </div>
+      {dialog}
     </AdminGuard>
+  );
+}
+
+export default function TablesPage() {
+  return (
+    <Suspense fallback={<AdminGuard><p className="meta-line">Loading tables…</p></AdminGuard>}>
+      <TablesPageInner />
+    </Suspense>
   );
 }

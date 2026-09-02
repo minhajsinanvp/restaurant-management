@@ -9,7 +9,7 @@ type Category = {
   id: string;
   name: string;
   sort_order: number;
-  active: boolean;
+  is_active: boolean;
   item_count: number;
 };
 
@@ -32,8 +32,8 @@ export default function CategoriesPage() {
     load();
   }
 
-  async function toggleActive(id: string, active: boolean) {
-    await apiFetch(`/categories/${id}/`, { method: "PATCH", body: JSON.stringify({ active: !active }) });
+  async function toggleActive(id: string, isActive: boolean) {
+    await apiFetch(`/categories/${id}/`, { method: "PATCH", body: JSON.stringify({ is_active: !isActive }) });
     load();
   }
 
@@ -69,15 +69,15 @@ export default function CategoriesPage() {
                 <td>{c.sort_order}</td>
                 <td>
                   <div className="cat-toggle-cell">
-                    <span className={`menu-avail-label${c.active ? " is-on" : ""}`}>
-                      {c.active ? "On" : "Off"}
+                    <span className={`menu-avail-label${c.is_active ? " is-on" : ""}`}>
+                      {c.is_active ? "On" : "Off"}
                     </span>
                     <button
                       type="button"
-                      className={`toggle${c.active ? " on" : ""}`}
-                      aria-label={c.active ? `Hide ${c.name} from staff` : `Show ${c.name} to staff`}
-                      aria-pressed={c.active}
-                      onClick={() => toggleActive(c.id, c.active)}
+                      className={`toggle${c.is_active ? " on" : ""}`}
+                      aria-label={c.is_active ? `Hide ${c.name} from staff` : `Show ${c.name} to staff`}
+                      aria-pressed={c.is_active}
+                      onClick={() => toggleActive(c.id, c.is_active)}
                     />
                   </div>
                 </td>

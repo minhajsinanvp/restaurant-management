@@ -401,11 +401,106 @@
 .dash-floor-compact .floor-tile {
   min-height: 64px;
   padding: 12px 8px;
+  border: none;
+  width: 100%;
+  font: inherit;
+  text-align: center;
+  cursor: default;
+}
+
+.dash-floor-compact .floor-tile.is-clickable {
+  cursor: pointer;
+}
+
+.dash-floor-compact .floor-tile:disabled {
+  opacity: 1;
+  cursor: default;
 }
 
 .dash-recent .data-table th,
 .dash-recent .data-table td {
   padding: 10px 14px;
+}
+
+.dash-recent .dash-order-row {
+  cursor: pointer;
+}
+
+.dash-recent .dash-order-row:hover,
+.dash-recent .dash-order-row:focus-visible {
+  background: rgba(196, 165, 116, 0.12);
+  outline: none;
+}
+
+.dash-order-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dash-order-tab {
+  border: 1px solid rgba(196, 165, 116, 0.35);
+  background: transparent;
+  color: inherit;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dash-order-tab.is-active {
+  background: rgba(196, 165, 116, 0.2);
+  border-color: rgba(196, 165, 116, 0.7);
+}
+
+.dash-order-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.dash-order-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-order-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.dash-order-subtotal {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0 16px;
+}
+
+.dash-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.dash-bill-block {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(196, 165, 116, 0.25);
+}
+
+.dash-bill-block h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 @media (hover: hover) and (pointer: fine) {

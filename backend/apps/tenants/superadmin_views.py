@@ -39,16 +39,16 @@ class RestaurantSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tenant
         fields = (
-            "id", "name", "slug", "active", "created_at", "updated_at",
+            "id", "name", "slug", "is_active", "created_at", "updated_at",
             "admin_count", "staff_count", "order_count",
             "phone", "address", "admin_username",
         )
 
     def get_admin_count(self, obj):
-        return obj.users.filter(role=Role.ADMIN, active=True).count()
+        return obj.users.filter(role=Role.ADMIN, is_active=True).count()
 
     def get_staff_count(self, obj):
-        return obj.users.filter(role=Role.STAFF, active=True).count()
+        return obj.users.filter(role=Role.STAFF, is_active=True).count()
 
     def get_order_count(self, obj):
         return Order.objects.filter(tenant=obj).count()
@@ -92,7 +92,7 @@ class SuperAdminRestaurantViewSet(viewsets.ModelViewSet):
     permission_classes = [IsSuperAdmin]
     serializer_class = RestaurantSerializer
     queryset = (
-        Tenant.objects.select_related("settings")
+        Tenant.all_objects.select_related("settings")
         .prefetch_related("users")
         .order_by("-created_at")
     )
@@ -136,14 +136,14 @@ class SuperAdminRestaurantViewSet(viewsets.ModelViewSet):
 
     def partial_update(self, request, *args, **kwargs):
         tenant = self.get_object()
-        if "active" in request.data:
-            tenant.active = request.data["active"]
-            tenant.save(update_fields=["active", "updated_at"])
+        if "is_active" in request.data or "active" in request.data:
+            tenant.is_active = request.data.get("is_active", request.data.get("active"))
+            tenant.save(update_fields=["is_active", "updated_at"])
             log_action(
                 tenant=tenant,
                 user=request.user,
-                action="restaurant.suspended" if not tenant.active else "restaurant.activated",
-                message=f"Restaurant '{tenant.name}' {'suspended' if not tenant.active else 'activated'}",
+                action="restaurant.suspended" if not tenant.is_active else "restaurant.activated",
+                message=f"Restaurant '{tenant.name}' {'suspended' if not tenant.is_active else 'activated'}",
                 resource_type="tenant",
                 resource_id=tenant.id,
                 request=request,

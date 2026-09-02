@@ -1,10 +1,11 @@
 from rest_framework import serializers
 
 from apps.orders.models import Order, OrderItem
+from apps.orders.services import drink_suggestions_for_order, follow_up_due
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
-    menu_item_id = serializers.UUIDField(source="menu_item_id", read_only=True, allow_null=True)
+    menu_item_id = serializers.UUIDField(read_only=True, allow_null=True)
 
     class Meta:
         model = OrderItem
@@ -17,15 +18,29 @@ class OrderSerializer(serializers.ModelSerializer):
     table_id = serializers.UUIDField(source="table.id", read_only=True)
     table_name = serializers.CharField(source="table.name", read_only=True)
     staff_name = serializers.CharField(source="staff.name", read_only=True, allow_null=True)
+    needs_follow_up = serializers.SerializerMethodField()
+    drink_suggestions = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = (
             "id", "table_id", "table_name", "staff", "staff_name", "status", "note",
-            "items", "placed_at", "closed_at", "created_at", "updated_at",
+            "items", "placed_at", "served_at", "follow_up_at", "closed_at",
+            "needs_follow_up", "drink_suggestions",
+            "created_at", "updated_at",
         )
-        read_only_fields = ("id", "placed_at", "closed_at", "created_at", "updated_at")
+        read_only_fields = (
+            "id", "placed_at", "served_at", "follow_up_at", "closed_at",
+            "created_at", "updated_at",
+        )
 
+    def get_needs_follow_up(self, obj) -> bool:
+        return follow_up_due(obj)
+
+    def get_drink_suggestions(self, obj):
+        if obj.status != "SERVED" or obj.follow_up_at:
+            return []
+        return drink_suggestions_for_order(obj)
 
 class OrderItemCreateSerializer(serializers.Serializer):
     menu_item_id = serializers.UUIDField(required=False, allow_null=True)

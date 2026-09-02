@@ -6,6 +6,7 @@ type FloorTableIconProps = {
   name: string;
   seats: number;
   status: "FREE" | "OCCUPIED" | "BILLING" | string;
+  hideInnerLabel?: boolean;
 };
 
 type Chair = { x: number; y: number; rot: number };
@@ -17,13 +18,13 @@ function chairLayout(seats: number): Chair[] {
 
   if (n === 2) {
     return [
-      { x: cx, y: 9, rot: 0 },
-      { x: cx, y: 39, rot: 180 },
+      { x: cx, y: 11, rot: 0 },
+      { x: cx, y: 37, rot: 180 },
     ];
   }
 
   if (n <= 6) {
-    const radius = n <= 4 ? 15 : 16;
+    const radius = n <= 4 ? 13 : 14;
     return Array.from({ length: n }, (_, i) => {
       const angle = (i / n) * Math.PI * 2 - Math.PI / 2;
       return {
@@ -36,11 +37,10 @@ function chairLayout(seats: number): Chair[] {
 
   const longSide = Math.ceil(n / 2);
   const chairs: Chair[] = [];
-  const leftX = 10;
-  const rightX = 38;
-  const topY = 11;
-  const bottomY = 37;
-  const span = 32 / (longSide + 1);
+  const leftX = 12;
+  const topY = 13;
+  const bottomY = 35;
+  const span = 24 / (longSide + 1);
 
   for (let i = 0; i < longSide; i += 1) {
     chairs.push({ x: leftX + span * (i + 1), y: topY, rot: 0 });
@@ -62,7 +62,7 @@ function statusTone(status: string) {
   return "busy";
 }
 
-export function FloorTableIcon({ name, seats, status }: FloorTableIconProps) {
+export function FloorTableIcon({ name, seats, status, hideInnerLabel = false }: FloorTableIconProps) {
   const uid = useId().replace(/:/g, "");
   const chairs = chairLayout(seats);
   const shape = tableShape(seats);
@@ -114,18 +114,18 @@ export function FloorTableIcon({ name, seats, status }: FloorTableIconProps) {
           className="fp-table-icon-top"
           cx="24"
           cy="24"
-          r={seats <= 4 ? 10.5 : 11.5}
+          r={seats <= 4 ? 9.5 : 10.5}
           fill={`url(#${woodId})`}
           filter={`url(#${shadowId})`}
         />
       ) : (
         <rect
           className="fp-table-icon-top"
-          x="11"
-          y="16"
-          width="26"
-          height="16"
-          rx="4"
+          x="13"
+          y="17"
+          width="22"
+          height="14"
+          rx="3.5"
           fill={`url(#${woodId})`}
           filter={`url(#${shadowId})`}
         />
@@ -138,7 +138,7 @@ export function FloorTableIcon({ name, seats, status }: FloorTableIconProps) {
         textAnchor="middle"
         dominantBaseline="middle"
       >
-        {label}
+        {hideInnerLabel ? "" : label}
       </text>
     </svg>
   );

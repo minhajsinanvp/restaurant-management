@@ -13,7 +13,7 @@ from apps.tenants.viewsets import TenantScopedViewSet, get_request_tenant
 class PrinterSerializer(serializers.ModelSerializer):
     class Meta:
         model = Printer
-        fields = ("id", "name", "host", "port", "active", "created_at", "updated_at")
+        fields = ("id", "name", "host", "port", "is_active", "created_at", "updated_at")
         read_only_fields = ("id", "created_at", "updated_at")
 
 
@@ -58,20 +58,32 @@ class StaffViewSet(TenantScopedViewSet):
         return UserSerializer
 
     def get_queryset(self):
-        return super().get_queryset().filter(role="STAFF")
+        tenant = get_request_tenant(self.request)
+        if tenant is None:
+            return User.objects.none()
+        return User.all_objects.filter(tenant=tenant, role="STAFF")
 
     def partial_update(self, request, *args, **kwargs):
         user = self.get_object()
-        if "active" in request.data:
-            user.active = request.data["active"]
-            user.save(update_fields=["active", "updated_at"])
+        update_fields = []
+        if "is_active" in request.data or "active" in request.data:
+            user.is_active = request.data.get("is_active", request.data.get("active"))
+            update_fields.extend(["is_active", "updated_at"])
             log_action(
                 tenant=user.tenant,
                 user=request.user,
-                action="staff.activated" if user.active else "staff.deactivated",
-                message=f"Staff '{user.username}' {'activated' if user.active else 'deactivated'}",
+                action="staff.activated" if user.is_active else "staff.deactivated",
+                message=f"Staff '{user.username}' {'activated' if user.is_active else 'deactivated'}",
                 resource_type="staff",
                 resource_id=user.id,
                 request=request,
             )
+        if "duty" in request.data:
+            user.duty = request.data["duty"]
+            update_fields.extend(["duty", "updated_at"])
+        if "name" in request.data:
+            user.name = request.data["name"]
+            update_fields.extend(["name", "updated_at"])
+        if update_fields:
+            user.save(update_fields=list(dict.fromkeys(update_fields)))
         return Response(UserSerializer(user).data)

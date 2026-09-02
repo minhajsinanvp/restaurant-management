@@ -9,7 +9,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Category
-        fields = ("id", "name", "sort_order", "active", "item_count", "created_at", "updated_at")
+        fields = ("id", "name", "sort_order", "is_active", "item_count", "created_at", "updated_at")
         read_only_fields = ("id", "item_count", "created_at", "updated_at")
 
     def get_item_count(self, obj):
@@ -19,13 +19,14 @@ class CategorySerializer(serializers.ModelSerializer):
 class MenuItemSerializer(serializers.ModelSerializer):
     category_id = serializers.UUIDField(source="category.id", read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
-    category_active = serializers.BooleanField(source="category.active", read_only=True)
+    category_active = serializers.BooleanField(source="category.is_active", read_only=True)
 
     class Meta:
         model = MenuItem
         fields = (
             "id", "name", "description", "price", "image_url", "is_veg", "available",
-            "category_id", "category_name", "category_active", "category", "created_at", "updated_at",
+            "is_favourite", "is_active", "category_id", "category_name", "category_active", "category",
+            "created_at", "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
 

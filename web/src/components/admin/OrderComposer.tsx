@@ -7,7 +7,14 @@ import {
   type FloorTable,
   type RestaurantFloor,
 } from "@/components/admin/FloorDesigner";
+import {
+  canSelectTableForOrder,
+  orderTableIdForSelection,
+  selectionIdsForTable,
+  selectionLabel,
+} from "@/components/admin/TableGroupsManager";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
+import { OrderSentPanel } from "@/components/ui/OrderSentPanel";
 import "@/styles/order-composer.css";
 
 type MenuItem = {
@@ -28,11 +35,19 @@ type CartLine = {
   qty: number;
 };
 
+type Step = "table" | "menu";
+type DietFilter = "all" | "veg" | "nonveg";
+
 type Props = {
+  open: boolean;
+  onClose: () => void;
   onCreated?: () => void;
+  /** Skip table pick and open menu for this table. */
+  initialTableId?: string | null;
 };
 
-export function OrderComposer({ onCreated }: Props) {
+export function OrderComposer({ open, onClose, onCreated, initialTableId = null }: Props) {
+  const [step, setStep] = useState<Step>("table");
   const [floors, setFloors] = useState<RestaurantFloor[]>([]);
   const [selectedFloorId, setSelectedFloorId] = useState("");
   const [areas, setAreas] = useState<FloorArea[]>([]);
@@ -42,10 +57,17 @@ export function OrderComposer({ onCreated }: Props) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [note, setNote] = useState("");
   const [menuQuery, setMenuQuery] = useState("");
+  const [dietFilter, setDietFilter] = useState<DietFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [rotated, setRotated] = useState(false);
+  const [sent, setSent] = useState<{
+    id: string;
+    tableName: string;
+    placedAt?: string | null;
+    itemCount: number;
+  } | null>(null);
 
   async function loadFloorData() {
     const [f, a, t, m] = await Promise.all([
@@ -55,42 +77,101 @@ export function OrderComposer({ onCreated }: Props) {
       apiFetch<Paginated<MenuItem> | MenuItem[]>("/menu-items/"),
     ]);
     const floorList = unwrapList(f);
+    const tableList = unwrapList(t);
     setFloors(floorList);
     setAreas(unwrapList(a));
-    setTables(unwrapList(t));
+    setTables(tableList);
     setMenuItems(unwrapList(m));
     setSelectedFloorId((prev) => {
       if (prev && floorList.some((fl) => fl.id === prev)) return prev;
+      const fromInitial = initialTableId
+        ? tableList.find((tb) => tb.id === initialTableId)?.floor_id
+        : "";
+      if (fromInitial && floorList.some((fl) => fl.id === fromInitial)) return fromInitial;
       return floorList[0]?.id || "";
     });
+    return tableList;
   }
 
   useEffect(() => {
-    loadFloorData();
-  }, []);
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      const tableList = await loadFloorData();
+      if (cancelled) return;
+      if (initialTableId && tableList.some((tb) => tb.id === initialTableId)) {
+        setSelectedTableId(initialTableId);
+        setStep("menu");
+        setCart([]);
+        setNote("");
+        setError("");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialTableId]);
+
+  function resetComposer() {
+    setStep("table");
+    setSelectedTableId("");
+    setCart([]);
+    setNote("");
+    setMenuQuery("");
+    setDietFilter("all");
+    setCategoryFilter("all");
+    setError("");
+    setSent(null);
+  }
+
+  function handleClose() {
+    resetComposer();
+    onClose();
+  }
 
   const selectedFloor = floors.find((f) => f.id === selectedFloorId);
   const floorAreas = areas.filter((a) => a.floor_id === selectedFloorId);
   const floorTables = tables.filter((t) => t.floor_id === selectedFloorId);
   const selectedTable = floorTables.find((t) => t.id === selectedTableId);
+  const highlightedTableIds = useMemo(
+    () => selectionIdsForTable(selectedTable, selectedTableId),
+    [selectedTable, selectedTableId],
+  );
+  const orderTableId = orderTableIdForSelection(selectedTable);
 
   const visibleMenu = useMemo(
-    () =>
-      menuItems.filter(
-        (item) => item.available && item.category_active,
-      ),
+    () => menuItems.filter((item) => item.available && item.category_active),
     [menuItems],
   );
 
+  const categories = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of visibleMenu) {
+      map.set(item.category_id, item.category_name);
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [visibleMenu]);
+
   const filteredMenu = useMemo(() => {
+    let items = visibleMenu;
+    if (dietFilter === "veg") items = items.filter((item) => item.is_veg);
+    if (dietFilter === "nonveg") items = items.filter((item) => !item.is_veg);
+    if (categoryFilter !== "all") {
+      items = items.filter((item) => item.category_id === categoryFilter);
+    }
     const q = menuQuery.trim().toLowerCase();
-    if (!q) return visibleMenu;
-    return visibleMenu.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.category_name.toLowerCase().includes(q),
-    );
-  }, [visibleMenu, menuQuery]);
+    if (q) {
+      items = items.filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.category_name.toLowerCase().includes(q),
+      );
+    }
+    return items;
+  }, [visibleMenu, dietFilter, categoryFilter, menuQuery]);
 
   const menuSections = useMemo(() => {
     const map = new Map<string, MenuItem[]>();
@@ -106,10 +187,6 @@ export function OrderComposer({ onCreated }: Props) {
   const cartCount = cart.reduce((sum, line) => sum + line.qty, 0);
 
   function addItem(item: MenuItem) {
-    if (!selectedTableId) {
-      setError("Choose a table on the floor plan first.");
-      return;
-    }
     setError("");
     setCart((prev) => {
       const existing = prev.find((l) => l.menuItemId === item.id);
@@ -132,24 +209,23 @@ export function OrderComposer({ onCreated }: Props) {
     });
   }
 
-  function clearComposer() {
-    setCart([]);
-    setNote("");
-    setError("");
-    setSuccess("");
-  }
-
   async function submitOrder(e: FormEvent) {
     e.preventDefault();
-    if (!selectedTableId || cart.length === 0) return;
+    if (!orderTableId || cart.length === 0) return;
     setSubmitting(true);
     setError("");
-    setSuccess("");
+    const itemCount = cart.reduce((s, l) => s + l.qty, 0);
+    const tableLabel = selectionLabel(selectedTable) || "Table";
     try {
-      await apiFetch("/orders/", {
+      const created = await apiFetch<{
+        id: string;
+        table_name?: string;
+        placed_at?: string;
+        items?: { qty: number }[];
+      }>("/orders/", {
         method: "POST",
         body: JSON.stringify({
-          table_id: selectedTableId,
+          table_id: orderTableId,
           note: note.trim(),
           items: cart.map((line) => ({
             menu_item_id: line.menuItemId,
@@ -159,11 +235,16 @@ export function OrderComposer({ onCreated }: Props) {
           })),
         }),
       });
-      setSuccess(`Order sent for ${selectedTable?.name ?? "table"}.`);
-      clearComposer();
-      setSelectedTableId("");
       await loadFloorData();
       onCreated?.();
+      setCart([]);
+      setNote("");
+      setSent({
+        id: created.id,
+        tableName: created.table_name || tableLabel,
+        placedAt: created.placed_at,
+        itemCount: (created.items || []).reduce((s, i) => s + (i.qty || 0), 0) || itemCount,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not place order");
     } finally {
@@ -171,51 +252,90 @@ export function OrderComposer({ onCreated }: Props) {
     }
   }
 
+  if (!open) return null;
+
+  if (sent) {
+    return (
+      <OrderSentPanel
+        open
+        order={sent}
+        onBack={() => {
+          setSent(null);
+          handleClose();
+        }}
+        onAddMore={() => {
+          setSent(null);
+          setStep("menu");
+          setCart([]);
+          setNote("");
+          setError("");
+        }}
+      />
+    );
+  }
+
   return (
     <section className="order-composer panel">
       <div className="panel-toolbar order-composer-head">
         <div>
           <strong className="section-title">New order</strong>
-          <p className="meta-line">Pick a table, add menu items, then send to kitchen.</p>
+          <p className="meta-line">
+            {step === "table"
+              ? "Step 1 — choose a table"
+              : `Step 2 — add items for ${selectionLabel(selectedTable) || "table"}`}
+          </p>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={() => setRotated((r) => !r)}>
-          {rotated ? "Normal view" : "Rotate view"}
-        </button>
+        <div className="order-composer-head-actions">
+          {step === "table" ? (
+            <button type="button" className="btn btn-ghost" onClick={() => setRotated((r) => !r)}>
+              {rotated ? "Normal view" : "Rotate view"}
+            </button>
+          ) : null}
+          <button type="button" className="btn btn-ghost" onClick={handleClose}>
+            Cancel
+          </button>
+        </div>
       </div>
 
-      {success ? <p className="banner-ok">{success}</p> : null}
+      <div className="order-composer-steps" aria-label="Order steps">
+        <span className={`order-step${step === "table" ? " is-active" : " is-done"}`}>1. Table</span>
+        <span className="order-step-sep" />
+        <span className={`order-step${step === "menu" ? " is-active" : ""}`}>2. Menu</span>
+      </div>
+
       {error ? <p className="order-composer-error">{error}</p> : null}
 
-      {floors.length > 1 ? (
-        <div className="fp-floor-tabs order-composer-tabs">
-          {floors.map((floor) => (
-            <button
-              key={floor.id}
-              type="button"
-              className={`fp-floor-tab${selectedFloorId === floor.id ? " is-active" : ""}`}
-              onClick={() => setSelectedFloorId(floor.id)}
-            >
-              {floor.name}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {step === "table" ? (
+        <div className="order-composer-step order-composer-step-table">
+          {floors.length > 1 ? (
+            <div className="fp-floor-tabs order-composer-tabs">
+              {floors.map((floor) => (
+                <button
+                  key={floor.id}
+                  type="button"
+                  className={`fp-floor-tab${selectedFloorId === floor.id ? " is-active" : ""}`}
+                  onClick={() => setSelectedFloorId(floor.id)}
+                >
+                  {floor.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-      <div className="order-composer-grid">
-        <div className="order-composer-floor">
           <div className="order-composer-floor-label">
             {selectedTable ? (
               <>
-                Table <strong>{selectedTable.name}</strong>
+                Selected: <strong>{selectionLabel(selectedTable)}</strong>
                 {selectedTable.area_name ? ` · ${selectedTable.area_name}` : ""}
                 <span className={`badge badge-${selectedTable.status === "FREE" ? "ok" : "warn"}`}>
                   {selectedTable.status}
                 </span>
               </>
             ) : (
-              "Tap a table to start"
+              "Tap a table on the floor plan"
             )}
           </div>
+
           <FloorDesigner
             areas={floorAreas}
             tables={floorTables}
@@ -223,28 +343,88 @@ export function OrderComposer({ onCreated }: Props) {
             floor={selectedFloor}
             rotated={rotated}
             selectedTableId={selectedTableId}
+            selectedTableIds={highlightedTableIds}
+            canSelectTable={canSelectTableForOrder}
             onTableClick={(table) => {
               setSelectedTableId(table.id);
               setError("");
             }}
           />
-        </div>
 
-        <form className="order-composer-menu" onSubmit={submitOrder}>
-          <div className="field order-composer-search">
-            <label htmlFor="order-menu-search">Search menu</label>
-            <input
-              id="order-menu-search"
-              type="search"
-              placeholder="Item or category…"
-              value={menuQuery}
-              onChange={(e) => setMenuQuery(e.target.value)}
-            />
+          <div className="order-composer-step-foot">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!selectedTableId}
+              onClick={() => setStep("menu")}
+            >
+              Continue to menu
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="order-composer-step order-composer-step-menu" onSubmit={submitOrder}>
+          <div className="order-composer-menu-toolbar">
+            <div className="field order-composer-search">
+              <label htmlFor="order-menu-search">Search</label>
+              <input
+                id="order-menu-search"
+                type="search"
+                placeholder="Item name…"
+                value={menuQuery}
+                onChange={(e) => setMenuQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="order-filter-group">
+              <span className="order-filter-label">Type</span>
+              <div className="order-filter-chips">
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "veg", label: "Veg" },
+                    { id: "nonveg", label: "Non-veg" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`chip${dietFilter === opt.id ? " is-active" : ""}`}
+                    onClick={() => setDietFilter(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="order-filter-group">
+              <span className="order-filter-label">Category</span>
+              <div className="order-filter-chips">
+                <button
+                  type="button"
+                  className={`chip${categoryFilter === "all" ? " is-active" : ""}`}
+                  onClick={() => setCategoryFilter("all")}
+                >
+                  All
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={`chip${categoryFilter === cat.id ? " is-active" : ""}`}
+                    onClick={() => setCategoryFilter(cat.id)}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="order-composer-menu-scroll">
             {menuSections.length === 0 ? (
-              <p className="empty-hint">No available menu items. Add items on the Menu page.</p>
+              <p className="empty-hint">No items match these filters.</p>
             ) : (
               menuSections.map((section) => (
                 <div key={section.title} className="order-menu-section">
@@ -252,15 +432,10 @@ export function OrderComposer({ onCreated }: Props) {
                   <ul className="order-menu-list">
                     {section.items.map((item) => (
                       <li key={item.id}>
-                        <button
-                          type="button"
-                          className="order-menu-item"
-                          onClick={() => addItem(item)}
-                          disabled={!selectedTableId}
-                        >
+                        <button type="button" className="order-menu-item" onClick={() => addItem(item)}>
                           <span className="order-menu-item-name">
                             {item.name}
-                            <span className="order-menu-item-meta">
+                            <span className={`order-diet-tag${item.is_veg ? " is-veg" : " is-nonveg"}`}>
                               {item.is_veg ? "Veg" : "Non-veg"}
                             </span>
                           </span>
@@ -277,11 +452,11 @@ export function OrderComposer({ onCreated }: Props) {
 
           <div className="order-composer-cart">
             <div className="order-composer-cart-head">
-              <strong>Cart</strong>
+              <strong>Cart · {selectedTable?.name}</strong>
               <span>{cartCount} item{cartCount === 1 ? "" : "s"}</span>
             </div>
             {cart.length === 0 ? (
-              <p className="empty-hint">Add items from the menu.</p>
+              <p className="empty-hint">Tap menu items to add them.</p>
             ) : (
               <ul className="order-cart-lines">
                 {cart.map((line) => (
@@ -320,17 +495,13 @@ export function OrderComposer({ onCreated }: Props) {
                 <span>Total</span>
                 <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
               </div>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={submitting || !selectedTableId || cart.length === 0}
-              >
+              <button type="submit" className="btn btn-primary" disabled={submitting || cart.length === 0}>
                 {submitting ? "Sending…" : "Send to kitchen"}
               </button>
             </div>
           </div>
         </form>
-      </div>
+      )}
     </section>
   );
 }

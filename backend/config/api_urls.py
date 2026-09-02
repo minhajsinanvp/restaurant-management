@@ -5,7 +5,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from apps.accounts.views import AdminLoginView, MeView, StaffLoginView, SuperAdminLoginView
 from apps.billing.views import CloseBillingView, SettingsView
 from apps.catalog.views import CategoryViewSet, MenuItemViewSet
-from apps.floor.views import DiningTableViewSet, FloorAreaViewSet, RestaurantFloorViewSet
+from apps.floor.views import DiningTableViewSet, FloorAreaViewSet, RestaurantFloorViewSet, TableGroupViewSet
 from apps.orders.views import OrderViewSet
 from apps.printing.views import PrinterTestView, PrinterViewSet, StaffViewSet
 from apps.reports.views import TodayReportView
@@ -16,6 +16,7 @@ router.register(r"categories", CategoryViewSet, basename="categories")
 router.register(r"menu-items", MenuItemViewSet, basename="menu-items")
 router.register(r"floors", RestaurantFloorViewSet, basename="floors")
 router.register(r"floor-areas", FloorAreaViewSet, basename="floor-areas")
+router.register(r"table-groups", TableGroupViewSet, basename="table-groups")
 router.register(r"tables", DiningTableViewSet, basename="tables")
 router.register(r"orders", OrderViewSet, basename="orders")
 router.register(r"staff", StaffViewSet, basename="staff")

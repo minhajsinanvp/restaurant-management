@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 export type CartLine = {
   menuItemId: string;
@@ -8,67 +15,149 @@ export type CartLine = {
   note?: string;
 };
 
-type CartCtx = {
+type CartState = {
   tableId: string | null;
   tableName: string | null;
   lines: CartLine[];
-  setTable: (id: string, name: string) => void;
-  add: (item: Omit<CartLine, "qty">, qty?: number) => void;
-  setQty: (menuItemId: string, qty: number) => void;
-  clear: () => void;
+  orderNote: string;
   total: number;
   count: number;
+  /** Fast qty lookup: menuItemId -> qty */
+  qtyById: Record<string, number>;
+  /** Fast note lookup: menuItemId -> note */
+  noteById: Record<string, string>;
 };
 
-const Ctx = createContext<CartCtx | null>(null);
+type CartActions = {
+  setTable: (id: string, name: string, clearLines?: boolean) => void;
+  /** Assign table and optionally seed cart with first menu item (atomic). */
+  beginOrder: (id: string, name: string, firstItem?: Omit<CartLine, "qty">) => void;
+  add: (item: Omit<CartLine, "qty">, qty?: number) => void;
+  setQty: (menuItemId: string, qty: number) => void;
+  setLineNote: (menuItemId: string, note: string) => void;
+  setOrderNote: (note: string) => void;
+  clear: () => void;
+  clearLines: () => void;
+};
 
-export function CartProvider({ children }: { children: React.ReactNode }) {
+const StateCtx = createContext<CartState | null>(null);
+const ActionsCtx = createContext<CartActions | null>(null);
+
+function derive(lines: CartLine[]) {
+  let total = 0;
+  let count = 0;
+  const qtyById: Record<string, number> = {};
+  const noteById: Record<string, string> = {};
+  for (const l of lines) {
+    total += l.unitPrice * l.qty;
+    count += l.qty;
+    qtyById[l.menuItemId] = l.qty;
+    if (l.note) noteById[l.menuItemId] = l.note;
+  }
+  return { total, count, qtyById, noteById };
+}
+
+export function CartProvider({ children }: { children: ReactNode }) {
   const [tableId, setTableId] = useState<string | null>(null);
   const [tableName, setTableName] = useState<string | null>(null);
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [orderNote, setOrderNoteState] = useState("");
 
-  const value = useMemo<CartCtx>(
-    () => ({
-      tableId,
-      tableName,
-      lines,
-      setTable: (id, name) => {
-        setTableId(id);
-        setTableName(name);
-        setLines([]);
-      },
-      add: (item, qty = 1) => {
-        setLines((prev) => {
-          const existing = prev.find((l) => l.menuItemId === item.menuItemId);
-          if (existing) {
-            return prev.map((l) =>
-              l.menuItemId === item.menuItemId ? { ...l, qty: l.qty + qty } : l,
-            );
-          }
-          return [...prev, { ...item, qty }];
-        });
-      },
-      setQty: (menuItemId, qty) => {
-        setLines((prev) =>
-          qty <= 0 ? prev.filter((l) => l.menuItemId !== menuItemId) : prev.map((l) => (l.menuItemId === menuItemId ? { ...l, qty } : l)),
-        );
-      },
-      clear: () => {
-        setLines([]);
-        setTableId(null);
-        setTableName(null);
-      },
-      total: lines.reduce((s, l) => s + l.unitPrice * l.qty, 0),
-      count: lines.reduce((s, l) => s + l.qty, 0),
-    }),
-    [tableId, tableName, lines],
+  const setTable = useCallback((id: string, name: string, clearLines = true) => {
+    setTableId(id);
+    setTableName(name);
+    if (clearLines) {
+      setLines([]);
+      setOrderNoteState("");
+    }
+  }, []);
+
+  const beginOrder = useCallback((id: string, name: string, firstItem?: Omit<CartLine, "qty">) => {
+    setTableId(id);
+    setTableName(name);
+    setOrderNoteState("");
+    setLines(firstItem ? [{ ...firstItem, qty: 1 }] : []);
+  }, []);
+
+  const add = useCallback((item: Omit<CartLine, "qty">, qty = 1) => {
+    setLines((prev) => {
+      const i = prev.findIndex((l) => l.menuItemId === item.menuItemId);
+      if (i === -1) return [...prev, { ...item, qty }];
+      const next = prev.slice();
+      next[i] = { ...next[i], qty: next[i].qty + qty };
+      return next;
+    });
+  }, []);
+
+  const setQty = useCallback((menuItemId: string, qty: number) => {
+    setLines((prev) => {
+      if (qty <= 0) return prev.filter((l) => l.menuItemId !== menuItemId);
+      const i = prev.findIndex((l) => l.menuItemId === menuItemId);
+      if (i === -1) return prev;
+      if (prev[i].qty === qty) return prev;
+      const next = prev.slice();
+      next[i] = { ...next[i], qty };
+      return next;
+    });
+  }, []);
+
+  const setLineNote = useCallback((menuItemId: string, note: string) => {
+    setLines((prev) => {
+      const i = prev.findIndex((l) => l.menuItemId === menuItemId);
+      if (i === -1) return prev;
+      if ((prev[i].note || "") === note) return prev;
+      const next = prev.slice();
+      next[i] = { ...next[i], note: note || undefined };
+      return next;
+    });
+  }, []);
+
+  const setOrderNote = useCallback((note: string) => {
+    setOrderNoteState(note);
+  }, []);
+
+  const clear = useCallback(() => {
+    setLines([]);
+    setTableId(null);
+    setTableName(null);
+    setOrderNoteState("");
+  }, []);
+
+  const clearLines = useCallback(() => {
+    setLines([]);
+    setOrderNoteState("");
+  }, []);
+
+  const actions = useMemo<CartActions>(
+    () => ({ setTable, beginOrder, add, setQty, setLineNote, setOrderNote, clear, clearLines }),
+    [setTable, beginOrder, add, setQty, setLineNote, setOrderNote, clear, clearLines],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const state = useMemo<CartState>(() => {
+    const d = derive(lines);
+    return { tableId, tableName, lines, orderNote, ...d };
+  }, [tableId, tableName, lines, orderNote]);
+
+  return (
+    <ActionsCtx.Provider value={actions}>
+      <StateCtx.Provider value={state}>{children}</StateCtx.Provider>
+    </ActionsCtx.Provider>
+  );
 }
 
-export function useCart() {
-  const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("useCart outside provider");
+export function useCartState() {
+  const ctx = useContext(StateCtx);
+  if (!ctx) throw new Error("useCartState outside provider");
   return ctx;
+}
+
+export function useCartActions() {
+  const ctx = useContext(ActionsCtx);
+  if (!ctx) throw new Error("useCartActions outside provider");
+  return ctx;
+}
+
+/** Full cart — prefer useCartState / useCartActions to avoid extra re-renders. */
+export function useCart() {
+  return { ...useCartState(), ...useCartActions() };
 }

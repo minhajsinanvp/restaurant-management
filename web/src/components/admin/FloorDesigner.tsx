@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { FloorTableIcon } from "@/components/admin/FloorTableIcon";
 import "@/styles/floor-plan.css";
 
@@ -47,9 +47,16 @@ export type FloorTable = {
   floor_x: number;
   floor_y: number;
   floor_id?: string | null;
+  is_shareable?: boolean;
+  group_id?: string | null;
+  group_name?: string | null;
+  group_kind?: string | null;
+  group_primary_table_id?: string | null;
+  group_table_ids?: string[];
+  group_table_names?: string[];
 };
 
-export type FloorMode = "plan" | "zones" | "tables" | "live" | "select";
+export type FloorMode = "plan" | "zones" | "tables" | "groups" | "live" | "select";
 
 const ZONE_COLORS = [
   "fp-zone-a",
@@ -59,6 +66,10 @@ const ZONE_COLORS = [
   "fp-zone-e",
   "fp-zone-f",
 ];
+
+const FLOOR_ZOOM_MIN = 0.75;
+const FLOOR_ZOOM_MAX = 2;
+const FLOOR_ZOOM_STEP = 0.25;
 
 export type LandmarkPick = "entrance" | "billing";
 
@@ -83,6 +94,8 @@ type FloorDesignerProps = {
   onTableMove?: (table: FloorTable, x: number, y: number, area: FloorArea) => void;
   onTableRemove?: (table: FloorTable) => void;
   selectableStatuses?: string[];
+  canSelectTable?: (table: FloorTable) => boolean;
+  selectedTableIds?: string[];
   onModeChange?: (mode: FloorMode) => void;
   tablesNavDisabled?: boolean;
   onLandmarkPlace?: (kind: LandmarkPick, leftPct: number, topPct: number) => void;
@@ -311,6 +324,8 @@ export function FloorDesigner({
   onTableMove,
   onTableRemove,
   selectableStatuses,
+  canSelectTable,
+  selectedTableIds,
   onModeChange,
   tablesNavDisabled,
   onLandmarkPlace,
@@ -318,7 +333,9 @@ export function FloorDesigner({
 }: FloorDesignerProps) {
   const floorTitle = floor?.name ?? "Restaurant floor";
   const floorRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const suppressClickRef = useRef(false);
+  const [zoom, setZoom] = useState(1);
   const [dragAreaId, setDragAreaId] = useState<string | null>(null);
   const [dragTableId, setDragTableId] = useState<string | null>(null);
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
@@ -353,6 +370,22 @@ export function FloorDesigner({
     },
     [previewMoveId],
   );
+
+  const clampZoom = useCallback((value: number) => {
+    return Math.min(FLOOR_ZOOM_MAX, Math.max(FLOOR_ZOOM_MIN, value));
+  }, []);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((z) => clampZoom(z + (e.deltaY > 0 ? -FLOOR_ZOOM_STEP : FLOOR_ZOOM_STEP)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [clampZoom]);
 
   const finishAreaMove = useCallback(() => {
     if (dragAreaId) suppressClickRef.current = true;
@@ -656,7 +689,38 @@ export function FloorDesigner({
           {floor?.billing_x != null ? " · placed" : ""}
         </span>
       </div>
-      <div className="fp-floor-stage">
+      <div className={`fp-floor-stage${zoom !== 1 ? " is-zoomed" : ""}`} ref={stageRef}>
+        <div className="fp-floor-zoom-controls" aria-label="Floor zoom">
+          <button
+            type="button"
+            className="fp-floor-zoom-btn"
+            aria-label="Zoom out"
+            disabled={zoom <= FLOOR_ZOOM_MIN}
+            onClick={() => setZoom((z) => clampZoom(z - FLOOR_ZOOM_STEP))}
+          >
+            <span className="material-symbols-outlined">remove</span>
+          </button>
+          <span className="fp-floor-zoom-label">{Math.round(zoom * 100)}%</span>
+          <button
+            type="button"
+            className="fp-floor-zoom-btn"
+            aria-label="Zoom in"
+            disabled={zoom >= FLOOR_ZOOM_MAX}
+            onClick={() => setZoom((z) => clampZoom(z + FLOOR_ZOOM_STEP))}
+          >
+            <span className="material-symbols-outlined">add</span>
+          </button>
+          <button
+            type="button"
+            className="fp-floor-zoom-btn fp-floor-zoom-reset"
+            aria-label="Reset zoom"
+            disabled={zoom === 1}
+            onClick={() => setZoom(1)}
+          >
+            <span className="material-symbols-outlined">fit_screen</span>
+          </button>
+        </div>
+        <div className="fp-floor-zoom-pad" style={{ "--fp-zoom": zoom } as CSSProperties}>
       <div
         ref={floorRef}
         className={[
@@ -822,7 +886,6 @@ export function FloorDesigner({
                 .filter(Boolean)
                 .join(" ")}
               style={{ gridColumn: x + 1, gridRow: y + 1 }}
-              disabled={mode === "live" || mode === "select"}
               onMouseEnter={previewMoveId ? () => setHoverCell({ x, y }) : undefined}
               onClick={() => {
                 if (suppressClickRef.current) {
@@ -871,8 +934,20 @@ export function FloorDesigner({
 
         {tables.map((table) => {
           const selectable =
-            mode === "select" && (!selectableStatuses || selectableStatuses.includes(table.status));
+            mode === "select" &&
+            (canSelectTable
+              ? canSelectTable(table)
+              : !selectableStatuses || selectableStatuses.includes(table.status));
           const disabled = mode === "select" && !selectable;
+          const isGroupSelected =
+            selectedTableIds?.includes(table.id) ||
+            selectedTableId === table.id;
+          const groupBadge =
+            table.group_kind === "FAMILY" || table.group_kind === "COMBINED"
+              ? table.group_name
+              : table.is_shareable || table.group_kind === "SHARED"
+                ? "Shared"
+                : null;
           const canRemove = mode === "tables" && !!onTableRemove;
           const canDrag = mode === "tables" && !!onTableMove;
           const isDragging = dragTableId === table.id;
@@ -889,7 +964,9 @@ export function FloorDesigner({
               className={[
                 "fp-table fp-table-on-floor",
                 statusClass(table.status),
-                selectedTableId === table.id || movingTableId === table.id ? "is-selected" : "",
+                isGroupSelected || movingTableId === table.id ? "is-selected" : "",
+                table.group_id ? "has-group" : "",
+                table.is_shareable || table.group_kind === "SHARED" ? "is-shareable" : "",
                 movingTableId === table.id || isDragging ? "is-moving" : "",
                 disabled ? "is-disabled" : "",
                 canRemove ? "is-removable" : "",
@@ -903,7 +980,8 @@ export function FloorDesigner({
                 gridRow: previewY + 1,
               }}
               disabled={disabled}
-              title={`${table.name} · ${table.seats} seats · ${statusLabel(table.status)}`}
+              aria-pressed={mode === "select" ? isGroupSelected : undefined}
+              title={`${table.name} · ${table.seats} seats · ${statusLabel(table.status)}${groupBadge ? ` · ${groupBadge}` : ""}`}
               onPointerDown={
                 canDrag
                   ? (e) => {
@@ -946,12 +1024,48 @@ export function FloorDesigner({
                   <span className="material-symbols-outlined">close</span>
                 </span>
               ) : null}
-              <FloorTableIcon name={table.name} seats={table.seats} status={table.status} />
-              <span className="fp-table-meta">{statusLabel(table.status)}</span>
+              {mode === "select" ? (
+                <span className="fp-table-icon-wrap">
+                  {isGroupSelected ? (
+                    <span className="fp-table-selected-mark" aria-hidden="true">
+                      <span className="material-symbols-outlined">check_circle</span>
+                    </span>
+                  ) : null}
+                  <FloorTableIcon
+                    name={table.name}
+                    seats={table.seats}
+                    status={table.status}
+                    hideInnerLabel
+                  />
+                </span>
+              ) : (
+                <span className="fp-table-icon-wrap">
+                  <FloorTableIcon
+                    name={table.name}
+                    seats={table.seats}
+                    status={table.status}
+                  />
+                </span>
+              )}
+              {groupBadge && mode !== "select" ? (
+                <span className="fp-table-group-badge">{groupBadge}</span>
+              ) : null}
+              {mode === "select" ? (
+                <span className="fp-table-caption">
+                  <strong>{table.name}</strong>
+                  <span>
+                    {table.seats} seats
+                    {groupBadge ? ` · ${groupBadge}` : ""}
+                  </span>
+                </span>
+              ) : (
+                <span className="fp-table-meta">{statusLabel(table.status)}</span>
+              )}
             </button>
           );
         })}
       </div>
+        </div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.floor.models import DiningTable, FloorArea, RestaurantFloor
+from apps.floor.models import DiningTable, FloorArea, RestaurantFloor, TableGroup, TableGroupKind
 from apps.tenants.viewsets import get_request_tenant
 
 FLOOR_COLS = 18
@@ -149,10 +149,120 @@ def _area_contains(area, x, y):
     return area.layout_x <= x < area.layout_x + area.layout_w and area.layout_y <= y < area.layout_y + area.layout_h
 
 
+class TableGroupTableSummarySerializer(serializers.ModelSerializer):
+    area_name = serializers.CharField(source="area.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = DiningTable
+        fields = ("id", "name", "seats", "status", "area_name", "is_shareable")
+
+
+class TableGroupSerializer(serializers.ModelSerializer):
+    tables = TableGroupTableSummarySerializer(many=True, read_only=True)
+    table_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        write_only=True,
+        required=False,
+    )
+    primary_table_id = serializers.UUIDField(source="primary_table_id", read_only=True, allow_null=True)
+    total_seats = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TableGroup
+        fields = (
+            "id",
+            "name",
+            "kind",
+            "primary_table_id",
+            "tables",
+            "table_ids",
+            "total_seats",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "primary_table_id", "tables", "total_seats", "created_at", "updated_at")
+
+    def get_total_seats(self, obj):
+        return sum(t.seats for t in obj.tables.all())
+
+    def validate(self, attrs):
+        table_ids = attrs.get("table_ids")
+        kind = attrs.get("kind", getattr(self.instance, "kind", TableGroupKind.FAMILY))
+        if table_ids is not None:
+            tenant = get_request_tenant(self.context["request"])
+            tables = list(DiningTable.objects.filter(tenant=tenant, id__in=table_ids))
+            if len(tables) != len(set(table_ids)):
+                raise serializers.ValidationError({"table_ids": "One or more tables were not found."})
+            if kind == TableGroupKind.SHARED and len(tables) != 1:
+                raise serializers.ValidationError({"table_ids": "Shared seating groups must contain exactly one table."})
+            if kind in (TableGroupKind.FAMILY, TableGroupKind.COMBINED) and len(tables) < 2:
+                raise serializers.ValidationError(
+                    {"table_ids": "Family and combined groups need at least two tables."}
+                )
+            other_groups = DiningTable.objects.filter(tenant=tenant, id__in=table_ids).exclude(
+                group_id=self.instance.id if self.instance else None,
+            ).exclude(group__isnull=True)
+            if other_groups.exists():
+                names = ", ".join(t.name for t in other_groups[:5])
+                raise serializers.ValidationError({"table_ids": f"Already in another group: {names}"})
+        name = attrs.get("name", getattr(self.instance, "name", None))
+        if name is not None:
+            name = str(name).strip()
+            attrs["name"] = name
+            tenant = get_request_tenant(self.context["request"])
+            clash = TableGroup.objects.filter(tenant=tenant, name__iexact=name)
+            if self.instance:
+                clash = clash.exclude(id=self.instance.id)
+            if clash.exists():
+                raise serializers.ValidationError({"name": "A group with this name already exists."})
+        return attrs
+
+    def _apply_tables(self, group, table_ids):
+        tenant = get_request_tenant(self.context["request"])
+        DiningTable.objects.filter(tenant=tenant, group=group).update(group=None, is_shareable=False)
+        if not table_ids:
+            group.primary_table = None
+            group.save(update_fields=["primary_table", "updated_at"])
+            return
+        tables = list(DiningTable.objects.filter(tenant=tenant, id__in=table_ids).order_by("sort_order", "name"))
+        for table in tables:
+            table.group = group
+            table.is_shareable = group.kind == TableGroupKind.SHARED
+            table.save(update_fields=["group", "is_shareable", "updated_at"])
+        if not group.primary_table_id or group.primary_table_id not in table_ids:
+            group.primary_table = tables[0]
+            group.save(update_fields=["primary_table", "updated_at"])
+
+    def create(self, validated_data):
+        table_ids = validated_data.pop("table_ids", [])
+        tenant = get_request_tenant(self.context["request"])
+        validated_data["tenant"] = tenant
+        group = super().create(validated_data)
+        if table_ids:
+            self._apply_tables(group, table_ids)
+        return group
+
+    def update(self, instance, validated_data):
+        table_ids = validated_data.pop("table_ids", None)
+        group = super().update(instance, validated_data)
+        if table_ids is not None:
+            self._apply_tables(group, table_ids)
+        elif "kind" in validated_data:
+            is_shared = group.kind == TableGroupKind.SHARED
+            group.tables.update(is_shareable=is_shared)
+        return group
+
+
 class DiningTableSerializer(serializers.ModelSerializer):
     area_id = serializers.UUIDField(source="area.id", read_only=True, allow_null=True)
     area_name = serializers.CharField(source="area.name", read_only=True, allow_null=True)
     floor_id = serializers.SerializerMethodField()
+    group_id = serializers.UUIDField(source="group.id", read_only=True, allow_null=True)
+    group_name = serializers.CharField(source="group.name", read_only=True, allow_null=True)
+    group_kind = serializers.CharField(source="group.kind", read_only=True, allow_null=True)
+    group_primary_table_id = serializers.SerializerMethodField()
+    group_table_ids = serializers.SerializerMethodField()
+    group_table_names = serializers.SerializerMethodField()
 
     class Meta:
         model = DiningTable
@@ -160,11 +270,19 @@ class DiningTableSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "seats",
+            "is_shareable",
             "zone",
             "area",
             "area_id",
             "area_name",
             "floor_id",
+            "group",
+            "group_id",
+            "group_name",
+            "group_kind",
+            "group_primary_table_id",
+            "group_table_ids",
+            "group_table_names",
             "pos_x",
             "pos_y",
             "floor_x",
@@ -174,7 +292,33 @@ class DiningTableSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "floor_id", "created_at", "updated_at")
+        read_only_fields = (
+            "id",
+            "floor_id",
+            "group_id",
+            "group_name",
+            "group_kind",
+            "group_primary_table_id",
+            "group_table_ids",
+            "group_table_names",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_group_primary_table_id(self, obj):
+        if not obj.group_id or not obj.group.primary_table_id:
+            return None
+        return str(obj.group.primary_table_id)
+
+    def get_group_table_ids(self, obj):
+        if not obj.group_id:
+            return []
+        return [str(t.id) for t in obj.group.tables.order_by("sort_order", "name")]
+
+    def get_group_table_names(self, obj):
+        if not obj.group_id:
+            return []
+        return [t.name for t in obj.group.tables.order_by("sort_order", "name")]
 
     def get_floor_id(self, obj):
         if obj.area_id:
@@ -188,6 +332,11 @@ class DiningTableSerializer(serializers.ModelSerializer):
         if tenant is not None:
             self.fields["area"] = serializers.PrimaryKeyRelatedField(
                 queryset=FloorArea.objects.filter(tenant=tenant),
+                allow_null=True,
+                required=False,
+            )
+            self.fields["group"] = serializers.PrimaryKeyRelatedField(
+                queryset=TableGroup.objects.filter(tenant=tenant),
                 allow_null=True,
                 required=False,
             )
@@ -239,6 +388,13 @@ class DiningTableSerializer(serializers.ModelSerializer):
                 clash = clash.exclude(id=table_id)
             if clash.exists():
                 raise serializers.ValidationError({"name": "A table with this name already exists."})
+
+        is_shareable = attrs.get("is_shareable", getattr(self.instance, "is_shareable", False))
+        group = attrs.get("group", getattr(self.instance, "group", None))
+        if is_shareable and group is not None and group.kind != TableGroupKind.SHARED:
+            raise serializers.ValidationError(
+                {"is_shareable": "Shareable flag applies to standalone tables or shared groups only."}
+            )
 
         return attrs
 

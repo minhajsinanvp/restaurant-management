@@ -9,7 +9,6 @@ class Category(TenantOwnedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=128)
     sort_order = models.IntegerField(default=0)
-    active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -29,12 +28,19 @@ class MenuItem(TenantOwnedModel):
     price = models.IntegerField()
     image_url = models.URLField(blank=True, null=True)
     is_veg = models.BooleanField(default=True)
-    available = models.BooleanField(default=True)
+    available = models.BooleanField(
+        default=True,
+        help_text="Day-to-day 86 / available for ordering (separate from soft-delete is_active)",
+    )
+    is_favourite = models.BooleanField(
+        default=False,
+        help_text="Starred / special item shown in staff Favourites tab",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["category__sort_order", "name"]
+        ordering = ["-is_favourite", "category__sort_order", "name"]
 
     def __str__(self):
         return self.name
