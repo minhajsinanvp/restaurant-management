@@ -1,0 +1,11 @@
+{
+    "schema_version": 2,
+    "commit": "347345b11e2f27de7043c5dac4bb531f5541c344",
+    "indexed_at": "2026-08-30T12:57:18Z",
+    "project": "ordermate",
+    "nodes": 1020,
+    "edges": 3106,
+    "original_size": 4063232,
+    "compressed_size": 620356,
+    "compression_level": 9
+}

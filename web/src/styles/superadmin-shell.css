@@ -349,6 +349,64 @@ html:has(.superadmin-app) body {
   border-color: #c5c9f0;
 }
 
+.superadmin-app .badge-ok {
+  background: #e8f5ec;
+  color: #2f6b42;
+  border-color: #b8dfc4;
+}
+
+.superadmin-app .badge-bad {
+  background: #fdecea;
+  color: #a8382e;
+  border-color: #f0c4bf;
+}
+
+/* —— Audit log filters —— */
+.superadmin-app .audit-log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.superadmin-app .audit-log-count {
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.superadmin-app .audit-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.superadmin-app .chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--mute);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.superadmin-app .chip:hover {
+  border-color: var(--gold);
+  color: var(--text);
+}
+
+.superadmin-app .chip.is-active {
+  background: #eef0ff;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
 /* —— Confirm modal —— */
 .superadmin-app .confirm-backdrop {
   background: rgba(26, 29, 46, 0.4);

@@ -1,0 +1,44 @@
+---
+description: Use MCP Brain and codebase graph before broad exploration to save tokens
+alwaysApply: true
+---
+
+# OrderMate — MCP Brain & Codebase Graph
+
+Before reading many files or running wide grep searches, query stored project knowledge.
+
+## 1. MCP Brain (`user-brain-codesap`)
+
+Search or open these entities first:
+
+- **OrderMate Project** — repo path, git remote, demo creds, monorepo layout
+- **OrderMate Backend** — Django apps, API routes, local dev
+- **OrderMate Web** — Next.js routes, UI theme, key components
+- **OrderMate Mobile** — RN screens, staff login flow
+- **OrderMate Infra** — Docker, deploy, env vars
+
+```
+search_nodes: query "OrderMate"
+open_nodes: names ["OrderMate Project", "OrderMate Backend", ...]
+```
+
+Update brain when you learn durable facts (new deploy host, API change, theme decision) via `add_observations`.
+
+## 2. Codebase Structure (`user-codebase-structure`)
+
+Project name: **ordermate**
+
+Prefer graph tools over blind file walks:
+
+- `search_graph` — find symbols, routes, components
+- `trace_path` — callers/callees
+- `get_code_snippet` — exact source for a symbol
+- `get_architecture` — high-level orientation
+
+Re-index after large refactors: `index_repository` on this repo path.
+
+## 3. Token-saving workflow
+
+1. Brain search → 2. Graph search → 3. Read only the files you need
+
+Do not re-explore README, api_urls.py, brand.ts, or folder layout if brain/graph already answers the question.

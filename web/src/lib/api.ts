@@ -18,18 +18,15 @@ export function clearTokens() {
   localStorage.removeItem(REFRESH_KEY);
 }
 
-export async function apiFetch<T = unknown>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string>),
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(`${brand.apiUrl}${path}`, { ...options, headers });
+async function request<T = unknown>(url: string, options: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, options);
+  } catch {
+    throw new Error(
+      `Cannot reach API at ${brand.apiUrl}. Start the backend: cd backend && source .venv/bin/activate && USE_SQLITE=1 python manage.py runserver 8000`,
+    );
+  }
   if (res.status === 401) {
     clearTokens();
     if (typeof window !== "undefined") window.location.href = "/login";
@@ -43,17 +40,26 @@ export async function apiFetch<T = unknown>(
   return res.json();
 }
 
+export async function apiFetch<T = unknown>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  return request<T>(`${brand.apiUrl}${path}`, { ...options, headers });
+}
+
 export async function login(username: string, password: string) {
-  const res = await fetch(`${brand.apiUrl}/auth/login`, {
+  const data = await request<{ access: string; refresh: string }>(`${brand.apiUrl}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || "Login failed");
-  }
-  const data = await res.json();
   setTokens(data.access, data.refresh);
   return data;
 }

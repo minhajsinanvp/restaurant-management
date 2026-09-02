@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { AuditLogTable } from "@/components/superadmin/AuditLogTable";
 import { SuperAdminGuard } from "@/components/superadmin/SuperAdminGuard";
 import {
   AuditLogEntry,
@@ -36,38 +37,10 @@ export default function RestaurantLogsPage() {
           <p className="page-lede">Loading audit logs…</p>
         )}
       </div>
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Action</th>
-              <th>Message</th>
-              <th>User</th>
-              <th>IP</th>
-            </tr>
-          </thead>
-          <tbody>
-            {logs.length === 0 ? (
-              <tr><td colSpan={5}>No logs yet for this account.</td></tr>
-            ) : (
-              logs.map((log) => (
-                <tr key={log.id}>
-                  <td>
-                    {new Date(log.created_at).toLocaleString("en-IN", {
-                      day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
-                    })}
-                  </td>
-                  <td><span className="badge">{log.action}</span></td>
-                  <td>{log.message}</td>
-                  <td>{log.user_username ?? "—"}</td>
-                  <td className="mono">{log.ip_address ?? "—"}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <AuditLogTable
+        logs={logs}
+        emptyMessage="No logs yet for this account. Actions like orders, menu edits, billing, and staff changes will appear here."
+      />
     </SuperAdminGuard>
   );
 }

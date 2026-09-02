@@ -5,6 +5,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.accounts.models import Role
 from apps.accounts.permissions import IsTenantAdmin, IsTenantStaff
 from apps.billing.models import RestaurantSettings
 from apps.catalog.models import MenuItem
@@ -87,7 +88,10 @@ class OrderViewSet(TenantScopedViewSet):
             tenant=tenant,
             user=request.user,
             action="order.created",
-            message=f"Order placed for table {table.name} ({len(data['items'])} items)",
+            message=(
+                f"Order placed for table {table.name} ({len(data['items'])} items)"
+                + (" by admin" if request.user.role == Role.ADMIN else "")
+            ),
             resource_type="order",
             resource_id=order.id,
             metadata={"table": table.name, "item_count": len(data["items"])},

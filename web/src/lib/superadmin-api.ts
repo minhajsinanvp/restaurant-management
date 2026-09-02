@@ -146,6 +146,8 @@ export type AuditLogEntry = {
   id: string;
   action: string;
   message: string;
+  resource_type: string;
+  resource_id: string;
   user_name: string | null;
   user_username: string | null;
   tenant_name: string | null;

@@ -9,6 +9,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.accounts.models import Role, User
 from apps.accounts.validators import restaurant_username_taken
+from apps.tenants.logging import log_action
 from apps.tenants.viewsets import get_request_tenant
 
 
@@ -73,13 +74,23 @@ class AdminLoginView(APIView):
         try:
             user = qs.get()
         except User.DoesNotExist:
+            log_action(
+                action="auth.admin_login_failed",
+                message=f"Failed admin login for username '{username}'",
+                request=request,
+            )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
         if not user.check_password(password):
+            log_action(
+                tenant=user.tenant,
+                action="auth.admin_login_failed",
+                message=f"Failed admin login for '{username}' (wrong password)",
+                request=request,
+            )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
         user.last_login_at = datetime.now(timezone.utc)
         user.save(update_fields=["last_login_at"])
 
-        from apps.tenants.logging import log_action
         log_action(
             tenant=user.tenant,
             user=user,
@@ -100,14 +111,24 @@ class SuperAdminLoginView(APIView):
         try:
             user = User.objects.get(username=username, role=Role.SUPERADMIN, active=True)
         except User.DoesNotExist:
+            log_action(
+                action="auth.superadmin_login_failed",
+                message=f"Failed superadmin login for username '{username}'",
+                request=request,
+            )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
         if not user.check_password(password):
+            log_action(
+                user=user,
+                action="auth.superadmin_login_failed",
+                message=f"Failed superadmin login for '{username}' (wrong password)",
+                request=request,
+            )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
 
         user.last_login_at = datetime.now(timezone.utc)
         user.save(update_fields=["last_login_at"])
 
-        from apps.tenants.logging import log_action
         log_action(
             user=user,
             action="auth.superadmin_login",
@@ -130,6 +151,11 @@ class StaffLoginView(APIView):
             qs = qs.filter(tenant__slug=tenant_slug)
         users = list(qs.select_related("tenant"))
         if len(users) == 0:
+            log_action(
+                action="auth.staff_login_failed",
+                message=f"Failed staff login for username '{username}'",
+                request=request,
+            )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
         if len(users) > 1:
             return Response(
@@ -138,11 +164,16 @@ class StaffLoginView(APIView):
             )
         user = users[0]
         if not user.pin_hash or not check_password(pin, user.pin_hash):
+            log_action(
+                tenant=user.tenant,
+                action="auth.staff_login_failed",
+                message=f"Failed staff login for '{username}' (wrong PIN)",
+                request=request,
+            )
             return Response({"detail": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
         user.last_login_at = datetime.now(timezone.utc)
         user.save(update_fields=["last_login_at"])
 
-        from apps.tenants.logging import log_action
         log_action(
             tenant=user.tenant,
             user=user,

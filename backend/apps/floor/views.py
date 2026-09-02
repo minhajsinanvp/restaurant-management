@@ -7,6 +7,7 @@ from apps.floor.serializers import (
     FloorAreaSerializer,
     RestaurantFloorSerializer,
 )
+from apps.tenants.logging import log_action
 from apps.tenants.viewsets import TenantScopedViewSet
 
 
@@ -36,6 +37,17 @@ class FloorAreaViewSet(TenantScopedViewSet):
             raise ValidationError(
                 {"detail": "Cannot remove this area while a table is occupied or billing. Clear those tables first."}
             )
+        table_count = instance.tables.count()
+        log_action(
+            tenant=instance.tenant,
+            user=self.request.user,
+            action="floorarea.deleted",
+            message=f"Floor area '{instance.name}' removed ({table_count} tables)",
+            resource_type="floorarea",
+            resource_id=instance.id,
+            metadata={"tables_removed": table_count},
+            request=self.request,
+        )
         instance.tables.all().delete()
         instance.delete()
 
