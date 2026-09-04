@@ -12,7 +12,7 @@ import { NativeModules, Platform } from "react-native";
  */
 function resolveApiUrl(): string {
   if (!__DEV__) {
-    return "https://api.example.com/api"; // replace for production builds
+    return "https://meelmate.in/api";
   }
 
   const scriptURL: string | undefined = NativeModules.SourceCode?.scriptURL;
