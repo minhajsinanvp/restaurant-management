@@ -142,7 +142,7 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
         const [t, m, s] = await Promise.all([
           apiFetch<Paginated<FloorTable> | FloorTable[]>("/tables/"),
           apiFetch<Paginated<MenuItem> | MenuItem[]>("/menu-items/"),
-          apiFetch<Settings>("/settings").catch(() => ({ tax_percent: 5 })),
+          apiFetch<Settings>("/settings").catch((): Settings => ({ tax_percent: 5 })),
         ]);
         if (cancelled) return;
         setTables(

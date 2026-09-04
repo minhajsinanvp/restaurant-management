@@ -67,7 +67,7 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
     const [t, o, s] = await Promise.all([
       apiFetch<Paginated<Table> | Table[]>("/tables/"),
       apiFetch<Paginated<Order> | Order[]>("/orders/"),
-      apiFetch<Settings>("/settings").catch(() => ({ tax_percent: 5, tax_inclusive: false })),
+      apiFetch<Settings>("/settings").catch((): Settings => ({ tax_percent: 5, tax_inclusive: false })),
     ]);
     setTables(unwrapList(t));
     setOrders(unwrapList(o));
