@@ -6,9 +6,11 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
+import { cartLineKey, type Portion } from "./portions";
 
 export type CartLine = {
   menuItemId: string;
+  portion: Portion;
   name: string;
   unitPrice: number;
   qty: number;
@@ -22,9 +24,9 @@ type CartState = {
   orderNote: string;
   total: number;
   count: number;
-  /** Fast qty lookup: menuItemId -> qty */
+  /** Fast qty lookup: menuItemId -> total qty across portions */
   qtyById: Record<string, number>;
-  /** Fast note lookup: menuItemId -> note */
+  /** Fast note lookup: menuItemId -> note from first line with a note */
   noteById: Record<string, string>;
 };
 
@@ -33,8 +35,12 @@ type CartActions = {
   /** Assign table and optionally seed cart with first menu item (atomic). */
   beginOrder: (id: string, name: string, firstItem?: Omit<CartLine, "qty">) => void;
   add: (item: Omit<CartLine, "qty">, qty?: number) => void;
-  setQty: (menuItemId: string, qty: number | ((current: number) => number)) => void;
-  setLineNote: (menuItemId: string, note: string) => void;
+  setQty: (
+    menuItemId: string,
+    qty: number | ((current: number) => number),
+    portion?: Portion,
+  ) => void;
+  setLineNote: (menuItemId: string, note: string, portion?: Portion) => void;
   setOrderNote: (note: string) => void;
   clear: () => void;
   clearLines: () => void;
@@ -51,10 +57,19 @@ function derive(lines: CartLine[]) {
   for (const l of lines) {
     total += l.unitPrice * l.qty;
     count += l.qty;
-    qtyById[l.menuItemId] = l.qty;
-    if (l.note) noteById[l.menuItemId] = l.note;
+    qtyById[l.menuItemId] = (qtyById[l.menuItemId] || 0) + l.qty;
+    if (l.note && !noteById[l.menuItemId]) noteById[l.menuItemId] = l.note;
   }
   return { total, count, qtyById, noteById };
+}
+
+function findLineIndex(
+  lines: CartLine[],
+  menuItemId: string,
+  portion: Portion = "FULL",
+) {
+  const key = cartLineKey(menuItemId, portion);
+  return lines.findIndex((l) => cartLineKey(l.menuItemId, l.portion) === key);
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -76,43 +91,67 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setTableId(id);
     setTableName(name);
     setOrderNoteState("");
-    setLines(firstItem ? [{ ...firstItem, qty: 1 }] : []);
+    setLines(
+      firstItem
+        ? [{ ...firstItem, portion: firstItem.portion || "FULL", qty: 1 }]
+        : [],
+    );
   }, []);
 
   const add = useCallback((item: Omit<CartLine, "qty">, qty = 1) => {
+    const portion = item.portion || "FULL";
     setLines((prev) => {
-      const i = prev.findIndex((l) => l.menuItemId === item.menuItemId);
-      if (i === -1) return [...prev, { ...item, qty }];
+      const i = findLineIndex(prev, item.menuItemId, portion);
+      if (i === -1) return [...prev, { ...item, portion, qty }];
       const next = prev.slice();
       next[i] = { ...next[i], qty: next[i].qty + qty };
       return next;
     });
   }, []);
 
-  const setQty = useCallback((menuItemId: string, qty: number | ((current: number) => number)) => {
-    setLines((prev) => {
-      const i = prev.findIndex((l) => l.menuItemId === menuItemId);
-      const current = i === -1 ? 0 : prev[i].qty;
-      const nextQty = typeof qty === "function" ? qty(current) : qty;
-      if (nextQty <= 0) return prev.filter((l) => l.menuItemId !== menuItemId);
-      if (i === -1) return prev;
-      if (prev[i].qty === nextQty) return prev;
-      const next = prev.slice();
-      next[i] = { ...next[i], qty: nextQty };
-      return next;
-    });
-  }, []);
+  const setQty = useCallback(
+    (
+      menuItemId: string,
+      qty: number | ((current: number) => number),
+      portion: Portion = "FULL",
+    ) => {
+      setLines((prev) => {
+        // If portion omitted as FULL but only other portions exist, adjust first line for item
+        let i = findLineIndex(prev, menuItemId, portion);
+        if (i === -1 && portion === "FULL") {
+          i = prev.findIndex((l) => l.menuItemId === menuItemId);
+        }
+        const current = i === -1 ? 0 : prev[i].qty;
+        const nextQty = typeof qty === "function" ? qty(current) : qty;
+        if (nextQty <= 0) {
+          if (i === -1) return prev;
+          const dropKey = cartLineKey(prev[i].menuItemId, prev[i].portion);
+          return prev.filter((l) => cartLineKey(l.menuItemId, l.portion) !== dropKey);
+        }
+        if (i === -1) return prev;
+        if (prev[i].qty === nextQty) return prev;
+        const next = prev.slice();
+        next[i] = { ...next[i], qty: nextQty };
+        return next;
+      });
+    },
+    [],
+  );
 
-  const setLineNote = useCallback((menuItemId: string, note: string) => {
-    setLines((prev) => {
-      const i = prev.findIndex((l) => l.menuItemId === menuItemId);
-      if (i === -1) return prev;
-      if ((prev[i].note || "") === note) return prev;
-      const next = prev.slice();
-      next[i] = { ...next[i], note: note || undefined };
-      return next;
-    });
-  }, []);
+  const setLineNote = useCallback(
+    (menuItemId: string, note: string, portion: Portion = "FULL") => {
+      setLines((prev) => {
+        let i = findLineIndex(prev, menuItemId, portion);
+        if (i === -1) i = prev.findIndex((l) => l.menuItemId === menuItemId);
+        if (i === -1) return prev;
+        if ((prev[i].note || "") === note) return prev;
+        const next = prev.slice();
+        next[i] = { ...next[i], note: note || undefined };
+        return next;
+      });
+    },
+    [],
+  );
 
   const setOrderNote = useCallback((note: string) => {
     setOrderNoteState(note);

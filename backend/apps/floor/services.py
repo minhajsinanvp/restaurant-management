@@ -1,5 +1,28 @@
 from apps.floor.models import DiningTable, TableGroup, TableGroupKind, TableStatus
 
+COUNTER_TABLE_NAME = "Counter"
+
+
+def ensure_counter_table(tenant) -> DiningTable:
+    """Walk-in / shop-counter sales land on a shared virtual table."""
+    table = DiningTable.objects.filter(tenant=tenant, name__iexact=COUNTER_TABLE_NAME).first()
+    if table:
+        if not table.is_shareable:
+            table.is_shareable = True
+            table.save(update_fields=["is_shareable", "updated_at"])
+        return table
+    return DiningTable.objects.create(
+        tenant=tenant,
+        name=COUNTER_TABLE_NAME,
+        seats=1,
+        is_shareable=True,
+        status=TableStatus.FREE,
+        sort_order=9999,
+        zone="COUNTER",
+        floor_x=0,
+        floor_y=0,
+    )
+
 
 def tables_in_group(table: DiningTable) -> list[DiningTable]:
     if table.group_id:

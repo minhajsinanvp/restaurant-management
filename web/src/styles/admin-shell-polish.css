@@ -53,24 +53,34 @@ html:has(.admin-app.admin-theme-warm) body {
 }
 
 .admin-app.admin-theme-warm .sidebar-brand {
-  padding: 20px 16px 16px;
+  padding: 16px 14px 14px;
   border-bottom: 1px solid var(--sidebar-line);
 }
 
-.admin-app.admin-theme-warm .sidebar-brand strong {
-  display: block;
-  font-size: 17px;
+.admin-app.admin-theme-warm .sidebar-brand .brand-mark {
+  gap: 10px;
+}
+
+.admin-app.admin-theme-warm .sidebar-brand .brand-mark-img {
+  width: 32px !important;
+  height: 32px !important;
+  max-width: 32px;
+  background: #000;
+  border-radius: 50%;
+}
+
+.admin-app.admin-theme-warm .sidebar-brand .brand-mark-text strong {
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--sidebar-text);
 }
 
-.admin-app.admin-theme-warm .sidebar-brand span {
-  display: block;
-  margin-top: 4px;
-  font-size: 10.5px;
+.admin-app.admin-theme-warm .sidebar-brand .brand-mark-text span {
+  margin-top: 1px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--gold);
 }

@@ -12,6 +12,8 @@ type Props = {
   secondaryLabel?: string;
   onSecondary?: () => void;
   tone?: "default" | "danger";
+  /** Green check styling for successful saves / posts. */
+  variant?: "default" | "success";
   children?: ReactNode;
 };
 
@@ -26,6 +28,7 @@ export function AppDialog({
   secondaryLabel,
   onSecondary,
   tone = "default",
+  variant = "default",
   children,
 }: Props) {
   useEffect(() => {
@@ -42,13 +45,20 @@ export function AppDialog({
   return (
     <div className="app-dialog-root" role="presentation" onMouseDown={onClose}>
       <div
-        className="app-dialog-card"
+        className={`app-dialog-card${variant === "success" ? " is-success" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="app-dialog-title"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <h2 id="app-dialog-title" className="app-dialog-title">{title}</h2>
+        {variant === "success" ? (
+          <div className="app-dialog-success-icon" aria-hidden>
+            <span className="material-symbols-outlined">check</span>
+          </div>
+        ) : null}
+        <h2 id="app-dialog-title" className="app-dialog-title">
+          {title}
+        </h2>
         {message ? <p className="app-dialog-msg">{message}</p> : null}
         {children}
         <div className="app-dialog-actions">

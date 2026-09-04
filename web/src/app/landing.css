@@ -18,12 +18,20 @@
 }
 
 .landing-company {
-  margin: 0 0 0.75rem;
+  margin: 0.75rem 0 0.75rem;
   font-size: 0.8125rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #6b6560;
+}
+
+.landing-logo {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
 }
 
 .landing-title {

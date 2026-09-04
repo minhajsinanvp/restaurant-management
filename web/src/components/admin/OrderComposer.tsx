@@ -14,14 +14,24 @@ import {
   selectionLabel,
 } from "@/components/admin/TableGroupsManager";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
+import {
+  cartLineKey,
+  hasVariablePortions,
+  lineDisplayName,
+  type Portion,
+} from "@/lib/portions";
 import { useHoldRepeat } from "@/lib/useHoldRepeat";
 import { OrderSentPanel } from "@/components/ui/OrderSentPanel";
+import { PortionPicker } from "@/components/admin/PortionPicker";
 import "@/styles/order-composer.css";
 
 type MenuItem = {
   id: string;
   name: string;
   price: number;
+  price_half?: number | null;
+  price_three_quarter?: number | null;
+  price_quarter?: number | null;
   available: boolean;
   is_veg: boolean;
   category_id: string;
@@ -31,6 +41,7 @@ type MenuItem = {
 
 type CartLine = {
   menuItemId: string;
+  portion: Portion;
   name: string;
   unitPrice: number;
   qty: number;
@@ -45,6 +56,8 @@ type Props = {
   onCreated?: () => void;
   /** Skip table pick and open menu for this table. */
   initialTableId?: string | null;
+  /** From billing: add to open table, then return to bill (no floor sent screen). */
+  mode?: "new" | "add-items";
 };
 
 function HoldAddButton({
@@ -54,22 +67,26 @@ function HoldAddButton({
   item: MenuItem;
   onAdd: (item: MenuItem) => void;
 }) {
+  const multi = hasVariablePortions(item);
   const hold = useHoldRepeat(() => onAdd(item));
+  const handlers = multi ? { onClick: () => onAdd(item) } : hold;
   return (
     <button
       type="button"
-      className="order-menu-item"
-      {...hold}
-      title="Tap or hold to add more"
+      className={`order-menu-item${multi ? " has-portions" : ""}`}
+      {...handlers}
+      title={multi ? "Tap to choose plate size" : "Tap or hold to add more"}
     >
       <span className="order-menu-item-name">
-        {item.name}
+        <span className="order-menu-item-title">{item.name}</span>
         <span className={`order-diet-tag${item.is_veg ? " is-veg" : " is-nonveg"}`}>
           {item.is_veg ? "Veg" : "Non-veg"}
         </span>
       </span>
-      <span className="order-menu-item-price">₹{item.price}</span>
-      <span className="material-symbols-outlined">add_circle</span>
+      <span className="order-menu-item-foot">
+        <span className="order-menu-item-price">₹{item.price}</span>
+        <span className="material-symbols-outlined">add_circle</span>
+      </span>
     </button>
   );
 }
@@ -96,6 +113,7 @@ export function OrderComposer({
   onClose,
   onCreated,
   initialTableId = null,
+  mode = "new",
 }: Props) {
   const [step, setStep] = useState<Step>("table");
   const [floors, setFloors] = useState<RestaurantFloor[]>([]);
@@ -113,6 +131,7 @@ export function OrderComposer({
   const [error, setError] = useState("");
   const [rotated, setRotated] = useState(false);
   const [booting, setBooting] = useState(false);
+  const [portionItem, setPortionItem] = useState<MenuItem | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [sent, setSent] = useState<{
     id: string;
@@ -264,26 +283,44 @@ export function OrderComposer({
   const cartTotal = cart.reduce((sum, line) => sum + line.unitPrice * line.qty, 0);
   const cartCount = cart.reduce((sum, line) => sum + line.qty, 0);
 
-  function addItem(item: MenuItem) {
+  function addPortion(item: MenuItem, portion: Portion, unitPrice: number) {
     setError("");
+    const safePortion = portion || "FULL";
+    const name = lineDisplayName(item.name, safePortion);
     setCart((prev) => {
-      const existing = prev.find((l) => l.menuItemId === item.id);
+      const key = cartLineKey(item.id, safePortion);
+      const existing = prev.find(
+        (l) => cartLineKey(l.menuItemId, l.portion || "FULL") === key,
+      );
       if (existing) {
         return prev.map((l) =>
-          l.menuItemId === item.id ? { ...l, qty: l.qty + 1 } : l,
+          cartLineKey(l.menuItemId, l.portion || "FULL") === key
+            ? { ...l, qty: l.qty + 1 }
+            : l,
         );
       }
       return [
         ...prev,
-        { menuItemId: item.id, name: item.name, unitPrice: item.price, qty: 1 },
+        { menuItemId: item.id, portion: safePortion, name, unitPrice, qty: 1 },
       ];
     });
   }
 
-  function setQty(menuItemId: string, qty: number) {
+  function addItem(item: MenuItem) {
+    if (hasVariablePortions(item)) {
+      setPortionItem(item);
+      return;
+    }
+    addPortion(item, "FULL", item.price);
+  }
+
+  function setQty(menuItemId: string, portion: Portion, qty: number) {
+    const key = cartLineKey(menuItemId, portion);
     setCart((prev) => {
-      if (qty <= 0) return prev.filter((l) => l.menuItemId !== menuItemId);
-      return prev.map((l) => (l.menuItemId === menuItemId ? { ...l, qty } : l));
+      if (qty <= 0) return prev.filter((l) => cartLineKey(l.menuItemId, l.portion) !== key);
+      return prev.map((l) =>
+        cartLineKey(l.menuItemId, l.portion) === key ? { ...l, qty } : l,
+      );
     });
   }
 
@@ -310,6 +347,7 @@ export function OrderComposer({
             name: line.name,
             unit_price: line.unitPrice,
             qty: line.qty,
+            portion: line.portion,
           })),
         }),
       });
@@ -317,6 +355,12 @@ export function OrderComposer({
       onCreated?.();
       setCart([]);
       setNote("");
+      if (mode === "add-items") {
+        // Return straight to the bill — no “Order sent” detour.
+        resetComposer();
+        onClose();
+        return;
+      }
       setSent({
         id: created.id,
         tableName: created.table_name || tableLabel,
@@ -356,16 +400,20 @@ export function OrderComposer({
     selectionLabel(selectedTable) || selectedTable?.name || "table";
 
   return (
-    <section className="order-composer panel">
+    <section className={`order-composer panel${mode === "add-items" ? " is-add-items" : ""}`}>
       <div className="panel-toolbar order-composer-head">
         <div>
-          <strong className="section-title">New order</strong>
+          <strong className="section-title">
+            {mode === "add-items" ? "Add items to bill" : "New order"}
+          </strong>
           <p className="meta-line">
             {booting
               ? "Loading…"
               : step === "table"
                 ? "Step 1 — choose a table"
-                : `Add items · ${tableLabel} · tap or hold to add qty`}
+                : mode === "add-items"
+                  ? `${tableLabel} · tap or hold to add · then Send to kitchen`
+                  : `Add items · ${tableLabel} · tap or hold to add qty`}
           </p>
         </div>
         <div className="order-composer-head-actions">
@@ -375,20 +423,22 @@ export function OrderComposer({
             </button>
           ) : null}
           <button type="button" className="btn btn-ghost" onClick={handleClose}>
-            Cancel
+            {mode === "add-items" ? "Back to bill" : "Cancel"}
           </button>
         </div>
       </div>
 
-      <div className="order-composer-steps" aria-label="Order steps">
-        <span className={`order-step${step === "table" ? " is-active" : " is-done"}`}>1. Table</span>
-        <span className="order-step-sep" />
-        <span className={`order-step${step === "menu" ? " is-active" : ""}`}>2. Menu</span>
-      </div>
+      {mode === "new" ? (
+        <div className="order-composer-steps" aria-label="Order steps">
+          <span className={`order-step${step === "table" ? " is-active" : " is-done"}`}>1. Table</span>
+          <span className="order-step-sep" />
+          <span className={`order-step${step === "menu" ? " is-active" : ""}`}>2. Menu</span>
+        </div>
+      ) : null}
 
       {error ? <p className="order-composer-error">{error}</p> : null}
 
-      {step === "table" ? (
+      {step === "table" && mode !== "add-items" ? (
         <div className="order-composer-step order-composer-step-table">
           {floors.length > 1 ? (
             <div className="fp-floor-tabs order-composer-tabs">
@@ -536,7 +586,7 @@ export function OrderComposer({
             ) : (
               <ul className="order-cart-lines">
                 {cart.map((line) => (
-                  <li key={line.menuItemId}>
+                  <li key={cartLineKey(line.menuItemId, line.portion)}>
                     <div className="order-cart-line-info">
                       <strong>{line.name}</strong>
                       <span>₹{line.unitPrice} each</span>
@@ -545,13 +595,13 @@ export function OrderComposer({
                       <HoldQtyButton
                         label="remove"
                         ariaLabel="Decrease"
-                        onStep={() => setQty(line.menuItemId, line.qty - 1)}
+                        onStep={() => setQty(line.menuItemId, line.portion, line.qty - 1)}
                       />
                       <span>{line.qty}</span>
                       <HoldQtyButton
                         label="add"
                         ariaLabel="Increase"
-                        onStep={() => setQty(line.menuItemId, line.qty + 1)}
+                        onStep={() => setQty(line.menuItemId, line.portion, line.qty + 1)}
                       />
                     </div>
                     <span className="order-cart-line-total">₹{line.unitPrice * line.qty}</span>
@@ -576,12 +626,24 @@ export function OrderComposer({
                 <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
               </div>
               <button type="submit" className="btn btn-primary" disabled={submitting || cart.length === 0}>
-                {submitting ? "Sending…" : "Send to kitchen"}
+                {submitting
+                  ? "Sending…"
+                  : mode === "add-items"
+                    ? "Add to bill"
+                    : "Send to kitchen"}
               </button>
             </div>
           </div>
         </form>
       )}
+      {portionItem ? (
+        <PortionPicker
+          item={portionItem}
+          open
+          onClose={() => setPortionItem(null)}
+          onPick={(portion, price) => addPortion(portionItem, portion, price)}
+        />
+      ) : null}
     </section>
   );
 }

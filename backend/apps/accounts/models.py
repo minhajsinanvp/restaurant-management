@@ -18,7 +18,18 @@ class StaffDuty(models.TextChoices):
     """Mobile app job — only applies when role=STAFF."""
     FLOOR = "FLOOR", "Floor"  # take orders; see status; no serve actions
     SERVER = "SERVER", "Server"  # Served / Unserved board
-    KITCHEN = "KITCHEN", "Kitchen"  # kitchen tickets only
+    # Legacy — treated as FLOOR. Kept so old rows still load.
+    KITCHEN = "KITCHEN", "Kitchen (legacy)"
+
+
+def normalize_staff_duty(duty: str | None) -> str:
+    """Map legacy KITCHEN to FLOOR; kitchen ticket board removed."""
+    if not duty:
+        return StaffDuty.FLOOR
+    d = str(duty).upper()
+    if d == StaffDuty.SERVER:
+        return StaffDuty.SERVER
+    return StaffDuty.FLOOR
 
 
 class UserQuerySet(SoftDeleteQuerySet):
@@ -69,7 +80,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         max_length=16,
         choices=StaffDuty.choices,
         default=StaffDuty.FLOOR,
-        help_text="FLOOR = take orders; SERVER = Served/Unserved; KITCHEN = kitchen tickets only",
+        help_text="FLOOR = take orders; SERVER = Served/Unserved (kitchen duty retired)",
     )
     is_active = models.BooleanField(
         default=True,

@@ -13,17 +13,26 @@
   margin-bottom: 20px;
 }
 
+.serve-top-brand .brand-mark-text strong {
+  color: #f3eee6;
+}
+
+.serve-top-brand .brand-mark-text span {
+  color: #c4a574;
+}
+
+.serve-top-brand p,
+.serve-top p {
+  margin: 8px 0 0;
+  color: #cfc4b6;
+  font-size: 14px;
+}
+
 .serve-top h1 {
   margin: 0;
   font-size: 28px;
   font-weight: 750;
   color: #f3eee6;
-}
-
-.serve-top p {
-  margin: 6px 0 0;
-  color: #cfc4b6;
-  font-size: 14px;
 }
 
 .serve-empty {

@@ -41,7 +41,7 @@ Restaurant: **Big Day Cafe** · code / slug: `bigdaycafe`
 | PIN | `1234` |
 | Restaurant | `bigdaycafe` |
 
-Serve board only — Served / Unserved, no prices, no admin menu. Use the server board login (separate from admin).
+Serve board only — Served / Unserved when food is out. No kitchen staff login; kitchen uses print tickets.
 
 ---
 
@@ -51,9 +51,9 @@ Same restaurant: **bigdaycafe** · PIN **1234** for all demo staff.
 
 | Username | Duty | App |
 |----------|------|-----|
-| `arjun` | Floor | Tables + Menu + Orders (see status, take new orders — no Taken/Served) |
+| `arjun` | Floor | Tables + Menu + Orders |
 | `meera` | Server | **Serve board only** (Served / Unserved) — no tables or menu |
-| `ravi` | Kitchen | Tables + Menu + Kitchen tickets (tap ticket for full items) |
+| `ravi` | Floor | Tables + Menu + Orders (same as floor) |
 
 **API:** `POST /api/auth/staff-login`
 
@@ -67,7 +67,7 @@ Admin       admin / admin123          → admin login
 Server web  meera / 1234              → server board login
 Floor       arjun / 1234              mobile
 Server      meera / 1234              mobile
-Kitchen     ravi / 1234               mobile
+Floor       ravi / 1234               mobile
 ```
 
 ## Reset / recreate

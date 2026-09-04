@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ServeGuard } from "@/components/serve/ServeGuard";
+import { BrandMark } from "@/components/BrandMark";
 import {
   apiFetch,
   getSessionUser,
@@ -92,8 +93,8 @@ function ServeBoardInner() {
   return (
     <div className="serve-app">
       <header className="serve-top">
-        <div>
-          <h1>Serve board</h1>
+        <div className="serve-top-brand">
+          <BrandMark size={40} subtitle="Serve board" />
           <p>
             {user?.name || "Server"} · {unservedCount} unserved · {servedCount} served
           </p>

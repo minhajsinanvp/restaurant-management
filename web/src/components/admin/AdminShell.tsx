@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { brand } from "@/brand";
 import { AdminGlobalSearch } from "@/components/admin/AdminGlobalSearch";
+import { BrandMark } from "@/components/BrandMark";
 import { OrderComposer } from "@/components/admin/OrderComposer";
 import { apiFetch, logout } from "@/lib/api";
 import "@/styles/admin-shell-polish.css";
@@ -75,8 +75,7 @@ export function AdminShell({
       />
       <aside className={`sidebar${navOpen ? " is-open" : ""}`} id="admin-sidebar">
         <div className="sidebar-brand">
-          <strong>{brand.name}</strong>
-          <span>Manager portal</span>
+          <BrandMark size={32} subtitle="Manager portal" />
         </div>
         <nav className="sidebar-nav">
           {NAV.map((item) => {
@@ -99,7 +98,7 @@ export function AdminShell({
           <button
             type="button"
             className="nav-link admin-logout"
-            onClick={logout}
+            onClick={() => logout()}
           >
             <span className="material-symbols-outlined">power_settings_new</span>
             Logout

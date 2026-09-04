@@ -17,7 +17,6 @@ type Staff = {
 const DUTY_LABEL: Record<string, string> = {
   FLOOR: "Floor — take orders",
   SERVER: "Server — Served / Unserved",
-  KITCHEN: "Kitchen — tickets only",
 };
 
 const emptyForm = { name: "", username: "", pin: "", duty: "FLOOR" };
@@ -58,7 +57,7 @@ export default function StaffPage() {
       <div className="page-head">
         <div>
           <h1>Staff</h1>
-          <p>Floor takes orders · Server marks Served/Unserved · Kitchen sees tickets only</p>
+          <p>Floor takes orders · Server marks Served when food is out · kitchen gets print tickets only</p>
         </div>
         <button
           className="btn btn-primary"
@@ -88,13 +87,12 @@ export default function StaffPage() {
                 <td>{s.username}</td>
                 <td>
                   <select
-                    value={s.duty || "FLOOR"}
+                    value={s.duty === "SERVER" ? "SERVER" : "FLOOR"}
                     onChange={(e) => setDuty(s.id, e.target.value)}
                     aria-label={`Duty for ${s.name}`}
                   >
                     <option value="FLOOR">Floor</option>
                     <option value="SERVER">Server</option>
-                    <option value="KITCHEN">Kitchen</option>
                   </select>
                 </td>
                 <td>
@@ -136,7 +134,6 @@ export default function StaffPage() {
           <select value={form.duty} onChange={(e) => setForm({ ...form, duty: e.target.value })}>
             <option value="FLOOR">{DUTY_LABEL.FLOOR}</option>
             <option value="SERVER">{DUTY_LABEL.SERVER}</option>
-            <option value="KITCHEN">{DUTY_LABEL.KITCHEN}</option>
           </select>
         </div>
         <div className="field">

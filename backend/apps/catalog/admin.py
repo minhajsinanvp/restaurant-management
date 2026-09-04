@@ -18,7 +18,18 @@ class CategoryAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
 
 @admin.register(MenuItem)
 class MenuItemAdmin(SoftDeleteAdminMixin, admin.ModelAdmin):
-    list_display = ("name", "category", "tenant", "price", "available", "is_favourite", "is_active")
+    list_display = (
+        "name",
+        "category",
+        "tenant",
+        "price",
+        "price_half",
+        "price_three_quarter",
+        "price_quarter",
+        "available",
+        "is_favourite",
+        "is_active",
+    )
     list_filter = ("is_active", "available", "is_favourite", "tenant")
     search_fields = ("name",)
     actions = ("restore_selected",)

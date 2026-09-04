@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BrandMark } from "@/components/BrandMark";
 import { superadminLogout } from "@/lib/superadmin-api";
 import "@/styles/admin-pos.css";
 import "@/styles/superadmin-shell.css";
@@ -54,8 +55,7 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
     <div className="app superadmin-app">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <strong>OrderMate</strong>
-          <span>Platform admin</span>
+          <BrandMark size={32} subtitle="Platform admin" />
         </div>
         <nav className="sidebar-nav">
           {NAV.map((item) => {

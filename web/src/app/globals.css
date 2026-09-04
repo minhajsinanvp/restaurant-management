@@ -15,3 +15,52 @@ body {
   background: var(--paper);
   color: var(--ink);
 }
+
+.brand-mark {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand-mark-img {
+  flex-shrink: 0;
+  width: auto !important;
+  height: auto !important;
+  max-width: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #000;
+}
+
+.brand-mark-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brand-mark-text strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.brand-mark-text span {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Dashboard sidebars — compact lockup (icon + MeelMate) */
+.sidebar-brand .brand-mark-img {
+  width: 32px !important;
+  height: 32px !important;
+  max-width: 32px !important;
+}
+

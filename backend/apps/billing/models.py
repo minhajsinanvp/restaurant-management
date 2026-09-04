@@ -21,6 +21,20 @@ class RestaurantSettings(SoftDeleteModel):
     gstin = models.CharField(max_length=32, blank=True, null=True)
     currency = models.CharField(max_length=8, default="INR")
     tax_percent = models.FloatField(default=5.0)
+    tax_inclusive = models.BooleanField(
+        default=False,
+        help_text="If true, menu prices already include tax. If false, tax is added on top.",
+    )
+    cgst_percent = models.FloatField(
+        default=2.5,
+        help_text="Central GST % (usually half of total GST).",
+    )
+    sgst_percent = models.FloatField(
+        default=2.5,
+        help_text="State GST % (usually half of total GST).",
+    )
+    cgst_label = models.CharField(max_length=32, default="CGST")
+    sgst_label = models.CharField(max_length=32, default="SGST")
     kitchen_alert_minutes = models.PositiveIntegerField(
         default=15,
         help_text="Minutes in kitchen before ticket turns red and shakes on staff boards.",

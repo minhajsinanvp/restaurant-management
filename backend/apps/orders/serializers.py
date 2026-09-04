@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.orders.models import Order, OrderItem
+from apps.orders.models import Order, OrderItem, PortionSize
 from apps.orders.services import drink_suggestions_for_order, follow_up_due
 
 
@@ -9,7 +9,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrderItem
-        fields = ("id", "menu_item_id", "name", "unit_price", "qty", "note", "created_at")
+        fields = ("id", "menu_item_id", "name", "unit_price", "qty", "portion", "note", "created_at")
         read_only_fields = ("id", "created_at")
 
 
@@ -49,6 +49,11 @@ class OrderItemCreateSerializer(serializers.Serializer):
     unit_price = serializers.IntegerField(required=False)
     unitPrice = serializers.IntegerField(required=False)
     qty = serializers.IntegerField(min_value=1, default=1)
+    portion = serializers.ChoiceField(
+        choices=PortionSize.choices,
+        required=False,
+        default=PortionSize.FULL,
+    )
     note = serializers.CharField(required=False, allow_blank=True)
 
     def validate(self, attrs):
@@ -59,18 +64,21 @@ class OrderItemCreateSerializer(serializers.Serializer):
         menu_item_id = attrs.get("menu_item_id") or attrs.get("menuItemId")
         if menu_item_id:
             attrs["menu_item_id"] = menu_item_id
+        attrs["portion"] = attrs.get("portion") or PortionSize.FULL
         return attrs
 
 
 class OrderCreateSerializer(serializers.Serializer):
-    table_id = serializers.UUIDField(required=False)
-    tableId = serializers.UUIDField(required=False)
+    table_id = serializers.UUIDField(required=False, allow_null=True)
+    tableId = serializers.UUIDField(required=False, allow_null=True)
     note = serializers.CharField(required=False, allow_blank=True)
     items = OrderItemCreateSerializer(many=True)
+    # Manager quick bill: skip kitchen ticket when closing immediately at counter
+    bill_now = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         table_id = attrs.get("table_id") or attrs.get("tableId")
-        if not table_id:
-            raise serializers.ValidationError("table_id is required")
-        attrs["table_id"] = table_id
+        attrs["table_id"] = table_id  # may be None → Counter
+        if not attrs.get("items"):
+            raise serializers.ValidationError({"items": "Add at least one item."})
         return attrs

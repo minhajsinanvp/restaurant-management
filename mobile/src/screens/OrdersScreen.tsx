@@ -14,6 +14,7 @@ import { colors, space } from "../theme";
 import { useLayoutScale } from "../lib/layout";
 import { api, clearSession, unwrapList } from "../lib/api";
 import { AppRefreshControl } from "../components/AppRefreshControl";
+import { BrandLogo } from "../components/BrandLogo";
 import { useCartActions } from "../lib/cart";
 import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
 import { AppDialog } from "../components/AppDialog";
@@ -34,7 +35,7 @@ import {
   useNow,
 } from "../lib/time";
 
-export type StaffDuty = "FLOOR" | "SERVER" | "KITCHEN";
+export type StaffDuty = "FLOOR" | "SERVER";
 
 type Order = {
   id: string;
@@ -59,12 +60,6 @@ const FLOOR_FILTERS: { key: FloorFilter; label: string }[] = [
 ];
 
 function statusLabel(status: string, duty: StaffDuty) {
-  if (duty === "KITCHEN") {
-    if (status === "SENT" || status === "OPEN") return "In kitchen";
-    if (status === "READY") return "At pass";
-    if (status === "TAKEN") return "Out";
-    return status;
-  }
   if (duty === "SERVER") {
     if (status === "SERVED") return "Served";
     return "Unserved";
@@ -167,7 +162,6 @@ function OrderCard({
         styles.card,
         waiting && canAct && styles.cardUnserved,
         isServed && canAct && styles.cardServed,
-        duty === "KITCHEN" && waiting && styles.cardKitchen,
         overdue && styles.cardOverdue,
         shakeStyle,
       ]}
@@ -283,20 +277,16 @@ export function OrdersScreen({
     }
   }, [onLogout, loggingOut]);
 
-  const title =
-    duty === "SERVER" ? "Serve" : duty === "KITCHEN" ? "Kitchen" : "Orders";
+  const title = duty === "SERVER" ? "Serve" : "Orders";
 
   const filtered = useMemo(() => {
     const open = orders.filter((o) => !["PAID", "CANCELLED"].includes(o.status));
-    if (duty === "KITCHEN") {
-      return open.filter((o) => ["OPEN", "SENT", "READY"].includes(o.status));
-    }
     if (duty === "FLOOR") {
       if (floorFilter === "SERVED") return open.filter((o) => o.status === "SERVED");
       if (floorFilter === "OPEN") return open.filter((o) => o.status !== "SERVED");
       return open;
     }
-    // SERVER board: active tickets needing take/serve + in flight
+    // SERVER board: tickets waiting + served (for Unserved undo)
     return open.filter((o) => ["SENT", "READY", "TAKEN", "SERVED"].includes(o.status));
   }, [orders, duty, floorFilter]);
 
@@ -407,25 +397,21 @@ export function OrdersScreen({
   const subtitle =
     duty === "SERVER"
       ? `${pickupCount} unserved · ${servedCount} served`
-      : duty === "KITCHEN"
-        ? `${filtered.length} in kitchen`
-        : floorFilter === "OPEN"
-          ? `${activeCount} open`
-          : floorFilter === "SERVED"
-            ? `${servedCount} served`
-            : `${allCount} orders`;
+      : floorFilter === "OPEN"
+        ? `${activeCount} open`
+        : floorFilter === "SERVED"
+          ? `${servedCount} served`
+          : `${allCount} orders`;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={[styles.header, { minHeight: layout.tapLg, paddingHorizontal: layout.margin }]}>
-        <View style={[styles.logo, duty === "SERVER" && styles.logoServer, duty === "KITCHEN" && styles.logoKitchen]}>
-          <Text style={styles.logoText}>BD</Text>
-        </View>
+        <BrandLogo size={36} style={styles.logo} />
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { fontSize: layout.title }]}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
-        {(duty === "KITCHEN" || duty === "SERVER") && onLogout ? (
+        {duty === "SERVER" && onLogout ? (
           <Pressable style={styles.logoutBtn} onPress={() => setLogoutOpen(true)} hitSlop={8}>
             <Text style={styles.logout}>Logout</Text>
           </Pressable>
@@ -476,17 +462,11 @@ export function OrdersScreen({
         }}
         refreshControl={<AppRefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
         ListEmptyComponent={
-          duty === "KITCHEN" ? (
-            <EmptyPlaceholder
-              icon="silverware-fork-knife"
-              title="No kitchen tickets"
-              subtitle="New orders show here when floor sends them."
-            />
-          ) : duty === "SERVER" ? (
+          duty === "SERVER" ? (
             <EmptyPlaceholder
               icon="tray-full"
               title="Nothing to serve"
-              subtitle="Tickets appear when kitchen finishes an order."
+              subtitle="Orders show here after floor sends them to the kitchen."
             />
           ) : floorFilter === "SERVED" ? (
             <EmptyPlaceholder
@@ -518,9 +498,7 @@ export function OrdersScreen({
             onServed={(o) => setStatus(o, "SERVED")}
             onUnserved={(o) => setStatus(o, "SENT")}
             onAskGuest={setCheckOrder}
-            onOpenTable={
-              duty === "FLOOR" || duty === "KITCHEN" ? openTable : undefined
-            }
+            onOpenTable={duty === "FLOOR" ? openTable : undefined}
           />
         )}
         extraData={{ now, busyId, floorFilter, duty, alertMinutes }}
@@ -600,12 +578,8 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: space.sm,
   },
   logo: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: colors.primaryContainer,
-    alignItems: "center", justifyContent: "center",
+    marginRight: 0,
   },
-  logoServer: { backgroundColor: colors.tertiaryContainer },
-  logoKitchen: { backgroundColor: colors.surfaceHigh },
-  logoText: { color: colors.onPrimaryContainer, fontWeight: "800", fontSize: 11 },
   title: { color: colors.primary, fontSize: 20, fontWeight: "700" },
   subtitle: { color: colors.onSurfaceVariant, fontSize: 12, marginTop: 2 },
   logoutBtn: { height: space.tap, justifyContent: "center", paddingLeft: space.md },
@@ -655,9 +629,6 @@ const styles = StyleSheet.create({
     borderColor: colors.success,
     borderWidth: 2,
     backgroundColor: colors.surfaceLow,
-  },
-  cardKitchen: {
-    borderColor: colors.outline, borderWidth: 1, backgroundColor: colors.surfaceContainer,
   },
   cardOverdue: {
     borderColor: colors.error,

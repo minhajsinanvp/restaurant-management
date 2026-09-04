@@ -24,7 +24,9 @@ class MenuItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = MenuItem
         fields = (
-            "id", "name", "description", "price", "image_url", "is_veg", "available",
+            "id", "name", "description", "price",
+            "price_half", "price_three_quarter", "price_quarter",
+            "image_url", "is_veg", "available",
             "is_favourite", "is_active", "category_id", "category_name", "category_active", "category",
             "created_at", "updated_at",
         )

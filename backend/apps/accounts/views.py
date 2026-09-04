@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.accounts.models import Role, StaffDuty, User
+from apps.accounts.models import Role, StaffDuty, User, normalize_staff_duty
 from apps.accounts.validators import restaurant_username_taken
 from apps.tenants.logging import log_action
 from apps.tenants.viewsets import get_request_tenant
@@ -25,6 +25,11 @@ class UserSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id", "last_login_at", "tenant", "tenant_name", "tenant_slug")
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["duty"] = normalize_staff_duty(data.get("duty"))
+        return data
+
 
 class StaffCreateSerializer(serializers.ModelSerializer):
     pin = serializers.CharField(write_only=True, min_length=4, max_length=4)
@@ -41,11 +46,16 @@ class StaffCreateSerializer(serializers.ModelSerializer):
             )
         return value
 
+    def validate_duty(self, value):
+        return normalize_staff_duty(value)
+
     def create(self, validated_data):
         pin = validated_data.pop("pin")
         validated_data["pin_hash"] = make_password(pin)
         validated_data["role"] = Role.STAFF
-        validated_data["duty"] = validated_data.get("duty") or StaffDuty.FLOOR
+        validated_data["duty"] = normalize_staff_duty(
+            validated_data.get("duty") or StaffDuty.FLOOR
+        )
         validated_data["tenant"] = get_request_tenant(self.context["request"])
         return super().create(validated_data)
 
@@ -54,7 +64,7 @@ def _issue_tokens(user: User):
     refresh = RefreshToken.for_user(user)
     refresh["tenant_id"] = str(user.tenant_id) if user.tenant_id else None
     refresh["role"] = user.role
-    refresh["duty"] = getattr(user, "duty", None) or StaffDuty.FLOOR
+    refresh["duty"] = normalize_staff_duty(getattr(user, "duty", None))
     return {
         "access": str(refresh.access_token),
         "refresh": str(refresh),

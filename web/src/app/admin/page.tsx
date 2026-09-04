@@ -1,12 +1,15 @@
 "use client";
 
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminGuard } from "@/components/admin/AdminGuard";
 import { BillingWorkspace } from "@/components/admin/BillingWorkspace";
+import { QuickBillPanel } from "@/components/admin/QuickBillPanel";
 import { apiFetch } from "@/lib/api";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
 import "@/styles/admin-dashboard.css";
+import "@/styles/admin-billing.css";
+import "@/styles/order-composer.css";
 
 type Report = {
   revenue: number;
@@ -40,14 +43,21 @@ function formatMoney(n: number) {
   return `₹${n.toLocaleString("en-IN")}`;
 }
 
+function hasOpenBilling(report: Report | null): boolean {
+  if (!report) return false;
+  const busy = report.table_summary?.busy ?? 0;
+  const billing = report.table_summary?.billing ?? 0;
+  return report.open_tables > 0 || busy + billing > 0;
+}
+
 function DashboardInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const tableParam = searchParams.get("table");
-  const tab: DashTab = tabParam === "billing" ? "billing" : "overview";
 
   const [report, setReport] = useState<Report | null>(null);
+  const [quickBill, setQuickBill] = useState(false);
 
   const load = useCallback(() => {
     return apiFetch<Report>("/reports/today").then(setReport);
@@ -55,13 +65,36 @@ function DashboardInner() {
 
   useIntervalPoll(load, 5000);
 
+  // Default tab: Billing when floor has open bills; else Overview.
+  // Only when URL has no explicit ?tab= (Dashboard click / deep link without tab).
+  useEffect(() => {
+    if (tabParam === "overview" || tabParam === "billing") return;
+    if (tableParam) {
+      const qs = new URLSearchParams({ tab: "billing", table: tableParam });
+      router.replace(`/admin?${qs}`, { scroll: false });
+      return;
+    }
+    if (!report) return;
+    const next: DashTab = hasOpenBilling(report) ? "billing" : "overview";
+    router.replace(next === "billing" ? "/admin?tab=billing" : "/admin?tab=overview", {
+      scroll: false,
+    });
+  }, [report, tabParam, tableParam, router]);
+
+  const tab: DashTab =
+    tabParam === "billing" || (!!tableParam && tabParam !== "overview")
+      ? "billing"
+      : tabParam === "overview"
+        ? "overview"
+        : hasOpenBilling(report)
+          ? "billing"
+          : "overview";
+
   function setTab(next: DashTab) {
     const qs = new URLSearchParams();
-    if (next === "billing") qs.set("tab", "billing");
-    const table = searchParams.get("table");
-    if (next === "billing" && table) qs.set("table", table);
-    const s = qs.toString();
-    router.replace(s ? `/admin?${s}` : "/admin", { scroll: false });
+    qs.set("tab", next);
+    if (next === "billing" && tableParam) qs.set("table", tableParam);
+    router.replace(`/admin?${qs}`, { scroll: false });
   }
 
   const todayLabel = useMemo(
@@ -97,6 +130,16 @@ function DashboardInner() {
               : `${todayLabel} — sales and floor analytics`}
           </p>
         </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => setQuickBill(true)}
+        >
+          <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 18 }}>
+            point_of_sale
+          </span>
+          Quick bill
+        </button>
       </div>
 
       <div className="dash-tabs" role="tablist" aria-label="Dashboard sections">
@@ -323,6 +366,17 @@ function DashboardInner() {
           </div>
         </>
       )}
+
+      {quickBill ? (
+        <QuickBillPanel
+          open
+          onClose={() => setQuickBill(false)}
+          onDone={async () => {
+            setQuickBill(false);
+            await load();
+          }}
+        />
+      ) : null}
     </AdminGuard>
   );
 }

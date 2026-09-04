@@ -57,6 +57,13 @@ class Order(TenantOwnedModel):
         return f"Order {self.id} ({self.status})"
 
 
+class PortionSize(models.TextChoices):
+    FULL = "FULL", "Full"
+    HALF = "HALF", "Half"
+    THREE_QUARTER = "THREE_QUARTER", "Three-quarter"
+    QUARTER = "QUARTER", "Quarter"
+
+
 class OrderItem(SoftDeleteModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
@@ -64,6 +71,11 @@ class OrderItem(SoftDeleteModel):
     name = models.CharField(max_length=128)
     unit_price = models.IntegerField()
     qty = models.IntegerField(default=1)
+    portion = models.CharField(
+        max_length=16,
+        choices=PortionSize.choices,
+        default=PortionSize.FULL,
+    )
     note = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

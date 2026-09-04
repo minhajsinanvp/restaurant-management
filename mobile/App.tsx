@@ -25,7 +25,6 @@ const TAB_ICONS = {
   Menu: { focused: "silverware-fork-knife", idle: "silverware-fork-knife" },
   Orders: { focused: "receipt-text", idle: "receipt-text-outline" },
   Serve: { focused: "tray-full", idle: "tray" },
-  Kitchen: { focused: "fire", idle: "fire" },
 } as const;
 
 const TabIcon = memo(function TabIcon({
@@ -70,12 +69,11 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
         paddingBottom: Math.max(insets.bottom, 8),
       },
       duty === "SERVER" && styles.tabBarServer,
-      duty === "KITCHEN" && styles.tabBarKitchen,
     ],
     [insets.bottom, duty, layout.tabBarBase],
   );
 
-  const canOrder = duty === "FLOOR" || duty === "KITCHEN";
+  const canOrder = duty === "FLOOR";
   const iconSize = layout.tabIcon;
 
   const tablesOptions = useMemo(
@@ -104,15 +102,6 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
         ),
       };
     }
-    if (duty === "KITCHEN") {
-      return {
-        title: "Kitchen",
-        tabBarLabel: "Kitchen",
-        tabBarIcon: ({ focused, color }: { focused: boolean; color: string }) => (
-          <TabIcon label="Kitchen" focused={focused} color={color} size={iconSize} />
-        ),
-      };
-    }
     return {
       title: "Orders",
       tabBarLabel: "Orders",
@@ -123,11 +112,7 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
   }, [duty, iconSize]);
 
   const activeTint =
-    duty === "SERVER"
-      ? colors.tertiaryContainer
-      : duty === "KITCHEN"
-        ? colors.onSurfaceVariant
-        : colors.primary;
+    duty === "SERVER" ? colors.tertiaryContainer : colors.primary;
 
   return (
     <Tab.Navigator
@@ -170,7 +155,7 @@ function AuthedApp({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty }
           <Stack.Screen name="Tabs">
             {() => <MainTabs onLogout={onLogout} duty={duty} />}
           </Stack.Screen>
-          {duty === "FLOOR" || duty === "KITCHEN" ? (
+          {duty === "FLOOR" ? (
             <>
               <Stack.Screen name="OrderMenu" component={MenuScreen} />
               <Stack.Screen name="Review" component={ReviewScreen} />
@@ -195,7 +180,7 @@ export default function App() {
       if (token && user) {
         setAuthed(true);
         const d = (user.duty || "FLOOR").toUpperCase();
-        setDuty(d === "SERVER" || d === "KITCHEN" ? d : "FLOOR");
+        setDuty(d === "SERVER" ? "SERVER" : "FLOOR");
       }
       setReady(true);
     })();
@@ -204,7 +189,7 @@ export default function App() {
   const onLoggedIn = useCallback(async () => {
     const user = await getStaffUser();
     const d = (user?.duty || "FLOOR").toUpperCase();
-    setDuty(d === "SERVER" || d === "KITCHEN" ? d : "FLOOR");
+    setDuty(d === "SERVER" ? "SERVER" : "FLOOR");
     setAuthed(true);
   }, []);
 
@@ -238,9 +223,6 @@ const styles = StyleSheet.create({
   },
   tabBarServer: {
     borderTopColor: colors.tertiaryContainer,
-  },
-  tabBarKitchen: {
-    borderTopColor: colors.outline,
   },
   tabLabel: { fontSize: 11, fontWeight: "650" },
 });

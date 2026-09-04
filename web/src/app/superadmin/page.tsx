@@ -180,7 +180,7 @@ export default function SuperAdminPage() {
       <ConfirmModal
         open={confirmCreate}
         title="Create account?"
-        message={`Create "${form.name || "this account"}" with login "${form.admin_username || "…"}"? They can start using OrderMate immediately.`}
+        message={`Create "${form.name || "this account"}" with login "${form.admin_username || "…"}"? They can start using MeelMate immediately.`}
         confirmLabel="Create account"
         onCancel={() => setConfirmCreate(false)}
         onConfirm={submitCreate}

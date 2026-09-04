@@ -6,6 +6,7 @@ import {
   type BillLine,
 } from "@/components/admin/BillingBillPanel";
 import { OrderComposer } from "@/components/admin/OrderComposer";
+import { QuickBillPanel } from "@/components/admin/QuickBillPanel";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
 import "@/styles/admin-billing.css";
@@ -27,7 +28,14 @@ type Order = {
   items: { id: string; name: string; qty: number; unit_price: number; note?: string | null }[];
 };
 
-type Settings = { tax_percent: number };
+type Settings = {
+  tax_percent: number;
+  tax_inclusive?: boolean;
+  cgst_percent?: number;
+  sgst_percent?: number;
+  cgst_label?: string;
+  sgst_label?: string;
+};
 
 function formatMoney(n: number) {
   return `₹${n.toLocaleString("en-IN")}`;
@@ -45,19 +53,31 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
   const [orders, setOrders] = useState<Order[]>([]);
   const [selected, setSelected] = useState<string>("");
   const [taxPercent, setTaxPercent] = useState(5);
+  const [taxInclusive, setTaxInclusive] = useState(false);
+  const [cgstPercent, setCgstPercent] = useState(2.5);
+  const [sgstPercent, setSgstPercent] = useState(2.5);
+  const [cgstLabel, setCgstLabel] = useState("CGST");
+  const [sgstLabel, setSgstLabel] = useState("SGST");
   const [tableFilter, setTableFilter] = useState("");
   const [composing, setComposing] = useState(false);
   const [composeTableId, setComposeTableId] = useState<string | null>(null);
+  const [quickBill, setQuickBill] = useState(false);
 
   const load = useCallback(async () => {
     const [t, o, s] = await Promise.all([
       apiFetch<Paginated<Table> | Table[]>("/tables/"),
       apiFetch<Paginated<Order> | Order[]>("/orders/"),
-      apiFetch<Settings>("/settings").catch(() => ({ tax_percent: 5 })),
+      apiFetch<Settings>("/settings").catch(() => ({ tax_percent: 5, tax_inclusive: false })),
     ]);
     setTables(unwrapList(t));
     setOrders(unwrapList(o));
-    setTaxPercent(s.tax_percent ?? 5);
+    const total = s.tax_percent ?? 5;
+    setTaxPercent(total);
+    setTaxInclusive(Boolean(s.tax_inclusive));
+    setCgstPercent(s.cgst_percent ?? total / 2);
+    setSgstPercent(s.sgst_percent ?? total / 2);
+    setCgstLabel(s.cgst_label || "CGST");
+    setSgstLabel(s.sgst_label || "SGST");
   }, []);
 
   useIntervalPoll(load, 5000);
@@ -70,7 +90,14 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
   useEffect(() => {
     if (!selected) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setSelected("");
+      if (e.key === "Escape") {
+        if (composing) {
+          setComposing(false);
+          setComposeTableId(null);
+          return;
+        }
+        setSelected("");
+      }
     }
     document.body.classList.add("admin-drawer-open");
     window.addEventListener("keydown", onKey);
@@ -78,7 +105,7 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
       document.body.classList.remove("admin-drawer-open");
       window.removeEventListener("keydown", onKey);
     };
-  }, [selected]);
+  }, [selected, composing]);
 
   const openOrders = useMemo(
     () => orders.filter((o) => !["PAID", "CANCELLED"].includes(o.status)),
@@ -97,7 +124,12 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
   const billable = useMemo(() => {
     const q = tableFilter.trim().toLowerCase();
     return tables
-      .filter((t) => t.status === "OCCUPIED" || t.status === "BILLING" || (totalsByTable.get(t.id) || 0) > 0)
+      .filter((t) => {
+        const isCounter = t.name.toLowerCase() === "counter";
+        const hasOpen = (totalsByTable.get(t.id) || 0) > 0;
+        if (isCounter && !hasOpen) return false;
+        return t.status === "OCCUPIED" || t.status === "BILLING" || hasOpen;
+      })
       .filter(
         (t) =>
           !q ||
@@ -132,39 +164,32 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
 
   useEffect(() => {
     if (selected && !billable.some((t) => t.id === selected)) {
-      setSelected("");
+      // Don't clear selection while adding items — table stays open for return.
+      if (!composing) setSelected("");
     }
-  }, [billable, selected]);
-
-  if (composing) {
-    return (
-      <OrderComposer
-        open
-        initialTableId={composeTableId}
-        onClose={() => {
-          setComposing(false);
-          setComposeTableId(null);
-        }}
-        onCreated={load}
-      />
-    );
-  }
+  }, [billable, selected, composing]);
 
   return (
     <>
-      {!embedded ? (
+      {embedded ? (
+        <p className="meta-line bill-quick-bar">
+          Tap a table to bill — walk-ins use Quick bill above · {billable.length} open
+        </p>
+      ) : (
         <div className="page-head">
           <div>
             <h1>Billing</h1>
             <p>
-              Tap a table to open the bill — edit items, discount, mark paid · {billable.length} open
+              Tap a table to open the bill — or quick-bill walk-ins · {billable.length} open
             </p>
           </div>
+          <button type="button" className="btn btn-primary" onClick={() => setQuickBill(true)}>
+            <span className="material-symbols-outlined" aria-hidden style={{ fontSize: 18 }}>
+              point_of_sale
+            </span>
+            Quick bill
+          </button>
         </div>
-      ) : (
-        <p className="meta-line" style={{ marginBottom: 14 }}>
-          Tap a table to open the bill — edit items, discount, mark paid · {billable.length} open
-        </p>
       )}
 
       <div className="field bill-filter">
@@ -221,14 +246,14 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
 
       <div
         className={`bill-full-modal${selectedTable ? " is-open" : ""}`}
-        aria-hidden={!selectedTable}
+        aria-hidden={!selectedTable || composing}
       >
         <button
           type="button"
           className="bill-full-modal-backdrop"
           aria-label="Close bill"
           onClick={() => setSelected("")}
-          tabIndex={selectedTable ? 0 : -1}
+          tabIndex={selectedTable && !composing ? 0 : -1}
         />
         <div
           className="bill-full-modal-sheet"
@@ -243,6 +268,11 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
               tableStatus={selectedTable.status}
               lines={lines}
               taxPercent={taxPercent}
+              taxInclusive={taxInclusive}
+              cgstPercent={cgstPercent}
+              sgstPercent={sgstPercent}
+              cgstLabel={cgstLabel}
+              sgstLabel={sgstLabel}
               onChanged={load}
               onClosePanel={() => setSelected("")}
               onAddItems={() => {
@@ -253,6 +283,35 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
           ) : null}
         </div>
       </div>
+
+      {composing ? (
+        <div className="bill-add-items-overlay" role="dialog" aria-modal="true" aria-label="Add items">
+          <OrderComposer
+            open
+            mode="add-items"
+            initialTableId={composeTableId}
+            onClose={() => {
+              setComposing(false);
+              setComposeTableId(null);
+              void load();
+            }}
+            onCreated={() => {
+              void load();
+            }}
+          />
+        </div>
+      ) : null}
+
+      {quickBill ? (
+        <QuickBillPanel
+          open
+          onClose={() => setQuickBill(false)}
+          onDone={async () => {
+            setQuickBill(false);
+            await load();
+          }}
+        />
+      ) : null}
     </>
   );
 }

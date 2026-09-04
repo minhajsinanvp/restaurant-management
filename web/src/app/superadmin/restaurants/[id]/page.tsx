@@ -197,7 +197,7 @@ export default function RestaurantInspectPage() {
             {editMode ? (
               <><strong>Actions enabled.</strong> Confirm before changing restaurant status.</>
             ) : (
-              <>Inspect how this account uses OrderMate — revenue, orders, menu, and staff. You cannot edit their data from here.</>
+              <>Inspect how this account uses MeelMate — revenue, orders, menu, and staff. You cannot edit their data from here.</>
             )}
           </span>
           <label className="iv-toggle">
@@ -318,7 +318,7 @@ export default function RestaurantInspectPage() {
                 {overview.recent_orders.length === 0 ? (
                   <div className="iv-empty">
                     <strong>No orders yet</strong>
-                    This restaurant has not placed any orders through OrderMate.
+                    This restaurant has not placed any orders through MeelMate.
                   </div>
                 ) : (
                   <div className="iv-table-wrap">
@@ -445,7 +445,7 @@ export default function RestaurantInspectPage() {
           title={pendingActive ? "Activate restaurant?" : "Suspend restaurant?"}
           message={
             pendingActive
-              ? `Allow "${restaurant?.name}" to log in and use OrderMate again?`
+              ? `Allow "${restaurant?.name}" to log in and use MeelMate again?`
               : `Suspend "${restaurant?.name}"? They will not be able to log in until reactivated.`
           }
           confirmLabel={pendingActive ? "Activate" : "Suspend"}

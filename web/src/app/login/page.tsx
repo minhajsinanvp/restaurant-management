@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { brand } from "@/brand";
+import { BrandMark } from "@/components/BrandMark";
 import { PasswordInput } from "@/components/PasswordInput";
 import { login } from "@/lib/api";
 import "@/styles/login-theme.css";
@@ -30,7 +30,7 @@ export default function LoginPage() {
   return (
     <div className="login-page login-page--venue">
       <form className="login-card" onSubmit={onSubmit}>
-        <h1>{brand.name}</h1>
+        <BrandMark className="login-brand" size={56} priority />
         <p className="lede">Sign in to manage your restaurant or cafe</p>
         <p className="lede" style={{ marginTop: 0, fontSize: 13 }}>
           Server staff: use the{" "}

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, space } from "../theme";
 import { api } from "../lib/api";
 import { CartLine, useCartActions, useCartState } from "../lib/cart";
+import { cartLineKey, type Portion } from "../lib/portions";
 import { AppRefreshControl } from "../components/AppRefreshControl";
 import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
 import { AppDialog } from "../components/AppDialog";
@@ -21,10 +22,10 @@ const ReviewLine = memo(function ReviewLine({
   onDelete,
 }: {
   item: CartLine;
-  onDec: (id: string, qty: number) => void;
-  onInc: (id: string, qty: number) => void;
-  onNote: (id: string, note?: string) => void;
-  onDelete: (id: string) => void;
+  onDec: (id: string, qty: number, portion: Portion) => void;
+  onInc: (id: string, qty: number, portion: Portion) => void;
+  onNote: (id: string, portion: Portion, note?: string) => void;
+  onDelete: (id: string, portion: Portion) => void;
 }) {
   return (
     <View style={styles.card}>
@@ -32,7 +33,7 @@ const ReviewLine = memo(function ReviewLine({
         <View style={styles.cardInfo}>
           <Text style={styles.name}>{item.name}</Text>
           {item.note ? (
-            <Pressable onPress={() => onNote(item.menuItemId, item.note)}>
+            <Pressable onPress={() => onNote(item.menuItemId, item.portion, item.note)}>
               <Text style={styles.itemNote}>** {item.note}</Text>
             </Pressable>
           ) : null}
@@ -43,7 +44,7 @@ const ReviewLine = memo(function ReviewLine({
         <View style={styles.qtyPill}>
           <Pressable
             style={styles.qtyHit}
-            onPress={() => onDec(item.menuItemId, item.qty - 1)}
+            onPress={() => onDec(item.menuItemId, item.qty - 1, item.portion)}
             hitSlop={{ top: 8, bottom: 8, left: 10, right: 4 }}
           >
             <Text style={styles.qtySym}>−</Text>
@@ -51,7 +52,7 @@ const ReviewLine = memo(function ReviewLine({
           <Text style={styles.qty}>{item.qty}</Text>
           <Pressable
             style={styles.qtyHit}
-            onPress={() => onInc(item.menuItemId, item.qty + 1)}
+            onPress={() => onInc(item.menuItemId, item.qty + 1, item.portion)}
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 10 }}
           >
             <Text style={styles.qtySym}>+</Text>
@@ -60,7 +61,7 @@ const ReviewLine = memo(function ReviewLine({
         <View style={styles.rightActions}>
           <Pressable
             style={[styles.noteBtn, item.note ? styles.noteBtnActive : null]}
-            onPress={() => onNote(item.menuItemId, item.note)}
+            onPress={() => onNote(item.menuItemId, item.portion, item.note)}
             hitSlop={8}
           >
             <Text style={[styles.noteBtnText, item.note ? styles.noteBtnTextActive : null]}>
@@ -69,7 +70,7 @@ const ReviewLine = memo(function ReviewLine({
           </Pressable>
           <Pressable
             style={styles.deleteBtn}
-            onPress={() => onDelete(item.menuItemId)}
+            onPress={() => onDelete(item.menuItemId, item.portion)}
             hitSlop={8}
           >
             <Text style={styles.deleteText}>⌫</Text>
@@ -85,6 +86,7 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
   const { setQty, setLineNote, setOrderNote, clearLines } = useCartActions();
   const [sending, setSending] = useState(false);
   const [noteItemId, setNoteItemId] = useState<string | null>(null);
+  const [notePortion, setNotePortion] = useState<Portion>("FULL");
   const [noteDraft, setNoteDraft] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [sentInfo, setSentInfo] = useState<OrderSentInfo | null>(null);
@@ -93,8 +95,14 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
   const listRef = useRef<FlatList<CartLine>>(null);
 
   const editingLine = useMemo(
-    () => (noteItemId ? lines.find((l) => l.menuItemId === noteItemId) : null),
-    [noteItemId, lines],
+    () =>
+      noteItemId
+        ? lines.find(
+            (l) =>
+              l.menuItemId === noteItemId && l.portion === notePortion,
+          )
+        : null,
+    [noteItemId, notePortion, lines],
   );
 
   const onRefresh = useCallback(async () => {
@@ -110,28 +118,38 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
     }
   }, [tableId]);
 
-  const openNote = useCallback((menuItemId: string, current?: string) => {
+  const openNote = useCallback((menuItemId: string, portion: Portion, current?: string) => {
     setNoteItemId(menuItemId);
+    setNotePortion(portion);
     setNoteDraft(current ?? "");
   }, []);
 
   const saveNote = useCallback(() => {
     if (!noteItemId) return;
-    setLineNote(noteItemId, noteDraft.trim());
+    setLineNote(noteItemId, noteDraft.trim(), notePortion);
     setNoteItemId(null);
     setNoteDraft("");
-  }, [noteItemId, noteDraft, setLineNote]);
+  }, [noteItemId, notePortion, noteDraft, setLineNote]);
 
   const clearNote = useCallback(() => {
     if (!noteItemId) return;
-    setLineNote(noteItemId, "");
+    setLineNote(noteItemId, "", notePortion);
     setNoteItemId(null);
     setNoteDraft("");
-  }, [noteItemId, setLineNote]);
+  }, [noteItemId, notePortion, setLineNote]);
 
-  const onDec = useCallback((id: string, qty: number) => setQty(id, qty), [setQty]);
-  const onInc = useCallback((id: string, qty: number) => setQty(id, qty), [setQty]);
-  const onDelete = useCallback((id: string) => setQty(id, 0), [setQty]);
+  const onDec = useCallback(
+    (id: string, qty: number, portion: Portion) => setQty(id, qty, portion),
+    [setQty],
+  );
+  const onInc = useCallback(
+    (id: string, qty: number, portion: Portion) => setQty(id, qty, portion),
+    [setQty],
+  );
+  const onDelete = useCallback(
+    (id: string, portion: Portion) => setQty(id, 0, portion),
+    [setQty],
+  );
 
   const sendOrder = useCallback(async () => {
     if (!tableId || lines.length === 0) return;
@@ -152,6 +170,7 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
             name: l.name,
             unit_price: l.unitPrice,
             qty: l.qty,
+            portion: l.portion,
             note: (l.note || "").trim() || undefined,
           })),
         }),
@@ -258,7 +277,7 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
       <FlatList
         ref={listRef}
         data={lines}
-        keyExtractor={(l) => l.menuItemId}
+        keyExtractor={(l) => cartLineKey(l.menuItemId, l.portion)}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"

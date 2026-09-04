@@ -9,6 +9,7 @@ type Notice =
       title: string;
       message?: string;
       primaryLabel?: string;
+      variant?: "default" | "success";
     }
   | {
       mode: "confirm";
@@ -26,6 +27,16 @@ export function useAppNotice() {
 
   const alert = useCallback((title: string, message?: string) => {
     setNotice({ mode: "alert", title, message });
+  }, []);
+
+  const success = useCallback((title: string, message?: string) => {
+    setNotice({
+      mode: "alert",
+      title,
+      message,
+      variant: "success",
+      primaryLabel: "Done",
+    });
   }, []);
 
   const confirm = useCallback(
@@ -56,6 +67,7 @@ export function useAppNotice() {
       title={notice?.title || ""}
       message={notice?.message}
       onClose={close}
+      variant={notice?.mode === "alert" ? notice.variant : "default"}
       secondaryLabel={notice?.mode === "confirm" ? notice.secondaryLabel : undefined}
       onSecondary={close}
       primaryLabel={
@@ -73,5 +85,5 @@ export function useAppNotice() {
     />
   );
 
-  return { alert, confirm, dialog, close };
+  return { alert, success, confirm, dialog, close };
 }

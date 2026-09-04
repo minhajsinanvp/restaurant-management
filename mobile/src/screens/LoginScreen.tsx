@@ -5,6 +5,7 @@ import {
 import { colors, space } from "../theme";
 import { brand } from "../brand";
 import { staffLogin } from "../lib/api";
+import { BrandLogo } from "../components/BrandLogo";
 import { Screen } from "../components/Screen";
 import { KeyboardSafeScreen } from "../components/KeyboardSafeScreen";
 
@@ -31,9 +32,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <Screen edges={["top", "bottom"]}>
       <KeyboardSafeScreen contentContainerStyle={styles.form}>
-        <View style={styles.logo}>
-          <Text style={styles.logoText}>BD</Text>
-        </View>
+        <BrandLogo size={88} style={styles.logo} />
         <Text style={styles.title}>Sign in to take orders</Text>
         <Text style={styles.sub}>Enter your credentials to access the floor plan.</Text>
 
@@ -90,15 +89,8 @@ const styles = StyleSheet.create({
   },
   logo: {
     alignSelf: "center",
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: colors.primaryContainer,
-    alignItems: "center",
-    justifyContent: "center",
     marginBottom: space.lg,
   },
-  logoText: { color: colors.onPrimaryContainer, fontWeight: "800", fontSize: 28 },
   title: { color: colors.onSurface, fontSize: 22, fontWeight: "700", textAlign: "center" },
   sub: {
     color: colors.onSurfaceVariant, fontSize: 14, textAlign: "center",

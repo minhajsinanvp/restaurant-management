@@ -9,6 +9,12 @@ import { useLayoutScale } from "../lib/layout";
 import { useHoldRepeat } from "../lib/useHoldRepeat";
 import { api, unwrapList } from "../lib/api";
 import { useCartActions, useCartState } from "../lib/cart";
+import {
+  hasVariablePortions,
+  lineDisplayName,
+  portionOptions,
+  type Portion,
+} from "../lib/portions";
 import { AppRefreshControl } from "../components/AppRefreshControl";
 import { EmptyPlaceholder } from "../components/EmptyPlaceholder";
 import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
@@ -16,6 +22,9 @@ import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
 type MenuItem = {
   id: string; name: string; price: number; available: boolean; is_veg: boolean;
   is_favourite?: boolean;
+  price_half?: number | null;
+  price_three_quarter?: number | null;
+  price_quarter?: number | null;
   category_id: string; category_name: string; description?: string;
 };
 
@@ -125,6 +134,11 @@ export function MenuScreen({ navigation }: { navigation: any }) {
   const [freeTables, setFreeTables] = useState<Table[]>([]);
   const [loadingTables, setLoadingTables] = useState(false);
   const [pendingItem, setPendingItem] = useState<MenuItem | null>(null);
+  const [pendingPortion, setPendingPortion] = useState<{
+    portion: Portion;
+    price: number;
+  } | null>(null);
+  const [portionPickItem, setPortionPickItem] = useState<MenuItem | null>(null);
   const [remarkTarget, setRemarkTarget] = useState<RemarkTarget | null>(null);
   const [remarkDraft, setRemarkDraft] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -201,24 +215,29 @@ export function MenuScreen({ navigation }: { navigation: any }) {
   const closeTablePicker = useCallback(() => {
     setTablePickerOpen(false);
     setPendingItem(null);
+    setPendingPortion(null);
   }, []);
 
   const pickTable = useCallback(
     (table: Table) => {
       const first = pendingItem;
       if (first) {
+        const portion = pendingPortion?.portion ?? "FULL";
+        const unitPrice = pendingPortion?.price ?? first.price;
         beginOrder(table.id, table.name, {
           menuItemId: first.id,
-          name: first.name,
-          unitPrice: first.price,
+          name: lineDisplayName(first.name, portion),
+          unitPrice,
+          portion,
         });
       } else {
         beginOrder(table.id, table.name);
       }
       setTablePickerOpen(false);
       setPendingItem(null);
+      setPendingPortion(null);
     },
-    [pendingItem, beginOrder],
+    [pendingItem, pendingPortion, beginOrder],
   );
 
   const hasFavourites = useMemo(
@@ -259,15 +278,35 @@ export function MenuScreen({ navigation }: { navigation: any }) {
     return out;
   }, [items, category, debouncedSearch]);
 
-  const onAdd = useCallback(
-    (item: MenuItem) => {
+  const commitAdd = useCallback(
+    (item: MenuItem, portion: Portion, price: number) => {
+      const payload = {
+        menuItemId: item.id,
+        name: lineDisplayName(item.name, portion),
+        unitPrice: price,
+        portion,
+      };
       if (!tableId) {
-        openTablePicker(item);
+        setPendingItem(item);
+        setPendingPortion({ portion, price });
+        setTablePickerOpen(true);
+        loadFreeTables();
         return;
       }
-      add({ menuItemId: item.id, name: item.name, unitPrice: item.price });
+      add(payload);
     },
-    [tableId, add, openTablePicker],
+    [tableId, add, loadFreeTables],
+  );
+
+  const onAdd = useCallback(
+    (item: MenuItem) => {
+      if (hasVariablePortions(item)) {
+        setPortionPickItem(item);
+        return;
+      }
+      commitAdd(item, "FULL", item.price);
+    },
+    [commitAdd],
   );
 
   const onDec = useCallback((id: string) => {
@@ -275,8 +314,12 @@ export function MenuScreen({ navigation }: { navigation: any }) {
   }, [setQty]);
 
   const onInc = useCallback((item: MenuItem) => {
-    add({ menuItemId: item.id, name: item.name, unitPrice: item.price });
-  }, [add]);
+    if (hasVariablePortions(item)) {
+      setPortionPickItem(item);
+      return;
+    }
+    commitAdd(item, "FULL", item.price);
+  }, [commitAdd]);
 
   const onEditNote = useCallback(
     (item: MenuItem, note: string) => {
@@ -432,6 +475,35 @@ export function MenuScreen({ navigation }: { navigation: any }) {
           </Pressable>
         </View>
       ) : null}
+
+      <KeyboardSafeSheet visible={!!portionPickItem} onClose={() => setPortionPickItem(null)}>
+        <Text style={styles.modalTitle}>Plate size</Text>
+        <Text style={styles.modalSub}>
+          {portionPickItem ? `Choose size for “${portionPickItem.name}”` : ""}
+        </Text>
+        {portionPickItem
+          ? portionOptions(portionPickItem).map((opt) => (
+              <Pressable
+                key={opt.portion}
+                style={styles.tableRow}
+                onPress={() => {
+                  const item = portionPickItem;
+                  setPortionPickItem(null);
+                  commitAdd(item, opt.portion, opt.price);
+                }}
+              >
+                <View>
+                  <Text style={styles.tableName}>{opt.label}</Text>
+                  <Text style={styles.tableMeta}>₹{opt.price}</Text>
+                </View>
+                <MaterialDesignIcons name="chevron-right" size={22} color={colors.primary} />
+              </Pressable>
+            ))
+          : null}
+        <Pressable style={styles.cancelBtn} onPress={() => setPortionPickItem(null)}>
+          <Text style={styles.cancelText}>Cancel</Text>
+        </Pressable>
+      </KeyboardSafeSheet>
 
       <KeyboardSafeSheet visible={tablePickerOpen} onClose={closeTablePicker}>
         <Text style={styles.modalTitle}>Available tables</Text>

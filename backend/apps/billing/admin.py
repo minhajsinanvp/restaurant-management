@@ -14,8 +14,16 @@ class RestoreMixin(SoftDeleteAdminMixin):
 
 @admin.register(RestaurantSettings)
 class RestaurantSettingsAdmin(RestoreMixin, admin.ModelAdmin):
-    list_display = ("restaurant_name", "tenant", "tax_percent", "is_active")
-    list_filter = ("is_active",)
+    list_display = (
+        "restaurant_name",
+        "tenant",
+        "tax_percent",
+        "cgst_percent",
+        "sgst_percent",
+        "tax_inclusive",
+        "is_active",
+    )
+    list_filter = ("is_active", "tax_inclusive")
 
 
 @admin.register(Payment)

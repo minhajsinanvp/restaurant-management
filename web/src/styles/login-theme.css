@@ -68,9 +68,23 @@ html:has(.login-page--venue) body {
   }
 }
 
-.login-page--venue .login-card h1 {
+.login-page--venue .login-card h1,
+.login-page .login-card h1 {
   margin: 0;
   text-align: center;
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.login-page .brand-mark.login-brand,
+.login-page--venue .brand-mark.login-brand {
+  justify-content: center;
+  margin: 0 0 12px;
+}
+
+.login-page .brand-mark.login-brand .brand-mark-text strong,
+.login-page--venue .brand-mark.login-brand .brand-mark-text strong {
   font-size: 22px;
   font-weight: 650;
   color: var(--text);

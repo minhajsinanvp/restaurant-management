@@ -65,7 +65,7 @@ class Command(BaseCommand):
         for username, name, duty in [
             ("arjun", "Arjun Kumar", "FLOOR"),
             ("meera", "Meera Nair", "SERVER"),
-            ("ravi", "Ravi Kitchen", "KITCHEN"),
+            ("ravi", "Ravi Floor", "FLOOR"),
         ]:
             user, _ = User.objects.update_or_create(
                 tenant=tenant,
@@ -130,4 +130,4 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Seeded tenant '{tenant.name}' (slug: {tenant.slug})"))
         self.stdout.write("  Superadmin: superadmin / superadmin123")
         self.stdout.write("  Admin: admin / admin123")
-        self.stdout.write("  Floor: arjun / 1234 · Server: meera / 1234 · Kitchen: ravi / 1234")
+        self.stdout.write("  Floor: arjun / 1234 · Server: meera / 1234 · Floor: ravi / 1234")

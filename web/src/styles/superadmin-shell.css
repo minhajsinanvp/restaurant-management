@@ -60,24 +60,33 @@ html:has(.superadmin-app) body {
 }
 
 .superadmin-app .sidebar-brand {
-  padding: 20px 16px 16px;
+  padding: 16px 14px 14px;
   border-bottom: 1px solid var(--sa-sidebar-line);
 }
 
-.superadmin-app .sidebar-brand strong {
-  display: block;
+.superadmin-app .sidebar-brand .brand-mark {
+  gap: 10px;
+}
+
+.superadmin-app .sidebar-brand .brand-mark-img {
+  width: 32px !important;
+  height: 32px !important;
+  max-width: 32px;
+  border-radius: 50%;
+}
+
+.superadmin-app .sidebar-brand .brand-mark-text strong {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--sa-sidebar-cream);
 }
 
-.superadmin-app .sidebar-brand span {
-  display: block;
-  margin-top: 4px;
-  font-size: 10.5px;
+.superadmin-app .sidebar-brand .brand-mark-text span {
+  margin-top: 1px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--sa-sidebar-gold);
 }

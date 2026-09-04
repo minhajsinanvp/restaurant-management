@@ -79,7 +79,9 @@ class StaffViewSet(TenantScopedViewSet):
                 request=request,
             )
         if "duty" in request.data:
-            user.duty = request.data["duty"]
+            from apps.accounts.models import normalize_staff_duty
+
+            user.duty = normalize_staff_duty(request.data["duty"])
             update_fields.extend(["duty", "updated_at"])
         if "name" in request.data:
             user.name = request.data["name"]

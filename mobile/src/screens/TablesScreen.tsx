@@ -6,6 +6,7 @@ import { api, clearSession, unwrapList } from "../lib/api";
 import { useCartActions } from "../lib/cart";
 import { AppRefreshControl } from "../components/AppRefreshControl";
 import { AppDialog } from "../components/AppDialog";
+import { BrandLogo } from "../components/BrandLogo";
 import { useFocusPoll } from "../lib/useFocusPoll";
 
 type Table = { id: string; name: string; seats: number; zone: string | null; status: string };
@@ -132,7 +133,7 @@ export function TablesScreen({
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <View style={styles.logo}><Text style={styles.logoText}>BD</Text></View>
+          <BrandLogo size={36} style={styles.logo} />
           <Text style={styles.title}>Floor Plan</Text>
         </View>
         <Pressable style={styles.logoutBtn} onPress={() => setLogoutOpen(true)} hitSlop={8}>
@@ -202,10 +203,8 @@ const styles = StyleSheet.create({
   },
   headerLeft: { flexDirection: "row", alignItems: "center", gap: space.sm },
   logo: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: colors.primaryContainer,
-    alignItems: "center", justifyContent: "center",
+    marginRight: 0,
   },
-  logoText: { color: colors.onPrimaryContainer, fontWeight: "800", fontSize: 11 },
   title: { color: colors.primary, fontSize: 20, fontWeight: "600" },
   logoutBtn: { height: space.tap, justifyContent: "center", paddingLeft: space.md },
   logout: { color: colors.onSurfaceVariant, fontWeight: "600" },

@@ -57,11 +57,18 @@ export function unwrapList<T>(data: { results: T[] } | T[]): T[] {
 
 export async function staffLogin(username: string, pin: string) {
   const base = getApiBase();
-  const res = await fetch(`${base}/auth/staff-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, pin }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${base}/auth/staff-login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, pin }),
+    });
+  } catch {
+    throw new Error(
+      `Network failed — cannot reach ${base}. On USB phone run: adb reverse tcp:8000 tcp:8000`,
+    );
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || "Login failed");

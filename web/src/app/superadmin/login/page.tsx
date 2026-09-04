@@ -2,10 +2,11 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { brand } from "@/brand";
+import { BrandMark } from "@/components/BrandMark";
 import { PasswordInput } from "@/components/PasswordInput";
 import { superadminLogin } from "@/lib/superadmin-api";
 import "@/styles/admin-pos.css";
+import "@/styles/login-theme.css";
 
 export default function SuperAdminLoginPage() {
   const router = useRouter();
@@ -30,7 +31,7 @@ export default function SuperAdminLoginPage() {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={onSubmit}>
-        <h1>{brand.name}</h1>
+        <BrandMark className="login-brand" size={56} priority />
         <p className="lede">Superadmin — manage platform accounts</p>
         <div className="field">
           <label htmlFor="username">Username</label>

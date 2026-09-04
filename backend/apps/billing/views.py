@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsTenantAdmin, IsTenantStaff
 from apps.billing.models import Payment, PaymentMethod, RestaurantSettings
+from apps.billing.tax import compute_bill_tax
 from apps.floor.models import DiningTable, TableStatus
 from apps.floor.services import sync_group_status, tables_in_group
 from apps.orders.models import Order, OrderStatus
@@ -23,9 +24,26 @@ class RestaurantSettingsSerializer(serializers.ModelSerializer):
             "gstin",
             "currency",
             "tax_percent",
+            "tax_inclusive",
+            "cgst_percent",
+            "sgst_percent",
+            "cgst_label",
+            "sgst_label",
             "kitchen_alert_minutes",
             "address_line",
         )
+
+    def update(self, instance, validated_data):
+        # CGST/SGST drive total GST; editing tax_percent alone splits evenly.
+        if "cgst_percent" in validated_data or "sgst_percent" in validated_data:
+            cgst = validated_data.get("cgst_percent", instance.cgst_percent)
+            sgst = validated_data.get("sgst_percent", instance.sgst_percent)
+            validated_data["tax_percent"] = float(cgst or 0) + float(sgst or 0)
+        elif "tax_percent" in validated_data:
+            half = float(validated_data["tax_percent"] or 0) / 2
+            validated_data["cgst_percent"] = half
+            validated_data["sgst_percent"] = half
+        return super().update(instance, validated_data)
 
 
 class CloseBillingSerializer(serializers.Serializer):
@@ -148,9 +166,19 @@ class CloseBillingView(APIView):
             order_subs = [_order_subtotal(o) for o in open_orders]
             subtotal = sum(order_subs)
             discount = min(max(0, discount_req), subtotal)
-            taxable = subtotal - discount
-            tax = round(taxable * settings.tax_percent / 100) if taxable > 0 else 0
-            total = taxable + tax
+            bill = compute_bill_tax(
+                subtotal,
+                discount,
+                settings.tax_percent,
+                bool(settings.tax_inclusive),
+                cgst_percent=settings.cgst_percent,
+                sgst_percent=settings.sgst_percent,
+            )
+            tax = bill.tax
+            total = bill.due
+            cgst_amt = bill.cgst
+            sgst_amt = bill.sgst
+            taxable_value = bill.taxable_value
 
             payment_amounts = _distribute_amounts(order_subs, total)
 
@@ -213,6 +241,10 @@ class CloseBillingView(APIView):
                 "subtotal": subtotal,
                 "discount_amount": discount,
                 "tax": tax,
+                "taxable_value": taxable_value,
+                "cgst": cgst_amt,
+                "sgst": sgst_amt,
+                "tax_inclusive": bool(settings.tax_inclusive),
                 "method": method,
                 "amount_tendered": amount_tendered,
                 "change_due": change_due,
@@ -228,6 +260,14 @@ class CloseBillingView(APIView):
                 "subtotal": subtotal,
                 "discount_amount": discount,
                 "tax": tax,
+                "taxable_value": taxable_value,
+                "cgst": cgst_amt,
+                "sgst": sgst_amt,
+                "cgst_label": settings.cgst_label,
+                "sgst_label": settings.sgst_label,
+                "cgst_percent": settings.cgst_percent,
+                "sgst_percent": settings.sgst_percent,
+                "tax_inclusive": bool(settings.tax_inclusive),
                 "method": method,
                 "amount_tendered": amount_tendered,
                 "change_due": change_due,

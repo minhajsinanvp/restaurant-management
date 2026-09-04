@@ -268,13 +268,15 @@ export function TableGroupsManager({ tables, onChanged }: Props) {
 }
 
 export function canSelectTableForOrder(table: FloorTable): boolean {
+  // Free = new seating; Occupied/Billing = add more items to an open table.
+  const open = table.status === "FREE" || table.status === "OCCUPIED" || table.status === "BILLING";
   if (table.is_shareable || table.group_kind === "SHARED") {
-    return table.status === "FREE" || table.status === "OCCUPIED";
+    return open;
   }
   if (table.group_kind === "FAMILY" || table.group_kind === "COMBINED") {
-    return table.status === "FREE";
+    return open;
   }
-  return table.status === "FREE";
+  return open;
 }
 
 export function selectionIdsForTable(table: FloorTable | undefined, tableId: string): string[] {

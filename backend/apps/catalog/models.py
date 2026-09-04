@@ -25,7 +25,22 @@ class MenuItem(TenantOwnedModel):
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="items")
     name = models.CharField(max_length=128)
     description = models.TextField(blank=True, null=True)
-    price = models.IntegerField()
+    price = models.IntegerField(help_text="Full plate price (₹)")
+    price_half = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Half plate price (₹). Leave blank if not offered.",
+    )
+    price_three_quarter = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Three-quarter plate price (₹). Leave blank if not offered.",
+    )
+    price_quarter = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Quarter plate price (₹). Leave blank if not offered.",
+    )
     image_url = models.URLField(blank=True, null=True)
     is_veg = models.BooleanField(default=True)
     available = models.BooleanField(

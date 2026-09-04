@@ -10,7 +10,13 @@ from apps.accounts.permissions import IsTenantAdmin, IsTenantStaff
 from apps.billing.models import RestaurantSettings
 from apps.catalog.models import MenuItem
 from apps.floor.models import DiningTable, TableStatus
-from apps.floor.services import primary_table_for, refresh_table_occupancy, sync_group_status, tables_in_group
+from apps.floor.services import (
+    ensure_counter_table,
+    primary_table_for,
+    refresh_table_occupancy,
+    sync_group_status,
+    tables_in_group,
+)
 from apps.orders.models import Order, OrderItem, OrderStatus
 from apps.orders.serializers import OrderCreateSerializer, OrderSerializer
 from apps.printing.models import PrintJob, Printer
@@ -63,14 +69,22 @@ class OrderViewSet(TenantScopedViewSet):
         tenant = get_request_tenant(request)
 
         with transaction.atomic():
-            table = DiningTable.objects.select_related("group").get(id=data["table_id"], tenant=tenant)
+            raw_table_id = data.get("table_id")
+            if raw_table_id:
+                table = DiningTable.objects.select_related("group").get(
+                    id=raw_table_id, tenant=tenant
+                )
+            else:
+                table = ensure_counter_table(tenant)
             bill_table = primary_table_for(table)
+            bill_now = bool(data.get("bill_now"))
             order = Order.objects.create(
                 tenant=tenant,
                 table=bill_table,
                 staff=request.user if request.user.role == "STAFF" else None,
-                status=OrderStatus.SENT,
+                status=OrderStatus.SERVED if bill_now else OrderStatus.SENT,
                 note=data.get("note", ""),
+                served_at=datetime.now(timezone.utc) if bill_now else None,
             )
             for item_data in data["items"]:
                 menu_item = None
@@ -84,33 +98,46 @@ class OrderViewSet(TenantScopedViewSet):
                     name=item_data["name"],
                     unit_price=item_data["unit_price"],
                     qty=item_data["qty"],
+                    portion=item_data.get("portion") or "FULL",
                     note=item_data.get("note", ""),
                 )
-            sync_group_status(bill_table, TableStatus.OCCUPIED)
+            if bill_now:
+                sync_group_status(bill_table, TableStatus.BILLING)
+            else:
+                sync_group_status(bill_table, TableStatus.OCCUPIED)
             if table.id != bill_table.id:
-                # Shared / secondary seat: keep the seated table occupied too
-                sync_group_status(table, TableStatus.OCCUPIED)
+                sync_group_status(
+                    table, TableStatus.BILLING if bill_now else TableStatus.OCCUPIED
+                )
 
             settings, _ = RestaurantSettings.objects.get_or_create(
                 tenant=tenant,
                 defaults={"restaurant_name": tenant.name},
             )
-            payload = _build_print_payload(order, settings)
-            printer = Printer.objects.filter(tenant=tenant).first()
-            PrintJob.objects.create(order=order, printer=printer, payload=payload, status="QUEUED")
+            if not bill_now:
+                payload = _build_print_payload(order, settings)
+                printer = Printer.objects.filter(tenant=tenant).first()
+                PrintJob.objects.create(
+                    order=order, printer=printer, payload=payload, status="QUEUED"
+                )
 
         log_action(
             tenant=tenant,
             user=request.user,
             action="order.created",
             message=(
-                f"Order placed for table {bill_table.name} ({len(data['items'])} items)"
+                f"{'Quick bill' if bill_now else 'Order'} for table {bill_table.name} "
+                f"({len(data['items'])} items)"
                 + (f" [group: {table.group.name}]" if table.group_id else "")
                 + (" by admin" if request.user.role == Role.ADMIN else "")
             ),
             resource_type="order",
             resource_id=order.id,
-            metadata={"table": bill_table.name, "item_count": len(data["items"])},
+            metadata={
+                "table": bill_table.name,
+                "item_count": len(data["items"]),
+                "bill_now": bill_now,
+            },
             request=request,
         )
 

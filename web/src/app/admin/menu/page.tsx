@@ -4,18 +4,38 @@ import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdminGuard } from "@/components/admin/AdminGuard";
 import { Offcanvas } from "@/components/admin/Offcanvas";
+import { useAppNotice } from "@/components/ui/useAppNotice";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
 
 type Item = {
   id: string; name: string; description: string | null; price: number;
+  price_half?: number | null;
+  price_three_quarter?: number | null;
+  price_quarter?: number | null;
   available: boolean; is_veg: boolean; is_favourite: boolean;
   category_id: string; category_name: string; category_active: boolean;
 };
 type Category = { id: string; name: string; is_active: boolean };
 
 const emptyForm = {
-  name: "", price: "", category: "", description: "", is_veg: true, is_favourite: false,
+  name: "",
+  price: "",
+  price_half: "",
+  price_three_quarter: "",
+  price_quarter: "",
+  category: "",
+  description: "",
+  is_veg: true,
+  is_favourite: false,
 };
+
+function parseOptionalPrice(raw: string): number | null {
+  const t = raw.trim();
+  if (!t) return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n);
+}
 
 function MenuPageInner() {
   const router = useRouter();
@@ -30,6 +50,7 @@ function MenuPageInner() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { success, dialog } = useAppNotice();
 
   async function load() {
     const [m, c] = await Promise.all([
@@ -65,6 +86,10 @@ function MenuPageInner() {
     setForm({
       name: item.name,
       price: String(item.price),
+      price_half: item.price_half != null ? String(item.price_half) : "",
+      price_three_quarter:
+        item.price_three_quarter != null ? String(item.price_three_quarter) : "",
+      price_quarter: item.price_quarter != null ? String(item.price_quarter) : "",
       category: item.category_id,
       description: item.description || "",
       is_veg: item.is_veg,
@@ -115,6 +140,9 @@ function MenuPageInner() {
     const body = {
       name: form.name.trim(),
       price: Number(form.price),
+      price_half: parseOptionalPrice(form.price_half),
+      price_three_quarter: parseOptionalPrice(form.price_three_quarter),
+      price_quarter: parseOptionalPrice(form.price_quarter),
       category: form.category,
       description: form.description.trim() || null,
       is_veg: form.is_veg,
@@ -126,14 +154,18 @@ function MenuPageInner() {
           method: "PATCH",
           body: JSON.stringify(body),
         });
+        closePanel();
+        load();
+        success("Item updated", `${body.name} saved to the menu.`);
       } else {
         await apiFetch("/menu-items/", {
           method: "POST",
           body: JSON.stringify({ ...body, available: true }),
         });
+        closePanel();
+        load();
+        success("Item added", `${body.name} is on the menu.`);
       }
-      closePanel();
-      load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save menu item.");
     } finally {
@@ -150,6 +182,7 @@ function MenuPageInner() {
 
   return (
     <AdminGuard>
+      {dialog}
       <div className="page-head">
         <div>
           <h1>Menu</h1>
@@ -175,6 +208,19 @@ function MenuPageInner() {
             </div>
             <p>
               {item.category_name} · {item.is_veg ? "Veg" : "Non-veg"}
+              {item.price_half != null ||
+              item.price_three_quarter != null ||
+              item.price_quarter != null ? (
+                <span className="menu-portion-meta">
+                  {" "}
+                  · Portions
+                  {item.price_three_quarter != null
+                    ? ` · ¾ ₹${item.price_three_quarter}`
+                    : ""}
+                  {item.price_half != null ? ` · Half ₹${item.price_half}` : ""}
+                  {item.price_quarter != null ? ` · ¼ ₹${item.price_quarter}` : ""}
+                </span>
+              ) : null}
               {!item.category_active ? (
                 <span className="menu-cat-off"> · Category off</span>
               ) : null}
@@ -232,7 +278,45 @@ function MenuPageInner() {
       >
         {error ? <p className="form-error">{error}</p> : null}
         <div className="field"><label>Name</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Chicken Biryani" required /></div>
-        <div className="field"><label>Price (₹)</label><input type="number" min="0" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="220" required /></div>
+        <div className="field"><label>Full price (₹)</label><input type="number" min="0" step="1" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="220" required /></div>
+        <div className="field-row portion-price-row">
+          <div className="field">
+            <label>¾ price (optional)</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.price_three_quarter}
+              onChange={(e) => setForm({ ...form, price_three_quarter: e.target.value })}
+              placeholder="—"
+            />
+          </div>
+          <div className="field">
+            <label>Half price (optional)</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.price_half}
+              onChange={(e) => setForm({ ...form, price_half: e.target.value })}
+              placeholder="—"
+            />
+          </div>
+          <div className="field">
+            <label>¼ price (optional)</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.price_quarter}
+              onChange={(e) => setForm({ ...form, price_quarter: e.target.value })}
+              placeholder="—"
+            />
+          </div>
+        </div>
+        <p className="meta-line" style={{ marginTop: -4, marginBottom: 12 }}>
+          Leave blank if that plate size not sold. Staff pick size when adding.
+        </p>
         <div className="field">
           <label>Category</label>
           <div className="field-select-wrap">

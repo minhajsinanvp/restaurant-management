@@ -7,6 +7,7 @@ import {
   parseCashTendered,
 } from "@/components/admin/CashTenderPanel";
 import { apiFetch } from "@/lib/api";
+import { computeBillTax } from "@/lib/tax";
 
 export type DashOrder = {
   id: string;
@@ -64,6 +65,11 @@ export function DashboardOrderPanel({
   const [method, setMethod] = useState("CASH");
   const [cashGiven, setCashGiven] = useState("");
   const [taxPercent, setTaxPercent] = useState(5);
+  const [taxInclusive, setTaxInclusive] = useState(false);
+  const [cgstPercent, setCgstPercent] = useState(2.5);
+  const [sgstPercent, setSgstPercent] = useState(2.5);
+  const [cgstLabel, setCgstLabel] = useState("CGST");
+  const [sgstLabel, setSgstLabel] = useState("SGST");
   const [busy, setBusy] = useState(false);
   const [billError, setBillError] = useState<string | null>(null);
 
@@ -73,8 +79,23 @@ export function DashboardOrderPanel({
     setMethod("CASH");
     setCashGiven("");
     setBillError(null);
-    apiFetch<{ tax_percent: number }>("/settings")
-      .then((s) => setTaxPercent(s.tax_percent ?? 5))
+    apiFetch<{
+      tax_percent: number;
+      tax_inclusive?: boolean;
+      cgst_percent?: number;
+      sgst_percent?: number;
+      cgst_label?: string;
+      sgst_label?: string;
+    }>("/settings")
+      .then((s) => {
+        const total = s.tax_percent ?? 5;
+        setTaxPercent(total);
+        setTaxInclusive(Boolean(s.tax_inclusive));
+        setCgstPercent(s.cgst_percent ?? total / 2);
+        setSgstPercent(s.sgst_percent ?? total / 2);
+        setCgstLabel(s.cgst_label || "CGST");
+        setSgstLabel(s.sgst_label || "SGST");
+      })
       .catch(() => {});
   }, [open, orderId]);
 
@@ -114,8 +135,13 @@ export function DashboardOrderPanel({
 
   const tableName = focusOrder?.table_name ?? tableOrders[0]?.table_name ?? "Table";
   const subtotal = tableOrders.reduce((s, o) => s + orderTotal(o.items), 0);
-  const tax = Math.round((subtotal * taxPercent) / 100);
-  const billTotal = subtotal + tax;
+  const { tax, due: billTotal, cgst, sgst, taxableValue } = computeBillTax(
+    subtotal,
+    0,
+    taxPercent,
+    taxInclusive,
+    { cgstPercent, sgstPercent },
+  );
   const canCloseBill = tableOrders.length > 0 && resolvedTableId;
   const blockClose = method === "CASH" && cashTenderBlocksClose(billTotal, cashGiven);
 
@@ -275,7 +301,7 @@ export function DashboardOrderPanel({
                     <p className="meta-line" style={{ marginBottom: 12 }}>
                       {tableOrders.length} open order{tableOrders.length === 1 ? "" : "s"}
                       {tax > 0
-                        ? ` · subtotal ${formatMoney(subtotal)} + tax ${formatMoney(tax)}`
+                        ? ` · taxable ${formatMoney(taxableValue)} · GST ${formatMoney(tax)} (${sgstLabel} ${formatMoney(sgst)} + ${cgstLabel} ${formatMoney(cgst)})`
                         : ""}
                     </p>
                     <div className="field">
