@@ -9,6 +9,7 @@ import { storage } from "./src/lib/storage";
 import { CartProvider } from "./src/lib/cart";
 import { colors } from "./src/theme";
 import { getStaffUser } from "./src/lib/api";
+import { useLayoutScale } from "./src/lib/layout";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { TablesScreen } from "./src/screens/TablesScreen";
 import { MenuScreen } from "./src/screens/MenuScreen";
@@ -31,16 +32,18 @@ const TabIcon = memo(function TabIcon({
   label,
   focused,
   color,
+  size = 24,
 }: {
   label: keyof typeof TAB_ICONS | string;
   focused: boolean;
   color: string;
+  size?: number;
 }) {
   const names = TAB_ICONS[label as keyof typeof TAB_ICONS] ?? { focused: "circle" as const, idle: "circle-outline" as const };
   return (
     <MaterialDesignIcons
       name={focused ? names.focused : names.idle}
-      size={24}
+      size={size}
       color={color}
     />
   );
@@ -58,31 +61,38 @@ function TablesTab({
 
 function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty }) {
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const tabBarStyle = useMemo(
     () => [
       styles.tabBar,
-      { height: 56 + Math.max(insets.bottom, 8), paddingBottom: Math.max(insets.bottom, 8) },
+      {
+        height: layout.tabBarBase + Math.max(insets.bottom, 8),
+        paddingBottom: Math.max(insets.bottom, 8),
+      },
       duty === "SERVER" && styles.tabBarServer,
       duty === "KITCHEN" && styles.tabBarKitchen,
     ],
-    [insets.bottom, duty],
+    [insets.bottom, duty, layout.tabBarBase],
   );
+
+  const canOrder = duty === "FLOOR" || duty === "KITCHEN";
+  const iconSize = layout.tabIcon;
 
   const tablesOptions = useMemo(
     () => ({
       tabBarIcon: ({ focused, color }: { focused: boolean; color: string }) => (
-        <TabIcon label="Tables" focused={focused} color={color} />
+        <TabIcon label="Tables" focused={focused} color={color} size={iconSize} />
       ),
     }),
-    [],
+    [iconSize],
   );
   const menuOptions = useMemo(
     () => ({
       tabBarIcon: ({ focused, color }: { focused: boolean; color: string }) => (
-        <TabIcon label="Menu" focused={focused} color={color} />
+        <TabIcon label="Menu" focused={focused} color={color} size={iconSize} />
       ),
     }),
-    [],
+    [iconSize],
   );
   const boardOptions = useMemo(() => {
     if (duty === "SERVER") {
@@ -90,7 +100,7 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
         title: "Serve",
         tabBarLabel: "Serve",
         tabBarIcon: ({ focused, color }: { focused: boolean; color: string }) => (
-          <TabIcon label="Serve" focused={focused} color={color} />
+          <TabIcon label="Serve" focused={focused} color={color} size={iconSize} />
         ),
       };
     }
@@ -99,7 +109,7 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
         title: "Kitchen",
         tabBarLabel: "Kitchen",
         tabBarIcon: ({ focused, color }: { focused: boolean; color: string }) => (
-          <TabIcon label="Kitchen" focused={focused} color={color} />
+          <TabIcon label="Kitchen" focused={focused} color={color} size={iconSize} />
         ),
       };
     }
@@ -107,10 +117,10 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
       title: "Orders",
       tabBarLabel: "Orders",
       tabBarIcon: ({ focused, color }: { focused: boolean; color: string }) => (
-        <TabIcon label="Orders" focused={focused} color={color} />
+        <TabIcon label="Orders" focused={focused} color={color} size={iconSize} />
       ),
     };
-  }, [duty]);
+  }, [duty, iconSize]);
 
   const activeTint =
     duty === "SERVER"
@@ -126,18 +136,18 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
         tabBarHideOnKeyboard: true,
         freezeOnBlur: true,
         lazy: true,
-        tabBarStyle: duty === "FLOOR" ? tabBarStyle : { display: "none" as const },
+        tabBarStyle: canOrder ? tabBarStyle : { display: "none" as const },
         tabBarActiveTintColor: activeTint,
         tabBarInactiveTintColor: colors.onSurfaceVariant,
         tabBarLabelStyle: styles.tabLabel,
       }}
     >
-      {duty === "FLOOR" ? (
+      {canOrder ? (
         <Tab.Screen name="Tables" options={tablesOptions}>
           {(props) => <TablesTab {...props} onLogout={onLogout} />}
         </Tab.Screen>
       ) : null}
-      {duty === "FLOOR" ? (
+      {canOrder ? (
         <Tab.Screen name="Menu" component={MenuScreen} options={menuOptions} />
       ) : null}
       <Tab.Screen name="Orders" options={boardOptions}>
@@ -160,7 +170,7 @@ function AuthedApp({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty }
           <Stack.Screen name="Tabs">
             {() => <MainTabs onLogout={onLogout} duty={duty} />}
           </Stack.Screen>
-          {duty === "FLOOR" ? (
+          {duty === "FLOOR" || duty === "KITCHEN" ? (
             <>
               <Stack.Screen name="OrderMenu" component={MenuScreen} />
               <Stack.Screen name="Review" component={ReviewScreen} />

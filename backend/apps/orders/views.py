@@ -52,7 +52,7 @@ class OrderViewSet(TenantScopedViewSet):
     }
 
     def get_permissions(self):
-        if self.action == "destroy":
+        if self.action in ("destroy", "remove_item"):
             return [IsTenantAdmin()]
         return super().get_permissions()
 
@@ -178,4 +178,47 @@ class OrderViewSet(TenantScopedViewSet):
         if "note" in request.data:
             order.note = request.data["note"]
             order.save(update_fields=["note", "updated_at"])
+        return Response(OrderSerializer(order).data)
+
+    @action(
+        detail=True,
+        methods=["delete"],
+        url_path=r"items/(?P<item_id>[^/.]+)",
+    )
+    def remove_item(self, request, pk=None, item_id=None):
+        """Admin: soft-remove a line from an open order (billing edits)."""
+        order = self.get_object()
+        if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
+            return Response(
+                {"detail": "Cannot edit items on a closed order."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        item = OrderItem.objects.filter(id=item_id, order=order).first()
+        if item is None:
+            return Response({"detail": "Item not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        item_name = item.name
+        item_qty = item.qty
+        item.delete()  # SoftDeleteModel
+
+        remaining = order.items.count()
+        if remaining == 0:
+            now = datetime.now(timezone.utc)
+            order.status = OrderStatus.CANCELLED
+            order.closed_at = now
+            order.save(update_fields=["status", "closed_at", "updated_at"])
+            refresh_table_occupancy(order.table)
+        else:
+            refresh_table_occupancy(order.table)
+
+        log_action(
+            tenant=order.tenant,
+            user=request.user,
+            action="order.item_removed",
+            message=f"Removed {item_qty}× {item_name} from order on {order.table.name}",
+            resource_type="order",
+            resource_id=order.id,
+            metadata={"item_id": str(item_id), "name": item_name, "qty": item_qty},
+            request=request,
+        )
         return Response(OrderSerializer(order).data)

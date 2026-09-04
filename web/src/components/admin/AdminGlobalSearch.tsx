@@ -163,7 +163,7 @@ export function AdminGlobalSearch({
 
   function goBilling(tableId: string) {
     clearAndClose();
-    router.push(`/admin/billing?table=${encodeURIComponent(tableId)}`);
+    router.push(`/admin?tab=billing&table=${encodeURIComponent(tableId)}`);
   }
 
   function goTables(tableId: string) {
@@ -181,15 +181,20 @@ export function AdminGlobalSearch({
       takeOrder(table.id);
       return;
     }
-    if (table.status === "BILLING" || tableOrders.some((o) => o.status === "SERVED")) {
-      goBilling(table.id);
+    // Busy / billing → bill page for fast close
+    goBilling(table.id);
+  }
+
+  function onSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (tableHits[0]) {
+      openTableDestination(tableHits[0].table, tableHits[0].tableOrders);
       return;
     }
-    if (tableOrders[0]) {
-      goOrder(tableOrders[0].id, table.id);
-      return;
+    if (menuHits[0]) {
+      goMenuItem(menuHits[0].id);
     }
-    takeOrder(table.id);
   }
 
   return (
@@ -213,6 +218,7 @@ export function AdminGlobalSearch({
           setOpen(true);
           ensureCache();
         }}
+        onKeyDown={onSearchKeyDown}
       />
       {showPanel ? (
         <div
@@ -293,14 +299,7 @@ export function AdminGlobalSearch({
                               </span>
                             </span>
                             <em className="admin-search-action-hint">
-                              {free
-                                ? "Take order →"
-                                : table.status === "BILLING" ||
-                                    tableOrders.some((o) => o.status === "SERVED")
-                                  ? "Billing →"
-                                  : tableOrders.length
-                                    ? "Kitchen →"
-                                    : "Add order →"}
+                              {free ? "Take order →" : "Billing →"}
                             </em>
                           </button>
                           {tableOrders.map((order) => (

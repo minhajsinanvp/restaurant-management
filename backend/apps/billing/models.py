@@ -21,6 +21,10 @@ class RestaurantSettings(SoftDeleteModel):
     gstin = models.CharField(max_length=32, blank=True, null=True)
     currency = models.CharField(max_length=8, default="INR")
     tax_percent = models.FloatField(default=5.0)
+    kitchen_alert_minutes = models.PositiveIntegerField(
+        default=15,
+        help_text="Minutes in kitchen before ticket turns red and shakes on staff boards.",
+    )
     address_line = models.CharField(max_length=255, blank=True, default="")
 
     def __str__(self):
@@ -41,6 +45,11 @@ class Payment(SoftDeleteModel):
         null=True,
         blank=True,
         help_text="Change returned (tendered − bill). Optional.",
+    )
+    discount_amount = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Table-level discount in ₹ applied at close (before tax).",
     )
     paid_at = models.DateTimeField(auto_now_add=True)
     created_at = models.DateTimeField(auto_now_add=True)

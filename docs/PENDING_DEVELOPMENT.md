@@ -54,7 +54,7 @@ Skip guest QR and HQ dash until floor sync is near-instant and kitchen has paper
 ## Already solid — keep
 
 - Staff duties: Floor / Server / Kitchen  
-- Serve boards (web `/serve`, mobile SERVER) — no prices  
+- Serve boards (web server board, mobile SERVER) — no prices
 - Table groups + floor designer  
 - Favourites + ask-guest follow-up  
 - Soft-delete (`is_active`)  

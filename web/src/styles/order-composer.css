@@ -136,6 +136,12 @@
   gap: 10px;
 }
 
+.order-composer-menu-toolbar.is-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
 .order-composer-search {
   margin: 0;
 }
@@ -400,5 +406,28 @@
 
   .order-composer-head-actions .btn {
     flex: 1;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1400px), (pointer: coarse) {
+  .order-menu-item {
+    min-height: 56px;
+    padding: 14px 16px;
+    font-size: 16px;
+  }
+
+  .order-cart-qty .icon-btn {
+    width: 48px;
+    height: 48px;
+  }
+
+  .order-composer-search input {
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .order-composer-foot .btn-primary {
+    min-height: 56px;
+    min-width: 180px;
   }
 }

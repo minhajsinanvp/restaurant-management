@@ -385,7 +385,26 @@ textarea {
   animation: order-ready-shake 0.45s ease-in-out 4;
 }
 
-.order-card.is-ready:not(.is-ready-shake) {
+.order-card.is-kitchen-overdue {
+  animation: order-ready-shake 0.5s ease-in-out infinite;
+  border-color: rgba(255, 180, 171, 0.85);
+}
+
+.order-elapsed.is-overdue {
+  color: #ffb4ab !important;
+  font-weight: 800;
+}
+
+.admin-app.admin-theme-warm .order-card.is-kitchen-overdue {
+  border-color: #c62828;
+  box-shadow: 0 0 0 2px rgba(198, 40, 40, 0.18);
+}
+
+.admin-app.admin-theme-warm .order-elapsed.is-overdue {
+  color: #c62828 !important;
+}
+
+.order-card.is-ready:not(.is-ready-shake):not(.is-kitchen-overdue) {
   animation: order-ready-pulse 1.6s ease-in-out infinite;
 }
 

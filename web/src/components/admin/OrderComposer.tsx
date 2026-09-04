@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   FloorDesigner,
   type FloorArea,
@@ -14,6 +14,7 @@ import {
   selectionLabel,
 } from "@/components/admin/TableGroupsManager";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
+import { useHoldRepeat } from "@/lib/useHoldRepeat";
 import { OrderSentPanel } from "@/components/ui/OrderSentPanel";
 import "@/styles/order-composer.css";
 
@@ -46,7 +47,56 @@ type Props = {
   initialTableId?: string | null;
 };
 
-export function OrderComposer({ open, onClose, onCreated, initialTableId = null }: Props) {
+function HoldAddButton({
+  item,
+  onAdd,
+}: {
+  item: MenuItem;
+  onAdd: (item: MenuItem) => void;
+}) {
+  const hold = useHoldRepeat(() => onAdd(item));
+  return (
+    <button
+      type="button"
+      className="order-menu-item"
+      {...hold}
+      title="Tap or hold to add more"
+    >
+      <span className="order-menu-item-name">
+        {item.name}
+        <span className={`order-diet-tag${item.is_veg ? " is-veg" : " is-nonveg"}`}>
+          {item.is_veg ? "Veg" : "Non-veg"}
+        </span>
+      </span>
+      <span className="order-menu-item-price">₹{item.price}</span>
+      <span className="material-symbols-outlined">add_circle</span>
+    </button>
+  );
+}
+
+function HoldQtyButton({
+  label,
+  ariaLabel,
+  onStep,
+}: {
+  label: string;
+  ariaLabel: string;
+  onStep: () => void;
+}) {
+  const hold = useHoldRepeat(onStep);
+  return (
+    <button type="button" className="icon-btn" aria-label={ariaLabel} {...hold}>
+      <span className="material-symbols-outlined">{label}</span>
+    </button>
+  );
+}
+
+export function OrderComposer({
+  open,
+  onClose,
+  onCreated,
+  initialTableId = null,
+}: Props) {
   const [step, setStep] = useState<Step>("table");
   const [floors, setFloors] = useState<RestaurantFloor[]>([]);
   const [selectedFloorId, setSelectedFloorId] = useState("");
@@ -62,6 +112,8 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [rotated, setRotated] = useState(false);
+  const [booting, setBooting] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [sent, setSent] = useState<{
     id: string;
     tableName: string;
@@ -97,14 +149,34 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
     if (!open) return;
     let cancelled = false;
     (async () => {
-      const tableList = await loadFloorData();
-      if (cancelled) return;
-      if (initialTableId && tableList.some((tb) => tb.id === initialTableId)) {
-        setSelectedTableId(initialTableId);
-        setStep("menu");
-        setCart([]);
-        setNote("");
-        setError("");
+      setBooting(true);
+      setError("");
+      try {
+        const tableList = await loadFloorData();
+        if (cancelled) return;
+
+        if (initialTableId && tableList.some((tb) => tb.id === initialTableId)) {
+          const row = tableList.find((tb) => tb.id === initialTableId);
+          setSelectedTableId(initialTableId);
+          if (row?.floor_id) setSelectedFloorId(row.floor_id);
+          setStep("menu");
+          setCart([]);
+          setNote("");
+          setMenuQuery("");
+          setError("");
+        } else {
+          setStep("table");
+          setSelectedTableId("");
+          setCart([]);
+          setNote("");
+          setMenuQuery("");
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Could not open order");
+        }
+      } finally {
+        if (!cancelled) setBooting(false);
       }
     })();
     return () => {
@@ -112,6 +184,12 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTableId]);
+
+  useEffect(() => {
+    if (!open || step !== "menu" || sent) return;
+    const t = window.setTimeout(() => searchRef.current?.focus(), 80);
+    return () => window.clearTimeout(t);
+  }, [open, step, sent]);
 
   function resetComposer() {
     setStep("table");
@@ -133,7 +211,7 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
   const selectedFloor = floors.find((f) => f.id === selectedFloorId);
   const floorAreas = areas.filter((a) => a.floor_id === selectedFloorId);
   const floorTables = tables.filter((t) => t.floor_id === selectedFloorId);
-  const selectedTable = floorTables.find((t) => t.id === selectedTableId);
+  const selectedTable = tables.find((t) => t.id === selectedTableId);
   const highlightedTableIds = useMemo(
     () => selectionIdsForTable(selectedTable, selectedTableId),
     [selectedTable, selectedTableId],
@@ -215,7 +293,7 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
     setSubmitting(true);
     setError("");
     const itemCount = cart.reduce((s, l) => s + l.qty, 0);
-    const tableLabel = selectionLabel(selectedTable) || "Table";
+    const tableLabel = selectionLabel(selectedTable) || selectedTable?.name || "Table";
     try {
       const created = await apiFetch<{
         id: string;
@@ -274,15 +352,20 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
     );
   }
 
+  const tableLabel =
+    selectionLabel(selectedTable) || selectedTable?.name || "table";
+
   return (
     <section className="order-composer panel">
       <div className="panel-toolbar order-composer-head">
         <div>
           <strong className="section-title">New order</strong>
           <p className="meta-line">
-            {step === "table"
-              ? "Step 1 — choose a table"
-              : `Step 2 — add items for ${selectionLabel(selectedTable) || "table"}`}
+            {booting
+              ? "Loading…"
+              : step === "table"
+                ? "Step 1 — choose a table"
+                : `Add items · ${tableLabel} · tap or hold to add qty`}
           </p>
         </div>
         <div className="order-composer-head-actions">
@@ -364,15 +447,17 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
         </div>
       ) : (
         <form className="order-composer-step order-composer-step-menu" onSubmit={submitOrder}>
-          <div className="order-composer-menu-toolbar">
+          <div className="order-composer-menu-toolbar is-sticky">
             <div className="field order-composer-search">
               <label htmlFor="order-menu-search">Search</label>
               <input
                 id="order-menu-search"
+                ref={searchRef}
                 type="search"
-                placeholder="Item name…"
+                placeholder="Type to find item…"
                 value={menuQuery}
                 onChange={(e) => setMenuQuery(e.target.value)}
+                autoComplete="off"
               />
             </div>
 
@@ -432,16 +517,7 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
                   <ul className="order-menu-list">
                     {section.items.map((item) => (
                       <li key={item.id}>
-                        <button type="button" className="order-menu-item" onClick={() => addItem(item)}>
-                          <span className="order-menu-item-name">
-                            {item.name}
-                            <span className={`order-diet-tag${item.is_veg ? " is-veg" : " is-nonveg"}`}>
-                              {item.is_veg ? "Veg" : "Non-veg"}
-                            </span>
-                          </span>
-                          <span className="order-menu-item-price">₹{item.price}</span>
-                          <span className="material-symbols-outlined">add_circle</span>
-                        </button>
+                        <HoldAddButton item={item} onAdd={addItem} />
                       </li>
                     ))}
                   </ul>
@@ -452,11 +528,11 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
 
           <div className="order-composer-cart">
             <div className="order-composer-cart-head">
-              <strong>Cart · {selectedTable?.name}</strong>
+              <strong>Cart · {tableLabel}</strong>
               <span>{cartCount} item{cartCount === 1 ? "" : "s"}</span>
             </div>
             {cart.length === 0 ? (
-              <p className="empty-hint">Tap menu items to add them.</p>
+              <p className="empty-hint">Tap or hold menu items to add. Hold = faster qty.</p>
             ) : (
               <ul className="order-cart-lines">
                 {cart.map((line) => (
@@ -466,13 +542,17 @@ export function OrderComposer({ open, onClose, onCreated, initialTableId = null 
                       <span>₹{line.unitPrice} each</span>
                     </div>
                     <div className="order-cart-qty">
-                      <button type="button" className="icon-btn" onClick={() => setQty(line.menuItemId, line.qty - 1)} aria-label="Decrease">
-                        <span className="material-symbols-outlined">remove</span>
-                      </button>
+                      <HoldQtyButton
+                        label="remove"
+                        ariaLabel="Decrease"
+                        onStep={() => setQty(line.menuItemId, line.qty - 1)}
+                      />
                       <span>{line.qty}</span>
-                      <button type="button" className="icon-btn" onClick={() => setQty(line.menuItemId, line.qty + 1)} aria-label="Increase">
-                        <span className="material-symbols-outlined">add</span>
-                      </button>
+                      <HoldQtyButton
+                        label="add"
+                        ariaLabel="Increase"
+                        onStep={() => setQty(line.menuItemId, line.qty + 1)}
+                      />
                     </div>
                     <span className="order-cart-line-total">₹{line.unitPrice * line.qty}</span>
                   </li>

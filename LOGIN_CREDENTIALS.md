@@ -37,12 +37,11 @@ Restaurant: **Big Day Cafe** · code / slug: `bigdaycafe`
 
 | Field | Value |
 |-------|-------|
-| URL | http://localhost:3000/serve/login |
 | Username | `meera` |
 | PIN | `1234` |
 | Restaurant | `bigdaycafe` |
 
-Serve board only — Served / Unserved, no prices, no admin menu.
+Serve board only — Served / Unserved, no prices, no admin menu. Use the server board login (separate from admin).
 
 ---
 
@@ -54,7 +53,7 @@ Same restaurant: **bigdaycafe** · PIN **1234** for all demo staff.
 |----------|------|-----|
 | `arjun` | Floor | Tables + Menu + Orders (see status, take new orders — no Taken/Served) |
 | `meera` | Server | **Serve board only** (Served / Unserved) — no tables or menu |
-| `ravi` | Kitchen | Kitchen tickets only (no Taken) |
+| `ravi` | Kitchen | Tables + Menu + Kitchen tickets (tap ticket for full items) |
 
 **API:** `POST /api/auth/staff-login`
 
@@ -64,8 +63,8 @@ Same restaurant: **bigdaycafe** · PIN **1234** for all demo staff.
 
 ```
 Superadmin  superadmin / superadmin123
-Admin       admin / admin123          → /login
-Server web  meera / 1234              → /serve/login
+Admin       admin / admin123          → admin login
+Server web  meera / 1234              → server board login
 Floor       arjun / 1234              mobile
 Server      meera / 1234              mobile
 Kitchen     ravi / 1234               mobile

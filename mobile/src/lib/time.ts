@@ -76,9 +76,35 @@ export type OrderTimeFields = {
   follow_up_at?: string | null;
 };
 
+/** Kitchen/serve duration end: live now, or freeze at served_at / closed_at. */
 export function kitchenElapsedEndMs(order: OrderTimeFields, nowMs = Date.now()): number {
   if (isLiveKitchenStatus(order.status) || isLiveTakenStatus(order.status)) return nowMs;
   return toMs(order.served_at) ?? toMs(order.closed_at) ?? nowMs;
+}
+
+/** Default kitchen late alert (minutes) — restaurant can override via settings. */
+export const DEFAULT_KITCHEN_ALERT_MINUTES = 15;
+
+/** Elapsed ms of kitchen clock for this order. */
+export function kitchenElapsedMs(order: OrderTimeFields, nowMs = Date.now()): number {
+  const start = toMs(order.placed_at);
+  if (start == null) return 0;
+  const end = kitchenElapsedEndMs(order, nowMs);
+  return Math.max(0, end - start);
+}
+
+/**
+ * Still in kitchen/pass/en-route and past restaurant alert minutes.
+ * Used for red timer + shake on boards.
+ */
+export function isKitchenOverdue(
+  order: OrderTimeFields,
+  nowMs = Date.now(),
+  alertMinutes = DEFAULT_KITCHEN_ALERT_MINUTES,
+): boolean {
+  if (!(isLiveKitchenStatus(order.status) || isLiveTakenStatus(order.status))) return false;
+  const mins = Math.max(1, alertMinutes || DEFAULT_KITCHEN_ALERT_MINUTES);
+  return kitchenElapsedMs(order, nowMs) >= mins * 60 * 1000;
 }
 
 export function tableElapsedEndMs(order: OrderTimeFields, nowMs = Date.now()): number {

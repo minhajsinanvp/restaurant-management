@@ -15,7 +15,6 @@ const NAV = [
   { href: "/admin/categories", label: "Categories", icon: "category" },
   { href: "/admin/tables", label: "Tables", icon: "table_restaurant" },
   { href: "/admin/orders", label: "Serve", icon: "room_service" },
-  { href: "/admin/billing", label: "Billing", icon: "payments" },
   { href: "/admin/staff", label: "Staff", icon: "badge" },
   { href: "/admin/printers", label: "Printers", icon: "print" },
   { href: "/admin/reports", label: "Reports", icon: "assessment" },

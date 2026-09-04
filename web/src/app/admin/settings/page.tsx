@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 
 type Settings = {
   restaurant_name: string; phone: string | null; gstin: string | null;
-  currency: string; tax_percent: number; address_line: string;
+  currency: string; tax_percent: number; kitchen_alert_minutes: number; address_line: string;
 };
 
 export default function SettingsPage() {
@@ -43,6 +43,25 @@ export default function SettingsPage() {
         <div className="field"><label>Address</label><textarea rows={3} value={settings.address_line} onChange={(e) => setSettings({ ...settings, address_line: e.target.value })} placeholder="Street, city, state" /></div>
         <div className="field"><label>GSTIN</label><input value={settings.gstin || ""} onChange={(e) => setSettings({ ...settings, gstin: e.target.value })} placeholder="32AABCU9603R1ZM" /></div>
         <div className="field"><label>Tax %</label><input type="number" step="0.1" value={settings.tax_percent} onChange={(e) => setSettings({ ...settings, tax_percent: Number(e.target.value) })} placeholder="5" /></div>
+        <div className="field">
+          <label>Kitchen alert (minutes)</label>
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={settings.kitchen_alert_minutes ?? 15}
+            onChange={(e) =>
+              setSettings({
+                ...settings,
+                kitchen_alert_minutes: Math.max(1, Number(e.target.value) || 15),
+              })
+            }
+            placeholder="15"
+          />
+          <p className="meta-line" style={{ marginTop: 6 }}>
+            After this time, kitchen tickets turn red and shake on staff boards until served.
+          </p>
+        </div>
         <button className="btn btn-primary" type="submit">Save settings</button>
       </form>
     </AdminGuard>

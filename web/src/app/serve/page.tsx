@@ -10,8 +10,10 @@ import {
   type Paginated,
 } from "@/lib/api";
 import {
+  DEFAULT_KITCHEN_ALERT_MINUTES,
   formatElapsed,
   formatTime12h,
+  isKitchenOverdue,
   isLiveKitchenStatus,
   isLiveTakenStatus,
   isLiveTableStatus,
@@ -36,11 +38,20 @@ function ServeBoardInner() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [alertMinutes, setAlertMinutes] = useState(DEFAULT_KITCHEN_ALERT_MINUTES);
   const user = getSessionUser();
 
   const load = useCallback(async () => {
-    const list = unwrapList(await apiFetch<Paginated<Order> | Order[]>("/orders/"));
+    const [list, settings] = await Promise.all([
+      apiFetch<Paginated<Order> | Order[]>("/orders/").then(unwrapList),
+      apiFetch<{ kitchen_alert_minutes?: number }>("/settings").catch(() => ({
+        kitchen_alert_minutes: DEFAULT_KITCHEN_ALERT_MINUTES,
+      })),
+    ]);
     setOrders(list);
+    if (typeof settings.kitchen_alert_minutes === "number" && settings.kitchen_alert_minutes >= 1) {
+      setAlertMinutes(settings.kitchen_alert_minutes);
+    }
   }, []);
 
   useIntervalPoll(load, 4000);
@@ -107,10 +118,11 @@ function ServeBoardInner() {
             const tableLive = isLiveTableStatus(o.status);
             const waiting = isWaitingPickup(o.status) || o.status === "TAKEN";
             const isServed = o.status === "SERVED";
+            const overdue = isKitchenOverdue(o, now, alertMinutes);
             return (
               <article
                 key={o.id}
-                className={`serve-card${waiting ? " is-unserved" : ""}${isServed ? " is-served" : ""}`}
+                className={`serve-card${waiting ? " is-unserved" : ""}${isServed ? " is-served" : ""}${overdue ? " is-kitchen-overdue" : ""}`}
               >
                 <header>
                   <strong>{o.table_name}</strong>
@@ -118,7 +130,9 @@ function ServeBoardInner() {
                 </header>
                 <p className="meta order-time-meta">
                   <span>Placed {formatTime12h(o.placed_at)}</span>
-                  <span className={`order-elapsed${kitchenLive ? " is-live" : ""}`}>
+                  <span
+                    className={`order-elapsed${kitchenLive ? " is-live" : ""}${overdue ? " is-overdue" : ""}`}
+                  >
                     {kitchenLive ? "⏱ " : ""}
                     Kitchen {formatElapsed(o.placed_at, kitchenElapsedEndMs(o, now))}
                   </span>

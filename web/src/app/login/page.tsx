@@ -33,7 +33,8 @@ export default function LoginPage() {
         <h1>{brand.name}</h1>
         <p className="lede">Sign in to manage your restaurant or cafe</p>
         <p className="lede" style={{ marginTop: 0, fontSize: 13 }}>
-          Server staff: use <a href="/serve/login">/serve/login</a>
+          Server staff: use the{" "}
+          <a href="/serve/login">server board login</a>
         </p>
         <div className="field">
           <label htmlFor="username">Username</label>

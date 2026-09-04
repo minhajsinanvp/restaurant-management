@@ -5,6 +5,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialDesignIcons } from "@react-native-vector-icons/material-design-icons";
 import { colors, space } from "../theme";
+import { useLayoutScale } from "../lib/layout";
+import { useHoldRepeat } from "../lib/useHoldRepeat";
 import { api, unwrapList } from "../lib/api";
 import { useCartActions, useCartState } from "../lib/cart";
 import { AppRefreshControl } from "../components/AppRefreshControl";
@@ -24,14 +26,47 @@ type RowProps = {
   qty: number;
   note: string;
   onAdd: (item: MenuItem) => void;
-  onDec: (id: string, qty: number) => void;
+  onDec: (id: string) => void;
   onInc: (item: MenuItem) => void;
   onEditNote: (item: MenuItem, note: string) => void;
+  tap: number;
 };
 
-const MenuRow = memo(function MenuRow({ item, qty, note, onAdd, onDec, onInc, onEditNote }: RowProps) {
+function HoldPressable({
+  style,
+  onStep,
+  children,
+}: {
+  style: object;
+  onStep: () => void;
+  children: React.ReactNode;
+}) {
+  const hold = useHoldRepeat(onStep);
   return (
-    <View style={[styles.row, qty > 0 && styles.rowActive]}>
+    <Pressable
+      style={style}
+      onPressIn={hold.onPressIn}
+      onPressOut={hold.onPressOut}
+      hitSlop={8}
+      android_ripple={{ color: "rgba(227,194,142,0.25)" }}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+const MenuRow = memo(function MenuRow({
+  item,
+  qty,
+  note,
+  onAdd,
+  onDec,
+  onInc,
+  onEditNote,
+  tap,
+}: RowProps) {
+  return (
+    <View style={[styles.row, qty > 0 && styles.rowActive, { minHeight: tap + 8 }]}>
       <View style={styles.rowBody}>
         <View style={styles.nameRow}>
           <View style={[styles.diet, item.is_veg ? styles.veg : styles.nonVeg]}>
@@ -59,31 +94,18 @@ const MenuRow = memo(function MenuRow({ item, qty, note, onAdd, onDec, onInc, on
         ) : null}
       </View>
       {qty === 0 ? (
-        <Pressable
-          style={styles.addBtn}
-          onPress={() => onAdd(item)}
-          hitSlop={8}
-          android_ripple={{ color: "rgba(227,194,142,0.25)" }}
-        >
+        <HoldPressable style={[styles.addBtn, { minHeight: tap }]} onStep={() => onAdd(item)}>
           <Text style={styles.addText}>+ ADD</Text>
-        </Pressable>
+        </HoldPressable>
       ) : (
-        <View style={styles.qtyBox}>
-          <Pressable
-            style={styles.qtyHit}
-            onPress={() => onDec(item.id, qty - 1)}
-            hitSlop={{ top: 8, bottom: 8, left: 10, right: 4 }}
-          >
+        <View style={[styles.qtyBox, { minHeight: tap }]}>
+          <HoldPressable style={styles.qtyHit} onStep={() => onDec(item.id)}>
             <Text style={styles.qtySym}>−</Text>
-          </Pressable>
+          </HoldPressable>
           <Text style={styles.qty}>{qty}</Text>
-          <Pressable
-            style={styles.qtyHit}
-            onPress={() => onInc(item)}
-            hitSlop={{ top: 8, bottom: 8, left: 4, right: 10 }}
-          >
+          <HoldPressable style={styles.qtyHit} onStep={() => onInc(item)}>
             <Text style={styles.qtySym}>+</Text>
-          </Pressable>
+          </HoldPressable>
         </View>
       )}
     </View>
@@ -109,7 +131,10 @@ export function MenuScreen({ navigation }: { navigation: any }) {
   const { tableId, tableName, count, total, qtyById, noteById } = useCartState();
   const { add, setQty, beginOrder, setLineNote } = useCartActions();
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRef = useRef<TextInput>(null);
+
 
   const openRemark = useCallback((item: { id: string; name: string }, note = "") => {
     setRemarkTarget({ id: item.id, name: item.name, note });
@@ -245,8 +270,8 @@ export function MenuScreen({ navigation }: { navigation: any }) {
     [tableId, add, openTablePicker],
   );
 
-  const onDec = useCallback((id: string, qty: number) => {
-    setQty(id, qty);
+  const onDec = useCallback((id: string) => {
+    setQty(id, (n) => n - 1);
   }, [setQty]);
 
   const onInc = useCallback((item: MenuItem) => {
@@ -270,9 +295,10 @@ export function MenuScreen({ navigation }: { navigation: any }) {
         onDec={onDec}
         onInc={onInc}
         onEditNote={onEditNote}
+        tap={layout.tap}
       />
     ),
-    [qtyById, noteById, onAdd, onDec, onInc, onEditNote],
+    [qtyById, noteById, onAdd, onDec, onInc, onEditNote, layout.tap],
   );
 
   const listPad = useMemo(
@@ -282,35 +308,35 @@ export function MenuScreen({ navigation }: { navigation: any }) {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
+      <View style={[styles.header, { height: layout.tapLg, paddingHorizontal: layout.margin }]}>
         <Pressable
-          style={styles.iconBtn}
+          style={[styles.iconBtn, { width: layout.tap, height: layout.tap }]}
           onPress={() => {
             if (navigation.canGoBack()) navigation.goBack();
             else navigation.navigate("Tables");
           }}
         >
-          <MaterialDesignIcons name="arrow-left" size={24} color={colors.primary} />
+          <MaterialDesignIcons name="arrow-left" size={layout.tabIcon} color={colors.primary} />
         </Pressable>
         {tableId ? (
           <View style={styles.titleBtn}>
-            <Text style={styles.title} numberOfLines={1}>
+            <Text style={[styles.title, { fontSize: layout.title }]} numberOfLines={1}>
               Order · {tableName}
             </Text>
           </View>
         ) : (
           <Pressable style={styles.titleBtn} onPress={() => openTablePicker(null)}>
-            <Text style={styles.title} numberOfLines={1}>
+            <Text style={[styles.title, { fontSize: layout.title }]} numberOfLines={1}>
               Pick a table
             </Text>
             <MaterialDesignIcons name="chevron-down" size={18} color={colors.primary} />
           </Pressable>
         )}
         <Pressable
-          style={styles.iconBtn}
+          style={[styles.iconBtn, { width: layout.tap, height: layout.tap }]}
           onPress={() => { if (count > 0) navigation.navigate("Review"); }}
         >
-          <MaterialDesignIcons name="clipboard-list-outline" size={24} color={colors.primary} />
+          <MaterialDesignIcons name="clipboard-list-outline" size={layout.tabIcon} color={colors.primary} />
           {count > 0 ? (
             <View style={styles.badge}><Text style={styles.badgeText}>{count}</Text></View>
           ) : null}
@@ -324,11 +350,12 @@ export function MenuScreen({ navigation }: { navigation: any }) {
         </Pressable>
       ) : null}
 
-      <View style={styles.searchWrap}>
+      <View style={[styles.searchWrap, { marginHorizontal: layout.margin }]}>
         <MaterialDesignIcons name="magnify" size={22} color={colors.onSurfaceVariant} style={styles.searchIcon} />
         <TextInput
-          style={styles.search}
-          placeholder="Search menu..."
+          ref={searchRef}
+          style={[styles.search, { fontSize: layout.body, minHeight: layout.tap }]}
+          placeholder="Search menu… (tap or hold + to add qty)"
           placeholderTextColor={colors.onSurfaceVariant}
           value={search}
           onChangeText={setSearch}

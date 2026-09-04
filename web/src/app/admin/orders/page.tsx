@@ -6,9 +6,11 @@ import { AdminGuard } from "@/components/admin/AdminGuard";
 import { OrderComposer } from "@/components/admin/OrderComposer";
 import { apiFetch, unwrapList, type Paginated } from "@/lib/api";
 import {
+  DEFAULT_KITCHEN_ALERT_MINUTES,
   formatElapsed,
   formatTime12h,
   followUpLabel,
+  isKitchenOverdue,
   isLiveKitchenStatus,
   isLiveTakenStatus,
   isLiveTableStatus,
@@ -17,7 +19,6 @@ import {
   needsFollowUp,
   tableElapsedEndMs,
 } from "@/lib/orderTime";
-import { newlyPickupIds } from "@/lib/statusWatch";
 import { useIntervalPoll } from "@/lib/useIntervalPoll";
 
 type DrinkSuggestion = {
@@ -61,27 +62,18 @@ function OrdersPageInner() {
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [shakeIds, setShakeIds] = useState<Record<string, true>>({});
-  const prevStatusRef = useRef<Record<string, string>>({});
+  const [alertMinutes, setAlertMinutes] = useState(DEFAULT_KITCHEN_ALERT_MINUTES);
 
   const load = useCallback(async () => {
-    const list = unwrapList(await apiFetch<Paginated<Order> | Order[]>("/orders/"));
-    const { nextMap, pickupIds } = newlyPickupIds(prevStatusRef.current, list);
-    prevStatusRef.current = nextMap;
+    const [list, settings] = await Promise.all([
+      apiFetch<Paginated<Order> | Order[]>("/orders/").then(unwrapList),
+      apiFetch<{ kitchen_alert_minutes?: number }>("/settings").catch(() => ({
+        kitchen_alert_minutes: DEFAULT_KITCHEN_ALERT_MINUTES,
+      })),
+    ]);
     setOrders(list);
-    if (pickupIds.length) {
-      setShakeIds((prev) => {
-        const next = { ...prev };
-        for (const id of pickupIds) next[id] = true;
-        return next;
-      });
-      window.setTimeout(() => {
-        setShakeIds((prev) => {
-          const next = { ...prev };
-          for (const id of pickupIds) delete next[id];
-          return next;
-        });
-      }, 2800);
+    if (typeof settings.kitchen_alert_minutes === "number" && settings.kitchen_alert_minutes >= 1) {
+      setAlertMinutes(settings.kitchen_alert_minutes);
     }
   }, []);
 
@@ -216,12 +208,12 @@ function OrdersPageInner() {
                 const drinks = o.drink_suggestions || [];
                 const waiting = isWaitingPickup(o.status);
                 const taken = o.status === "TAKEN";
-                const shaking = !!shakeIds[o.id];
+                const overdue = isKitchenOverdue(o, now, alertMinutes);
                 return (
                 <article
                   key={o.id}
                   id={`order-${o.id}`}
-                  className={`order-card${highlightId === o.id ? " is-search-hit" : ""}${due ? " is-follow-up-due" : ""}${waiting ? " is-ready" : ""}${taken ? " is-taken" : ""}${shaking ? " is-ready-shake" : ""}`}
+                  className={`order-card${highlightId === o.id ? " is-search-hit" : ""}${due ? " is-follow-up-due" : ""}${waiting ? " is-ready" : ""}${taken ? " is-taken" : ""}${overdue ? " is-kitchen-overdue" : ""}`}
                 >
                   <header>
                     <strong>{o.table_name}</strong>
@@ -231,7 +223,9 @@ function OrdersPageInner() {
                   </header>
                   <p className="meta order-time-meta">
                     <span>Placed {formatTime12h(o.placed_at)}</span>
-                    <span className={`order-elapsed${kitchenLive ? " is-live" : ""}`}>
+                    <span
+                      className={`order-elapsed${kitchenLive ? " is-live" : ""}${overdue ? " is-overdue" : ""}`}
+                    >
                       {kitchenLive ? "⏱ " : ""}
                       Kitchen {formatElapsed(o.placed_at, kitchenEnd)}
                     </span>

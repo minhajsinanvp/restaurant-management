@@ -6,10 +6,12 @@ import {
   StyleSheet,
   Pressable,
   ActivityIndicator,
+  Animated,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, space } from "../theme";
+import { useLayoutScale } from "../lib/layout";
 import { api, clearSession, unwrapList } from "../lib/api";
 import { AppRefreshControl } from "../components/AppRefreshControl";
 import { useCartActions } from "../lib/cart";
@@ -18,9 +20,12 @@ import { AppDialog } from "../components/AppDialog";
 import { OrderSentSheet, type OrderSentInfo } from "../components/OrderSentSheet";
 import { EmptyPlaceholder } from "../components/EmptyPlaceholder";
 import { useFocusPoll } from "../lib/useFocusPoll";
+import { useShakeOnTrigger } from "../lib/useShakeOnTrigger";
 import {
+  DEFAULT_KITCHEN_ALERT_MINUTES,
   formatElapsed,
   formatTime12h,
+  isKitchenOverdue,
   isLiveKitchenStatus,
   isLiveTableStatus,
   isWaitingPickup,
@@ -36,12 +41,13 @@ type Order = {
   table_id?: string;
   table_name?: string;
   status: string;
+  note?: string | null;
   placed_at?: string;
   served_at?: string | null;
   follow_up_at?: string | null;
   closed_at?: string | null;
   needs_follow_up?: boolean;
-  items?: { name: string; qty: number }[];
+  items?: { name: string; qty: number; note?: string | null }[];
 };
 
 type FloorFilter = "ALL" | "OPEN" | "SERVED";
@@ -76,7 +82,9 @@ function OrderCard({
   onServed,
   onUnserved,
   onAskGuest,
+  onOpenTable,
   busyId,
+  alertMinutes,
 }: {
   item: Order;
   now: number;
@@ -84,7 +92,9 @@ function OrderCard({
   onServed: (order: Order) => void;
   onUnserved: (order: Order) => void;
   onAskGuest: (order: Order) => void;
+  onOpenTable?: (order: Order) => void;
   busyId: string | null;
+  alertMinutes: number;
 }) {
   const kitchenLive = isLiveKitchenStatus(item.status) || item.status === "TAKEN";
   const tableLive = isLiveTableStatus(item.status);
@@ -94,16 +104,16 @@ function OrderCard({
   const canAct = duty === "SERVER";
   const busy = busyId === item.id;
   const needsCheck = duty === "FLOOR" && item.status === "SERVED" && !item.follow_up_at;
+  const overdue = isKitchenOverdue(item, now, alertMinutes);
+  const shakeStyle = useShakeOnTrigger(overdue, true);
+  const itemPreview = (item.items || [])
+    .slice(0, 4)
+    .map((i) => `${i.qty}× ${i.name}`)
+    .join(" · ") || "—";
+  const moreCount = Math.max(0, (item.items || []).length - 4);
 
-  return (
-    <View
-      style={[
-        styles.card,
-        waiting && canAct && styles.cardUnserved,
-        isServed && canAct && styles.cardServed,
-        duty === "KITCHEN" && waiting && styles.cardKitchen,
-      ]}
-    >
+  const body = (
+    <>
       <View style={styles.row}>
         <Text style={styles.table}>{item.table_name || "Table"}</Text>
         <Text
@@ -111,6 +121,7 @@ function OrderCard({
             styles.status,
             waiting && canAct && styles.statusUnserved,
             isServed && canAct && styles.statusServed,
+            overdue && styles.statusOverdue,
           ]}
         >
           {statusLabel(item.status, duty)}
@@ -118,7 +129,13 @@ function OrderCard({
       </View>
       <View style={styles.timeRow}>
         <Text style={styles.placed}>Placed {formatTime12h(item.placed_at)}</Text>
-        <Text style={[styles.elapsed, kitchenLive && styles.elapsedLive]}>
+        <Text
+          style={[
+            styles.elapsed,
+            kitchenLive && styles.elapsedLive,
+            overdue && styles.elapsedOverdue,
+          ]}
+        >
           {kitchenLive ? "⏱ " : ""}
           Kitchen {formatElapsed(item.placed_at, kitchenElapsedEndMs(item, now))}
         </Text>
@@ -134,9 +151,34 @@ function OrderCard({
           </Text>
         </View>
       ) : null}
-      <Text style={styles.meta}>
-        {(item.items || []).slice(0, 4).map((i) => `${i.qty}× ${i.name}`).join(" · ") || "—"}
+      <Text style={styles.meta} numberOfLines={2}>
+        {itemPreview}
+        {moreCount > 0 ? ` · +${moreCount} more` : ""}
       </Text>
+      {onOpenTable ? (
+        <Text style={styles.tapHint}>Tap to open table</Text>
+      ) : null}
+    </>
+  );
+
+  return (
+    <Animated.View
+      style={[
+        styles.card,
+        waiting && canAct && styles.cardUnserved,
+        isServed && canAct && styles.cardServed,
+        duty === "KITCHEN" && waiting && styles.cardKitchen,
+        overdue && styles.cardOverdue,
+        shakeStyle,
+      ]}
+    >
+      {onOpenTable ? (
+        <Pressable onPress={() => onOpenTable(item)} accessibilityRole="button">
+          {body}
+        </Pressable>
+      ) : (
+        body
+      )}
 
       {canAct && waiting ? (
         <Pressable
@@ -179,7 +221,7 @@ function OrderCard({
       {duty === "FLOOR" && item.status === "SERVED" && item.follow_up_at ? (
         <Text style={styles.checkedNote}>Checked {formatTime12h(item.follow_up_at)}</Text>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -195,6 +237,7 @@ export function OrdersScreen({
   const [orders, setOrders] = useState<Order[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [alertMinutes, setAlertMinutes] = useState(DEFAULT_KITCHEN_ALERT_MINUTES);
   const [floorFilter, setFloorFilter] = useState<FloorFilter>("ALL");
   const [checkOrder, setCheckOrder] = useState<Order | null>(null);
   const [closeConfirm, setCloseConfirm] = useState(false);
@@ -204,13 +247,21 @@ export function OrdersScreen({
   const [sentTableId, setSentTableId] = useState<string | null>(null);
   const [errorDialog, setErrorDialog] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
+  const layout = useLayoutScale();
   const now = useNow(1000);
 
   const load = useCallback(async (pull = false) => {
     if (pull) setRefreshing(true);
     try {
-      const data = await api("/orders/");
+      const [data, settings] = await Promise.all([
+        api("/orders/"),
+        api<{ kitchen_alert_minutes?: number }>("/settings").catch(() => ({
+          kitchen_alert_minutes: DEFAULT_KITCHEN_ALERT_MINUTES,
+        })),
+      ]);
       setOrders(unwrapList<Order>(data as any));
+      const mins = settings.kitchen_alert_minutes;
+      if (typeof mins === "number" && mins >= 1) setAlertMinutes(mins);
     } catch {
       setOrders([]);
     } finally {
@@ -312,12 +363,28 @@ export function OrdersScreen({
     }
   }, [load]);
 
-  const openReorder = useCallback((order: Order) => {
-    if (!order.table_id) return;
-    beginOrder(order.table_id, order.table_name || "Table");
-    setCheckOrder(null);
-    navigation.navigate("OrderMenu");
-  }, [beginOrder, navigation]);
+  const openTable = useCallback(
+    (order: Order) => {
+      if (!order.table_id) return;
+      beginOrder(order.table_id, order.table_name || "Table");
+      navigation.navigate("TableDetail", {
+        tableId: order.table_id,
+        tableName: order.table_name || "Table",
+        status: order.status === "SERVED" ? "BILLING" : "OCCUPIED",
+      });
+    },
+    [beginOrder, navigation],
+  );
+
+  const openReorder = useCallback(
+    (order: Order) => {
+      if (!order.table_id) return;
+      beginOrder(order.table_id, order.table_name || "Table");
+      setCheckOrder(null);
+      navigation.navigate("OrderMenu");
+    },
+    [beginOrder, navigation],
+  );
 
   const addMoreFromSent = useCallback(() => {
     if (!sentInfo || !sentTableId) {
@@ -350,12 +417,12 @@ export function OrdersScreen({
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
+      <View style={[styles.header, { minHeight: layout.tapLg, paddingHorizontal: layout.margin }]}>
         <View style={[styles.logo, duty === "SERVER" && styles.logoServer, duty === "KITCHEN" && styles.logoKitchen]}>
           <Text style={styles.logoText}>BD</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{title}</Text>
+          <Text style={[styles.title, { fontSize: layout.title }]}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
         </View>
         {(duty === "KITCHEN" || duty === "SERVER") && onLogout ? (
@@ -395,12 +462,6 @@ export function OrdersScreen({
           <Text style={styles.dueBannerText}>
             {pickupCount} unserved — tap Served when at the table
           </Text>
-        </View>
-      ) : null}
-
-      {duty === "KITCHEN" ? (
-        <View style={styles.dueBannerKitchen}>
-          <Text style={styles.dueBannerKitchenText}>Kitchen tickets only — server marks Served</Text>
         </View>
       ) : null}
 
@@ -453,12 +514,16 @@ export function OrdersScreen({
             now={now}
             duty={duty}
             busyId={busyId}
+            alertMinutes={alertMinutes}
             onServed={(o) => setStatus(o, "SERVED")}
             onUnserved={(o) => setStatus(o, "SENT")}
             onAskGuest={setCheckOrder}
+            onOpenTable={
+              duty === "FLOOR" || duty === "KITCHEN" ? openTable : undefined
+            }
           />
         )}
-        extraData={{ now, busyId, floorFilter, duty }}
+        extraData={{ now, busyId, floorFilter, duty, alertMinutes }}
       />
 
       <KeyboardSafeSheet visible={!!checkOrder && !closeConfirm} onClose={() => setCheckOrder(null)}>
@@ -577,15 +642,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryContainer,
   },
   dueBannerText: { color: colors.onPrimaryContainer, fontWeight: "700", fontSize: 13 },
-  dueBannerKitchen: {
-    marginHorizontal: space.margin,
-    marginBottom: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: space.radius,
-    backgroundColor: colors.surfaceHigh,
-  },
-  dueBannerKitchenText: { color: colors.onSurfaceVariant, fontWeight: "700", fontSize: 13 },
   card: {
     backgroundColor: colors.surfaceLow, borderRadius: space.radius, padding: space.lg,
     borderWidth: 1, borderColor: colors.outlineVariant,
@@ -603,6 +659,10 @@ const styles = StyleSheet.create({
   cardKitchen: {
     borderColor: colors.outline, borderWidth: 1, backgroundColor: colors.surfaceContainer,
   },
+  cardOverdue: {
+    borderColor: colors.error,
+    borderWidth: 2,
+  },
   row: { flexDirection: "row", justifyContent: "space-between", marginBottom: space.xs, gap: space.sm },
   table: { color: colors.onSurface, fontSize: 18, fontWeight: "700", flexShrink: 1 },
   status: {
@@ -611,6 +671,7 @@ const styles = StyleSheet.create({
   },
   statusUnserved: { color: colors.primary, fontSize: 12, fontWeight: "800" },
   statusServed: { color: colors.success, fontSize: 12, fontWeight: "800" },
+  statusOverdue: { color: colors.error },
   timeRow: {
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
     marginBottom: space.sm, gap: space.sm,
@@ -621,7 +682,16 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   elapsedLive: { color: colors.primary },
+  elapsedOverdue: { color: colors.error },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
+  tapHint: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: space.sm,
+  },
+  modalTitle: { color: colors.onSurface, fontSize: 20, fontWeight: "800", marginBottom: space.sm },
+  modalHint: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18, marginBottom: space.lg },
   serveActions: { flexDirection: "row", gap: space.sm, marginTop: space.md },
   serveBtn: {
     flex: 1, minHeight: 52, borderRadius: space.radius,
@@ -673,6 +743,4 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "650",
   },
-  modalTitle: { color: colors.onSurface, fontSize: 18, fontWeight: "800" },
-  modalHint: { color: colors.onSurfaceVariant, fontSize: 13, marginTop: 4, marginBottom: space.md },
 });

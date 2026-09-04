@@ -33,7 +33,7 @@ type CartActions = {
   /** Assign table and optionally seed cart with first menu item (atomic). */
   beginOrder: (id: string, name: string, firstItem?: Omit<CartLine, "qty">) => void;
   add: (item: Omit<CartLine, "qty">, qty?: number) => void;
-  setQty: (menuItemId: string, qty: number) => void;
+  setQty: (menuItemId: string, qty: number | ((current: number) => number)) => void;
   setLineNote: (menuItemId: string, note: string) => void;
   setOrderNote: (note: string) => void;
   clear: () => void;
@@ -89,14 +89,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setQty = useCallback((menuItemId: string, qty: number) => {
+  const setQty = useCallback((menuItemId: string, qty: number | ((current: number) => number)) => {
     setLines((prev) => {
-      if (qty <= 0) return prev.filter((l) => l.menuItemId !== menuItemId);
       const i = prev.findIndex((l) => l.menuItemId === menuItemId);
+      const current = i === -1 ? 0 : prev[i].qty;
+      const nextQty = typeof qty === "function" ? qty(current) : qty;
+      if (nextQty <= 0) return prev.filter((l) => l.menuItemId !== menuItemId);
       if (i === -1) return prev;
-      if (prev[i].qty === qty) return prev;
+      if (prev[i].qty === nextQty) return prev;
       const next = prev.slice();
-      next[i] = { ...next[i], qty };
+      next[i] = { ...next[i], qty: nextQty };
       return next;
     });
   }, []);
