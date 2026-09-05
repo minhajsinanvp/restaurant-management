@@ -60,6 +60,11 @@ class OrderViewSet(TenantScopedViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         tenant = get_request_tenant(request)
+        if tenant is None:
+            return Response(
+                {"detail": "No restaurant on this account."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         client_key = (data.get("client_key") or "").strip()
 
         if client_key:
@@ -93,9 +98,16 @@ class OrderViewSet(TenantScopedViewSet):
         with transaction.atomic():
             raw_table_id = data.get("table_id")
             if raw_table_id:
-                table = DiningTable.objects.select_related("group").get(
-                    id=raw_table_id, tenant=tenant
+                table = (
+                    DiningTable.objects.select_related("group")
+                    .filter(id=raw_table_id, tenant=tenant)
+                    .first()
                 )
+                if table is None:
+                    return Response(
+                        {"detail": "Table not found."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
             else:
                 table = ensure_counter_table(tenant)
             bill_table = primary_table_for(table)

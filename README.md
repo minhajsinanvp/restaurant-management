@@ -87,3 +87,7 @@ On the server after `git pull`, restart API + web:
 ```
 
 First-time setup: [infra/deploy-ordermate.sh](infra/deploy-ordermate.sh) and [infra/nginx-ordermate.conf](infra/nginx-ordermate.conf). PM2 apps: [infra/ecosystem.config.cjs](infra/ecosystem.config.cjs).
+
+
+chown -R serveraudit:serveraudit /home/meelmate
+sudo -u serveraudit -H bash -lc 'cd /home/meelmate && git pull origin staging'
