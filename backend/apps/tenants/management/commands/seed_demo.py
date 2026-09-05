@@ -128,6 +128,4 @@ class Command(BaseCommand):
         )
 
         self.stdout.write(self.style.SUCCESS(f"Seeded tenant '{tenant.name}' (slug: {tenant.slug})"))
-        self.stdout.write("  Superadmin: superadmin / superadmin123")
-        self.stdout.write("  Admin: admin / admin123")
-        self.stdout.write("  Floor: arjun / 1234 · Server: meera / 1234 · Floor: ravi / 1234")
+        self.stdout.write("  Accounts created for local/dev seed. Do not surface passwords in app or web UI.")

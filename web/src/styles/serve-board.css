@@ -176,6 +176,27 @@
   color: #f3eee6;
 }
 
+.serve-item-note {
+  color: #e3c28e;
+  font-weight: 650;
+}
+
+.serve-table-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(196, 165, 116, 0.18);
+  border: 1px solid rgba(196, 165, 116, 0.35);
+  font-size: 13px;
+  color: #e8d4b0;
+  line-height: 1.35;
+}
+
+.serve-table-note strong {
+  font-weight: 750;
+  color: #f5e6c8;
+}
+
 .serve-card footer {
   margin-top: auto;
   padding-top: 8px;

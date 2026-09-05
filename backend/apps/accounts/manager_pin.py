@@ -35,8 +35,14 @@ def set_manager_pin(settings: RestaurantSettings, pin: str) -> None:
 def require_manager_pin_or_403(tenant, pin: str):
     if verify_manager_pin(tenant, pin):
         return None
+    pin = (pin or "").strip()
+    if not pin:
+        return Response(
+            {"detail": "Manager PIN required.", "code": "manager_pin_required"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     return Response(
-        {"detail": "Manager PIN required.", "code": "manager_pin_required"},
+        {"detail": "Wrong manager PIN.", "code": "manager_pin_invalid"},
         status=status.HTTP_403_FORBIDDEN,
     )
 

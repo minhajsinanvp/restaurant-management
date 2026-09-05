@@ -62,5 +62,5 @@ Skip guest QR and HQ dash until floor sync is near-instant and kitchen has paper
 
 ## Related
 
-- Demo logins: [LOGIN_CREDENTIALS.md](../LOGIN_CREDENTIALS.md)  
+- Staff / admin logins: ask your restaurant admin (not listed in the product UI)  
 - Deploy: [infra/deploy-ordermate.sh](../infra/deploy-ordermate.sh)

@@ -21,7 +21,6 @@ export default function ServeLoginPage() {
       const data = await staffLogin(
         String(fd.get("username") || ""),
         String(fd.get("pin") || ""),
-        String(fd.get("tenant") || "bigdaycafe"),
       );
       const duty = (data.user?.duty || "").toUpperCase();
       if (duty !== "SERVER") {
@@ -44,48 +43,47 @@ export default function ServeLoginPage() {
         <BrandMark className="login-brand" size={56} priority />
         <p className="lede">Server board — mark Served / Unserved</p>
         <div className="field">
-          <label htmlFor="tenant">Restaurant code</label>
-          <input
-            id="tenant"
-            name="tenant"
-            type="text"
-            defaultValue="bigdaycafe"
-            autoCapitalize="none"
-            autoComplete="organization"
-            required
-          />
+          <label htmlFor="username">Staff username</label>
+          <div className="login-input-with-icon">
+            <span className="material-symbols-outlined login-field-icon" aria-hidden>
+              badge
+            </span>
+            <input
+              id="username"
+              name="username"
+              type="text"
+              autoComplete="username"
+              placeholder="Staff username"
+              required
+            />
+          </div>
         </div>
         <div className="field">
-          <label htmlFor="username">Username</label>
-          <input
-            id="username"
-            name="username"
-            type="text"
-            autoComplete="username"
-            placeholder="meera"
-            defaultValue="meera"
-            required
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="pin">PIN</label>
-          <PasswordInput
-            id="pin"
-            name="pin"
-            autoComplete="current-password"
-            placeholder="4-digit PIN"
-            maxLength={4}
-            inputMode="numeric"
-            required
-          />
+          <label htmlFor="pin">Access PIN</label>
+          <div className="login-input-with-icon">
+            <span className="material-symbols-outlined login-field-icon" aria-hidden>
+              lock
+            </span>
+            <PasswordInput
+              id="pin"
+              name="pin"
+              autoComplete="current-password"
+              placeholder="4-digit PIN"
+              maxLength={4}
+              inputMode="numeric"
+              required
+            />
+          </div>
         </div>
         {error ? <p className="login-error">{error}</p> : null}
         <button className="btn btn-primary" type="submit" disabled={loading}>
           {loading ? "Signing in…" : "Open serve board"}
+          <span className="material-symbols-outlined" aria-hidden>
+            arrow_forward
+          </span>
         </button>
         <p className="lede" style={{ marginTop: 16, marginBottom: 0, fontSize: 13 }}>
-          Demo: meera / 1234 · Manager admin uses{" "}
-          <a href="/login">/login</a>
+          Shop managers: <a href="/login">Admin login</a>
         </p>
       </form>
     </div>

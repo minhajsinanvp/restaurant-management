@@ -58,6 +58,10 @@ type Props = {
   initialTableId?: string | null;
   /** From billing: add to open table, then return to bill (no floor sent screen). */
   mode?: "new" | "add-items";
+  /** Qty already on open bill (add-items mode — show count only, not full list). */
+  existingOnBillCount?: number;
+  /** Subtotal already on open bill (display next to count). */
+  existingOnBillTotal?: number;
 };
 
 function HoldAddButton({
@@ -114,6 +118,8 @@ export function OrderComposer({
   onCreated,
   initialTableId = null,
   mode = "new",
+  existingOnBillCount = 0,
+  existingOnBillTotal = 0,
 }: Props) {
   const [step, setStep] = useState<Step>("table");
   const [floors, setFloors] = useState<RestaurantFloor[]>([]);
@@ -496,100 +502,127 @@ export function OrderComposer({
           </div>
         </div>
       ) : (
-        <form className="order-composer-step order-composer-step-menu" onSubmit={submitOrder}>
-          <div className="order-composer-menu-toolbar is-sticky">
-            <div className="field order-composer-search">
-              <label htmlFor="order-menu-search">Search</label>
-              <input
-                id="order-menu-search"
-                ref={searchRef}
-                type="search"
-                placeholder="Type to find item…"
-                value={menuQuery}
-                onChange={(e) => setMenuQuery(e.target.value)}
-                autoComplete="off"
-              />
-            </div>
-
-            <div className="order-filter-group">
-              <span className="order-filter-label">Type</span>
-              <div className="order-filter-chips">
-                {(
-                  [
-                    { id: "all", label: "All" },
-                    { id: "veg", label: "Veg" },
-                    { id: "nonveg", label: "Non-veg" },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`chip${dietFilter === opt.id ? " is-active" : ""}`}
-                    onClick={() => setDietFilter(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+        <form
+          className={`order-composer-step order-composer-step-menu${mode === "add-items" ? " is-side-cart" : ""}`}
+          onSubmit={submitOrder}
+        >
+          <div className="order-composer-menu-col">
+            <div className="order-composer-menu-toolbar is-sticky">
+              <div className="field order-composer-search">
+                <label htmlFor="order-menu-search">Search</label>
+                <input
+                  id="order-menu-search"
+                  ref={searchRef}
+                  type="search"
+                  placeholder="Type to find item…"
+                  value={menuQuery}
+                  onChange={(e) => setMenuQuery(e.target.value)}
+                  autoComplete="off"
+                />
               </div>
-            </div>
 
-            <div className="order-filter-group">
-              <span className="order-filter-label">Category</span>
-              <div className="order-filter-chips">
-                <button
-                  type="button"
-                  className={`chip${categoryFilter === "all" ? " is-active" : ""}`}
-                  onClick={() => setCategoryFilter("all")}
-                >
-                  All
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={`chip${categoryFilter === cat.id ? " is-active" : ""}`}
-                    onClick={() => setCategoryFilter(cat.id)}
-                  >
-                    {cat.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="order-composer-menu-scroll">
-            {menuSections.length === 0 ? (
-              <p className="empty-hint">No items match these filters.</p>
-            ) : (
-              menuSections.map((section) => (
-                <div key={section.title} className="order-menu-section">
-                  <h3 className="order-menu-section-title">{section.title}</h3>
-                  <ul className="order-menu-list">
-                    {section.items.map((item) => (
-                      <li key={item.id}>
-                        <HoldAddButton item={item} onAdd={addItem} />
-                      </li>
-                    ))}
-                  </ul>
+              <div className="order-filter-group">
+                <span className="order-filter-label">Type</span>
+                <div className="order-filter-chips">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "veg", label: "Veg" },
+                      { id: "nonveg", label: "Non-veg" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`chip${dietFilter === opt.id ? " is-active" : ""}`}
+                      onClick={() => setDietFilter(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
-              ))
-            )}
+              </div>
+
+              <div className="order-filter-group">
+                <span className="order-filter-label">Category</span>
+                <div className="order-filter-chips">
+                  <button
+                    type="button"
+                    className={`chip${categoryFilter === "all" ? " is-active" : ""}`}
+                    onClick={() => setCategoryFilter("all")}
+                  >
+                    All
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`chip${categoryFilter === cat.id ? " is-active" : ""}`}
+                      onClick={() => setCategoryFilter(cat.id)}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="order-composer-menu-scroll">
+              {menuSections.length === 0 ? (
+                <p className="empty-hint">No items match these filters.</p>
+              ) : (
+                menuSections.map((section) => (
+                  <div key={section.title} className="order-menu-section">
+                    <h3 className="order-menu-section-title">{section.title}</h3>
+                    <ul className="order-menu-list">
+                      {section.items.map((item) => (
+                        <li key={item.id}>
+                          <HoldAddButton item={item} onAdd={addItem} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
 
-          <div className="order-composer-cart">
+          <aside className="order-composer-cart">
+            {mode === "add-items" ? (
+              <div className="order-on-bill-summary" aria-label="Items already on bill">
+                <span className="order-on-bill-label">On bill</span>
+                <strong>
+                  {existingOnBillCount} item{existingOnBillCount === 1 ? "" : "s"}
+                </strong>
+                {existingOnBillTotal > 0 ? (
+                  <span className="order-on-bill-amt mono">
+                    ₹{existingOnBillTotal.toLocaleString("en-IN")}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="order-composer-cart-head">
-              <strong>Cart · {tableLabel}</strong>
-              <span>{cartCount} item{cartCount === 1 ? "" : "s"}</span>
+              <strong>
+                {mode === "add-items" ? "New items" : `Cart · ${tableLabel}`}
+              </strong>
+              <span>
+                {cartCount} item{cartCount === 1 ? "" : "s"}
+              </span>
             </div>
             {cart.length === 0 ? (
-              <p className="empty-hint">Tap or hold menu items to add. Hold = faster qty.</p>
+              <p className="empty-hint">
+                {mode === "add-items"
+                  ? "Tap menu to add. Only new items listed here."
+                  : "Tap or hold menu items to add. Hold = faster qty."}
+              </p>
             ) : (
               <ul className="order-cart-lines">
                 {cart.map((line) => (
                   <li key={cartLineKey(line.menuItemId, line.portion)}>
                     <div className="order-cart-line-info">
                       <strong>{line.name}</strong>
-                      <span>₹{line.unitPrice} each</span>
+                      {mode === "add-items" ? null : <span>₹{line.unitPrice} each</span>}
                     </div>
                     <div className="order-cart-qty">
                       <HoldQtyButton
@@ -604,7 +637,9 @@ export function OrderComposer({
                         onStep={() => setQty(line.menuItemId, line.portion, line.qty + 1)}
                       />
                     </div>
-                    <span className="order-cart-line-total">₹{line.unitPrice * line.qty}</span>
+                    <span className="order-cart-line-total">
+                      ₹{(line.unitPrice * line.qty).toLocaleString("en-IN")}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -622,7 +657,7 @@ export function OrderComposer({
 
             <div className="order-composer-foot">
               <div className="order-composer-total">
-                <span>Total</span>
+                <span>{mode === "add-items" ? "New total" : "Total"}</span>
                 <strong>₹{cartTotal.toLocaleString("en-IN")}</strong>
               </div>
               <button type="submit" className="btn btn-primary" disabled={submitting || cart.length === 0}>
@@ -633,7 +668,7 @@ export function OrderComposer({
                     : "Send to kitchen"}
               </button>
             </div>
-          </div>
+          </aside>
         </form>
       )}
       {portionItem ? (

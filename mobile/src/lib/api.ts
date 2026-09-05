@@ -47,7 +47,8 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     const detail = err.detail || `Request failed (${res.status})`;
-    if (res.status === 401 && /revoked|deactivated|Session/i.test(String(detail))) {
+    // Prod JWT vs local SECRET_KEY, expired, revoked, etc. — drop session so UI returns to login.
+    if (res.status === 401) {
       await clearSession();
     }
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));

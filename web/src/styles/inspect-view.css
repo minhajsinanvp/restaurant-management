@@ -841,7 +841,23 @@
 }
 
 .iv-tech-grid-print {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(12rem, 1fr));
+}
+
+.iv-tech-grid-print .iv-tech-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  padding: 0 2rem 0 0.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.2 1.2l5.8 5.8 5.8-5.8' stroke='%238a93a8' stroke-width='1.4' fill='none'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 12px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .iv-tech-field {

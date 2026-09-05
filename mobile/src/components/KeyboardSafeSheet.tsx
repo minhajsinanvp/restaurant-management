@@ -1,5 +1,6 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,14 +18,12 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   children: ReactNode;
-  /** Extra offset above keyboard (headers / status bar). */
   keyboardVerticalOffset?: number;
   sheetStyle?: StyleProp<ViewStyle>;
 };
 
 /**
- * Bottom sheet modal that lifts above the software keyboard on iOS + Android.
- * Use for remark / note / any focused TextInput dialogs.
+ * Bottom sheet that stays above the software keyboard (iOS + Android).
  */
 export function KeyboardSafeSheet({
   visible,
@@ -34,6 +33,24 @@ export function KeyboardSafeSheet({
   sheetStyle,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const [kbHeight, setKbHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible) {
+      setKbHeight(0);
+      return;
+    }
+    const show = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hide = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const subShow = Keyboard.addListener(show, (e) => {
+      setKbHeight(e.endCoordinates?.height ?? 0);
+    });
+    const subHide = Keyboard.addListener(hide, () => setKbHeight(0));
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, [visible]);
 
   return (
     <Modal
@@ -45,14 +62,17 @@ export function KeyboardSafeSheet({
     >
       <KeyboardAvoidingView
         style={styles.overlay}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
         <Pressable style={styles.dismiss} onPress={onClose} accessibilityLabel="Dismiss" />
         <View
           style={[
             styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 16) },
+            {
+              paddingBottom: Math.max(insets.bottom, 16) + (Platform.OS === "android" ? kbHeight : 0),
+              marginBottom: Platform.OS === "ios" ? 0 : 0,
+            },
             sheetStyle,
           ]}
         >

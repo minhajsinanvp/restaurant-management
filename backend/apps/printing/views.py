@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.accounts.permissions import IsTenantAdmin, IsTenantStaff
+from apps.accounts.permissions import IsSuperAdmin, IsTenantAdmin, IsTenantStaff
 from apps.accounts.views import StaffCreateSerializer, UserSerializer
 from apps.billing.models import RestaurantSettings
 from apps.printing.models import KitchenStation, PrintJob, PrintJobStatus, Printer
@@ -121,7 +121,7 @@ class PrinterViewSet(TenantScopedViewSet):
     def get_permissions(self):
         if self.action in ("list", "retrieve", "heartbeat", "claim_jobs"):
             return [IsTenantStaff()]
-        return [IsTenantAdmin()]
+        return [IsSuperAdmin()]
 
     @staticmethod
     def test_print(printer: Printer):
@@ -151,6 +151,11 @@ class KitchenStationViewSet(TenantScopedViewSet):
     serializer_class = KitchenStationSerializer
     permission_classes = [IsTenantAdmin]
     audit_resource_type = "kitchen_station"
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [IsTenantAdmin()]
+        return [IsSuperAdmin()]
 
 
 class PrintJobViewSet(TenantScopedViewSet):

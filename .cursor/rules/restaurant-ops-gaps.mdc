@@ -19,8 +19,8 @@ P0→P1→P2 | DYNAMIC printers | CASHIER in P2 | UPI manual v1 | idle 10m edita
 - Web admin idle lock (superadmin sets `idle_lock_minutes`)
 - ESC/POS print agent (`print-agent/`, `api_base` = `https://meelmate.in/api`)
 - Category/menu kitchen station picker in web admin
-- Print routing settings (kot/bill printer, fallback, staff bill) — shop + superadmin
+- Print routing + printer/station CRUD — superadmin only (shop assigns category/menu station only)
 
 ## Next phase
 **P1** invoice FY, split pay/bill, append-to-open-order, version/409
-- Staff bill-print action when `staff_can_print_bill` (mobile/UI)
+- Staff bill-print action when `staff_can_print_bill` (mobile) — Ask guest / Close & print / Print bill on checked served

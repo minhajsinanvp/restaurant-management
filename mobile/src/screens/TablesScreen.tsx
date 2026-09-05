@@ -7,6 +7,7 @@ import { useCartActions } from "../lib/cart";
 import { AppRefreshControl } from "../components/AppRefreshControl";
 import { AppDialog } from "../components/AppDialog";
 import { BrandLogo } from "../components/BrandLogo";
+import { PrinterStatusBar } from "../components/PrinterStatusBar";
 import { useFocusPoll } from "../lib/useFocusPoll";
 
 type Table = { id: string; name: string; seats: number; zone: string | null; status: string };
@@ -159,6 +160,8 @@ export function TablesScreen({
           );
         })}
       </View>
+
+      <PrinterStatusBar />
 
       <FlatList
         data={filtered}

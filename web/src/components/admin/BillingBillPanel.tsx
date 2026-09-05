@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CashTenderPanel,
   cashTenderBlocksClose,
   parseCashTendered,
 } from "@/components/admin/CashTenderPanel";
 import { apiFetch } from "@/lib/api";
+import { resolveDiscount, type DiscountMode } from "@/lib/discount";
 import { computeBillTax } from "@/lib/tax";
 import { AppDialog } from "@/components/ui/AppDialog";
+import { BillDiscountField } from "@/components/admin/BillDiscountField";
 
 export type BillLine = {
   orderId: string;
@@ -17,6 +19,8 @@ export type BillLine = {
   qty: number;
   unit_price: number;
   note?: string | null;
+  /** From a later KOT after first order on this table (Add items). */
+  isAdded?: boolean;
 };
 
 type Props = {
@@ -31,6 +35,8 @@ type Props = {
   cgstLabel?: string;
   sgstLabel?: string;
   discountPinPercent?: number;
+  /** True when floor staff already printed guest bill for this table. */
+  staffBillPrinted?: boolean;
   onChanged: () => void;
   onClosePanel: () => void;
   /** Fast path: open menu composer for this table. */
@@ -53,28 +59,36 @@ export function BillingBillPanel({
   cgstLabel = "CGST",
   sgstLabel = "SGST",
   discountPinPercent = 10,
+  staffBillPrinted = false,
   onChanged,
   onClosePanel,
   onAddItems,
 }: Props) {
   const [method, setMethod] = useState("CASH");
   const [cashGiven, setCashGiven] = useState("");
+  const [discountMode, setDiscountMode] = useState<DiscountMode>("percent");
   const [discountInput, setDiscountInput] = useState("");
   const [managerPin, setManagerPin] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [printOnPay, setPrintOnPay] = useState(!staffBillPrinted);
   const [busy, setBusy] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paidOk, setPaidOk] = useState<{ amount: number; method: string } | null>(null);
 
+  useEffect(() => {
+    setPrintOnPay(!staffBillPrinted);
+    setDiscountInput("");
+    setDiscountMode("percent");
+    setManagerPin("");
+    setPinError(null);
+  }, [tableId, staffBillPrinted]);
+
   const subtotal = useMemo(
     () => lines.reduce((s, l) => s + l.unit_price * l.qty, 0),
     [lines],
   );
-  const discountRaw = Number(discountInput.trim() || 0);
-  const discount =
-    Number.isFinite(discountRaw) && discountRaw > 0
-      ? Math.min(Math.floor(discountRaw), subtotal)
-      : 0;
+  const { discount, discountPct } = resolveDiscount(discountInput, discountMode, subtotal);
   const { tax, due, cgst, sgst, taxableValue } = computeBillTax(
     subtotal,
     discount,
@@ -83,7 +97,6 @@ export function BillingBillPanel({
     { cgstPercent, sgstPercent, cgstLabel, sgstLabel },
   );
 
-  const discountPct = subtotal > 0 && discount > 0 ? (discount / subtotal) * 100 : 0;
   const needsManagerPin =
     discount > 0 && discountPinPercent > 0 && discountPct >= discountPinPercent;
 
@@ -110,11 +123,13 @@ export function BillingBillPanel({
   async function markPaid() {
     if (blockClose) return;
     if (needsManagerPin && managerPin.trim().length !== 4) {
-      setError(`Discount ${discountPct.toFixed(0)}% needs manager PIN (≥ ${discountPinPercent}%).`);
+      setPinError(`Enter 4-digit manager PIN (discount ≥ ${discountPinPercent}%).`);
+      setError(null);
       return;
     }
     setBusy(true);
     setError(null);
+    setPinError(null);
     try {
       const body: {
         table_id: string;
@@ -122,9 +137,11 @@ export function BillingBillPanel({
         discount_amount?: number;
         amount_tendered?: number;
         manager_pin?: string;
+        print_bill?: boolean;
       } = {
         table_id: tableId,
         method,
+        print_bill: printOnPay,
       };
       if (discount > 0) body.discount_amount = discount;
       if (needsManagerPin) body.manager_pin = managerPin.trim();
@@ -139,10 +156,18 @@ export function BillingBillPanel({
       setCashGiven("");
       setDiscountInput("");
       setManagerPin("");
+      setPinError(null);
       setPaidOk({ amount: due, method });
       onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not close bill");
+      const msg = e instanceof Error ? e.message : "Could not close bill";
+      if (/pin/i.test(msg)) {
+        setPinError(msg);
+        setError(null);
+      } else {
+        setPinError(null);
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -167,45 +192,55 @@ export function BillingBillPanel({
         />
       ) : null}
       <div className="bill-panel-head">
-        <div>
+        <div className="bill-panel-head-main">
           <h2>{tableName}</h2>
           <p className="meta-line">
             {tableStatus === "BILLING" ? "Ready to bill" : "Occupied"} · {lines.length} line
             {lines.length === 1 ? "" : "s"}
           </p>
         </div>
-        <button type="button" className="icon-btn" onClick={onClosePanel} aria-label="Close">
-          <span className="material-symbols-outlined">close</span>
-        </button>
+        <div className="bill-panel-head-actions">
+          {onAddItems ? (
+            <button
+              type="button"
+              className="btn btn-ghost bill-add-items-top"
+              disabled={busy}
+              onClick={onAddItems}
+            >
+              <span className="material-symbols-outlined" aria-hidden>
+                add
+              </span>
+              Add items
+            </button>
+          ) : null}
+          <button type="button" className="icon-btn" onClick={onClosePanel} aria-label="Close">
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
       </div>
 
       <div className="bill-panel-body">
         <div className="bill-items-block">
           <div className="bill-items-head">
             <strong>Items</strong>
-            {onAddItems ? (
-              <button
-                type="button"
-                className="btn btn-ghost bill-add-items-inline"
-                disabled={busy}
-                onClick={onAddItems}
-              >
-                <span className="material-symbols-outlined" aria-hidden>
-                  add
-                </span>
-                Add
-              </button>
-            ) : null}
           </div>
           {lines.length === 0 ? (
-            <p className="dash-empty">No open items — tap Add to put food on this bill.</p>
+            <p className="dash-empty">No open items — use Add items above.</p>
           ) : (
             <ul className="bill-lines">
               {lines.map((line) => (
-                <li key={line.itemId} className="bill-line">
+                <li
+                  key={line.itemId}
+                  className={`bill-line${line.isAdded ? " is-added" : ""}`}
+                >
                   <div className="bill-line-main">
                     <span className="bill-line-name">
-                      {line.name}
+                      <span className="bill-line-name-text">{line.name}</span>
+                      {line.isAdded ? (
+                        <span className="bill-line-tag" title="Added after first order">
+                          Added to bill
+                        </span>
+                      ) : null}
                       {line.note ? <em className="bill-line-note">{line.note}</em> : null}
                     </span>
                     <span className="bill-line-qty mono">×{line.qty}</span>
@@ -244,7 +279,10 @@ export function BillingBillPanel({
             </div>
             {discount > 0 ? (
               <div className="bill-total-row is-disc">
-                <span>Discount</span>
+                <span>
+                  Discount
+                  {discountPct > 0 ? ` (${discountPct.toFixed(discountPct % 1 ? 1 : 0)}%)` : ""}
+                </span>
                 <span className="mono">−{formatMoney(discount)}</span>
               </div>
             ) : null}
@@ -268,36 +306,56 @@ export function BillingBillPanel({
                 </div>
               </>
             ) : null}
-            <div className="bill-discount-inline">
-              <label htmlFor="bill-discount">Discount ₹</label>
-              <input
-                id="bill-discount"
-                type="number"
-                min={0}
-                step={1}
-                inputMode="numeric"
-                placeholder="0"
-                value={discountInput}
-                disabled={busy || lines.length === 0}
-                onChange={(e) => setDiscountInput(e.target.value)}
-              />
-            </div>
+            <BillDiscountField
+              id="bill-discount"
+              mode={discountMode}
+              value={discountInput}
+              disabled={busy || lines.length === 0}
+              mirrorHint={
+                discount > 0
+                  ? discountMode === "percent"
+                    ? `= ${formatMoney(discount)}`
+                    : `= ${discountPct.toFixed(discountPct % 1 ? 1 : 0)}%`
+                  : undefined
+              }
+              onModeChange={(next) => {
+                setDiscountMode(next);
+                setDiscountInput("");
+                setManagerPin("");
+                setPinError(null);
+              }}
+              onChange={(v) => {
+                setDiscountInput(v);
+                setManagerPin("");
+                setPinError(null);
+              }}
+            />
             {needsManagerPin ? (
-              <div className="bill-discount-inline">
-                <label htmlFor="bill-mgr-pin">Manager PIN</label>
-                <input
-                  id="bill-mgr-pin"
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="4 digits"
-                  value={managerPin}
-                  disabled={busy}
-                  onChange={(e) =>
-                    setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4))
-                  }
-                  autoComplete="off"
-                />
+              <div className="bill-pin-field">
+                <div className="bill-discount-inline">
+                  <label htmlFor="bill-mgr-pin">Manager PIN</label>
+                  <input
+                    id="bill-mgr-pin"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="4 digits"
+                    value={managerPin}
+                    disabled={busy}
+                    aria-invalid={Boolean(pinError)}
+                    aria-describedby={pinError ? "bill-mgr-pin-error" : undefined}
+                    onChange={(e) => {
+                      setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4));
+                      setPinError(null);
+                    }}
+                    autoComplete="off"
+                  />
+                </div>
+                {pinError ? (
+                  <p id="bill-mgr-pin-error" className="bill-pin-error" role="alert">
+                    {pinError}
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -344,23 +402,48 @@ export function BillingBillPanel({
             ) : null}
 
             {error ? <p className="cash-tender-balance is-short">{error}</p> : null}
+
+            {staffBillPrinted ? (
+              <p className="meta-line">Staff already printed guest bill.</p>
+            ) : null}
+            <label className="field-check bill-print-on-pay">
+              <input
+                type="checkbox"
+                checked={printOnPay}
+                disabled={busy || lines.length === 0}
+                onChange={(e) => setPrintOnPay(e.target.checked)}
+              />
+              <span>
+                {staffBillPrinted
+                  ? "Print bill again on Mark paid"
+                  : "Print bill on Mark paid"}
+              </span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || lines.length === 0}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  await apiFetch("/billing/print-bill", {
+                    method: "POST",
+                    body: JSON.stringify({ table_id: tableId }),
+                  });
+                  onChanged();
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "Could not print bill");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Print bill now
+            </button>
           </div>
 
           <div className="bill-checkout-actions">
-            {onAddItems ? (
-              <button
-                type="button"
-                className="btn btn-ghost bill-add-items"
-                disabled={busy}
-                onClick={onAddItems}
-              >
-                <span className="material-symbols-outlined" aria-hidden>
-                  add_circle
-                </span>
-                Add items
-              </button>
-            ) : null}
-
             <button
               type="button"
               className="btn btn-primary bill-mark-paid"

@@ -14,7 +14,7 @@ from apps.floor.models import DiningTable, TableStatus
 from apps.floor.services import sync_group_status, tables_in_group
 from apps.orders.models import Order, OrderStatus
 from apps.printing.services import queue_bill_job
-from apps.tenants.logging import log_action
+from apps.tenants.logging import actor_label, log_action
 from apps.tenants.viewsets import get_request_tenant
 
 
@@ -25,6 +25,7 @@ SHOP_OPS_FIELDS = (
     "close_guard_unserved",
     "kot_printer",
     "bill_printer",
+    "staff_bill_printer",
     "print_fallback_enabled",
     "print_fallback_to_cashier",
     "staff_can_print_bill",
@@ -62,6 +63,9 @@ class RestaurantSettingsSerializer(serializers.ModelSerializer):
     bill_printer_name = serializers.CharField(
         source="bill_printer.name", read_only=True, allow_null=True
     )
+    staff_bill_printer_name = serializers.CharField(
+        source="staff_bill_printer.name", read_only=True, allow_null=True
+    )
 
     class Meta:
         model = RestaurantSettings
@@ -80,6 +84,7 @@ class RestaurantSettingsSerializer(serializers.ModelSerializer):
             *OPS_SETTINGS_FIELDS,
             "kot_printer_name",
             "bill_printer_name",
+            "staff_bill_printer_name",
             "available_printers",
             "manager_pin",
             "manager_pin_set",
@@ -102,6 +107,9 @@ class RestaurantSettingsSerializer(serializers.ModelSerializer):
             queryset=qs, allow_null=True, required=False
         )
         self.fields["bill_printer"] = serializers.PrimaryKeyRelatedField(
+            queryset=qs, allow_null=True, required=False
+        )
+        self.fields["staff_bill_printer"] = serializers.PrimaryKeyRelatedField(
             queryset=qs, allow_null=True, required=False
         )
 
@@ -169,6 +177,16 @@ class CloseBillingSerializer(serializers.Serializer):
         help_text="Optional ₹ discount off subtotal before tax.",
     )
     manager_pin = serializers.CharField(required=False, allow_blank=True, max_length=4)
+    print_bill = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="Force print on close. Null = auto (skip if staff already printed).",
+    )
+
+
+class PrintBillSerializer(serializers.Serializer):
+    table_id = serializers.UUIDField()
 
 
 class SettingsView(APIView):
@@ -246,6 +264,7 @@ class CloseBillingView(APIView):
         amount_tendered = serializer.validated_data.get("amount_tendered")
         discount_req = serializer.validated_data.get("discount_amount") or 0
         manager_pin = serializer.validated_data.get("manager_pin") or ""
+        print_bill_opt = serializer.validated_data.get("print_bill")
         tenant = get_request_tenant(request)
 
         settings, _ = RestaurantSettings.objects.get_or_create(
@@ -354,25 +373,38 @@ class CloseBillingView(APIView):
 
             sync_group_status(table, TableStatus.FREE)
 
-            # Queue cashier bill for local print agent (shop LAN → Epson)
-            bill_lines: list[tuple[str, int, int]] = []
-            for o in open_orders:
-                for i in o.items.all():
-                    bill_lines.append((i.name, i.qty, i.unit_price * i.qty))
-            queue_bill_job(
-                order=open_orders[0],
-                settings=settings,
-                table_name=table.name,
-                lines=bill_lines,
-                subtotal=subtotal,
-                discount=discount,
-                taxable_value=taxable_value,
-                tax=tax,
-                cgst=cgst_amt,
-                sgst=sgst_amt,
-                total=total,
-                method=method,
-            )
+            # Queue cashier bill unless staff already printed (unless cashier forces print).
+            staff_printed = any(o.bill_printed_at for o in open_orders)
+            if print_bill_opt is None:
+                do_print = not staff_printed
+            else:
+                do_print = bool(print_bill_opt)
+
+            if do_print:
+                bill_lines: list[tuple[str, int, int]] = []
+                for o in open_orders:
+                    for i in o.items.all():
+                        bill_lines.append((i.name, i.qty, i.unit_price * i.qty))
+                job = queue_bill_job(
+                    order=open_orders[0],
+                    settings=settings,
+                    table_name=table.name,
+                    lines=bill_lines,
+                    subtotal=subtotal,
+                    discount=discount,
+                    taxable_value=taxable_value,
+                    tax=tax,
+                    cgst=cgst_amt,
+                    sgst=sgst_amt,
+                    total=total,
+                    method=method,
+                    client_key=f"bill-close:{open_orders[0].id}",
+                )
+                if job:
+                    for o in open_orders:
+                        if o.bill_printed_at is None:
+                            o.bill_printed_at = now
+                            o.save(update_fields=["bill_printed_at", "updated_at"])
 
         group_label = f" ({table.group.name})" if table.group_id else ""
         disc_note = f" · discount ₹{discount}" if discount else ""
@@ -381,13 +413,14 @@ class CloseBillingView(APIView):
             if amount_tendered is not None and change_due is not None
             else ""
         )
+        print_note = " · bill printed" if do_print else " · bill print skipped"
         log_action(
             tenant=tenant,
             user=request.user,
             action="billing.closed",
             message=(
                 f"Bill closed for table {table.name}{group_label} — ₹{total} via {method}"
-                f"{disc_note}{change_note}"
+                f"{disc_note}{change_note}{print_note} by {actor_label(request.user)}"
             ),
             resource_type="table",
             resource_id=table_id,
@@ -405,6 +438,8 @@ class CloseBillingView(APIView):
                 "change_due": change_due,
                 "group_tables": [str(t.id) for t in group_tables],
                 "manager_pin_used": bool(manager_pin),
+                "print_bill": do_print,
+                "staff_already_printed": staff_printed,
             },
             request=request,
         )
@@ -427,5 +462,141 @@ class CloseBillingView(APIView):
                 "method": method,
                 "amount_tendered": amount_tendered,
                 "change_due": change_due,
+            }
+        )
+
+
+class PrintBillView(APIView):
+    """Queue customer bill to cashier printer (no payment). Staff needs staff_can_print_bill."""
+
+    permission_classes = [IsTenantStaff]
+
+    def post(self, request):
+        serializer = PrintBillSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        table_id = serializer.validated_data["table_id"]
+        tenant = get_request_tenant(request)
+
+        settings, _ = RestaurantSettings.objects.get_or_create(
+            tenant=tenant, defaults={"restaurant_name": tenant.name}
+        )
+
+        is_admin = request.user.role in (Role.ADMIN, Role.SUPERADMIN)
+        if not is_admin and not settings.staff_can_print_bill:
+            return Response(
+                {"detail": "Staff bill print is disabled for this restaurant."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        table = DiningTable.objects.select_related("group").get(id=table_id, tenant=tenant)
+        group_tables = tables_in_group(table)
+        group_table_ids = [t.id for t in group_tables]
+        open_orders = list(
+            Order.objects.filter(
+                tenant=tenant,
+                table_id__in=group_table_ids,
+                status__in=[
+                    OrderStatus.OPEN,
+                    OrderStatus.SENT,
+                    OrderStatus.READY,
+                    OrderStatus.TAKEN,
+                    OrderStatus.SERVED,
+                ],
+            ).prefetch_related("items")
+        )
+        if not open_orders:
+            return Response(
+                {"detail": "No open orders on this table."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order_subs = [_order_subtotal(o) for o in open_orders]
+        subtotal = sum(order_subs)
+        bill = compute_bill_tax(
+            subtotal,
+            0,
+            settings.tax_percent,
+            bool(settings.tax_inclusive),
+            cgst_percent=settings.cgst_percent,
+            sgst_percent=settings.sgst_percent,
+        )
+
+        bill_lines: list[tuple[str, int, int]] = []
+        for o in open_orders:
+            for i in o.items.all():
+                bill_lines.append((i.name, i.qty, i.unit_price * i.qty))
+
+        from uuid import uuid4
+
+        now = datetime.now(timezone.utc)
+        job = queue_bill_job(
+            order=open_orders[0],
+            settings=settings,
+            table_name=table.name,
+            lines=bill_lines,
+            subtotal=subtotal,
+            discount=0,
+            taxable_value=bill.taxable_value,
+            tax=bill.tax,
+            cgst=bill.cgst,
+            sgst=bill.sgst,
+            total=bill.due,
+            method="DUE",
+            client_key=f"bill-print:{open_orders[0].id}:{uuid4().hex[:12]}",
+            for_staff=not is_admin,
+        )
+
+        printer = job.printer if job else None
+        if job and printer:
+            for o in open_orders:
+                o.bill_printed_at = now
+                o.save(update_fields=["bill_printed_at", "updated_at"])
+
+        log_action(
+            tenant=tenant,
+            user=request.user,
+            action="billing.staff_print" if not is_admin else "billing.print",
+            message=(
+                f"{'Staff' if not is_admin else 'Cashier'} bill print for table {table.name} "
+                f"— ₹{bill.due} by {actor_label(request.user)}"
+                + (f" → {printer.name}" if printer else "")
+            ),
+            resource_type="order",
+            resource_id=open_orders[0].id,
+            metadata={
+                "table_id": str(table_id),
+                "table": table.name,
+                "total": bill.due,
+                "printer_id": str(printer.id) if printer else None,
+                "printer_name": printer.name if printer else None,
+                "for_staff": not is_admin,
+            },
+            request=request,
+        )
+
+        if job is None:
+            return Response(
+                {"detail": "Bill not printed (training mode or no printer)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if printer is None:
+            return Response(
+                {
+                    "detail": "No bill printer configured. Ask admin to set cashier printer.",
+                    "total": bill.due,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "ok": True,
+                "table_id": str(table_id),
+                "total": bill.due,
+                "subtotal": subtotal,
+                "tax": bill.tax,
+                "print_job_id": str(job.id),
+                "printer_name": printer.name,
+                "bill_printed_at": now.isoformat(),
             }
         )

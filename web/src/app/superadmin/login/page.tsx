@@ -35,11 +35,11 @@ export default function SuperAdminLoginPage() {
         <p className="lede">Superadmin — manage platform accounts</p>
         <div className="field">
           <label htmlFor="username">Username</label>
-          <input id="username" name="username" type="text" required autoComplete="username" placeholder="superadmin" />
+          <input id="username" name="username" type="text" required autoComplete="username" placeholder="Username" />
         </div>
         <div className="field">
           <label htmlFor="password">Password</label>
-          <PasswordInput id="password" name="password" required autoComplete="current-password" placeholder="Your password" />
+          <PasswordInput id="password" name="password" required autoComplete="current-password" placeholder="Password" />
         </div>
         {error ? <p style={{ color: "var(--bad)", margin: 0, fontSize: 13 }}>{error}</p> : null}
         <button className="btn btn-primary" type="submit" disabled={loading}>

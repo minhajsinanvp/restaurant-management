@@ -1410,6 +1410,40 @@ textarea {
   width: 100%;
 }
 
+/* Compact station picker inside category/menu tables */
+.data-table .station-select-wrap {
+  margin: 0;
+  max-width: 10.5rem;
+  min-width: 0;
+}
+
+.data-table .station-select-wrap select,
+.content .data-table .station-select-wrap select {
+  width: 100%;
+  max-width: 10.5rem;
+  height: 30px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background-color: var(--bg-soft);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 14 9'%3E%3Cpath d='M1.2 1.2l5.8 5.8 5.8-5.8' stroke='%23a89f93' stroke-width='1.4' fill='none'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 10px 6px;
+  padding: 0 26px 0 8px;
+  color: var(--text);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.admin-app.admin-theme-warm .data-table .station-select-wrap select {
+  color: var(--text);
+  color-scheme: light;
+}
+
 .menu-fav-badge {
   display: inline-flex;
   align-items: center;
@@ -2227,6 +2261,27 @@ body.admin-drawer-open {
   font-style: normal;
 }
 
+.order-item-note {
+  color: #8a5a12;
+  font-weight: 650;
+  font-size: 13px;
+}
+
+.order-table-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(196, 165, 116, 0.16);
+  border: 1px solid rgba(196, 165, 116, 0.35);
+  font-size: 13px;
+  color: #5c4218;
+  line-height: 1.35;
+}
+
+.order-table-note strong {
+  font-weight: 750;
+}
+
 .order-card footer {
   display: flex;
   justify-content: space-between;
@@ -2542,7 +2597,7 @@ body.admin-drawer-open {
 
 .settings-print-layout {
   display: grid;
-  grid-template-columns: 1fr minmax(160px, 0.75fr);
+  grid-template-columns: 1fr;
   gap: 10px;
   align-items: stretch;
   margin-top: 6px;
@@ -2550,8 +2605,9 @@ body.admin-drawer-open {
 
 .settings-print-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  min-width: 0;
 }
 
 .settings-print-card {
@@ -2559,6 +2615,8 @@ body.admin-drawer-open {
   border-radius: 8px;
   background: #fff;
   border: 1px solid var(--line-soft, rgba(196, 165, 116, 0.25));
+  min-width: 0;
+  overflow: visible;
 }
 
 .settings-print-card-title {
@@ -2569,18 +2627,44 @@ body.admin-drawer-open {
   margin-bottom: 8px;
 }
 
+.settings-print-card .field {
+  margin: 0;
+  min-width: 0;
+}
+
+.settings-print-card .field select {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  height: 36px;
+  border-radius: 8px;
+  padding: 0 28px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .settings-print-card .meta-line {
   margin: 2px 0 8px;
 }
 
 .settings-print-toggles {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10px 18px;
   padding: 10px 12px;
   border-radius: 8px;
   background: #fff;
   border: 1px solid var(--line-soft, rgba(196, 165, 116, 0.25));
+}
+
+.settings-print-toggles .settings-print-card-title {
+  flex: 0 0 100%;
+  margin-bottom: 0;
 }
 
 .settings-print-toggles .field-check {
@@ -2598,6 +2682,12 @@ body.admin-drawer-open {
 .settings-print-toggles .field-check:has(input:disabled) {
   opacity: 0.65;
   cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  .settings-print-cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 720px) {
@@ -3062,6 +3152,41 @@ body.admin-drawer-open {
   min-height: 36px !important;
   padding: 0 10px !important;
   font-weight: 700 !important;
+}
+
+.cash-tender-balance-card {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cash-tender-balance-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cash-tender-balance-value {
+  font-size: 26px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-tender-balance-card.is-ok {
+  background: rgba(47, 107, 69, 0.12);
+  border: 1px solid rgba(47, 107, 69, 0.35);
+  color: #1f5a34;
+}
+
+.cash-tender-balance-card.is-short {
+  background: rgba(163, 59, 47, 0.12);
+  border: 1px solid rgba(163, 59, 47, 0.35);
+  color: #8a2e24;
 }
 
 .cash-tender-balance {

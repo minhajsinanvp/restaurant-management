@@ -6,6 +6,7 @@ import { api, unwrapList } from "../lib/api";
 import { useCartActions } from "../lib/cart";
 import { useLayoutScale } from "../lib/layout";
 import { AppRefreshControl } from "../components/AppRefreshControl";
+import { BackButton } from "../components/BackButton";
 import { EmptyPlaceholder } from "../components/EmptyPlaceholder";
 import { useFocusPoll } from "../lib/useFocusPoll";
 import {
@@ -118,13 +119,7 @@ export function TableDetailScreen({ navigation, route }: { navigation: any; rout
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={[styles.header, { height: layout.tapLg, paddingHorizontal: layout.margin }]}>
-        <Pressable
-          style={[styles.iconBtn, { width: layout.tap, height: layout.tap }]}
-          onPress={() => navigation.goBack()}
-          hitSlop={space.hitSlop}
-        >
-          <Text style={[styles.back, { fontSize: layout.backGlyph }]}>←</Text>
-        </Pressable>
+        <BackButton onPress={() => navigation.goBack()} />
         <Text style={[styles.title, { fontSize: layout.title }]}>{tableName}</Text>
         <View style={[styles.badge, occupied ? styles.badgeOcc : styles.badgeFree]}>
           <Text style={[styles.badgeText, occupied ? styles.badgeTextOcc : styles.badgeTextFree]}>
@@ -210,13 +205,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  iconBtn: {
-    width: space.tap,
-    height: space.tap,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  back: { color: colors.primary, fontSize: 22 },
   title: {
     color: colors.onSurface,
     fontSize: 20,

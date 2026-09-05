@@ -10,4 +10,4 @@ alwaysApply: true
 - **Cashier bill:** `print-agent/` on cashier PC polls `kind=BILL` jobs → ESC/POS `:9100`
 - Printer `purpose`: KITCHEN | CASHIER | ANY; PrintJob `kind`: KOT | BILL
 - Bill close calls `queue_bill_job` to bill printer (settings.bill_printer → CASHIER → fallback)
-- Settings: `kot_printer`, `bill_printer`, `print_fallback_enabled`, `print_fallback_to_cashier`, `staff_can_print_bill` (shop + superadmin)
+- Settings: `kot_printer`, `bill_printer`, `staff_bill_printer`, `print_fallback_enabled`, `print_fallback_to_cashier`, `staff_can_print_bill` — shop routes staff bills via `staff_bill_printer` (falls back to bill printer); category/menu station still shop-assigned

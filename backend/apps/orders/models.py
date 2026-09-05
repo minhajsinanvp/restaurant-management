@@ -32,6 +32,11 @@ class Order(TenantOwnedModel):
         blank=True,
         help_text="When staff completed the post-serve guest check",
     )
+    bill_printed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When a guest bill was printed (staff or cashier) for this order.",
+    )
     closed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

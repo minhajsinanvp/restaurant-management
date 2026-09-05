@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   View, Text, TextInput, Pressable, StyleSheet,
 } from "react-native";
+import { MaterialDesignIcons } from "@react-native-vector-icons/material-design-icons";
 import { colors, space } from "../theme";
 import { brand } from "../brand";
 import { staffLogin } from "../lib/api";
@@ -10,8 +11,8 @@ import { Screen } from "../components/Screen";
 import { KeyboardSafeScreen } from "../components/KeyboardSafeScreen";
 
 export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
-  const [username, setUsername] = useState("arjun");
-  const [pin, setPin] = useState("1234");
+  const [username, setUsername] = useState("");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [pinVisible, setPinVisible] = useState(false);
@@ -36,22 +37,34 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
         <Text style={styles.title}>Sign in to take orders</Text>
         <Text style={styles.sub}>Enter your credentials to access the floor plan.</Text>
 
-        <Text style={styles.label}>Username</Text>
+        <Text style={styles.label}>Staff username</Text>
         <View style={styles.field}>
-          <Text style={styles.fieldIcon}>👤</Text>
+          <MaterialDesignIcons
+            name="badge-account"
+            size={22}
+            color={colors.primary}
+            style={styles.fieldIcon}
+          />
           <TextInput
             style={styles.input}
             autoCapitalize="none"
             value={username}
             onChangeText={setUsername}
-            placeholder="arjun"
+            placeholder="Staff username"
             placeholderTextColor={`${colors.onSurfaceVariant}80`}
+            autoComplete="username"
+            accessibilityLabel="Staff username"
           />
         </View>
 
         <Text style={styles.label}>Access PIN</Text>
         <View style={styles.field}>
-          <Text style={styles.fieldIcon}>#</Text>
+          <MaterialDesignIcons
+            name="lock"
+            size={22}
+            color={colors.primary}
+            style={styles.fieldIcon}
+          />
           <TextInput
             style={[styles.input, styles.pinInput]}
             secureTextEntry={!pinVisible}
@@ -59,22 +72,40 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
             value={pin}
             onChangeText={setPin}
             maxLength={4}
-            placeholder="1234"
+            placeholder="4-digit PIN"
             placeholderTextColor={`${colors.onSurfaceVariant}80`}
+            accessibilityLabel="Access PIN"
           />
-          <Pressable style={styles.eyeBtn} onPress={() => setPinVisible((v) => !v)}>
-            <Text style={styles.eyeText}>{pinVisible ? "Hide" : "Show"}</Text>
+          <Pressable
+            style={styles.eyeBtn}
+            onPress={() => setPinVisible((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={pinVisible ? "Hide PIN" : "Show PIN"}
+            hitSlop={space.hitSlop}
+          >
+            <MaterialDesignIcons
+              name={pinVisible ? "eye-off" : "eye"}
+              size={22}
+              color={colors.primary}
+            />
           </Pressable>
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <Pressable style={styles.btn} onPress={submit} disabled={loading}>
+        <Pressable
+          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+          onPress={submit}
+          disabled={loading}
+        >
           <Text style={styles.btnText}>{loading ? "Signing in…" : "Log In"}</Text>
-          <Text style={styles.btnArrow}>→</Text>
+          <MaterialDesignIcons
+            name="arrow-right"
+            size={22}
+            color={colors.onPrimaryContainer}
+          />
         </Pressable>
 
-        <Text style={styles.help}>Demo: arjun floor · meera server · ravi kitchen · PIN 1234</Text>
         <Text style={styles.brandHint}>{brand.name}</Text>
       </KeyboardSafeScreen>
     </Screen>
@@ -103,19 +134,22 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.outlineVariant,
     minHeight: space.tapLg, marginBottom: space.lg, paddingHorizontal: space.md,
   },
-  fieldIcon: { fontSize: 16, marginRight: space.sm },
+  fieldIcon: { marginRight: space.sm },
   input: { flex: 1, color: colors.onSurface, fontSize: 16, paddingVertical: space.sm },
-  pinInput: { letterSpacing: 8 },
-  eyeBtn: { paddingHorizontal: space.sm, paddingVertical: space.sm },
-  eyeText: { color: colors.primary, fontWeight: "700", fontSize: 13 },
+  pinInput: { letterSpacing: 6 },
+  eyeBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   error: { color: colors.error, marginBottom: space.md, textAlign: "center" },
   btn: {
     backgroundColor: colors.primaryContainer, minHeight: space.tapLg, borderRadius: space.radius,
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm,
     marginTop: space.sm,
   },
+  btnPressed: { opacity: 0.88 },
   btnText: { color: colors.onPrimaryContainer, fontWeight: "800", fontSize: 16 },
-  btnArrow: { color: colors.onPrimaryContainer, fontSize: 18, fontWeight: "700" },
-  help: { color: colors.onSurfaceVariant, textAlign: "center", marginTop: space.lg, fontSize: 12 },
-  brandHint: { color: colors.onSurfaceVariant, textAlign: "center", marginTop: space.sm, fontSize: 11 },
+  brandHint: { color: colors.onSurfaceVariant, textAlign: "center", marginTop: space.lg, fontSize: 11 },
 });

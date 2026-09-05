@@ -37,6 +37,7 @@ type Settings = {
   printer_heartbeat_seconds: number;
   kot_printer: string | null;
   bill_printer: string | null;
+  staff_bill_printer: string | null;
   print_fallback_enabled: boolean;
   print_fallback_to_cashier: boolean;
   staff_can_print_bill: boolean;
@@ -72,6 +73,7 @@ function normalizeSettings(s: Partial<Settings> & { tax_percent?: number }): Set
     printer_heartbeat_seconds: s.printer_heartbeat_seconds ?? 30,
     kot_printer: s.kot_printer ?? null,
     bill_printer: s.bill_printer ?? null,
+    staff_bill_printer: s.staff_bill_printer ?? null,
     print_fallback_enabled: s.print_fallback_enabled ?? true,
     print_fallback_to_cashier: s.print_fallback_to_cashier ?? true,
     staff_can_print_bill: Boolean(s.staff_can_print_bill),
@@ -111,6 +113,7 @@ export default function SettingsPage() {
       training_mode: settings.training_mode,
       kot_printer: settings.kot_printer || null,
       bill_printer: settings.bill_printer || null,
+      staff_bill_printer: settings.staff_bill_printer || null,
       print_fallback_enabled: settings.print_fallback_enabled,
       print_fallback_to_cashier: settings.print_fallback_to_cashier,
       staff_can_print_bill: settings.staff_can_print_bill,
@@ -357,7 +360,7 @@ export default function SettingsPage() {
                         <option value="">Auto</option>
                         {(settings.available_printers || []).map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.name} · {p.purpose}
+                            {p.name}
                           </option>
                         ))}
                       </select>
@@ -377,7 +380,31 @@ export default function SettingsPage() {
                         <option value="">Auto</option>
                         {(settings.available_printers || []).map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.name} · {p.purpose}
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="settings-print-card">
+                    <strong className="settings-print-card-title">Staff bill</strong>
+                    <div className="field">
+                      <label htmlFor="settings-staff-bill-printer">Printer</label>
+                      <select
+                        id="settings-staff-bill-printer"
+                        value={settings.staff_bill_printer || ""}
+                        disabled={!settings.staff_can_print_bill}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            staff_bill_printer: e.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">Same as cashier</option>
+                        {(settings.available_printers || []).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
                           </option>
                         ))}
                       </select>

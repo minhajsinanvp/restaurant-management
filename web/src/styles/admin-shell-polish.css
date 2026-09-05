@@ -617,6 +617,14 @@ html:has(.admin-app.admin-theme-warm) body {
   cursor: pointer;
 }
 
+.admin-app.admin-theme-warm .settings-print-card .field select {
+  width: 100%;
+  max-width: none;
+  background-position: right 10px center;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+}
+
 .admin-app.admin-theme-warm .field input:focus,
 .admin-app.admin-theme-warm .field select:focus,
 .admin-app.admin-theme-warm .field textarea:focus {

@@ -34,11 +34,11 @@ export default function LoginPage() {
         <p className="lede">Sign in to manage your restaurant or cafe</p>
         <div className="field">
           <label htmlFor="username">Username</label>
-          <input id="username" name="username" type="text" autoComplete="username" placeholder="Your username" required />
+          <input id="username" name="username" type="text" autoComplete="username" placeholder="Username" required />
         </div>
         <div className="field">
           <label htmlFor="password">Password</label>
-          <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Your password" required />
+          <PasswordInput id="password" name="password" autoComplete="current-password" placeholder="Password" required />
         </div>
         {error ? <p className="login-error">{error}</p> : null}
         <button className="btn btn-primary" type="submit" disabled={loading}>

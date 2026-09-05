@@ -4,7 +4,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts.manager_pin import VerifyManagerPinView
 from apps.accounts.views import AdminLoginView, MeView, StaffLoginView, SuperAdminLoginView
-from apps.billing.views import CloseBillingView, SettingsView
+from apps.billing.views import CloseBillingView, PrintBillView, SettingsView
 from apps.catalog.views import CategoryViewSet, MenuItemViewSet
 from apps.floor.views import DiningTableViewSet, FloorAreaViewSet, RestaurantFloorViewSet, TableGroupViewSet
 from apps.orders.views import OrderViewSet
@@ -16,6 +16,7 @@ from apps.printing.views import (
     StaffViewSet,
 )
 from apps.reports.views import TodayReportView
+from apps.tenants.shop_audit import TenantAuditLogViewSet
 from apps.tenants.superadmin_views import SuperAdminLogViewSet, SuperAdminRestaurantViewSet
 
 router = DefaultRouter()
@@ -30,6 +31,7 @@ router.register(r"staff", StaffViewSet, basename="staff")
 router.register(r"printers", PrinterViewSet, basename="printers")
 router.register(r"kitchen-stations", KitchenStationViewSet, basename="kitchen-stations")
 router.register(r"print-jobs", PrintJobViewSet, basename="print-jobs")
+router.register(r"audit-logs", TenantAuditLogViewSet, basename="audit-logs")
 
 superadmin_router = DefaultRouter()
 superadmin_router.register(r"restaurants", SuperAdminRestaurantViewSet, basename="superadmin-restaurants")
@@ -43,6 +45,7 @@ urlpatterns = [
     path("auth/refresh", TokenRefreshView.as_view(), name="auth-refresh"),
     path("me", MeView.as_view(), name="me"),
     path("billing/close", CloseBillingView.as_view(), name="billing-close"),
+    path("billing/print-bill", PrintBillView.as_view(), name="billing-print-bill"),
     path("settings", SettingsView.as_view(), name="settings"),
     path("reports/today", TodayReportView.as_view(), name="reports-today"),
     path("printers/<uuid:pk>/test", PrinterTestView.as_view(), name="printer-test"),

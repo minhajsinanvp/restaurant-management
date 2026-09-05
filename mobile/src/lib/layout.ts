@@ -18,7 +18,9 @@ export function useLayoutScale() {
       title: s(20),
       body: s(15),
       meta: s(13),
-      backGlyph: s(22),
+      /** Back chevron — large enough for fast floor thumb taps */
+      backGlyph: s(32),
+      backTap: s(52),
       gutter: s(space.gutter),
       margin: s(space.margin),
       list: s(space.list),

@@ -188,6 +188,88 @@ class SuperAdminRestaurantViewSet(viewsets.ModelViewSet):
         )
         return Response(ser.data)
 
+    @action(detail=True, methods=["get", "post"], url_path="printers")
+    def printers(self, request, pk=None):
+        """Superadmin: list/create LAN printers for a shop."""
+        from apps.printing.models import Printer
+        from apps.printing.views import PrinterSerializer
+        from apps.billing.models import RestaurantSettings
+
+        tenant = self.get_object()
+        if request.method == "GET":
+            settings, _ = RestaurantSettings.objects.get_or_create(
+                tenant=tenant,
+                defaults={"restaurant_name": tenant.name},
+            )
+            ser = PrinterSerializer(
+                Printer.objects.filter(tenant=tenant, is_active=True).order_by("name"),
+                many=True,
+                context={
+                    "request": request,
+                    "heartbeat_seconds": settings.printer_heartbeat_seconds or 30,
+                },
+            )
+            return Response(ser.data)
+
+        ser = PrinterSerializer(data=request.data, context={"request": request})
+        ser.is_valid(raise_exception=True)
+        printer = ser.save(tenant=tenant)
+        log_action(
+            tenant=tenant,
+            user=request.user,
+            action="printer.created",
+            message=f"Printer '{printer.name}' created",
+            resource_type="printer",
+            resource_id=printer.id,
+            request=request,
+        )
+        return Response(
+            PrinterSerializer(
+                printer,
+                context={"request": request, "heartbeat_seconds": 30},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["get", "post"], url_path="kitchen-stations")
+    def kitchen_stations(self, request, pk=None):
+        """Superadmin: list/create kitchen stations for a shop."""
+        from apps.printing.models import KitchenStation, Printer
+        from apps.printing.views import KitchenStationSerializer
+
+        tenant = self.get_object()
+        if request.method == "GET":
+            qs = KitchenStation.objects.filter(tenant=tenant, is_active=True).select_related(
+                "printer"
+            ).order_by("sort_order", "name")
+            return Response(
+                KitchenStationSerializer(qs, many=True, context={"request": request}).data
+            )
+
+        data = dict(request.data)
+        ser = KitchenStationSerializer(data=data, context={"request": request})
+        # Bind printer queryset to this tenant (serializer uses request tenant otherwise)
+        ser.fields["printer"] = serializers.PrimaryKeyRelatedField(
+            queryset=Printer.objects.filter(tenant=tenant),
+            allow_null=True,
+            required=False,
+        )
+        ser.is_valid(raise_exception=True)
+        station = ser.save(tenant=tenant)
+        log_action(
+            tenant=tenant,
+            user=request.user,
+            action="kitchen_station.created",
+            message=f"Kitchen station '{station.name}' created",
+            resource_type="kitchen_station",
+            resource_id=station.id,
+            request=request,
+        )
+        return Response(
+            KitchenStationSerializer(station, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
     @action(detail=True, methods=["get"], url_path="overview")
     def overview(self, request, pk=None):
         tenant = self.get_object()

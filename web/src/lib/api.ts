@@ -104,7 +104,9 @@ export async function login(username: string, password: string) {
   return data;
 }
 
-export async function staffLogin(username: string, pin: string, tenantSlug = "bigdaycafe") {
+export async function staffLogin(username: string, pin: string, tenantSlug?: string) {
+  const body: Record<string, string> = { username, pin };
+  if (tenantSlug?.trim()) body.tenant_slug = tenantSlug.trim();
   const data = await request<{
     access: string;
     refresh: string;
@@ -112,7 +114,7 @@ export async function staffLogin(username: string, pin: string, tenantSlug = "bi
   }>(`${brand.apiUrl}/auth/staff-login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, pin, tenant_slug: tenantSlug }),
+    body: JSON.stringify(body),
   });
   setTokens(data.access, data.refresh);
   setSessionUser(data.user);

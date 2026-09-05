@@ -84,11 +84,20 @@ export function CashTenderPanel({
         </button>
       </div>
       {tendered != null ? (
-        <p className={`cash-tender-balance${short ? " is-short" : " is-ok"}`}>
-          {short
-            ? `Short by ${formatMoney(billTotal - tendered)}`
-            : `Change / balance ${formatMoney(change ?? 0)}`}
-        </p>
+        <div
+          className={`cash-tender-balance-card${short ? " is-short" : " is-ok"}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="cash-tender-balance-label">
+            {short ? "Short by" : "Change / balance"}
+          </span>
+          <strong className="cash-tender-balance-value mono">
+            {short
+              ? formatMoney(billTotal - tendered)
+              : formatMoney(change ?? 0)}
+          </strong>
+        </div>
       ) : (
         <p className="meta-line cash-tender-hint">
           Optional — tap notes or type cash given to see change before closing.

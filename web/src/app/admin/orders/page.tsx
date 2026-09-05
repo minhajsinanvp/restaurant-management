@@ -40,7 +40,8 @@ type Order = {
   needs_follow_up?: boolean;
   drink_suggestions?: DrinkSuggestion[];
   staff_name: string | null;
-  items: { name: string; qty: number; unit_price: number }[];
+  items: { name: string; qty: number; unit_price: number; note?: string | null }[];
+  note?: string | null;
 };
 
 function formatMoney(n: number) {
@@ -248,10 +249,16 @@ function OrdersPageInner() {
                     {o.items.map((i, idx) => (
                       <li key={`${o.id}-${idx}`}>
                         {i.qty}× {i.name}
+                        {i.note ? <span className="order-item-note"> — {i.note}</span> : null}
                         <em>{formatMoney(i.unit_price * i.qty)}</em>
                       </li>
                     ))}
                   </ul>
+                  {o.note ? (
+                    <p className="order-table-note">
+                      <strong>Table note:</strong> {o.note}
+                    </p>
+                  ) : null}
 
                   {o.status === "SERVED" && !o.follow_up_at && checkLabel ? (
                     <div className={`order-follow-up${due ? " is-due" : ""}`}>

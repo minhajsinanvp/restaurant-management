@@ -117,14 +117,14 @@ export default function StaffPage() {
       <Offcanvas open={open} title="Add staff member" onClose={() => setOpen(false)} onSubmit={addStaff} submitLabel="Add staff">
         <div className="field">
           <label>Full name</label>
-          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Arjun Kumar" required />
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Full name" required />
         </div>
         <div className="field">
           <label>Username</label>
           <input
             value={form.username}
             onChange={(e) => setForm({ ...form, username: e.target.value })}
-            placeholder="arjun"
+            placeholder="Username"
             autoCapitalize="none"
             required
           />

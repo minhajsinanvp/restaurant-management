@@ -130,6 +130,229 @@
   overflow: hidden;
 }
 
+.order-composer-menu-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.order-composer-step-menu.is-side-cart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  max-height: none;
+}
+
+.order-composer-step-menu.is-side-cart .order-composer-menu-col {
+  border-right: 1px solid var(--line-soft);
+}
+
+.order-composer-step-menu.is-side-cart .order-composer-cart {
+  border-top: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px 12px;
+}
+
+.order-on-bill-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(196, 165, 116, 0.12);
+  border: 1px solid rgba(196, 165, 116, 0.28);
+  font-size: 12px;
+  color: var(--mute);
+}
+
+.order-on-bill-summary .order-on-bill-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mute-dim);
+}
+
+.order-on-bill-summary strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.order-on-bill-summary .order-on-bill-amt {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Add-to-bill: card menu grid + dense side cart */
+.order-composer.is-add-items .order-composer-menu-toolbar {
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+.order-composer.is-add-items .order-filter-chips .chip {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.order-composer.is-add-items .order-composer-menu-scroll {
+  padding: 8px 12px;
+}
+
+.order-composer.is-add-items .order-menu-section + .order-menu-section {
+  margin-top: 10px;
+}
+
+.order-composer.is-add-items .order-menu-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.order-composer.is-add-items .order-menu-item {
+  min-height: 96px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+}
+
+.order-composer.is-add-items .order-menu-item-name {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.order-composer.is-add-items .order-menu-item-title {
+  -webkit-line-clamp: 2;
+}
+
+.order-composer.is-add-items .order-menu-item-foot {
+  margin-top: auto;
+}
+
+.order-composer.is-add-items .order-menu-item-price {
+  font-size: 13px;
+}
+
+.order-composer.is-add-items .order-menu-item .material-symbols-outlined {
+  font-size: 20px;
+}
+
+.order-composer.is-add-items .order-composer-cart-head {
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.order-composer.is-add-items .order-composer-cart-head strong {
+  font-size: 13px;
+}
+
+.order-composer.is-add-items .order-cart-lines {
+  gap: 3px;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: 8px;
+}
+
+.order-composer.is-add-items .order-cart-lines li {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.order-composer.is-add-items .order-cart-line-info strong {
+  font-size: 12px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-composer.is-add-items .order-cart-qty .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.order-composer.is-add-items .order-cart-qty .icon-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.order-composer.is-add-items .order-cart-line-total {
+  font-size: 12px;
+  min-width: 3.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-composer.is-add-items .order-composer-cart .field {
+  margin: 0 0 8px;
+}
+
+.order-composer.is-add-items .order-composer-cart .field input {
+  min-height: 34px;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+
+.order-composer.is-add-items .order-composer-foot {
+  margin-top: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.order-composer.is-add-items .order-composer-total {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.order-composer.is-add-items .order-composer-total strong {
+  font-size: 18px;
+}
+
+.order-composer.is-add-items .order-composer-foot .btn-primary {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+@media (max-width: 720px) {
+  .order-composer-step-menu.is-side-cart {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .order-composer-step-menu.is-side-cart .order-composer-menu-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--line-soft);
+    max-height: 52vh;
+  }
+
+  .order-composer-step-menu.is-side-cart .order-composer-cart {
+    max-height: 42vh;
+    overflow-y: auto;
+  }
+}
+
 .order-composer-menu-toolbar {
   padding: 12px;
   border-bottom: 1px solid var(--line-soft);

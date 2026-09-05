@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ConfirmModal } from "@/components/superadmin/ConfirmModal";
 import { SuperAdminGuard } from "@/components/superadmin/SuperAdminGuard";
+import { SuperadminPrintersPanel } from "@/components/superadmin/SuperadminPrintersPanel";
 import {
   Restaurant,
   RestaurantOverview,
@@ -22,6 +23,7 @@ type PrinterOption = {
 type ShopPrintSettings = {
   kot_printer: string | null;
   bill_printer: string | null;
+  staff_bill_printer: string | null;
   print_fallback_enabled: boolean;
   print_fallback_to_cashier: boolean;
   staff_can_print_bill: boolean;
@@ -124,6 +126,7 @@ export default function RestaurantInspectPage() {
       setPrintSettings({
         kot_printer: s.kot_printer ?? null,
         bill_printer: s.bill_printer ?? null,
+        staff_bill_printer: s.staff_bill_printer ?? null,
         print_fallback_enabled: s.print_fallback_enabled ?? true,
         print_fallback_to_cashier: s.print_fallback_to_cashier ?? true,
         staff_can_print_bill: Boolean(s.staff_can_print_bill),
@@ -157,6 +160,7 @@ export default function RestaurantInspectPage() {
           body: JSON.stringify({
             kot_printer: printSettings.kot_printer || null,
             bill_printer: printSettings.bill_printer || null,
+            staff_bill_printer: printSettings.staff_bill_printer || null,
             print_fallback_enabled: printSettings.print_fallback_enabled,
             print_fallback_to_cashier: printSettings.print_fallback_to_cashier,
             staff_can_print_bill: printSettings.staff_can_print_bill,
@@ -173,6 +177,7 @@ export default function RestaurantInspectPage() {
       setPrintSettings({
         kot_printer: updated.kot_printer ?? null,
         bill_printer: updated.bill_printer ?? null,
+        staff_bill_printer: updated.staff_bill_printer ?? null,
         print_fallback_enabled: updated.print_fallback_enabled ?? true,
         print_fallback_to_cashier: updated.print_fallback_to_cashier ?? true,
         staff_can_print_bill: Boolean(updated.staff_can_print_bill),
@@ -598,7 +603,7 @@ export default function RestaurantInspectPage() {
                           <option value="">Auto (station / kitchen)</option>
                           {(printSettings.available_printers || []).map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.name} · {p.purpose}
+                              {p.name}
                             </option>
                           ))}
                         </select>
@@ -618,7 +623,27 @@ export default function RestaurantInspectPage() {
                           <option value="">Auto (CASHIER purpose)</option>
                           {(printSettings.available_printers || []).map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.name} · {p.purpose}
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="iv-tech-field">
+                        <span>Staff bill printer</span>
+                        <select
+                          disabled={!editMode || !printSettings.staff_can_print_bill}
+                          value={printSettings.staff_bill_printer || ""}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              staff_bill_printer: e.target.value || null,
+                            })
+                          }
+                        >
+                          <option value="">Same as cashier / bill</option>
+                          {(printSettings.available_printers || []).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
                             </option>
                           ))}
                         </select>
@@ -683,6 +708,14 @@ export default function RestaurantInspectPage() {
                   </form>
                 )}
               </section>
+            </div>
+
+            <div className="iv-grid">
+              <SuperadminPrintersPanel
+                restaurantId={id}
+                editMode={editMode}
+                onChanged={() => load()}
+              />
             </div>
 
             <div className="iv-grid">

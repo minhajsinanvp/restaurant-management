@@ -21,12 +21,16 @@ from apps.orders.models import Order, OrderItem, OrderStatus
 from apps.orders.serializers import OrderCreateSerializer, OrderSerializer
 from apps.printing.models import PrintJob
 from apps.printing.services import queue_kot_jobs
-from apps.tenants.logging import log_action
+from apps.tenants.logging import actor_label, log_action
 from apps.tenants.viewsets import TenantScopedViewSet, get_request_tenant
 
 
 class OrderViewSet(TenantScopedViewSet):
-    queryset = Order.objects.select_related("table", "staff").prefetch_related("items").all()
+    queryset = (
+        Order.objects.select_related("table", "staff", "payment")
+        .prefetch_related("items")
+        .all()
+    )
     serializer_class = OrderSerializer
     permission_classes = [IsTenantStaff]
 
@@ -36,6 +40,15 @@ class OrderViewSet(TenantScopedViewSet):
         OrderStatus.SENT,
         OrderStatus.READY,
     }
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        status_param = (self.request.query_params.get("status") or "").strip().upper()
+        if status_param == "OPEN":
+            qs = qs.exclude(status__in=[OrderStatus.PAID, OrderStatus.CANCELLED])
+        elif status_param:
+            qs = qs.filter(status=status_param)
+        return qs
 
     def get_permissions(self):
         if self.action in ("destroy",):
@@ -124,6 +137,17 @@ class OrderViewSet(TenantScopedViewSet):
                 defaults={"restaurant_name": tenant.name},
             )
             if not bill_now:
+                Order.objects.filter(
+                    tenant=tenant,
+                    table_id=bill_table.id,
+                    status__in=[
+                        OrderStatus.OPEN,
+                        OrderStatus.SENT,
+                        OrderStatus.READY,
+                        OrderStatus.TAKEN,
+                        OrderStatus.SERVED,
+                    ],
+                ).exclude(pk=order.pk).update(bill_printed_at=None)
                 queue_kot_jobs(
                     order,
                     settings,
@@ -137,9 +161,8 @@ class OrderViewSet(TenantScopedViewSet):
             action="order.created",
             message=(
                 f"{'Quick bill' if bill_now else 'Order'} for table {bill_table.name} "
-                f"({len(data['items'])} items)"
+                f"({len(data['items'])} items) by {actor_label(request.user)}"
                 + (f" [group: {table.group.name}]" if table.group_id else "")
-                + (" by admin" if request.user.role == Role.ADMIN else "")
                 + (" [training]" if settings.training_mode else "")
             ),
             resource_type="order",
@@ -195,9 +218,13 @@ class OrderViewSet(TenantScopedViewSet):
                 tenant=order.tenant,
                 user=request.user,
                 action="order.status_changed",
-                message=f"Order {order.id} status → {new_status}",
+                message=(
+                    f"Table {order.table.name}: order → {new_status} "
+                    f"by {actor_label(request.user)}"
+                ),
                 resource_type="order",
                 resource_id=order.id,
+                metadata={"status": new_status, "table": order.table.name},
                 request=request,
             )
         if request.data.get("follow_up_done") is True:
@@ -209,9 +236,13 @@ class OrderViewSet(TenantScopedViewSet):
                     tenant=order.tenant,
                     user=request.user,
                     action="order.follow_up",
-                    message=f"Guest check done for table {order.table.name}",
+                    message=(
+                        f"Guest check done for table {order.table.name} "
+                        f"by {actor_label(request.user)}"
+                    ),
                     resource_type="order",
                     resource_id=order.id,
+                    metadata={"table": order.table.name},
                     request=request,
                 )
         if "note" in request.data:
@@ -293,7 +324,8 @@ class OrderViewSet(TenantScopedViewSet):
             user=request.user,
             action="order.item_voided" if kot_printed else "order.item_removed",
             message=(
-                f"Removed {item_qty}× {item_name} from order on {order.table.name}"
+                f"Removed {item_qty}× {item_name} from order on {order.table.name} "
+                f"by {actor_label(request.user)}"
                 + (f" — {reason}" if reason else "")
             ),
             resource_type="order",

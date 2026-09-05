@@ -92,6 +92,14 @@ class RestaurantSettings(SoftDeleteModel):
         related_name="+",
         help_text="Printer for cashier / customer bills.",
     )
+    staff_bill_printer = models.ForeignKey(
+        "printing.Printer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Printer for floor staff bill prints. Falls back to bill_printer when empty.",
+    )
     print_fallback_enabled = models.BooleanField(
         default=True,
         help_text="If primary printer offline/inactive, try another active printer.",

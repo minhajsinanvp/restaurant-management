@@ -16,7 +16,9 @@ import {
   type Portion,
 } from "@/lib/portions";
 import { computeBillTax } from "@/lib/tax";
+import { resolveDiscount, type DiscountMode } from "@/lib/discount";
 import { useHoldRepeat } from "@/lib/useHoldRepeat";
+import { BillDiscountField } from "@/components/admin/BillDiscountField";
 import "@/styles/order-composer.css";
 import "@/styles/admin-billing.css";
 
@@ -115,8 +117,10 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
   const [settings, setSettings] = useState<Settings>({ tax_percent: 5 });
   const [method, setMethod] = useState("CASH");
   const [cashGiven, setCashGiven] = useState("");
+  const [discountMode, setDiscountMode] = useState<DiscountMode>("percent");
   const [discountInput, setDiscountInput] = useState("");
   const [managerPin, setManagerPin] = useState("");
+  const [pinError, setPinError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [booting, setBooting] = useState(false);
@@ -139,7 +143,9 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
       setTableId("");
       setCashGiven("");
       setDiscountInput("");
+      setDiscountMode("percent");
       setManagerPin("");
+      setPinError("");
       setMethod("CASH");
       try {
         const [t, m, s] = await Promise.all([
@@ -197,13 +203,8 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
   }, [filteredMenu]);
 
   const subtotal = cart.reduce((s, l) => s + l.unitPrice * l.qty, 0);
-  const discountRaw = Number(discountInput.trim() || 0);
-  const discount =
-    Number.isFinite(discountRaw) && discountRaw > 0
-      ? Math.min(Math.floor(discountRaw), subtotal)
-      : 0;
+  const { discount, discountPct } = resolveDiscount(discountInput, discountMode, subtotal);
   const discountPinPercent = settings.discount_pin_percent ?? 10;
-  const discountPct = subtotal > 0 && discount > 0 ? (discount / subtotal) * 100 : 0;
   const needsManagerPin =
     discount > 0 && discountPinPercent > 0 && discountPct >= discountPinPercent;
   const taxPct = settings.tax_percent ?? 5;
@@ -272,13 +273,13 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
     e.preventDefault();
     if (blockPay || busy) return;
     if (needsManagerPin && managerPin.trim().length !== 4) {
-      setError(
-        `Discount ${discountPct.toFixed(0)}% needs manager PIN (≥ ${discountPinPercent}%).`,
-      );
+      setPinError(`Enter 4-digit manager PIN (discount ≥ ${discountPinPercent}%).`);
+      setError("");
       return;
     }
     setBusy(true);
     setError("");
+    setPinError("");
     try {
       const created = await apiFetch<{ id: string; table_id: string }>("/orders/", {
         method: "POST",
@@ -324,7 +325,14 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
         tableId: created.table_id,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not complete bill");
+      const msg = err instanceof Error ? err.message : "Could not complete bill";
+      if (/pin/i.test(msg)) {
+        setPinError(msg);
+        setError("");
+      } else {
+        setPinError("");
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -490,39 +498,56 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
             </div>
 
             <div className="bill-breakdown" style={{ marginTop: 10 }}>
-              <div className="bill-discount-inline">
-                <label htmlFor="quick-discount">Discount ₹</label>
-                <input
-                  id="quick-discount"
-                  type="number"
-                  min={0}
-                  step={1}
-                  inputMode="numeric"
-                  placeholder="0"
-                  value={discountInput}
-                  disabled={busy || cart.length === 0}
-                  onChange={(e) => {
-                    setDiscountInput(e.target.value);
-                    setManagerPin("");
-                  }}
-                />
-              </div>
+              <BillDiscountField
+                id="quick-discount"
+                mode={discountMode}
+                value={discountInput}
+                disabled={busy || cart.length === 0}
+                mirrorHint={
+                  discount > 0
+                    ? discountMode === "percent"
+                      ? `= ${formatMoney(discount)}`
+                      : `= ${discountPct.toFixed(discountPct % 1 ? 1 : 0)}%`
+                    : undefined
+                }
+                onModeChange={(next) => {
+                  setDiscountMode(next);
+                  setDiscountInput("");
+                  setManagerPin("");
+                  setPinError("");
+                }}
+                onChange={(v) => {
+                  setDiscountInput(v);
+                  setManagerPin("");
+                  setPinError("");
+                }}
+              />
               {needsManagerPin ? (
-                <div className="bill-discount-inline">
-                  <label htmlFor="quick-mgr-pin">Manager PIN</label>
-                  <input
-                    id="quick-mgr-pin"
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={4}
-                    placeholder="4 digits"
-                    value={managerPin}
-                    disabled={busy}
-                    onChange={(e) =>
-                      setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4))
-                    }
-                    autoComplete="off"
-                  />
+                <div className="bill-pin-field">
+                  <div className="bill-discount-inline">
+                    <label htmlFor="quick-mgr-pin">Manager PIN</label>
+                    <input
+                      id="quick-mgr-pin"
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder="4 digits"
+                      value={managerPin}
+                      disabled={busy}
+                      aria-invalid={Boolean(pinError)}
+                      aria-describedby={pinError ? "quick-mgr-pin-error" : undefined}
+                      onChange={(e) => {
+                        setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4));
+                        setPinError("");
+                      }}
+                      autoComplete="off"
+                    />
+                  </div>
+                  {pinError ? (
+                    <p id="quick-mgr-pin-error" className="bill-pin-error" role="alert">
+                      {pinError}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               <div className="bill-total-row">

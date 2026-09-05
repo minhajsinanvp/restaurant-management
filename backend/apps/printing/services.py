@@ -160,6 +160,21 @@ def resolve_bill_printer(settings: RestaurantSettings) -> Printer | None:
     return actives[0] if actives else None
 
 
+def resolve_staff_bill_printer(settings: RestaurantSettings) -> Printer | None:
+    """
+    Floor staff bill print target:
+    settings.staff_bill_printer → resolve_bill_printer (cashier default).
+    """
+    if settings.staff_bill_printer_id:
+        picked = _first_usable([settings.staff_bill_printer], settings)
+        if picked:
+            return picked
+        if settings.staff_bill_printer and settings.staff_bill_printer.is_active:
+            if (settings.staff_bill_printer.host or "").strip():
+                if not settings.print_fallback_enabled:
+                    return settings.staff_bill_printer
+    return resolve_bill_printer(settings)
+
 def _station_for_item(item: OrderItem, tenant_id) -> KitchenStation | None:
     menu: MenuItem | None = item.menu_item
     if menu is not None:
@@ -318,7 +333,10 @@ def build_bill_payload(
         out.append(f"{sgst_label}         Rs.{sgst}")
         out.append(f"{cgst_label}         Rs.{cgst}")
     out.append(f"TOTAL        Rs.{total}")
-    out.append(f"Paid via: {method}")
+    if method.upper() in ("DUE", "UNPAID", "BILL", ""):
+        out.append("Status: DUE — pay at counter")
+    else:
+        out.append(f"Paid via: {method}")
     out.append("---")
     out.append("Thank you!")
     out.append(settings.restaurant_name)
@@ -339,10 +357,14 @@ def queue_bill_job(
     sgst: int,
     total: int,
     method: str,
+    client_key: str | None = None,
+    for_staff: bool = False,
 ) -> PrintJob | None:
     if settings.training_mode:
         return None
-    printer = resolve_bill_printer(settings)
+    printer = (
+        resolve_staff_bill_printer(settings) if for_staff else resolve_bill_printer(settings)
+    )
     payload = build_bill_payload(
         settings=settings,
         table_name=table_name,
@@ -365,5 +387,5 @@ def queue_bill_job(
         kind=PrintJobKind.BILL,
         payload=payload,
         status=PrintJobStatus.QUEUED,
-        client_key=f"bill:{order.id}",
+        client_key=client_key or f"bill:{order.id}",
     )

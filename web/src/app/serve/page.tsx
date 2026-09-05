@@ -32,7 +32,8 @@ type Order = {
   placed_at: string;
   served_at?: string | null;
   staff_name: string | null;
-  items: { name: string; qty: number }[];
+  note?: string | null;
+  items: { name: string; qty: number; note?: string | null }[];
 };
 
 function ServeBoardInner() {
@@ -153,9 +154,15 @@ function ServeBoardInner() {
                   {o.items.map((i, idx) => (
                     <li key={`${o.id}-${idx}`}>
                       {i.qty}× {i.name}
+                      {i.note ? <span className="serve-item-note"> — {i.note}</span> : null}
                     </li>
                   ))}
                 </ul>
+                {o.note ? (
+                  <p className="serve-table-note">
+                    <strong>Table note:</strong> {o.note}
+                  </p>
+                ) : null}
                 <footer>
                   {waiting ? (
                     <button

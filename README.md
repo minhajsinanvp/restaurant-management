@@ -32,18 +32,11 @@ cd mobile && npm run android
 
 ## Demo credentials
 
-Full list: **[LOGIN_CREDENTIALS.md](LOGIN_CREDENTIALS.md)**
-
 Pending product work (ops speed + missing modules): **[docs/PENDING_DEVELOPMENT.md](docs/PENDING_DEVELOPMENT.md)**
 
-| Role | Username | Secret | Restaurant code |
-|------|----------|--------|-----------------|
-| **Superadmin** | superadmin | superadmin123 | *(none)* |
-| Admin (web) | admin | admin123 | *(not required)* |
-| Staff (mobile app) | arjun | 1234 (PIN) | bigdaycafe |
-| Staff (mobile app) | meera | 1234 (PIN) | bigdaycafe |
+Ask your admin for login details. Demo seed accounts (if any) are **not** documented in the app or web UI.
 
-Restaurant usernames are **globally unique** across the platform — each admin/staff login belongs to one restaurant only. The web admin login needs username + password only. The mobile staff app still uses restaurant code to identify which restaurant the device is set up for.
+Restaurant usernames are **globally unique** across the platform — each admin/staff login belongs to one restaurant only. The web admin login needs username + password only.
 
 ## Superadmin — create restaurants & view logs
 

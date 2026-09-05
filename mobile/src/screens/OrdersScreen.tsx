@@ -46,6 +46,7 @@ type Order = {
   placed_at?: string;
   served_at?: string | null;
   follow_up_at?: string | null;
+  bill_printed_at?: string | null;
   closed_at?: string | null;
   needs_follow_up?: boolean;
   items?: { name: string; qty: number; note?: string | null }[];
@@ -78,6 +79,8 @@ function OrderCard({
   onUnserved,
   onAskGuest,
   onOpenTable,
+  onPrintBill,
+  canPrintBill,
   busyId,
   alertMinutes,
 }: {
@@ -88,6 +91,8 @@ function OrderCard({
   onUnserved: (order: Order) => void;
   onAskGuest: (order: Order) => void;
   onOpenTable?: (order: Order) => void;
+  onPrintBill?: (order: Order) => void;
+  canPrintBill?: boolean;
   busyId: string | null;
   alertMinutes: number;
 }) {
@@ -99,6 +104,9 @@ function OrderCard({
   const canAct = duty === "SERVER";
   const busy = busyId === item.id;
   const needsCheck = duty === "FLOOR" && item.status === "SERVED" && !item.follow_up_at;
+  const checkedDone = duty === "FLOOR" && item.status === "SERVED" && !!item.follow_up_at;
+  const billPrinted = !!item.bill_printed_at;
+  const showPrintBill = canPrintBill && checkedDone && !billPrinted && !!onPrintBill;
   const overdue = isKitchenOverdue(item, now, alertMinutes);
   const shakeStyle = useShakeOnTrigger(overdue, true);
   const itemPreview = (item.items || [])
@@ -146,10 +154,27 @@ function OrderCard({
           </Text>
         </View>
       ) : null}
-      <Text style={styles.meta} numberOfLines={2}>
+      <Text style={styles.meta} numberOfLines={3}>
         {itemPreview}
         {moreCount > 0 ? ` · +${moreCount} more` : ""}
       </Text>
+      {(item.items || []).some((i) => i.note) || item.note ? (
+        <View style={styles.notesBlock}>
+          {item.note ? (
+            <Text style={styles.tableNote} numberOfLines={3}>
+              Table: {item.note}
+            </Text>
+          ) : null}
+          {(item.items || [])
+            .filter((i) => i.note)
+            .slice(0, 4)
+            .map((i, idx) => (
+              <Text key={`${item.id}-n-${idx}`} style={styles.itemNoteLine} numberOfLines={2}>
+                ** {i.name}: {i.note}
+              </Text>
+            ))}
+        </View>
+      ) : null}
       {onOpenTable ? (
         <Text style={styles.tapHint}>Tap to open table</Text>
       ) : null}
@@ -212,8 +237,23 @@ function OrderCard({
         </Pressable>
       ) : null}
 
-      {duty === "FLOOR" && item.status === "SERVED" && item.follow_up_at ? (
-        <Text style={styles.checkedNote}>Checked {formatTime12h(item.follow_up_at)}</Text>
+      {checkedDone ? (
+        <View style={styles.afterCheckRow}>
+          <Text style={styles.checkedNote}>
+            {billPrinted
+              ? `Bill printed ${formatTime12h(item.bill_printed_at!)}`
+              : `Checked ${formatTime12h(item.follow_up_at!)}`}
+          </Text>
+          {showPrintBill ? (
+            <Pressable
+              style={styles.printBillBtn}
+              disabled={busy}
+              onPress={() => onPrintBill!(item)}
+            >
+              <Text style={styles.printBillBtnText}>{busy ? "Printing…" : "Print bill"}</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </Animated.View>
   );
@@ -232,6 +272,7 @@ export function OrdersScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [alertMinutes, setAlertMinutes] = useState(DEFAULT_KITCHEN_ALERT_MINUTES);
+  const [canPrintBill, setCanPrintBill] = useState(false);
   const [floorFilter, setFloorFilter] = useState<FloorFilter>("ALL");
   const [checkOrder, setCheckOrder] = useState<Order | null>(null);
   const [closeConfirm, setCloseConfirm] = useState(false);
@@ -240,6 +281,7 @@ export function OrdersScreen({
   const [sentInfo, setSentInfo] = useState<OrderSentInfo | null>(null);
   const [sentTableId, setSentTableId] = useState<string | null>(null);
   const [errorDialog, setErrorDialog] = useState<string | null>(null);
+  const [noticeDialog, setNoticeDialog] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const layout = useLayoutScale();
   const now = useNow(1000);
@@ -249,13 +291,17 @@ export function OrdersScreen({
     try {
       const [data, settings] = await Promise.all([
         api("/orders/"),
-        api<{ kitchen_alert_minutes?: number }>("/settings").catch(() => ({
-          kitchen_alert_minutes: DEFAULT_KITCHEN_ALERT_MINUTES,
-        })),
+        api<{ kitchen_alert_minutes?: number; staff_can_print_bill?: boolean }>("/settings").catch(
+          () => ({
+            kitchen_alert_minutes: DEFAULT_KITCHEN_ALERT_MINUTES,
+            staff_can_print_bill: false,
+          }),
+        ),
       ]);
       setOrders(unwrapList<Order>(data as any));
       const mins = settings.kitchen_alert_minutes;
       if (typeof mins === "number" && mins >= 1) setAlertMinutes(mins);
+      setCanPrintBill(Boolean(settings.staff_can_print_bill));
     } catch {
       setOrders([]);
     } finally {
@@ -331,6 +377,29 @@ export function OrdersScreen({
       await load(false);
     } catch (e) {
       setErrorDialog(e instanceof Error ? e.message : "Could not update status");
+    } finally {
+      setBusyId(null);
+    }
+  }, [load]);
+
+  const printBill = useCallback(async (order: Order) => {
+    if (!order.table_id) {
+      setErrorDialog("This order has no table.");
+      return;
+    }
+    setBusyId(order.id);
+    try {
+      const res = await api<{ total?: number; printer_name?: string }>("/billing/print-bill", {
+        method: "POST",
+        body: JSON.stringify({ table_id: order.table_id }),
+      });
+      const total =
+        typeof res.total === "number" ? `₹${res.total.toLocaleString("en-IN")}` : "Bill";
+      const printer = res.printer_name ? res.printer_name : "printer";
+      setNoticeDialog(`${total} queued to ${printer}.`);
+      await load(false);
+    } catch (e) {
+      setErrorDialog(e instanceof Error ? e.message : "Could not print bill");
     } finally {
       setBusyId(null);
     }
@@ -495,13 +564,15 @@ export function OrdersScreen({
             duty={duty}
             busyId={busyId}
             alertMinutes={alertMinutes}
+            canPrintBill={canPrintBill}
             onServed={(o) => setStatus(o, "SERVED")}
             onUnserved={(o) => setStatus(o, "SENT")}
             onAskGuest={setCheckOrder}
             onOpenTable={duty === "FLOOR" ? openTable : undefined}
+            onPrintBill={canPrintBill ? printBill : undefined}
           />
         )}
-        extraData={{ now, busyId, floorFilter, duty, alertMinutes }}
+        extraData={{ now, busyId, floorFilter, duty, alertMinutes, canPrintBill }}
       />
 
       <KeyboardSafeSheet visible={!!checkOrder && !closeConfirm} onClose={() => setCheckOrder(null)}>
@@ -510,6 +581,9 @@ export function OrdersScreen({
         </Text>
         <Text style={styles.modalHint}>
           Check if food is OK. If they want more, open the menu. If not, mark All OK or close.
+          {canPrintBill
+            ? " After close, Print bill shows on the order in the list."
+            : ""}
         </Text>
         <Pressable
           style={[styles.checkBtn, styles.checkBtnPrimary, { marginBottom: space.sm }]}
@@ -535,7 +609,9 @@ export function OrdersScreen({
       <AppDialog
         visible={closeConfirm && !!checkOrder}
         title="Close this order?"
-        message={`Mark guest check done for ${checkOrder?.table_name || "this table"}. Bill stays open until payment.`}
+        message={`Mark guest check done for ${checkOrder?.table_name || "this table"}. Bill stays open until payment.${
+          canPrintBill ? " Use Print bill on the order card after close." : ""
+        }`}
         onClose={() => setCloseConfirm(false)}
         secondaryLabel="Cancel"
         onSecondary={() => setCloseConfirm(false)}
@@ -549,6 +625,12 @@ export function OrdersScreen({
         order={sentInfo}
         onBackToTables={backToTables}
         onAddMore={addMoreFromSent}
+      />
+      <AppDialog
+        visible={!!noticeDialog}
+        title="Bill print"
+        message={noticeDialog || ""}
+        onClose={() => setNoticeDialog(null)}
       />
       <AppDialog
         visible={!!errorDialog}
@@ -655,6 +737,15 @@ const styles = StyleSheet.create({
   elapsedLive: { color: colors.primary },
   elapsedOverdue: { color: colors.error },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
+  notesBlock: {
+    marginTop: space.sm,
+    paddingTop: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineVariant,
+    gap: 4,
+  },
+  tableNote: { color: colors.primary, fontSize: 13, fontWeight: "700" },
+  itemNoteLine: { color: colors.primary, fontSize: 12, fontWeight: "600" },
   tapHint: {
     color: colors.primary,
     fontSize: 12,
@@ -682,11 +773,34 @@ const styles = StyleSheet.create({
     marginTop: space.md,
     minHeight: space.tap,
     borderRadius: space.radius,
-    backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: colors.primaryContainer,
   },
-  askGuestBtnText: { color: colors.onPrimary, fontWeight: "800", fontSize: 15 },
+  askGuestBtnText: { color: colors.onPrimaryContainer, fontWeight: "800", fontSize: 15 },
+  afterCheckRow: {
+    marginTop: space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+    flexWrap: "wrap",
+  },
+  checkedNote: {
+    color: colors.onSurfaceVariant,
+    fontSize: 12,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  printBillBtn: {
+    minHeight: 40,
+    paddingHorizontal: space.md,
+    borderRadius: space.radius,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primary,
+  },
+  printBillBtnText: { color: colors.onPrimary, fontWeight: "800", fontSize: 13 },
   checkBtn: {
     minHeight: space.tap,
     borderRadius: space.radius,
@@ -708,10 +822,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.errorContainer,
   },
   checkBtnDangerText: { color: colors.onErrorContainer, fontWeight: "700", fontSize: 14 },
-  checkedNote: {
-    marginTop: space.sm,
-    color: colors.onSurfaceVariant,
-    fontSize: 12,
-    fontWeight: "650",
-  },
 });

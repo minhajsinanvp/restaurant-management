@@ -120,21 +120,21 @@ export default function CategoriesPage() {
                 <td className="mono">{c.name}</td>
                 <td>{c.item_count}</td>
                 <td>
-                  <div className="field-select-wrap" style={{ minWidth: 160, margin: 0 }}>
+                  <div className="field-select-wrap station-select-wrap">
                     <select
                       aria-label={`Station for ${c.name}`}
                       value={c.station || ""}
                       disabled={savingStation === c.id}
                       onChange={(e) => setCategoryStation(c.id, e.target.value)}
                     >
-                      <option value="">No station (default printer)</option>
+                      <option value="">Default</option>
                       {stations.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
                         </option>
                       ))}
                       {c.station && !stations.some((s) => s.id === c.station) ? (
-                        <option value={c.station}>{stationName(c.station)} (inactive)</option>
+                        <option value={c.station}>{stationName(c.station)} (off)</option>
                       ) : null}
                     </select>
                   </div>
@@ -182,7 +182,7 @@ export default function CategoriesPage() {
           <label>Kitchen station</label>
           <div className="field-select-wrap">
             <select value={stationId} onChange={(e) => setStationId(e.target.value)}>
-              <option value="">No station (default printer)</option>
+              <option value="">Default printer</option>
               {stations.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}

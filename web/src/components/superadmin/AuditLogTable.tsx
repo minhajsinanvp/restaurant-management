@@ -8,6 +8,7 @@ const ACTION_GROUPS = [
   { label: "Auth", value: "auth." },
   { label: "Orders", value: "order." },
   { label: "Billing", value: "billing." },
+  { label: "Auth", value: "auth." },
   { label: "Menu", value: "menuitem." },
   { label: "Categories", value: "category." },
   { label: "Tables", value: "diningtable." },

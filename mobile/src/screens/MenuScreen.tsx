@@ -16,6 +16,7 @@ import {
   type Portion,
 } from "../lib/portions";
 import { AppRefreshControl } from "../components/AppRefreshControl";
+import { BackButton } from "../components/BackButton";
 import { EmptyPlaceholder } from "../components/EmptyPlaceholder";
 import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
 
@@ -352,15 +353,12 @@ export function MenuScreen({ navigation }: { navigation: any }) {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={[styles.header, { height: layout.tapLg, paddingHorizontal: layout.margin }]}>
-        <Pressable
-          style={[styles.iconBtn, { width: layout.tap, height: layout.tap }]}
+        <BackButton
           onPress={() => {
             if (navigation.canGoBack()) navigation.goBack();
             else navigation.navigate("Tables");
           }}
-        >
-          <MaterialDesignIcons name="arrow-left" size={layout.tabIcon} color={colors.primary} />
-        </Pressable>
+        />
         {tableId ? (
           <View style={styles.titleBtn}>
             <Text style={[styles.title, { fontSize: layout.title }]} numberOfLines={1}>

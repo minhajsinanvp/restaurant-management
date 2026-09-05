@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.core.exceptions import ObjectDoesNotExist
 
 from apps.orders.models import Order, OrderItem, PortionSize
 from apps.orders.services import drink_suggestions_for_order, follow_up_due
@@ -20,19 +21,48 @@ class OrderSerializer(serializers.ModelSerializer):
     staff_name = serializers.CharField(source="staff.name", read_only=True, allow_null=True)
     needs_follow_up = serializers.SerializerMethodField()
     drink_suggestions = serializers.SerializerMethodField()
+    payment_amount = serializers.SerializerMethodField()
+    payment_method = serializers.SerializerMethodField()
+    paid_at = serializers.SerializerMethodField()
+    discount_amount = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = (
             "id", "table_id", "table_name", "staff", "staff_name", "status", "note",
-            "items", "placed_at", "served_at", "follow_up_at", "closed_at",
+            "items", "placed_at", "served_at", "follow_up_at", "bill_printed_at", "closed_at",
             "needs_follow_up", "drink_suggestions",
+            "payment_amount", "payment_method", "paid_at", "discount_amount",
             "created_at", "updated_at",
         )
         read_only_fields = (
-            "id", "placed_at", "served_at", "follow_up_at", "closed_at",
+            "id", "placed_at", "served_at", "follow_up_at", "bill_printed_at", "closed_at",
             "created_at", "updated_at",
         )
+
+    def _payment(self, obj):
+        try:
+            return obj.payment
+        except ObjectDoesNotExist:
+            return None
+
+    def get_payment_amount(self, obj):
+        p = self._payment(obj)
+        return p.amount if p else None
+
+    def get_payment_method(self, obj):
+        p = self._payment(obj)
+        return p.method if p else None
+
+    def get_paid_at(self, obj):
+        p = self._payment(obj)
+        if p and p.paid_at:
+            return p.paid_at
+        return obj.closed_at
+
+    def get_discount_amount(self, obj):
+        p = self._payment(obj)
+        return p.discount_amount if p else None
 
     def get_needs_follow_up(self, obj) -> bool:
         return follow_up_due(obj)

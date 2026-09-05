@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   View, Text, Pressable, StyleSheet, FlatList, TextInput,
-  KeyboardAvoidingView, Platform, ListRenderItem,
+  ListRenderItem,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, space } from "../theme";
@@ -13,7 +13,9 @@ import { AppRefreshControl } from "../components/AppRefreshControl";
 import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
 import { AppDialog } from "../components/AppDialog";
 import { OrderSentSheet, type OrderSentInfo } from "../components/OrderSentSheet";
+import { BackButton } from "../components/BackButton";
 import { EmptyPlaceholder } from "../components/EmptyPlaceholder";
+import { PrinterStatusBar } from "../components/PrinterStatusBar";
 
 const ReviewLine = memo(function ReviewLine({
   item,
@@ -89,6 +91,8 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
   const [noteItemId, setNoteItemId] = useState<string | null>(null);
   const [notePortion, setNotePortion] = useState<Portion>("FULL");
   const [noteDraft, setNoteDraft] = useState("");
+  const [tableNoteOpen, setTableNoteOpen] = useState(false);
+  const [tableNoteDraft, setTableNoteDraft] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [sentInfo, setSentInfo] = useState<OrderSentInfo | null>(null);
   const [errorDialog, setErrorDialog] = useState<string | null>(null);
@@ -260,20 +264,23 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
     () => (
       <View>
         <Text style={styles.noteLabel}>Special Instructions ({tableName || "Table"})</Text>
-        <TextInput
-          style={styles.noteInput}
-          multiline
-          placeholder="e.g. VIP guest, celebrate birthday..."
-          placeholderTextColor={`${colors.onSurfaceVariant}80`}
-          value={orderNote}
-          onChangeText={setOrderNote}
-          onFocus={() => {
-            requestAnimationFrame(() => {
-              listRef.current?.scrollToEnd({ animated: true });
-            });
+        <Pressable
+          style={[styles.noteInput, styles.noteTapField]}
+          onPress={() => {
+            setTableNoteDraft(orderNote);
+            setTableNoteOpen(true);
           }}
-        />
-        <Text style={styles.noteHint}>Item remarks + table note print on the kitchen ticket.</Text>
+        >
+          <Text
+            style={orderNote ? styles.noteTapValue : styles.noteTapPlaceholder}
+            numberOfLines={4}
+          >
+            {orderNote || "e.g. VIP guest, celebrate birthday… (tap to edit)"}
+          </Text>
+        </Pressable>
+        <Text style={styles.noteHint}>
+          Item remarks + table note show on kitchen print and serve board.
+        </Text>
         <View style={styles.summary}>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryMute}>Subtotal ({count} items)</Text>
@@ -287,25 +294,21 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
         </View>
       </View>
     ),
-    [tableName, orderNote, setOrderNote, count, total],
+    [tableName, orderNote, count, total],
   );
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.root, { paddingTop: insets.top }]}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
-    >
+    <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.iconBtn} onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>←</Text>
-        </Pressable>
+        <BackButton onPress={() => navigation.goBack()} />
         <View style={styles.headerCenter}>
           <Text style={styles.title}>Review Order</Text>
           <Text style={styles.table}>{tableName}</Text>
         </View>
         <View style={styles.iconBtn} />
       </View>
+
+      <PrinterStatusBar />
 
       <FlatList
         ref={listRef}
@@ -345,7 +348,7 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
       <KeyboardSafeSheet visible={!!noteItemId} onClose={() => setNoteItemId(null)}>
         <Text style={styles.modalTitle}>Item remark</Text>
         <Text style={styles.modalSub} numberOfLines={1}>
-          {editingLine?.name || "Item"} — shown on kitchen print
+          {editingLine?.name || "Item"} — shown on kitchen + serve board
         </Text>
         <TextInput
           style={styles.modalInput}
@@ -367,6 +370,46 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
         </View>
       </KeyboardSafeSheet>
 
+      <KeyboardSafeSheet visible={tableNoteOpen} onClose={() => setTableNoteOpen(false)}>
+        <Text style={styles.modalTitle}>Special instructions</Text>
+        <Text style={styles.modalSub}>
+          {tableName || "Table"} — VIP / birthday / allergen notes for kitchen & server
+        </Text>
+        <TextInput
+          style={styles.modalInput}
+          multiline
+          autoFocus
+          value={tableNoteDraft}
+          onChangeText={setTableNoteDraft}
+          placeholder="e.g. VIP guest, celebrate birthday..."
+          placeholderTextColor={`${colors.onSurfaceVariant}80`}
+          maxLength={300}
+        />
+        <View style={styles.modalActions}>
+          <Pressable
+            style={styles.clearBtn}
+            onPress={() => {
+              if (orderNote) {
+                setOrderNote("");
+                setTableNoteDraft("");
+              }
+              setTableNoteOpen(false);
+            }}
+          >
+            <Text style={styles.clearText}>{orderNote ? "Clear" : "Cancel"}</Text>
+          </Pressable>
+          <Pressable
+            style={styles.saveBtn}
+            onPress={() => {
+              setOrderNote(tableNoteDraft.trim());
+              setTableNoteOpen(false);
+            }}
+          >
+            <Text style={styles.saveText}>Save</Text>
+          </Pressable>
+        </View>
+      </KeyboardSafeSheet>
+
       <OrderSentSheet
         visible={!!sentInfo}
         order={sentInfo}
@@ -381,18 +424,17 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
         onClose={() => setErrorDialog(null)}
         primaryLabel="OK"
       />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   header: {
-    height: space.tap, paddingHorizontal: space.margin,
+    minHeight: space.tapLg, paddingHorizontal: space.margin,
     flexDirection: "row", alignItems: "center",
   },
-  iconBtn: { width: space.tap, height: space.tap, alignItems: "center", justifyContent: "center" },
-  back: { color: colors.primary, fontSize: 22 },
+  iconBtn: { width: 52, height: 52 },
   headerCenter: { flex: 1, alignItems: "center" },
   title: { color: colors.primary, fontSize: 20, fontWeight: "700" },
   table: { color: colors.onSurfaceVariant, fontSize: 12, marginTop: 2 },
@@ -447,6 +489,9 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.outlineVariant, padding: space.md,
     color: colors.onSurface, fontSize: 16, textAlignVertical: "top",
   },
+  noteTapField: { justifyContent: "center" },
+  noteTapPlaceholder: { color: `${colors.onSurfaceVariant}99`, fontSize: 15, lineHeight: 22 },
+  noteTapValue: { color: colors.onSurface, fontSize: 15, lineHeight: 22, fontWeight: "600" },
   noteHint: { color: colors.onSurfaceVariant, fontSize: 12, marginTop: space.sm },
   summary: {
     marginTop: space.xl, backgroundColor: colors.surfaceHighest, borderRadius: space.radius,
