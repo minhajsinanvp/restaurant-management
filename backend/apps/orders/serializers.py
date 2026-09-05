@@ -84,7 +84,7 @@ class OrderItemCreateSerializer(serializers.Serializer):
         required=False,
         default=PortionSize.FULL,
     )
-    note = serializers.CharField(required=False, allow_blank=True)
+    note = serializers.CharField(required=False, allow_blank=True, allow_null=True)
 
     def validate(self, attrs):
         unit_price = attrs.get("unit_price") or attrs.get("unitPrice")
@@ -95,13 +95,15 @@ class OrderItemCreateSerializer(serializers.Serializer):
         if menu_item_id:
             attrs["menu_item_id"] = menu_item_id
         attrs["portion"] = attrs.get("portion") or PortionSize.FULL
+        if attrs.get("note") is None:
+            attrs["note"] = ""
         return attrs
 
 
 class OrderCreateSerializer(serializers.Serializer):
     table_id = serializers.UUIDField(required=False, allow_null=True)
     tableId = serializers.UUIDField(required=False, allow_null=True)
-    note = serializers.CharField(required=False, allow_blank=True)
+    note = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     items = OrderItemCreateSerializer(many=True)
     # Manager quick bill: skip kitchen ticket when closing immediately at counter
     bill_now = serializers.BooleanField(required=False, default=False)
@@ -115,6 +117,8 @@ class OrderCreateSerializer(serializers.Serializer):
     def validate(self, attrs):
         table_id = attrs.get("table_id") or attrs.get("tableId")
         attrs["table_id"] = table_id  # may be None → Counter
+        if attrs.get("note") is None:
+            attrs["note"] = ""
         if not attrs.get("items"):
             raise serializers.ValidationError({"items": "Add at least one item."})
         return attrs

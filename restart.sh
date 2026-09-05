@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Rebuild and restart MeelMate API + web (run on the server from repo root after git pull).
-# Usage: ./restart.sh
+# Rebuild and restart MeelMate via systemd (Tech-Lab). Run as root after git pull.
+# Usage: sudo ./restart.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Run as root: sudo $0"
+  exit 1
+fi
 
 echo "==> backend deps + migrate"
 cd "$ROOT/backend"
@@ -24,23 +29,23 @@ fi
 rm -rf .next
 npm run build
 
-echo "==> pm2 restart (meelmate-api / meelmate-web)"
-cd "$ROOT"
+echo "==> stop stray PM2 copies (systemd owns prod)"
 if command -v pm2 >/dev/null 2>&1; then
-  # Drop old OrderMate process names if still running
-  pm2 delete ordermate-api 2>/dev/null || true
-  pm2 delete ordermate-web 2>/dev/null || true
-
-  if pm2 describe meelmate-api >/dev/null 2>&1; then
-    pm2 restart infra/ecosystem.config.cjs --update-env
-  else
-    pm2 start infra/ecosystem.config.cjs
-  fi
-  pm2 save
-  pm2 status
-else
-  echo "pm2 not found — start API/web manually (see infra/ecosystem.config.cjs)"
-  exit 1
+  pm2 delete meelmate-api meelmate-web ordermate-api ordermate-web 2>/dev/null || true
 fi
+# Kill orphans that hold :8000 / :3000 outside systemd
+fuser -k 8000/tcp 2>/dev/null || true
+fuser -k 3000/tcp 2>/dev/null || true
+sleep 1
+
+echo "==> systemd restart"
+systemctl restart meelmate-api
+systemctl restart meelmate-web
+sleep 2
+systemctl --no-pager --full status meelmate-api meelmate-web || true
+
+echo "==> smoke"
+curl -s -o /dev/null -w "api:%{http_code}\n" -H "Host: meelmate.in" http://127.0.0.1:8000/api/
+curl -s -o /dev/null -w "web:%{http_code}\n" http://127.0.0.1:3000/login
 
 echo "==> done"

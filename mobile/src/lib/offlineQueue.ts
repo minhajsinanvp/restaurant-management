@@ -55,9 +55,11 @@ export async function flushQueue(
     try {
       await post("/orders/", {
         table_id: item.table_id,
-        note: item.note,
+        ...(item.note ? { note: item.note } : {}),
         client_key: item.client_key,
-        items: item.items,
+        items: item.items.map(({ note, ...rest }) =>
+          note ? { ...rest, note } : rest,
+        ),
       });
       await removeQueued(item.client_key);
       sent += 1;
