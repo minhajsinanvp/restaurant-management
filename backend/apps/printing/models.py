@@ -115,7 +115,7 @@ class PrintJob(SoftDeleteModel):
     attempts = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=255, blank=True, default="")
     client_key = models.CharField(
-        max_length=64,
+        max_length=191,
         blank=True,
         default="",
         db_index=True,

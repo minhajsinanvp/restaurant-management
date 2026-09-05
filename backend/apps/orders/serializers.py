@@ -110,7 +110,7 @@ class OrderCreateSerializer(serializers.Serializer):
     client_key = serializers.CharField(
         required=False,
         allow_blank=True,
-        max_length=64,
+        max_length=96,
         help_text="Idempotency key for offline retry (prevents duplicate KOTs).",
     )
 
