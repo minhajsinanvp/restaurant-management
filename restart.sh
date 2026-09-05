@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Pull latest code and restart MeelMate API + web (run on the server from repo root).
+# Rebuild and restart MeelMate API + web (run on the server from repo root after git pull).
 # Usage: ./restart.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
-
-echo "==> git pull"
-git pull --ff-only
 
 echo "==> backend deps + migrate"
 cd "$ROOT/backend"

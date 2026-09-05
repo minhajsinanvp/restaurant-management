@@ -80,7 +80,7 @@ cd backend && USE_SQLITE=1 python manage.py test apps.tenants.tests
 
 ## Deployment
 
-After pushing to the server repo, restart API + web:
+On the server after `git pull`, restart API + web:
 
 ```bash
 ./restart.sh
