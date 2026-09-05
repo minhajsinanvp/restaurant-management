@@ -57,7 +57,7 @@ To create a restaurant like Big Day Cafe: log in → **Create restaurant** → f
 
 **API:** `POST /api/auth/superadmin-login`, `GET/POST /api/superadmin/restaurants/`, `GET /api/superadmin/restaurants/{id}/logs/`, `GET /api/superadmin/logs/`
 
-**Django admin** (alternative): http://localhost:8000/superadmin/
+**Django admin** (raw DB, optional): http://localhost:8000/django-admin/
 
 ## Product naming
 
