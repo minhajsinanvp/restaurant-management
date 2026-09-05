@@ -80,4 +80,10 @@ cd backend && USE_SQLITE=1 python manage.py test apps.tenants.tests
 
 ## Deployment
 
-See [infra/deploy-ordermate.sh](infra/deploy-ordermate.sh) and [infra/nginx-ordermate.conf](infra/nginx-ordermate.conf).
+After pushing to the server repo, restart API + web:
+
+```bash
+./restart.sh
+```
+
+First-time setup: [infra/deploy-ordermate.sh](infra/deploy-ordermate.sh) and [infra/nginx-ordermate.conf](infra/nginx-ordermate.conf). PM2 apps: [infra/ecosystem.config.cjs](infra/ecosystem.config.cjs).
