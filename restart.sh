@@ -14,20 +14,21 @@ pip install -q -r requirements.txt
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput 2>/dev/null || true
 
-echo "==> web install + build"
+echo "==> web clean build"
 cd "$ROOT/web"
 if [[ -f package-lock.json ]]; then
   npm ci
 else
   npm install
 fi
+rm -rf .next
 npm run build
 
-echo "==> pm2 reload"
+echo "==> pm2 restart"
 cd "$ROOT"
 if command -v pm2 >/dev/null 2>&1; then
   if pm2 describe ordermate-api >/dev/null 2>&1; then
-    pm2 reload infra/ecosystem.config.cjs --update-env
+    pm2 restart infra/ecosystem.config.cjs --update-env
   else
     pm2 start infra/ecosystem.config.cjs
   fi
