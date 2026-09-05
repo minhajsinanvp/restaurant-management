@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 
 from django.db import transaction
-from rest_framework import status, viewsets
+from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.accounts.manager_pin import require_manager_pin_or_403
 from apps.accounts.models import Role, StaffDuty
 from apps.accounts.permissions import IsTenantAdmin, IsTenantStaff
 from apps.billing.models import RestaurantSettings
@@ -15,33 +16,13 @@ from apps.floor.services import (
     primary_table_for,
     refresh_table_occupancy,
     sync_group_status,
-    tables_in_group,
 )
 from apps.orders.models import Order, OrderItem, OrderStatus
 from apps.orders.serializers import OrderCreateSerializer, OrderSerializer
-from apps.printing.models import PrintJob, Printer
+from apps.printing.models import PrintJob
+from apps.printing.services import queue_kot_jobs
 from apps.tenants.logging import log_action
-from apps.tenants.viewsets import get_request_tenant, TenantScopedViewSet
-
-
-def _build_print_payload(order: Order, settings: RestaurantSettings) -> str:
-    lines = [
-        f"=== {settings.restaurant_name} ===",
-        f"Table: {order.table.name}",
-        f"Order: {order.id}",
-        f"Time: {order.placed_at.strftime('%I:%M:%S %p')}",
-        "---",
-    ]
-    for item in order.items.all():
-        lines.append(f"{item.qty}x {item.name}  Rs.{item.unit_price * item.qty}")
-        if item.note and item.note.strip():
-            lines.append(f"   ** {item.note.strip()}")
-    if order.note and order.note.strip():
-        lines.append("---")
-        lines.append(f"TABLE NOTE: {order.note.strip()}")
-    lines.append("---")
-    lines.append(settings.restaurant_name)
-    return "\n".join(lines)
+from apps.tenants.viewsets import TenantScopedViewSet, get_request_tenant
 
 
 class OrderViewSet(TenantScopedViewSet):
@@ -49,16 +30,15 @@ class OrderViewSet(TenantScopedViewSet):
     serializer_class = OrderSerializer
     permission_classes = [IsTenantStaff]
 
-    # Staff may advance serve statuses; only admin can cancel / delete / arbitrary edits
     STAFF_STATUSES = {
         OrderStatus.TAKEN,
         OrderStatus.SERVED,
-        OrderStatus.SENT,  # undo take back to kitchen
-        OrderStatus.READY,  # legacy pickup queue
+        OrderStatus.SENT,
+        OrderStatus.READY,
     }
 
     def get_permissions(self):
-        if self.action in ("destroy", "remove_item"):
+        if self.action in ("destroy",):
             return [IsTenantAdmin()]
         return super().get_permissions()
 
@@ -67,6 +47,35 @@ class OrderViewSet(TenantScopedViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         tenant = get_request_tenant(request)
+        client_key = (data.get("client_key") or "").strip()
+
+        if client_key:
+            existing_job = (
+                PrintJob.objects.filter(
+                    client_key__startswith=f"{client_key}:",
+                    order__tenant=tenant,
+                    is_active=True,
+                )
+                .select_related("order")
+                .first()
+            )
+            if existing_job:
+                return Response(
+                    OrderSerializer(existing_job.order).data,
+                    status=status.HTTP_200_OK,
+                )
+            existing_job = (
+                PrintJob.objects.filter(
+                    client_key=client_key, order__tenant=tenant, is_active=True
+                )
+                .select_related("order")
+                .first()
+            )
+            if existing_job:
+                return Response(
+                    OrderSerializer(existing_job.order).data,
+                    status=status.HTTP_200_OK,
+                )
 
         with transaction.atomic():
             raw_table_id = data.get("table_id")
@@ -115,10 +124,11 @@ class OrderViewSet(TenantScopedViewSet):
                 defaults={"restaurant_name": tenant.name},
             )
             if not bill_now:
-                payload = _build_print_payload(order, settings)
-                printer = Printer.objects.filter(tenant=tenant).first()
-                PrintJob.objects.create(
-                    order=order, printer=printer, payload=payload, status="QUEUED"
+                queue_kot_jobs(
+                    order,
+                    settings,
+                    client_key=client_key,
+                    training_mode=bool(settings.training_mode),
                 )
 
         log_action(
@@ -130,6 +140,7 @@ class OrderViewSet(TenantScopedViewSet):
                 f"({len(data['items'])} items)"
                 + (f" [group: {table.group.name}]" if table.group_id else "")
                 + (" by admin" if request.user.role == Role.ADMIN else "")
+                + (" [training]" if settings.training_mode else "")
             ),
             resource_type="order",
             resource_id=order.id,
@@ -137,6 +148,7 @@ class OrderViewSet(TenantScopedViewSet):
                 "table": bill_table.name,
                 "item_count": len(data["items"]),
                 "bill_now": bill_now,
+                "client_key": client_key or None,
             },
             request=request,
         )
@@ -172,12 +184,12 @@ class OrderViewSet(TenantScopedViewSet):
                 OrderStatus.READY,
                 OrderStatus.TAKEN,
             ):
-                # Not at table yet — clear serve/close stamps
                 order.closed_at = None
                 order.served_at = None
                 order.follow_up_at = None
-            order.save(update_fields=["status", "served_at", "follow_up_at", "closed_at", "updated_at"])
-            # Floor: SENT/READY/TAKEN → OCCUPIED, SERVED → BILLING
+            order.save(
+                update_fields=["status", "served_at", "follow_up_at", "closed_at", "updated_at"]
+            )
             refresh_table_occupancy(order.table)
             log_action(
                 tenant=order.tenant,
@@ -209,11 +221,14 @@ class OrderViewSet(TenantScopedViewSet):
 
     @action(
         detail=True,
-        methods=["delete"],
+        methods=["delete", "post"],
         url_path=r"items/(?P<item_id>[^/.]+)",
     )
     def remove_item(self, request, pk=None, item_id=None):
-        """Admin: soft-remove a line from an open order (billing edits)."""
+        """Remove line. After KOT: manager PIN + reason (unless ADMIN). POST preferred for body."""
+        return self._void_or_remove_item(request, item_id)
+
+    def _void_or_remove_item(self, request, item_id):
         order = self.get_object()
         if order.status in (OrderStatus.PAID, OrderStatus.CANCELLED):
             return Response(
@@ -224,9 +239,44 @@ class OrderViewSet(TenantScopedViewSet):
         if item is None:
             return Response({"detail": "Item not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        settings, _ = RestaurantSettings.objects.get_or_create(
+            tenant=order.tenant,
+            defaults={"restaurant_name": order.tenant.name},
+        )
+        kot_printed = order.status in (
+            OrderStatus.SENT,
+            OrderStatus.READY,
+            OrderStatus.TAKEN,
+            OrderStatus.SERVED,
+        ) or PrintJob.objects.filter(order=order, is_active=True).exists()
+
+        data = request.data if hasattr(request, "data") else {}
+        reason = (data.get("reason") or request.query_params.get("reason") or "").strip()
+        manager_pin = (
+            data.get("manager_pin")
+            or request.query_params.get("manager_pin")
+            or ""
+        )
+
+        is_admin = request.user.role in (Role.ADMIN, Role.SUPERADMIN)
+        if kot_printed and settings.void_require_pin_after_kot and not is_admin:
+            denied = require_manager_pin_or_403(order.tenant, manager_pin)
+            if denied:
+                return denied
+            if not reason:
+                return Response(
+                    {
+                        "detail": "Reason required when voiding after KOT.",
+                        "code": "void_reason_required",
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        elif kot_printed and is_admin and not reason:
+            reason = "admin_void"
+
         item_name = item.name
         item_qty = item.qty
-        item.delete()  # SoftDeleteModel
+        item.delete()
 
         remaining = order.items.count()
         if remaining == 0:
@@ -241,11 +291,20 @@ class OrderViewSet(TenantScopedViewSet):
         log_action(
             tenant=order.tenant,
             user=request.user,
-            action="order.item_removed",
-            message=f"Removed {item_qty}× {item_name} from order on {order.table.name}",
+            action="order.item_voided" if kot_printed else "order.item_removed",
+            message=(
+                f"Removed {item_qty}× {item_name} from order on {order.table.name}"
+                + (f" — {reason}" if reason else "")
+            ),
             resource_type="order",
             resource_id=order.id,
-            metadata={"item_id": str(item_id), "name": item_name, "qty": item_qty},
+            metadata={
+                "item_id": str(item_id),
+                "name": item_name,
+                "qty": item_qty,
+                "reason": reason or None,
+                "after_kot": kot_printed,
+            },
             request=request,
         )
         return Response(OrderSerializer(order).data)

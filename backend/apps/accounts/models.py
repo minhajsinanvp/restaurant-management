@@ -75,6 +75,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     username = models.CharField(max_length=64)
     login_key = models.CharField(max_length=128, unique=True, editable=False)
     pin_hash = models.CharField(max_length=128, blank=True, null=True)
+    token_version = models.PositiveIntegerField(
+        default=0,
+        help_text="Bumped on deactivate to invalidate existing JWTs.",
+    )
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.STAFF)
     duty = models.CharField(
         max_length=16,

@@ -35,6 +35,7 @@ type Settings = {
   sgst_percent?: number;
   cgst_label?: string;
   sgst_label?: string;
+  discount_pin_percent?: number;
 };
 
 function formatMoney(n: number) {
@@ -58,6 +59,7 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
   const [sgstPercent, setSgstPercent] = useState(2.5);
   const [cgstLabel, setCgstLabel] = useState("CGST");
   const [sgstLabel, setSgstLabel] = useState("SGST");
+  const [discountPinPercent, setDiscountPinPercent] = useState(10);
   const [tableFilter, setTableFilter] = useState("");
   const [composing, setComposing] = useState(false);
   const [composeTableId, setComposeTableId] = useState<string | null>(null);
@@ -78,6 +80,7 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
     setSgstPercent(s.sgst_percent ?? total / 2);
     setCgstLabel(s.cgst_label || "CGST");
     setSgstLabel(s.sgst_label || "SGST");
+    setDiscountPinPercent(s.discount_pin_percent ?? 10);
   }, []);
 
   useIntervalPoll(load, 5000);
@@ -273,6 +276,7 @@ export function BillingWorkspace({ initialTableId = null, embedded = false }: Pr
               sgstPercent={sgstPercent}
               cgstLabel={cgstLabel}
               sgstLabel={sgstLabel}
+              discountPinPercent={discountPinPercent}
               onChanged={load}
               onClosePanel={() => setSelected("")}
               onAddItems={() => {

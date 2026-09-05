@@ -1,0 +1,10 @@
+{
+  "api_base": "https://meelmate.in/api",
+  "username": "YOUR_SHOP_ADMIN_USERNAME",
+  "password": "YOUR_SHOP_ADMIN_PASSWORD",
+  "tenant_slug": "",
+  "poll_seconds": 2,
+  "fallback_printer_host": "192.168.1.51",
+  "fallback_printer_port": 9100,
+  "access_token": ""
+}

@@ -150,6 +150,44 @@ class SuperAdminRestaurantViewSet(viewsets.ModelViewSet):
             )
         return Response(RestaurantSerializer(tenant).data)
 
+    @action(detail=True, methods=["get", "patch"], url_path="settings")
+    def restaurant_settings(self, request, pk=None):
+        """Superadmin: read/update ops settings for a specific shop."""
+        from apps.billing.models import RestaurantSettings
+        from apps.billing.views import RestaurantSettingsSerializer
+
+        tenant = self.get_object()
+        settings, _ = RestaurantSettings.objects.get_or_create(
+            tenant=tenant,
+            defaults={"restaurant_name": tenant.name},
+        )
+        if request.method == "GET":
+            return Response(
+                RestaurantSettingsSerializer(
+                    settings, context={"request": request, "superadmin": True}
+                ).data
+            )
+        ser = RestaurantSettingsSerializer(
+            settings,
+            data=request.data,
+            partial=True,
+            context={"request": request, "superadmin": True},
+        )
+        ser.is_valid(raise_exception=True)
+        ser.save()
+        meta = {k: v for k, v in dict(request.data).items() if k != "manager_pin"}
+        log_action(
+            tenant=tenant,
+            user=request.user,
+            action="settings.superadmin_updated",
+            message=f"Superadmin updated settings for {tenant.name}",
+            resource_type="settings",
+            resource_id=tenant.id,
+            metadata=meta,
+            request=request,
+        )
+        return Response(ser.data)
+
     @action(detail=True, methods=["get"], url_path="overview")
     def overview(self, request, pk=None):
         tenant = self.get_object()

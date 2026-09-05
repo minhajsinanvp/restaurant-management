@@ -8,6 +8,7 @@ import { colors, space } from "../theme";
 import { api } from "../lib/api";
 import { CartLine, useCartActions, useCartState } from "../lib/cart";
 import { cartLineKey, type Portion } from "../lib/portions";
+import { enqueueOrder, flushQueue, newClientKey } from "../lib/offlineQueue";
 import { AppRefreshControl } from "../components/AppRefreshControl";
 import { KeyboardSafeSheet } from "../components/KeyboardSafeSheet";
 import { AppDialog } from "../components/AppDialog";
@@ -154,7 +155,25 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
   const sendOrder = useCallback(async () => {
     if (!tableId || lines.length === 0) return;
     setSending(true);
+    const clientKey = newClientKey();
+    const payload = {
+      table_id: tableId,
+      note: orderNote.trim() || undefined,
+      client_key: clientKey,
+      items: lines.map((l) => ({
+        menu_item_id: l.menuItemId,
+        name: l.name,
+        unit_price: l.unitPrice,
+        qty: l.qty,
+        portion: l.portion,
+        note: (l.note || "").trim() || undefined,
+      })),
+    };
     try {
+      // Flush any older queued orders first
+      await flushQueue((path, body) =>
+        api(path, { method: "POST", body: JSON.stringify(body) }),
+      );
       const created = await api<{
         id: string;
         table_name?: string;
@@ -162,18 +181,7 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
         items?: { qty: number }[];
       }>("/orders/", {
         method: "POST",
-        body: JSON.stringify({
-          table_id: tableId,
-          note: orderNote.trim() || undefined,
-          items: lines.map((l) => ({
-            menu_item_id: l.menuItemId,
-            name: l.name,
-            unit_price: l.unitPrice,
-            qty: l.qty,
-            portion: l.portion,
-            note: (l.note || "").trim() || undefined,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
       const itemCount = (created.items || []).reduce((s, i) => s + (i.qty || 0), 0) || count;
       clearLines();
@@ -184,7 +192,32 @@ export function ReviewScreen({ navigation }: { navigation: any }) {
         itemCount,
       });
     } catch (e) {
-      setErrorDialog(e instanceof Error ? e.message : "Failed to send order");
+      const msg = e instanceof Error ? e.message : "Failed to send order";
+      const offline =
+        /Network|Failed to fetch|network|cannot reach|timeout/i.test(msg) ||
+        msg.includes("Network failed");
+      if (offline) {
+        await enqueueOrder({
+          client_key: clientKey,
+          table_id: tableId,
+          table_name: tableName || undefined,
+          note: payload.note,
+          items: payload.items,
+          created_at: new Date().toISOString(),
+        });
+        clearLines();
+        setSentInfo({
+          id: clientKey,
+          tableName: tableName || "Table",
+          placedAt: new Date().toISOString(),
+          itemCount: count,
+        });
+        setErrorDialog(
+          "Offline — order saved on this device and will auto-send when Wi‑Fi returns.",
+        );
+      } else {
+        setErrorDialog(msg);
+      }
     } finally {
       setSending(false);
     }

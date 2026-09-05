@@ -54,6 +54,7 @@ type Settings = {
   tax_inclusive?: boolean;
   cgst_percent?: number;
   sgst_percent?: number;
+  discount_pin_percent?: number;
 };
 
 type Props = {
@@ -115,6 +116,7 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
   const [method, setMethod] = useState("CASH");
   const [cashGiven, setCashGiven] = useState("");
   const [discountInput, setDiscountInput] = useState("");
+  const [managerPin, setManagerPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [booting, setBooting] = useState(false);
@@ -137,6 +139,7 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
       setTableId("");
       setCashGiven("");
       setDiscountInput("");
+      setManagerPin("");
       setMethod("CASH");
       try {
         const [t, m, s] = await Promise.all([
@@ -199,6 +202,10 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
     Number.isFinite(discountRaw) && discountRaw > 0
       ? Math.min(Math.floor(discountRaw), subtotal)
       : 0;
+  const discountPinPercent = settings.discount_pin_percent ?? 10;
+  const discountPct = subtotal > 0 && discount > 0 ? (discount / subtotal) * 100 : 0;
+  const needsManagerPin =
+    discount > 0 && discountPinPercent > 0 && discountPct >= discountPinPercent;
   const taxPct = settings.tax_percent ?? 5;
   const { tax, due, cgst, sgst, taxableValue } = computeBillTax(
     subtotal,
@@ -264,6 +271,12 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
   async function billNow(e: FormEvent) {
     e.preventDefault();
     if (blockPay || busy) return;
+    if (needsManagerPin && managerPin.trim().length !== 4) {
+      setError(
+        `Discount ${discountPct.toFixed(0)}% needs manager PIN (≥ ${discountPinPercent}%).`,
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -287,11 +300,13 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
         method: string;
         discount_amount?: number;
         amount_tendered?: number;
+        manager_pin?: string;
       } = {
         table_id: created.table_id,
         method,
       };
       if (discount > 0) body.discount_amount = discount;
+      if (needsManagerPin) body.manager_pin = managerPin.trim();
       if (method === "CASH") {
         const tendered = parseCashTendered(cashGiven);
         if (tendered != null) body.amount_tendered = tendered;
@@ -486,9 +501,30 @@ export function QuickBillPanel({ open, onClose, onDone }: Props) {
                   placeholder="0"
                   value={discountInput}
                   disabled={busy || cart.length === 0}
-                  onChange={(e) => setDiscountInput(e.target.value)}
+                  onChange={(e) => {
+                    setDiscountInput(e.target.value);
+                    setManagerPin("");
+                  }}
                 />
               </div>
+              {needsManagerPin ? (
+                <div className="bill-discount-inline">
+                  <label htmlFor="quick-mgr-pin">Manager PIN</label>
+                  <input
+                    id="quick-mgr-pin"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="4 digits"
+                    value={managerPin}
+                    disabled={busy}
+                    onChange={(e) =>
+                      setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                    }
+                    autoComplete="off"
+                  />
+                </div>
+              ) : null}
               <div className="bill-total-row">
                 <span>Taxable</span>
                 <span className="mono">{formatMoney(taxableValue)}</span>

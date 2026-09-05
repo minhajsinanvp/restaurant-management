@@ -65,8 +65,11 @@ def _issue_tokens(user: User):
     refresh["tenant_id"] = str(user.tenant_id) if user.tenant_id else None
     refresh["role"] = user.role
     refresh["duty"] = normalize_staff_duty(getattr(user, "duty", None))
+    refresh["tv"] = int(getattr(user, "token_version", 0) or 0)
+    access = refresh.access_token
+    access["tv"] = int(getattr(user, "token_version", 0) or 0)
     return {
-        "access": str(refresh.access_token),
+        "access": str(access),
         "refresh": str(refresh),
         "user": UserSerializer(user).data,
     }

@@ -30,6 +30,7 @@ type Props = {
   sgstPercent?: number;
   cgstLabel?: string;
   sgstLabel?: string;
+  discountPinPercent?: number;
   onChanged: () => void;
   onClosePanel: () => void;
   /** Fast path: open menu composer for this table. */
@@ -51,6 +52,7 @@ export function BillingBillPanel({
   sgstPercent,
   cgstLabel = "CGST",
   sgstLabel = "SGST",
+  discountPinPercent = 10,
   onChanged,
   onClosePanel,
   onAddItems,
@@ -58,6 +60,7 @@ export function BillingBillPanel({
   const [method, setMethod] = useState("CASH");
   const [cashGiven, setCashGiven] = useState("");
   const [discountInput, setDiscountInput] = useState("");
+  const [managerPin, setManagerPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +82,10 @@ export function BillingBillPanel({
     taxInclusive,
     { cgstPercent, sgstPercent, cgstLabel, sgstLabel },
   );
+
+  const discountPct = subtotal > 0 && discount > 0 ? (discount / subtotal) * 100 : 0;
+  const needsManagerPin =
+    discount > 0 && discountPinPercent > 0 && discountPct >= discountPinPercent;
 
   const blockClose =
     lines.length === 0 ||
@@ -102,6 +109,10 @@ export function BillingBillPanel({
 
   async function markPaid() {
     if (blockClose) return;
+    if (needsManagerPin && managerPin.trim().length !== 4) {
+      setError(`Discount ${discountPct.toFixed(0)}% needs manager PIN (≥ ${discountPinPercent}%).`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -110,11 +121,13 @@ export function BillingBillPanel({
         method: string;
         discount_amount?: number;
         amount_tendered?: number;
+        manager_pin?: string;
       } = {
         table_id: tableId,
         method,
       };
       if (discount > 0) body.discount_amount = discount;
+      if (needsManagerPin) body.manager_pin = managerPin.trim();
       if (method === "CASH") {
         const tendered = parseCashTendered(cashGiven);
         if (tendered != null) body.amount_tendered = tendered;
@@ -125,6 +138,7 @@ export function BillingBillPanel({
       });
       setCashGiven("");
       setDiscountInput("");
+      setManagerPin("");
       setPaidOk({ amount: due, method });
       onChanged();
     } catch (e) {
@@ -268,6 +282,24 @@ export function BillingBillPanel({
                 onChange={(e) => setDiscountInput(e.target.value)}
               />
             </div>
+            {needsManagerPin ? (
+              <div className="bill-discount-inline">
+                <label htmlFor="bill-mgr-pin">Manager PIN</label>
+                <input
+                  id="bill-mgr-pin"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="4 digits"
+                  value={managerPin}
+                  disabled={busy}
+                  onChange={(e) =>
+                    setManagerPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
+                  autoComplete="off"
+                />
+              </div>
+            ) : null}
           </div>
 
           <div className="bill-pay-block">

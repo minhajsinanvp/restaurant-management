@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from apps.common.models import SoftDeleteAdminMixin
-from apps.printing.models import PrintJob, Printer
+from apps.printing.models import KitchenStation, PrintJob, Printer
 
 
 class RestoreMixin(SoftDeleteAdminMixin):
@@ -14,11 +14,17 @@ class RestoreMixin(SoftDeleteAdminMixin):
 
 @admin.register(Printer)
 class PrinterAdmin(RestoreMixin, admin.ModelAdmin):
-    list_display = ("name", "tenant", "host", "port", "is_active")
+    list_display = ("name", "tenant", "host", "port", "connection", "last_seen_at", "is_active")
+    list_filter = ("is_active", "tenant", "connection")
+
+
+@admin.register(KitchenStation)
+class KitchenStationAdmin(RestoreMixin, admin.ModelAdmin):
+    list_display = ("name", "tenant", "printer", "sort_order", "is_active")
     list_filter = ("is_active", "tenant")
 
 
 @admin.register(PrintJob)
 class PrintJobAdmin(RestoreMixin, admin.ModelAdmin):
-    list_display = ("id", "order", "printer", "status", "created_at", "is_active")
+    list_display = ("id", "order", "printer", "station", "status", "attempts", "created_at", "is_active")
     list_filter = ("is_active", "status")

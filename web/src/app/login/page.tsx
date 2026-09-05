@@ -32,10 +32,6 @@ export default function LoginPage() {
       <form className="login-card" onSubmit={onSubmit}>
         <BrandMark className="login-brand" size={56} priority />
         <p className="lede">Sign in to manage your restaurant or cafe</p>
-        <p className="lede" style={{ marginTop: 0, fontSize: 13 }}>
-          Server staff: use the{" "}
-          <a href="/serve/login">server board login</a>
-        </p>
         <div className="field">
           <label htmlFor="username">Username</label>
           <input id="username" name="username" type="text" autoComplete="username" placeholder="Your username" required />

@@ -9,5 +9,7 @@ staticfiles/
 .DS_Store
 .next/
 *.log
+print-agent/config.json
 mobile/android/.gradle/
 mobile/ios/Pods/
+env

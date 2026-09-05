@@ -9,8 +9,20 @@ class CategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Category
-        fields = ("id", "name", "sort_order", "is_active", "item_count", "created_at", "updated_at")
+        fields = ("id", "name", "sort_order", "is_active", "station", "item_count", "created_at", "updated_at")
         read_only_fields = ("id", "item_count", "created_at", "updated_at")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from apps.printing.models import KitchenStation
+
+        tenant = self.context.get("tenant") or get_request_tenant(self.context.get("request"))
+        if tenant is not None:
+            self.fields["station"] = serializers.PrimaryKeyRelatedField(
+                queryset=KitchenStation.objects.filter(tenant=tenant),
+                allow_null=True,
+                required=False,
+            )
 
     def get_item_count(self, obj):
         return obj.items.count()
@@ -27,17 +39,24 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "id", "name", "description", "price",
             "price_half", "price_three_quarter", "price_quarter",
             "image_url", "is_veg", "available",
-            "is_favourite", "is_active", "category_id", "category_name", "category_active", "category",
+            "is_favourite", "is_active", "station", "category_id", "category_name", "category_active", "category",
             "created_at", "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from apps.printing.models import KitchenStation
+
         tenant = self.context.get("tenant") or get_request_tenant(self.context.get("request"))
         if tenant is not None:
             self.fields["category"] = serializers.PrimaryKeyRelatedField(
                 queryset=Category.objects.filter(tenant=tenant),
+            )
+            self.fields["station"] = serializers.PrimaryKeyRelatedField(
+                queryset=KitchenStation.objects.filter(tenant=tenant),
+                allow_null=True,
+                required=False,
             )
 
     def validate_category(self, category):

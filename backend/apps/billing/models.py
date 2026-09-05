@@ -41,6 +41,80 @@ class RestaurantSettings(SoftDeleteModel):
     )
     address_line = models.CharField(max_length=255, blank=True, default="")
 
+    # --- P0 ops controls (shop + superadmin editable) ---
+    idle_lock_minutes = models.PositiveIntegerField(
+        default=10,
+        help_text="Auto-lock staff devices after this many idle minutes (PIN unlock).",
+    )
+    discount_pin_percent = models.FloatField(
+        default=10.0,
+        help_text="Discount ≥ this % of subtotal requires manager PIN.",
+    )
+    void_require_pin_after_kot = models.BooleanField(
+        default=True,
+        help_text="Require manager PIN to void/remove items after KOT printed.",
+    )
+    close_guard_unserved = models.BooleanField(
+        default=True,
+        help_text="Block (or warn) bill close while kitchen items unserved.",
+    )
+    invoice_prefix = models.CharField(max_length=16, blank=True, default="")
+    fy_start_month = models.PositiveSmallIntegerField(
+        default=4,
+        help_text="Financial year start month (India default April=4).",
+    )
+    cash_rounding = models.CharField(
+        max_length=16,
+        default="nearest_1",
+        help_text="none | nearest_0_5 | nearest_1",
+    )
+    paper_width_mm = models.PositiveSmallIntegerField(
+        default=80,
+        help_text="Thermal paper width: 58 or 80.",
+    )
+    printer_heartbeat_seconds = models.PositiveIntegerField(
+        default=30,
+        help_text="Printer marked offline if no heartbeat within this window.",
+    )
+    kot_printer = models.ForeignKey(
+        "printing.Printer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Default printer for staff order KOTs (when no station printer).",
+    )
+    bill_printer = models.ForeignKey(
+        "printing.Printer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Printer for cashier / customer bills.",
+    )
+    print_fallback_enabled = models.BooleanField(
+        default=True,
+        help_text="If primary printer offline/inactive, try another active printer.",
+    )
+    print_fallback_to_cashier = models.BooleanField(
+        default=True,
+        help_text="Allow KOT to fall back to bill/cashier printer when kitchen printer fails.",
+    )
+    staff_can_print_bill = models.BooleanField(
+        default=False,
+        help_text="Allow floor staff to print customer bill to the bill printer.",
+    )
+    training_mode = models.BooleanField(
+        default=False,
+        help_text="Sandbox: no live KOT / invoice / sales when enabled.",
+    )
+    manager_pin_hash = models.CharField(
+        max_length=128,
+        blank=True,
+        null=True,
+        help_text="4-digit manager override PIN (voids, high discounts).",
+    )
+
     def __str__(self):
         return f"Settings for {self.tenant.name}"
 

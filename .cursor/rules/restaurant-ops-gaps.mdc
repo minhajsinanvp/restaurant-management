@@ -1,0 +1,26 @@
+---
+description: OrderMate/MealMate ops decisions + gaps — read before POS/billing/KOT/auth work.
+alwaysApply: true
+---
+
+# Restaurant ops (P0 partial ship)
+
+QA: `BigDayCafe_QA_Test_Tracker.xlsx`. ADR: `manage_adr` → `ordermate`.
+
+## Decisions
+P0→P1→P2 | DYNAMIC printers | CASHIER in P2 | UPI manual v1 | idle 10m editable | shop+superadmin settings
+
+## P0 done in code
+- Settings ops fields + manager PIN; superadmin `…/restaurants/{id}/settings/`
+- KitchenStation routing + PrintJob queue/ack/heartbeat/`online`
+- Void after KOT: manager PIN+reason; JWT `token_version` revoke on deactivate
+- Discount threshold PIN on bill close (+ QuickBill parity)
+- Offline order queue (`client_key`) — mobile
+- Web admin idle lock (superadmin sets `idle_lock_minutes`)
+- ESC/POS print agent (`print-agent/`, `api_base` = `https://meelmate.in/api`)
+- Category/menu kitchen station picker in web admin
+- Print routing settings (kot/bill printer, fallback, staff bill) — shop + superadmin
+
+## Next phase
+**P1** invoice FY, split pay/bill, append-to-open-order, version/409
+- Staff bill-print action when `staff_can_print_bill` (mobile/UI)

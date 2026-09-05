@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AdminGlobalSearch } from "@/components/admin/AdminGlobalSearch";
+import { AdminIdleLock } from "@/components/admin/AdminIdleLock";
 import { BrandMark } from "@/components/BrandMark";
 import { OrderComposer } from "@/components/admin/OrderComposer";
 import { apiFetch, logout } from "@/lib/api";
@@ -66,6 +67,7 @@ export function AdminShell({
   }
 
   return (
+    <AdminIdleLock>
     <div className={`app admin-app admin-theme-warm${navOpen ? " nav-open" : ""}`}>
       <button
         type="button"
@@ -147,5 +149,6 @@ export function AdminShell({
         </main>
       </div>
     </div>
+    </AdminIdleLock>
   );
 }

@@ -14,8 +14,10 @@ type Item = {
   price_quarter?: number | null;
   available: boolean; is_veg: boolean; is_favourite: boolean;
   category_id: string; category_name: string; category_active: boolean;
+  station: string | null;
 };
-type Category = { id: string; name: string; is_active: boolean };
+type Category = { id: string; name: string; is_active: boolean; station: string | null };
+type Station = { id: string; name: string; is_active: boolean };
 
 const emptyForm = {
   name: "",
@@ -24,6 +26,7 @@ const emptyForm = {
   price_three_quarter: "",
   price_quarter: "",
   category: "",
+  station: "",
   description: "",
   is_veg: true,
   is_favourite: false,
@@ -44,6 +47,7 @@ function MenuPageInner() {
   const openedFromSearch = useRef<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [stations, setStations] = useState<Station[]>([]);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -53,12 +57,26 @@ function MenuPageInner() {
   const { success, dialog } = useAppNotice();
 
   async function load() {
-    const [m, c] = await Promise.all([
+    const [m, c, s] = await Promise.all([
       apiFetch<Paginated<Item> | Item[]>("/menu-items/"),
       apiFetch<Paginated<Category> | Category[]>("/categories/"),
+      apiFetch<Paginated<Station> | Station[]>("/kitchen-stations/").catch(() => []),
     ]);
     setItems(unwrapList(m));
     setCategories(unwrapList(c));
+    setStations(unwrapList(s).filter((x) => x.is_active));
+  }
+
+  function stationLabel(item: Item) {
+    if (item.station) {
+      return stations.find((s) => s.id === item.station)?.name || "Station";
+    }
+    const cat = categories.find((c) => c.id === item.category_id);
+    if (cat?.station) {
+      const name = stations.find((s) => s.id === cat.station)?.name;
+      return name ? `${name} (category)` : "Category station";
+    }
+    return null;
   }
 
   useEffect(() => { load(); }, []);
@@ -76,6 +94,7 @@ function MenuPageInner() {
     setForm({
       ...emptyForm,
       category: categories.find((c) => c.is_active)?.id || categories[0]?.id || "",
+      station: "",
     });
     setOpen(true);
   }
@@ -91,6 +110,7 @@ function MenuPageInner() {
         item.price_three_quarter != null ? String(item.price_three_quarter) : "",
       price_quarter: item.price_quarter != null ? String(item.price_quarter) : "",
       category: item.category_id,
+      station: item.station || "",
       description: item.description || "",
       is_veg: item.is_veg,
       is_favourite: !!item.is_favourite,
@@ -144,6 +164,7 @@ function MenuPageInner() {
       price_three_quarter: parseOptionalPrice(form.price_three_quarter),
       price_quarter: parseOptionalPrice(form.price_quarter),
       category: form.category,
+      station: form.station || null,
       description: form.description.trim() || null,
       is_veg: form.is_veg,
       is_favourite: form.is_favourite,
@@ -208,6 +229,10 @@ function MenuPageInner() {
             </div>
             <p>
               {item.category_name} · {item.is_veg ? "Veg" : "Non-veg"}
+              {(() => {
+                const st = stationLabel(item);
+                return st ? ` · ${st}` : "";
+              })()}
               {item.price_half != null ||
               item.price_three_quarter != null ||
               item.price_quarter != null ? (
@@ -332,6 +357,28 @@ function MenuPageInner() {
               )}
             </select>
           </div>
+        </div>
+        <div className="field">
+          <label>Kitchen station (optional override)</label>
+          <div className="field-select-wrap">
+            <select
+              value={form.station}
+              onChange={(e) => setForm({ ...form, station: e.target.value })}
+            >
+              <option value="">Use category station</option>
+              {stations.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+              {form.station && !stations.some((s) => s.id === form.station) ? (
+                <option value={form.station}>Current (inactive)</option>
+              ) : null}
+            </select>
+          </div>
+          <p className="meta-line" style={{ marginTop: 6 }}>
+            Leave blank to inherit the category station for KOT routing.
+          </p>
         </div>
         <div className="field"><label>Description</label><textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Optional" /></div>
         <label className="field-check">

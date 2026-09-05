@@ -1,0 +1,13 @@
+---
+description: OrderMate print architecture — cloud API + shop printers
+alwaysApply: true
+---
+
+# Print architecture
+
+- API on DigitalOcean; printers on shop Wi‑Fi/LAN — cloud cannot TCP to 192.168.x.x
+- **Kitchen KOT:** mobile prints direct (no agent) — implement on mobile
+- **Cashier bill:** `print-agent/` on cashier PC polls `kind=BILL` jobs → ESC/POS `:9100`
+- Printer `purpose`: KITCHEN | CASHIER | ANY; PrintJob `kind`: KOT | BILL
+- Bill close calls `queue_bill_job` to bill printer (settings.bill_printer → CASHIER → fallback)
+- Settings: `kot_printer`, `bill_printer`, `print_fallback_enabled`, `print_fallback_to_cashier`, `staff_can_print_bill` (shop + superadmin)

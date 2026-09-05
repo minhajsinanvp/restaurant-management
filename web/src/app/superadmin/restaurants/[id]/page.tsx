@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ConfirmModal } from "@/components/superadmin/ConfirmModal";
 import { SuperAdminGuard } from "@/components/superadmin/SuperAdminGuard";
@@ -11,6 +11,29 @@ import {
   superadminFetch,
 } from "@/lib/superadmin-api";
 import "@/styles/inspect-view.css";
+
+type PrinterOption = {
+  id: string;
+  name: string;
+  purpose: string;
+  host: string;
+};
+
+type ShopPrintSettings = {
+  kot_printer: string | null;
+  bill_printer: string | null;
+  print_fallback_enabled: boolean;
+  print_fallback_to_cashier: boolean;
+  staff_can_print_bill: boolean;
+  idle_lock_minutes: number;
+  paper_width_mm: number;
+  printer_heartbeat_seconds: number;
+  invoice_prefix: string;
+  fy_start_month: number;
+  cash_rounding: string;
+  kitchen_alert_minutes: number;
+  available_printers?: PrinterOption[];
+};
 
 function fmtMoney(n: number) {
   return `₹${n.toLocaleString("en-IN")}`;
@@ -78,6 +101,9 @@ export default function RestaurantInspectPage() {
   const id = params.id as string;
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [overview, setOverview] = useState<RestaurantOverview | null>(null);
+  const [printSettings, setPrintSettings] = useState<ShopPrintSettings | null>(null);
+  const [printSaving, setPrintSaving] = useState(false);
+  const [printMsg, setPrintMsg] = useState("");
   const [editMode, setEditMode] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmEnable, setConfirmEnable] = useState(false);
@@ -85,18 +111,87 @@ export default function RestaurantInspectPage() {
   const [error, setError] = useState("");
 
   async function load() {
-    const [r, o] = await Promise.all([
+    const [r, o, s] = await Promise.all([
       superadminFetch<Restaurant>(`/superadmin/restaurants/${id}/`),
       superadminFetch<RestaurantOverview>(`/superadmin/restaurants/${id}/overview/`),
+      superadminFetch<ShopPrintSettings>(`/superadmin/restaurants/${id}/settings/`).catch(
+        () => null,
+      ),
     ]);
     setRestaurant(r);
     setOverview(o);
+    if (s) {
+      setPrintSettings({
+        kot_printer: s.kot_printer ?? null,
+        bill_printer: s.bill_printer ?? null,
+        print_fallback_enabled: s.print_fallback_enabled ?? true,
+        print_fallback_to_cashier: s.print_fallback_to_cashier ?? true,
+        staff_can_print_bill: Boolean(s.staff_can_print_bill),
+        idle_lock_minutes: s.idle_lock_minutes ?? 10,
+        paper_width_mm: s.paper_width_mm ?? 80,
+        printer_heartbeat_seconds: s.printer_heartbeat_seconds ?? 30,
+        invoice_prefix: s.invoice_prefix || "",
+        fy_start_month: s.fy_start_month ?? 4,
+        cash_rounding: s.cash_rounding || "nearest_1",
+        kitchen_alert_minutes: s.kitchen_alert_minutes ?? 15,
+        available_printers: s.available_printers || [],
+      });
+    }
   }
 
   useEffect(() => {
     load();
   }, [id]);
 
+  async function savePrintSettings(e: FormEvent) {
+    e.preventDefault();
+    if (!printSettings || !editMode) return;
+    setPrintSaving(true);
+    setPrintMsg("");
+    setError("");
+    try {
+      const updated = await superadminFetch<ShopPrintSettings>(
+        `/superadmin/restaurants/${id}/settings/`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            kot_printer: printSettings.kot_printer || null,
+            bill_printer: printSettings.bill_printer || null,
+            print_fallback_enabled: printSettings.print_fallback_enabled,
+            print_fallback_to_cashier: printSettings.print_fallback_to_cashier,
+            staff_can_print_bill: printSettings.staff_can_print_bill,
+            idle_lock_minutes: printSettings.idle_lock_minutes,
+            paper_width_mm: printSettings.paper_width_mm,
+            printer_heartbeat_seconds: printSettings.printer_heartbeat_seconds,
+            invoice_prefix: printSettings.invoice_prefix,
+            fy_start_month: printSettings.fy_start_month,
+            cash_rounding: printSettings.cash_rounding,
+            kitchen_alert_minutes: printSettings.kitchen_alert_minutes,
+          }),
+        },
+      );
+      setPrintSettings({
+        kot_printer: updated.kot_printer ?? null,
+        bill_printer: updated.bill_printer ?? null,
+        print_fallback_enabled: updated.print_fallback_enabled ?? true,
+        print_fallback_to_cashier: updated.print_fallback_to_cashier ?? true,
+        staff_can_print_bill: Boolean(updated.staff_can_print_bill),
+        idle_lock_minutes: updated.idle_lock_minutes ?? 10,
+        paper_width_mm: updated.paper_width_mm ?? 80,
+        printer_heartbeat_seconds: updated.printer_heartbeat_seconds ?? 30,
+        invoice_prefix: updated.invoice_prefix || "",
+        fy_start_month: updated.fy_start_month ?? 4,
+        cash_rounding: updated.cash_rounding || "nearest_1",
+        kitchen_alert_minutes: updated.kitchen_alert_minutes ?? 15,
+        available_printers: updated.available_printers || printSettings.available_printers,
+      });
+      setPrintMsg("Shop tech settings saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save print settings");
+    } finally {
+      setPrintSaving(false);
+    }
+  }
   function requestStatusChange(active: boolean) {
     if (!editMode) return;
     setPendingActive(active);
@@ -348,6 +443,249 @@ export default function RestaurantInspectPage() {
             </div>
 
             <div className="iv-grid">
+              <section className="iv-section" style={{ gridColumn: "1 / -1" }}>
+                <div className="iv-section-head">
+                  <span className="iv-section-title">Platform / tech setup</span>
+                  <span className="iv-section-count">
+                    {editMode ? "editable" : "enable actions to edit"}
+                  </span>
+                </div>
+                {!printSettings ? (
+                  <div className="iv-empty">
+                    <strong>No settings</strong>
+                    Could not load restaurant settings.
+                  </div>
+                ) : (
+                  <form onSubmit={savePrintSettings} className="iv-tech-form">
+                    <p className="iv-card-sub">
+                      Technical defaults for this shop. Shop admin does not edit these.
+                    </p>
+
+                    <div className="iv-tech-grid">
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>Idle lock (min)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          disabled={!editMode}
+                          value={printSettings.idle_lock_minutes}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              idle_lock_minutes: Math.max(1, Number(e.target.value) || 10),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>Paper (mm)</span>
+                        <select
+                          disabled={!editMode}
+                          value={printSettings.paper_width_mm}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              paper_width_mm: Number(e.target.value),
+                            })
+                          }
+                        >
+                          <option value={58}>58</option>
+                          <option value={80}>80</option>
+                        </select>
+                      </label>
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>Heartbeat (sec)</span>
+                        <input
+                          type="number"
+                          min={5}
+                          disabled={!editMode}
+                          value={printSettings.printer_heartbeat_seconds}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              printer_heartbeat_seconds: Math.max(
+                                5,
+                                Number(e.target.value) || 30,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>Invoice prefix</span>
+                        <input
+                          disabled={!editMode}
+                          value={printSettings.invoice_prefix}
+                          maxLength={16}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              invoice_prefix: e.target.value,
+                            })
+                          }
+                          placeholder="BDC"
+                        />
+                      </label>
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>FY start month</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={12}
+                          disabled={!editMode}
+                          value={printSettings.fy_start_month}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              fy_start_month: Math.min(
+                                12,
+                                Math.max(1, Number(e.target.value) || 4),
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>Cash rounding</span>
+                        <select
+                          disabled={!editMode}
+                          value={printSettings.cash_rounding}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              cash_rounding: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="none">None</option>
+                          <option value="nearest_0_5">₹0.50</option>
+                          <option value="nearest_1">₹1</option>
+                        </select>
+                      </label>
+                      <label className="iv-tech-field iv-tech-sm">
+                        <span>Kitchen alert (min)</span>
+                        <input
+                          type="number"
+                          min={1}
+                          disabled={!editMode}
+                          value={printSettings.kitchen_alert_minutes}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              kitchen_alert_minutes: Math.max(
+                                1,
+                                Number(e.target.value) || 15,
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className="iv-tech-grid iv-tech-grid-print">
+                      <label className="iv-tech-field">
+                        <span>Staff / KOT printer</span>
+                        <select
+                          disabled={!editMode}
+                          value={printSettings.kot_printer || ""}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              kot_printer: e.target.value || null,
+                            })
+                          }
+                        >
+                          <option value="">Auto (station / kitchen)</option>
+                          {(printSettings.available_printers || []).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} · {p.purpose}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="iv-tech-field">
+                        <span>Cashier / bill printer</span>
+                        <select
+                          disabled={!editMode}
+                          value={printSettings.bill_printer || ""}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              bill_printer: e.target.value || null,
+                            })
+                          }
+                        >
+                          <option value="">Auto (CASHIER purpose)</option>
+                          {(printSettings.available_printers || []).map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} · {p.purpose}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="iv-tech-toggles">
+                      <label className="iv-check">
+                        <input
+                          type="checkbox"
+                          disabled={!editMode}
+                          checked={printSettings.print_fallback_enabled}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              print_fallback_enabled: e.target.checked,
+                            })
+                          }
+                        />
+                        <span>Fallback if primary offline</span>
+                      </label>
+                      <label className="iv-check">
+                        <input
+                          type="checkbox"
+                          disabled={!editMode || !printSettings.print_fallback_enabled}
+                          checked={printSettings.print_fallback_to_cashier}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              print_fallback_to_cashier: e.target.checked,
+                            })
+                          }
+                        />
+                        <span>KOT may use cashier printer</span>
+                      </label>
+                      <label className="iv-check">
+                        <input
+                          type="checkbox"
+                          disabled={!editMode}
+                          checked={printSettings.staff_can_print_bill}
+                          onChange={(e) =>
+                            setPrintSettings({
+                              ...printSettings,
+                              staff_can_print_bill: e.target.checked,
+                            })
+                          }
+                        />
+                        <span>Staff can print bill</span>
+                      </label>
+                    </div>
+
+                    {printMsg ? <p className="iv-card-sub">{printMsg}</p> : null}
+                    {editMode ? (
+                      <button
+                        type="submit"
+                        className="iv-btn iv-btn-accent"
+                        disabled={printSaving}
+                      >
+                        {printSaving ? "Saving…" : "Save tech settings"}
+                      </button>
+                    ) : null}
+                  </form>
+                )}
+              </section>
+            </div>
+
+            <div className="iv-grid">
               <section className="iv-section">
                 <div className="iv-section-head">
                   <span className="iv-section-title">Menu</span>
@@ -434,7 +772,7 @@ export default function RestaurantInspectPage() {
         <ConfirmModal
           open={confirmEnable}
           title="Enable actions?"
-          message="Superadmin is inspect-only by default. Enabling actions lets you suspend or activate this restaurant. Restaurant menu, staff, and orders cannot be edited from here."
+          message="Superadmin is inspect-only by default. Enabling actions lets you suspend/activate this restaurant and edit platform tech setup (paper, heartbeat, invoice, print routing). Menu, staff, and orders cannot be edited from here."
           confirmLabel="Enable actions"
           onCancel={() => setConfirmEnable(false)}
           onConfirm={() => { setEditMode(true); setConfirmEnable(false); }}

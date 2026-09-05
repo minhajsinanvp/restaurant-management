@@ -16,6 +16,8 @@ import { MenuScreen } from "./src/screens/MenuScreen";
 import { ReviewScreen } from "./src/screens/ReviewScreen";
 import { TableDetailScreen } from "./src/screens/TableDetailScreen";
 import { OrdersScreen, type StaffDuty } from "./src/screens/OrdersScreen";
+import { flushQueue } from "./src/lib/offlineQueue";
+import { api } from "./src/lib/api";
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -143,6 +145,12 @@ function MainTabs({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty })
 }
 
 function AuthedApp({ onLogout, duty }: { onLogout: () => void; duty: StaffDuty }) {
+  useEffect(() => {
+    flushQueue((path, body) =>
+      api(path, { method: "POST", body: JSON.stringify(body) }),
+    ).catch(() => {});
+  }, []);
+
   return (
     <CartProvider>
       <NavigationContainer>

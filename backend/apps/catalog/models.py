@@ -9,6 +9,14 @@ class Category(TenantOwnedModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=128)
     sort_order = models.IntegerField(default=0)
+    station = models.ForeignKey(
+        "printing.KitchenStation",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="categories",
+        help_text="Default kitchen station for items in this category.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -50,6 +58,14 @@ class MenuItem(TenantOwnedModel):
     is_favourite = models.BooleanField(
         default=False,
         help_text="Starred / special item shown in staff Favourites tab",
+    )
+    station = models.ForeignKey(
+        "printing.KitchenStation",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="menu_items",
+        help_text="Overrides category station when set.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

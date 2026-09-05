@@ -939,3 +939,105 @@ html:has(.admin-app.admin-theme-warm) body {
     transform: none !important;
   }
 }
+
+/* Admin idle lock overlay */
+.admin-idle-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 16, 12, 0.92);
+  backdrop-filter: blur(6px);
+}
+
+.admin-idle-lock-card {
+  width: min(100%, 360px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 24px;
+  border-radius: 14px;
+  background: #fffaf4;
+  border: 1px solid rgba(196, 165, 116, 0.4);
+  text-align: center;
+}
+
+.admin-idle-lock-icon {
+  font-size: 36px;
+  color: var(--gold, #c4a574);
+}
+
+.admin-idle-lock-card h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #2a221c;
+}
+
+.admin-idle-lock-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: #6b5e52;
+  line-height: 1.4;
+}
+
+.admin-idle-lock-modes {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.admin-idle-lock-modes button {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(196, 165, 116, 0.4);
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  color: #6b5e52;
+}
+
+.admin-idle-lock-modes button.is-active {
+  background: var(--gold, #c4a574);
+  border-color: var(--gold, #c4a574);
+  color: #1a1410;
+}
+
+.admin-idle-lock-input {
+  width: 140px;
+  height: 48px;
+  border-radius: 10px;
+  border: 1px solid rgba(196, 165, 116, 0.5);
+  background: #fff;
+  text-align: center;
+  font-size: 22px;
+  letter-spacing: 0.35em;
+  font-weight: 700;
+  color: #2a221c;
+}
+
+.admin-idle-lock-input-pw {
+  width: 100%;
+  letter-spacing: normal;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.admin-idle-lock-error {
+  margin: 0 !important;
+  color: #b42318 !important;
+  font-size: 13px !important;
+}
+
+.admin-idle-lock-card .btn {
+  width: 100%;
+  min-height: 44px;
+}

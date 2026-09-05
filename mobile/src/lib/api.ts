@@ -46,7 +46,11 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
   const res = await fetch(`${base}${path}`, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Request failed (${res.status})`);
+    const detail = err.detail || `Request failed (${res.status})`;
+    if (res.status === 401 && /revoked|deactivated|Session/i.test(String(detail))) {
+      await clearSession();
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return res.json();
 }

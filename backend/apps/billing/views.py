@@ -5,17 +5,64 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.manager_pin import require_manager_pin_or_403, set_manager_pin
+from apps.accounts.models import Role
 from apps.accounts.permissions import IsTenantAdmin, IsTenantStaff
 from apps.billing.models import Payment, PaymentMethod, RestaurantSettings
 from apps.billing.tax import compute_bill_tax
 from apps.floor.models import DiningTable, TableStatus
 from apps.floor.services import sync_group_status, tables_in_group
 from apps.orders.models import Order, OrderStatus
+from apps.printing.services import queue_bill_job
 from apps.tenants.logging import log_action
 from apps.tenants.viewsets import get_request_tenant
 
 
+# Shop admin may edit these ops fields
+SHOP_OPS_FIELDS = (
+    "discount_pin_percent",
+    "void_require_pin_after_kot",
+    "close_guard_unserved",
+    "kot_printer",
+    "bill_printer",
+    "print_fallback_enabled",
+    "print_fallback_to_cashier",
+    "staff_can_print_bill",
+    "training_mode",
+)
+
+# Technical / platform setup — superadmin only (shop can read)
+SUPERADMIN_TECH_FIELDS = (
+    "idle_lock_minutes",
+    "invoice_prefix",
+    "fy_start_month",
+    "cash_rounding",
+    "paper_width_mm",
+    "printer_heartbeat_seconds",
+    "kitchen_alert_minutes",
+)
+
+OPS_SETTINGS_FIELDS = SHOP_OPS_FIELDS + SUPERADMIN_TECH_FIELDS
+
+
 class RestaurantSettingsSerializer(serializers.ModelSerializer):
+    manager_pin = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        min_length=4,
+        max_length=4,
+        help_text="Set/replace 4-digit manager override PIN.",
+    )
+    manager_pin_set = serializers.SerializerMethodField()
+    available_printers = serializers.SerializerMethodField()
+    kot_printer_name = serializers.CharField(
+        source="kot_printer.name", read_only=True, allow_null=True
+    )
+    bill_printer_name = serializers.CharField(
+        source="bill_printer.name", read_only=True, allow_null=True
+    )
+
     class Meta:
         model = RestaurantSettings
         fields = (
@@ -29,12 +76,69 @@ class RestaurantSettingsSerializer(serializers.ModelSerializer):
             "sgst_percent",
             "cgst_label",
             "sgst_label",
-            "kitchen_alert_minutes",
             "address_line",
+            *OPS_SETTINGS_FIELDS,
+            "kot_printer_name",
+            "bill_printer_name",
+            "available_printers",
+            "manager_pin",
+            "manager_pin_set",
         )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from apps.printing.models import Printer
+
+        tenant = None
+        if self.instance is not None:
+            tenant = getattr(self.instance, "tenant", None)
+        request = self.context.get("request")
+        if tenant is None and request is not None:
+            tenant = get_request_tenant(request)
+        qs = Printer.objects.none()
+        if tenant is not None:
+            qs = Printer.objects.filter(tenant=tenant, is_active=True)
+        self.fields["kot_printer"] = serializers.PrimaryKeyRelatedField(
+            queryset=qs, allow_null=True, required=False
+        )
+        self.fields["bill_printer"] = serializers.PrimaryKeyRelatedField(
+            queryset=qs, allow_null=True, required=False
+        )
+
+        # Shop PATCH cannot change platform-tech fields
+        if not self.context.get("superadmin"):
+            for name in SUPERADMIN_TECH_FIELDS:
+                if name in self.fields:
+                    self.fields[name].read_only = True
+
+    def get_manager_pin_set(self, obj) -> bool:
+        return bool(obj.manager_pin_hash)
+
+    def get_available_printers(self, obj):
+        from apps.printing.models import Printer
+        from apps.printing.services import printer_is_online
+
+        hb = obj.printer_heartbeat_seconds or 30
+        rows = []
+        for p in Printer.objects.filter(tenant_id=obj.tenant_id, is_active=True).order_by(
+            "name"
+        ):
+            rows.append(
+                {
+                    "id": str(p.id),
+                    "name": p.name,
+                    "purpose": p.purpose,
+                    "host": p.host or "",
+                    "online": printer_is_online(p, hb) if p.last_seen_at else None,
+                }
+            )
+        return rows
+
     def update(self, instance, validated_data):
-        # CGST/SGST drive total GST; editing tax_percent alone splits evenly.
+        manager_pin = validated_data.pop("manager_pin", None)
+        if not self.context.get("superadmin"):
+            for name in SUPERADMIN_TECH_FIELDS:
+                validated_data.pop(name, None)
         if "cgst_percent" in validated_data or "sgst_percent" in validated_data:
             cgst = validated_data.get("cgst_percent", instance.cgst_percent)
             sgst = validated_data.get("sgst_percent", instance.sgst_percent)
@@ -43,8 +147,11 @@ class RestaurantSettingsSerializer(serializers.ModelSerializer):
             half = float(validated_data["tax_percent"] or 0) / 2
             validated_data["cgst_percent"] = half
             validated_data["sgst_percent"] = half
-        return super().update(instance, validated_data)
-
+        instance = super().update(instance, validated_data)
+        if manager_pin:
+            set_manager_pin(instance, manager_pin)
+            instance.refresh_from_db()
+        return instance
 
 class CloseBillingSerializer(serializers.Serializer):
     table_id = serializers.UUIDField()
@@ -61,6 +168,7 @@ class CloseBillingSerializer(serializers.Serializer):
         min_value=0,
         help_text="Optional ₹ discount off subtotal before tax.",
     )
+    manager_pin = serializers.CharField(required=False, allow_blank=True, max_length=4)
 
 
 class SettingsView(APIView):
@@ -75,7 +183,7 @@ class SettingsView(APIView):
             tenant=tenant,
             defaults={"restaurant_name": tenant.name},
         )
-        return Response(RestaurantSettingsSerializer(settings).data)
+        return Response(RestaurantSettingsSerializer(settings, context={"request": request}).data)
 
     def patch(self, request):
         tenant = get_request_tenant(request)
@@ -83,9 +191,13 @@ class SettingsView(APIView):
             tenant=tenant,
             defaults={"restaurant_name": tenant.name},
         )
-        serializer = RestaurantSettingsSerializer(settings, data=request.data, partial=True)
+        serializer = RestaurantSettingsSerializer(
+            settings, data=request.data, partial=True, context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        # Never log raw manager_pin
+        meta = {k: v for k, v in dict(request.data).items() if k != "manager_pin"}
         log_action(
             tenant=tenant,
             user=request.user,
@@ -93,7 +205,7 @@ class SettingsView(APIView):
             message=f"Restaurant settings updated for {tenant.name}",
             resource_type="settings",
             resource_id=settings.tenant_id,
-            metadata=request.data,
+            metadata=meta,
             request=request,
         )
         return Response(serializer.data)
@@ -133,6 +245,7 @@ class CloseBillingView(APIView):
         method = serializer.validated_data["method"]
         amount_tendered = serializer.validated_data.get("amount_tendered")
         discount_req = serializer.validated_data.get("discount_amount") or 0
+        manager_pin = serializer.validated_data.get("manager_pin") or ""
         tenant = get_request_tenant(request)
 
         settings, _ = RestaurantSettings.objects.get_or_create(
@@ -166,6 +279,28 @@ class CloseBillingView(APIView):
             order_subs = [_order_subtotal(o) for o in open_orders]
             subtotal = sum(order_subs)
             discount = min(max(0, discount_req), subtotal)
+
+            # Discount threshold → manager PIN (ADMIN may skip if no pin configured)
+            threshold = float(settings.discount_pin_percent or 0)
+            if discount > 0 and threshold > 0 and subtotal > 0:
+                pct = (discount / subtotal) * 100
+                if pct >= threshold:
+                    is_admin = request.user.role in (Role.ADMIN, Role.SUPERADMIN)
+                    if settings.manager_pin_hash:
+                        denied = require_manager_pin_or_403(tenant, manager_pin)
+                        if denied:
+                            denied.data["discount_percent"] = round(pct, 2)
+                            denied.data["threshold_percent"] = threshold
+                            return denied
+                    elif not is_admin:
+                        return Response(
+                            {
+                                "detail": "Manager PIN not configured. Ask admin to set it in Settings.",
+                                "code": "manager_pin_not_configured",
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+
             bill = compute_bill_tax(
                 subtotal,
                 discount,
@@ -219,6 +354,26 @@ class CloseBillingView(APIView):
 
             sync_group_status(table, TableStatus.FREE)
 
+            # Queue cashier bill for local print agent (shop LAN → Epson)
+            bill_lines: list[tuple[str, int, int]] = []
+            for o in open_orders:
+                for i in o.items.all():
+                    bill_lines.append((i.name, i.qty, i.unit_price * i.qty))
+            queue_bill_job(
+                order=open_orders[0],
+                settings=settings,
+                table_name=table.name,
+                lines=bill_lines,
+                subtotal=subtotal,
+                discount=discount,
+                taxable_value=taxable_value,
+                tax=tax,
+                cgst=cgst_amt,
+                sgst=sgst_amt,
+                total=total,
+                method=method,
+            )
+
         group_label = f" ({table.group.name})" if table.group_id else ""
         disc_note = f" · discount ₹{discount}" if discount else ""
         change_note = (
@@ -249,6 +404,7 @@ class CloseBillingView(APIView):
                 "amount_tendered": amount_tendered,
                 "change_due": change_due,
                 "group_tables": [str(t.id) for t in group_tables],
+                "manager_pin_used": bool(manager_pin),
             },
             request=request,
         )

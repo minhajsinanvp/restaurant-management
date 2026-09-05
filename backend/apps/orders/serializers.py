@@ -75,6 +75,12 @@ class OrderCreateSerializer(serializers.Serializer):
     items = OrderItemCreateSerializer(many=True)
     # Manager quick bill: skip kitchen ticket when closing immediately at counter
     bill_now = serializers.BooleanField(required=False, default=False)
+    client_key = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=64,
+        help_text="Idempotency key for offline retry (prevents duplicate KOTs).",
+    )
 
     def validate(self, attrs):
         table_id = attrs.get("table_id") or attrs.get("tableId")
