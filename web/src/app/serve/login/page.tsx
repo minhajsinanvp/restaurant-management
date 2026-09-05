@@ -82,9 +82,6 @@ export default function ServeLoginPage() {
             arrow_forward
           </span>
         </button>
-        <p className="lede" style={{ marginTop: 16, marginBottom: 0, fontSize: 13 }}>
-          Shop managers: <a href="/login">Admin login</a>
-        </p>
       </form>
     </div>
   );
