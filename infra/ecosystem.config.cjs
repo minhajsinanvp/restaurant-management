@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: "ordermate-api",
+      name: "meelmate-api",
       cwd: "./backend",
       script: ".venv/bin/gunicorn",
       args: "config.wsgi:application --bind 127.0.0.1:8000 --workers 2",
@@ -10,7 +10,7 @@ module.exports = {
       },
     },
     {
-      name: "ordermate-web",
+      name: "meelmate-web",
       cwd: "./web",
       script: "npm",
       args: "start -- -p 3000",

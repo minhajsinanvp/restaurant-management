@@ -24,10 +24,14 @@ fi
 rm -rf .next
 npm run build
 
-echo "==> pm2 restart"
+echo "==> pm2 restart (meelmate-api / meelmate-web)"
 cd "$ROOT"
 if command -v pm2 >/dev/null 2>&1; then
-  if pm2 describe ordermate-api >/dev/null 2>&1; then
+  # Drop old OrderMate process names if still running
+  pm2 delete ordermate-api 2>/dev/null || true
+  pm2 delete ordermate-web 2>/dev/null || true
+
+  if pm2 describe meelmate-api >/dev/null 2>&1; then
     pm2 restart infra/ecosystem.config.cjs --update-env
   else
     pm2 start infra/ecosystem.config.cjs
