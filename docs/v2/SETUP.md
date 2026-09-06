@@ -2,39 +2,45 @@
 
 Config uses **`local_settings.py`** (not `.env`). Gitignored. Examples are committed.
 
-## Quick start (SQLite)
+**Postgres everywhere** — laptop and production use the same DB engine (no SQLite).
+
+## Quick start (API on host + Postgres/Redis in Docker)
 
 ```bash
+# repo root — start only infrastructure
+docker compose up -d db redis
+
 cd backend
-/opt/homebrew/bin/python3.12 -m venv .venv   # or python3.12
+cp config/local_settings.example.py config/local_settings.py
+# HOST must stay 127.0.0.1 when API runs on the host
+
+/opt/homebrew/bin/python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp config/local_settings.example.py config/local_settings.py
-# edit SECRET_KEY / DB if needed
 python manage.py migrate
 python manage.py test apps.core.tests -v 2
 python manage.py runserver
 curl -s http://127.0.0.1:8000/health/
 ```
 
-## Docker Compose
+## Full stack in Docker
 
 ```bash
-# from repo root — local_settings must use HOST=db
 cp backend/config/local_settings.docker.example.py backend/config/local_settings.py
-# set a real SECRET_KEY + ALLOWED_HOSTS before any public deploy
+# HOST=db inside the API container; set real SECRET_KEY before public deploy
 docker compose up --build
 curl -s http://127.0.0.1:8000/health/
 ```
 
-Compose mounts `backend/config/local_settings.py` into the API container.
+| Where API runs | `DATABASES["default"]["HOST"]` |
+|----------------|--------------------------------|
+| Laptop (`runserver`) | `127.0.0.1` |
+| Inside Compose `api` container | `db` |
 
 ## What goes in local_settings
 
-Fill in `local_settings.py` (declared empty in `settings.py`):
-
 - `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`
-- `DATABASES`
+- `DATABASES` (Postgres)
 - `CELERY_BROKER_URL`, `LOG_LEVEL`
 - `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`, `SMS_API_KEY`, `EMAIL_HOST_PASSWORD`, …
 

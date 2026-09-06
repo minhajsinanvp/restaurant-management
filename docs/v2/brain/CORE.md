@@ -27,4 +27,5 @@ JSON structured logs via `structlog` (or python-json-logger). Correlation id on 
 ## Config
 
 - No `.env` as primary. `config/local_settings.py` (gitignored) overrides secrets/DB/keys.
-- Templates: `local_settings.example.py` (laptop), `local_settings.docker.example.py` (Compose/droplet).
+- Templates: `local_settings.example.py` (laptop, Postgres `@127.0.0.1`), `local_settings.docker.example.py` (Compose, Postgres `@db`).
+- **Postgres only** — no SQLite. Local and production share the same engine.

@@ -40,3 +40,8 @@
 
 - Codesap-style: credentials/keys declared in `settings.py`, filled in gitignored `local_settings.py`.
 - Docker: mount file; use `HOST=db` / `redis` service names (`local_settings.docker.example.py`).
+
+## 2026-09-06 — Postgres local = production
+
+- Dropped SQLite defaults. Laptop uses Postgres on `127.0.0.1` (Compose `db` or local install).
+- Avoids “works on SQLite, breaks on Postgres” surprises at deploy.

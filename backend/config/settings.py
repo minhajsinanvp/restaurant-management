@@ -10,7 +10,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # ---------------------------------------------------------------------------
-# Defaults (safe for empty local_settings — local SQLite smoke)
+# Defaults (Postgres — same engine as production)
 # Override in local_settings.py: SECRET_KEY, DEBUG, ALLOWED_HOSTS, DATABASES,
 # CELERY_BROKER_URL, LOG_LEVEL, CORS_*, and any API keys.
 # ---------------------------------------------------------------------------
@@ -20,8 +20,12 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": "meelmate",
+        "USER": "meelmate",
+        "PASSWORD": "meelmate",
+        "HOST": "127.0.0.1",
+        "PORT": "5432",
     }
 }
 

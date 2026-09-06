@@ -6,7 +6,7 @@ Scratch rebuild on orphan branch `v2/foundation`. Same product brand (**MeelMate
 - Brain mirror: `docs/v2/brain/`
 - Types: `docs/v2/types/`
 - Setup: `docs/v2/SETUP.md`
-- Config: `backend/config/local_settings.py` (gitignored; copy from `*.example.py`)
+- Config: `backend/config/local_settings.py` (gitignored; Postgres — copy from `*.example.py`)
 - Logo: `brand/meelmate-logo.png`
 - Backend: `backend/` (Django + DRF `/api/v1/`)
 
