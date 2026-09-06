@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.billing.models import Invoice
+from apps.billing.services import (
+    add_invoice_line,
+    close_invoice,
+    create_invoice,
+    record_payment,
+)
+from apps.catalog.models import MenuItem
+from apps.core.services import provision_trial_tenant
+from apps.inventory.models import StockItem, StockMovement
+from apps.inventory.services import create_stock_item, link_recipe_component
+
+User = get_user_model()
+
+
+class BillingTests(TestCase):
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="billcafe",
+            name="Bill Cafe",
+            owner_email="owner@billcafe.test",
+            password="pass12345",
+        )
+        self.user = User.objects.get(email="owner@billcafe.test")
+        self.biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        self.chicken = create_stock_item(
+            tenant=self.tenant,
+            name="Chicken",
+            unit="kg",
+            qty_on_hand=Decimal("10.000"),
+            reorder_level=Decimal("1.000"),
+        )
+        link_recipe_component(
+            tenant=self.tenant,
+            menu_item=self.biryani,
+            stock_item=self.chicken,
+            qty_per_sale=Decimal("0.250"),
+        )
+        self.client = APIClient()
+
+    def test_create_line_pay_close_deducts_stock(self):
+        inv = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv,
+            menu_item=self.biryani,
+            quantity=Decimal("2"),
+            tax_rate=Decimal("5.00"),
+        )
+        inv.refresh_from_db()
+        # 2 * 220 = 440; tax 5% = 22; total 462
+        self.assertEqual(inv.subtotal, Decimal("440.00"))
+        self.assertEqual(inv.tax_amount, Decimal("22.00"))
+        self.assertEqual(inv.total, Decimal("462.00"))
+
+        record_payment(
+            tenant=self.tenant,
+            invoice=inv,
+            method="upi",
+            amount=inv.total,
+            reference="UPI123",
+        )
+        close_invoice(tenant=self.tenant, invoice=inv)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.CLOSED)
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
+        self.assertTrue(
+            StockMovement.objects.for_tenant(self.tenant)
+            .filter(kind=StockMovement.Kind.SALE_DEDUCT)
+            .exists()
+        )
+
+    def test_client_uuid_idempotent(self):
+        import uuid
+
+        cid = uuid.uuid4()
+        a = create_invoice(tenant=self.tenant, client_uuid=cid)
+        b = create_invoice(tenant=self.tenant, client_uuid=cid)
+        self.assertEqual(a.id, b.id)
+
+    def test_list_api(self):
+        create_invoice(tenant=self.tenant)
+        res = self.client.get(
+            "/api/v1/billing/invoices/", HTTP_X_TENANT_SLUG="billcafe"
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["ok"])
+        self.assertGreaterEqual(len(res.data["data"]), 1)

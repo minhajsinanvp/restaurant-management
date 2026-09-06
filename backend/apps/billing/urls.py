@@ -1,0 +1,15 @@
+from django.urls import path
+
+from apps.billing import views
+
+urlpatterns = [
+    path("invoices/", views.invoices, name="billing-invoices"),
+    path("invoices/<uuid:invoice_id>/", views.invoice_detail, name="billing-invoice-detail"),
+    path("invoices/<uuid:invoice_id>/lines/", views.add_line, name="billing-add-line"),
+    path(
+        "invoices/<uuid:invoice_id>/payments/",
+        views.add_payment,
+        name="billing-add-payment",
+    ),
+    path("invoices/<uuid:invoice_id>/close/", views.close, name="billing-close"),
+]

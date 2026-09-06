@@ -1,0 +1,85 @@
+# Billing types — MeelMate ERP V2
+
+POS / guest bill domain. Depends on Catalog (+ Inventory deduct on close).
+
+Feature key: `billing.pos`
+
+**Payment note (this slice):** record **cash / UPI / card** only. UPI = staff marks received (manual). No Razorpay/PhonePe auto-capture for guest bills yet.
+
+## Invoice
+
+```
+InvoiceStatus = "open" | "closed" | "void"
+
+Invoice {
+  id: UUID
+  tenant_id: UUID
+  number: string              # human-readable, unique per tenant
+  status: InvoiceStatus
+  client_uuid: UUID | null    # offline idempotency key (sync)
+  currency_code: string
+  subtotal: Decimal           # sum of line nets before tax
+  tax_amount: Decimal
+  total: Decimal              # subtotal + tax
+  notes: string
+  closed_at: datetime | null
+  created_at / updated_at
+}
+```
+
+## InvoiceLine
+
+```
+InvoiceLine {
+  id: UUID
+  tenant_id: UUID
+  invoice_id: UUID
+  menu_item_id: UUID
+  variant_id: UUID | null
+  name_snapshot: string       # frozen name at sale time
+  quantity: Decimal
+  unit_price: Decimal         # from variant.price or item.base_price
+  tax_rate: Decimal           # percent, e.g. 5.00 for 5% GST
+  line_subtotal: Decimal      # qty * unit_price
+  line_tax: Decimal
+  line_total: Decimal         # subtotal + tax
+}
+```
+
+Tax model (India now, simple): single `tax_rate` % on line (CGST+SGST combined as one rate for MVP). `TaxProfile` pluggable later.
+
+## Payment
+
+```
+PaymentMethod = "cash" | "upi" | "card"
+
+Payment {
+  id: UUID
+  tenant_id: UUID
+  invoice_id: UUID
+  method: PaymentMethod
+  amount: Decimal
+  reference: string           # UPI ref / last4 — optional
+  recorded_at: datetime
+}
+```
+
+## API (this slice)
+
+- `POST /api/v1/billing/invoices/` — create open invoice (+ optional lines)
+- `GET  /api/v1/billing/invoices/` — list
+- `GET  /api/v1/billing/invoices/<id>/`
+- `POST /api/v1/billing/invoices/<id>/lines/` — add line
+- `POST /api/v1/billing/invoices/<id>/payments/` — record payment
+- `POST /api/v1/billing/invoices/<id>/close/` — close, deduct stock via recipes
+
+## Close behaviour
+
+1. Recalc totals from lines  
+2. Status → `closed`, set `closed_at`  
+3. For each line → `inventory.deduct_for_menu_sale` (qty)  
+4. Insufficient stock → 400 (manager reconciles; offline sync can flag later)
+
+## Out of this slice
+
+- Online payment gateway, split bill, FY invoice series UI, KOT/orders link, print agent

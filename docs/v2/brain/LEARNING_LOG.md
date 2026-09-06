@@ -63,3 +63,9 @@
 - StockItem + StockMovement ledger + RecipeComponent → Catalog MenuItem.
 - Low-stock = qty_on_hand <= reorder_level.
 - `deduct_for_menu_sale` service stub for Billing; refuse negative stock.
+
+## 2026-09-06 — Billing module (Tier-1 core)
+
+- Invoice + lines + Payment methods cash/upi/card (manual UPI — no gateway).
+- Simple % tax_rate per line (GST placeholder); totals Decimal.
+- Close → `deduct_for_menu_sale`; `client_uuid` for offline idempotency.

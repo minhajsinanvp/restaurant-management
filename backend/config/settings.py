@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.catalog",
     "apps.inventory",
+    "apps.billing",
     "apps.audit",
     "apps.sync",
 ]
