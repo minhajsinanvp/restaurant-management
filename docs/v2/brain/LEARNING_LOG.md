@@ -98,3 +98,8 @@
 - `send-kitchen` fires pending lines only (marks them preparing) → fire-new works.
 - `POST .../cancel/` voids lines + frees table.
 - POS ticket: cash/UPI/card + optional UPI ref + cancel.
+
+## 2026-09-06 — Thin shop admin
+
+- `admin/` on :3001 — tables + menu create UI for owner/manager.
+- Separate localStorage keys from POS so both apps can stay logged in.

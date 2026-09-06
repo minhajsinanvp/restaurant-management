@@ -1,0 +1,56 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+
+import { api } from "@/lib/api";
+import { brand } from "@/lib/brand";
+import { clearSession } from "@/lib/session";
+import { useAdminSession } from "@/lib/useAdminSession";
+
+export function AdminShell({ children }: { children: React.ReactNode }) {
+  const session = useAdminSession();
+  const pathname = usePathname();
+  const router = useRouter();
+
+  async function logout() {
+    try {
+      await api("/auth/logout/", { method: "POST" });
+    } catch {
+      /* ignore */
+    }
+    clearSession();
+    router.replace("/login");
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <Image src={brand.logoSrc} alt="" width={36} height={36} />
+          <div>
+            <strong>{brand.name} Admin</strong>
+            <span>
+              {session.ready
+                ? `${session.slug || "—"} · ${session.user?.email || "—"}`
+                : "…"}
+            </span>
+          </div>
+        </div>
+        <nav className="nav">
+          <Link href="/tables" className={pathname.startsWith("/tables") ? "is-active" : ""}>
+            Tables
+          </Link>
+          <Link href="/menu" className={pathname.startsWith("/menu") ? "is-active" : ""}>
+            Menu
+          </Link>
+          <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </nav>
+      </header>
+      <main className="main">{children}</main>
+    </div>
+  );
+}

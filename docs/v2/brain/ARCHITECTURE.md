@@ -18,6 +18,7 @@ backend/
     catalog/ inventory/ billing/ orders/ tables/
     hr/ biometric/ waste/ reporting/
 pos/                # Next.js staff POS (login / floor / ticket)
+admin/              # Next.js shop admin (tables / menu) — :3001
 ```
 
 ## Module template (every app)

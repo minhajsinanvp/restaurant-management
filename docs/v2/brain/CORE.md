@@ -71,3 +71,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Screens: login · floor · ticket (add / send-kitchen / bill+cash close)
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
 - Slice 2: cash|upi|card pay, cancel ticket, fire-new pending lines
+
+## Shop admin
+
+- Package: `admin/` — Next.js on port **3001**
+- Types: `docs/v2/types/shop-admin.md`
+- Tables create + block/unblock; catalog categories + items create

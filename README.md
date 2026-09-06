@@ -11,6 +11,7 @@ Scratch rebuild on orphan branch `v2/foundation`. Same product brand (**MeelMate
 - Config: `backend/config/local_settings.py` (gitignored; Postgres — copy from `*.example.py`)
 - Logo: `brand/meelmate-logo.png`
 - Backend: `backend/` (Django + DRF `/api/v1/`)
-- POS: `pos/` (Next.js staff floor — see `pos/README.md`)
+- POS: `pos/` (staff floor — `:3000`, see `pos/README.md`)
+- Admin: `admin/` (tables + menu — `:3001`, see `admin/README.md`)
 
 V1 on `staging` stays separate. Do not merge until intentional.
