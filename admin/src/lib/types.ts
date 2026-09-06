@@ -28,3 +28,26 @@ export type MenuItem = {
   is_active: boolean;
   variants: { id: string; name: string; price: string }[];
 };
+
+export type StockItem = {
+  id: string;
+  name: string;
+  sku: string;
+  unit: string;
+  qty_on_hand: string;
+  reorder_level: string;
+  cost_per_unit: string | null;
+  currency_code: string;
+  is_active: boolean;
+  is_low_stock: boolean;
+};
+
+export type RecipeComponent = {
+  id: string;
+  menu_item: string;
+  menu_item_name: string;
+  stock_item: string;
+  stock_item_name: string;
+  stock_item_sku: string;
+  qty_per_sale: string;
+};

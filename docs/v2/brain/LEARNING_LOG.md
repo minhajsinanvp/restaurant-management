@@ -131,3 +131,8 @@
 
 - Owner/manager create staff logins; deactivate without deleting.
 - Manager cannot create managers/owners.
+
+## 2026-09-06 — Inventory admin UI
+
+- Thin `/inventory`: create + adjust + recipe link on existing APIs.
+- Waste UI always sends negative `qty_delta`; receive always positive.

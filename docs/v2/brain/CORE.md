@@ -43,6 +43,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/inventory.md`
 - APIs under `/api/v1/inventory/`
 - `deduct_for_menu_sale()` ready for Billing to call later
+- Admin `/inventory` — create stock, adjust (receive/adjust/waste), recipe links, low-stock banner
 
 ## Billing
 
@@ -77,6 +78,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Package: `admin/` — Next.js on port **3001**
 - Types: `docs/v2/types/shop-admin.md`
 - Tables create + block/unblock; catalog categories + items create
+- Inventory, Staff, Day report screens
 
 ## KDS
 

@@ -67,10 +67,17 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 - `GET /api/v1/inventory/low-stock/`
 - `GET/POST /api/v1/inventory/recipe-components/` — `?menu_item=<uuid>`
 
+## Admin UI
+
+- Package: `admin/` route `/inventory`
+- Stock list (low-stock highlight) + create item
+- Adjust: receive / adjust / waste (`qty_delta` signed; waste UI sends negative)
+- Recipe link: menu item → stock qty per sale
+
 ## Out of this slice
 
 - Full waste module UI/reporting (kind=`waste` movement is enough hook)
-- Auto deduct on bill close (Billing calls `deduct_for_menu_sale` later)
+- Movement history list in admin
 - Multi-warehouse / branch stock
 
 ## Anti-oversell

@@ -21,6 +21,9 @@ ShopAdminApp {
 1. **Login** — shop code + email + password (same `/api/v1/auth/login/`)
 2. **Tables** — list + create (`POST /tables/`); status nudge via `POST /tables/<id>/status/`
 3. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
+4. **Staff** — create/deactivate logins (`/staff/`)
+5. **Inventory** — stock create/adjust + recipe link (`/inventory/…`)
+6. **Day report** — `/reports`
 
 ## Session
 
@@ -35,5 +38,6 @@ Separate from POS session keys so staff + manager can use same browser.
 
 ## Out of this slice
 
-- Edit/delete APIs, variants editor, inventory UI
+- Edit/delete APIs, variants editor
+- Inventory movement history UI
 - Staff invite links / password reset email (create+deactivate live — see `staff.md`)
