@@ -69,3 +69,9 @@
 - Invoice + lines + Payment methods cash/upi/card (manual UPI — no gateway).
 - Simple % tax_rate per line (GST placeholder); totals Decimal.
 - Close → `deduct_for_menu_sale`; `client_uuid` for offline idempotency.
+
+## 2026-09-06 — Orders / KDS
+
+- Order lifecycle open → kitchen → ready → billed.
+- KDS list; line status updates; `bill` creates Billing invoice from lines.
+- Stock still deducts on invoice close, not on send-kitchen.

@@ -50,3 +50,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/billing.md`
 - Close invoice → inventory deduct; `client_uuid` idempotent create
 - No online payment gateway yet (manual UPI record)
+
+## Orders / KDS
+
+- App: `apps.orders` — Order, OrderLine; KDS queue; bill → Invoice
+- Types: `docs/v2/types/orders.md`
+- `table_label` string only (Tables module later)

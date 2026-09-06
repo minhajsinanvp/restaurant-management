@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.billing.models import Invoice
+from apps.catalog.models import MenuItem
+from apps.core.services import provision_trial_tenant
+from apps.orders.models import Order, OrderLine
+from apps.orders.services import (
+    add_order_line,
+    create_invoice_from_order,
+    create_order,
+    send_to_kitchen,
+    set_line_status,
+)
+
+
+class OrdersTests(TestCase):
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="ordcafe",
+            name="Ord Cafe",
+            owner_email="owner@ordcafe.test",
+            password="pass12345",
+        )
+        self.biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        self.client = APIClient()
+
+    def test_kitchen_flow_and_bill(self):
+        order = create_order(tenant=self.tenant, table_label="T3")
+        line = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        send_to_kitchen(tenant=self.tenant, order=order)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.IN_KITCHEN)
+
+        set_line_status(
+            tenant=self.tenant, line=line, status=OrderLine.Status.PREPARING
+        )
+        set_line_status(tenant=self.tenant, line=line, status=OrderLine.Status.READY)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.READY)
+
+        create_invoice_from_order(tenant=self.tenant, order=order)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.BILLED)
+        self.assertIsNotNone(order.invoice_id)
+        inv = Invoice.objects.get(pk=order.invoice_id)
+        self.assertEqual(inv.lines.count(), 1)
+
+    def test_kds_api(self):
+        order = create_order(tenant=self.tenant, table_label="T1")
+        add_order_line(
+            tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1")
+        )
+        send_to_kitchen(tenant=self.tenant, order=order)
+        res = self.client.get("/api/v1/orders/kds/", HTTP_X_TENANT_SLUG="ordcafe")
+        self.assertEqual(res.status_code, 200)
+        numbers = {o["number"] for o in res.data["data"]}
+        self.assertIn(order.number, numbers)
+
+    def test_client_uuid_idempotent(self):
+        import uuid
+
+        cid = uuid.uuid4()
+        a = create_order(tenant=self.tenant, client_uuid=cid)
+        b = create_order(tenant=self.tenant, client_uuid=cid)
+        self.assertEqual(a.id, b.id)

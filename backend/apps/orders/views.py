@@ -1,0 +1,251 @@
+from __future__ import annotations
+
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from apps.catalog.models import MenuItem, MenuItemVariant
+from apps.core.exceptions import envelope, error_envelope
+from apps.orders import selectors
+from apps.orders.serializers import (
+    LineStatusSerializer,
+    OrderCreateSerializer,
+    OrderLineCreateSerializer,
+    OrderSerializer,
+)
+from apps.orders.services import (
+    add_order_line,
+    create_invoice_from_order,
+    create_order,
+    send_to_kitchen,
+    set_line_status,
+)
+
+
+def _require_tenant(request):
+    tenant = getattr(request, "tenant", None)
+    if tenant is None:
+        return None, Response(
+            error_envelope(
+                code="tenant_required",
+                message="X-Tenant-Slug header required",
+                request_id=getattr(request, "request_id", None),
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return tenant, None
+
+
+def _require_auth(request, rid):
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return None
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def orders(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        qs = selectors.list_orders(tenant, status=request.query_params.get("status"))
+        return Response(
+            envelope(data=OrderSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    ser = OrderCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    order = create_order(tenant=tenant, **ser.validated_data)
+    order = selectors.get_order(tenant, order.id)
+    return Response(
+        envelope(data=OrderSerializer(order).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def order_detail(request, order_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    order = selectors.get_order(tenant, order_id)
+    if order is None:
+        return Response(
+            error_envelope(
+                code="not_found",
+                message="Order not found",
+                request_id=getattr(request, "request_id", None),
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return Response(
+        envelope(
+            data=OrderSerializer(order).data,
+            request_id=getattr(request, "request_id", None),
+        )
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def kds(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    qs = selectors.kds_queue(tenant)
+    return Response(
+        envelope(
+            data=OrderSerializer(qs, many=True).data,
+            request_id=getattr(request, "request_id", None),
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def add_line(request, order_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    order = selectors.get_order(tenant, order_id)
+    if order is None:
+        return Response(
+            error_envelope(code="not_found", message="Order not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = OrderLineCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        menu_item = MenuItem.objects.for_tenant(tenant).get(pk=data["menu_item_id"])
+        variant = None
+        if data.get("variant_id"):
+            variant = MenuItemVariant.objects.for_tenant(tenant).get(pk=data["variant_id"])
+        add_order_line(
+            tenant=tenant,
+            order=order,
+            menu_item=menu_item,
+            quantity=data["quantity"],
+            variant=variant,
+            kitchen_note=data.get("kitchen_note", ""),
+        )
+    except (MenuItem.DoesNotExist, MenuItemVariant.DoesNotExist):
+        return Response(
+            error_envelope(code="not_found", message="Menu item/variant not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def send_kitchen(request, order_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    order = selectors.get_order(tenant, order_id)
+    if order is None:
+        return Response(
+            error_envelope(code="not_found", message="Order not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        send_to_kitchen(tenant=tenant, order=order)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def line_status(request, line_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    line = selectors.get_line(tenant, line_id)
+    if line is None:
+        return Response(
+            error_envelope(code="not_found", message="Order line not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    ser = LineStatusSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        set_line_status(tenant=tenant, line=line, status=ser.validated_data["status"])
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, line.order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def bill_order(request, order_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    order = selectors.get_order(tenant, order_id)
+    if order is None:
+        return Response(
+            error_envelope(code="not_found", message="Order not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        create_invoice_from_order(tenant=tenant, order=order)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))

@@ -1,0 +1,187 @@
+"""Orders write logic — see docs/v2/types/orders.md."""
+from __future__ import annotations
+
+from decimal import Decimal
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import Max
+
+from apps.billing.services import add_invoice_line, create_invoice
+from apps.catalog.models import MenuItem, MenuItemVariant
+from apps.core.models import Tenant
+from apps.orders.models import Order, OrderLine
+
+
+def _next_order_number(tenant: Tenant) -> str:
+    agg = Order.objects.for_tenant(tenant).aggregate(n=Max("number"))
+    last = agg["n"]
+    seq = 1
+    if last and last.startswith("ORD-"):
+        try:
+            seq = int(last.split("-", 1)[1]) + 1
+        except ValueError:
+            seq = Order.objects.for_tenant(tenant).count() + 1
+    else:
+        seq = Order.objects.for_tenant(tenant).count() + 1
+    return f"ORD-{seq:04d}"
+
+
+def _refresh_order_status_from_lines(order: Order) -> Order:
+    """When in kitchen flow, bump order to ready if all non-void lines are ready/served."""
+    if order.status in (
+        Order.Status.BILLED,
+        Order.Status.CANCELLED,
+        Order.Status.OPEN,
+    ):
+        return order
+    active = order.lines.exclude(status=OrderLine.Status.VOID)
+    if not active.exists():
+        return order
+    if active.filter(status=OrderLine.Status.PENDING).exists():
+        return order
+    if active.filter(status=OrderLine.Status.PREPARING).exists():
+        if order.status != Order.Status.IN_KITCHEN:
+            order.status = Order.Status.IN_KITCHEN
+            order.save(update_fields=["status", "updated_at"])
+        return order
+    # all ready or served
+    if active.filter(status=OrderLine.Status.READY).exists():
+        order.status = Order.Status.READY
+    elif active.filter(status=OrderLine.Status.SERVED).count() == active.count():
+        order.status = Order.Status.SERVED
+    else:
+        order.status = Order.Status.READY
+    order.save(update_fields=["status", "updated_at"])
+    return order
+
+
+@transaction.atomic
+def create_order(
+    *,
+    tenant: Tenant,
+    table_label: str = "",
+    notes: str = "",
+    client_uuid: UUID | None = None,
+) -> Order:
+    if client_uuid:
+        existing = Order.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
+        if existing:
+            return existing
+    return Order.objects.create(
+        tenant=tenant,
+        number=_next_order_number(tenant),
+        table_label=table_label or "",
+        notes=notes or "",
+        client_uuid=client_uuid,
+        status=Order.Status.OPEN,
+    )
+
+
+@transaction.atomic
+def add_order_line(
+    *,
+    tenant: Tenant,
+    order: Order,
+    menu_item: MenuItem,
+    quantity: Decimal = Decimal("1"),
+    variant: MenuItemVariant | None = None,
+    kitchen_note: str = "",
+) -> OrderLine:
+    if order.tenant_id != tenant.id:
+        raise ValueError("Order tenant mismatch")
+    if order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+        raise ValueError("Cannot add lines to this order")
+    if menu_item.tenant_id != tenant.id:
+        raise ValueError("Menu item tenant mismatch")
+    if variant and variant.item_id != menu_item.id:
+        raise ValueError("Variant does not belong to menu item")
+
+    if variant:
+        unit_price = variant.price
+        name = f"{menu_item.name} ({variant.name})"
+    else:
+        unit_price = menu_item.base_price
+        name = menu_item.name
+
+    return OrderLine.objects.create(
+        tenant=tenant,
+        order=order,
+        menu_item=menu_item,
+        variant=variant,
+        name_snapshot=name,
+        quantity=quantity,
+        unit_price=unit_price,
+        kitchen_note=kitchen_note or "",
+        status=OrderLine.Status.PENDING,
+    )
+
+
+@transaction.atomic
+def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
+    if order.tenant_id != tenant.id:
+        raise ValueError("Order tenant mismatch")
+    if order.status != Order.Status.OPEN:
+        raise ValueError("Only open orders can be sent to kitchen")
+    if not order.lines.exclude(status=OrderLine.Status.VOID).exists():
+        raise ValueError("Order has no lines")
+    order.status = Order.Status.IN_KITCHEN
+    order.save(update_fields=["status", "updated_at"])
+    return order
+
+
+@transaction.atomic
+def set_line_status(
+    *,
+    tenant: Tenant,
+    line: OrderLine,
+    status: str,
+) -> OrderLine:
+    if line.tenant_id != tenant.id:
+        raise ValueError("Line tenant mismatch")
+    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+        raise ValueError("Order is closed for kitchen updates")
+    if status not in OrderLine.Status.values:
+        raise ValueError("Invalid line status")
+    line.status = status
+    line.save(update_fields=["status", "updated_at"])
+    _refresh_order_status_from_lines(line.order)
+    return line
+
+
+@transaction.atomic
+def create_invoice_from_order(
+    *,
+    tenant: Tenant,
+    order: Order,
+    tax_rate: Decimal = Decimal("5.00"),
+) -> Order:
+    if order.tenant_id != tenant.id:
+        raise ValueError("Order tenant mismatch")
+    if order.status == Order.Status.CANCELLED:
+        raise ValueError("Cannot bill cancelled order")
+    if order.invoice_id:
+        return order
+
+    active_lines = order.lines.exclude(status=OrderLine.Status.VOID)
+    if not active_lines.exists():
+        raise ValueError("No billable lines")
+
+    invoice = create_invoice(
+        tenant=tenant,
+        notes=f"From order {order.number}",
+    )
+    for line in active_lines.select_related("menu_item", "variant"):
+        add_invoice_line(
+            tenant=tenant,
+            invoice=invoice,
+            menu_item=line.menu_item,
+            quantity=line.quantity,
+            tax_rate=tax_rate,
+            variant=line.variant,
+        )
+
+    order.invoice = invoice
+    order.status = Order.Status.BILLED
+    order.save(update_fields=["invoice", "status", "updated_at"])
+    return order
