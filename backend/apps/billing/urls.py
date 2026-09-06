@@ -12,4 +12,5 @@ urlpatterns = [
         name="billing-add-payment",
     ),
     path("invoices/<uuid:invoice_id>/close/", views.close, name="billing-close"),
+    path("invoices/<uuid:invoice_id>/receipt/", views.receipt, name="billing-receipt"),
 ]

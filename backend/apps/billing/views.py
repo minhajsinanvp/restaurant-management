@@ -18,6 +18,7 @@ from apps.billing.services import (
     create_invoice,
     record_payment,
 )
+from apps.billing.receipt import build_receipt
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.exceptions import envelope, error_envelope
 
@@ -211,3 +212,47 @@ def close(request, invoice_id):
 
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def receipt(request, invoice_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        data = build_receipt(tenant=tenant, invoice=inv)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    payload = {
+        **data,
+        "subtotal": str(data["subtotal"]),
+        "tax_amount": str(data["tax_amount"]),
+        "total": str(data["total"]),
+        "lines": [
+            {
+                **ln,
+                "quantity": str(ln["quantity"]),
+                "unit_price": str(ln["unit_price"]),
+                "line_total": str(ln["line_total"]),
+            }
+            for ln in data["lines"]
+        ],
+        "payments": [{**p, "amount": str(p["amount"])} for p in data["payments"]],
+    }
+    return Response(envelope(data=payload, request_id=rid))

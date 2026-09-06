@@ -112,3 +112,7 @@
 
 - `apps.reporting` day endpoint; tenant TZ date bounds.
 - Admin `/reports` shows sales, cash/UPI/card, top items, open tables/orders.
+
+## 2026-09-06 — Receipt preview
+
+- Browser-print slip after POS bill close; same payload later maps to ESC/POS.

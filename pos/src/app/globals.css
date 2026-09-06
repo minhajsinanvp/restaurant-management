@@ -363,6 +363,136 @@ button {
   font-size: 1.7rem;
 }
 
+/* Receipt preview (thermal stand-in) */
+.receipt-page {
+  min-height: 100dvh;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.receipt-toolbar {
+  display: flex;
+  gap: 0.5rem;
+  width: min(360px, 100%);
+  justify-content: space-between;
+}
+
+.receipt-slip {
+  width: min(320px, 100%);
+  background: #fff;
+  color: #111;
+  padding: 1rem 0.9rem 1.25rem;
+  border-radius: 2px;
+  box-shadow: var(--shadow);
+  font-family: "Courier New", Courier, monospace;
+  font-size: 0.85rem;
+}
+
+.receipt-slip h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.receipt-slip header p {
+  margin: 0.2rem 0 0;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.receipt-slip .meta {
+  margin: 0.85rem 0;
+  padding: 0.55rem 0;
+  border-top: 1px dashed #999;
+  border-bottom: 1px dashed #999;
+  line-height: 1.45;
+}
+
+.receipt-slip table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.receipt-slip th,
+.receipt-slip td {
+  text-align: left;
+  padding: 0.3rem 0;
+  vertical-align: top;
+}
+
+.receipt-slip th:last-child,
+.receipt-slip td:last-child {
+  text-align: right;
+}
+
+.receipt-slip th:nth-child(2),
+.receipt-slip td:nth-child(2) {
+  text-align: center;
+  width: 2.5rem;
+}
+
+.receipt-slip .unit {
+  font-size: 0.75rem;
+  opacity: 0.65;
+}
+
+.receipt-slip .totals {
+  margin-top: 0.65rem;
+  border-top: 1px dashed #999;
+  padding-top: 0.5rem;
+}
+
+.receipt-slip .totals > div {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.2rem 0;
+}
+
+.receipt-slip .grand {
+  font-weight: 700;
+  font-size: 1.05rem;
+  margin-top: 0.35rem;
+}
+
+.receipt-slip .pays {
+  margin-top: 0.65rem;
+  border-top: 1px dashed #999;
+  padding-top: 0.5rem;
+}
+
+.receipt-slip footer {
+  margin-top: 1rem;
+  text-align: center;
+  opacity: 0.75;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .no-print,
+  .topbar,
+  .app-shell > .topbar {
+    display: none !important;
+  }
+
+  .receipt-page {
+    padding: 0;
+  }
+
+  .receipt-slip {
+    box-shadow: none;
+    width: 80mm;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .table-tile {
     transition: none;

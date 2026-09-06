@@ -178,8 +178,7 @@ function TicketInner() {
         method: "POST",
         body: {},
       });
-      setNote(`Closed ${invoice.number} · ${payMethod} ₹${due}`);
-      window.setTimeout(() => router.push("/floor"), 900);
+      router.push(`/receipt/${invoice.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {

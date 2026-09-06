@@ -95,3 +95,29 @@ class BillingTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["ok"])
         self.assertGreaterEqual(len(res.data["data"]), 1)
+
+    def test_receipt_api(self):
+        from rest_framework.authtoken.models import Token
+
+        inv = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        inv.refresh_from_db()
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="cash", amount=inv.total
+        )
+        close_invoice(tenant=self.tenant, invoice=inv)
+        token = Token.objects.create(user=self.user)
+        res = self.client.get(
+            f"/api/v1/billing/invoices/{inv.id}/receipt/",
+            HTTP_X_TENANT_SLUG="billcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["invoice_number"], inv.number)
+        self.assertEqual(res.data["data"]["shop_code"], "billcafe")
+        self.assertEqual(len(res.data["data"]["lines"]), 1)

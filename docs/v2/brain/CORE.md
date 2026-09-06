@@ -89,3 +89,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.reporting` — `GET /api/v1/reporting/day/`
 - Types: `docs/v2/types/reporting.md`
 - Admin UI `/reports` — closed sales, pay mix, top items, open floor counts
+
+## Receipt preview
+
+- Types: `docs/v2/types/receipt.md`
+- `GET /api/v1/billing/invoices/<id>/receipt/`
+- POS `/receipt/[invoiceId]` — browser print stand-in for thermal

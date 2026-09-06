@@ -56,4 +56,5 @@ Dexie queue + `apps.sync` ingest. Slice 1 is online-only.
 
 ## Out of this slice
 
-- KDS display app, print agent, split bill, Dexie offline
+- KDS display app, print agent (ESC/POS), split bill, Dexie offline
+- Receipt browser preview: see `docs/v2/types/receipt.md`
