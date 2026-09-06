@@ -23,3 +23,8 @@
 ## Logging
 
 JSON structured logs via `structlog` (or python-json-logger). Correlation id on every line.
+
+## Config
+
+- No `.env` as primary. `config/local_settings.py` (gitignored) overrides secrets/DB/keys.
+- Templates: `local_settings.example.py` (laptop), `local_settings.docker.example.py` (Compose/droplet).

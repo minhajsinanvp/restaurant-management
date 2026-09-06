@@ -25,18 +25,12 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     command: gunicorn config.wsgi:application --bind 0.0.0.0:8000 --reload
-    environment:
-      DJANGO_DEBUG: "1"
-      DJANGO_SECRET_KEY: dev-docker-meelmate-v2
-      POSTGRES_HOST: db
-      POSTGRES_DB: meelmate
-      POSTGRES_USER: meelmate
-      POSTGRES_PASSWORD: meelmate
-      REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
+      # Secrets / DB host=db — file must exist on host (not in git)
+      - ./backend/config/local_settings.py:/app/config/local_settings.py:ro
     depends_on:
       db:
         condition: service_healthy

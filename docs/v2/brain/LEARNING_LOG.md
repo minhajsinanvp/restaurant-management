@@ -35,3 +35,8 @@
 
 - Django forces `USERNAME_FIELD` globally unique; email alone cannot be unique-per-tenant.
 - Pattern: `username = "{tenant.slug}__{email}"`, email unique_together with tenant.
+
+## 2026-09-06 — local_settings.py (not .env)
+
+- Codesap-style: credentials/keys declared in `settings.py`, filled in gitignored `local_settings.py`.
+- Docker: mount file; use `HOST=db` / `redis` service names (`local_settings.docker.example.py`).

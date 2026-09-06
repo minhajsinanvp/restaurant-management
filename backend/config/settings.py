@@ -1,25 +1,39 @@
-"""MeelMate ERP V2 Django settings."""
+"""MeelMate ERP V2 Django settings.
+
+Secrets and env-specific values live in ``local_settings.py`` (gitignored).
+Copy ``local_settings.example.py`` (laptop) or ``local_settings.docker.example.py`` (Compose).
+"""
 from __future__ import annotations
 
-import os
 from pathlib import Path
-
-from dotenv import load_dotenv
-
-load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "dev-only-change-me-meelmate-erp-v2-not-for-production",
-)
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = [
-    h.strip()
-    for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
-    if h.strip()
-]
+# ---------------------------------------------------------------------------
+# Defaults (safe for empty local_settings — local SQLite smoke)
+# Override in local_settings.py: SECRET_KEY, DEBUG, ALLOWED_HOSTS, DATABASES,
+# CELERY_BROKER_URL, LOG_LEVEL, CORS_*, and any API keys.
+# ---------------------------------------------------------------------------
+SECRET_KEY = "dev-only-change-me-meelmate-erp-v2-not-for-production"
+DEBUG = True
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "db.sqlite3",
+    }
+}
+
+CELERY_BROKER_URL = "redis://127.0.0.1:6379/0"
+CELERY_RESULT_BACKEND = CELERY_BROKER_URL
+LOG_LEVEL = "INFO"
+
+# Future keys — declare here, fill real values in local_settings.py
+RAZORPAY_KEY_ID = ""
+RAZORPAY_KEY_SECRET = ""
+SMS_API_KEY = ""
+EMAIL_HOST_PASSWORD = ""
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -68,26 +82,6 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("POSTGRES_DB", "meelmate"),
-        "USER": os.environ.get("POSTGRES_USER", "meelmate"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "meelmate"),
-        "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-    }
-}
-
-# Local fallback when DATABASE_URL=sqlite
-if os.environ.get("DATABASE_ENGINE") == "sqlite":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
-    }
-
 AUTH_USER_MODEL = "core.User"
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -105,8 +99,6 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-
-CORS_ALLOW_ALL_ORIGINS = DEBUG
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -144,9 +136,19 @@ LOGGING = {
     },
     "root": {
         "handlers": ["console"],
-        "level": os.environ.get("LOG_LEVEL", "INFO"),
+        "level": LOG_LEVEL,
     },
 }
 
-CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
+# ---------------------------------------------------------------------------
+# Env-specific overrides (credentials, DB, hosts, third-party keys)
+# ---------------------------------------------------------------------------
+try:
+    from .local_settings import *  # noqa: F401,F403
+except ImportError:
+    pass
+
+# Derived after local_settings so DEBUG / broker overrides apply
+CORS_ALLOW_ALL_ORIGINS = DEBUG
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
+LOGGING["root"]["level"] = LOG_LEVEL
