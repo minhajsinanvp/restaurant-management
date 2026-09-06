@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "apps.core",
     "apps.catalog",
+    "apps.inventory",
     "apps.audit",
     "apps.sync",
 ]

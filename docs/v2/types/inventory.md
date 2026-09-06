@@ -1,0 +1,74 @@
+# Inventory types — MeelMate ERP V2
+
+Stock domain. Depends on Core (`Tenant`) + Catalog (`MenuItem` for recipe links).
+Billing will call deduct-on-sale later via service (not yet wired).
+
+Feature key: `inventory.stock`
+
+## StockItem
+
+What you keep in the store room (chicken, rice, oil, soft drinks).
+
+```
+StockItem {
+  id: UUID
+  tenant_id: UUID
+  name: string
+  sku: string                 # unique per tenant
+  unit: string                # "kg" | "g" | "L" | "ml" | "pcs" | …
+  qty_on_hand: Decimal        # never float
+  reorder_level: Decimal      # low-stock when qty_on_hand <= reorder_level
+  cost_per_unit: Decimal | null
+  currency_code: string       # for cost
+  is_active: bool
+}
+```
+
+## StockMovement
+
+Append-only ledger of qty changes (receive, adjust, future sale deduct, waste).
+
+```
+StockMovementKind = "receive" | "adjust" | "sale_deduct" | "waste"
+
+StockMovement {
+  id: UUID
+  tenant_id: UUID
+  stock_item_id: UUID
+  kind: StockMovementKind
+  qty_delta: Decimal          # + receive, - deduct
+  qty_after: Decimal          # snapshot after change
+  reason: string
+  request_id: string          # optional correlation
+  created_at: datetime
+}
+```
+
+## RecipeComponent
+
+Links a **menu item** to stock used when one unit is sold (base item; variant scaling later).
+
+```
+RecipeComponent {
+  id: UUID
+  tenant_id: UUID
+  menu_item_id: UUID          # catalog.MenuItem
+  stock_item_id: UUID
+  qty_per_sale: Decimal       # amount of stock per 1 menu item sold
+}
+```
+
+Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (simplified; variant-aware recipes later).
+
+## API (this slice)
+
+- `GET/POST /api/v1/inventory/items/`
+- `POST /api/v1/inventory/items/<id>/adjust/` — body `{ kind, qty_delta, reason }`
+- `GET /api/v1/inventory/low-stock/`
+- `GET/POST /api/v1/inventory/recipe-components/` — `?menu_item=<uuid>`
+
+## Out of this slice
+
+- Full waste module UI/reporting (kind=`waste` movement is enough hook)
+- Auto deduct on bill close (Billing calls `deduct_for_menu_sale` later)
+- Multi-warehouse / branch stock

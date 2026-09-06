@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.catalog.models import MenuItem
+from apps.core.services import provision_trial_tenant
+from apps.inventory.models import StockItem, StockMovement
+from apps.inventory.services import (
+    apply_stock_movement,
+    create_stock_item,
+    deduct_for_menu_sale,
+    link_recipe_component,
+)
+
+
+class InventoryTests(TestCase):
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="invcafe",
+            name="Inv Cafe",
+            owner_email="owner@invcafe.test",
+            password="pass12345",
+        )
+        self.client = APIClient()
+        self.chicken = create_stock_item(
+            tenant=self.tenant,
+            name="Chicken",
+            unit="kg",
+            qty_on_hand=Decimal("10.000"),
+            reorder_level=Decimal("2.000"),
+        )
+
+    def test_list_stock(self):
+        res = self.client.get(
+            "/api/v1/inventory/items/", HTTP_X_TENANT_SLUG="invcafe"
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data["data"]), 1)
+        self.assertEqual(res.data["data"][0]["sku"], "chicken")
+
+    def test_receive_and_low_stock(self):
+        apply_stock_movement(
+            tenant=self.tenant,
+            stock_item=self.chicken,
+            kind=StockMovement.Kind.RECEIVE,
+            qty_delta=Decimal("1.000"),
+            reason="purchase",
+        )
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("11.000"))
+
+        apply_stock_movement(
+            tenant=self.tenant,
+            stock_item=self.chicken,
+            kind=StockMovement.Kind.ADJUST,
+            qty_delta=Decimal("-9.500"),
+            reason="use",
+        )
+        self.chicken.refresh_from_db()
+        res = self.client.get(
+            "/api/v1/inventory/low-stock/", HTTP_X_TENANT_SLUG="invcafe"
+        )
+        self.assertEqual(res.status_code, 200)
+        skus = {i["sku"] for i in res.data["data"]}
+        self.assertIn("chicken", skus)
+
+    def test_deduct_for_menu_sale(self):
+        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        link_recipe_component(
+            tenant=self.tenant,
+            menu_item=biryani,
+            stock_item=self.chicken,
+            qty_per_sale=Decimal("0.250"),
+        )
+        deduct_for_menu_sale(
+            tenant=self.tenant, menu_item=biryani, quantity=Decimal("2")
+        )
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
+
+    def test_tenant_isolation(self):
+        other = provision_trial_tenant(
+            slug="otherinv",
+            name="Other",
+            owner_email="o@otherinv.test",
+            password="pass12345",
+        )
+        create_stock_item(tenant=other, name="Oil", unit="L", qty_on_hand=Decimal("5"))
+        mine = set(StockItem.objects.for_tenant(self.tenant).values_list("id", flat=True))
+        theirs = set(StockItem.objects.for_tenant(other).values_list("id", flat=True))
+        self.assertFalse(mine & theirs)

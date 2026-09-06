@@ -57,3 +57,9 @@
 - Prices as Decimal + currency_code; variants hold absolute price.
 - Tenant isolation via TenantAwareModel; list APIs need X-Tenant-Slug.
 - Trial provision now seeds sample menu (Starters + Mains + biryani variants).
+
+## 2026-09-06 — Inventory module
+
+- StockItem + StockMovement ledger + RecipeComponent → Catalog MenuItem.
+- Low-stock = qty_on_hand <= reorder_level.
+- `deduct_for_menu_sale` service stub for Billing; refuse negative stock.

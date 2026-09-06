@@ -36,3 +36,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/catalog.md`
 - APIs under `/api/v1/catalog/`
 - Trial provision seeds sample Starters/Mains menu
+
+## Inventory
+
+- App: `apps.inventory` — StockItem, StockMovement, RecipeComponent
+- Types: `docs/v2/types/inventory.md`
+- APIs under `/api/v1/inventory/`
+- `deduct_for_menu_sale()` ready for Billing to call later

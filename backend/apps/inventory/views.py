@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from apps.catalog.models import MenuItem
+from apps.core.exceptions import envelope, error_envelope
+from apps.inventory import selectors
+from apps.inventory.models import StockItem
+from apps.inventory.serializers import (
+    RecipeComponentCreateSerializer,
+    RecipeComponentSerializer,
+    StockAdjustSerializer,
+    StockItemCreateSerializer,
+    StockItemSerializer,
+)
+from apps.inventory.services import (
+    apply_stock_movement,
+    create_stock_item,
+    link_recipe_component,
+)
+
+
+def _require_tenant(request):
+    tenant = getattr(request, "tenant", None)
+    if tenant is None:
+        return None, Response(
+            error_envelope(
+                code="tenant_required",
+                message="X-Tenant-Slug header required",
+                request_id=getattr(request, "request_id", None),
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return tenant, None
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def stock_items(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        qs = selectors.list_stock_items(tenant)
+        return Response(
+            envelope(data=StockItemSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = StockItemCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    sku = data.get("sku") or None
+    item = create_stock_item(
+        tenant=tenant,
+        name=data["name"],
+        unit=data.get("unit", "pcs"),
+        sku=sku or None,
+        qty_on_hand=data.get("qty_on_hand", 0),
+        reorder_level=data.get("reorder_level", 0),
+        cost_per_unit=data.get("cost_per_unit"),
+        currency_code=data.get("currency_code"),
+    )
+    return Response(
+        envelope(data=StockItemSerializer(item).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def adjust_stock(request, item_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    try:
+        item = StockItem.objects.for_tenant(tenant).get(pk=item_id)
+    except StockItem.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="Stock item not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = StockAdjustSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        apply_stock_movement(
+            tenant=tenant,
+            stock_item=item,
+            kind=ser.validated_data["kind"],
+            qty_delta=ser.validated_data["qty_delta"],
+            reason=ser.validated_data.get("reason", ""),
+            request_id=rid or "",
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="stock_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    item.refresh_from_db()
+    return Response(envelope(data=StockItemSerializer(item).data, request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def low_stock(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    qs = selectors.list_low_stock(tenant)
+    return Response(
+        envelope(
+            data=StockItemSerializer(qs, many=True).data,
+            request_id=getattr(request, "request_id", None),
+        )
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def recipe_components(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        menu_item = request.query_params.get("menu_item")
+        qs = selectors.list_recipe_components(tenant, menu_item_id=menu_item or None)
+        return Response(
+            envelope(data=RecipeComponentSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = RecipeComponentCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        menu_item = MenuItem.objects.for_tenant(tenant).get(pk=data["menu_item_id"])
+        stock_item = StockItem.objects.for_tenant(tenant).get(pk=data["stock_item_id"])
+    except (MenuItem.DoesNotExist, StockItem.DoesNotExist):
+        return Response(
+            error_envelope(code="not_found", message="Menu or stock item not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    comp = link_recipe_component(
+        tenant=tenant,
+        menu_item=menu_item,
+        stock_item=stock_item,
+        qty_per_sale=data["qty_per_sale"],
+    )
+    comp = selectors.list_recipe_components(tenant).get(pk=comp.pk)
+    return Response(
+        envelope(data=RecipeComponentSerializer(comp).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )

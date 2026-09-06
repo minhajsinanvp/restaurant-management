@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.inventory.models import RecipeComponent, StockItem, StockMovement
+
+
+class StockItemSerializer(serializers.ModelSerializer):
+    is_low_stock = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = StockItem
+        fields = (
+            "id",
+            "name",
+            "sku",
+            "unit",
+            "qty_on_hand",
+            "reorder_level",
+            "cost_per_unit",
+            "currency_code",
+            "is_active",
+            "is_low_stock",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "sku", "created_at", "updated_at")
+
+
+class StockItemCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=255)
+    unit = serializers.CharField(required=False, max_length=16, default="pcs")
+    sku = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    qty_on_hand = serializers.DecimalField(
+        max_digits=14, decimal_places=3, required=False, default=0
+    )
+    reorder_level = serializers.DecimalField(
+        max_digits=14, decimal_places=3, required=False, default=0
+    )
+    cost_per_unit = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True
+    )
+    currency_code = serializers.CharField(required=False, max_length=3)
+
+
+class StockAdjustSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=StockMovement.Kind.choices)
+    qty_delta = serializers.DecimalField(max_digits=14, decimal_places=3)
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class RecipeComponentSerializer(serializers.ModelSerializer):
+    menu_item_name = serializers.CharField(source="menu_item.name", read_only=True)
+    stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)
+    stock_item_sku = serializers.CharField(source="stock_item.sku", read_only=True)
+
+    class Meta:
+        model = RecipeComponent
+        fields = (
+            "id",
+            "menu_item",
+            "menu_item_name",
+            "stock_item",
+            "stock_item_name",
+            "stock_item_sku",
+            "qty_per_sale",
+        )
+        read_only_fields = ("id",)
+
+
+class RecipeComponentCreateSerializer(serializers.Serializer):
+    menu_item_id = serializers.UUIDField()
+    stock_item_id = serializers.UUIDField()
+    qty_per_sale = serializers.DecimalField(max_digits=14, decimal_places=3)
