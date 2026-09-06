@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
-import { clearSession, getSession } from "@/lib/session";
+import { clearSession } from "@/lib/session";
+import { usePosSession } from "@/lib/usePosSession";
 import type { FloorRow, Order } from "@/lib/types";
 
 export default function FloorPage() {
@@ -14,7 +15,7 @@ export default function FloorPage() {
   const [rows, setRows] = useState<FloorRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const session = getSession();
+  const session = usePosSession();
 
   const load = useCallback(async () => {
     try {
@@ -31,14 +32,15 @@ export default function FloorPage() {
   }, [router]);
 
   useEffect(() => {
-    if (!getSession().token) {
+    if (!session.ready) return;
+    if (!session.token) {
       router.replace("/login");
       return;
     }
     void load();
     const t = window.setInterval(() => void load(), 8000);
     return () => window.clearInterval(t);
-  }, [load, router]);
+  }, [load, router, session.ready, session.token]);
 
   async function openTable(row: FloorRow) {
     if (row.table.status === "blocked") return;
@@ -79,7 +81,7 @@ export default function FloorPage() {
           <div>
             <strong>{brand.name}</strong>
             <span>
-              {session.slug || "—"} · {session.user?.email || "staff"}
+              {session.ready ? `${session.slug || "—"} · ${session.user?.email || "staff"}` : "…"}
             </span>
           </div>
         </div>

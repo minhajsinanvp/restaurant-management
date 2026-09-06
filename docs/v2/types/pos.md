@@ -31,9 +31,15 @@ Login resolves `username = "{slug}__{email}"`.
 
 ## Screens (slice 1)
 
-1. **Login** — tenant slug + email + password
+1. **Login** — shop code (`X-Tenant-Slug`) + email + password
 2. **Floor** — `GET /tables/floor/` tiles (free / occupied / reserved / blocked)
-3. **Ticket** — open or create order for a table; add catalog lines; send-kitchen; bill → pay cash → close invoice
+3. **Ticket** — open or create order for a table; add catalog lines; send-kitchen; bill → pay → close invoice
+
+## Screens (slice 2)
+
+- Pay method: `cash` | `upi` | `card` (manual UPI/card record)
+- Cancel ticket (releases table)
+- Fire-new: send kitchen again when pending lines exist after first fire
 
 ## Session storage (browser)
 
@@ -50,4 +56,4 @@ Dexie queue + `apps.sync` ingest. Slice 1 is online-only.
 
 ## Out of this slice
 
-- KDS display app, print agent, split bill, fire-new after kitchen, Dexie offline
+- KDS display app, print agent, split bill, Dexie offline

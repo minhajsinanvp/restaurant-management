@@ -70,3 +70,4 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Auth: `POST /api/v1/auth/login/` → DRF Token
 - Screens: login · floor · ticket (add / send-kitchen / bill+cash close)
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
+- Slice 2: cash|upi|card pay, cancel ticket, fire-new pending lines

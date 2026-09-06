@@ -143,23 +143,51 @@ def add_order_line(
 
 @transaction.atomic
 def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
+    """Fire pending lines to kitchen (first send or fire-new).
+
+    Pending lines become preparing so a later fire-new only sends new adds.
+    """
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
-    if order.status != Order.Status.OPEN:
-        raise ValueError("Only open orders can be sent to kitchen")
-    active = order.lines.exclude(status=OrderLine.Status.VOID)
-    if not active.exists():
-        raise ValueError("Order has no lines")
-    # Re-check stock before fire (another ticket may have reserved meanwhile)
-    for line in active.select_related("menu_item"):
+    if order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+        raise ValueError("Cannot send a closed order to kitchen")
+    pending = list(
+        order.lines.filter(status=OrderLine.Status.PENDING).select_related("menu_item")
+    )
+    if not pending:
+        raise ValueError("No pending lines to send")
+    for line in pending:
         assert_menu_qty_available(
             tenant=tenant,
             menu_item=line.menu_item,
             quantity=line.quantity,
             exclude_order_line_ids={line.id},
         )
+    for line in pending:
+        line.status = OrderLine.Status.PREPARING
+        line.save(update_fields=["status", "updated_at"])
     order.status = Order.Status.IN_KITCHEN
     order.save(update_fields=["status", "updated_at"])
+    return order
+
+
+@transaction.atomic
+def cancel_order(*, tenant: Tenant, order: Order) -> Order:
+    if order.tenant_id != tenant.id:
+        raise ValueError("Order tenant mismatch")
+    if order.status == Order.Status.BILLED:
+        raise ValueError("Cannot cancel a billed order")
+    if order.status == Order.Status.CANCELLED:
+        return order
+    if order.invoice_id:
+        raise ValueError("Cannot cancel order linked to an invoice")
+    order.status = Order.Status.CANCELLED
+    order.save(update_fields=["status", "updated_at"])
+    # Free soft-reserved stock: void active lines so they no longer reserve
+    order.lines.exclude(status=OrderLine.Status.VOID).update(
+        status=OrderLine.Status.VOID
+    )
+    release_table_if_idle(tenant=tenant, table=order.table)
     return order
 
 

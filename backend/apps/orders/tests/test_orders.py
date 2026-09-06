@@ -11,11 +11,14 @@ from apps.core.services import provision_trial_tenant
 from apps.orders.models import Order, OrderLine
 from apps.orders.services import (
     add_order_line,
+    cancel_order,
     create_invoice_from_order,
     create_order,
     send_to_kitchen,
     set_line_status,
 )
+from apps.tables.models import Table
+from apps.tables.services import create_table
 
 
 class OrdersTests(TestCase):
@@ -73,3 +76,32 @@ class OrdersTests(TestCase):
         a = create_order(tenant=self.tenant, client_uuid=cid)
         b = create_order(tenant=self.tenant, client_uuid=cid)
         self.assertEqual(a.id, b.id)
+
+    def test_fire_new_and_cancel_releases_table(self):
+        table = create_table(tenant=self.tenant, code="T9", name="Nine")
+        order = create_order(tenant=self.tenant, table=table)
+        add_order_line(
+            tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1")
+        )
+        send_to_kitchen(tenant=self.tenant, order=order)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.IN_KITCHEN)
+        self.assertEqual(
+            order.lines.filter(status=OrderLine.Status.PREPARING).count(), 1
+        )
+
+        add_order_line(
+            tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1")
+        )
+        self.assertEqual(order.lines.filter(status=OrderLine.Status.PENDING).count(), 1)
+        send_to_kitchen(tenant=self.tenant, order=order)
+        self.assertEqual(order.lines.filter(status=OrderLine.Status.PENDING).count(), 0)
+        self.assertEqual(
+            order.lines.filter(status=OrderLine.Status.PREPARING).count(), 2
+        )
+
+        cancel_order(tenant=self.tenant, order=order)
+        order.refresh_from_db()
+        table.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CANCELLED)
+        self.assertEqual(table.status, Table.Status.FREE)

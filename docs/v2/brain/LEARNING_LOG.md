@@ -92,3 +92,9 @@
 - Next.js `pos/` online-first: login, floor, ticket.
 - DRF Token auth endpoints under `/api/v1/auth/`.
 - `bootstrap_pos_demo` seeds democafe + 8 tables for local pilot.
+
+## 2026-09-06 — POS slice 2
+
+- `send-kitchen` fires pending lines only (marks them preparing) → fire-new works.
+- `POST .../cancel/` voids lines + frees table.
+- POS ticket: cash/UPI/card + optional UPI ref + cancel.

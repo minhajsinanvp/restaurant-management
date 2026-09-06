@@ -16,6 +16,7 @@ from apps.orders.serializers import (
 )
 from apps.orders.services import (
     add_order_line,
+    cancel_order,
     create_invoice_from_order,
     create_order,
     send_to_kitchen,
@@ -202,6 +203,34 @@ def send_kitchen(request, order_id):
         )
     try:
         send_to_kitchen(tenant=tenant, order=order)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def cancel(request, order_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    order = selectors.get_order(tenant, order_id)
+    if order is None:
+        return Response(
+            error_envelope(code="not_found", message="Order not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        cancel_order(tenant=tenant, order=order)
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),

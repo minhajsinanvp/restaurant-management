@@ -46,23 +46,24 @@ OrderLine {
 
 ## Flow
 
-1. Create **open** order (+ lines) → kitchen sees it as **in_kitchen** when sent  
-2. KDS: list orders/lines in `pending|preparing`  
-3. Mark line preparing → ready; order → ready when all active lines ready  
-4. Served → guest eating  
-5. **Bill:** create Invoice from order lines → link `invoice_id`, status `billed`  
-6. Stock deduct still happens on **invoice close** (Billing), not on kitchen send
+1. Create **open** order (+ lines) → send kitchen → **in_kitchen**
+2. Guest orders more → add lines (`pending`) → **send kitchen again** (fire-new: only pending lines)
+3. KDS: bump line preparing → ready; order → ready when all active lines ready/served
+4. **Cancel** (before bill) → status `cancelled`, release table if idle
+5. **Bill:** create Invoice from order lines → `billed` + free table
+6. Stock deduct on **invoice close** (Billing), not on kitchen send
 
-## API (this slice)
+## API
 
 - `GET/POST /api/v1/orders/`
 - `GET /api/v1/orders/<id>/`
 - `POST /api/v1/orders/<id>/lines/`
-- `POST /api/v1/orders/<id>/send-kitchen/` — open → in_kitchen
+- `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
+- `POST /api/v1/orders/<id>/cancel/` — cancel + release table
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }`
 - `GET /api/v1/orders/kds/` — kitchen queue
 - `POST /api/v1/orders/<id>/bill/` — create invoice from lines
 
 ## Out of this slice
 
-- Full table map / reservations, KOT print routing, course firing, split seats
+- KOT print routing, course firing, split seats, void-line PIN
