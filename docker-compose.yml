@@ -8,7 +8,8 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - meelmate_pg:/var/lib/postgresql/data
+      # Postgres 18+ images require mount at /var/lib/postgresql (not .../data)
+      - meelmate_pg:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U meelmate -d meelmate"]
       interval: 5s
