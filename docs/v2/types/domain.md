@@ -1,0 +1,78 @@
+# Domain types — MeelMate ERP V2
+
+Contracts before models. Field names map 1:1 to Django when coded.
+
+## Money
+
+```
+Money {
+  amount: Decimal          # never float
+  currency_code: string    # ISO 4217, e.g. "INR" — never hardcode ₹
+}
+```
+
+## Tenant
+
+```
+TenantStatus = "trial" | "active" | "expired" | "suspended"
+
+Tenant {
+  id: UUID
+  slug: string             # subdomain key
+  name: string
+  status: TenantStatus
+  plan_id: UUID | null
+  timezone: string         # e.g. "Asia/Kolkata"
+  currency_code: string    # default "INR"
+  trial_ends_at: datetime | null
+  created_at: datetime
+}
+```
+
+## Plan / PlanFeature
+
+```
+Plan {
+  id: UUID
+  code: string             # "basic" | "standard" | "enterprise" | "pro_trial"
+  name: string
+  is_active: bool
+}
+
+PlanFeature {
+  plan_id: UUID
+  feature_key: string      # e.g. "billing.pos", "orders.kds", "hr.biometric"
+  enabled: bool
+}
+```
+
+## User
+
+```
+UserRole = "owner" | "manager" | "cashier" | "waiter" | "kitchen" | "staff"
+
+User {
+  id: UUID
+  tenant_id: UUID
+  username: string         # globally unique: "{tenant.slug}__{email}" (Django USERNAME_FIELD)
+  email: string            # unique per tenant only
+  role: UserRole
+  is_active: bool
+  password_hash: string    # never expose in API
+}
+```
+
+## TaxProfile (pluggable)
+
+```
+TaxProfile {
+  id: UUID
+  tenant_id: UUID
+  code: string             # e.g. "IN_GST"
+  rules: opaque            # GST slabs now; VAT later — same interface
+}
+```
+
+## TenantAware
+
+Every tenant-scoped model includes `tenant_id` and is filtered by request tenant middleware.

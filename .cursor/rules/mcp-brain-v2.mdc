@@ -1,0 +1,43 @@
+---
+description: MeelMate ERP V2 — MCP Brain & docs (orphan branch v2/foundation)
+alwaysApply: true
+---
+
+# MeelMate ERP V2 — Brain
+
+Product is **MeelMate** (same brand/logos as v1). Architecture is V2 scratch rebuild.
+
+## Before wide exploration
+
+Read file brain first (MCP Brain may be offline):
+
+- `docs/v2/brain/PROJECT.md`
+- `docs/v2/brain/ARCHITECTURE.md`
+- `docs/v2/brain/TIERS.md`
+- `docs/v2/brain/CORE.md`
+- `docs/v2/brain/LEARNING_LOG.md`
+- `docs/v2/types/domain.md`
+- `docs/v2/types/api-envelope.md`
+
+When `user-brain-codesap` is available, use entities:
+
+- **MeelMate ERP V2 Project**
+- **MeelMate ERP V2 Architecture**
+- **MeelMate ERP V2 Tiers**
+- **MeelMate ERP V2 Core**
+- **MeelMate ERP V2 Learning Log**
+
+Update both file mirror and MCP via `add_observations` when durable facts change.
+
+## Workflow
+
+1. Explain concept
+2. Update types under `docs/v2/types/`
+3. Build smallest code slice
+4. Append `LEARNING_LOG.md`
+
+## Do not
+
+- Copy v1 OrderMate app code from `staging` unless user explicitly asks
+- Merge `v2/foundation` into `staging` without explicit ask
+- Hardcode plan checks — use `PlanFeature`

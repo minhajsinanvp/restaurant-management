@@ -1,0 +1,25 @@
+# MeelMate ERP V2 Core (living)
+
+## Models (Sprint 1)
+
+- `Tenant` — status (trial/active/expired), plan, timezone, currency_code, trial_ends_at
+- `TenantAwareModel` — abstract; `tenant` FK + scoped manager
+- `User` — custom user; belongs to tenant; role; `username` = `{slug}__{email}` (Django USERNAME_FIELD)
+- `Plan` / `PlanFeature` — feature keys enabled per plan
+- `AuditLog` stub — actor, action, object refs, request_id
+- Sync stubs — client UUID idempotency contract only
+
+## Middleware
+
+- Tenant resolution (subdomain / header for now)
+- Correlation ID (`X-Request-ID`) on request + logs + error responses
+
+## API
+
+- Base path: `/api/v1/`
+- Envelope: see `docs/v2/types/api-envelope.md`
+- Health: `/health/` and later per-module `/health/<module>/`
+
+## Logging
+
+JSON structured logs via `structlog` (or python-json-logger). Correlation id on every line.

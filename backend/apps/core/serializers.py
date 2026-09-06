@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from apps.core.models import Plan, PlanFeature, Tenant, User
+
+
+class PlanSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Plan
+        fields = ("id", "code", "name", "is_active")
+
+
+class PlanFeatureSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PlanFeature
+        fields = ("id", "plan", "feature_key", "enabled")
+
+
+class TenantSerializer(serializers.ModelSerializer):
+    plan_code = serializers.CharField(source="plan.code", read_only=True, allow_null=True)
+
+    class Meta:
+        model = Tenant
+        fields = (
+            "id",
+            "slug",
+            "name",
+            "status",
+            "plan",
+            "plan_code",
+            "timezone",
+            "currency_code",
+            "trial_ends_at",
+            "created_at",
+        )
+        read_only_fields = ("id", "created_at")
+
+
+class UserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "email", "role", "is_active", "tenant", "date_joined")
+        read_only_fields = ("id", "date_joined")

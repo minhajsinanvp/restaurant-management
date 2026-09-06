@@ -1,0 +1,154 @@
+"""
+Core domain models — MeelMate ERP V2.
+
+See docs/v2/types/domain.md for the type contracts these implement.
+"""
+from __future__ import annotations
+
+import uuid
+
+from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.db import models
+from django.utils import timezone
+
+
+class Plan(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    code = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=128)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["code"]
+
+    def __str__(self) -> str:
+        return self.code
+
+
+class PlanFeature(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name="features")
+    feature_key = models.CharField(max_length=128)
+    enabled = models.BooleanField(default=True)
+
+    class Meta:
+        unique_together = ("plan", "feature_key")
+        ordering = ["feature_key"]
+
+    def __str__(self) -> str:
+        return f"{self.plan.code}:{self.feature_key}"
+
+
+class Tenant(models.Model):
+    class Status(models.TextChoices):
+        TRIAL = "trial", "Trial"
+        ACTIVE = "active", "Active"
+        EXPIRED = "expired", "Expired"
+        SUSPENDED = "suspended", "Suspended"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    slug = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.TRIAL
+    )
+    plan = models.ForeignKey(
+        Plan, null=True, blank=True, on_delete=models.SET_NULL, related_name="tenants"
+    )
+    timezone = models.CharField(max_length=64, default="Asia/Kolkata")
+    currency_code = models.CharField(max_length=3, default="INR")
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self) -> str:
+        return self.slug
+
+    def has_feature(self, feature_key: str) -> bool:
+        if not self.plan_id:
+            return False
+        return self.plan.features.filter(feature_key=feature_key, enabled=True).exists()
+
+
+class TenantQuerySet(models.QuerySet):
+    def for_tenant(self, tenant: Tenant | None):
+        if tenant is None:
+            return self.none()
+        return self.filter(tenant=tenant)
+
+
+class TenantManager(models.Manager.from_queryset(TenantQuerySet)):
+    def for_tenant(self, tenant: Tenant | None):
+        return self.get_queryset().for_tenant(tenant)
+
+
+class TenantAwareModel(models.Model):
+    """Abstract base: every tenant-scoped row carries tenant_id."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="%(class)ss")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = TenantManager()
+
+    class Meta:
+        abstract = True
+
+
+class UserManager(BaseUserManager):
+    def create_user(self, email: str, password: str | None = None, **extra):
+        if not email:
+            raise ValueError("Users must have an email address")
+        tenant = extra.get("tenant")
+        if tenant is None:
+            raise ValueError("Users must belong to a tenant")
+        email = self.normalize_email(email)
+        username = extra.pop("username", None) or f"{tenant.slug}__{email}"
+        user = self.model(email=email, username=username, **extra)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, email: str, password: str | None = None, **extra):
+        extra.setdefault("is_staff", True)
+        extra.setdefault("is_superuser", True)
+        extra.setdefault("role", User.Role.OWNER)
+        if not extra.get("tenant"):
+            raise ValueError("Superuser requires tenant")
+        return self.create_user(email, password, **extra)
+
+
+class User(AbstractBaseUser, PermissionsMixin):
+    class Role(models.TextChoices):
+        OWNER = "owner", "Owner"
+        MANAGER = "manager", "Manager"
+        CASHIER = "cashier", "Cashier"
+        WAITER = "waiter", "Waiter"
+        KITCHEN = "kitchen", "Kitchen"
+        STAFF = "staff", "Staff"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="users")
+    # Globally unique login key: "{tenant.slug}__{email}" (email unique per tenant only)
+    username = models.CharField(max_length=320, unique=True)
+    email = models.EmailField()
+    role = models.CharField(max_length=16, choices=Role.choices, default=Role.STAFF)
+    is_active = models.BooleanField(default=True)
+    is_staff = models.BooleanField(default=False)
+    date_joined = models.DateTimeField(default=timezone.now)
+
+    objects = UserManager()
+
+    USERNAME_FIELD = "username"
+    REQUIRED_FIELDS = ["email"]
+
+    class Meta:
+        unique_together = ("tenant", "email")
+        ordering = ["email"]
+
+    def __str__(self) -> str:
+        return f"{self.email}@{self.tenant.slug}"
