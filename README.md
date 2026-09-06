@@ -6,6 +6,7 @@ Scratch rebuild on orphan branch `v2/foundation`. Same product brand (**MeelMate
 - Brain mirror: `docs/v2/brain/`
 - Types: `docs/v2/types/`
 - Setup: `docs/v2/SETUP.md`
+- **Docker (start/stop/rebuild):** [`DOCKER.md`](DOCKER.md)
 - Versions: `docs/v2/VERSIONS.md` (Django 5.2 LTS, Postgres 18, Redis 8, Python 3.13)
 - Config: `backend/config/local_settings.py` (gitignored; Postgres — copy from `*.example.py`)
 - Logo: `brand/meelmate-logo.png`
