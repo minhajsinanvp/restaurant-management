@@ -17,6 +17,7 @@ backend/
     subscriptions/  # SaaS plan/trial (later)
     catalog/ inventory/ billing/ orders/ tables/
     hr/ biometric/ waste/ reporting/
+pos/                # Next.js staff POS (login / floor / ticket)
 ```
 
 ## Module template (every app)

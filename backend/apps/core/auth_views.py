@@ -1,0 +1,85 @@
+"""Staff auth for POS / mobile — TokenAuthentication."""
+from __future__ import annotations
+
+from django.contrib.auth import authenticate
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+
+from apps.core.exceptions import envelope, error_envelope
+from apps.core.selectors import list_enabled_features
+from apps.core.serializers import TenantSerializer, UserSerializer
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def login(request):
+    rid = getattr(request, "request_id", None)
+    tenant = getattr(request, "tenant", None)
+    if tenant is None:
+        return Response(
+            error_envelope(
+                code="tenant_required",
+                message="X-Tenant-Slug header required",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    email = (request.data.get("email") or "").strip().lower()
+    password = request.data.get("password") or ""
+    if not email or not password:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message="email and password required",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    username = f"{tenant.slug}__{email}"
+    user = authenticate(request, username=username, password=password)
+    if user is None or not user.is_active or user.tenant_id != tenant.id:
+        return Response(
+            error_envelope(
+                code="auth_failed",
+                message="Invalid credentials",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response(
+        envelope(
+            data={
+                "token": token.key,
+                "user": UserSerializer(user).data,
+            },
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def logout(request):
+    rid = getattr(request, "request_id", None)
+    Token.objects.filter(user=request.user).delete()
+    return Response(envelope(data={"logged_out": True}, request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def me(request):
+    rid = getattr(request, "request_id", None)
+    tenant = getattr(request, "tenant", None) or request.user.tenant
+    data = {
+        "user": UserSerializer(request.user).data,
+        "tenant": TenantSerializer(tenant).data,
+        "features": list_enabled_features(tenant),
+    }
+    return Response(envelope(data=data, request_id=rid))

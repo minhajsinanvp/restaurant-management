@@ -86,3 +86,9 @@
 
 - Table + Reservation; floor API with current open order.
 - Order.table FK; occupy on seat, release when billed (no other active orders).
+
+## 2026-09-06 — POS shell
+
+- Next.js `pos/` online-first: login, floor, ticket.
+- DRF Token auth endpoints under `/api/v1/auth/`.
+- `bootstrap_pos_demo` seeds democafe + 8 tables for local pilot.

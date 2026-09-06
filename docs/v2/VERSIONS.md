@@ -11,6 +11,7 @@ No betas in prod. No SQLite. Re-check this file when bumping majors.
 | PostgreSQL | **18** (alpine) | Latest stable major (not 15/16 leftovers on your machine) |
 | Redis | **8** (alpine) | Latest stable major |
 | Gunicorn / Celery / psycopg3 | current minors | See `requirements.txt` |
+| Next.js (POS) | **15.x** | App Router; React 19 |
 
 ## Images
 

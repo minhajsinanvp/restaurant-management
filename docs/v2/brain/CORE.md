@@ -62,3 +62,11 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.tables` — Table, Reservation; floor snapshot
 - Types: `docs/v2/types/tables.md`
 - Occupy on order create; free when last active order billed
+
+## POS (staff client)
+
+- Package: `pos/` — Next.js App Router
+- Types: `docs/v2/types/pos.md`
+- Auth: `POST /api/v1/auth/login/` → DRF Token
+- Screens: login · floor · ticket (add / send-kitchen / bill+cash close)
+- Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345

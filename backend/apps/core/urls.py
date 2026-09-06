@@ -1,8 +1,11 @@
 from django.urls import path
 
-from apps.core import views
+from apps.core import auth_views, views
 
 urlpatterns = [
+    path("auth/login/", auth_views.login, name="auth-login"),
+    path("auth/logout/", auth_views.logout, name="auth-logout"),
+    path("auth/me/", auth_views.me, name="auth-me"),
     path("tenant/me/", views.me_tenant, name="tenant-me"),
     path("features/probe/", views.FeatureProbeView.as_view(), name="feature-probe"),
 ]

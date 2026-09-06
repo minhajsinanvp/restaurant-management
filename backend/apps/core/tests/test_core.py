@@ -54,3 +54,47 @@ class TenantFeatureTests(TestCase):
         self.assertTrue(created1)
         self.assertFalse(created2)
         self.assertEqual(row1.id, row2.id)
+
+
+class AuthTokenTests(TestCase):
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="authcafe",
+            name="Auth Cafe",
+            owner_email="owner@authcafe.test",
+            password="pass12345",
+        )
+        self.client = APIClient()
+
+    def test_login_logout_me(self):
+        res = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "owner@authcafe.test", "password": "pass12345"},
+            format="json",
+            HTTP_X_TENANT_SLUG="authcafe",
+        )
+        self.assertEqual(res.status_code, 200)
+        token = res.data["data"]["token"]
+        self.assertTrue(token)
+
+        me = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.data["data"]["user"]["email"], "owner@authcafe.test")
+
+        out = self.client.post(
+            "/api/v1/auth/logout/",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(out.status_code, 200)
+
+        me2 = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(me2.status_code, 401)

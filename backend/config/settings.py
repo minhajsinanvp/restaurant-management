@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "rest_framework.authtoken",
     "corsheaders",
     "apps.core",
     "apps.catalog",
@@ -111,6 +112,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.TokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -158,6 +160,14 @@ except ImportError:
     pass
 
 # Derived after local_settings so DEBUG / broker overrides apply
-CORS_ALLOW_ALL_ORIGINS = DEBUG
+from corsheaders.defaults import default_headers
+
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "x-tenant-slug",
+    "x-request-id",
+)
+if DEBUG:
+    CORS_ALLOW_ALL_ORIGINS = True
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 LOGGING["root"]["level"] = LOG_LEVEL

@@ -1,0 +1,71 @@
+"""Seed a demo cafe for local POS: tenant, feature flag, floor tables."""
+from __future__ import annotations
+
+from django.core.management.base import BaseCommand
+
+from apps.core.models import PlanFeature, Tenant
+from apps.core.services import provision_trial_tenant
+from apps.tables.models import Table
+from apps.tables.services import create_table
+
+
+class Command(BaseCommand):
+    help = "Create democafe tenant + sample tables for POS (idempotent)."
+
+    def handle(self, *args, **options):
+        slug = "democafe"
+        tenant = Tenant.objects.filter(slug=slug).first()
+        if tenant is None:
+            tenant = provision_trial_tenant(
+                slug=slug,
+                name="Demo Cafe",
+                owner_email="owner@democafe.test",
+                password="pass12345",
+            )
+            self.stdout.write(self.style.SUCCESS(f"Created tenant {slug}"))
+        else:
+            self.stdout.write(f"Tenant {slug} already exists")
+
+        PlanFeature.objects.get_or_create(
+            plan=tenant.plan,
+            feature_key="billing.pos",
+            defaults={"enabled": True},
+        )
+        PlanFeature.objects.get_or_create(
+            plan=tenant.plan,
+            feature_key="tables.floor",
+            defaults={"enabled": True},
+        )
+        PlanFeature.objects.get_or_create(
+            plan=tenant.plan,
+            feature_key="orders.kds",
+            defaults={"enabled": True},
+        )
+
+        codes = [
+            ("T1", "Window 1", 2),
+            ("T2", "Window 2", 2),
+            ("T3", "Hall 3", 4),
+            ("T4", "Hall 4", 4),
+            ("T5", "Family 5", 6),
+            ("T6", "Family 6", 6),
+            ("T7", "Patio 7", 4),
+            ("T8", "Patio 8", 4),
+        ]
+        created = 0
+        for i, (code, name, capacity) in enumerate(codes):
+            if Table.objects.for_tenant(tenant).filter(code=code).exists():
+                continue
+            create_table(
+                tenant=tenant, code=code, name=name, capacity=capacity, sort_order=i
+            )
+            created += 1
+
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"POS demo ready. tables_added={created}\n"
+                f"  slug={slug}\n"
+                f"  email=owner@democafe.test\n"
+                f"  password=pass12345"
+            )
+        )

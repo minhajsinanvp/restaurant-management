@@ -1,0 +1,96 @@
+"use client";
+
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
+
+import { api, ApiError } from "@/lib/api";
+import { brand } from "@/lib/brand";
+import { getSession, setSession, type PosUser } from "@/lib/session";
+
+type LoginData = { token: string; user: PosUser };
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [slug, setSlug] = useState("democafe");
+  const [email, setEmail] = useState("owner@democafe.test");
+  const [password, setPassword] = useState("pass12345");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (getSession().token) router.replace("/floor");
+  }, [router]);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await api<LoginData>("/auth/login/", {
+        method: "POST",
+        auth: false,
+        slug: slug.trim().toLowerCase(),
+        body: { email: email.trim(), password },
+      });
+      setSession(slug.trim().toLowerCase(), data.token, data.user);
+      router.replace("/floor");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Login failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="login-stage">
+      <form className="panel login-card" onSubmit={onSubmit}>
+        <div className="logo-row">
+          <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
+          <div>
+            <h1>{brand.name}</h1>
+            <p className="muted" style={{ margin: 0 }}>
+              Staff POS · floor & tickets
+            </p>
+          </div>
+        </div>
+        {error ? <div className="error">{error}</div> : null}
+        <div className="field">
+          <label htmlFor="slug">Shop slug</label>
+          <input
+            id="slug"
+            value={slug}
+            onChange={(e) => setSlug(e.target.value)}
+            autoComplete="organization"
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        </div>
+        <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
+          {busy ? "Signing in…" : "Open floor"}
+        </button>
+      </form>
+    </div>
+  );
+}

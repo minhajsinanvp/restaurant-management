@@ -1,0 +1,53 @@
+# POS types — MeelMate ERP V2
+
+Staff floor / take-order client. Consumes Core auth, Tables, Catalog, Orders, Billing.
+
+Feature key: `billing.pos`
+
+## Client
+
+```
+PosApp {
+  package: "pos/"          # Next.js App Router PWA (online-first slice)
+  api_base: string         # e.g. http://127.0.0.1:8000/api/v1
+  tenant_slug: string      # X-Tenant-Slug on every call
+  auth_token: string       # DRF Token (Authorization: Token …)
+}
+```
+
+## Auth (API)
+
+```
+POST /api/v1/auth/login/
+  headers: X-Tenant-Slug
+  body: { email, password }
+  → { token, user: { id, email, role } }
+
+POST /api/v1/auth/logout/   # auth required — deletes token
+GET  /api/v1/auth/me/       # auth required — current user + tenant summary
+```
+
+Login resolves `username = "{slug}__{email}"`.
+
+## Screens (slice 1)
+
+1. **Login** — tenant slug + email + password
+2. **Floor** — `GET /tables/floor/` tiles (free / occupied / reserved / blocked)
+3. **Ticket** — open or create order for a table; add catalog lines; send-kitchen; bill → pay cash → close invoice
+
+## Session storage (browser)
+
+```
+localStorage:
+  meelmate.pos.tenant_slug
+  meelmate.pos.token
+  meelmate.pos.user   # JSON snapshot
+```
+
+## Offline (later)
+
+Dexie queue + `apps.sync` ingest. Slice 1 is online-only.
+
+## Out of this slice
+
+- KDS display app, print agent, split bill, fire-new after kitchen, Dexie offline

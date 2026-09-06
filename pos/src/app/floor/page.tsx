@@ -1,0 +1,136 @@
+"use client";
+
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+
+import { api, ApiError } from "@/lib/api";
+import { brand } from "@/lib/brand";
+import { clearSession, getSession } from "@/lib/session";
+import type { FloorRow, Order } from "@/lib/types";
+
+export default function FloorPage() {
+  const router = useRouter();
+  const [rows, setRows] = useState<FloorRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const session = getSession();
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<FloorRow[]>("/tables/floor/");
+      setRows(data);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Could not load floor");
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (!getSession().token) {
+      router.replace("/login");
+      return;
+    }
+    void load();
+    const t = window.setInterval(() => void load(), 8000);
+    return () => window.clearInterval(t);
+  }, [load, router]);
+
+  async function openTable(row: FloorRow) {
+    if (row.table.status === "blocked") return;
+    setBusyId(row.table.id);
+    setError(null);
+    try {
+      if (row.current_order_id) {
+        router.push(`/table/${row.table.id}?order=${row.current_order_id}`);
+        return;
+      }
+      const order = await api<Order>("/orders/", {
+        method: "POST",
+        body: { table_id: row.table.id },
+      });
+      router.push(`/table/${row.table.id}?order=${order.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not open table");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function logout() {
+    try {
+      await api("/auth/logout/", { method: "POST" });
+    } catch {
+      /* ignore */
+    }
+    clearSession();
+    router.replace("/login");
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <Image src={brand.logoSrc} alt="" width={36} height={36} />
+          <div>
+            <strong>{brand.name}</strong>
+            <span>
+              {session.slug || "—"} · {session.user?.email || "staff"}
+            </span>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem" }}>
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            Refresh
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <main className="main">
+        <h1
+          style={{
+            fontFamily: "var(--font-display), sans-serif",
+            letterSpacing: "0.04em",
+            marginTop: 0,
+          }}
+        >
+          Floor
+        </h1>
+        <p className="muted" style={{ marginTop: "-0.4rem" }}>
+          Tap a free table to open a ticket. Occupied tables reopen the live order.
+        </p>
+        {error ? (
+          <div className="error" style={{ marginTop: "1rem" }}>
+            {error}
+          </div>
+        ) : null}
+        <div className="floor-grid" style={{ marginTop: "1.1rem" }}>
+          {rows.map((row) => (
+            <button
+              key={row.table.id}
+              type="button"
+              className="table-tile"
+              data-status={row.table.status}
+              disabled={row.table.status === "blocked" || busyId === row.table.id}
+              onClick={() => void openTable(row)}
+            >
+              <div className="code">{row.table.code}</div>
+              <div className="muted">{row.table.display_name}</div>
+              <div className="muted">{row.table.capacity} seats</div>
+              {row.current_order_number ? (
+                <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
+              ) : null}
+              <div className="status">{row.table.status}</div>
+            </button>
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}
