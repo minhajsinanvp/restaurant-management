@@ -107,3 +107,8 @@
 ## 2026-09-06 — KDS board
 
 - `kds/` on :3002 — kitchen tickets, poll 4s, bump preparing→ready→served.
+
+## 2026-09-06 — Thin day report
+
+- `apps.reporting` day endpoint; tenant TZ date bounds.
+- Admin `/reports` shows sales, cash/UPI/card, top items, open tables/orders.

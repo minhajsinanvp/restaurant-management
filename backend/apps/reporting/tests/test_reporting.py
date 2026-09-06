@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.test import TestCase
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
+
+from apps.billing.services import (
+    add_invoice_line,
+    close_invoice,
+    create_invoice,
+    record_payment,
+)
+from apps.catalog.models import MenuItem
+from apps.core.models import User
+from apps.core.services import provision_trial_tenant
+from apps.reporting.services import build_day_report
+
+
+class DayReportTests(TestCase):
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="rptcafe",
+            name="Rpt Cafe",
+            owner_email="owner@rptcafe.test",
+            password="pass12345",
+        )
+        self.user = User.objects.get(email="owner@rptcafe.test")
+        self.token = Token.objects.create(user=self.user)
+        self.biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        self.client = APIClient()
+
+    def test_day_report_after_close(self):
+        inv = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        inv.refresh_from_db()
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="cash", amount=inv.total
+        )
+        close_invoice(tenant=self.tenant, invoice=inv)
+
+        report = build_day_report(tenant=self.tenant)
+        self.assertEqual(report["closed_invoices"], 1)
+        self.assertEqual(report["payments_by_method"]["cash"], inv.total)
+        self.assertGreaterEqual(len(report["top_items"]), 1)
+
+        res = self.client.get(
+            "/api/v1/reporting/day/",
+            HTTP_X_TENANT_SLUG="rptcafe",
+            HTTP_AUTHORIZATION=f"Token {self.token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["closed_invoices"], 1)
+        self.assertEqual(res.data["data"]["currency_code"], "INR")

@@ -35,4 +35,4 @@ Separate from POS session keys so staff + manager can use same browser.
 
 ## Out of this slice
 
-- Edit/delete APIs, variants editor, inventory UI, reports, staff invite, KDS
+- Edit/delete APIs, variants editor, inventory UI, staff invite

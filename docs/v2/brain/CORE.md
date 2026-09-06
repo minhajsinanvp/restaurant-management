@@ -83,3 +83,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Package: `kds/` — Next.js on port **3002**
 - Types: `docs/v2/types/kds.md`
 - Board polls `/orders/kds/`; bump line preparing → ready → served
+
+## Reporting
+
+- App: `apps.reporting` — `GET /api/v1/reporting/day/`
+- Types: `docs/v2/types/reporting.md`
+- Admin UI `/reports` — closed sales, pay mix, top items, open floor counts
