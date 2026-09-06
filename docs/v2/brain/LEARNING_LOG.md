@@ -45,3 +45,8 @@
 
 - Dropped SQLite defaults. Laptop uses Postgres on `127.0.0.1` (Compose `db` or local install).
 - Avoids “works on SQLite, breaks on Postgres” surprises at deploy.
+
+## 2026-09-06 — Latest / LTS stack pins
+
+- Django **5.2 LTS**, Python **3.13**, Postgres **18-alpine**, Redis **8-alpine**.
+- Policy: `docs/v2/VERSIONS.md`. Drop old local images (`postgres:15`, `redis:7-alpine`).

@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: meelmate
       POSTGRES_USER: meelmate
@@ -16,7 +16,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     ports:
       - "6379:6379"
 
@@ -29,7 +29,6 @@ services:
       - "8000:8000"
     volumes:
       - ./backend:/app
-      # Secrets / DB host=db — file must exist on host (not in git)
       - ./backend/config/local_settings.py:/app/config/local_settings.py:ro
     depends_on:
       db:
