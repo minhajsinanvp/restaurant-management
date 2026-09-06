@@ -121,3 +121,13 @@
 
 - Dexie outbox + cache; prefer offline over print/biometric without hardware.
 - Flush replays HTTP then logs to `/sync/transactions/`.
+
+## 2026-09-06 — Offline harden
+
+- One `order.create` per table in outbox; `pendingTables` local hold.
+- Floor tile status `pending` + second tap ignored until sync clears hold.
+
+## 2026-09-06 — Staff users
+
+- Owner/manager create staff logins; deactivate without deleting.
+- Manager cannot create managers/owners.

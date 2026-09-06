@@ -48,7 +48,8 @@ OutboxEntry {
 
 - Banner: Offline · N queued · Syncing…  
 - Floor/menu read from cache when offline  
-- Create order / add line / send kitchen enqueue when network fails
+- Create order / add line / send kitchen enqueue when network fails  
+- **Pending table:** after offline `order.create`, tile shows `pending`; second tap ignored (one outbox job per table)
 
 ## Out of this slice
 

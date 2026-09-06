@@ -267,6 +267,9 @@ button {
 .table-tile[data-status="reserved"] .status {
   color: var(--reserved);
 }
+.table-tile[data-status="pending"] .status {
+  color: #b8892a;
+}
 .table-tile[data-status="blocked"] .status {
   color: var(--blocked);
 }

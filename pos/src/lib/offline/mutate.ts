@@ -1,10 +1,10 @@
 import { api, ApiError } from "@/lib/api";
 
-import { enqueueOutbox, newClientUuid } from "./outbox";
+import { enqueueOrderCreateForTable, enqueueOutbox, newClientUuid } from "./outbox";
+import { setPendingTable } from "./pendingTables";
 
 /**
  * Try live API. On network failure, enqueue for later flush.
- * Returns { data } or { queued: true, client_uuid }.
  */
 export async function mutateOrQueue<T>(opts: {
   path: string;
@@ -12,7 +12,11 @@ export async function mutateOrQueue<T>(opts: {
   body?: unknown;
   kind: string;
   client_uuid?: string;
-}): Promise<{ data: T; queued?: false } | { queued: true; client_uuid: string }> {
+  table_id?: string;
+}): Promise<
+  | { data: T; queued?: false }
+  | { queued: true; client_uuid: string; alreadyQueued?: boolean }
+> {
   const client_uuid = opts.client_uuid || newClientUuid();
   const body =
     opts.body && typeof opts.body === "object"
@@ -32,13 +36,25 @@ export async function mutateOrQueue<T>(opts: {
     const isNet =
       err instanceof ApiError && (err.status === 0 || err.code === "network_error");
     if (!isNet) throw err;
+
+    if (opts.kind === "order.create" && opts.table_id) {
+      const q = await enqueueOrderCreateForTable(opts.table_id);
+      return {
+        queued: true,
+        client_uuid: q.client_uuid,
+        alreadyQueued: q.alreadyQueued,
+      };
+    }
+
     await enqueueOutbox({
       client_uuid,
       method: opts.method || "POST",
       path: opts.path,
       body,
       kind: opts.kind,
+      table_id: opts.table_id ?? null,
     });
-    return { queued: true, client_uuid };
+    if (opts.table_id) await setPendingTable(opts.table_id, client_uuid);
+    return { queued: true, client_uuid, alreadyQueued: false };
   }
 }

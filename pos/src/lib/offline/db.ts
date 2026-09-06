@@ -11,27 +11,41 @@ export type OutboxRow = {
   path: string;
   body: unknown;
   kind: string;
+  table_id: string | null;
   status: OutboxStatus;
   last_error: string;
   created_at: string;
 };
 
 export type CacheMeta = {
-  id: string; // "pos"
+  id: string;
   menu_items: MenuItem[];
   floor: FloorRow[];
   cached_at: string;
 };
 
+/** Local seat hold while order.create waits in outbox. */
+export type PendingTable = {
+  table_id: string;
+  client_uuid: string;
+  created_at: string;
+};
+
 class PosOfflineDb extends Dexie {
   outbox!: EntityTable<OutboxRow, "id">;
   cache!: EntityTable<CacheMeta, "id">;
+  pendingTables!: EntityTable<PendingTable, "table_id">;
 
   constructor() {
     super("meelmate_pos_offline");
     this.version(1).stores({
       outbox: "++id, status, created_at, client_uuid",
       cache: "id",
+    });
+    this.version(2).stores({
+      outbox: "++id, status, created_at, client_uuid, table_id, kind",
+      cache: "id",
+      pendingTables: "table_id, client_uuid",
     });
   }
 }

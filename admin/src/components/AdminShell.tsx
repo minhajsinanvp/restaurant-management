@@ -48,6 +48,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <Link href="/reports" className={pathname.startsWith("/reports") ? "is-active" : ""}>
             Day report
           </Link>
+          <Link href="/staff" className={pathname.startsWith("/staff") ? "is-active" : ""}>
+            Staff
+          </Link>
           <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
             Sign out
           </button>

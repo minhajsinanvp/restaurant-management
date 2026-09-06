@@ -101,3 +101,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/offline.md`
 - Dexie cache (menu/floor) + outbox flush; `client_uuid` on order.create
 - Banner: Offline / queued / Sync now
+- Harden: pending table tile; one create per table (no double-tap queue)
+
+## Staff
+
+- Types: `docs/v2/types/staff.md`
+- `GET/POST /api/v1/staff/`, `POST .../active/`
+- Admin `/staff` — create waiter/kitchen/cashier/manager; deactivate

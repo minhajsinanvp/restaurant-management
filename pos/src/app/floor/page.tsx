@@ -9,6 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
 import { loadCache, saveCache } from "@/lib/offline/cache";
 import { mutateOrQueue } from "@/lib/offline/mutate";
+import { getPendingTable, listPendingTableIds } from "@/lib/offline/pendingTables";
 import { clearSession } from "@/lib/session";
 import { usePosSession } from "@/lib/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/types";
@@ -16,10 +17,16 @@ import type { FloorRow, MenuItem, Order } from "@/lib/types";
 export default function FloorPage() {
   const router = useRouter();
   const [rows, setRows] = useState<FloorRow[]>([]);
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const session = usePosSession();
+
+  const refreshPending = useCallback(async () => {
+    const ids = await listPendingTableIds();
+    setPendingIds(new Set(ids));
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -39,11 +46,13 @@ export default function FloorPage() {
       if (cached?.floor?.length) {
         setRows(cached.floor);
         setError("Offline — showing cached floor");
-        return;
+      } else {
+        setError(err instanceof ApiError ? err.message : "Could not load floor");
       }
-      setError(err instanceof ApiError ? err.message : "Could not load floor");
+    } finally {
+      await refreshPending();
     }
-  }, [router]);
+  }, [refreshPending, router]);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -62,6 +71,15 @@ export default function FloorPage() {
     setError(null);
     setNote(null);
     try {
+      const localPending = await getPendingTable(row.table.id);
+      if (localPending) {
+        setNote(
+          `Table ${row.table.code} already queued offline. Wait for sync — no second ticket.`,
+        );
+        await refreshPending();
+        return;
+      }
+
       if (row.current_order_id) {
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           setError("Reconnect to open an existing ticket");
@@ -70,14 +88,22 @@ export default function FloorPage() {
         router.push(`/table/${row.table.id}?order=${row.current_order_id}`);
         return;
       }
+
       const result = await mutateOrQueue<Order>({
         path: "/orders/",
         method: "POST",
         body: { table_id: row.table.id },
         kind: "order.create",
+        table_id: row.table.id,
       });
+
       if ("queued" in result && result.queued) {
-        setNote("Offline — new ticket queued. Will create when back online.");
+        await refreshPending();
+        setNote(
+          result.alreadyQueued
+            ? `Table ${row.table.code} already queued — second tap ignored.`
+            : `Offline — ${row.table.code} held pending. Syncs when online.`,
+        );
         return;
       }
       router.push(`/table/${row.table.id}?order=${result.data.id}`);
@@ -96,6 +122,11 @@ export default function FloorPage() {
     }
     clearSession();
     router.replace("/login");
+  }
+
+  function displayStatus(row: FloorRow): string {
+    if (pendingIds.has(row.table.id)) return "pending";
+    return row.table.status;
   }
 
   return (
@@ -131,7 +162,7 @@ export default function FloorPage() {
           Floor
         </h1>
         <p className="muted" style={{ marginTop: "-0.4rem" }}>
-          Tap a free table to open a ticket. Occupied tables reopen the live order.
+          Tap free table for ticket. Offline pending tables ignore a second tap.
         </p>
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>
@@ -147,24 +178,31 @@ export default function FloorPage() {
           </div>
         ) : null}
         <div className="floor-grid" style={{ marginTop: "1.1rem" }}>
-          {rows.map((row) => (
-            <button
-              key={row.table.id}
-              type="button"
-              className="table-tile"
-              data-status={row.table.status}
-              disabled={row.table.status === "blocked" || busyId === row.table.id}
-              onClick={() => void openTable(row)}
-            >
-              <div className="code">{row.table.code}</div>
-              <div className="muted">{row.table.display_name}</div>
-              <div className="muted">{row.table.capacity} seats</div>
-              {row.current_order_number ? (
-                <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
-              ) : null}
-              <div className="status">{row.table.status}</div>
-            </button>
-          ))}
+          {rows.map((row) => {
+            const status = displayStatus(row);
+            const isPending = status === "pending";
+            return (
+              <button
+                key={row.table.id}
+                type="button"
+                className="table-tile"
+                data-status={status}
+                disabled={row.table.status === "blocked" || busyId === row.table.id}
+                onClick={() => void openTable(row)}
+              >
+                <div className="code">{row.table.code}</div>
+                <div className="muted">{row.table.display_name}</div>
+                <div className="muted">{row.table.capacity} seats</div>
+                {row.current_order_number ? (
+                  <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
+                ) : null}
+                {isPending ? (
+                  <div style={{ fontWeight: 600 }}>Queued offline</div>
+                ) : null}
+                <div className="status">{status}</div>
+              </button>
+            );
+          })}
         </div>
       </main>
     </div>

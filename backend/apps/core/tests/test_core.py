@@ -98,3 +98,58 @@ class AuthTokenTests(TestCase):
             HTTP_AUTHORIZATION=f"Token {token}",
         )
         self.assertEqual(me2.status_code, 401)
+
+
+class StaffApiTests(TestCase):
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="staffcafe",
+            name="Staff Cafe",
+            owner_email="owner@staffcafe.test",
+            password="pass12345",
+        )
+        self.owner = User.objects.get(email="owner@staffcafe.test")
+        from rest_framework.authtoken.models import Token
+
+        self.token = Token.objects.create(user=self.owner)
+        self.client = APIClient()
+        self.auth = {
+            "HTTP_X_TENANT_SLUG": "staffcafe",
+            "HTTP_AUTHORIZATION": f"Token {self.token.key}",
+        }
+
+    def test_create_list_deactivate(self):
+        res = self.client.post(
+            "/api/v1/staff/",
+            {
+                "email": "waiter@staffcafe.test",
+                "password": "pass12345",
+                "role": "waiter",
+            },
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(res.status_code, 201)
+        uid = res.data["data"]["id"]
+
+        lst = self.client.get("/api/v1/staff/", **self.auth)
+        self.assertEqual(lst.status_code, 200)
+        emails = {u["email"] for u in lst.data["data"]}
+        self.assertIn("waiter@staffcafe.test", emails)
+
+        off = self.client.post(
+            f"/api/v1/staff/{uid}/active/",
+            {"is_active": False},
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(off.status_code, 200)
+        self.assertFalse(off.data["data"]["is_active"])
+
+        login = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "waiter@staffcafe.test", "password": "pass12345"},
+            format="json",
+            HTTP_X_TENANT_SLUG="staffcafe",
+        )
+        self.assertEqual(login.status_code, 401)
