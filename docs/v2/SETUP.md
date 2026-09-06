@@ -32,6 +32,8 @@ docker compose up --build
 curl -s http://127.0.0.1:8000/health/
 ```
 
+Command cheat sheet (up / down / rebuild / migrate): **[DOCKER.md](../../DOCKER.md)** at repo root.
+
 | Where API runs | `DATABASES["default"]["HOST"]` |
 |----------------|--------------------------------|
 | Laptop (`runserver`) | `127.0.0.1` |
