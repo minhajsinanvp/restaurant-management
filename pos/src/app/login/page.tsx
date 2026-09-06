@@ -56,7 +56,7 @@ export default function LoginPage() {
         </div>
         {error ? <div className="error">{error}</div> : null}
         <div className="field">
-          <label htmlFor="slug">Shop slug</label>
+          <label htmlFor="slug">Shop Code</label>
           <input
             id="slug"
             value={slug}
