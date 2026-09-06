@@ -6,10 +6,11 @@ from datetime import timedelta
 from django.utils import timezone
 
 from apps.core.models import Plan, Tenant, User
+from apps.catalog.services import seed_sample_menu
 
 
 def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: str) -> Tenant:
-    """Create trial tenant + owner. Sample menu seeding comes in Catalog sprint."""
+    """Create trial tenant + owner. Seeds a tiny sample menu."""
     plan, _ = Plan.objects.get_or_create(
         code="pro_trial",
         defaults={"name": "Pro Trial"},
@@ -28,4 +29,5 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
         role=User.Role.OWNER,
         is_staff=True,
     )
+    seed_sample_menu(tenant)
     return tenant

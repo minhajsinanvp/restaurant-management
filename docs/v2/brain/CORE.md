@@ -22,10 +22,17 @@
 
 ## Logging
 
-JSON structured logs via `structlog` (or python-json-logger). Correlation id on every line.
+JSON structured logs via python-json-logger. Correlation id on every line.
 
 ## Config
 
 - No `.env` as primary. `config/local_settings.py` (gitignored) overrides secrets/DB/keys.
 - Templates: `local_settings.example.py` (laptop, Postgres `@127.0.0.1`), `local_settings.docker.example.py` (Compose, Postgres `@db`).
 - **Postgres only** — no SQLite. Local and production share the same engine.
+
+## Catalog (Sprint 2 start)
+
+- App: `apps.catalog` — Category, MenuItem, MenuItemVariant
+- Types: `docs/v2/types/catalog.md`
+- APIs under `/api/v1/catalog/`
+- Trial provision seeds sample Starters/Mains menu
