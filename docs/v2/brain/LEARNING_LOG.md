@@ -17,6 +17,20 @@
 - Many small shops: cheapest ops, easy migrations, SaaS cross-tenant metrics.
 - Schema-per-tenant deferred until a client requires compliance isolation.
 
+## 2026-09-06 — Type-system-first workflow
+
+- Explain → write types/contracts → tiny code slice → update brain.
+- Prevents “vibe dump” of unknown code; learning stays explicit.
+
+## 2026-09-06 — Sprint 1 foundation landed
+
+- Django modular monolith: `apps.core`, `apps.audit`, `apps.sync`
+- `TenantAwareModel`, custom `User` + roles, `Plan`/`PlanFeature` + `HasPlanFeature`
+- Correlation ID middleware + JSON logging filter + API envelope
+- Sync ingest with `(tenant, client_uuid)` idempotency
+- Docker Compose: postgres + redis + api
+- Brand: MeelMate logo at `brand/meelmate-logo.png`
+
 ## 2026-09-06 — User.username composite
 
 - Django forces `USERNAME_FIELD` globally unique; email alone cannot be unique-per-tenant.
