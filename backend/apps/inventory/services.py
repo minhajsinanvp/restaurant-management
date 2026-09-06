@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from uuid import UUID
 
 from django.db import transaction
 from django.utils.text import slugify
@@ -87,6 +88,115 @@ def link_recipe_component(
     return obj
 
 
+def recipe_requirements(
+    *, tenant: Tenant, menu_item: MenuItem, quantity: Decimal
+) -> dict[UUID, Decimal]:
+    """stock_item_id → qty needed for this menu qty."""
+    need: dict[UUID, Decimal] = {}
+    components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
+    for comp in components:
+        need[comp.stock_item_id] = need.get(comp.stock_item_id, Decimal("0")) + (
+            comp.qty_per_sale * quantity
+        )
+    return need
+
+
+def reserved_stock_qty(
+    *,
+    tenant: Tenant,
+    stock_item_id: UUID,
+    exclude_order_line_ids: set[UUID] | None = None,
+) -> Decimal:
+    """
+    Qty held by tickets not yet stock-deducted.
+
+    Counts non-void lines on non-cancelled orders whose invoice is missing or still
+    open. Closed invoices already reduced qty_on_hand.
+    """
+    from apps.billing.models import Invoice
+    from apps.orders.models import Order, OrderLine
+
+    exclude_order_line_ids = exclude_order_line_ids or set()
+    reserved = Decimal("0")
+
+    lines = (
+        OrderLine.objects.for_tenant(tenant)
+        .exclude(status=OrderLine.Status.VOID)
+        .exclude(pk__in=exclude_order_line_ids)
+        .exclude(order__status=Order.Status.CANCELLED)
+        .select_related("order", "order__invoice")
+    )
+    for line in lines:
+        inv = line.order.invoice
+        if inv is not None and inv.status == Invoice.Status.CLOSED:
+            continue
+        comps = RecipeComponent.objects.for_tenant(tenant).filter(
+            menu_item_id=line.menu_item_id, stock_item_id=stock_item_id
+        )
+        for comp in comps:
+            reserved += comp.qty_per_sale * line.quantity
+
+    # Quick-bill path: open invoice lines with no linked order
+    from apps.billing.models import InvoiceLine
+    from apps.orders.models import Order as OrderModel
+
+    ordered_invoice_ids = set(
+        OrderModel.objects.for_tenant(tenant)
+        .exclude(invoice_id=None)
+        .values_list("invoice_id", flat=True)
+    )
+    ilines = (
+        InvoiceLine.objects.for_tenant(tenant)
+        .filter(invoice__status=Invoice.Status.OPEN)
+        .exclude(invoice_id__in=ordered_invoice_ids)
+    )
+    for iline in ilines:
+        comps = RecipeComponent.objects.for_tenant(tenant).filter(
+            menu_item_id=iline.menu_item_id, stock_item_id=stock_item_id
+        )
+        for comp in comps:
+            reserved += comp.qty_per_sale * iline.quantity
+
+    return reserved
+
+
+def available_stock_qty(*, tenant: Tenant, stock_item: StockItem) -> Decimal:
+    reserved = reserved_stock_qty(tenant=tenant, stock_item_id=stock_item.id)
+    return stock_item.qty_on_hand - reserved
+
+
+def assert_menu_qty_available(
+    *,
+    tenant: Tenant,
+    menu_item: MenuItem,
+    quantity: Decimal,
+    exclude_order_line_ids: set[UUID] | None = None,
+) -> None:
+    """
+    Block oversell: on_hand minus reserved must cover recipe needs.
+    Items with no recipe are not stock-gated.
+    """
+    if menu_item.tenant_id != tenant.id:
+        raise ValueError("Menu item belongs to another tenant")
+    needs = recipe_requirements(tenant=tenant, menu_item=menu_item, quantity=quantity)
+    if not needs:
+        return
+
+    for stock_item_id, need in needs.items():
+        item = StockItem.objects.for_tenant(tenant).get(pk=stock_item_id)
+        reserved = reserved_stock_qty(
+            tenant=tenant,
+            stock_item_id=stock_item_id,
+            exclude_order_line_ids=exclude_order_line_ids,
+        )
+        available = item.qty_on_hand - reserved
+        if need > available:
+            raise ValueError(
+                f"Insufficient stock for {item.name} "
+                f"(need {need} {item.unit}, available {available} {item.unit})"
+            )
+
+
 @transaction.atomic
 def deduct_for_menu_sale(
     *,
@@ -95,10 +205,7 @@ def deduct_for_menu_sale(
     quantity: Decimal = Decimal("1"),
     request_id: str = "",
 ) -> list[StockMovement]:
-    """
-    Called by Billing later. Deducts recipe stock × quantity.
-    Conflicts / oversell: raises ValueError — POS sync can flag for manager.
-    """
+    """Called by Billing on invoice close. Deducts from qty_on_hand."""
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item belongs to another tenant")
     movements: list[StockMovement] = []

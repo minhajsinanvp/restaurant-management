@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Tenant
-from apps.inventory.services import deduct_for_menu_sale
+from apps.inventory.services import assert_menu_qty_available, deduct_for_menu_sale
 from apps.billing.models import Invoice, InvoiceLine, Payment
 
 TWOPLACES = Decimal("0.01")
@@ -86,6 +86,7 @@ def add_invoice_line(
     quantity: Decimal = Decimal("1"),
     tax_rate: Decimal = Decimal("5.00"),
     variant: MenuItemVariant | None = None,
+    skip_stock_check: bool = False,
 ) -> InvoiceLine:
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
@@ -95,6 +96,11 @@ def add_invoice_line(
         raise ValueError("Menu item tenant mismatch")
     if variant and variant.item_id != menu_item.id:
         raise ValueError("Variant does not belong to menu item")
+
+    if not skip_stock_check:
+        assert_menu_qty_available(
+            tenant=tenant, menu_item=menu_item, quantity=quantity
+        )
 
     if variant:
         unit_price = variant.price

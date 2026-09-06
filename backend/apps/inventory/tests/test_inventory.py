@@ -81,6 +81,30 @@ class InventoryTests(TestCase):
         self.chicken.refresh_from_db()
         self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
 
+    def test_blocks_oversell_second_customer(self):
+        from apps.orders.services import add_order_line, create_order
+
+        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        # Only enough chicken for ONE plate
+        self.chicken.qty_on_hand = Decimal("0.250")
+        self.chicken.save(update_fields=["qty_on_hand"])
+        link_recipe_component(
+            tenant=self.tenant,
+            menu_item=biryani,
+            stock_item=self.chicken,
+            qty_per_sale=Decimal("0.250"),
+        )
+        o1 = create_order(tenant=self.tenant, table_label="T1")
+        add_order_line(
+            tenant=self.tenant, order=o1, menu_item=biryani, quantity=Decimal("1")
+        )
+        o2 = create_order(tenant=self.tenant, table_label="T2")
+        with self.assertRaises(ValueError) as ctx:
+            add_order_line(
+                tenant=self.tenant, order=o2, menu_item=biryani, quantity=Decimal("1")
+            )
+        self.assertIn("Insufficient stock", str(ctx.exception))
+
     def test_tenant_isolation(self):
         other = provision_trial_tenant(
             slug="otherinv",

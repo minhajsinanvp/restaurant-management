@@ -75,3 +75,9 @@
 - Order lifecycle open → kitchen → ready → billed.
 - KDS list; line status updates; `bill` creates Billing invoice from lines.
 - Stock still deducts on invoice close, not on send-kitchen.
+
+## 2026-09-06 — Anti-oversell
+
+- Soft-reserve: open order/invoice lines hold recipe qty until bill close.
+- Second customer cannot add biryani if first ticket already reserved last portion.
+- Items without recipe components still unconstrained.

@@ -10,6 +10,7 @@ from django.db.models import Max
 from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Tenant
+from apps.inventory.services import assert_menu_qty_available
 from apps.orders.models import Order, OrderLine
 
 
@@ -97,6 +98,10 @@ def add_order_line(
     if variant and variant.item_id != menu_item.id:
         raise ValueError("Variant does not belong to menu item")
 
+    assert_menu_qty_available(
+        tenant=tenant, menu_item=menu_item, quantity=quantity
+    )
+
     if variant:
         unit_price = variant.price
         name = f"{menu_item.name} ({variant.name})"
@@ -104,7 +109,7 @@ def add_order_line(
         unit_price = menu_item.base_price
         name = menu_item.name
 
-    return OrderLine.objects.create(
+    line = OrderLine.objects.create(
         tenant=tenant,
         order=order,
         menu_item=menu_item,
@@ -115,6 +120,14 @@ def add_order_line(
         kitchen_note=kitchen_note or "",
         status=OrderLine.Status.PENDING,
     )
+    if order.status in (
+        Order.Status.READY,
+        Order.Status.SERVED,
+    ):
+        # New items after ready → back to kitchen pipeline
+        order.status = Order.Status.IN_KITCHEN
+        order.save(update_fields=["status", "updated_at"])
+    return line
 
 
 @transaction.atomic
@@ -123,8 +136,17 @@ def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
         raise ValueError("Order tenant mismatch")
     if order.status != Order.Status.OPEN:
         raise ValueError("Only open orders can be sent to kitchen")
-    if not order.lines.exclude(status=OrderLine.Status.VOID).exists():
+    active = order.lines.exclude(status=OrderLine.Status.VOID)
+    if not active.exists():
         raise ValueError("Order has no lines")
+    # Re-check stock before fire (another ticket may have reserved meanwhile)
+    for line in active.select_related("menu_item"):
+        assert_menu_qty_available(
+            tenant=tenant,
+            menu_item=line.menu_item,
+            quantity=line.quantity,
+            exclude_order_line_ids={line.id},
+        )
     order.status = Order.Status.IN_KITCHEN
     order.save(update_fields=["status", "updated_at"])
     return order
@@ -179,6 +201,7 @@ def create_invoice_from_order(
             quantity=line.quantity,
             tax_rate=tax_rate,
             variant=line.variant,
+            skip_stock_check=True,  # already reserved by order lines
         )
 
     order.invoice = invoice

@@ -72,3 +72,11 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 - Full waste module UI/reporting (kind=`waste` movement is enough hook)
 - Auto deduct on bill close (Billing calls `deduct_for_menu_sale` later)
 - Multi-warehouse / branch stock
+
+## Anti-oversell
+
+Available = `qty_on_hand` − reserved by open tickets (order lines not void, order not
+cancelled, invoice missing or still open; plus quick-bill open invoice lines).
+
+`assert_menu_qty_available` runs on add order line / send kitchen / add invoice line.
+Menu items with **no recipe** are not stock-gated.
