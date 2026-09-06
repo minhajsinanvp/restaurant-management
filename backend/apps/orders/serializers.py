@@ -31,6 +31,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "id",
             "number",
             "status",
+            "table",
             "table_label",
             "client_uuid",
             "notes",
@@ -43,6 +44,7 @@ class OrderSerializer(serializers.ModelSerializer):
 
 
 class OrderCreateSerializer(serializers.Serializer):
+    table_id = serializers.UUIDField(required=False, allow_null=True)
     table_label = serializers.CharField(required=False, allow_blank=True, default="")
     notes = serializers.CharField(required=False, allow_blank=True, default="")
     client_uuid = serializers.UUIDField(required=False, allow_null=True)

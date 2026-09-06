@@ -55,4 +55,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - App: `apps.orders` — Order, OrderLine; KDS queue; bill → Invoice
 - Types: `docs/v2/types/orders.md`
-- `table_label` string only (Tables module later)
+- `table` FK + `table_label` snapshot
+
+## Tables
+
+- App: `apps.tables` — Table, Reservation; floor snapshot
+- Types: `docs/v2/types/tables.md`
+- Occupy on order create; free when last active order billed

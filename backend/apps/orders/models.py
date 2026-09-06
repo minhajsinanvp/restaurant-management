@@ -20,6 +20,13 @@ class Order(TenantAwareModel):
         max_length=16, choices=Status.choices, default=Status.OPEN
     )
     table_label = models.CharField(max_length=64, blank=True, default="")
+    table = models.ForeignKey(
+        "tables.Table",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="orders",
+    )
     client_uuid = models.UUIDField(null=True, blank=True)
     notes = models.TextField(blank=True, default="")
     invoice = models.ForeignKey(

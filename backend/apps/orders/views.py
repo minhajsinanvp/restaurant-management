@@ -21,6 +21,7 @@ from apps.orders.services import (
     send_to_kitchen,
     set_line_status,
 )
+from apps.tables.models import Table
 
 
 def _require_tenant(request):
@@ -69,7 +70,24 @@ def orders(request):
         return auth_err
     ser = OrderCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
-    order = create_order(tenant=tenant, **ser.validated_data)
+    data = ser.validated_data
+    table = None
+    table_id = data.pop("table_id", None)
+    if table_id:
+        try:
+            table = Table.objects.for_tenant(tenant).get(pk=table_id)
+        except Table.DoesNotExist:
+            return Response(
+                error_envelope(code="not_found", message="Table not found", request_id=rid),
+                status=status.HTTP_404_NOT_FOUND,
+            )
+    try:
+        order = create_order(tenant=tenant, table=table, **data)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     order = selectors.get_order(tenant, order.id)
     return Response(
         envelope(data=OrderSerializer(order).data, request_id=rid),

@@ -81,3 +81,8 @@
 - Soft-reserve: open order/invoice lines hold recipe qty until bill close.
 - Second customer cannot add biryani if first ticket already reserved last portion.
 - Items without recipe components still unconstrained.
+
+## 2026-09-06 — Tables module
+
+- Table + Reservation; floor API with current open order.
+- Order.table FK; occupy on seat, release when billed (no other active orders).

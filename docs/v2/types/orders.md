@@ -4,7 +4,7 @@ Kitchen + floor order lifecycle. Depends on Catalog. Can create Billing invoice 
 
 Feature key: `orders.kds`
 
-**Tables module later** — this slice only has optional `table_label` string (e.g. "T5"), not full Table model.
+Links to Tables via optional `table` FK; `table_label` still snapshotted for KDS/receipts.
 
 ## Order
 
@@ -16,7 +16,8 @@ Order {
   tenant_id: UUID
   number: string              # ORD-0001 per tenant
   status: OrderStatus
-  table_label: string         # free text until Tables module
+  table_id: UUID | null       # apps.tables.Table
+  table_label: string         # snapshot from table.code (or free text)
   client_uuid: UUID | null    # offline idempotency
   notes: string
   invoice_id: UUID | null     # set when billed

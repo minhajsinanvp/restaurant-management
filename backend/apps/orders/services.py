@@ -12,6 +12,8 @@ from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Tenant
 from apps.inventory.services import assert_menu_qty_available
 from apps.orders.models import Order, OrderLine
+from apps.tables.models import Table
+from apps.tables.services import occupy_table, release_table_if_idle
 
 
 def _next_order_number(tenant: Tenant) -> str:
@@ -62,6 +64,7 @@ def create_order(
     *,
     tenant: Tenant,
     table_label: str = "",
+    table: Table | None = None,
     notes: str = "",
     client_uuid: UUID | None = None,
 ) -> Order:
@@ -69,9 +72,17 @@ def create_order(
         existing = Order.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
         if existing:
             return existing
+    if table is not None:
+        if table.tenant_id != tenant.id:
+            raise ValueError("Table tenant mismatch")
+        if table.status == Table.Status.BLOCKED:
+            raise ValueError("Table is blocked")
+        occupy_table(tenant=tenant, table=table)
+        table_label = table.code
     return Order.objects.create(
         tenant=tenant,
         number=_next_order_number(tenant),
+        table=table,
         table_label=table_label or "",
         notes=notes or "",
         client_uuid=client_uuid,
@@ -207,4 +218,5 @@ def create_invoice_from_order(
     order.invoice = invoice
     order.status = Order.Status.BILLED
     order.save(update_fields=["invoice", "status", "updated_at"])
+    release_table_if_idle(tenant=tenant, table=order.table)
     return order
