@@ -19,6 +19,7 @@ backend/
     hr/ biometric/ waste/ reporting/
 pos/                # Next.js staff POS (login / floor / ticket)
 admin/              # Next.js shop admin (tables / menu) — :3001
+kds/                # Next.js kitchen display — :3002
 ```
 
 ## Module template (every app)

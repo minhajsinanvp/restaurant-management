@@ -103,3 +103,7 @@
 
 - `admin/` on :3001 — tables + menu create UI for owner/manager.
 - Separate localStorage keys from POS so both apps can stay logged in.
+
+## 2026-09-06 — KDS board
+
+- `kds/` on :3002 — kitchen tickets, poll 4s, bump preparing→ready→served.

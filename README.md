@@ -13,5 +13,6 @@ Scratch rebuild on orphan branch `v2/foundation`. Same product brand (**MeelMate
 - Backend: `backend/` (Django + DRF `/api/v1/`)
 - POS: `pos/` (staff floor — `:3000`, see `pos/README.md`)
 - Admin: `admin/` (tables + menu — `:3001`, see `admin/README.md`)
+- KDS: `kds/` (kitchen board — `:3002`, see `kds/README.md`)
 
 V1 on `staging` stays separate. Do not merge until intentional.

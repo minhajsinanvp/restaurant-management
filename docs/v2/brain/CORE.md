@@ -77,3 +77,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Package: `admin/` — Next.js on port **3001**
 - Types: `docs/v2/types/shop-admin.md`
 - Tables create + block/unblock; catalog categories + items create
+
+## KDS
+
+- Package: `kds/` — Next.js on port **3002**
+- Types: `docs/v2/types/kds.md`
+- Board polls `/orders/kds/`; bump line preparing → ready → served
