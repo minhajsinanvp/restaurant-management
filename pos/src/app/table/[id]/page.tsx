@@ -5,8 +5,11 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
+import { loadCache, saveCache } from "@/lib/offline/cache";
+import { mutateOrQueue } from "@/lib/offline/mutate";
 import { usePosSession } from "@/lib/usePosSession";
 import type { Invoice, MenuItem, Order } from "@/lib/types";
 
@@ -37,10 +40,18 @@ function TicketInner() {
       ]);
       setOrder(o);
       setMenu(items.filter((i) => i));
+      const cached = await loadCache();
+      await saveCache(items, cached?.floor || []);
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
+        return;
+      }
+      const cached = await loadCache();
+      if (cached?.menu_items?.length) {
+        setMenu(cached.menu_items);
+        setError("Offline — menu from cache; ticket needs reconnect to refresh");
         return;
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
@@ -89,15 +100,21 @@ function TicketInner() {
     setError(null);
     try {
       const variant = item.variants[0];
-      const updated = await api<Order>(`/orders/${order.id}/lines/`, {
+      const result = await mutateOrQueue<Order>({
+        path: `/orders/${order.id}/lines/`,
         method: "POST",
         body: {
           menu_item_id: item.id,
           variant_id: variant?.id ?? null,
           quantity: "1",
         },
+        kind: "order.add_line",
       });
-      setOrder(updated);
+      if ("queued" in result && result.queued) {
+        setNote("Offline — line queued. Syncs when online.");
+        return;
+      }
+      setOrder(result.data);
       setNote(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Add failed");
@@ -111,11 +128,17 @@ function TicketInner() {
     setBusy(true);
     setError(null);
     try {
-      const updated = await api<Order>(`/orders/${order.id}/send-kitchen/`, {
+      const result = await mutateOrQueue<Order>({
+        path: `/orders/${order.id}/send-kitchen/`,
         method: "POST",
         body: {},
+        kind: "order.send_kitchen",
       });
-      setOrder(updated);
+      if ("queued" in result && result.queued) {
+        setNote("Offline — send-kitchen queued.");
+        return;
+      }
+      setOrder(result.data);
       setNote(
         order.status === "open"
           ? "Sent to kitchen"
@@ -193,6 +216,7 @@ function TicketInner() {
 
   return (
     <div className="app-shell">
+      <OfflineBanner />
       <header className="topbar">
         <div className="brand-lockup">
           <Image src={brand.logoSrc} alt="" width={36} height={36} />

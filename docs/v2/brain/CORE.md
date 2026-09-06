@@ -95,3 +95,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/receipt.md`
 - `GET /api/v1/billing/invoices/<id>/receipt/`
 - POS `/receipt/[invoiceId]` — browser print stand-in for thermal
+
+## Offline (POS)
+
+- Types: `docs/v2/types/offline.md`
+- Dexie cache (menu/floor) + outbox flush; `client_uuid` on order.create
+- Banner: Offline / queued / Sync now

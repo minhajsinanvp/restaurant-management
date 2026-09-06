@@ -4,27 +4,41 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
+import { loadCache, saveCache } from "@/lib/offline/cache";
+import { mutateOrQueue } from "@/lib/offline/mutate";
 import { clearSession } from "@/lib/session";
 import { usePosSession } from "@/lib/usePosSession";
-import type { FloorRow, Order } from "@/lib/types";
+import type { FloorRow, MenuItem, Order } from "@/lib/types";
 
 export default function FloorPage() {
   const router = useRouter();
   const [rows, setRows] = useState<FloorRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const session = usePosSession();
 
   const load = useCallback(async () => {
     try {
-      const data = await api<FloorRow[]>("/tables/floor/");
-      setRows(data);
+      const [floor, menu] = await Promise.all([
+        api<FloorRow[]>("/tables/floor/"),
+        api<MenuItem[]>("/catalog/items/"),
+      ]);
+      setRows(floor);
+      await saveCache(menu, floor);
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
+        return;
+      }
+      const cached = await loadCache();
+      if (cached?.floor?.length) {
+        setRows(cached.floor);
+        setError("Offline — showing cached floor");
         return;
       }
       setError(err instanceof ApiError ? err.message : "Could not load floor");
@@ -46,16 +60,27 @@ export default function FloorPage() {
     if (row.table.status === "blocked") return;
     setBusyId(row.table.id);
     setError(null);
+    setNote(null);
     try {
       if (row.current_order_id) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setError("Reconnect to open an existing ticket");
+          return;
+        }
         router.push(`/table/${row.table.id}?order=${row.current_order_id}`);
         return;
       }
-      const order = await api<Order>("/orders/", {
+      const result = await mutateOrQueue<Order>({
+        path: "/orders/",
         method: "POST",
         body: { table_id: row.table.id },
+        kind: "order.create",
       });
-      router.push(`/table/${row.table.id}?order=${order.id}`);
+      if ("queued" in result && result.queued) {
+        setNote("Offline — new ticket queued. Will create when back online.");
+        return;
+      }
+      router.push(`/table/${row.table.id}?order=${result.data.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not open table");
     } finally {
@@ -75,6 +100,7 @@ export default function FloorPage() {
 
   return (
     <div className="app-shell">
+      <OfflineBanner />
       <header className="topbar">
         <div className="brand-lockup">
           <Image src={brand.logoSrc} alt="" width={36} height={36} />
@@ -110,6 +136,14 @@ export default function FloorPage() {
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>
             {error}
+          </div>
+        ) : null}
+        {note ? (
+          <div
+            className="panel"
+            style={{ marginTop: "1rem", background: "#dff3ec", color: "var(--mint)" }}
+          >
+            {note}
           </div>
         ) : null}
         <div className="floor-grid" style={{ marginTop: "1.1rem" }}>

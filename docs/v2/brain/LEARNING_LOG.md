@@ -116,3 +116,8 @@
 ## 2026-09-06 — Receipt preview
 
 - Browser-print slip after POS bill close; same payload later maps to ESC/POS.
+
+## 2026-09-06 — Offline POS slice
+
+- Dexie outbox + cache; prefer offline over print/biometric without hardware.
+- Flush replays HTTP then logs to `/sync/transactions/`.

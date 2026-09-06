@@ -52,7 +52,7 @@ localStorage:
 
 ## Offline (later)
 
-Dexie queue + `apps.sync` ingest. Slice 1 is online-only.
+Dexie queue + `apps.sync` ingest. **Slice landed:** see `docs/v2/types/offline.md` (POS cache + outbox).
 
 ## Out of this slice
 
