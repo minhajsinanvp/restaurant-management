@@ -1,6 +1,8 @@
 """Tables write logic."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -14,6 +16,10 @@ ACTIVE_ORDER_STATUSES = (
     Order.Status.READY,
     Order.Status.SERVED,
 )
+
+# Common restaurant practice (OpenTable / NRA-style defaults).
+HOLD_BEFORE_MINUTES = 15
+HOLD_AFTER_MINUTES = 15
 
 
 def create_table(
@@ -132,6 +138,7 @@ def occupy_table(*, tenant: Tenant, table: Table) -> Table:
         raise ValueError("Table tenant mismatch")
     if table.status == Table.Status.BLOCKED:
         raise ValueError("Table is blocked")
+    assert_table_openable_for_walk_in(tenant=tenant, table=table)
     table.status = Table.Status.OCCUPIED
     table.save(update_fields=["status", "updated_at"])
     return table
@@ -152,8 +159,60 @@ def release_table_if_idle(*, tenant: Tenant, table: Table | None) -> None:
         return
     if table.status == Table.Status.BLOCKED:
         return
+    # Keep reserved if a booked hold still active
+    hold = active_booked_hold(tenant=tenant, table=table)
+    if hold:
+        table.status = Table.Status.RESERVED
+        table.save(update_fields=["status", "updated_at"])
+        return
     table.status = Table.Status.FREE
     table.save(update_fields=["status", "updated_at"])
+
+
+def reservation_hold_bounds(starts_at):
+    """Early arrive window and late grace end."""
+    hold_from = starts_at - timedelta(minutes=HOLD_BEFORE_MINUTES)
+    hold_until = starts_at + timedelta(minutes=HOLD_AFTER_MINUTES)
+    return hold_from, hold_until
+
+
+def active_booked_hold(
+    *, tenant: Tenant, table: Table, now=None
+) -> Reservation | None:
+    """
+    Booked reservation that still owns the table (until late grace ends).
+    """
+    now = now or timezone.now()
+    qs = (
+        Reservation.objects.for_tenant(tenant)
+        .filter(table=table, status=Reservation.Status.BOOKED)
+        .order_by("starts_at")
+    )
+    for res in qs:
+        _from, until = reservation_hold_bounds(res.starts_at)
+        # Hold from booking: block walk-ins until grace ends
+        if now <= until:
+            return res
+    return None
+
+
+def assert_table_openable_for_walk_in(*, tenant: Tenant, table: Table) -> None:
+    hold = active_booked_hold(tenant=tenant, table=table)
+    if hold is None:
+        return
+    _from, until = reservation_hold_bounds(hold.starts_at)
+    raise ValueError(
+        f"Table reserved for {hold.guest_name} "
+        f"(hold until {until.astimezone().strftime('%H:%M')}). "
+        f"Mark Seated in Reservations first, or wait past {HOLD_AFTER_MINUTES} min grace."
+    )
+
+
+def capacity_warning(*, table: Table | None, party_size: int) -> bool:
+    """True when party exceeds seats — soft warn only, never blocks book."""
+    if table is None:
+        return False
+    return party_size > table.capacity
 
 
 def create_reservation(
@@ -168,16 +227,69 @@ def create_reservation(
     starts_at = starts_at or timezone.now()
     if table and table.tenant_id != tenant.id:
         raise ValueError("Table tenant mismatch")
+    if table and table.status == Table.Status.BLOCKED:
+        raise ValueError("Table is blocked")
+    if table and table.status == Table.Status.OCCUPIED:
+        raise ValueError("Table is occupied — pick another or leave unassigned")
+    name = (guest_name or "").strip()
+    if not name:
+        raise ValueError("Guest name required")
+    if party_size < 1:
+        raise ValueError("party_size must be ≥ 1")
+    # Soft capacity: party_size may exceed table.capacity (host judgment)
     res = Reservation.objects.create(
         tenant=tenant,
         table=table,
-        guest_name=guest_name,
+        guest_name=name[:128],
         party_size=party_size,
         starts_at=starts_at,
-        notes=notes or "",
+        notes=(notes or "").strip()[:255],
         status=Reservation.Status.BOOKED,
     )
     if table and table.status == Table.Status.FREE:
         table.status = Table.Status.RESERVED
         table.save(update_fields=["status", "updated_at"])
     return res
+
+
+def _release_table_if_only_booking(*, tenant: Tenant, table: Table | None) -> None:
+    if table is None:
+        return
+    if table.status not in (Table.Status.RESERVED, Table.Status.FREE):
+        return
+    still = active_booked_hold(tenant=tenant, table=table)
+    if still:
+        if table.status != Table.Status.RESERVED:
+            table.status = Table.Status.RESERVED
+            table.save(update_fields=["status", "updated_at"])
+        return
+    if table.status == Table.Status.RESERVED:
+        table.status = Table.Status.FREE
+        table.save(update_fields=["status", "updated_at"])
+
+
+@transaction.atomic
+def set_reservation_status(
+    *,
+    tenant: Tenant,
+    reservation: Reservation,
+    status: str,
+) -> Reservation:
+    if reservation.tenant_id != tenant.id:
+        raise ValueError("Reservation tenant mismatch")
+    if reservation.status != Reservation.Status.BOOKED:
+        raise ValueError("Only booked reservations can change status")
+    allowed = {
+        Reservation.Status.SEATED,
+        Reservation.Status.CANCELLED,
+        Reservation.Status.NO_SHOW,
+    }
+    if status not in allowed:
+        raise ValueError("Status must be seated, cancelled, or no_show")
+
+    reservation.status = status
+    reservation.save(update_fields=["status", "updated_at"])
+
+    # Seated / cancel / no_show: drop this booking's hold so POS can open (or free)
+    _release_table_if_only_booking(tenant=tenant, table=reservation.table)
+    return reservation

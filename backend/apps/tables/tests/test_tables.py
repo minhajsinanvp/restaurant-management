@@ -34,6 +34,8 @@ class TablesTests(TestCase):
         self.assertIsNone(floor.data["data"][0]["current_order_id"])
 
     def test_order_occupies_and_bill_frees(self):
+        from apps.billing.services import close_invoice, record_payment
+
         order = create_order(tenant=self.tenant, table=self.t5)
         self.t5.refresh_from_db()
         self.assertEqual(self.t5.status, Table.Status.OCCUPIED)
@@ -47,6 +49,17 @@ class TablesTests(TestCase):
             tenant=self.tenant, order=order, menu_item=biryani, quantity=Decimal("1")
         )
         create_invoice_from_order(tenant=self.tenant, order=order)
+        self.t5.refresh_from_db()
+        # Open bill keeps table occupied until invoice closed
+        self.assertEqual(self.t5.status, Table.Status.OCCUPIED)
+
+        order.refresh_from_db()
+        inv = order.invoice
+        assert inv is not None
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="cash", amount=inv.total
+        )
+        close_invoice(tenant=self.tenant, invoice=inv)
         self.t5.refresh_from_db()
         self.assertEqual(self.t5.status, Table.Status.FREE)
 
@@ -106,3 +119,109 @@ class TablesTests(TestCase):
         res = self.client.delete(f"/api/v1/tables/{self.t5.id}/", **auth)
         self.assertEqual(res.status_code, 400)
         self.assertIn("open ticket", res.data["error"]["message"].lower())
+
+    def test_reservation_create_and_cancel_frees_table(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from rest_framework.authtoken.models import Token
+
+        from apps.tables.models import Reservation, Table
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@tblcafe.test")
+        token, _ = Token.objects.get_or_create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "tblcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        starts = timezone.now().isoformat()
+        create = self.client.post(
+            "/api/v1/tables/reservations/",
+            {
+                "guest_name": "Asha",
+                "party_size": 4,
+                "starts_at": starts,
+                "table_id": str(self.t5.id),
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(create.status_code, 201)
+        self.assertEqual(create.data["data"]["status"], "booked")
+        self.t5.refresh_from_db()
+        self.assertEqual(self.t5.status, Table.Status.RESERVED)
+
+        rid = create.data["data"]["id"]
+        cancel = self.client.post(
+            f"/api/v1/tables/reservations/{rid}/status/",
+            {"status": "cancelled"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(cancel.status_code, 200)
+        self.assertEqual(cancel.data["data"]["status"], "cancelled")
+        self.t5.refresh_from_db()
+        self.assertEqual(self.t5.status, Table.Status.FREE)
+        self.assertEqual(
+            Reservation.objects.get(pk=rid).status, Reservation.Status.CANCELLED
+        )
+
+    def test_reserved_blocks_walk_in_until_seated(self):
+        from datetime import timedelta
+
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+        from rest_framework.authtoken.models import Token
+
+        from apps.tables.models import Table
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@tblcafe.test")
+        token, _ = Token.objects.get_or_create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "tblcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        starts = timezone.now() + timedelta(minutes=30)
+        create = self.client.post(
+            "/api/v1/tables/reservations/",
+            {
+                "guest_name": "Bala",
+                "party_size": 6,
+                "starts_at": starts.isoformat(),
+                "table_id": str(self.t5.id),
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(create.status_code, 201)
+        self.assertTrue(create.data["data"]["capacity_warning"])
+        self.assertIn("hold_until", create.data["data"])
+
+        blocked = self.client.post(
+            "/api/v1/orders/",
+            {"table_id": str(self.t5.id)},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("reserved", blocked.data["error"]["message"].lower())
+
+        rid = create.data["data"]["id"]
+        seat = self.client.post(
+            f"/api/v1/tables/reservations/{rid}/status/",
+            {"status": "seated"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(seat.status_code, 200)
+        self.t5.refresh_from_db()
+        self.assertEqual(self.t5.status, Table.Status.FREE)
+
+        opened = self.client.post(
+            "/api/v1/orders/",
+            {"table_id": str(self.t5.id)},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(opened.status_code, 201)

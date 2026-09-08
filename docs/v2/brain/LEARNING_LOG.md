@@ -228,6 +228,19 @@
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
 - Fix: table frees only after invoices **closed** (not on Open bill).
 
+## 2026-09-08 — Reservations hold / soft capacity
+
+- Hold: 15 min before + 15 after `starts_at` (OpenTable-style defaults).
+- Walk-in / occupy blocked while booked hold active; Seated frees table for POS.
+- Party vs capacity soft warn only (never require match).
+- API: `hold_from`, `hold_until`, `capacity_warning`. Types: `reservations.md`.
+
+## 2026-09-08 — Reservations UI
+
+- Status API: seated / cancelled / no_show; cancel frees reserved table.
+- List `?from=&to=&status=`. Admin `/reservations` book + manage.
+- POS floor “Today’s bookings” strip. Types: `reservations.md`.
+
 ## 2026-09-08 — Staff shifts
 
 - `StaffShift` clock-in/out; one open shift per user; `source=manual|biometric`.

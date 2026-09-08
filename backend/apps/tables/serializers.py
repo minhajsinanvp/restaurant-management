@@ -54,6 +54,9 @@ class ReservationSerializer(serializers.ModelSerializer):
     table_code = serializers.CharField(
         source="table.code", read_only=True, allow_null=True
     )
+    hold_from = serializers.SerializerMethodField()
+    hold_until = serializers.SerializerMethodField()
+    capacity_warning = serializers.SerializerMethodField()
 
     class Meta:
         model = Reservation
@@ -66,9 +69,35 @@ class ReservationSerializer(serializers.ModelSerializer):
             "starts_at",
             "notes",
             "status",
+            "hold_from",
+            "hold_until",
+            "capacity_warning",
             "created_at",
         )
-        read_only_fields = ("id", "created_at")
+        read_only_fields = (
+            "id",
+            "hold_from",
+            "hold_until",
+            "capacity_warning",
+            "created_at",
+        )
+
+    def get_hold_from(self, obj: Reservation):
+        from apps.tables.services import reservation_hold_bounds
+
+        hold_from, _ = reservation_hold_bounds(obj.starts_at)
+        return hold_from
+
+    def get_hold_until(self, obj: Reservation):
+        from apps.tables.services import reservation_hold_bounds
+
+        _, hold_until = reservation_hold_bounds(obj.starts_at)
+        return hold_until
+
+    def get_capacity_warning(self, obj: Reservation) -> bool:
+        from apps.tables.services import capacity_warning
+
+        return capacity_warning(table=obj.table, party_size=obj.party_size)
 
 
 class ReservationCreateSerializer(serializers.Serializer):
@@ -77,3 +106,13 @@ class ReservationCreateSerializer(serializers.Serializer):
     starts_at = serializers.DateTimeField(required=False)
     table_id = serializers.UUIDField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ReservationStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=[
+            Reservation.Status.SEATED,
+            Reservation.Status.CANCELLED,
+            Reservation.Status.NO_SHOW,
+        ]
+    )

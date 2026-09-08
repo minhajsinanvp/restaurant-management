@@ -45,10 +45,12 @@ Order.table_id: UUID | null
 Order.table_label: string   # still filled from table.code for KDS/receipts
 ```
 
-On create order with `table_id` → table status `occupied`.  
-When last active order on that table is billed/cancelled → table `free`.
+On create order with `table_id` → `occupy_table` → `occupied` (refuses if **booked** hold still in grace).  
+When last active order on that table is billed/cancelled → `free`, or back to `reserved` if another booked hold remains.
 
 Active order = status in `open | in_kitchen | ready | served`.
+
+Party size vs `capacity`: soft warn only — see `reservations.md` hold window (15 before / 15 after).
 
 ## API
 
@@ -58,13 +60,14 @@ Active order = status in `open | in_kitchen | ready | served`.
 - `GET /api/v1/tables/floor/` — tables + current open order id/number if any
 - `POST /api/v1/tables/<id>/status/` — `{ status }`
 - `GET/POST /api/v1/tables/reservations/`
+- `POST /api/v1/tables/reservations/<id>/status/` — seated | cancelled | no_show
 
-Orders create accepts optional `table_id`.  
-Re-create same `code` after soft-delete reactivates the row.
+See `docs/v2/types/reservations.md` for UI + rules.
 
 ## Admin UI
 
 - `/tables` — create, edit, block/unblock, soft-remove
+- `/reservations` — book + manage status
 
 ## Out of this slice
 

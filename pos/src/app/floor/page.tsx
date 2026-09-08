@@ -31,6 +31,16 @@ export default function FloorPage() {
   const [takeawayBusy, setTakeawayBusy] = useState(false);
   const [onDuty, setOnDuty] = useState(false);
   const [shiftBusy, setShiftBusy] = useState(false);
+  const [reservations, setReservations] = useState<
+    {
+      id: string;
+      guest_name: string;
+      party_size: number;
+      starts_at: string;
+      hold_until: string | null;
+      table_code: string | null;
+    }[]
+  >([]);
   const session = usePosSession();
 
   const refreshPending = useCallback(async () => {
@@ -45,13 +55,37 @@ export default function FloorPage() {
 
   const load = useCallback(async () => {
     try {
-      const [floor, menu, openTakeaways, meShift] = await Promise.all([
+      const today = new Date().toISOString().slice(0, 10);
+      const [floor, menu, openTakeaways, meShift, resList] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
         api<MenuItem[]>("/catalog/items/"),
         api<Order[]>("/orders/?no_table=1&active=1"),
         api<{ id: string } | null>("/shifts/me/").catch(() => null),
+        api<
+          {
+            id: string;
+            guest_name: string;
+            party_size: number;
+            starts_at: string;
+            hold_until?: string;
+            table_code: string | null;
+            status: string;
+          }[]
+        >(`/tables/reservations/?status=booked&from=${today}&to=${today}`).catch(
+          () => [],
+        ),
       ]);
       setOnDuty(Boolean(meShift));
+      setReservations(
+        resList.map((r) => ({
+          id: r.id,
+          guest_name: r.guest_name,
+          party_size: r.party_size,
+          starts_at: r.starts_at,
+          hold_until: r.hold_until ?? null,
+          table_code: r.table_code,
+        })),
+      );
       setRows(floor);
       setTakeaways(openTakeaways);
       await saveCache(menu, floor);
@@ -97,6 +131,15 @@ export default function FloorPage() {
     return () => window.removeEventListener(TICKETS_OPENED_EVENT, onOpened);
   }, [refreshPending, router]);
 
+  function holdForTable(tableCode: string) {
+    return reservations.find((r) => r.table_code === tableCode) ?? null;
+  }
+
+  function holdStillActive(hold: { hold_until: string | null } | null) {
+    if (!hold?.hold_until) return Boolean(hold);
+    return new Date(hold.hold_until).getTime() > Date.now();
+  }
+
   async function openTable(row: FloorRow) {
     if (row.table.status === "blocked") return;
     setBusyId(row.table.id);
@@ -118,6 +161,22 @@ export default function FloorPage() {
           return;
         }
         router.push(`/ticket/${row.current_order_id}`);
+        return;
+      }
+
+      const hold = holdForTable(row.table.code);
+      if (row.table.status === "reserved" && holdStillActive(hold)) {
+        const until = hold?.hold_until
+          ? new Date(hold.hold_until).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : null;
+        setError(
+          hold
+            ? `Reserved for ${hold.guest_name}${until ? ` (hold until ${until})` : ""}. Mark Seated in Admin / Reservations first.`
+            : "Table reserved — mark Seated in Reservations before opening a ticket.",
+        );
         return;
       }
 
@@ -264,7 +323,7 @@ export default function FloorPage() {
           Floor
         </h1>
         <p className="muted" style={{ marginTop: "-0.4rem" }}>
-          Tap free table or start takeaway. Offline creates open the ticket after sync.
+          Tap free table or start takeaway. Reserved tables need Seated first (hold ±15 min).
         </p>
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>
@@ -278,6 +337,44 @@ export default function FloorPage() {
           >
             {note}
           </div>
+        ) : null}
+
+        {reservations.length > 0 ? (
+          <section style={{ marginTop: "1.1rem" }}>
+            <h2
+              style={{
+                fontFamily: "var(--font-display), sans-serif",
+                fontSize: "1.1rem",
+                margin: "0 0 0.65rem",
+              }}
+            >
+              Today’s bookings
+            </h2>
+            <ul className="lines" style={{ margin: 0 }}>
+              {reservations.map((r) => (
+                <li key={r.id}>
+                  <span>
+                    <strong>{r.guest_name}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {r.party_size}p ·{" "}
+                      {new Date(r.starts_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                      {r.hold_until
+                        ? ` · hold until ${new Date(r.hold_until).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : ""}
+                      {r.table_code ? ` · ${r.table_code}` : ""}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
 
         {(takeaways.length > 0 || pendingTakeawayKeys.length > 0) ? (
@@ -335,20 +432,37 @@ export default function FloorPage() {
             {rows.map((row) => {
               const status = displayStatus(row);
               const isPending = status === "pending";
+              const hold = holdForTable(row.table.code);
+              const reservedLocked =
+                row.table.status === "reserved" &&
+                !row.current_order_id &&
+                holdStillActive(hold);
               return (
                 <button
                   key={row.table.id}
                   type="button"
                   className="table-tile"
                   data-status={status}
-                  disabled={row.table.status === "blocked" || busyId === row.table.id}
+                  disabled={
+                    row.table.status === "blocked" || busyId === row.table.id
+                  }
                   onClick={() => void openTable(row)}
+                  title={
+                    reservedLocked && hold
+                      ? `Reserved: ${hold.guest_name} — Seat in Admin first`
+                      : undefined
+                  }
                 >
                   <div className="code">{row.table.code}</div>
                   <div className="muted">{row.table.display_name}</div>
                   <div className="muted">{row.table.capacity} seats</div>
                   {row.current_order_number ? (
                     <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
+                  ) : null}
+                  {reservedLocked && hold ? (
+                    <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
+                      {hold.guest_name}
+                    </div>
                   ) : null}
                   {isPending ? (
                     <div style={{ fontWeight: 600 }}>Queued offline</div>

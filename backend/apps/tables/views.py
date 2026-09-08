@@ -11,6 +11,7 @@ from apps.tables.models import Table
 from apps.tables.serializers import (
     ReservationCreateSerializer,
     ReservationSerializer,
+    ReservationStatusSerializer,
     TableCreateSerializer,
     TableSerializer,
     TableStatusSerializer,
@@ -20,6 +21,7 @@ from apps.tables.services import (
     create_reservation,
     create_table,
     deactivate_table,
+    set_reservation_status,
     set_table_status,
     update_table,
 )
@@ -194,9 +196,25 @@ def reservations(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        qs = selectors.list_reservations(
-            tenant, status=request.query_params.get("status")
-        )
+        from datetime import date
+
+        date_from = date_to = None
+        try:
+            if request.query_params.get("from"):
+                date_from = date.fromisoformat(request.query_params["from"])
+            if request.query_params.get("to"):
+                date_to = date.fromisoformat(request.query_params["to"])
+            qs = selectors.list_reservations(
+                tenant,
+                status=request.query_params.get("status") or None,
+                date_from=date_from,
+                date_to=date_to,
+            )
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="table_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             envelope(data=ReservationSerializer(qs, many=True).data, request_id=rid)
         )
@@ -235,3 +253,40 @@ def reservations(request):
         envelope(data=ReservationSerializer(res).data, request_id=rid),
         status=status.HTTP_201_CREATED,
     )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def reservation_status(request, reservation_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    res = (
+        selectors.list_reservations(tenant).filter(pk=reservation_id).first()
+    )
+    if res is None:
+        return Response(
+            error_envelope(
+                code="not_found", message="Reservation not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = ReservationStatusSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        res = set_reservation_status(
+            tenant=tenant, reservation=res, status=ser.validated_data["status"]
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="table_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    res = selectors.list_reservations(tenant).get(pk=res.pk)
+    return Response(envelope(data=ReservationSerializer(res).data, request_id=rid))

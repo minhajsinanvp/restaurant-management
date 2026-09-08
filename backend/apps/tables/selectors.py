@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
 from apps.core.models import Tenant
 from apps.tables.models import Reservation, Table
 from apps.tables.services import current_order_for_table
@@ -26,8 +29,31 @@ def floor_snapshot(tenant: Tenant) -> list[dict]:
     return rows
 
 
-def list_reservations(tenant: Tenant, *, status: str | None = None):
+def _tenant_tz(tenant: Tenant):
+    try:
+        return ZoneInfo(tenant.timezone or "Asia/Kolkata")
+    except Exception:
+        return ZoneInfo("Asia/Kolkata")
+
+
+def list_reservations(
+    tenant: Tenant,
+    *,
+    status: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
     qs = Reservation.objects.for_tenant(tenant).select_related("table")
     if status:
         qs = qs.filter(status=status)
+    if date_from or date_to:
+        tz = _tenant_tz(tenant)
+        if date_from and date_to and (date_to - date_from).days > 31:
+            raise ValueError("Date range max 31 days")
+        if date_from:
+            start = datetime.combine(date_from, time.min, tzinfo=tz)
+            qs = qs.filter(starts_at__gte=start)
+        if date_to:
+            end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=tz)
+            qs = qs.filter(starts_at__lt=end)
     return qs
