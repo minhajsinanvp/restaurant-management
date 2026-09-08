@@ -17,14 +17,14 @@ Hardware integration must **plug into** existing modules via stable contracts be
 - **Tenant:** `print_bill_on_close`, `print_kot_on_send` (bool) — agent later respects these
 - **PrintJob:** queue rows on bill close / kitchen send; agent polls ack later
 - **User.biometric_ref:** empty string until device enroll maps external id
-- **OrderLine.seat:** optional label for future split-bill-by-seat (software)
+- **OrderLine.seat** + **OrderLine.invoice** — split bill by seat/items (`split-bill.md`)
 - **PlanFeature keys:** `hardware.print`, `hr.biometric` (register when needed; gate agent/device APIs)
 
 ## Software backlog (no hardware)
 
 Recommended order:
 
-1. **Split bill by seat / items** — uses `OrderLine.seat`; software only
+1. ~~**Split bill by seat / items**~~ — done (`docs/v2/types/split-bill.md`)
 2. **Void line + reason** — POS void with note; audit
 3. **Discounts / service charge** on invoice
 4. **Tax profile** (GST slabs) instead of hardcode 5%

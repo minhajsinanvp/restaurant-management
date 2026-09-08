@@ -218,28 +218,56 @@ def set_line_status(
 
 
 @transaction.atomic
+def set_line_seat(*, tenant: Tenant, line: OrderLine, seat: str) -> OrderLine:
+    if line.tenant_id != tenant.id:
+        raise ValueError("Line tenant mismatch")
+    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+        raise ValueError("Order is closed")
+    if line.invoice_id:
+        raise ValueError("Cannot change seat on a billed line")
+    line.seat = (seat or "").strip()[:32]
+    line.save(update_fields=["seat", "updated_at"])
+    return line
+
+
+@transaction.atomic
 def create_invoice_from_order(
     *,
     tenant: Tenant,
     order: Order,
     tax_rate: Decimal = Decimal("5.00"),
+    line_ids: list | None = None,
+    seat: str | None = None,
+    filter_by_seat: bool = False,
 ) -> Order:
+    """Create invoice from unbilled lines. Partial bill when line_ids/seat given."""
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
     if order.status == Order.Status.CANCELLED:
         raise ValueError("Cannot bill cancelled order")
-    if order.invoice_id:
-        return order
+    if order.status == Order.Status.BILLED:
+        raise ValueError("Order already fully billed")
 
-    active_lines = order.lines.exclude(status=OrderLine.Status.VOID)
-    if not active_lines.exists():
-        raise ValueError("No billable lines")
+    qs = order.lines.exclude(status=OrderLine.Status.VOID).filter(invoice__isnull=True)
+    if line_ids is not None:
+        ids = list(line_ids)
+        if not ids:
+            raise ValueError("line_ids empty")
+        qs = qs.filter(id__in=ids)
+        if qs.count() != len(set(ids)):
+            raise ValueError("Some lines missing, void, or already billed")
+    if filter_by_seat:
+        qs = qs.filter(seat=(seat or "").strip()[:32])
+
+    lines = list(qs.select_related("menu_item", "variant"))
+    if not lines:
+        raise ValueError("No billable lines for selection")
 
     invoice = create_invoice(
         tenant=tenant,
         notes=f"From order {order.number}",
     )
-    for line in active_lines.select_related("menu_item", "variant"):
+    for line in lines:
         add_invoice_line(
             tenant=tenant,
             invoice=invoice,
@@ -247,11 +275,23 @@ def create_invoice_from_order(
             quantity=line.quantity,
             tax_rate=tax_rate,
             variant=line.variant,
-            skip_stock_check=True,  # already reserved by order lines
+            skip_stock_check=True,
         )
+        line.invoice = invoice
+        line.save(update_fields=["invoice", "updated_at"])
 
     order.invoice = invoice
-    order.status = Order.Status.BILLED
-    order.save(update_fields=["invoice", "status", "updated_at"])
-    release_table_if_idle(tenant=tenant, table=order.table)
+    remaining = (
+        order.lines.exclude(status=OrderLine.Status.VOID)
+        .filter(invoice__isnull=True)
+        .exists()
+    )
+    update_fields = ["invoice", "updated_at"]
+    if not remaining:
+        order.status = Order.Status.BILLED
+        update_fields.append("status")
+        order.save(update_fields=update_fields)
+        release_table_if_idle(tenant=tenant, table=order.table)
+    else:
+        order.save(update_fields=update_fields)
     return order

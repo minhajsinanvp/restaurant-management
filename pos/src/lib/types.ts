@@ -27,6 +27,8 @@ export type OrderLine = {
   quantity: string;
   unit_price: string;
   status: string;
+  seat?: string;
+  invoice?: string | null;
 };
 
 export type Order = {

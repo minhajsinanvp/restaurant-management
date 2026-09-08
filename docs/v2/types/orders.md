@@ -41,7 +41,8 @@ OrderLine {
   unit_price: Decimal         # snapshot for later bill
   status: OrderLineStatus
   kitchen_note: string        # "less spicy"
-  seat: string                # optional seat/guest label — split bill later
+  seat: string                # optional seat/guest label — split bill
+  invoice_id: UUID | null     # set when line billed (partial OK)
 }
 ```
 
@@ -53,7 +54,7 @@ OrderLine {
 2. Guest orders more → add lines (`pending`) → **send kitchen again** (fire-new: only pending lines)
 3. KDS: bump line preparing → ready; order → ready when all active lines ready/served
 4. **Cancel** (before bill) → status `cancelled`, release table if idle
-5. **Bill:** create Invoice from order lines → `billed` + free table
+5. **Bill:** create Invoice from order lines (full or split by `line_ids` / `seat`) → lines get `invoice_id`; order `billed` only when all active lines billed + free table
 6. Stock deduct on **invoice close** (Billing), not on kitchen send
 
 ## API
@@ -61,13 +62,14 @@ OrderLine {
 - `GET/POST /api/v1/orders/`
   - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled)
 - `GET /api/v1/orders/<id>/`
-- `POST /api/v1/orders/<id>/lines/`
+- `POST /api/v1/orders/<id>/lines/` — optional `seat`
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
 - `POST /api/v1/orders/<id>/cancel/` — cancel + release table
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }`
+- `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`
 - `GET /api/v1/orders/kds/` — kitchen queue
-- `POST /api/v1/orders/<id>/bill/` — create invoice from lines
+- `POST /api/v1/orders/<id>/bill/` — optional `{ line_ids?, seat? }` (see `split-bill.md`)
 
 ## Out of this slice
 
-- KOT print routing, course firing, split seats, void-line PIN
+- KOT print routing, course firing, void-line PIN

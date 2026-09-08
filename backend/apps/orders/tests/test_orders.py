@@ -57,6 +57,47 @@ class OrdersTests(TestCase):
         self.assertIsNotNone(order.invoice_id)
         inv = Invoice.objects.get(pk=order.invoice_id)
         self.assertEqual(inv.lines.count(), 1)
+        line.refresh_from_db()
+        self.assertEqual(line.invoice_id, inv.id)
+
+    def test_split_bill_by_seat_and_lines(self):
+        table = create_table(
+            tenant=self.tenant, code="S1", name="Split 1", capacity=4, sort_order=1
+        )
+        order = create_order(tenant=self.tenant, table=table)
+        a = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+            seat="A",
+        )
+        b = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+            seat="B",
+        )
+        create_invoice_from_order(
+            tenant=self.tenant, order=order, seat="A", filter_by_seat=True
+        )
+        order.refresh_from_db()
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertNotEqual(order.status, Order.Status.BILLED)
+        self.assertIsNotNone(a.invoice_id)
+        self.assertIsNone(b.invoice_id)
+        table.refresh_from_db()
+        self.assertEqual(table.status, Table.Status.OCCUPIED)
+
+        create_invoice_from_order(
+            tenant=self.tenant, order=order, line_ids=[b.id]
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.BILLED)
+        table.refresh_from_db()
+        self.assertEqual(table.status, Table.Status.FREE)
 
     def test_kds_api(self):
         order = create_order(tenant=self.tenant, table_label="T1")

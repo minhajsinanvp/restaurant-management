@@ -113,5 +113,5 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
 
 ## Out of this slice
 
-- Online payment gateway, tip/overpay, FY start-month tenant setting UI, KOT/orders link, print agent
-- Split *bill* (separate invoices / seats) — this slice is split *pay* only
+- Online payment gateway, tip/overpay, FY start-month tenant setting UI, KOT/orders link, print agent binary
+- Equal-split without assigning lines (see `split-bill.md` for seat/item split)

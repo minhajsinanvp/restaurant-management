@@ -9,6 +9,8 @@ from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.exceptions import envelope, error_envelope
 from apps.orders import selectors
 from apps.orders.serializers import (
+    BillOrderSerializer,
+    LineSeatSerializer,
     LineStatusSerializer,
     OrderCreateSerializer,
     OrderLineCreateSerializer,
@@ -20,6 +22,7 @@ from apps.orders.services import (
     create_invoice_from_order,
     create_order,
     send_to_kitchen,
+    set_line_seat,
     set_line_status,
 )
 from apps.tables.models import Table
@@ -285,6 +288,38 @@ def line_status(request, line_id):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+def line_seat(request, line_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    line = selectors.get_line(tenant, line_id)
+    if line is None:
+        return Response(
+            error_envelope(code="not_found", message="Line not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    ser = LineSeatSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        set_line_seat(
+            tenant=tenant, line=line, seat=ser.validated_data.get("seat", "")
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, line.order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def bill_order(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -300,8 +335,18 @@ def bill_order(request, order_id):
             error_envelope(code="not_found", message="Order not found", request_id=rid),
             status=status.HTTP_404_NOT_FOUND,
         )
+    ser = BillOrderSerializer(data=request.data or {})
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    filter_by_seat = "seat" in (request.data or {})
     try:
-        create_invoice_from_order(tenant=tenant, order=order)
+        create_invoice_from_order(
+            tenant=tenant,
+            order=order,
+            line_ids=data.get("line_ids"),
+            seat=data.get("seat") if filter_by_seat else None,
+            filter_by_seat=filter_by_seat,
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),
