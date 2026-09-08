@@ -116,7 +116,10 @@ def shift_clock_in(request):
     ser.is_valid(raise_exception=True)
     try:
         shift = clock_in(
-            tenant=tenant, user=request.user, note=ser.validated_data.get("note", "")
+            tenant=tenant,
+            user=request.user,
+            note=ser.validated_data.get("note", ""),
+            branch=getattr(request, "branch", None),
         )
     except ValueError as exc:
         return Response(

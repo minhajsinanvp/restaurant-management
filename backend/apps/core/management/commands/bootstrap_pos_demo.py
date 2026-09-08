@@ -52,9 +52,16 @@ class Command(BaseCommand):
             feature_key="hr.biometric",
             defaults={"enabled": False},
         )
+        PlanFeature.objects.get_or_create(
+            plan=tenant.plan,
+            feature_key="tenant.branches",
+            defaults={"enabled": True},
+        )
 
+        from apps.core.branch_services import ensure_default_branch
         from apps.core.tax_services import seed_tax_profiles
 
+        ensure_default_branch(tenant=tenant)
         seed_tax_profiles(tenant)
 
         codes = [

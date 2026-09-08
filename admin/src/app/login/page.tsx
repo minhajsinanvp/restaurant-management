@@ -6,7 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
-import { getSession, setSession, type AdminUser } from "@/lib/session";
+import { getSession, setBranchId, setSession, type AdminUser } from "@/lib/session";
 
 type LoginData = { token: string; user: AdminUser };
 
@@ -34,6 +34,17 @@ export default function LoginPage() {
         body: { email: email.trim(), password },
       });
       setSession(slug.trim().toLowerCase(), data.token, data.user);
+      // Branch pick is best-effort — never block login if /tenant/me fails
+      void api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
+        slug: slug.trim().toLowerCase(),
+        token: data.token,
+      })
+        .then((me) => {
+          if (me.current_branch?.id) setBranchId(me.current_branch.id);
+        })
+        .catch(() => {
+          /* middleware picks default branch without header */
+        });
       router.replace("/tables");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");

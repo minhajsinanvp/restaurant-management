@@ -7,6 +7,13 @@ from apps.core.models import TenantAwareModel
 
 
 class StockItem(TenantAwareModel):
+    branch = models.ForeignKey(
+        "core.Branch",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="stock_items",
+    )
     name = models.CharField(max_length=255)
     sku = models.SlugField(max_length=64)
     unit = models.CharField(max_length=16, default="pcs")
@@ -22,7 +29,8 @@ class StockItem(TenantAwareModel):
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tenant", "sku"], name="inventory_stockitem_tenant_sku_uniq"
+                fields=["tenant", "branch", "sku"],
+                name="inventory_stockitem_tenant_branch_sku_uniq",
             ),
         ]
 

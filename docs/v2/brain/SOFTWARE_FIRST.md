@@ -32,8 +32,10 @@ Recommended order:
 6. ~~**Reservations UI** (model exists)~~ — done (`docs/v2/types/reservations.md`)
 6b. ~~**Reservation hold + POS block + soft capacity**~~ — done (±15 min grace)
 7. ~~**Waste logging** (inventory adjust already has waste kind)~~ — done (`docs/v2/types/waste.md`)
-8. **Tips / overpay** on payment
-9. **Multi-branch** (branch_id nullable) — only when second shop
+8. ~~**Tips / overpay** on payment~~ — done (`docs/v2/types/tips.md`)
+9. ~~**Multi-branch** (branch_id nullable)~~ — done (`docs/v2/types/branches.md`)
+
+Software backlog complete for cafe ops path. Hardware still deferred (print agent, biometric).
 
 ## When hardware arrives
 

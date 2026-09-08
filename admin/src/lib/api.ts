@@ -42,6 +42,8 @@ async function requestEnvelope<T>(
     "Content-Type": "application/json",
   };
   if (slug) headers["X-Tenant-Slug"] = slug;
+  const branchId = session.branchId;
+  if (branchId) headers["X-Branch-Id"] = branchId;
   if (opts.auth !== false && token) {
     headers.Authorization = `Token ${token}`;
   }

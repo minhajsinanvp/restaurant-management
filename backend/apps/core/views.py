@@ -33,6 +33,14 @@ def me_tenant(request):
         )
     data = TenantSerializer(tenant).data
     data["features"] = list_enabled_features(tenant)
+    from apps.core.branch_serializers import BranchSerializer
+    from apps.core.branch_services import list_branches
+
+    data["branches"] = BranchSerializer(
+        list_branches(tenant, active_only=True), many=True
+    ).data
+    branch = getattr(request, "branch", None)
+    data["current_branch"] = BranchSerializer(branch).data if branch else None
     return Response(envelope(data=data, request_id=getattr(request, "request_id", None)))
 
 

@@ -43,6 +43,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             Tables
           </Link>
           <Link
+            href="/branches"
+            className={pathname.startsWith("/branches") ? "is-active" : ""}
+          >
+            Branches
+          </Link>
+          <Link
             href="/reservations"
             className={pathname.startsWith("/reservations") ? "is-active" : ""}
           >

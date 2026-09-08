@@ -3,9 +3,10 @@
 ## Models (Sprint 1)
 
 - `Tenant` — status (trial/active/expired), plan, timezone, currency_code, trial_ends_at
+- `Branch` — multi-location under tenant; default `main`; types `docs/v2/types/branches.md`
 - `TenantAwareModel` — abstract; `tenant` FK + scoped manager
 - `User` — custom user; belongs to tenant; role; `username` = `{slug}__{email}` (Django USERNAME_FIELD)
-- `Plan` / `PlanFeature` — feature keys enabled per plan
+- `Plan` / `PlanFeature` — feature keys enabled per plan (`tenant.branches` for 2nd+ shop)
 - `AuditLog` stub — actor, action, object refs, request_id
 - Sync stubs — client UUID idempotency contract only
 
@@ -93,7 +94,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Package: `admin/` — Next.js on port **3001**
 - Types: `docs/v2/types/shop-admin.md`
 - Tables create + edit + block/unblock; catalog + variants + inventory + staff
-- Inventory, Staff, Reports screens
+- Branches `/branches`; Inventory, Staff, Reports screens
 
 ## KDS
 

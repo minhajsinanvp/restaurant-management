@@ -12,6 +12,7 @@ class TableSerializer(serializers.ModelSerializer):
         model = Table
         fields = (
             "id",
+            "branch",
             "code",
             "name",
             "display_name",

@@ -19,6 +19,13 @@ class Order(TenantAwareModel):
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.OPEN
     )
+    branch = models.ForeignKey(
+        "core.Branch",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="orders",
+    )
     table_label = models.CharField(max_length=64, blank=True, default="")
     table = models.ForeignKey(
         "tables.Table",

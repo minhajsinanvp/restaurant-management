@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from apps.core.models import Tenant
+from apps.core.models import Branch, Tenant
 from apps.orders.models import Order
 from apps.tables.models import Reservation, Table
 
@@ -29,11 +29,17 @@ def create_table(
     name: str = "",
     capacity: int = 4,
     sort_order: int = 0,
+    branch: Branch | None = None,
 ) -> Table:
+    from apps.core.branch_services import ensure_default_branch
+
+    branch = branch or ensure_default_branch(tenant=tenant)
     code = (code or "").strip()
     if not code:
         raise ValueError("Table code required")
-    existing = Table.objects.for_tenant(tenant).filter(code=code).first()
+    existing = (
+        Table.objects.for_tenant(tenant).filter(branch=branch, code=code).first()
+    )
     if existing:
         if existing.is_active:
             raise ValueError("Table code already exists")
@@ -55,6 +61,7 @@ def create_table(
         return existing
     return Table.objects.create(
         tenant=tenant,
+        branch=branch,
         code=code,
         name=name or code,
         capacity=capacity,
@@ -73,7 +80,7 @@ def update_table(*, tenant: Tenant, table: Table, fields: dict) -> Table:
             raise ValueError("Table code required")
         clash = (
             Table.objects.for_tenant(tenant)
-            .filter(code=code, is_active=True)
+            .filter(branch=table.branch, code=code, is_active=True)
             .exclude(pk=table.pk)
             .exists()
         )
@@ -223,7 +230,10 @@ def create_reservation(
     starts_at=None,
     table: Table | None = None,
     notes: str = "",
+    branch: Branch | None = None,
 ) -> Reservation:
+    from apps.core.branch_services import ensure_default_branch
+
     starts_at = starts_at or timezone.now()
     if table and table.tenant_id != tenant.id:
         raise ValueError("Table tenant mismatch")
@@ -236,9 +246,13 @@ def create_reservation(
         raise ValueError("Guest name required")
     if party_size < 1:
         raise ValueError("party_size must be ≥ 1")
+    branch = branch or (table.branch if table else None) or ensure_default_branch(
+        tenant=tenant
+    )
     # Soft capacity: party_size may exceed table.capacity (host judgment)
     res = Reservation.objects.create(
         tenant=tenant,
+        branch=branch,
         table=table,
         guest_name=name[:128],
         party_size=party_size,

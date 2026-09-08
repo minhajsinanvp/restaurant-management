@@ -8,7 +8,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from apps.core.models import StaffShift, Tenant, User
+from apps.core.models import Branch, StaffShift, Tenant, User
 
 
 def _tenant_tz(tenant: Tenant):
@@ -35,15 +35,20 @@ def clock_in(
     note: str = "",
     source: str = StaffShift.Source.MANUAL,
     at: datetime | None = None,
+    branch: Branch | None = None,
 ) -> StaffShift:
+    from apps.core.branch_services import ensure_default_branch
+
     if user.tenant_id != tenant.id:
         raise ValueError("User tenant mismatch")
     if not user.is_active:
         raise ValueError("Inactive user cannot clock in")
     if get_open_shift(tenant=tenant, user=user):
         raise ValueError("Already clocked in — clock out first")
+    branch = branch or ensure_default_branch(tenant=tenant)
     return StaffShift.objects.create(
         tenant=tenant,
+        branch=branch,
         user=user,
         clocked_in_at=at or timezone.now(),
         source=source,

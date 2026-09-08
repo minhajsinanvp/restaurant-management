@@ -7,24 +7,29 @@ from uuid import UUID
 from django.db.models import F
 from django.utils import timezone
 
-from apps.core.models import Tenant
+from apps.core.branch_services import scope_to_branch
+from apps.core.models import Branch, Tenant
 from apps.inventory.models import RecipeComponent, StockItem, StockMovement
 from apps.inventory.services import waste_estimated_cost
 
 
-def list_stock_items(tenant: Tenant, *, active_only: bool = True):
+def list_stock_items(
+    tenant: Tenant, *, active_only: bool = True, branch: Branch | None = None
+):
     qs = StockItem.objects.for_tenant(tenant)
+    qs = scope_to_branch(qs, branch)
     if active_only:
         qs = qs.filter(is_active=True)
     return qs
 
 
-def list_low_stock(tenant: Tenant):
-    return (
+def list_low_stock(tenant: Tenant, *, branch: Branch | None = None):
+    qs = (
         StockItem.objects.for_tenant(tenant)
         .filter(is_active=True)
         .filter(qty_on_hand__lte=F("reorder_level"))
     )
+    return scope_to_branch(qs, branch)
 
 
 def list_movements(

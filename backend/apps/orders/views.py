@@ -78,6 +78,7 @@ def orders(request):
             status=request.query_params.get("status"),
             no_table=no_table,
             active=active_raw in ("1", "true", "yes"),
+            branch=getattr(request, "branch", None),
         )
         return Response(
             envelope(data=OrderSerializer(qs, many=True).data, request_id=rid)
@@ -100,7 +101,12 @@ def orders(request):
                 status=status.HTTP_404_NOT_FOUND,
             )
     try:
-        order = create_order(tenant=tenant, table=table, **data)
+        order = create_order(
+            tenant=tenant,
+            table=table,
+            branch=getattr(request, "branch", None),
+            **data,
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),
@@ -143,7 +149,7 @@ def kds(request):
     tenant, err = _require_tenant(request)
     if err:
         return err
-    qs = selectors.kds_queue(tenant)
+    qs = selectors.kds_queue(tenant, branch=getattr(request, "branch", None))
     return Response(
         envelope(
             data=OrderSerializer(qs, many=True).data,

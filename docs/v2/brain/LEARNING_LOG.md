@@ -1,5 +1,13 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-08 — Multi-branch
+
+- `Branch` under tenant; default `main` on provision; backfill existing rows.
+- Ops scoped: tables, reservations, orders, invoices, stock, shifts.
+- Header `X-Branch-Id` / `X-Branch-Code`; 2nd branch needs `tenant.branches`.
+- Admin `/branches`; session branch for POS/admin API.
+- Types: `docs/v2/types/branches.md`.
+
 ## 2026-09-06 — Branch cut
 
 - Chose **orphan** `v2/foundation` so v2 does not inherit v1 Django/Next/mobile code.

@@ -21,6 +21,13 @@ class Invoice(TenantAwareModel):
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.OPEN
     )
+    branch = models.ForeignKey(
+        "core.Branch",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="invoices",
+    )
     client_uuid = models.UUIDField(null=True, blank=True)
     currency_code = models.CharField(max_length=3, default="INR")
     subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -101,6 +108,9 @@ class Payment(TenantAwareModel):
     )
     method = models.CharField(max_length=16, choices=Method.choices)
     amount = models.DecimalField(max_digits=12, decimal_places=2)
+    tip_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    tendered_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    change_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     reference = models.CharField(max_length=128, blank=True, default="")
     recorded_at = models.DateTimeField(auto_now_add=True)
 

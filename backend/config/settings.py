@@ -168,6 +168,8 @@ CORS_ALLOW_HEADERS = (
     *default_headers,
     "x-tenant-slug",
     "x-request-id",
+    "x-branch-id",
+    "x-branch-code",
 )
 if DEBUG:
     CORS_ALLOW_ALL_ORIGINS = True

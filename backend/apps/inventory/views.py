@@ -50,7 +50,7 @@ def stock_items(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        qs = selectors.list_stock_items(tenant)
+        qs = selectors.list_stock_items(tenant, branch=getattr(request, "branch", None))
         return Response(
             envelope(data=StockItemSerializer(qs, many=True).data, request_id=rid)
         )
@@ -78,6 +78,7 @@ def stock_items(request):
         reorder_level=data.get("reorder_level", 0),
         cost_per_unit=data.get("cost_per_unit"),
         currency_code=data.get("currency_code"),
+        branch=getattr(request, "branch", None),
     )
     return Response(
         envelope(data=StockItemSerializer(item).data, request_id=rid),
@@ -138,7 +139,7 @@ def low_stock(request):
     tenant, err = _require_tenant(request)
     if err:
         return err
-    qs = selectors.list_low_stock(tenant)
+    qs = selectors.list_low_stock(tenant, branch=getattr(request, "branch", None))
     return Response(
         envelope(
             data=StockItemSerializer(qs, many=True).data,

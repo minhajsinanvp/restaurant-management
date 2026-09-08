@@ -13,6 +13,13 @@ class Table(TenantAwareModel):
         RESERVED = "reserved", "Reserved"
         BLOCKED = "blocked", "Blocked"
 
+    branch = models.ForeignKey(
+        "core.Branch",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="tables",
+    )
     code = models.SlugField(max_length=32)
     name = models.CharField(max_length=128, blank=True, default="")
     capacity = models.PositiveSmallIntegerField(default=4)
@@ -26,7 +33,8 @@ class Table(TenantAwareModel):
         ordering = ["sort_order", "code"]
         constraints = [
             models.UniqueConstraint(
-                fields=["tenant", "code"], name="tables_table_tenant_code_uniq"
+                fields=["tenant", "branch", "code"],
+                name="tables_table_tenant_branch_code_uniq",
             ),
         ]
 
@@ -50,6 +58,13 @@ class Reservation(TenantAwareModel):
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
+        related_name="reservations",
+    )
+    branch = models.ForeignKey(
+        "core.Branch",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
         related_name="reservations",
     )
     guest_name = models.CharField(max_length=128)

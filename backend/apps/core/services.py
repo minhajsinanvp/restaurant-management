@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from apps.core.models import Plan, Tenant, User
+from apps.core.models import Plan, PlanFeature, Tenant, User
 from apps.catalog.services import seed_sample_menu
 
 
@@ -14,6 +14,11 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
     plan, _ = Plan.objects.get_or_create(
         code="pro_trial",
         defaults={"name": "Pro Trial"},
+    )
+    PlanFeature.objects.get_or_create(
+        plan=plan,
+        feature_key="tenant.branches",
+        defaults={"enabled": True},
     )
     tenant = Tenant.objects.create(
         slug=slug,
@@ -29,6 +34,9 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
         role=User.Role.OWNER,
         is_staff=True,
     )
+    from apps.core.branch_services import ensure_default_branch
+
+    ensure_default_branch(tenant=tenant)
     seed_sample_menu(tenant)
     from apps.core.tax_services import seed_tax_profiles
 

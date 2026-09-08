@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils.text import slugify
 
 from apps.catalog.models import MenuItem
-from apps.core.models import Tenant
+from apps.core.models import Branch, Tenant
 from apps.inventory.models import RecipeComponent, StockItem, StockMovement
 
 
@@ -22,15 +22,20 @@ def create_stock_item(
     reorder_level: Decimal = Decimal("0"),
     cost_per_unit: Decimal | None = None,
     currency_code: str | None = None,
+    branch: Branch | None = None,
 ) -> StockItem:
+    from apps.core.branch_services import ensure_default_branch
+
+    branch = branch or ensure_default_branch(tenant=tenant)
     base = slugify(sku or name) or "stock"
     candidate = base
     n = 2
-    while StockItem.objects.filter(tenant=tenant, sku=candidate).exists():
+    while StockItem.objects.filter(tenant=tenant, branch=branch, sku=candidate).exists():
         candidate = f"{base}-{n}"
         n += 1
     return StockItem.objects.create(
         tenant=tenant,
+        branch=branch,
         name=name,
         sku=candidate,
         unit=unit,

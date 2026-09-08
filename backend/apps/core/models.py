@@ -76,6 +76,31 @@ class Tenant(models.Model):
         return self.plan.features.filter(feature_key=feature_key, enabled=True).exists()
 
 
+class Branch(models.Model):
+    """Physical shop under a tenant — see docs/v2/types/branches.md."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="branches")
+    code = models.SlugField(max_length=64)
+    name = models.CharField(max_length=255)
+    address = models.CharField(max_length=512, blank=True, default="")
+    is_default = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-is_default", "code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "code"], name="core_branch_tenant_code_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant.slug}:{self.code}"
+
+
 class TenantQuerySet(models.QuerySet):
     def for_tenant(self, tenant: Tenant | None):
         if tenant is None:
@@ -193,6 +218,13 @@ class StaffShift(TenantAwareModel):
 
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="shifts"
+    )
+    branch = models.ForeignKey(
+        "core.Branch",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="staff_shifts",
     )
     clocked_in_at = models.DateTimeField()
     clocked_out_at = models.DateTimeField(null=True, blank=True)

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from apps.core.models import Tenant
+from apps.core.branch_services import scope_to_branch
+from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
 
 
@@ -12,8 +13,10 @@ def list_orders(
     status: str | None = None,
     no_table: bool | None = None,
     active: bool | None = None,
+    branch: Branch | None = None,
 ):
     qs = Order.objects.for_tenant(tenant).prefetch_related("lines")
+    qs = scope_to_branch(qs, branch)
     if status:
         qs = qs.filter(status=status)
     if no_table is True:
@@ -36,14 +39,15 @@ def get_order(tenant: Tenant, order_id: UUID) -> Order | None:
     )
 
 
-def kds_queue(tenant: Tenant):
+def kds_queue(tenant: Tenant, *, branch: Branch | None = None):
     """Orders still in kitchen pipeline with pending/preparing lines."""
-    return (
+    qs = (
         Order.objects.for_tenant(tenant)
         .filter(status__in=[Order.Status.IN_KITCHEN, Order.Status.READY])
         .prefetch_related("lines")
         .order_by("created_at")
     )
+    return scope_to_branch(qs, branch)
 
 
 def get_line(tenant: Tenant, line_id: UUID) -> OrderLine | None:

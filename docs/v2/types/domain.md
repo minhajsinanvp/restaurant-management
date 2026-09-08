@@ -31,6 +31,8 @@ Tenant {
 }
 ```
 
+Branches (multi-location): see `docs/v2/types/branches.md`. Ops rows carry optional `branch_id`.
+
 ## Plan / PlanFeature
 
 ```

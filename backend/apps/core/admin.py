@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from apps.core.models import Plan, PlanFeature, StaffShift, TaxProfile, Tenant, User
+from apps.core.models import Branch, Plan, PlanFeature, StaffShift, TaxProfile, Tenant, User
+
+
+@admin.register(Branch)
+class BranchAdmin(admin.ModelAdmin):
+    list_display = ("code", "name", "tenant", "is_default", "is_active")
+    list_filter = ("is_default", "is_active")
+    search_fields = ("code", "name", "tenant__slug")
 
 
 @admin.register(Plan)

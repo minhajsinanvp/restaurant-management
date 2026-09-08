@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem, MenuItemVariant
-from apps.core.models import Tenant
+from apps.core.models import Branch, Tenant
 from apps.inventory.services import assert_menu_qty_available, deduct_for_menu_sale
 
 TWOPLACES = Decimal("0.01")
@@ -237,13 +237,18 @@ def create_invoice(
     currency_code: str | None = None,
     notes: str = "",
     client_uuid: UUID | None = None,
+    branch: Branch | None = None,
 ) -> Invoice:
+    from apps.core.branch_services import ensure_default_branch
+
     if client_uuid:
         existing = Invoice.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
         if existing:
             return existing
+    branch = branch or ensure_default_branch(tenant=tenant)
     return Invoice.objects.create(
         tenant=tenant,
+        branch=branch,
         number=_next_invoice_number(tenant),
         currency_code=currency_code or tenant.currency_code,
         notes=notes,

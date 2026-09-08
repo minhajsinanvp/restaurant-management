@@ -16,9 +16,17 @@ import {
   type OpenedTicket,
 } from "@/lib/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/offline/pendingTables";
-import { clearSession } from "@/lib/session";
+import { clearSession, getSession, setBranchId } from "@/lib/session";
 import { usePosSession } from "@/lib/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/types";
+
+type BranchRow = {
+  id: string;
+  code: string;
+  name: string;
+  is_default: boolean;
+  is_active: boolean;
+};
 
 export default function FloorPage() {
   const router = useRouter();
@@ -31,6 +39,8 @@ export default function FloorPage() {
   const [takeawayBusy, setTakeawayBusy] = useState(false);
   const [onDuty, setOnDuty] = useState(false);
   const [shiftBusy, setShiftBusy] = useState(false);
+  const [branches, setBranches] = useState<BranchRow[]>([]);
+  const [branchId, setBranchIdState] = useState<string>("");
   const [reservations, setReservations] = useState<
     {
       id: string;
@@ -56,6 +66,23 @@ export default function FloorPage() {
   const load = useCallback(async () => {
     try {
       const today = new Date().toISOString().slice(0, 10);
+      const branchList = await api<BranchRow[]>("/branches/").catch(
+        () => [] as BranchRow[],
+      );
+      setBranches(branchList);
+      const saved = getSession().branchId;
+      const pick =
+        branchList.find((b) => b.id === saved)?.id ||
+        branchList.find((b) => b.is_default)?.id ||
+        branchList[0]?.id ||
+        "";
+      if (pick) {
+        setBranchId(pick);
+        setBranchIdState(pick);
+      } else {
+        setBranchIdState(saved || "");
+      }
+
       const [floor, menu, openTakeaways, meShift, resList] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
         api<MenuItem[]>("/catalog/items/"),
@@ -106,6 +133,13 @@ export default function FloorPage() {
       await refreshPending();
     }
   }, [refreshPending, router]);
+
+  async function onBranchChange(nextId: string) {
+    setBranchId(nextId);
+    setBranchIdState(nextId);
+    setNote("Switched shop — loading floor…");
+    await load();
+  }
 
   useEffect(() => {
     if (!session.ready) return;
@@ -283,7 +317,31 @@ export default function FloorPage() {
             </span>
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          {branches.length > 0 ? (
+            <label style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
+              <span className="muted" style={{ fontSize: "0.85rem" }}>
+                Shop
+              </span>
+              <select
+                value={branchId}
+                onChange={(e) => void onBranchChange(e.target.value)}
+                aria-label="Branch"
+                style={{
+                  padding: "0.35rem 0.5rem",
+                  borderRadius: "6px",
+                  border: "1px solid var(--line, #ccc)",
+                }}
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.is_default ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <button
             type="button"
             className={onDuty ? "btn btn-secondary" : "btn btn-primary"}

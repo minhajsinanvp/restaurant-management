@@ -63,7 +63,7 @@ def tables_list(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        qs = selectors.list_tables(tenant)
+        qs = selectors.list_tables(tenant, branch=getattr(request, "branch", None))
         return Response(
             envelope(data=TableSerializer(qs, many=True).data, request_id=rid)
         )
@@ -74,7 +74,11 @@ def tables_list(request):
     ser = TableCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:
-        table = create_table(tenant=tenant, **ser.validated_data)
+        table = create_table(
+            tenant=tenant,
+            branch=getattr(request, "branch", None),
+            **ser.validated_data,
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="table_error", message=str(exc), request_id=rid),
@@ -142,7 +146,7 @@ def floor(request):
     tenant, err = _require_tenant(request)
     if err:
         return err
-    snap = selectors.floor_snapshot(tenant)
+    snap = selectors.floor_snapshot(tenant, branch=getattr(request, "branch", None))
     data = [
         {
             "table": TableSerializer(row["table"]).data,
@@ -209,6 +213,7 @@ def reservations(request):
                 status=request.query_params.get("status") or None,
                 date_from=date_from,
                 date_to=date_to,
+                branch=getattr(request, "branch", None),
             )
         except ValueError as exc:
             return Response(
@@ -242,6 +247,7 @@ def reservations(request):
             starts_at=data.get("starts_at"),
             table=table,
             notes=data.get("notes", ""),
+            branch=getattr(request, "branch", None),
         )
     except ValueError as exc:
         return Response(

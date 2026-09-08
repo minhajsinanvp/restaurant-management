@@ -9,7 +9,7 @@ from django.db.models import Max
 
 from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem, MenuItemVariant
-from apps.core.models import Tenant
+from apps.core.models import Branch, Tenant
 from apps.inventory.services import assert_menu_qty_available
 from apps.orders.models import Order, OrderLine
 from apps.tables.models import Table
@@ -67,7 +67,10 @@ def create_order(
     table: Table | None = None,
     notes: str = "",
     client_uuid: UUID | None = None,
+    branch: Branch | None = None,
 ) -> Order:
+    from apps.core.branch_services import ensure_default_branch
+
     if client_uuid:
         existing = Order.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
         if existing:
@@ -81,8 +84,12 @@ def create_order(
         table_label = table.code
     elif not (table_label or "").strip():
         table_label = "Takeaway"
+    branch = branch or (table.branch if table else None) or ensure_default_branch(
+        tenant=tenant
+    )
     return Order.objects.create(
         tenant=tenant,
+        branch=branch,
         number=_next_order_number(tenant),
         table=table,
         table_label=table_label.strip(),
@@ -316,6 +323,7 @@ def create_invoice_from_order(
     invoice = create_invoice(
         tenant=tenant,
         notes=f"From order {order.number}",
+        branch=order.branch,
     )
     for line in lines:
         add_invoice_line(
