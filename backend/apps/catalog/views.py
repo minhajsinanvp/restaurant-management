@@ -10,10 +10,19 @@ from apps.catalog.models import Category
 from apps.catalog.serializers import (
     CategoryCreateSerializer,
     CategorySerializer,
+    CategoryUpdateSerializer,
     MenuItemCreateSerializer,
     MenuItemSerializer,
+    MenuItemUpdateSerializer,
 )
-from apps.catalog.services import create_category, create_menu_item
+from apps.catalog.services import (
+    create_category,
+    create_menu_item,
+    deactivate_category,
+    deactivate_menu_item,
+    update_category,
+    update_menu_item,
+)
 from apps.core.exceptions import envelope, error_envelope
 
 
@@ -31,6 +40,19 @@ def _require_tenant(request):
     return tenant, None
 
 
+def _require_auth(request, rid):
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return None
+
+
 @api_view(["GET", "POST"])
 @permission_classes([AllowAny])
 def categories(request):
@@ -45,15 +67,9 @@ def categories(request):
             envelope(data=CategorySerializer(qs, many=True).data, request_id=rid)
         )
 
-    if not request.user or not request.user.is_authenticated:
-        return Response(
-            error_envelope(
-                code="auth_required",
-                message="Authentication required to create categories",
-                request_id=rid,
-            ),
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
 
     ser = CategoryCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
@@ -62,6 +78,45 @@ def categories(request):
         envelope(data=CategorySerializer(cat).data, request_id=rid),
         status=status.HTTP_201_CREATED,
     )
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([AllowAny])
+def category_detail(request, category_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    cat = selectors.get_category(tenant, category_id)
+    if cat is None:
+        return Response(
+            error_envelope(code="not_found", message="Category not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "DELETE":
+        cat = deactivate_category(tenant=tenant, category=cat)
+        return Response(envelope(data=CategorySerializer(cat).data, request_id=rid))
+
+    ser = CategoryUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    if not ser.validated_data:
+        return Response(
+            error_envelope(code="validation_error", message="No fields to update", request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        cat = update_category(tenant=tenant, category=cat, **ser.validated_data)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=CategorySerializer(cat).data, request_id=rid))
 
 
 @api_view(["GET", "POST"])
@@ -79,15 +134,9 @@ def menu_items(request):
             envelope(data=MenuItemSerializer(qs, many=True).data, request_id=rid)
         )
 
-    if not request.user or not request.user.is_authenticated:
-        return Response(
-            error_envelope(
-                code="auth_required",
-                message="Authentication required to create menu items",
-                request_id=rid,
-            ),
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
 
     ser = MenuItemCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
@@ -121,25 +170,68 @@ def menu_items(request):
     )
 
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH", "DELETE"])
 @permission_classes([AllowAny])
 def menu_item_detail(request, item_id):
     tenant, err = _require_tenant(request)
     if err:
         return err
+    rid = getattr(request, "request_id", None)
     item = selectors.get_menu_item(tenant, item_id)
     if item is None:
         return Response(
             error_envelope(
                 code="not_found",
                 message="Menu item not found",
-                request_id=getattr(request, "request_id", None),
+                request_id=rid,
             ),
             status=status.HTTP_404_NOT_FOUND,
         )
-    return Response(
-        envelope(
-            data=MenuItemSerializer(item).data,
-            request_id=getattr(request, "request_id", None),
+
+    if request.method == "GET":
+        return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))
+
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    if request.method == "DELETE":
+        item = deactivate_menu_item(tenant=tenant, item=item)
+        item = selectors.get_menu_item(tenant, item.id)
+        return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))
+
+    ser = MenuItemUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    if not data:
+        return Response(
+            error_envelope(code="validation_error", message="No fields to update", request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
         )
-    )
+
+    fields: dict = {}
+    if "category_id" in data:
+        try:
+            fields["category"] = Category.objects.for_tenant(tenant).get(
+                pk=data["category_id"]
+            )
+        except Category.DoesNotExist:
+            return Response(
+                error_envelope(
+                    code="not_found", message="Category not found", request_id=rid
+                ),
+                status=status.HTTP_404_NOT_FOUND,
+            )
+    for key in ("name", "base_price", "description", "is_veg", "sort_order", "is_active"):
+        if key in data:
+            fields[key] = data[key]
+
+    try:
+        update_menu_item(tenant=tenant, item=item, fields=fields)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    item = selectors.get_menu_item(tenant, item_id)
+    return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))

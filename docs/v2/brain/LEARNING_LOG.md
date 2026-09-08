@@ -136,3 +136,24 @@
 
 - Thin `/inventory`: create + adjust + recipe link on existing APIs.
 - Waste UI always sends negative `qty_delta`; receive always positive.
+
+## 2026-09-08 — Lab thermal printer noted
+
+- FOOD CHOW rebadge of HOIN HOP-H58: ESC/POS, 58mm, USB+BT.
+- Print-agent deferred; do not rely on OS/browser print drivers.
+- Prefer 80mm for production guest bills; H58 fine for KOT + lab.
+
+## 2026-09-08 — Inventory movement history
+
+- `GET /api/v1/inventory/movements/?stock_item=&kind=&limit=`
+- Admin inventory page shows filterable ledger (newest first).
+
+## 2026-09-08 — Catalog edit / soft-delete
+
+- PATCH/DELETE categories + items; DELETE sets `is_active=false` (orders PROTECT hard delete).
+- Admin `/menu` Edit + Remove.
+
+## 2026-09-06 — Takeaway / no-table
+
+- Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.
+- POS floor New takeaway + strip; ticket at `/ticket/[orderId]`.

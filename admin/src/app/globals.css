@@ -165,6 +165,20 @@ button {
   border: 1px solid rgba(238, 243, 241, 0.25);
 }
 
+.panel .btn-ghost {
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.btn-danger {
+  background: #c44b16;
+  color: #fff;
+}
+
+.btn-danger:hover {
+  background: #9a3610;
+}
+
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;

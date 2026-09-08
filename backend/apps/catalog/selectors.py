@@ -30,6 +30,10 @@ def list_menu_items(
     return qs
 
 
+def get_category(tenant: Tenant, category_id: UUID) -> Category | None:
+    return Category.objects.for_tenant(tenant).filter(pk=category_id).first()
+
+
 def get_menu_item(tenant: Tenant, item_id: UUID) -> MenuItem | None:
     return (
         MenuItem.objects.for_tenant(tenant)

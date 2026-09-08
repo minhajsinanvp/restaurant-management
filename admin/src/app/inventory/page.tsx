@@ -5,10 +5,17 @@ import { useRouter } from "next/navigation";
 
 import { AdminShell } from "@/components/AdminShell";
 import { api, ApiError } from "@/lib/api";
-import type { MenuItem, RecipeComponent, StockItem } from "@/lib/types";
+import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/types";
 import { useAdminSession } from "@/lib/useAdminSession";
 
 const UNITS = ["pcs", "kg", "g", "L", "ml"];
+const MOVE_KINDS = [
+  { value: "", label: "All kinds" },
+  { value: "receive", label: "Receive" },
+  { value: "adjust", label: "Adjust" },
+  { value: "waste", label: "Waste" },
+  { value: "sale_deduct", label: "Sale deduct" },
+];
 
 export default function InventoryPage() {
   const router = useRouter();
@@ -17,6 +24,7 @@ export default function InventoryPage() {
   const [low, setLow] = useState<StockItem[]>([]);
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [recipes, setRecipes] = useState<RecipeComponent[]>([]);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -34,18 +42,27 @@ export default function InventoryPage() {
   const [recStock, setRecStock] = useState("");
   const [recQty, setRecQty] = useState("");
 
+  const [histItem, setHistItem] = useState("");
+  const [histKind, setHistKind] = useState("");
+
   const load = useCallback(async () => {
     try {
-      const [stock, lowStock, menuItems, comps] = await Promise.all([
+      const moveQs = new URLSearchParams({ limit: "100" });
+      if (histItem) moveQs.set("stock_item", histItem);
+      if (histKind) moveQs.set("kind", histKind);
+
+      const [stock, lowStock, menuItems, comps, moves] = await Promise.all([
         api<StockItem[]>("/inventory/items/"),
         api<StockItem[]>("/inventory/low-stock/"),
         api<MenuItem[]>("/catalog/items/"),
         api<RecipeComponent[]>("/inventory/recipe-components/"),
+        api<StockMovement[]>(`/inventory/movements/?${moveQs}`),
       ]);
       setItems(stock);
       setLow(lowStock);
       setMenu(menuItems);
       setRecipes(comps);
+      setMovements(moves);
       setAdjItem((prev) => prev || stock[0]?.id || "");
       setRecMenu((prev) => prev || menuItems[0]?.id || "");
       setRecStock((prev) => prev || stock[0]?.id || "");
@@ -57,7 +74,7 @@ export default function InventoryPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
-  }, [router]);
+  }, [histItem, histKind, router]);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -301,6 +318,91 @@ export default function InventoryPage() {
               <tr>
                 <td colSpan={5} className="muted">
                   No stock items yet
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="panel" style={{ marginTop: "1rem" }}>
+        <h2>Movement history</h2>
+        <p className="muted">Latest ledger rows (receive / adjust / waste / sale deduct).</p>
+        <div
+          style={{
+            display: "flex",
+            gap: "0.75rem",
+            flexWrap: "wrap",
+            marginBottom: "0.75rem",
+          }}
+        >
+          <div className="field" style={{ margin: 0, minWidth: "10rem" }}>
+            <label htmlFor="hitem">Item</label>
+            <select
+              id="hitem"
+              value={histItem}
+              onChange={(e) => setHistItem(e.target.value)}
+            >
+              <option value="">All items</option>
+              {items.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ margin: 0, minWidth: "10rem" }}>
+            <label htmlFor="hkind">Kind</label>
+            <select
+              id="hkind"
+              value={histKind}
+              onChange={(e) => setHistKind(e.target.value)}
+            >
+              {MOVE_KINDS.map((k) => (
+                <option key={k.value || "all"} value={k.value}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Item</th>
+              <th>Kind</th>
+              <th>Delta</th>
+              <th>After</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {movements.map((m) => (
+              <tr key={m.id}>
+                <td className="muted">
+                  {new Date(m.created_at).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </td>
+                <td>{m.stock_item_name}</td>
+                <td>{m.kind}</td>
+                <td>
+                  {m.qty_delta} {m.stock_item_unit}
+                </td>
+                <td>
+                  {m.qty_after} {m.stock_item_unit}
+                </td>
+                <td className="muted">{m.reason || "—"}</td>
+              </tr>
+            ))}
+            {movements.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="muted">
+                  No movements yet — adjust stock to create ledger rows
                 </td>
               </tr>
             ) : null}

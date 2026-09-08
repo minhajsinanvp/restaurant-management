@@ -77,6 +77,30 @@ class OrdersTests(TestCase):
         b = create_order(tenant=self.tenant, client_uuid=cid)
         self.assertEqual(a.id, b.id)
 
+    def test_takeaway_defaults_label_and_list(self):
+        order = create_order(tenant=self.tenant)
+        self.assertIsNone(order.table_id)
+        self.assertEqual(order.table_label, "Takeaway")
+
+        custom = create_order(tenant=self.tenant, table_label="Parcel · Ali")
+        self.assertEqual(custom.table_label, "Parcel · Ali")
+
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@ordcafe.test")
+        token = Token.objects.create(user=owner)
+        res = self.client.get(
+            "/api/v1/orders/?no_table=1&active=1",
+            HTTP_X_TENANT_SLUG="ordcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        ids = {o["id"] for o in res.data["data"]}
+        self.assertIn(str(order.id), ids)
+        self.assertIn(str(custom.id), ids)
+
     def test_fire_new_and_cancel_releases_table(self):
         table = create_table(tenant=self.tenant, code="T9", name="Nine")
         order = create_order(tenant=self.tenant, table=table)

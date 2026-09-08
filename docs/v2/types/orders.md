@@ -47,6 +47,8 @@ OrderLine {
 ## Flow
 
 1. Create **open** order (+ lines) → send kitchen → **in_kitchen**
+   - Dine-in: `table_id` set → occupy table; label = table code
+   - Takeaway: omit `table_id`; label defaults to `Takeaway` (see `takeaway.md`)
 2. Guest orders more → add lines (`pending`) → **send kitchen again** (fire-new: only pending lines)
 3. KDS: bump line preparing → ready; order → ready when all active lines ready/served
 4. **Cancel** (before bill) → status `cancelled`, release table if idle
@@ -56,6 +58,7 @@ OrderLine {
 ## API
 
 - `GET/POST /api/v1/orders/`
+  - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled)
 - `GET /api/v1/orders/<id>/`
 - `POST /api/v1/orders/<id>/lines/`
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)

@@ -8,13 +8,14 @@ from rest_framework.response import Response
 from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.inventory import selectors
-from apps.inventory.models import StockItem
+from apps.inventory.models import StockItem, StockMovement
 from apps.inventory.serializers import (
     RecipeComponentCreateSerializer,
     RecipeComponentSerializer,
     StockAdjustSerializer,
     StockItemCreateSerializer,
     StockItemSerializer,
+    StockMovementSerializer,
 )
 from apps.inventory.services import (
     apply_stock_movement,
@@ -140,6 +141,42 @@ def low_stock(request):
             data=StockItemSerializer(qs, many=True).data,
             request_id=getattr(request, "request_id", None),
         )
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def movements(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    limit_raw = request.query_params.get("limit") or "100"
+    try:
+        limit = int(limit_raw)
+    except ValueError:
+        return Response(
+            error_envelope(code="validation_error", message="limit must be int", request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    kind = (request.query_params.get("kind") or "").strip() or None
+    if kind and kind not in StockMovement.Kind.values:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=f"kind must be one of {list(StockMovement.Kind.values)}",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    qs = selectors.list_movements(
+        tenant,
+        stock_item_id=request.query_params.get("stock_item") or None,
+        kind=kind,
+        limit=limit,
+    )
+    return Response(
+        envelope(data=StockMovementSerializer(qs, many=True).data, request_id=rid)
     )
 
 

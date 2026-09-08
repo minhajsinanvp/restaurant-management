@@ -105,6 +105,39 @@ class InventoryTests(TestCase):
             )
         self.assertIn("Insufficient stock", str(ctx.exception))
 
+    def test_movements_api(self):
+        apply_stock_movement(
+            tenant=self.tenant,
+            stock_item=self.chicken,
+            kind=StockMovement.Kind.RECEIVE,
+            qty_delta=Decimal("2.000"),
+            reason="truck",
+        )
+        apply_stock_movement(
+            tenant=self.tenant,
+            stock_item=self.chicken,
+            kind=StockMovement.Kind.WASTE,
+            qty_delta=Decimal("-0.500"),
+            reason="spoil",
+        )
+        res = self.client.get(
+            "/api/v1/inventory/movements/",
+            HTTP_X_TENANT_SLUG="invcafe",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertGreaterEqual(len(res.data["data"]), 2)
+        kinds = {row["kind"] for row in res.data["data"]}
+        self.assertIn("receive", kinds)
+        self.assertIn("waste", kinds)
+
+        filtered = self.client.get(
+            f"/api/v1/inventory/movements/?stock_item={self.chicken.id}&kind=waste",
+            HTTP_X_TENANT_SLUG="invcafe",
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertTrue(all(r["kind"] == "waste" for r in filtered.data["data"]))
+        self.assertEqual(filtered.data["data"][0]["reason"], "spoil")
+
     def test_tenant_isolation(self):
         other = provision_trial_tenant(
             slug="otherinv",

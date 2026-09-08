@@ -17,10 +17,12 @@ import type { FloorRow, MenuItem, Order } from "@/lib/types";
 export default function FloorPage() {
   const router = useRouter();
   const [rows, setRows] = useState<FloorRow[]>([]);
+  const [takeaways, setTakeaways] = useState<Order[]>([]);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [takeawayBusy, setTakeawayBusy] = useState(false);
   const session = usePosSession();
 
   const refreshPending = useCallback(async () => {
@@ -30,11 +32,13 @@ export default function FloorPage() {
 
   const load = useCallback(async () => {
     try {
-      const [floor, menu] = await Promise.all([
+      const [floor, menu, openTakeaways] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
         api<MenuItem[]>("/catalog/items/"),
+        api<Order[]>("/orders/?no_table=1&active=1"),
       ]);
       setRows(floor);
+      setTakeaways(openTakeaways);
       await saveCache(menu, floor);
       setError(null);
     } catch (err) {
@@ -85,7 +89,7 @@ export default function FloorPage() {
           setError("Reconnect to open an existing ticket");
           return;
         }
-        router.push(`/table/${row.table.id}?order=${row.current_order_id}`);
+        router.push(`/ticket/${row.current_order_id}`);
         return;
       }
 
@@ -106,11 +110,38 @@ export default function FloorPage() {
         );
         return;
       }
-      router.push(`/table/${row.table.id}?order=${result.data.id}`);
+      router.push(`/ticket/${result.data.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not open table");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function newTakeaway() {
+    setTakeawayBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setError("Reconnect to start takeaway (offline open after sync comes later)");
+        return;
+      }
+      const result = await mutateOrQueue<Order>({
+        path: "/orders/",
+        method: "POST",
+        body: { table_label: "Takeaway" },
+        kind: "order.create",
+      });
+      if ("queued" in result && result.queued) {
+        setNote("Offline — takeaway queued. Sync, then open from list.");
+        return;
+      }
+      router.push(`/ticket/${result.data.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not start takeaway");
+    } finally {
+      setTakeawayBusy(false);
     }
   }
 
@@ -142,7 +173,15 @@ export default function FloorPage() {
             </span>
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={takeawayBusy}
+            onClick={() => void newTakeaway()}
+          >
+            New takeaway
+          </button>
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             Refresh
           </button>
@@ -162,7 +201,7 @@ export default function FloorPage() {
           Floor
         </h1>
         <p className="muted" style={{ marginTop: "-0.4rem" }}>
-          Tap free table for ticket. Offline pending tables ignore a second tap.
+          Tap free table or start takeaway. Offline pending tables ignore a second tap.
         </p>
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>
@@ -177,33 +216,74 @@ export default function FloorPage() {
             {note}
           </div>
         ) : null}
-        <div className="floor-grid" style={{ marginTop: "1.1rem" }}>
-          {rows.map((row) => {
-            const status = displayStatus(row);
-            const isPending = status === "pending";
-            return (
-              <button
-                key={row.table.id}
-                type="button"
-                className="table-tile"
-                data-status={status}
-                disabled={row.table.status === "blocked" || busyId === row.table.id}
-                onClick={() => void openTable(row)}
-              >
-                <div className="code">{row.table.code}</div>
-                <div className="muted">{row.table.display_name}</div>
-                <div className="muted">{row.table.capacity} seats</div>
-                {row.current_order_number ? (
-                  <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
-                ) : null}
-                {isPending ? (
-                  <div style={{ fontWeight: 600 }}>Queued offline</div>
-                ) : null}
-                <div className="status">{status}</div>
-              </button>
-            );
-          })}
-        </div>
+
+        {takeaways.length > 0 ? (
+          <section style={{ marginTop: "1.1rem" }}>
+            <h2
+              style={{
+                fontFamily: "var(--font-display), sans-serif",
+                fontSize: "1.1rem",
+                margin: "0 0 0.65rem",
+              }}
+            >
+              Takeaway
+            </h2>
+            <div className="floor-grid">
+              {takeaways.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className="table-tile"
+                  data-status="occupied"
+                  onClick={() => router.push(`/ticket/${o.id}`)}
+                >
+                  <div className="code">{o.table_label || "Takeaway"}</div>
+                  <div className="muted">{o.number}</div>
+                  <div className="status">{o.status}</div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <section style={{ marginTop: "1.1rem" }}>
+          <h2
+            style={{
+              fontFamily: "var(--font-display), sans-serif",
+              fontSize: "1.1rem",
+              margin: "0 0 0.65rem",
+            }}
+          >
+            Tables
+          </h2>
+          <div className="floor-grid">
+            {rows.map((row) => {
+              const status = displayStatus(row);
+              const isPending = status === "pending";
+              return (
+                <button
+                  key={row.table.id}
+                  type="button"
+                  className="table-tile"
+                  data-status={status}
+                  disabled={row.table.status === "blocked" || busyId === row.table.id}
+                  onClick={() => void openTable(row)}
+                >
+                  <div className="code">{row.table.code}</div>
+                  <div className="muted">{row.table.display_name}</div>
+                  <div className="muted">{row.table.capacity} seats</div>
+                  {row.current_order_number ? (
+                    <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
+                  ) : null}
+                  {isPending ? (
+                    <div style={{ fontWeight: 600 }}>Queued offline</div>
+                  ) : null}
+                  <div className="status">{status}</div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </main>
     </div>
   );

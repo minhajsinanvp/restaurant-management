@@ -61,7 +61,19 @@ def orders(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        qs = selectors.list_orders(tenant, status=request.query_params.get("status"))
+        no_table_raw = (request.query_params.get("no_table") or "").lower()
+        active_raw = (request.query_params.get("active") or "").lower()
+        no_table = None
+        if no_table_raw in ("1", "true", "yes"):
+            no_table = True
+        elif no_table_raw in ("0", "false", "no"):
+            no_table = False
+        qs = selectors.list_orders(
+            tenant,
+            status=request.query_params.get("status"),
+            no_table=no_table,
+            active=active_raw in ("1", "true", "yes"),
+        )
         return Response(
             envelope(data=OrderSerializer(qs, many=True).data, request_id=rid)
         )

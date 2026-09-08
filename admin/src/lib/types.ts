@@ -51,3 +51,17 @@ export type RecipeComponent = {
   stock_item_sku: string;
   qty_per_sale: string;
 };
+
+export type StockMovement = {
+  id: string;
+  stock_item: string;
+  stock_item_name: string;
+  stock_item_sku: string;
+  stock_item_unit: string;
+  kind: "receive" | "adjust" | "sale_deduct" | "waste" | string;
+  qty_delta: string;
+  qty_after: string;
+  reason: string;
+  request_id: string;
+  created_at: string;
+};

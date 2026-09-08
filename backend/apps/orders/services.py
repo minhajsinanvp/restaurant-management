@@ -79,11 +79,13 @@ def create_order(
             raise ValueError("Table is blocked")
         occupy_table(tenant=tenant, table=table)
         table_label = table.code
+    elif not (table_label or "").strip():
+        table_label = "Takeaway"
     return Order.objects.create(
         tenant=tenant,
         number=_next_order_number(tenant),
         table=table,
-        table_label=table_label or "",
+        table_label=table_label.strip(),
         notes=notes or "",
         client_uuid=client_uuid,
         status=Order.Status.OPEN,

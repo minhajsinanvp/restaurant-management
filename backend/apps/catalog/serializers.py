@@ -25,6 +25,12 @@ class CategoryCreateSerializer(serializers.Serializer):
     sort_order = serializers.IntegerField(required=False, default=0)
 
 
+class CategoryUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=128, required=False)
+    sort_order = serializers.IntegerField(required=False)
+    is_active = serializers.BooleanField(required=False)
+
+
 class MenuItemVariantSerializer(serializers.ModelSerializer):
     class Meta:
         model = MenuItemVariant
@@ -72,3 +78,15 @@ class MenuItemCreateSerializer(serializers.Serializer):
     currency_code = serializers.CharField(required=False, max_length=3)
     is_veg = serializers.BooleanField(required=False, allow_null=True, default=None)
     sort_order = serializers.IntegerField(required=False, default=0)
+
+
+class MenuItemUpdateSerializer(serializers.Serializer):
+    category_id = serializers.UUIDField(required=False)
+    name = serializers.CharField(max_length=255, required=False)
+    base_price = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False
+    )
+    description = serializers.CharField(required=False, allow_blank=True)
+    is_veg = serializers.BooleanField(required=False, allow_null=True)
+    sort_order = serializers.IntegerField(required=False)
+    is_active = serializers.BooleanField(required=False)

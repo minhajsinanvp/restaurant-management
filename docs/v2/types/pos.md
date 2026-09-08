@@ -41,6 +41,12 @@ Login resolves `username = "{slug}__{email}"`.
 - Cancel ticket (releases table)
 - Fire-new: send kitchen again when pending lines exist after first fire
 
+## Screens (takeaway)
+
+- Floor **New takeaway** → `POST /orders/` without `table_id`
+- Active takeaway tiles → `/ticket/[orderId]`
+- Types: `docs/v2/types/takeaway.md`
+
 ## Session storage (browser)
 
 ```

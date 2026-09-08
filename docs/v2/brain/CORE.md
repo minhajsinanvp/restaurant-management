@@ -36,6 +36,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/catalog.md`
 - APIs under `/api/v1/catalog/`
 - Trial provision seeds sample Starters/Mains menu
+- Admin edit/delete: PATCH + soft DELETE (`is_active=false`) on categories and items
 
 ## Inventory
 
@@ -44,6 +45,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - APIs under `/api/v1/inventory/`
 - `deduct_for_menu_sale()` ready for Billing to call later
 - Admin `/inventory` — create stock, adjust (receive/adjust/waste), recipe links, low-stock banner
+- `GET /inventory/movements/` — ledger history in admin
 
 ## Billing
 
@@ -70,6 +72,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/pos.md`
 - Auth: `POST /api/v1/auth/login/` → DRF Token
 - Screens: login · floor · ticket (add / send-kitchen / bill+cash close)
+- Ticket route: `/ticket/[orderId]`; legacy `/table/...` redirects
+- Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
 - Slice 2: cash|upi|card pay, cancel ticket, fire-new pending lines
 
@@ -97,6 +101,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/receipt.md`
 - `GET /api/v1/billing/invoices/<id>/receipt/`
 - POS `/receipt/[invoiceId]` — browser print stand-in for thermal
+- **Lab hardware (deferred agent):** FOOD CHOW / HOIN **HOP-H58** — 58mm ESC/POS, USB+BT, 90mm/s. Browser `window.print` dumps PostScript garbage on this device; needs raw ESC/POS print agent later. Guest-bill upgrade path: 80mm UEWB when ready.
 
 ## Offline (POS)
 

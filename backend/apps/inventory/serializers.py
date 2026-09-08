@@ -49,6 +49,29 @@ class StockAdjustSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class StockMovementSerializer(serializers.ModelSerializer):
+    stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)
+    stock_item_sku = serializers.CharField(source="stock_item.sku", read_only=True)
+    stock_item_unit = serializers.CharField(source="stock_item.unit", read_only=True)
+
+    class Meta:
+        model = StockMovement
+        fields = (
+            "id",
+            "stock_item",
+            "stock_item_name",
+            "stock_item_sku",
+            "stock_item_unit",
+            "kind",
+            "qty_delta",
+            "qty_after",
+            "reason",
+            "request_id",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
 class RecipeComponentSerializer(serializers.ModelSerializer):
     menu_item_name = serializers.CharField(source="menu_item.name", read_only=True)
     stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)

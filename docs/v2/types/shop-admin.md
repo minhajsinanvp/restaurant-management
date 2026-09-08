@@ -38,6 +38,5 @@ Separate from POS session keys so staff + manager can use same browser.
 
 ## Out of this slice
 
-- Edit/delete APIs, variants editor
-- Inventory movement history UI
+- Variants editor
 - Staff invite links / password reset email (create+deactivate live — see `staff.md`)

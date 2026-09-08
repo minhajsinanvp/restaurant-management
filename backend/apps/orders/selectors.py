@@ -6,10 +6,24 @@ from apps.core.models import Tenant
 from apps.orders.models import Order, OrderLine
 
 
-def list_orders(tenant: Tenant, *, status: str | None = None):
+def list_orders(
+    tenant: Tenant,
+    *,
+    status: str | None = None,
+    no_table: bool | None = None,
+    active: bool | None = None,
+):
     qs = Order.objects.for_tenant(tenant).prefetch_related("lines")
     if status:
         qs = qs.filter(status=status)
+    if no_table is True:
+        qs = qs.filter(table__isnull=True)
+    elif no_table is False:
+        qs = qs.filter(table__isnull=False)
+    if active:
+        qs = qs.exclude(
+            status__in=[Order.Status.BILLED, Order.Status.CANCELLED]
+        )
     return qs
 
 

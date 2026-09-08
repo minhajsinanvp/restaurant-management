@@ -63,10 +63,22 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 
 - `GET  /api/v1/catalog/categories/` — list (header `X-Tenant-Slug`)
 - `POST /api/v1/catalog/categories/` — create (auth + tenant)
+- `PATCH /api/v1/catalog/categories/<id>/` — update name / sort_order / is_active
+- `DELETE /api/v1/catalog/categories/<id>/` — soft-deactivate (`is_active=false`)
 - `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional
 - `POST /api/v1/catalog/items/` — create (auth + tenant)
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
+- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / …
+- `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)
+
+Delete is **soft** — hard delete blocked by `PROTECT` from orders/billing.
+
+## Admin UI
+
+- `/menu` — create + edit + deactivate categories and items
 
 ## Out of this slice
 
-- Kitchen station routing, images, modifiers/addons tree, recipe→inventory link (later Inventory).
+- Kitchen station routing, images, modifiers/addons tree
+- Variants create/edit UI (API variants still seed-only)
+- Hard delete / purge inactive

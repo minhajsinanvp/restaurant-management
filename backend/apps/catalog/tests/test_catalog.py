@@ -56,3 +56,51 @@ class CatalogApiTests(TestCase):
         returned = {item["id"] for item in res.data["data"]}
         self.assertEqual(returned, {str(i) for i in other_ids})
         self.assertTrue(returned.isdisjoint({str(i) for i in cafe_ids}))
+
+    def test_update_and_soft_delete(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        from apps.catalog.models import Category
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@cafe.test")
+        token = Token.objects.create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "cafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+
+        cat = Category.objects.for_tenant(self.tenant).get(slug="starters")
+        patch_cat = self.client.patch(
+            f"/api/v1/catalog/categories/{cat.id}/",
+            {"name": "Starters Plus"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(patch_cat.status_code, 200)
+        self.assertEqual(patch_cat.data["data"]["name"], "Starters Plus")
+
+        item = MenuItem.objects.for_tenant(self.tenant).get(slug="masala-peanuts")
+        patch_item = self.client.patch(
+            f"/api/v1/catalog/items/{item.id}/",
+            {"name": "Spicy Peanuts", "base_price": "90.00"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(patch_item.status_code, 200)
+        self.assertEqual(patch_item.data["data"]["name"], "Spicy Peanuts")
+        self.assertEqual(patch_item.data["data"]["base_price"], "90.00")
+
+        delete_item = self.client.delete(
+            f"/api/v1/catalog/items/{item.id}/",
+            **auth,
+        )
+        self.assertEqual(delete_item.status_code, 200)
+        self.assertFalse(delete_item.data["data"]["is_active"])
+        item.refresh_from_db()
+        self.assertFalse(item.is_active)
+
+        listed = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
+        names = {i["name"] for i in listed.data["data"]}
+        self.assertNotIn("Spicy Peanuts", names)

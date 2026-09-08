@@ -66,6 +66,75 @@ def create_menu_item(
     )
 
 
+def update_category(
+    *,
+    tenant: Tenant,
+    category: Category,
+    name: str | None = None,
+    sort_order: int | None = None,
+    is_active: bool | None = None,
+) -> Category:
+    if category.tenant_id != tenant.id:
+        raise ValueError("Category belongs to another tenant")
+    fields: list[str] = ["updated_at"]
+    if name is not None:
+        category.name = name
+        fields.append("name")
+    if sort_order is not None:
+        category.sort_order = sort_order
+        fields.append("sort_order")
+    if is_active is not None:
+        category.is_active = is_active
+        fields.append("is_active")
+    category.save(update_fields=fields)
+    return category
+
+
+def deactivate_category(*, tenant: Tenant, category: Category) -> Category:
+    return update_category(tenant=tenant, category=category, is_active=False)
+
+
+def update_menu_item(
+    *,
+    tenant: Tenant,
+    item: MenuItem,
+    fields: dict,
+) -> MenuItem:
+    if item.tenant_id != tenant.id:
+        raise ValueError("Item belongs to another tenant")
+    update_fields: list[str] = ["updated_at"]
+    if "category" in fields:
+        category = fields["category"]
+        if category is not None and category.tenant_id != tenant.id:
+            raise ValueError("Category belongs to another tenant")
+        item.category = category
+        update_fields.append("category")
+    if "name" in fields:
+        item.name = fields["name"]
+        update_fields.append("name")
+    if "base_price" in fields:
+        item.base_price = fields["base_price"]
+        update_fields.append("base_price")
+    if "description" in fields:
+        item.description = fields["description"]
+        update_fields.append("description")
+    if "is_veg" in fields:
+        item.is_veg = fields["is_veg"]
+        update_fields.append("is_veg")
+    if "sort_order" in fields:
+        item.sort_order = fields["sort_order"]
+        update_fields.append("sort_order")
+    if "is_active" in fields:
+        item.is_active = fields["is_active"]
+        update_fields.append("is_active")
+    item.save(update_fields=update_fields)
+    return item
+
+
+def deactivate_menu_item(*, tenant: Tenant, item: MenuItem) -> MenuItem:
+    return update_menu_item(tenant=tenant, item=item, fields={"is_active": False})
+
+
 def add_variant(
     *,
     tenant: Tenant,
