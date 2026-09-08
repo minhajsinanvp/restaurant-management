@@ -10,4 +10,9 @@ urlpatterns = [
     path("features/probe/", views.FeatureProbeView.as_view(), name="feature-probe"),
     path("staff/", staff_views.staff_list, name="staff-list"),
     path("staff/<uuid:user_id>/active/", staff_views.staff_active, name="staff-active"),
+    path(
+        "staff/<uuid:user_id>/password/",
+        staff_views.staff_password,
+        name="staff-password",
+    ),
 ]

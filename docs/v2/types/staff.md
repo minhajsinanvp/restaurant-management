@@ -28,17 +28,19 @@ Login still uses shop code + email + password (`username = "{slug}__{email}"`).
   - `manager` only if caller is `owner`
   - never create `owner` via this API
 - Deactivate / reactivate: same auth; cannot deactivate self
+- Set password: owner/manager; body `{ password }` (min 8); cannot set own; manager cannot reset owner/manager; deletes existing auth tokens
 
 ## API
 
 - `GET /api/v1/staff/`
 - `POST /api/v1/staff/`
 - `POST /api/v1/staff/<id>/active/` — `{ is_active: bool }`
+- `POST /api/v1/staff/<id>/password/` — `{ password }`
 
 ## UI
 
-Admin `/staff` — list + create form + activate toggle
+Admin `/staff` — list + create form + activate toggle + reset password
 
 ## Out of this slice
 
-- Password reset email, PIN login, biometric link, invite links
+- Password reset email, PIN login, biometric link, invite links, self-serve change-password

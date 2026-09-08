@@ -153,3 +153,55 @@ class StaffApiTests(TestCase):
             HTTP_X_TENANT_SLUG="staffcafe",
         )
         self.assertEqual(login.status_code, 401)
+
+    def test_set_password(self):
+        create = self.client.post(
+            "/api/v1/staff/",
+            {
+                "email": "cook@staffcafe.test",
+                "password": "oldpass12",
+                "role": "kitchen",
+            },
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(create.status_code, 201)
+        uid = create.data["data"]["id"]
+
+        from rest_framework.authtoken.models import Token
+
+        cook = User.objects.get(pk=uid)
+        old_token = Token.objects.create(user=cook)
+
+        reset = self.client.post(
+            f"/api/v1/staff/{uid}/password/",
+            {"password": "newpass99"},
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(reset.status_code, 200)
+        self.assertFalse(Token.objects.filter(key=old_token.key).exists())
+
+        bad = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "cook@staffcafe.test", "password": "oldpass12"},
+            format="json",
+            HTTP_X_TENANT_SLUG="staffcafe",
+        )
+        self.assertEqual(bad.status_code, 401)
+
+        good = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "cook@staffcafe.test", "password": "newpass99"},
+            format="json",
+            HTTP_X_TENANT_SLUG="staffcafe",
+        )
+        self.assertEqual(good.status_code, 200)
+
+        self_pw = self.client.post(
+            f"/api/v1/staff/{self.owner.id}/password/",
+            {"password": "whatever1"},
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(self_pw.status_code, 400)

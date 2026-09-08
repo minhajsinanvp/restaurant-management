@@ -9,7 +9,12 @@ from rest_framework.response import Response
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
 from apps.core.serializers import UserSerializer
-from apps.core.staff_services import create_staff_user, list_staff, set_staff_active
+from apps.core.staff_services import (
+    create_staff_user,
+    list_staff,
+    set_staff_active,
+    set_staff_password,
+)
 
 
 class StaffCreateSerializer(serializers.Serializer):
@@ -20,6 +25,10 @@ class StaffCreateSerializer(serializers.Serializer):
 
 class StaffActiveSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
+
+
+class StaffPasswordSerializer(serializers.Serializer):
+    password = serializers.CharField(min_length=8, write_only=True)
 
 
 def _require_tenant(request):
@@ -114,6 +123,42 @@ def staff_active(request, user_id):
             actor=request.user,
             user=target,
             is_active=ser.validated_data["is_active"],
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="staff_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=UserSerializer(user).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def staff_password(request, user_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    try:
+        target = User.objects.get(pk=user_id, tenant=tenant)
+    except User.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="User not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = StaffPasswordSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        user = set_staff_password(
+            tenant=tenant,
+            actor=request.user,
+            user=target,
+            password=ser.validated_data["password"],
         )
     except ValueError as exc:
         return Response(

@@ -119,5 +119,5 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Staff
 
 - Types: `docs/v2/types/staff.md`
-- `GET/POST /api/v1/staff/`, `POST .../active/`
-- Admin `/staff` — create waiter/kitchen/cashier/manager; deactivate
+- `GET/POST /api/v1/staff/`, `POST .../active/`, `POST .../password/`
+- Admin `/staff` — create waiter/kitchen/cashier/manager; deactivate; set password

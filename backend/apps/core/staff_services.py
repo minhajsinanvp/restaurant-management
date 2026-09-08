@@ -73,3 +73,32 @@ def set_staff_active(
     user.is_active = is_active
     user.save(update_fields=["is_active"])
     return user
+
+
+def set_staff_password(
+    *,
+    tenant: Tenant,
+    actor: User,
+    user: User,
+    password: str,
+) -> User:
+    if actor.tenant_id != tenant.id or user.tenant_id != tenant.id:
+        raise ValueError("Tenant mismatch")
+    if actor.role not in (User.Role.OWNER, User.Role.MANAGER):
+        raise ValueError("Only owner or manager can set staff password")
+    if user.id == actor.id:
+        raise ValueError("Cannot set your own password via staff API")
+    if not password or len(password) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if user.role == User.Role.OWNER:
+        raise ValueError("Cannot reset owner password via staff API")
+    if user.role == User.Role.MANAGER and actor.role != User.Role.OWNER:
+        raise ValueError("Only owner can reset manager password")
+
+    user.set_password(password)
+    user.save(update_fields=["password"])
+
+    from rest_framework.authtoken.models import Token
+
+    Token.objects.filter(user=user).delete()
+    return user

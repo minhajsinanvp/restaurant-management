@@ -189,6 +189,13 @@
 - Many payments per open invoice (cash/UPI/card mix).
 - API: `amount_paid` / `amount_due`; refuse overpay; close only when due = 0.
 - POS ticket: Open bill → Add pay chunks → Close; shortcut Pay due · close.
+- Fix: pay stays enabled after Open bill (order `billed` ≠ invoice closed).
+
+## 2026-09-08 — Staff set-password
+
+- `POST /api/v1/staff/<id>/password/` — owner/manager resets staff login.
+- Deletes auth tokens (forces re-login). Cannot reset self or owner; only owner resets managers.
+- Admin `/staff` — Set password form under list.
 
 ## 2026-09-06 — Takeaway / no-table
 

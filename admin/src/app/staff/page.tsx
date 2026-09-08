@@ -28,10 +28,13 @@ export default function StaffPage() {
   const session = useAdminSession();
   const [rows, setRows] = useState<StaffUser[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("waiter");
+  const [resetUser, setResetUser] = useState<StaffUser | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -60,6 +63,7 @@ export default function StaffPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
       await api("/staff/", {
         method: "POST",
@@ -83,6 +87,7 @@ export default function StaffPage() {
     }
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
       await api(`/staff/${user.id}/active/`, {
         method: "POST",
@@ -91,6 +96,27 @@ export default function StaffPage() {
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onResetPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!resetUser) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await api(`/staff/${resetUser.id}/password/`, {
+        method: "POST",
+        body: { password: resetPassword },
+      });
+      setNote(`Password updated for ${resetUser.email}`);
+      setResetUser(null);
+      setResetPassword("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Password reset failed");
     } finally {
       setBusy(false);
     }
@@ -105,6 +131,14 @@ export default function StaffPage() {
             Logins for POS / KDS. Same shop code · their email · password.
           </p>
           {error ? <div className="error">{error}</div> : null}
+          {note ? (
+            <div
+              className="panel"
+              style={{ marginBottom: "1rem", background: "#dff3ec", color: "var(--mint)" }}
+            >
+              {note}
+            </div>
+          ) : null}
           <table className="table">
             <thead>
               <tr>
@@ -120,25 +154,76 @@ export default function StaffPage() {
                   <td>{u.email}</td>
                   <td>{u.role}</td>
                   <td>{u.is_active ? "active" : "off"}</td>
-                  <td>
+                  <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                     {u.role === "owner" ? (
                       <span className="muted">—</span>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busy}
-                        style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
-                        onClick={() => void toggleActive(u)}
-                      >
-                        {u.is_active ? "Deactivate" : "Activate"}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busy}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                          onClick={() => void toggleActive(u)}
+                        >
+                          {u.is_active ? "Deactivate" : "Activate"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                          onClick={() => {
+                            setResetUser(u);
+                            setResetPassword("");
+                            setNote(null);
+                            setError(null);
+                          }}
+                        >
+                          Set password
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {resetUser ? (
+            <form onSubmit={onResetPassword} style={{ marginTop: "1.25rem" }}>
+              <h2>Set password · {resetUser.email}</h2>
+              <p className="muted">Min 8 characters. Forces re-login on POS/KDS.</p>
+              <div className="field">
+                <label htmlFor="reset-password">New password</label>
+                <input
+                  id="reset-password"
+                  type="password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button className="btn btn-primary" type="submit" disabled={busy}>
+                  Save password
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setResetUser(null);
+                    setResetPassword("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : null}
         </section>
 
         <section className="panel">

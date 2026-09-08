@@ -38,4 +38,4 @@ Separate from POS session keys so staff + manager can use same browser.
 
 ## Out of this slice
 
-- Staff invite links / password reset email (create+deactivate live — see `staff.md`)
+- Staff invite links / password reset email (owner set-password live — see `staff.md`)
