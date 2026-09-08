@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.inventory import selectors
-from apps.inventory.models import StockItem, StockMovement
+from apps.inventory.models import StockItem, StockMovement, StockReceive
 from apps.inventory.serializers import (
     RecipeComponentCreateSerializer,
     RecipeComponentSerializer,
@@ -16,12 +16,15 @@ from apps.inventory.serializers import (
     StockItemCreateSerializer,
     StockItemSerializer,
     StockMovementSerializer,
+    StockReceiveCreateSerializer,
+    StockReceiveSerializer,
     WasteLogCreateSerializer,
     WasteLogSerializer,
 )
 from apps.inventory.services import (
     apply_stock_movement,
     create_stock_item,
+    create_stock_receive,
     link_recipe_component,
     log_waste,
 )
@@ -298,6 +301,96 @@ def waste_logs(request):
     return Response(
         envelope(data=WasteLogSerializer(movement).data, request_id=rid),
         status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def stock_receives(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        limit_raw = request.query_params.get("limit") or "50"
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="limit must be int", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        qs = selectors.list_receives(
+            tenant, branch=getattr(request, "branch", None), limit=limit
+        )
+        return Response(
+            envelope(data=StockReceiveSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = StockReceiveCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        receive = create_stock_receive(
+            tenant=tenant,
+            branch=getattr(request, "branch", None),
+            supplier_name=data.get("supplier_name", ""),
+            reference=data.get("reference", ""),
+            notes=data.get("notes", ""),
+            received_at=data.get("received_at"),
+            created_by=request.user if request.user.is_authenticated else None,
+            request_id=rid or "",
+            lines=list(data["lines"]),
+        )
+    except StockItem.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Stock item not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="stock_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    receive = selectors.get_receive(tenant, receive.id)
+    return Response(
+        envelope(data=StockReceiveSerializer(receive).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def stock_receive_detail(request, receive_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    try:
+        receive = selectors.get_receive(tenant, receive_id)
+    except StockReceive.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="Receive not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return Response(
+        envelope(data=StockReceiveSerializer(receive).data, request_id=rid)
     )
 
 

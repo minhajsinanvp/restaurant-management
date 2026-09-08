@@ -194,6 +194,78 @@ class InventoryTests(TestCase):
         )
         self.assertEqual(bad.status_code, 400)
 
+    def test_stock_receive_batch(self):
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+        from apps.inventory.services import create_stock_receive
+
+        rice = create_stock_item(
+            tenant=self.tenant,
+            name="Rice",
+            unit="kg",
+            qty_on_hand=Decimal("5.000"),
+        )
+        receive = create_stock_receive(
+            tenant=self.tenant,
+            supplier_name="Metro",
+            reference="INV-9",
+            lines=[
+                {
+                    "stock_item_id": self.chicken.id,
+                    "qty": Decimal("2.500"),
+                    "unit_cost": Decimal("180.00"),
+                },
+                {"stock_item_id": rice.id, "qty": Decimal("10.000")},
+            ],
+        )
+        self.assertTrue(receive.number.startswith("RCV-"))
+        self.assertEqual(receive.lines.count(), 2)
+        self.chicken.refresh_from_db()
+        rice.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("12.500"))
+        self.assertEqual(self.chicken.cost_per_unit, Decimal("180.00"))
+        self.assertEqual(rice.qty_on_hand, Decimal("15.000"))
+
+        user = User.objects.get(email="owner@invcafe.test")
+        token = Token.objects.create(user=user)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "invcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        res = self.client.post(
+            "/api/v1/inventory/receives/",
+            {
+                "supplier_name": "Local mart",
+                "lines": [
+                    {
+                        "stock_item_id": str(rice.id),
+                        "qty": "1.000",
+                        "unit_cost": "40.00",
+                    }
+                ],
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["data"]["line_count"], 1)
+        rice.refresh_from_db()
+        self.assertEqual(rice.qty_on_hand, Decimal("16.000"))
+        self.assertEqual(rice.cost_per_unit, Decimal("40.00"))
+
+        listed = self.client.get("/api/v1/inventory/receives/", **auth)
+        self.assertEqual(listed.status_code, 200)
+        self.assertGreaterEqual(len(listed.data["data"]), 2)
+
+        empty = self.client.post(
+            "/api/v1/inventory/receives/",
+            {"lines": []},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(empty.status_code, 400)
+
     def test_tenant_isolation(self):
         other = provision_trial_tenant(
             slug="otherinv",

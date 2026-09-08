@@ -8,5 +8,11 @@ urlpatterns = [
     path("low-stock/", views.low_stock, name="inventory-low-stock"),
     path("movements/", views.movements, name="inventory-movements"),
     path("waste/", views.waste_logs, name="inventory-waste"),
+    path("receives/", views.stock_receives, name="inventory-receives"),
+    path(
+        "receives/<uuid:receive_id>/",
+        views.stock_receive_detail,
+        name="inventory-receive-detail",
+    ),
     path("recipe-components/", views.recipe_components, name="inventory-recipe"),
 ]

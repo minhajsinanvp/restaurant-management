@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement
+from apps.inventory.models import (
+    RecipeComponent,
+    StockItem,
+    StockMovement,
+    StockReceive,
+    StockReceiveLine,
+)
 
 
 class StockMovementInline(admin.TabularInline):
@@ -36,3 +42,24 @@ class StockMovementAdmin(admin.ModelAdmin):
 class RecipeComponentAdmin(admin.ModelAdmin):
     list_display = ("menu_item", "stock_item", "qty_per_sale", "tenant")
     search_fields = ("menu_item__name", "stock_item__sku")
+
+
+class StockReceiveLineInline(admin.TabularInline):
+    model = StockReceiveLine
+    extra = 0
+    readonly_fields = ("stock_item", "qty", "unit_cost", "movement")
+    can_delete = False
+
+
+@admin.register(StockReceive)
+class StockReceiveAdmin(admin.ModelAdmin):
+    list_display = (
+        "number",
+        "supplier_name",
+        "reference",
+        "branch",
+        "received_at",
+        "tenant",
+    )
+    search_fields = ("number", "supplier_name", "reference")
+    inlines = [StockReceiveLineInline]

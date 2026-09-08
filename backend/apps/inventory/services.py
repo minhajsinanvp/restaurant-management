@@ -9,7 +9,109 @@ from django.utils.text import slugify
 
 from apps.catalog.models import MenuItem
 from apps.core.models import Branch, Tenant
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement
+from apps.inventory.models import RecipeComponent, StockItem, StockMovement, StockReceive
+
+
+def _next_receive_number(tenant: Tenant) -> str:
+    from django.db.models import Max
+
+    agg = StockReceive.objects.for_tenant(tenant).aggregate(n=Max("number"))
+    last = agg["n"]
+    seq = 1
+    if last and last.startswith("RCV-"):
+        try:
+            seq = int(last.split("-", 1)[1]) + 1
+        except ValueError:
+            seq = StockReceive.objects.for_tenant(tenant).count() + 1
+    else:
+        seq = StockReceive.objects.for_tenant(tenant).count() + 1
+    return f"RCV-{seq:04d}"
+
+
+@transaction.atomic
+def create_stock_receive(
+    *,
+    tenant: Tenant,
+    lines: list[dict],
+    branch: Branch | None = None,
+    supplier_name: str = "",
+    reference: str = "",
+    notes: str = "",
+    received_at=None,
+    created_by=None,
+    request_id: str = "",
+) -> StockReceive:
+    """
+    Post a multi-line purchase receive for one branch.
+
+    Each line dict: stock_item (StockItem) | stock_item_id, qty, unit_cost? 
+    """
+    from apps.core.branch_services import ensure_default_branch
+    from apps.inventory.models import StockReceiveLine
+    from django.utils import timezone
+
+    if not lines:
+        raise ValueError("At least one receive line required")
+
+    branch = branch or ensure_default_branch(tenant=tenant)
+    when = received_at or timezone.now()
+    receive = StockReceive.objects.create(
+        tenant=tenant,
+        branch=branch,
+        number=_next_receive_number(tenant),
+        supplier_name=(supplier_name or "").strip()[:255],
+        reference=(reference or "").strip()[:128],
+        notes=(notes or "").strip()[:512],
+        received_at=when,
+        created_by=created_by,
+    )
+
+    reason_bits = [f"receive:{receive.number}"]
+    if receive.supplier_name:
+        reason_bits.append(receive.supplier_name)
+    reason = " · ".join(reason_bits)[:255]
+
+    for raw in lines:
+        item = raw.get("stock_item")
+        if item is None:
+            item_id = raw.get("stock_item_id")
+            item = StockItem.objects.for_tenant(tenant).get(pk=item_id)
+        if item.tenant_id != tenant.id:
+            raise ValueError("Stock item belongs to another tenant")
+        if item.branch_id and branch and item.branch_id != branch.id:
+            raise ValueError(
+                f"Stock item {item.sku} belongs to another branch"
+            )
+        qty = Decimal(str(raw["qty"]))
+        if qty <= 0:
+            raise ValueError("Receive qty must be > 0")
+        unit_cost = raw.get("unit_cost", None)
+        if unit_cost is not None and unit_cost != "":
+            unit_cost = Decimal(str(unit_cost))
+            if unit_cost < 0:
+                raise ValueError("unit_cost must be ≥ 0")
+        else:
+            unit_cost = None
+
+        movement = apply_stock_movement(
+            tenant=tenant,
+            stock_item=item,
+            kind=StockMovement.Kind.RECEIVE,
+            qty_delta=qty,
+            reason=reason,
+            request_id=request_id,
+            unit_cost=unit_cost,
+        )
+        StockReceiveLine.objects.create(
+            tenant=tenant,
+            receive=receive,
+            stock_item=item,
+            qty=qty,
+            unit_cost=unit_cost,
+            movement=movement,
+        )
+
+    return receive
 
 
 def create_stock_item(
@@ -56,6 +158,7 @@ def apply_stock_movement(
     reason: str = "",
     request_id: str = "",
     waste_category: str = "",
+    unit_cost: Decimal | None = None,
 ) -> StockMovement:
     if stock_item.tenant_id != tenant.id:
         raise ValueError("Stock item belongs to another tenant")
@@ -64,7 +167,11 @@ def apply_stock_movement(
     if new_qty < 0:
         raise ValueError("Insufficient stock")
     item.qty_on_hand = new_qty
-    item.save(update_fields=["qty_on_hand", "updated_at"])
+    update_fields = ["qty_on_hand", "updated_at"]
+    if unit_cost is not None:
+        item.cost_per_unit = unit_cost
+        update_fields.append("cost_per_unit")
+    item.save(update_fields=update_fields)
     return StockMovement.objects.create(
         tenant=tenant,
         stock_item=item,

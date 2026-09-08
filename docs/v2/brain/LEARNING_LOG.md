@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-09 — Stock receive / purchase
+
+- `StockReceive` + `StockReceiveLine`; number `RCV-0001`; branch-scoped.
+- `POST /inventory/receives/` multi-line → `kind=receive` movements; optional `unit_cost` updates item.
+- Admin `/receive`; adjust receive still OK for quick +qty.
+- Types: `docs/v2/types/stock-receive.md`.
+
 ## 2026-09-09 — Reporting v2 (branch-aware)
 
 - `GET /reporting/day/?branch=all|<id|code>` — explicit scope (not `X-Branch-Id`).

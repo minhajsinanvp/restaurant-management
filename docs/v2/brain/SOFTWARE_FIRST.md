@@ -35,8 +35,9 @@ Recommended order:
 8. ~~**Tips / overpay** on payment~~ — done (`docs/v2/types/tips.md`)
 9. ~~**Multi-branch** (branch_id nullable)~~ — done (`docs/v2/types/branches.md`)
 10. ~~**Reporting v2** (branch-aware + tips/voids/shifts)~~ — done (`docs/v2/types/reporting.md`)
+11. ~~**Stock receive / purchase**~~ — done (`docs/v2/types/stock-receive.md`)
 
-Cafe ops + reporting v2 complete. Next software candidates: stock receive/purchase, inter-branch transfer. Hardware still deferred (print agent, biometric).
+Cafe ops + reporting + receive complete. Next software candidates: inter-branch stock transfer, supplier master / PO. Hardware still deferred (print agent, biometric).
 
 ## When hardware arrives
 

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement
+from apps.inventory.models import RecipeComponent, StockItem, StockMovement, StockReceive, StockReceiveLine
 
 
 class StockItemSerializer(serializers.ModelSerializer):
@@ -146,3 +146,90 @@ class RecipeComponentCreateSerializer(serializers.Serializer):
     menu_item_id = serializers.UUIDField()
     stock_item_id = serializers.UUIDField()
     qty_per_sale = serializers.DecimalField(max_digits=14, decimal_places=3)
+
+
+class StockReceiveLineSerializer(serializers.ModelSerializer):
+    stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)
+    stock_item_sku = serializers.CharField(source="stock_item.sku", read_only=True)
+    stock_item_unit = serializers.CharField(source="stock_item.unit", read_only=True)
+
+    class Meta:
+        model = StockReceiveLine
+        fields = (
+            "id",
+            "stock_item",
+            "stock_item_name",
+            "stock_item_sku",
+            "stock_item_unit",
+            "qty",
+            "unit_cost",
+            "movement_id",
+        )
+        read_only_fields = fields
+
+
+class StockReceiveSerializer(serializers.ModelSerializer):
+    branch_code = serializers.CharField(source="branch.code", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+    lines = StockReceiveLineSerializer(many=True, read_only=True)
+    line_count = serializers.SerializerMethodField()
+    estimated_total = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockReceive
+        fields = (
+            "id",
+            "number",
+            "branch_id",
+            "branch_code",
+            "branch_name",
+            "supplier_name",
+            "reference",
+            "notes",
+            "received_at",
+            "line_count",
+            "estimated_total",
+            "lines",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_line_count(self, obj: StockReceive) -> int:
+        if hasattr(obj, "_prefetched_objects_cache") and "lines" in obj._prefetched_objects_cache:
+            return len(obj.lines.all())
+        return obj.lines.count()
+
+    def get_estimated_total(self, obj: StockReceive) -> str:
+        total = Decimal("0.00")
+        for line in obj.lines.all():
+            if line.unit_cost is not None:
+                total += (line.qty * line.unit_cost).quantize(Decimal("0.01"))
+        return str(total)
+
+
+class StockReceiveLineCreateSerializer(serializers.Serializer):
+    stock_item_id = serializers.UUIDField()
+    qty = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001")
+    )
+    unit_cost = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        min_value=Decimal("0"),
+    )
+
+
+class StockReceiveCreateSerializer(serializers.Serializer):
+    supplier_name = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=255
+    )
+    reference = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=128
+    )
+    notes = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=512
+    )
+    received_at = serializers.DateTimeField(required=False, allow_null=True)
+    lines = StockReceiveLineCreateSerializer(many=True, allow_empty=False)

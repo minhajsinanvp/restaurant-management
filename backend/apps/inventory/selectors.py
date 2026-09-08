@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement
+from apps.inventory.models import RecipeComponent, StockItem, StockMovement, StockReceive
 from apps.inventory.services import waste_estimated_cost
 
 
@@ -113,3 +113,29 @@ def waste_summary(movements) -> dict:
         "currency_code": currency,
         "by_category": {k: str(v.quantize(Decimal("0.01"))) for k, v in by_cat.items()},
     }
+
+
+def list_receives(
+    tenant: Tenant,
+    *,
+    branch: Branch | None = None,
+    limit: int = 50,
+):
+    qs = (
+        StockReceive.objects.for_tenant(tenant)
+        .select_related("branch")
+        .prefetch_related("lines__stock_item")
+        .order_by("-received_at", "-created_at")
+    )
+    qs = scope_to_branch(qs, branch)
+    limit = max(1, min(int(limit or 50), 200))
+    return qs[:limit]
+
+
+def get_receive(tenant: Tenant, receive_id: UUID | str):
+    return (
+        StockReceive.objects.for_tenant(tenant)
+        .select_related("branch")
+        .prefetch_related("lines__stock_item", "lines__movement")
+        .get(pk=receive_id)
+    )

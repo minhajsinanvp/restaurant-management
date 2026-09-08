@@ -102,3 +102,63 @@ class RecipeComponent(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.menu_item_id}→{self.stock_item_id}"
+
+
+class StockReceive(TenantAwareModel):
+    """Vendor delivery / purchase batch — docs/v2/types/stock-receive.md."""
+
+    branch = models.ForeignKey(
+        "core.Branch",
+        on_delete=models.PROTECT,
+        related_name="stock_receives",
+    )
+    number = models.CharField(max_length=32)
+    supplier_name = models.CharField(max_length=255, blank=True, default="")
+    reference = models.CharField(max_length=128, blank=True, default="")
+    notes = models.CharField(max_length=512, blank=True, default="")
+    received_at = models.DateTimeField()
+    created_by = models.ForeignKey(
+        "core.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="stock_receives",
+    )
+
+    class Meta:
+        ordering = ["-received_at", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "number"],
+                name="inventory_stockreceive_tenant_number_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant.slug}:{self.number}"
+
+
+class StockReceiveLine(TenantAwareModel):
+    receive = models.ForeignKey(
+        StockReceive, on_delete=models.CASCADE, related_name="lines"
+    )
+    stock_item = models.ForeignKey(
+        StockItem, on_delete=models.PROTECT, related_name="receive_lines"
+    )
+    qty = models.DecimalField(max_digits=14, decimal_places=3)
+    unit_cost = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+    movement = models.OneToOneField(
+        StockMovement,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="receive_line",
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.receive_id}:{self.stock_item_id}:{self.qty}"

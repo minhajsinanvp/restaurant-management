@@ -64,6 +64,8 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 
 - `GET/POST /api/v1/inventory/items/`
 - `POST /api/v1/inventory/items/<id>/adjust/` — body `{ kind, qty_delta, reason }`
+- `GET/POST /api/v1/inventory/receives/` — multi-line purchase receive (`stock-receive.md`)
+- `GET /api/v1/inventory/receives/<id>/`
 - `GET/POST /api/v1/inventory/waste/` — categorized waste log + cost summary (`waste.md`)
 - `GET /api/v1/inventory/low-stock/`
 - `GET /api/v1/inventory/movements/` — `?stock_item=<uuid>&kind=&limit=` (default 100, max 500)
@@ -74,6 +76,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 - Package: `admin/` route `/inventory`
 - Stock list (low-stock highlight) + create item
 - Adjust: receive / adjust (`qty_delta` signed)
+- **Receive / purchase:** `/receive` — multi-line delivery (`stock-receive.md`)
 - Waste: prefer **`/waste`** (categories + cost) — see `docs/v2/types/waste.md`
 - Movement history table (filter by item / kind)
 - Recipe link: menu item → stock qty per sale
@@ -81,7 +84,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 ## Out of this slice
 
 - Cursor/page pagination beyond limit
-- Multi-warehouse / branch stock
+- Purchase orders / supplier master / inter-branch transfer (see `stock-receive.md`)
 
 ## Anti-oversell
 
