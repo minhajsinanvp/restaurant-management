@@ -94,12 +94,22 @@ export default function TicketPage() {
     [order],
   );
 
-  const closed = order?.status === "billed" || order?.status === "cancelled";
-  const canSendKitchen = !!order && !closed && pendingCount > 0;
-  const canAdd = !!order && !closed;
-  const canBill =
-    !!order && !closed && order.lines.some((l) => l.status !== "void");
-  const canCancel = !!order && !closed;
+  // Order becomes "billed" as soon as invoice exists; pay until invoice closes.
+  const cancelled = order?.status === "cancelled";
+  const invoiceClosed = invoice?.status === "closed";
+  const ticketDone = cancelled || invoiceClosed;
+  const afterBill = !!invoice || order?.status === "billed";
+  const canSendKitchen =
+    !!order && !ticketDone && !afterBill && pendingCount > 0;
+  const canAdd = !!order && !ticketDone && !afterBill;
+  const canOpenBill =
+    !!order &&
+    !ticketDone &&
+    !afterBill &&
+    order.lines.some((l) => l.status !== "void");
+  const canPay =
+    !!invoice && invoice.status === "open" && !cancelled && !invoiceClosed;
+  const canCancel = !!order && !ticketDone && !afterBill;
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
 
@@ -322,7 +332,7 @@ export default function TicketPage() {
 
   const amountDue = Number(invoice?.amount_due ?? invoice?.total ?? 0);
   const amountPaid = Number(invoice?.amount_paid ?? 0);
-  const canCloseBill = !!invoice && amountDue <= 0 && invoice.status === "open";
+  const canCloseBill = canPay && amountDue <= 0;
 
   const sendLabel =
     order?.status === "open" || !order
@@ -452,7 +462,7 @@ export default function TicketPage() {
                   key={m}
                   type="button"
                   className={`pay-chip${payMethod === m ? " is-active" : ""}`}
-                  disabled={busy || closed}
+                  disabled={busy || !canPay}
                   onClick={() => setPayMethod(m)}
                 >
                   {m.toUpperCase()}
@@ -468,7 +478,7 @@ export default function TicketPage() {
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
                   placeholder={amountDue.toFixed(2)}
-                  disabled={busy || closed}
+                  disabled={busy || !canPay}
                 />
               </div>
             ) : null}
@@ -480,7 +490,7 @@ export default function TicketPage() {
                   value={upiRef}
                   onChange={(e) => setUpiRef(e.target.value)}
                   placeholder="Txn id / last 4"
-                  disabled={busy || closed}
+                  disabled={busy || !canPay}
                 />
               </div>
             ) : null}
@@ -498,7 +508,7 @@ export default function TicketPage() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={busy || !canBill}
+                  disabled={busy || !canOpenBill}
                   onClick={() => void openBill()}
                 >
                   Open bill
@@ -508,7 +518,7 @@ export default function TicketPage() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={busy || closed}
+                  disabled={busy || !canPay}
                   onClick={() => void addPayment()}
                 >
                   Add {payMethod} pay
@@ -527,7 +537,7 @@ export default function TicketPage() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busy || !canBill}
+                  disabled={busy || !canPay}
                   onClick={() => void payRemainingAndClose()}
                 >
                   Pay due · close
