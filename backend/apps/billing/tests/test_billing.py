@@ -87,6 +87,22 @@ class BillingTests(TestCase):
         b = create_invoice(tenant=self.tenant, client_uuid=cid)
         self.assertEqual(a.id, b.id)
 
+    def test_fy_invoice_number_series(self):
+        from datetime import date
+
+        from apps.billing.services import financial_year_label, _tenant_local_today
+
+        today = _tenant_local_today(self.tenant)
+        fy = financial_year_label(on=today)
+        a = create_invoice(tenant=self.tenant)
+        b = create_invoice(tenant=self.tenant)
+        self.assertEqual(a.number, f"{fy}-0001")
+        self.assertEqual(b.number, f"{fy}-0002")
+
+        self.assertEqual(financial_year_label(on=date(2026, 9, 8)), "2627")
+        self.assertEqual(financial_year_label(on=date(2026, 3, 15)), "2526")
+        self.assertEqual(financial_year_label(on=date(2026, 4, 1)), "2627")
+
     def test_list_api(self):
         create_invoice(tenant=self.tenant)
         res = self.client.get(

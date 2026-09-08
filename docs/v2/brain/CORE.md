@@ -53,6 +53,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.billing` — Invoice, InvoiceLine, Payment (cash/upi/card)
 - Types: `docs/v2/types/billing.md`
 - Close invoice → inventory deduct; `client_uuid` idempotent create
+- Invoice numbers: FY series `2627-0001` (India Apr–Mar, tenant TZ)
 - No online payment gateway yet (manual UPI record)
 
 ## Orders / KDS

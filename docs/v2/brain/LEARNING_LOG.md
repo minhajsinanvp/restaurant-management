@@ -179,6 +179,11 @@
 - Admin `/reports`: change date auto-loads; Today / Yesterday; CSV download.
 - Still single-day API (`?date=`); range later.
 
+## 2026-09-08 — FY invoice series
+
+- Invoice numbers `YYNN-0001` (India FY Apr–Mar, tenant TZ).
+- Sequence resets each FY; `select_for_update` on allocate.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.

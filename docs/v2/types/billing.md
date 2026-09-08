@@ -14,7 +14,7 @@ InvoiceStatus = "open" | "closed" | "void"
 Invoice {
   id: UUID
   tenant_id: UUID
-  number: string              # human-readable, unique per tenant
+  number: string              # FY series: "2627-0001" (see below)
   status: InvoiceStatus
   client_uuid: UUID | null    # offline idempotency key (sync)
   currency_code: string
@@ -26,6 +26,19 @@ Invoice {
   created_at / updated_at
 }
 ```
+
+## Invoice number (FY series)
+
+Format: `{YY}{YY+1}-{seq:04d}` using **tenant timezone** and **India FY** (1 Apr → 31 Mar).
+
+Examples (Asia/Kolkata):
+
+- 8 Sep 2026 → `2627-0001`, `2627-0002`, …
+- 15 Mar 2027 → still `2627-0xxx` (same FY)
+- 1 Apr 2027 → `2728-0001` (new FY, sequence resets)
+
+Legacy `INV-0001` numbers (if any) stay valid; new creates use FY format only.
+Sequence width grows past 9999 if needed.
 
 ## InvoiceLine
 
@@ -82,4 +95,4 @@ Payment {
 
 ## Out of this slice
 
-- Online payment gateway, split bill, FY invoice series UI, KOT/orders link, print agent
+- Online payment gateway, split bill, FY start-month tenant setting UI, KOT/orders link, print agent

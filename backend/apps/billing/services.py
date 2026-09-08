@@ -1,38 +1,76 @@
 """Billing write logic — see docs/v2/types/billing.md."""
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import Max
 from django.utils import timezone
 
+from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Tenant
 from apps.inventory.services import assert_menu_qty_available, deduct_for_menu_sale
-from apps.billing.models import Invoice, InvoiceLine, Payment
 
 TWOPLACES = Decimal("0.01")
+# India default: FY starts 1 April (configurable later on Tenant).
+FY_START_MONTH = 4
 
 
 def _money(value: Decimal) -> Decimal:
     return value.quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
-def _next_invoice_number(tenant: Tenant) -> str:
-    # Simple sequence INV-0001 — FY series later
-    agg = Invoice.objects.for_tenant(tenant).aggregate(n=Max("number"))
-    last = agg["n"]
-    seq = 1
-    if last and last.startswith("INV-"):
-        try:
-            seq = int(last.split("-", 1)[1]) + 1
-        except ValueError:
-            seq = Invoice.objects.for_tenant(tenant).count() + 1
+def financial_year_label(*, on: date, start_month: int = FY_START_MONTH) -> str:
+    """
+    Return 4-digit FY label used in invoice numbers.
+
+    Example: 8 Sep 2026 → FY Apr 2026–Mar 2027 → \"2627\"
+    """
+    if on.month >= start_month:
+        start_year = on.year
     else:
-        seq = Invoice.objects.for_tenant(tenant).count() + 1
-    return f"INV-{seq:04d}"
+        start_year = on.year - 1
+    end_year = start_year + 1
+    return f"{start_year % 100:02d}{end_year % 100:02d}"
+
+
+def _tenant_local_today(tenant: Tenant) -> date:
+    try:
+        tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
+    except Exception:
+        tz = ZoneInfo("Asia/Kolkata")
+    return timezone.now().astimezone(tz).date()
+
+
+def _next_invoice_number(tenant: Tenant) -> str:
+    """
+    Allocate next number for current financial year: ``2627-0001``.
+
+    Sequence resets each FY. Must run inside ``transaction.atomic``.
+    """
+    today = _tenant_local_today(tenant)
+    fy = financial_year_label(on=today)
+    prefix = f"{fy}-"
+    last = (
+        Invoice.objects.for_tenant(tenant)
+        .select_for_update()
+        .filter(number__startswith=prefix)
+        .order_by("-created_at")
+        .values_list("number", flat=True)
+        .first()
+    )
+    seq = 1
+    if last and last.startswith(prefix):
+        try:
+            seq = int(last[len(prefix) :]) + 1
+        except ValueError:
+            seq = 1
+    # Prefer lexical-safe padding; widen if shop exceeds 9999 in one FY.
+    width = 4 if seq < 10000 else len(str(seq))
+    return f"{prefix}{seq:0{width}d}"
 
 
 def _line_amounts(
