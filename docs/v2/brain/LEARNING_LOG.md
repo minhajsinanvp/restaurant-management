@@ -169,6 +169,11 @@
 - PATCH/DELETE `/tables/<id>/`; DELETE soft; refuses open ticket.
 - Same code after remove reactivates; admin Edit + Remove.
 
+## 2026-09-08 — Offline open ticket after sync
+
+- Outbox `open_after_sync` on `order.create`; flush emits order id.
+- Floor listens → navigates to `/ticket/<id>`; takeaway offline queue too.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.

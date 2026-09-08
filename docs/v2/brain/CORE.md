@@ -112,6 +112,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Dexie cache (menu/floor) + outbox flush; `client_uuid` on order.create
 - Banner: Offline / queued / Sync now
 - Harden: pending table tile; one create per table (no double-tap queue)
+- Open ticket after sync: flushed `order.create` → `/ticket/<id>` (table + takeaway)
 
 ## Staff
 

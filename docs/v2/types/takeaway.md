@@ -20,9 +20,9 @@ Feature key: `orders.kds` (same as dine-in)
 
 - Floor: **New takeaway** + strip of active takeaway tickets
 - Ticket route: `/ticket/[orderId]` (order-centric; dine-in may keep `/table/...`)
+- Offline queue + open ticket after sync (see `offline.md`)
 
 ## Out of this slice
 
 - Separate takeaway counter number series
 - Delivery address / phone fields
-- Offline open-ticket-after-sync for takeaway

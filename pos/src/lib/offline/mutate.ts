@@ -1,6 +1,11 @@
 import { api, ApiError } from "@/lib/api";
 
-import { enqueueOrderCreateForTable, enqueueOutbox, newClientUuid } from "./outbox";
+import {
+  enqueueOrderCreateForTable,
+  enqueueOutbox,
+  newClientUuid,
+} from "./outbox";
+import { takeawayPendingKey } from "./openedTickets";
 import { setPendingTable } from "./pendingTables";
 
 /**
@@ -13,6 +18,8 @@ export async function mutateOrQueue<T>(opts: {
   kind: string;
   client_uuid?: string;
   table_id?: string;
+  /** order.create: open /ticket after successful sync */
+  open_after_sync?: boolean;
 }): Promise<
   | { data: T; queued?: false }
   | { queued: true; client_uuid: string; alreadyQueued?: boolean }
@@ -22,6 +29,8 @@ export async function mutateOrQueue<T>(opts: {
     opts.body && typeof opts.body === "object"
       ? { ...(opts.body as object), client_uuid }
       : opts.body;
+  const openAfter =
+    opts.open_after_sync ?? (opts.kind === "order.create" ? true : false);
 
   try {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -53,8 +62,13 @@ export async function mutateOrQueue<T>(opts: {
       body,
       kind: opts.kind,
       table_id: opts.table_id ?? null,
+      open_after_sync: openAfter,
     });
-    if (opts.table_id) await setPendingTable(opts.table_id, client_uuid);
+    if (opts.table_id) {
+      await setPendingTable(opts.table_id, client_uuid);
+    } else if (opts.kind === "order.create" && openAfter) {
+      await setPendingTable(takeawayPendingKey(client_uuid), client_uuid);
+    }
     return { queued: true, client_uuid, alreadyQueued: false };
   }
 }

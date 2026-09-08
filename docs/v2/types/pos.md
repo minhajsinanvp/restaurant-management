@@ -45,6 +45,7 @@ Login resolves `username = "{slug}__{email}"`.
 
 - Floor **New takeaway** → `POST /orders/` without `table_id`
 - Active takeaway tiles → `/ticket/[orderId]`
+- Offline takeaway queues; opens ticket after sync (same as tables)
 - Types: `docs/v2/types/takeaway.md`
 
 ## Screens (variants)

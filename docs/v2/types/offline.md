@@ -50,7 +50,9 @@ OutboxEntry {
 - Floor/menu read from cache when offline  
 - Create order / add line / send kitchen enqueue when network fails  
 - **Pending table:** after offline `order.create`, tile shows `pending`; second tap ignored (one outbox job per table)
+- **Open after sync:** flushed `order.create` with `open_after_sync` → event → floor navigates to `/ticket/<id>` (table + takeaway)
 
 ## Out of this slice
 
 - Full conflict UI, bill/pay offline, KDS offline, background sync worker, service worker PWA install
+- Open ticket if staff left floor before flush (event only listened on floor)

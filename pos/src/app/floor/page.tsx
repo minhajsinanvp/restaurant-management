@@ -2,13 +2,18 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
 import { loadCache, saveCache } from "@/lib/offline/cache";
 import { mutateOrQueue } from "@/lib/offline/mutate";
+import {
+  isTakeawayPendingKey,
+  TICKETS_OPENED_EVENT,
+  type OpenedTicket,
+} from "@/lib/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/offline/pendingTables";
 import { clearSession } from "@/lib/session";
 import { usePosSession } from "@/lib/usePosSession";
@@ -29,6 +34,11 @@ export default function FloorPage() {
     const ids = await listPendingTableIds();
     setPendingIds(new Set(ids));
   }, []);
+
+  const pendingTakeawayKeys = useMemo(
+    () => [...pendingIds].filter(isTakeawayPendingKey),
+    [pendingIds],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -69,6 +79,19 @@ export default function FloorPage() {
     return () => window.clearInterval(t);
   }, [load, router, session.ready, session.token]);
 
+  useEffect(() => {
+    function onOpened(ev: Event) {
+      const tickets = (ev as CustomEvent<OpenedTicket[]>).detail;
+      if (!tickets?.length) return;
+      const first = tickets[0];
+      setNote("Synced — opening ticket…");
+      void refreshPending();
+      router.push(`/ticket/${first.orderId}`);
+    }
+    window.addEventListener(TICKETS_OPENED_EVENT, onOpened);
+    return () => window.removeEventListener(TICKETS_OPENED_EVENT, onOpened);
+  }, [refreshPending, router]);
+
   async function openTable(row: FloorRow) {
     if (row.table.status === "blocked") return;
     setBusyId(row.table.id);
@@ -78,7 +101,7 @@ export default function FloorPage() {
       const localPending = await getPendingTable(row.table.id);
       if (localPending) {
         setNote(
-          `Table ${row.table.code} already queued offline. Wait for sync — no second ticket.`,
+          `Table ${row.table.code} already queued offline. Opens ticket when synced.`,
         );
         await refreshPending();
         return;
@@ -99,14 +122,15 @@ export default function FloorPage() {
         body: { table_id: row.table.id },
         kind: "order.create",
         table_id: row.table.id,
+        open_after_sync: true,
       });
 
       if ("queued" in result && result.queued) {
         await refreshPending();
         setNote(
           result.alreadyQueued
-            ? `Table ${row.table.code} already queued — second tap ignored.`
-            : `Offline — ${row.table.code} held pending. Syncs when online.`,
+            ? `Table ${row.table.code} already queued — opens ticket when synced.`
+            : `Offline — ${row.table.code} held. Ticket opens when synced.`,
         );
         return;
       }
@@ -123,18 +147,20 @@ export default function FloorPage() {
     setError(null);
     setNote(null);
     try {
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        setError("Reconnect to start takeaway (offline open after sync comes later)");
-        return;
-      }
       const result = await mutateOrQueue<Order>({
         path: "/orders/",
         method: "POST",
         body: { table_label: "Takeaway" },
         kind: "order.create",
+        open_after_sync: true,
       });
       if ("queued" in result && result.queued) {
-        setNote("Offline — takeaway queued. Sync, then open from list.");
+        await refreshPending();
+        setNote(
+          result.alreadyQueued
+            ? "Takeaway already queued — opens when synced."
+            : "Offline — takeaway queued. Ticket opens when synced.",
+        );
         return;
       }
       router.push(`/ticket/${result.data.id}`);
@@ -201,7 +227,7 @@ export default function FloorPage() {
           Floor
         </h1>
         <p className="muted" style={{ marginTop: "-0.4rem" }}>
-          Tap free table or start takeaway. Offline pending tables ignore a second tap.
+          Tap free table or start takeaway. Offline creates open the ticket after sync.
         </p>
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>
@@ -217,7 +243,7 @@ export default function FloorPage() {
           </div>
         ) : null}
 
-        {takeaways.length > 0 ? (
+        {(takeaways.length > 0 || pendingTakeawayKeys.length > 0) ? (
           <section style={{ marginTop: "1.1rem" }}>
             <h2
               style={{
@@ -229,6 +255,18 @@ export default function FloorPage() {
               Takeaway
             </h2>
             <div className="floor-grid">
+              {pendingTakeawayKeys.map((key) => (
+                <div
+                  key={key}
+                  className="table-tile"
+                  data-status="pending"
+                  style={{ cursor: "default" }}
+                >
+                  <div className="code">Takeaway</div>
+                  <div style={{ fontWeight: 600 }}>Queued offline</div>
+                  <div className="status">pending</div>
+                </div>
+              ))}
               {takeaways.map((o) => (
                 <button
                   key={o.id}

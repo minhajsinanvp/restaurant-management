@@ -12,6 +12,8 @@ export type OutboxRow = {
   body: unknown;
   kind: string;
   table_id: string | null;
+  /** After flush of order.create, POS should open /ticket/<id>. */
+  open_after_sync?: boolean;
   status: OutboxStatus;
   last_error: string;
   created_at: string;

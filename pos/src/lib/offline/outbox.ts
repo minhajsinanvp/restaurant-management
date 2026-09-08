@@ -1,6 +1,7 @@
 import { api, ApiError } from "@/lib/api";
 
 import { offlineDb, type OutboxRow } from "./db";
+import { emitOpenedTickets, type OpenedTicket } from "./openedTickets";
 import { clearPendingByClientUuid, clearPendingTable, setPendingTable } from "./pendingTables";
 
 export async function enqueueOutbox(entry: {
@@ -10,10 +11,12 @@ export async function enqueueOutbox(entry: {
   body: unknown;
   kind: string;
   table_id?: string | null;
+  open_after_sync?: boolean;
 }): Promise<number> {
   const id = await offlineDb.outbox.add({
     ...entry,
     table_id: entry.table_id ?? null,
+    open_after_sync: entry.open_after_sync ?? false,
     status: "pending",
     last_error: "",
     created_at: new Date().toISOString(),
@@ -56,21 +59,36 @@ function tableIdFromBody(body: unknown): string | null {
   return null;
 }
 
+function orderIdFromData(data: unknown): string | null {
+  if (data && typeof data === "object" && "id" in data) {
+    const id = (data as { id?: unknown }).id;
+    return typeof id === "string" ? id : null;
+  }
+  return null;
+}
+
+export type FlushResult = {
+  flushed: number;
+  failed: number;
+  openedTickets: OpenedTicket[];
+};
+
 /** Replay HTTP + record on sync ledger. */
-export async function flushOutbox(): Promise<{ flushed: number; failed: number }> {
+export async function flushOutbox(): Promise<FlushResult> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    return { flushed: 0, failed: 0 };
+    return { flushed: 0, failed: 0, openedTickets: [] };
   }
 
   const rows = await listPending();
   let flushed = 0;
   let failed = 0;
+  const openedTickets: OpenedTicket[] = [];
 
   for (const row of rows) {
     if (!row.id) continue;
     await offlineDb.outbox.update(row.id, { status: "syncing", last_error: "" });
     try {
-      await api(row.path, {
+      const data = await api(row.path, {
         method: row.method,
         body: row.body,
       });
@@ -94,7 +112,15 @@ export async function flushOutbox(): Promise<{ flushed: number; failed: number }
       if (row.kind === "order.create") {
         const tid = row.table_id || tableIdFromBody(row.body);
         if (tid) await clearPendingTable(tid);
-        else await clearPendingByClientUuid(row.client_uuid);
+        await clearPendingByClientUuid(row.client_uuid);
+        const orderId = orderIdFromData(data);
+        if (row.open_after_sync && orderId) {
+          openedTickets.push({
+            orderId,
+            tableId: tid,
+            client_uuid: row.client_uuid,
+          });
+        }
       }
       flushed += 1;
     } catch (err) {
@@ -109,7 +135,8 @@ export async function flushOutbox(): Promise<{ flushed: number; failed: number }
   }
 
   await offlineDb.outbox.where("status").equals("done").delete();
-  return { flushed, failed };
+  emitOpenedTickets(openedTickets);
+  return { flushed, failed, openedTickets };
 }
 
 export function newClientUuid(): string {
@@ -126,6 +153,9 @@ export async function enqueueOrderCreateForTable(tableId: string): Promise<{
 }> {
   const existing = await findPendingOrderCreate(tableId);
   if (existing) {
+    if (existing.id && !existing.open_after_sync) {
+      await offlineDb.outbox.update(existing.id, { open_after_sync: true });
+    }
     await setPendingTable(tableId, existing.client_uuid);
     return { client_uuid: existing.client_uuid, alreadyQueued: true };
   }
@@ -137,6 +167,7 @@ export async function enqueueOrderCreateForTable(tableId: string): Promise<{
     body: { table_id: tableId, client_uuid },
     kind: "order.create",
     table_id: tableId,
+    open_after_sync: true,
   });
   await setPendingTable(tableId, client_uuid);
   return { client_uuid, alreadyQueued: false };
