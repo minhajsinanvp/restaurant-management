@@ -58,3 +58,19 @@ class DayReportTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["data"]["closed_invoices"], 1)
         self.assertEqual(res.data["data"]["currency_code"], "INR")
+
+        dated = self.client.get(
+            f"/api/v1/reporting/day/?date={res.data['data']['date']}",
+            HTTP_X_TENANT_SLUG="rptcafe",
+            HTTP_AUTHORIZATION=f"Token {self.token.key}",
+        )
+        self.assertEqual(dated.status_code, 200)
+        self.assertEqual(dated.data["data"]["date"], res.data["data"]["date"])
+        self.assertEqual(dated.data["data"]["closed_invoices"], 1)
+
+        bad = self.client.get(
+            "/api/v1/reporting/day/?date=not-a-day",
+            HTTP_X_TENANT_SLUG="rptcafe",
+            HTTP_AUTHORIZATION=f"Token {self.token.key}",
+        )
+        self.assertEqual(bad.status_code, 400)

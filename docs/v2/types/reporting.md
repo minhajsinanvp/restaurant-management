@@ -42,8 +42,10 @@ DayReport {
 
 ## UI
 
-Admin app `/reports` — show today’s numbers; date picker later optional (query param enough).
+Admin app `/reports`:
+- Date picker (loads on change) + **Today** / **Yesterday**
+- **Download CSV** — summary + top items (`meelmate-day-YYYY-MM-DD.csv`)
 
 ## Out of this slice
 
-- Date range, CSV export, shifts, tips, voids report, print day sheet
+- Date *range*, shifts, tips, voids report, print day sheet, server-side CSV endpoint

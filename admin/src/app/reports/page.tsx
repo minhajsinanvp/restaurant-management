@@ -26,6 +26,56 @@ function money(code: string, amount: string) {
   return `${code === "INR" ? "₹" : code + " "}${amount}`;
 }
 
+function csvEscape(value: string | number): string {
+  const s = String(value);
+  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function dayReportToCsv(report: DayReport): string {
+  const lines: string[] = [
+    ["section", "field", "value"].map(csvEscape).join(","),
+    ["meta", "date", report.date].map(csvEscape).join(","),
+    ["meta", "timezone", report.timezone].map(csvEscape).join(","),
+    ["meta", "currency", report.currency_code].map(csvEscape).join(","),
+    ["sales", "closed_invoices", report.closed_invoices].map(csvEscape).join(","),
+    ["sales", "sales_total", report.sales_total].map(csvEscape).join(","),
+    ["sales", "tax_total", report.tax_total].map(csvEscape).join(","),
+    ["sales", "subtotal", report.subtotal].map(csvEscape).join(","),
+    ["payments", "cash", report.payments_by_method.cash].map(csvEscape).join(","),
+    ["payments", "upi", report.payments_by_method.upi].map(csvEscape).join(","),
+    ["payments", "card", report.payments_by_method.card].map(csvEscape).join(","),
+    ["payments", "payments_total", report.payments_total].map(csvEscape).join(","),
+    ["floor", "open_orders", report.open_orders].map(csvEscape).join(","),
+    ["floor", "occupied_tables", report.occupied_tables].map(csvEscape).join(","),
+    "",
+    ["top_item", "quantity", "revenue"].map(csvEscape).join(","),
+    ...report.top_items.map((item) =>
+      [item.name, item.quantity, item.revenue].map(csvEscape).join(","),
+    ),
+  ];
+  return lines.join("\n") + "\n";
+}
+
+function downloadDayCsv(report: DayReport) {
+  const blob = new Blob([dayReportToCsv(report)], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `meelmate-day-${report.date}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
+}
+
 export default function ReportsPage() {
   const router = useRouter();
   const session = useAdminSession();
@@ -42,7 +92,7 @@ export default function ReportsPage() {
         const q = day ? `?date=${encodeURIComponent(day)}` : "";
         const data = await api<DayReport>(`/reporting/day/${q}`);
         setReport(data);
-        if (!day) setDate(data.date);
+        setDate(data.date);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.replace("/login");
@@ -80,29 +130,53 @@ export default function ReportsPage() {
           <div>
             <h1>Day report</h1>
             <p className="muted" style={{ margin: 0 }}>
-              Closed sales in shop timezone. Screen only — no printer needed.
+              Closed sales in shop timezone. Pick a day or export CSV.
             </p>
           </div>
-          <form
-            style={{ display: "flex", gap: "0.5rem", alignItems: "end" }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void load(date);
-            }}
-          >
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "end", flexWrap: "wrap" }}>
             <div className="field" style={{ marginBottom: 0 }}>
               <label htmlFor="day">Date</label>
               <input
                 id="day"
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                disabled={busy}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDate(next);
+                  if (next) void load(next);
+                }}
               />
             </div>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Load
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => void load()}
+            >
+              Today
             </button>
-          </form>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || !date}
+              onClick={() => {
+                const y = shiftIsoDate(date, -1);
+                setDate(y);
+                void load(y);
+              }}
+            >
+              Yesterday
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !report}
+              onClick={() => report && downloadDayCsv(report)}
+            >
+              Download CSV
+            </button>
+          </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
       </section>

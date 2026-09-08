@@ -97,7 +97,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - App: `apps.reporting` — `GET /api/v1/reporting/day/`
 - Types: `docs/v2/types/reporting.md`
-- Admin UI `/reports` — closed sales, pay mix, top items, open floor counts
+- Admin UI `/reports` — date picker, Today/Yesterday, CSV download
 
 ## Receipt preview
 

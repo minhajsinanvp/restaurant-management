@@ -174,6 +174,11 @@
 - Outbox `open_after_sync` on `order.create`; flush emits order id.
 - Floor listens → navigates to `/ticket/<id>`; takeaway offline queue too.
 
+## 2026-09-08 — Day report date + CSV
+
+- Admin `/reports`: change date auto-loads; Today / Yesterday; CSV download.
+- Still single-day API (`?date=`); range later.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.
