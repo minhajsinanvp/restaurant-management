@@ -47,6 +47,11 @@ Login resolves `username = "{slug}__{email}"`.
 - Active takeaway tiles → `/ticket/[orderId]`
 - Types: `docs/v2/types/takeaway.md`
 
+## Screens (variants)
+
+- Ticket: item with **2+** variants → size picker sheet → `POST .../lines/` with `variant_id`
+- 0 variants → base price; 1 variant → add that variant directly
+
 ## Session storage (browser)
 
 ```

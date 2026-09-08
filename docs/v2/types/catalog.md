@@ -85,4 +85,3 @@ Inactive variants omitted from item list payloads. Re-adding same name reactivat
 
 - Kitchen station routing, images, modifiers/addons tree
 - Hard delete / purge inactive
-- POS pick-variant UI (still uses first active variant when adding)

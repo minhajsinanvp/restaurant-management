@@ -14,6 +14,7 @@ import { usePosSession } from "@/lib/usePosSession";
 import type { Invoice, MenuItem, Order } from "@/lib/types";
 
 type PayMethod = "cash" | "upi" | "card";
+type MenuVariant = MenuItem["variants"][number];
 
 export default function TicketPage() {
   const params = useParams<{ orderId: string }>();
@@ -27,6 +28,7 @@ export default function TicketPage() {
   const [note, setNote] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [upiRef, setUpiRef] = useState("");
+  const [pickItem, setPickItem] = useState<MenuItem | null>(null);
   const session = usePosSession();
 
   const load = useCallback(async () => {
@@ -91,12 +93,11 @@ export default function TicketPage() {
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
 
-  async function addItem(item: MenuItem) {
+  async function addLine(item: MenuItem, variant: MenuVariant | null) {
     if (!order) return;
     setBusy(true);
     setError(null);
     try {
-      const variant = item.variants[0];
       const result = await mutateOrQueue<Order>({
         path: `/orders/${order.id}/lines/`,
         method: "POST",
@@ -109,15 +110,37 @@ export default function TicketPage() {
       });
       if ("queued" in result && result.queued) {
         setNote("Offline — line queued. Syncs when online.");
+        setPickItem(null);
         return;
       }
       setOrder(result.data);
       setNote(null);
+      setPickItem(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Add failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function onTapAdd(item: MenuItem) {
+    if (!canAdd || busy) return;
+    if (item.variants.length > 1) {
+      setPickItem(item);
+      return;
+    }
+    void addLine(item, item.variants[0] ?? null);
+  }
+
+  function priceHint(item: MenuItem): string {
+    if (item.variants.length === 0) return `₹${item.base_price}`;
+    if (item.variants.length === 1) {
+      return `₹${item.variants[0].price} · ${item.variants[0].name}`;
+    }
+    const prices = item.variants.map((v) => Number(v.price));
+    const lo = Math.min(...prices).toFixed(2);
+    const hi = Math.max(...prices).toFixed(2);
+    return lo === hi ? `₹${lo}` : `₹${lo}–${hi}`;
   }
 
   async function sendKitchen() {
@@ -245,29 +268,28 @@ export default function TicketPage() {
         <div className="ticket-layout">
           <section className="panel">
             <h2>Menu</h2>
-            <p className="muted">Tap to add. After kitchen send, add more then Fire new.</p>
+            <p className="muted">
+              Tap Add. Items with sizes open a picker (Half / Full).
+            </p>
             <div className="menu-list" style={{ marginTop: "0.75rem" }}>
-              {menu.map((item) => {
-                const price = item.variants[0]?.price ?? item.base_price;
-                return (
-                  <div key={item.id} className="menu-row">
-                    <div>
-                      <div style={{ fontWeight: 600 }}>{item.name}</div>
-                      <div className="muted">
-                        {item.category_name} · ₹{price}
-                        {item.variants[0] ? ` · ${item.variants[0].name}` : ""}
-                      </div>
+              {menu.map((item) => (
+                <div key={item.id} className="menu-row">
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{item.name}</div>
+                    <div className="muted">
+                      {item.category_name} · {priceHint(item)}
+                      {item.variants.length > 1 ? " · pick size" : ""}
                     </div>
-                    <button
-                      type="button"
-                      disabled={busy || !canAdd}
-                      onClick={() => void addItem(item)}
-                    >
-                      Add
-                    </button>
                   </div>
-                );
-              })}
+                  <button
+                    type="button"
+                    disabled={busy || !canAdd}
+                    onClick={() => onTapAdd(item)}
+                  >
+                    Add
+                  </button>
+                </div>
+              ))}
             </div>
           </section>
           <section className="panel">
@@ -354,6 +376,50 @@ export default function TicketPage() {
           </section>
         </div>
       </main>
+
+      {pickItem ? (
+        <div
+          className="variant-sheet-backdrop"
+          role="presentation"
+          onClick={() => !busy && setPickItem(null)}
+        >
+          <div
+            className="variant-sheet panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Choose size for ${pickItem.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 style={{ marginTop: 0 }}>{pickItem.name}</h2>
+            <p className="muted" style={{ marginTop: "-0.35rem" }}>
+              Choose size / portion
+            </p>
+            <div className="variant-choices">
+              {pickItem.variants.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className="variant-choice"
+                  disabled={busy}
+                  onClick={() => void addLine(pickItem, v)}
+                >
+                  <span>{v.name}</span>
+                  <strong>₹{v.price}</strong>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ width: "100%", marginTop: "0.75rem" }}
+              disabled={busy}
+              onClick={() => setPickItem(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

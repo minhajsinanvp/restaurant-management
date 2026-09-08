@@ -159,6 +159,11 @@
 - Same name after delete reactivates; list prefetch only active variants.
 - Admin `/menu` Variants section.
 
+## 2026-09-08 — POS pick-variant
+
+- Ticket: 2+ variants → bottom sheet; posts chosen `variant_id`.
+- 0 → base price; 1 → add that variant without sheet.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.
