@@ -33,6 +33,8 @@ class PaymentSerializer(serializers.ModelSerializer):
 class InvoiceSerializer(serializers.ModelSerializer):
     lines = InvoiceLineSerializer(many=True, read_only=True)
     payments = PaymentSerializer(many=True, read_only=True)
+    amount_paid = serializers.SerializerMethodField()
+    amount_due = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -45,6 +47,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "subtotal",
             "tax_amount",
             "total",
+            "amount_paid",
+            "amount_due",
             "notes",
             "closed_at",
             "lines",
@@ -53,6 +57,16 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+    def get_amount_paid(self, obj: Invoice) -> str:
+        from apps.billing.services import invoice_amount_paid
+
+        return str(invoice_amount_paid(obj))
+
+    def get_amount_due(self, obj: Invoice) -> str:
+        from apps.billing.services import invoice_amount_due
+
+        return str(invoice_amount_due(obj))
 
 
 class InvoiceCreateSerializer(serializers.Serializer):

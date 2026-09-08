@@ -39,6 +39,14 @@ export type Order = {
   lines: OrderLine[];
 };
 
+export type InvoicePayment = {
+  id: string;
+  method: string;
+  amount: string;
+  reference: string;
+  recorded_at?: string;
+};
+
 export type Invoice = {
   id: string;
   number: string;
@@ -46,4 +54,7 @@ export type Invoice = {
   total: string;
   subtotal: string;
   tax_amount: string;
+  amount_paid?: string;
+  amount_due?: string;
+  payments?: InvoicePayment[];
 };

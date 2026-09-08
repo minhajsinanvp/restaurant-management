@@ -54,6 +54,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/billing.md`
 - Close invoice → inventory deduct; `client_uuid` idempotent create
 - Invoice numbers: FY series `2627-0001` (India Apr–Mar, tenant TZ)
+- Split pay: many payments per open invoice; `amount_paid` / `amount_due`; close requires due = 0
 - No online payment gateway yet (manual UPI record)
 
 ## Orders / KDS
@@ -74,7 +75,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Package: `pos/` — Next.js App Router
 - Types: `docs/v2/types/pos.md`
 - Auth: `POST /api/v1/auth/login/` → DRF Token
-- Screens: login · floor · ticket (add / send-kitchen / bill+cash close)
+- Screens: login · floor · ticket (add / send-kitchen / split pay / close)
 - Ticket route: `/ticket/[orderId]`; legacy `/table/...` redirects
 - Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
 - Variant picker on ticket when item has 2+ sizes

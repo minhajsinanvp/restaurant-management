@@ -28,6 +28,8 @@ export default function TicketPage() {
   const [note, setNote] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [upiRef, setUpiRef] = useState("");
+  const [payAmount, setPayAmount] = useState("");
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [pickItem, setPickItem] = useState<MenuItem | null>(null);
   const session = usePosSession();
 
@@ -40,6 +42,14 @@ export default function TicketPage() {
       ]);
       setOrder(o);
       setMenu(items.filter((i) => i));
+      if (o.invoice) {
+        const inv = await api<Invoice>(`/billing/invoices/${o.invoice}/`);
+        setInvoice(inv);
+        setPayAmount(inv.amount_due ?? inv.total);
+      } else {
+        setInvoice(null);
+        setPayAmount("");
+      }
       const cached = await loadCache();
       await saveCache(items, cached?.floor || []);
       setError(null);
@@ -193,44 +203,126 @@ export default function TicketPage() {
     }
   }
 
-  async function billAndPay() {
+  async function refreshInvoice(invoiceId: string) {
+    const inv = await api<Invoice>(`/billing/invoices/${invoiceId}/`);
+    setInvoice(inv);
+    setPayAmount(inv.amount_due ?? "0.00");
+    return inv;
+  }
+
+  async function ensureInvoice(): Promise<Invoice> {
+    if (!order) throw new Error("No order");
+    let current = order;
+    if (!current.invoice) {
+      current = await api<Order>(`/orders/${current.id}/bill/`, {
+        method: "POST",
+        body: {},
+      });
+      setOrder(current);
+    }
+    if (!current.invoice) throw new Error("No invoice on order");
+    return refreshInvoice(current.invoice);
+  }
+
+  async function openBill() {
     if (!order) return;
     setBusy(true);
     setError(null);
     setNote(null);
     try {
-      let current = order;
-      if (!current.invoice) {
-        current = await api<Order>(`/orders/${current.id}/bill/`, {
-          method: "POST",
-          body: {},
-        });
-        setOrder(current);
-      }
-      if (!current.invoice) {
-        throw new Error("No invoice on order");
-      }
-      const invoice = await api<Invoice>(`/billing/invoices/${current.invoice}/`);
-      const due = invoice.total;
-      await api(`/billing/invoices/${invoice.id}/payments/`, {
-        method: "POST",
-        body: {
-          method: payMethod,
-          amount: due,
-          reference: payMethod === "upi" ? upiRef.trim() : "",
-        },
-      });
-      await api(`/billing/invoices/${invoice.id}/close/`, {
-        method: "POST",
-        body: {},
-      });
-      router.push(`/receipt/${invoice.id}`);
+      await ensureInvoice();
+      setNote("Bill open — add payments, then close");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {
       setBusy(false);
     }
   }
+
+  async function addPayment() {
+    if (!order) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const inv = invoice ?? (await ensureInvoice());
+      const due = Number(inv.amount_due ?? inv.total);
+      const amount = payAmount.trim() ? Number(payAmount) : due;
+      if (!(amount > 0) || amount > due + 1e-9) {
+        throw new Error(`Enter amount between 0.01 and ${due.toFixed(2)}`);
+      }
+      await api(`/billing/invoices/${inv.id}/payments/`, {
+        method: "POST",
+        body: {
+          method: payMethod,
+          amount: amount.toFixed(2),
+          reference: payMethod === "upi" ? upiRef.trim() : "",
+        },
+      });
+      const next = await refreshInvoice(inv.id);
+      const left = Number(next.amount_due ?? 0);
+      setNote(
+        left <= 0
+          ? "Fully paid — tap Close bill"
+          : `Paid · due ₹${left.toFixed(2)}`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Payment failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function closeBill() {
+    if (!invoice) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/billing/invoices/${invoice.id}/close/`, {
+        method: "POST",
+        body: {},
+      });
+      router.push(`/receipt/${invoice.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Close failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function payRemainingAndClose() {
+    if (!order) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const inv = invoice ?? (await ensureInvoice());
+      const due = Number(inv.amount_due ?? inv.total);
+      if (due > 0) {
+        await api(`/billing/invoices/${inv.id}/payments/`, {
+          method: "POST",
+          body: {
+            method: payMethod,
+            amount: due.toFixed(2),
+            reference: payMethod === "upi" ? upiRef.trim() : "",
+          },
+        });
+      }
+      await api(`/billing/invoices/${inv.id}/close/`, {
+        method: "POST",
+        body: {},
+      });
+      router.push(`/receipt/${inv.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Bill failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const amountDue = Number(invoice?.amount_due ?? invoice?.total ?? 0);
+  const amountPaid = Number(invoice?.amount_paid ?? 0);
+  const canCloseBill = !!invoice && amountDue <= 0 && invoice.status === "open";
 
   const sendLabel =
     order?.status === "open" || !order
@@ -321,6 +413,39 @@ export default function TicketPage() {
               <span>₹{lineTotal}</span>
             </div>
 
+            {invoice ? (
+              <div style={{ marginTop: "0.85rem" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontFamily: "var(--font-display), sans-serif",
+                  }}
+                >
+                  <span>Invoice {invoice.number}</span>
+                  <span>₹{invoice.total}</span>
+                </div>
+                <p className="muted" style={{ marginTop: "0.35rem" }}>
+                  Paid ₹{amountPaid.toFixed(2)} · Due ₹{amountDue.toFixed(2)}
+                </p>
+                {(invoice.payments || []).length > 0 ? (
+                  <ul className="lines" style={{ marginTop: "0.5rem" }}>
+                    {invoice.payments!.map((p) => (
+                      <li key={p.id}>
+                        <span>
+                          {p.method.toUpperCase()}
+                          {p.reference ? (
+                            <span className="muted"> · {p.reference}</span>
+                          ) : null}
+                        </span>
+                        <strong>₹{Number(p.amount).toFixed(2)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="pay-methods" role="group" aria-label="Payment method">
               {(["cash", "upi", "card"] as PayMethod[]).map((m) => (
                 <button
@@ -334,6 +459,19 @@ export default function TicketPage() {
                 </button>
               ))}
             </div>
+            {invoice && amountDue > 0 ? (
+              <div className="field" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                <label htmlFor="pay-amount">Pay amount</label>
+                <input
+                  id="pay-amount"
+                  inputMode="decimal"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  placeholder={amountDue.toFixed(2)}
+                  disabled={busy || closed}
+                />
+              </div>
+            ) : null}
             {payMethod === "upi" ? (
               <div className="field" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
                 <label htmlFor="upi-ref">UPI reference (optional)</label>
@@ -356,14 +494,45 @@ export default function TicketPage() {
               >
                 {sendLabel}
               </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || !canBill}
-                onClick={() => void billAndPay()}
-              >
-                Bill · {payMethod} close
-              </button>
+              {!invoice ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy || !canBill}
+                  onClick={() => void openBill()}
+                >
+                  Open bill
+                </button>
+              ) : null}
+              {invoice && amountDue > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy || closed}
+                  onClick={() => void addPayment()}
+                >
+                  Add {payMethod} pay
+                </button>
+              ) : null}
+              {canCloseBill ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => void closeBill()}
+                >
+                  Close bill
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !canBill}
+                  onClick={() => void payRemainingAndClose()}
+                >
+                  Pay due · close
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-danger"

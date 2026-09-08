@@ -33,7 +33,7 @@ Login resolves `username = "{slug}__{email}"`.
 
 1. **Login** — shop code (`X-Tenant-Slug`) + email + password
 2. **Floor** — `GET /tables/floor/` tiles (free / occupied / reserved / blocked)
-3. **Ticket** — open or create order for a table; add catalog lines; send-kitchen; bill → pay → close invoice
+3. **Ticket** — open or create order for a table; add catalog lines; send-kitchen; bill → split pay (cash/UPI/card chunks) → close when due = 0
 
 ## Screens (slice 2)
 

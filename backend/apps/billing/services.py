@@ -167,6 +167,17 @@ def add_invoice_line(
     return line
 
 
+def invoice_amount_paid(invoice: Invoice) -> Decimal:
+    total = sum((p.amount for p in invoice.payments.all()), Decimal("0"))
+    return _money(total)
+
+
+def invoice_amount_due(invoice: Invoice) -> Decimal:
+    paid = invoice_amount_paid(invoice)
+    due = _money(invoice.total - paid)
+    return due if due > 0 else Decimal("0.00")
+
+
 @transaction.atomic
 def record_payment(
     *,
@@ -178,13 +189,22 @@ def record_payment(
 ) -> Payment:
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
+    if invoice.status != Invoice.Status.OPEN:
+        raise ValueError("Invoice is not open")
     if amount <= 0:
         raise ValueError("Payment amount must be positive")
+    invoice = recalculate_invoice(invoice)
+    due = invoice_amount_due(invoice)
+    amount = _money(amount)
+    if amount > due:
+        raise ValueError(
+            f"Payment {amount} exceeds amount due {due}"
+        )
     return Payment.objects.create(
         tenant=tenant,
         invoice=invoice,
         method=method,
-        amount=_money(amount),
+        amount=amount,
         reference=reference or "",
     )
 
@@ -205,6 +225,12 @@ def close_invoice(
     invoice = recalculate_invoice(invoice)
     if not invoice.lines.exists():
         raise ValueError("Cannot close empty invoice")
+
+    due = invoice_amount_due(invoice)
+    if due > 0:
+        raise ValueError(
+            f"Cannot close — amount due {due} (record payments first)"
+        )
 
     if deduct_stock:
         for line in invoice.lines.select_related("menu_item"):

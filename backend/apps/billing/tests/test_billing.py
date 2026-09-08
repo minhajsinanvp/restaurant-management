@@ -103,6 +103,50 @@ class BillingTests(TestCase):
         self.assertEqual(financial_year_label(on=date(2026, 3, 15)), "2526")
         self.assertEqual(financial_year_label(on=date(2026, 4, 1)), "2627")
 
+    def test_split_pay_then_close(self):
+        from apps.billing.services import invoice_amount_due
+
+        inv = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+            tax_rate=Decimal("5.00"),
+        )
+        inv.refresh_from_db()
+        # 220 + 11 = 231
+        self.assertEqual(inv.total, Decimal("231.00"))
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="cash", amount=Decimal("100.00")
+        )
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="upi", amount=Decimal("131.00")
+        )
+        inv.refresh_from_db()
+        self.assertEqual(invoice_amount_due(inv), Decimal("0.00"))
+        close_invoice(tenant=self.tenant, invoice=inv)
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.CLOSED)
+
+        inv2 = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv2,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        inv2.refresh_from_db()
+        with self.assertRaises(ValueError):
+            record_payment(
+                tenant=self.tenant,
+                invoice=inv2,
+                method="cash",
+                amount=inv2.total + Decimal("1.00"),
+            )
+        with self.assertRaises(ValueError):
+            close_invoice(tenant=self.tenant, invoice=inv2)
+
     def test_list_api(self):
         create_invoice(tenant=self.tenant)
         res = self.client.get(

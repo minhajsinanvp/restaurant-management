@@ -77,6 +77,24 @@ Payment {
 }
 ```
 
+## Split pay
+
+One open invoice can take **many** payments until paid.
+
+```
+amount_paid = sum(payments.amount)
+amount_due  = max(0, invoice.total − amount_paid)
+```
+
+Rules:
+
+- `POST .../payments/` — amount must be `> 0` and `≤ amount_due`
+- `POST .../close/` — refuses if `amount_due > 0`
+- Invoice API includes `amount_paid`, `amount_due`, `payments[]`
+
+POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0  
+(shortcut: pay remaining + close in one tap).
+
 ## API (this slice)
 
 - `POST /api/v1/billing/invoices/` — create open invoice (+ optional lines)
@@ -95,4 +113,5 @@ Payment {
 
 ## Out of this slice
 
-- Online payment gateway, split bill, FY start-month tenant setting UI, KOT/orders link, print agent
+- Online payment gateway, tip/overpay, FY start-month tenant setting UI, KOT/orders link, print agent
+- Split *bill* (separate invoices / seats) — this slice is split *pay* only

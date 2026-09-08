@@ -184,6 +184,12 @@
 - Invoice numbers `YYNN-0001` (India FY Apr–Mar, tenant TZ).
 - Sequence resets each FY; `select_for_update` on allocate.
 
+## 2026-09-08 — Split pay
+
+- Many payments per open invoice (cash/UPI/card mix).
+- API: `amount_paid` / `amount_due`; refuse overpay; close only when due = 0.
+- POS ticket: Open bill → Add pay chunks → Close; shortcut Pay due · close.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.
