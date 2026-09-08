@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from apps.core.models import Plan, PlanFeature, TaxProfile, Tenant, User
+from apps.core.models import Plan, PlanFeature, StaffShift, TaxProfile, Tenant, User
 
 
 @admin.register(Plan)
@@ -42,3 +42,16 @@ class TaxProfileAdmin(admin.ModelAdmin):
     )
     list_filter = ("is_default", "is_active")
     search_fields = ("code", "name")
+
+
+@admin.register(StaffShift)
+class StaffShiftAdmin(admin.ModelAdmin):
+    list_display = (
+        "user",
+        "tenant",
+        "clocked_in_at",
+        "clocked_out_at",
+        "source",
+    )
+    list_filter = ("source",)
+    search_fields = ("user__email", "note")

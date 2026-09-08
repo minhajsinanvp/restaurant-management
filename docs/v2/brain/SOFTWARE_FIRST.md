@@ -28,7 +28,7 @@ Recommended order:
 2. ~~**Void line + reason**~~ — done (`docs/v2/types/void-line.md`)
 3. ~~**Discounts / service charge** on invoice~~ — done (`docs/v2/types/discounts.md`)
 4. ~~**Tax profile** (GST slabs) instead of hardcode 5%~~ — done (`docs/v2/types/tax-profile.md`)
-5. **Staff shifts** (clock in/out in software — biometric later attaches to same shift)
+5. ~~**Staff shifts** (clock in/out in software — biometric later attaches to same shift)~~ — done (`docs/v2/types/staff-shifts.md`)
 6. **Reservations UI** (model exists)
 7. **Waste logging** (inventory adjust already has waste kind)
 8. **Tips / overpay** on payment

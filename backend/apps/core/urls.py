@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.core import auth_views, staff_views, tax_views, views
+from apps.core import auth_views, shift_views, staff_views, tax_views, views
 
 urlpatterns = [
     path("auth/login/", auth_views.login, name="auth-login"),
@@ -27,4 +27,8 @@ urlpatterns = [
         tax_views.tax_profile_set_default,
         name="tax-profile-default",
     ),
+    path("shifts/", shift_views.shifts_list, name="shifts-list"),
+    path("shifts/me/", shift_views.shift_me, name="shifts-me"),
+    path("shifts/clock-in/", shift_views.shift_clock_in, name="shifts-clock-in"),
+    path("shifts/clock-out/", shift_views.shift_clock_out, name="shifts-clock-out"),
 ]

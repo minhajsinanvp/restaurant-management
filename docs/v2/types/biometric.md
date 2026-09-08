@@ -30,7 +30,7 @@ AttendanceEvent {
 ## Rules
 
 - Never store fingerprint templates in MeelMate (vendor device only)
-- Software **shifts** can ship first; biometric punches attach later via `biometric_ref`
+- Software **shifts** ship first (`staff-shifts.md`); biometric punches attach later via `biometric_ref`
 - Gate device ingest with `HasPlanFeature("hr.biometric")`
 
 ## Out of this slice

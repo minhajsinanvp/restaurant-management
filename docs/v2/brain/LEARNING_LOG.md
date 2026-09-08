@@ -228,6 +228,13 @@
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
 - Fix: table frees only after invoices **closed** (not on Open bill).
 
+## 2026-09-08 — Staff shifts
+
+- `StaffShift` clock-in/out; one open shift per user; `source=manual|biometric`.
+- API: `/shifts/clock-in/`, `/shifts/clock-out/`, `/shifts/me/`, `/shifts/?mine=0&open=1`.
+- POS floor Clock in/out + Account; Admin `/shifts` on-duty list.
+- Types: `docs/v2/types/staff-shifts.md`. Biometric attaches later.
+
 ## 2026-09-08 — Tax profile (GST slabs)
 
 - `TaxProfile` on tenant: gst_0/5/12/18 seeded; default gst_5.

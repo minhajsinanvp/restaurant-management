@@ -182,3 +182,34 @@ class TaxProfile(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.tenant.slug}:{self.code}"
+
+
+class StaffShift(TenantAwareModel):
+    """Clock-in / clock-out — see docs/v2/types/staff-shifts.md."""
+
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        BIOMETRIC = "biometric", "Biometric"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="shifts"
+    )
+    clocked_in_at = models.DateTimeField()
+    clocked_out_at = models.DateTimeField(null=True, blank=True)
+    source = models.CharField(
+        max_length=16, choices=Source.choices, default=Source.MANUAL
+    )
+    note = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["-clocked_in_at"]
+        indexes = [
+            models.Index(fields=["tenant", "user", "clocked_out_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.clocked_in_at}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.clocked_out_at is None

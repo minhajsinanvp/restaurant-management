@@ -122,9 +122,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 ## Staff
 
-- Types: `docs/v2/types/staff.md`
+- Types: `docs/v2/types/staff.md`, `docs/v2/types/staff-shifts.md`
 - `GET/POST /api/v1/staff/`, `POST .../active/`, `POST .../password/`
-- Admin `/staff` — create waiter/kitchen/cashier/manager; deactivate; set password
+- Shifts: `POST /shifts/clock-in|clock-out/`, `GET /shifts/me/`, `GET /shifts/`
+- Admin `/staff` · `/shifts`; POS floor + Account clock in/out
 - Self-serve: `POST /api/v1/auth/password/` + Account screens (admin / POS / KDS)
 - Types: `docs/v2/types/auth.md`
 - `User.biometric_ref` reserved for later device enroll (`docs/v2/types/biometric.md`)

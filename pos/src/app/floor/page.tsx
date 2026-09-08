@@ -29,6 +29,8 @@ export default function FloorPage() {
   const [note, setNote] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [takeawayBusy, setTakeawayBusy] = useState(false);
+  const [onDuty, setOnDuty] = useState(false);
+  const [shiftBusy, setShiftBusy] = useState(false);
   const session = usePosSession();
 
   const refreshPending = useCallback(async () => {
@@ -43,11 +45,13 @@ export default function FloorPage() {
 
   const load = useCallback(async () => {
     try {
-      const [floor, menu, openTakeaways] = await Promise.all([
+      const [floor, menu, openTakeaways, meShift] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
         api<MenuItem[]>("/catalog/items/"),
         api<Order[]>("/orders/?no_table=1&active=1"),
+        api<{ id: string } | null>("/shifts/me/").catch(() => null),
       ]);
+      setOnDuty(Boolean(meShift));
       setRows(floor);
       setTakeaways(openTakeaways);
       await saveCache(menu, floor);
@@ -182,6 +186,26 @@ export default function FloorPage() {
     router.replace("/login");
   }
 
+  async function toggleShift() {
+    setShiftBusy(true);
+    setError(null);
+    try {
+      if (onDuty) {
+        await api("/shifts/clock-out/", { method: "POST", body: {} });
+        setOnDuty(false);
+        setNote("Clocked out");
+      } else {
+        await api("/shifts/clock-in/", { method: "POST", body: {} });
+        setOnDuty(true);
+        setNote("Clocked in");
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Shift update failed");
+    } finally {
+      setShiftBusy(false);
+    }
+  }
+
   function displayStatus(row: FloorRow): string {
     if (pendingIds.has(row.table.id)) return "pending";
     return row.table.status;
@@ -201,6 +225,15 @@ export default function FloorPage() {
           </div>
         </div>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={onDuty ? "btn btn-secondary" : "btn btn-primary"}
+            disabled={shiftBusy}
+            onClick={() => void toggleShift()}
+            title={onDuty ? "End shift" : "Start shift"}
+          >
+            {onDuty ? "Clock out" : "Clock in"}
+          </button>
           <button
             type="button"
             className="btn btn-primary"
