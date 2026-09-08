@@ -177,7 +177,12 @@
 ## 2026-09-08 — Day report date + CSV
 
 - Admin `/reports`: change date auto-loads; Today / Yesterday; CSV download.
-- Still single-day API (`?date=`); range later.
+
+## 2026-09-08 — Report date range
+
+- `GET /reporting/day/?from=&to=` inclusive (max 93 days); `date_from` / `date_to` in payload.
+- Admin: From/To + Last 7 days / This month; CSV name reflects range.
+- Open orders / occupied tables remain live snapshot, not historical.
 
 ## 2026-09-08 — FY invoice series
 

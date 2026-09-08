@@ -52,7 +52,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             Inventory
           </Link>
           <Link href="/reports" className={pathname.startsWith("/reports") ? "is-active" : ""}>
-            Day report
+            Reports
           </Link>
           <Link href="/staff" className={pathname.startsWith("/staff") ? "is-active" : ""}>
             Staff

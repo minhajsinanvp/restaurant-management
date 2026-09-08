@@ -9,6 +9,8 @@ import { useAdminSession } from "@/lib/useAdminSession";
 
 type DayReport = {
   date: string;
+  date_from: string;
+  date_to: string;
   timezone: string;
   currency_code: string;
   closed_invoices: number;
@@ -35,7 +37,8 @@ function csvEscape(value: string | number): string {
 function dayReportToCsv(report: DayReport): string {
   const lines: string[] = [
     ["section", "field", "value"].map(csvEscape).join(","),
-    ["meta", "date", report.date].map(csvEscape).join(","),
+    ["meta", "date_from", report.date_from].map(csvEscape).join(","),
+    ["meta", "date_to", report.date_to].map(csvEscape).join(","),
     ["meta", "timezone", report.timezone].map(csvEscape).join(","),
     ["meta", "currency", report.currency_code].map(csvEscape).join(","),
     ["sales", "closed_invoices", report.closed_invoices].map(csvEscape).join(","),
@@ -64,7 +67,10 @@ function downloadDayCsv(report: DayReport) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `meelmate-day-${report.date}.csv`;
+  a.download =
+    report.date_from === report.date_to
+      ? `meelmate-day-${report.date_from}.csv`
+      : `meelmate-report-${report.date_from}_${report.date_to}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -76,23 +82,41 @@ function shiftIsoDate(iso: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function monthStart(iso: string): string {
+  return `${iso.slice(0, 7)}-01`;
+}
+
+function periodLabel(report: DayReport): string {
+  if (report.date_from === report.date_to) return report.date_from;
+  return `${report.date_from} → ${report.date_to}`;
+}
+
 export default function ReportsPage() {
   const router = useRouter();
   const session = useAdminSession();
   const [report, setReport] = useState<DayReport | null>(null);
-  const [date, setDate] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    async (day?: string) => {
+    async (from?: string, to?: string) => {
       setBusy(true);
       setError(null);
       try {
-        const q = day ? `?date=${encodeURIComponent(day)}` : "";
-        const data = await api<DayReport>(`/reporting/day/${q}`);
+        let path = "/reporting/day/";
+        if (from && to) {
+          path += `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+        } else if (from) {
+          path += `?from=${encodeURIComponent(from)}`;
+        } else if (to) {
+          path += `?to=${encodeURIComponent(to)}`;
+        }
+        const data = await api<DayReport>(path);
         setReport(data);
-        setDate(data.date);
+        setDateFrom(data.date_from);
+        setDateTo(data.date_to);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.replace("/login");
@@ -115,6 +139,12 @@ export default function ReportsPage() {
     void load();
   }, [load, router, session.ready, session.token]);
 
+  function applyRange(from: string, to: string) {
+    setDateFrom(from);
+    setDateTo(to);
+    void load(from, to);
+  }
+
   return (
     <AdminShell>
       <section className="panel">
@@ -128,23 +158,37 @@ export default function ReportsPage() {
           }}
         >
           <div>
-            <h1>Day report</h1>
+            <h1>Sales report</h1>
             <p className="muted" style={{ margin: 0 }}>
-              Closed sales in shop timezone. Pick a day or export CSV.
+              Closed sales in shop timezone. Pick a range (max 93 days) or export CSV.
             </p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "end", flexWrap: "wrap" }}>
             <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="day">Date</label>
+              <label htmlFor="from">From</label>
               <input
-                id="day"
+                id="from"
                 type="date"
-                value={date}
+                value={dateFrom}
                 disabled={busy}
                 onChange={(e) => {
                   const next = e.target.value;
-                  setDate(next);
-                  if (next) void load(next);
+                  setDateFrom(next);
+                  if (next && dateTo) void load(next, dateTo);
+                }}
+              />
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="to">To</label>
+              <input
+                id="to"
+                type="date"
+                value={dateTo}
+                disabled={busy}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDateTo(next);
+                  if (dateFrom && next) void load(dateFrom, next);
                 }}
               />
             </div>
@@ -159,14 +203,35 @@ export default function ReportsPage() {
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={busy || !date}
+              disabled={busy || !dateTo}
               onClick={() => {
-                const y = shiftIsoDate(date, -1);
-                setDate(y);
-                void load(y);
+                const y = shiftIsoDate(dateTo || dateFrom, -1);
+                applyRange(y, y);
               }}
             >
               Yesterday
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || !dateTo}
+              onClick={() => {
+                const end = dateTo || dateFrom;
+                applyRange(shiftIsoDate(end, -6), end);
+              }}
+            >
+              Last 7 days
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || !dateTo}
+              onClick={() => {
+                const end = dateTo || dateFrom;
+                applyRange(monthStart(end), end);
+              }}
+            >
+              This month
             </button>
             <button
               type="button"
@@ -187,7 +252,7 @@ export default function ReportsPage() {
             <section className="panel">
               <h2>Sales</h2>
               <p className="muted">
-                {report.date} · {report.timezone}
+                {periodLabel(report)} · {report.timezone}
               </p>
               <div className="stat-grid">
                 <div>
@@ -244,7 +309,7 @@ export default function ReportsPage() {
                 </div>
               </div>
               <p className="muted" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
-                Open orders: {report.open_orders} · Occupied tables:{" "}
+                Open orders now: {report.open_orders} · Occupied tables now:{" "}
                 {report.occupied_tables}
               </p>
             </section>
@@ -253,7 +318,7 @@ export default function ReportsPage() {
           <section className="panel" style={{ marginTop: "1rem" }}>
             <h2>Top items</h2>
             {report.top_items.length === 0 ? (
-              <p className="muted">No closed sales this day.</p>
+              <p className="muted">No closed sales in this range.</p>
             ) : (
               <table className="table">
                 <thead>

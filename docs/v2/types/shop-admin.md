@@ -23,7 +23,7 @@ ShopAdminApp {
 3. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
 4. **Staff** — create/deactivate/set-password (`/staff/`)
 5. **Inventory** — stock create/adjust + recipe link (`/inventory/…`)
-6. **Day report** — `/reports`
+6. **Reports** — `/reports` (day or date range + CSV)
 7. **Account** — self-serve change password (`/auth/password/`)
 
 ## Session

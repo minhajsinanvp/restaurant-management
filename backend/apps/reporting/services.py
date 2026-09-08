@@ -1,4 +1,4 @@
-"""Day report aggregation — see docs/v2/types/reporting.md."""
+"""Day / period report aggregation — see docs/v2/types/reporting.md."""
 from __future__ import annotations
 
 from datetime import date, datetime, time
@@ -14,6 +14,8 @@ from apps.core.models import Tenant
 from apps.orders.models import Order
 from apps.tables.models import Table
 
+MAX_RANGE_DAYS = 93  # inclusive
+
 
 def _day_bounds(tenant: Tenant, day: date) -> tuple[datetime, datetime]:
     tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
@@ -22,12 +24,55 @@ def _day_bounds(tenant: Tenant, day: date) -> tuple[datetime, datetime]:
     return start, end
 
 
-def build_day_report(*, tenant: Tenant, day: date | None = None) -> dict:
+def _range_bounds(
+    tenant: Tenant, date_from: date, date_to: date
+) -> tuple[datetime, datetime]:
+    start, _ = _day_bounds(tenant, date_from)
+    _, end = _day_bounds(tenant, date_to)
+    return start, end
+
+
+def resolve_report_period(
+    *,
+    tenant: Tenant,
+    day: date | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> tuple[date, date]:
+    """Return inclusive (from, to) dates in tenant calendar."""
+    tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
+    today = timezone.now().astimezone(tz).date()
+
+    if date_from is not None or date_to is not None:
+        start = date_from or date_to or today
+        end = date_to or date_from or today
+    elif day is not None:
+        start = end = day
+    else:
+        start = end = today
+
+    if start > end:
+        raise ValueError("from must be on or before to")
+
+    span = (end - start).days + 1
+    if span > MAX_RANGE_DAYS:
+        raise ValueError(f"Date range max {MAX_RANGE_DAYS} days (got {span})")
+
+    return start, end
+
+
+def build_day_report(
+    *,
+    tenant: Tenant,
+    day: date | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> dict:
     tz_name = tenant.timezone or "Asia/Kolkata"
-    tz = ZoneInfo(tz_name)
-    if day is None:
-        day = timezone.now().astimezone(tz).date()
-    start, end = _day_bounds(tenant, day)
+    start_day, end_day = resolve_report_period(
+        tenant=tenant, day=day, date_from=date_from, date_to=date_to
+    )
+    start, end = _range_bounds(tenant, start_day, end_day)
 
     closed = Invoice.objects.for_tenant(tenant).filter(
         status=Invoice.Status.CLOSED,
@@ -98,7 +143,9 @@ def build_day_report(*, tenant: Tenant, day: date | None = None) -> dict:
     )
 
     return {
-        "date": day.isoformat(),
+        "date": end_day.isoformat(),
+        "date_from": start_day.isoformat(),
+        "date_to": end_day.isoformat(),
         "timezone": tz_name,
         "currency_code": tenant.currency_code or "INR",
         "closed_invoices": inv_agg["n"] or 0,

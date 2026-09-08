@@ -87,7 +87,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Package: `admin/` — Next.js on port **3001**
 - Types: `docs/v2/types/shop-admin.md`
 - Tables create + edit + block/unblock; catalog + variants + inventory + staff
-- Inventory, Staff, Day report screens
+- Inventory, Staff, Reports screens
 
 ## KDS
 
@@ -97,9 +97,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 ## Reporting
 
-- App: `apps.reporting` — `GET /api/v1/reporting/day/`
+- App: `apps.reporting` — `GET /api/v1/reporting/day/` (`?date=` or `?from=&to=`)
 - Types: `docs/v2/types/reporting.md`
-- Admin UI `/reports` — date picker, Today/Yesterday, CSV download
+- Admin UI `/reports` — from/to, Today/Yesterday/Last 7/This month, CSV
 
 ## Receipt preview
 

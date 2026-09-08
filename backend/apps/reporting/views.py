@@ -25,6 +25,22 @@ def _require_tenant(request):
     return tenant, None
 
 
+def _parse_day(raw: str | None, *, field: str, rid):
+    if not raw:
+        return None, None
+    try:
+        return date.fromisoformat(raw), None
+    except ValueError:
+        return None, Response(
+            error_envelope(
+                code="validation_error",
+                message=f"{field} must be YYYY-MM-DD",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def day_report(request):
@@ -42,23 +58,31 @@ def day_report(request):
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    day = None
-    raw = request.query_params.get("date")
-    if raw:
-        try:
-            day = date.fromisoformat(raw)
-        except ValueError:
-            return Response(
-                error_envelope(
-                    code="validation_error",
-                    message="date must be YYYY-MM-DD",
-                    request_id=rid,
-                ),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+    day, day_err = _parse_day(request.query_params.get("date"), field="date", rid=rid)
+    if day_err:
+        return day_err
+    date_from, from_err = _parse_day(
+        request.query_params.get("from"), field="from", rid=rid
+    )
+    if from_err:
+        return from_err
+    date_to, to_err = _parse_day(request.query_params.get("to"), field="to", rid=rid)
+    if to_err:
+        return to_err
 
-    data = build_day_report(tenant=tenant, day=day)
-    # Serialize Decimals as strings for JSON stability
+    try:
+        data = build_day_report(
+            tenant=tenant,
+            day=day,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     payload = {
         **data,
         "sales_total": str(data["sales_total"]),
