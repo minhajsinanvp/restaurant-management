@@ -6,6 +6,8 @@ from apps.inventory.models import (
     StockMovement,
     StockReceive,
     StockReceiveLine,
+    StockTransfer,
+    StockTransferLine,
 )
 
 
@@ -63,3 +65,29 @@ class StockReceiveAdmin(admin.ModelAdmin):
     )
     search_fields = ("number", "supplier_name", "reference")
     inlines = [StockReceiveLineInline]
+
+
+class StockTransferLineInline(admin.TabularInline):
+    model = StockTransferLine
+    extra = 0
+    readonly_fields = (
+        "from_stock_item",
+        "to_stock_item",
+        "qty",
+        "out_movement",
+        "in_movement",
+    )
+    can_delete = False
+
+
+@admin.register(StockTransfer)
+class StockTransferAdmin(admin.ModelAdmin):
+    list_display = (
+        "number",
+        "from_branch",
+        "to_branch",
+        "transferred_at",
+        "tenant",
+    )
+    search_fields = ("number", "notes")
+    inlines = [StockTransferLineInline]

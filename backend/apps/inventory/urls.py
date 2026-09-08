@@ -14,5 +14,11 @@ urlpatterns = [
         views.stock_receive_detail,
         name="inventory-receive-detail",
     ),
+    path("transfers/", views.stock_transfers, name="inventory-transfers"),
+    path(
+        "transfers/<uuid:transfer_id>/",
+        views.stock_transfer_detail,
+        name="inventory-transfer-detail",
+    ),
     path("recipe-components/", views.recipe_components, name="inventory-recipe"),
 ]

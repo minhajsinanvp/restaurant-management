@@ -36,8 +36,9 @@ Recommended order:
 9. ~~**Multi-branch** (branch_id nullable)~~ — done (`docs/v2/types/branches.md`)
 10. ~~**Reporting v2** (branch-aware + tips/voids/shifts)~~ — done (`docs/v2/types/reporting.md`)
 11. ~~**Stock receive / purchase**~~ — done (`docs/v2/types/stock-receive.md`)
+12. ~~**Inter-branch stock transfer**~~ — done (`docs/v2/types/stock-transfer.md`)
 
-Cafe ops + reporting + receive complete. Next software candidates: inter-branch stock transfer, supplier master / PO. Hardware still deferred (print agent, biometric).
+Cafe ops + inventory receive/transfer complete. Next software candidates: supplier master / PO, offline harden. Hardware still deferred (print agent, biometric).
 
 ## When hardware arrives
 

@@ -48,6 +48,8 @@ class StockMovement(TenantAwareModel):
         ADJUST = "adjust", "Adjust"
         SALE_DEDUCT = "sale_deduct", "Sale deduct"
         WASTE = "waste", "Waste"
+        TRANSFER_OUT = "transfer_out", "Transfer out"
+        TRANSFER_IN = "transfer_in", "Transfer in"
 
     class WasteCategory(models.TextChoices):
         EXPIRED = "expired", "Expired"
@@ -162,3 +164,73 @@ class StockReceiveLine(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.receive_id}:{self.stock_item_id}:{self.qty}"
+
+
+class StockTransfer(TenantAwareModel):
+    """Move stock between branches — docs/v2/types/stock-transfer.md."""
+
+    from_branch = models.ForeignKey(
+        "core.Branch",
+        on_delete=models.PROTECT,
+        related_name="stock_transfers_out",
+    )
+    to_branch = models.ForeignKey(
+        "core.Branch",
+        on_delete=models.PROTECT,
+        related_name="stock_transfers_in",
+    )
+    number = models.CharField(max_length=32)
+    notes = models.CharField(max_length=512, blank=True, default="")
+    transferred_at = models.DateTimeField()
+    created_by = models.ForeignKey(
+        "core.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="stock_transfers",
+    )
+
+    class Meta:
+        ordering = ["-transferred_at", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "number"],
+                name="inventory_stocktransfer_tenant_number_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant.slug}:{self.number}"
+
+
+class StockTransferLine(TenantAwareModel):
+    transfer = models.ForeignKey(
+        StockTransfer, on_delete=models.CASCADE, related_name="lines"
+    )
+    from_stock_item = models.ForeignKey(
+        StockItem, on_delete=models.PROTECT, related_name="transfer_lines_out"
+    )
+    to_stock_item = models.ForeignKey(
+        StockItem, on_delete=models.PROTECT, related_name="transfer_lines_in"
+    )
+    qty = models.DecimalField(max_digits=14, decimal_places=3)
+    out_movement = models.OneToOneField(
+        StockMovement,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="transfer_line_out",
+    )
+    in_movement = models.OneToOneField(
+        StockMovement,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="transfer_line_in",
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.transfer_id}:{self.from_stock_item_id}:{self.qty}"

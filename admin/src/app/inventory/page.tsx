@@ -15,6 +15,8 @@ const MOVE_KINDS = [
   { value: "adjust", label: "Adjust" },
   { value: "waste", label: "Waste" },
   { value: "sale_deduct", label: "Sale deduct" },
+  { value: "transfer_out", label: "Transfer out" },
+  { value: "transfer_in", label: "Transfer in" },
 ];
 
 export default function InventoryPage() {

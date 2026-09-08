@@ -48,6 +48,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - `deduct_for_menu_sale()` ready for Billing to call later
 - Waste: `GET/POST /inventory/waste/` — categories + cost meta; Admin `/waste`
 - Receive: `GET/POST /inventory/receives/` — multi-line purchase; Admin `/receive`; types `stock-receive.md`
+- Transfer: `GET/POST /inventory/transfers/` — inter-branch; Admin `/transfer`; types `stock-transfer.md`
+- `GET /inventory/items/?branch=` — list stock for explicit branch (transfer UI)
 - Admin `/inventory` — create stock, adjust, recipe links, low-stock banner
 - `GET /inventory/movements/` — ledger history in admin
 

@@ -9,7 +9,13 @@ from django.utils import timezone
 
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement, StockReceive
+from apps.inventory.models import (
+    RecipeComponent,
+    StockItem,
+    StockMovement,
+    StockReceive,
+    StockTransfer,
+)
 from apps.inventory.services import waste_estimated_cost
 
 
@@ -138,4 +144,42 @@ def get_receive(tenant: Tenant, receive_id: UUID | str):
         .select_related("branch")
         .prefetch_related("lines__stock_item", "lines__movement")
         .get(pk=receive_id)
+    )
+
+
+def list_transfers(
+    tenant: Tenant,
+    *,
+    branch: Branch | None = None,
+    scope_all: bool = False,
+    limit: int = 50,
+):
+    from django.db.models import Q
+
+    qs = (
+        StockTransfer.objects.for_tenant(tenant)
+        .select_related("from_branch", "to_branch")
+        .prefetch_related(
+            "lines__from_stock_item",
+            "lines__to_stock_item",
+        )
+        .order_by("-transferred_at", "-created_at")
+    )
+    if not scope_all and branch is not None:
+        qs = qs.filter(Q(from_branch=branch) | Q(to_branch=branch))
+    limit = max(1, min(int(limit or 50), 200))
+    return qs[:limit]
+
+
+def get_transfer(tenant: Tenant, transfer_id: UUID | str):
+    return (
+        StockTransfer.objects.for_tenant(tenant)
+        .select_related("from_branch", "to_branch")
+        .prefetch_related(
+            "lines__from_stock_item",
+            "lines__to_stock_item",
+            "lines__out_movement",
+            "lines__in_movement",
+        )
+        .get(pk=transfer_id)
     )

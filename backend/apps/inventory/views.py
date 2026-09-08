@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.inventory import selectors
-from apps.inventory.models import StockItem, StockMovement, StockReceive
+from apps.inventory.models import StockItem, StockMovement, StockReceive, StockTransfer
 from apps.inventory.serializers import (
     RecipeComponentCreateSerializer,
     RecipeComponentSerializer,
@@ -18,6 +18,8 @@ from apps.inventory.serializers import (
     StockMovementSerializer,
     StockReceiveCreateSerializer,
     StockReceiveSerializer,
+    StockTransferCreateSerializer,
+    StockTransferSerializer,
     WasteLogCreateSerializer,
     WasteLogSerializer,
 )
@@ -25,6 +27,7 @@ from apps.inventory.services import (
     apply_stock_movement,
     create_stock_item,
     create_stock_receive,
+    create_stock_transfer,
     link_recipe_component,
     log_waste,
 )
@@ -53,7 +56,27 @@ def stock_items(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        qs = selectors.list_stock_items(tenant, branch=getattr(request, "branch", None))
+        branch = getattr(request, "branch", None)
+        branch_param = (request.query_params.get("branch") or "").strip()
+        if branch_param:
+            from uuid import UUID
+
+            from apps.core.branch_services import get_branch_for_tenant
+
+            try:
+                branch = get_branch_for_tenant(tenant, branch_id=UUID(branch_param))
+            except ValueError:
+                branch = get_branch_for_tenant(tenant, branch_code=branch_param)
+            if branch is None:
+                return Response(
+                    error_envelope(
+                        code="validation_error",
+                        message="Unknown or inactive branch",
+                        request_id=rid,
+                    ),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        qs = selectors.list_stock_items(tenant, branch=branch)
         return Response(
             envelope(data=StockItemSerializer(qs, many=True).data, request_id=rid)
         )
@@ -391,6 +414,111 @@ def stock_receive_detail(request, receive_id):
         )
     return Response(
         envelope(data=StockReceiveSerializer(receive).data, request_id=rid)
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def stock_transfers(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        limit_raw = request.query_params.get("limit") or "50"
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="limit must be int", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        scope = (request.query_params.get("scope") or "").strip().lower()
+        qs = selectors.list_transfers(
+            tenant,
+            branch=getattr(request, "branch", None),
+            scope_all=scope == "all",
+            limit=limit,
+        )
+        return Response(
+            envelope(data=StockTransferSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = StockTransferCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    from apps.core.models import Branch
+
+    try:
+        from_branch = Branch.objects.get(tenant=tenant, pk=data["from_branch_id"])
+        to_branch = Branch.objects.get(tenant=tenant, pk=data["to_branch_id"])
+    except Branch.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="Branch not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        transfer = create_stock_transfer(
+            tenant=tenant,
+            from_branch=from_branch,
+            to_branch=to_branch,
+            notes=data.get("notes", ""),
+            transferred_at=data.get("transferred_at"),
+            created_by=request.user if request.user.is_authenticated else None,
+            request_id=rid or "",
+            lines=list(data["lines"]),
+        )
+    except StockItem.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Stock item not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="stock_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    transfer = selectors.get_transfer(tenant, transfer.id)
+    return Response(
+        envelope(data=StockTransferSerializer(transfer).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def stock_transfer_detail(request, transfer_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    try:
+        transfer = selectors.get_transfer(tenant, transfer_id)
+    except StockTransfer.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Transfer not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return Response(
+        envelope(data=StockTransferSerializer(transfer).data, request_id=rid)
     )
 
 

@@ -9,7 +9,13 @@ from django.utils.text import slugify
 
 from apps.catalog.models import MenuItem
 from apps.core.models import Branch, Tenant
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement, StockReceive
+from apps.inventory.models import (
+    RecipeComponent,
+    StockItem,
+    StockMovement,
+    StockReceive,
+    StockTransfer,
+)
 
 
 def _next_receive_number(tenant: Tenant) -> str:
@@ -112,6 +118,141 @@ def create_stock_receive(
         )
 
     return receive
+
+
+def _next_transfer_number(tenant: Tenant) -> str:
+    from django.db.models import Max
+
+    agg = StockTransfer.objects.for_tenant(tenant).aggregate(n=Max("number"))
+    last = agg["n"]
+    seq = 1
+    if last and last.startswith("XFR-"):
+        try:
+            seq = int(last.split("-", 1)[1]) + 1
+        except ValueError:
+            seq = StockTransfer.objects.for_tenant(tenant).count() + 1
+    else:
+        seq = StockTransfer.objects.for_tenant(tenant).count() + 1
+    return f"XFR-{seq:04d}"
+
+
+def _ensure_dest_stock_item(
+    *, tenant: Tenant, source: StockItem, to_branch: Branch
+) -> StockItem:
+    existing = (
+        StockItem.objects.for_tenant(tenant)
+        .filter(branch=to_branch, sku=source.sku, is_active=True)
+        .first()
+    )
+    if existing:
+        return existing
+    inactive = (
+        StockItem.objects.for_tenant(tenant)
+        .filter(branch=to_branch, sku=source.sku)
+        .first()
+    )
+    if inactive:
+        inactive.is_active = True
+        inactive.save(update_fields=["is_active", "updated_at"])
+        return inactive
+    return StockItem.objects.create(
+        tenant=tenant,
+        branch=to_branch,
+        name=source.name,
+        sku=source.sku,
+        unit=source.unit,
+        qty_on_hand=Decimal("0"),
+        reorder_level=source.reorder_level,
+        cost_per_unit=source.cost_per_unit,
+        currency_code=source.currency_code,
+        is_active=True,
+    )
+
+
+@transaction.atomic
+def create_stock_transfer(
+    *,
+    tenant: Tenant,
+    from_branch: Branch,
+    to_branch: Branch,
+    lines: list[dict],
+    notes: str = "",
+    transferred_at=None,
+    created_by=None,
+    request_id: str = "",
+) -> StockTransfer:
+    """Move qty from from_branch items to matching SKU on to_branch."""
+    from django.utils import timezone
+
+    from apps.inventory.models import StockTransferLine
+
+    if from_branch.tenant_id != tenant.id or to_branch.tenant_id != tenant.id:
+        raise ValueError("Branch tenant mismatch")
+    if not from_branch.is_active or not to_branch.is_active:
+        raise ValueError("Both branches must be active")
+    if from_branch.id == to_branch.id:
+        raise ValueError("from_branch and to_branch must differ")
+    if not lines:
+        raise ValueError("At least one transfer line required")
+
+    when = transferred_at or timezone.now()
+    transfer = StockTransfer.objects.create(
+        tenant=tenant,
+        from_branch=from_branch,
+        to_branch=to_branch,
+        number=_next_transfer_number(tenant),
+        notes=(notes or "").strip()[:512],
+        transferred_at=when,
+        created_by=created_by,
+    )
+
+    reason_out = f"transfer:{transfer.number} → {to_branch.code}"[:255]
+    reason_in = f"transfer:{transfer.number} ← {from_branch.code}"[:255]
+
+    for raw in lines:
+        item = raw.get("stock_item")
+        if item is None:
+            item = StockItem.objects.for_tenant(tenant).get(pk=raw["stock_item_id"])
+        if item.tenant_id != tenant.id:
+            raise ValueError("Stock item belongs to another tenant")
+        if item.branch_id != from_branch.id:
+            raise ValueError(
+                f"Stock item {item.sku} is not on source branch {from_branch.code}"
+            )
+        qty = Decimal(str(raw["qty"]))
+        if qty <= 0:
+            raise ValueError("Transfer qty must be > 0")
+
+        dest = _ensure_dest_stock_item(
+            tenant=tenant, source=item, to_branch=to_branch
+        )
+        out_mov = apply_stock_movement(
+            tenant=tenant,
+            stock_item=item,
+            kind=StockMovement.Kind.TRANSFER_OUT,
+            qty_delta=-qty,
+            reason=reason_out,
+            request_id=request_id,
+        )
+        in_mov = apply_stock_movement(
+            tenant=tenant,
+            stock_item=dest,
+            kind=StockMovement.Kind.TRANSFER_IN,
+            qty_delta=qty,
+            reason=reason_in,
+            request_id=request_id,
+        )
+        StockTransferLine.objects.create(
+            tenant=tenant,
+            transfer=transfer,
+            from_stock_item=item,
+            to_stock_item=dest,
+            qty=qty,
+            out_movement=out_mov,
+            in_movement=in_mov,
+        )
+
+    return transfer
 
 
 def create_stock_item(

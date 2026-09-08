@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-09 — Inter-branch stock transfer
+
+- `StockTransfer` + lines; number `XFR-0001`; `transfer_out` / `transfer_in` movements.
+- Dest SKU auto-created on target branch; refuse same-branch / insufficient qty.
+- `GET/POST /inventory/transfers/`; items `?branch=`; Admin `/transfer`.
+- Types: `docs/v2/types/stock-transfer.md`.
+
 ## 2026-09-09 — Stock receive / purchase
 
 - `StockReceive` + `StockReceiveLine`; number `RCV-0001`; branch-scoped.

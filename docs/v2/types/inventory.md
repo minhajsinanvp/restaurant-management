@@ -29,7 +29,7 @@ StockItem {
 Append-only ledger of qty changes (receive, adjust, future sale deduct, waste).
 
 ```
-StockMovementKind = "receive" | "adjust" | "sale_deduct" | "waste"
+StockMovementKind = "receive" | "adjust" | "sale_deduct" | "waste" | "transfer_out" | "transfer_in"
 
 StockMovement {
   id: UUID
@@ -66,6 +66,8 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 - `POST /api/v1/inventory/items/<id>/adjust/` — body `{ kind, qty_delta, reason }`
 - `GET/POST /api/v1/inventory/receives/` — multi-line purchase receive (`stock-receive.md`)
 - `GET /api/v1/inventory/receives/<id>/`
+- `GET/POST /api/v1/inventory/transfers/` — inter-branch move (`stock-transfer.md`)
+- `GET /api/v1/inventory/transfers/<id>/`
 - `GET/POST /api/v1/inventory/waste/` — categorized waste log + cost summary (`waste.md`)
 - `GET /api/v1/inventory/low-stock/`
 - `GET /api/v1/inventory/movements/` — `?stock_item=<uuid>&kind=&limit=` (default 100, max 500)
@@ -77,6 +79,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 - Stock list (low-stock highlight) + create item
 - Adjust: receive / adjust (`qty_delta` signed)
 - **Receive / purchase:** `/receive` — multi-line delivery (`stock-receive.md`)
+- **Transfer:** `/transfer` — move stock between branches (`stock-transfer.md`)
 - Waste: prefer **`/waste`** (categories + cost) — see `docs/v2/types/waste.md`
 - Movement history table (filter by item / kind)
 - Recipe link: menu item → stock qty per sale
@@ -84,7 +87,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 ## Out of this slice
 
 - Cursor/page pagination beyond limit
-- Purchase orders / supplier master / inter-branch transfer (see `stock-receive.md`)
+- Purchase orders / supplier master (see `stock-receive.md`); in-transit transfer workflow
 
 ## Anti-oversell
 

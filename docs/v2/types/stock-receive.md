@@ -80,4 +80,4 @@ Response: receive header + lines (qty, unit_cost, movement_id, stock names).
 
 ## Out of this slice
 
-- Purchase orders / approve workflow, supplier master, GST on purchase, inter-branch transfer, partial receive against PO
+- Purchase orders / approve workflow, supplier master, GST on purchase, partial receive against PO

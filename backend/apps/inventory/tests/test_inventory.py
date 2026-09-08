@@ -266,6 +266,97 @@ class InventoryTests(TestCase):
         )
         self.assertEqual(empty.status_code, 400)
 
+    def test_stock_transfer_between_branches(self):
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.branch_services import create_branch, ensure_default_branch
+        from apps.core.models import PlanFeature, User
+        from apps.inventory.models import StockItem, StockMovement
+        from apps.inventory.services import create_stock_transfer
+
+        PlanFeature.objects.get_or_create(
+            plan=self.tenant.plan,
+            feature_key="tenant.branches",
+            defaults={"enabled": True},
+        )
+        main = ensure_default_branch(tenant=self.tenant)
+        east = create_branch(tenant=self.tenant, code="east", name="East")
+
+        transfer = create_stock_transfer(
+            tenant=self.tenant,
+            from_branch=main,
+            to_branch=east,
+            notes="restock east",
+            lines=[{"stock_item_id": self.chicken.id, "qty": Decimal("3.000")}],
+        )
+        self.assertTrue(transfer.number.startswith("XFR-"))
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("7.000"))
+        dest = StockItem.objects.for_tenant(self.tenant).get(branch=east, sku="chicken")
+        self.assertEqual(dest.qty_on_hand, Decimal("3.000"))
+        kinds = set(
+            StockMovement.objects.for_tenant(self.tenant)
+            .filter(reason__startswith=f"transfer:{transfer.number}")
+            .values_list("kind", flat=True)
+        )
+        self.assertEqual(
+            kinds,
+            {StockMovement.Kind.TRANSFER_OUT, StockMovement.Kind.TRANSFER_IN},
+        )
+
+        user = User.objects.get(email="owner@invcafe.test")
+        token = Token.objects.create(user=user)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "invcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        res = self.client.post(
+            "/api/v1/inventory/transfers/",
+            {
+                "from_branch_id": str(main.id),
+                "to_branch_id": str(east.id),
+                "lines": [
+                    {"stock_item_id": str(self.chicken.id), "qty": "1.000"},
+                ],
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        self.chicken.refresh_from_db()
+        dest.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("6.000"))
+        self.assertEqual(dest.qty_on_hand, Decimal("4.000"))
+
+        listed = self.client.get(
+            "/api/v1/inventory/transfers/?scope=all", **auth
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertGreaterEqual(len(listed.data["data"]), 2)
+
+        same = self.client.post(
+            "/api/v1/inventory/transfers/",
+            {
+                "from_branch_id": str(main.id),
+                "to_branch_id": str(main.id),
+                "lines": [
+                    {"stock_item_id": str(self.chicken.id), "qty": "0.100"},
+                ],
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(same.status_code, 400)
+
+        east_items = self.client.get(
+            f"/api/v1/inventory/items/?branch={east.id}",
+            **auth,
+        )
+        self.assertEqual(east_items.status_code, 200)
+        self.assertTrue(
+            any(i["sku"] == "chicken" for i in east_items.data["data"])
+        )
+
     def test_tenant_isolation(self):
         other = provision_trial_tenant(
             slug="otherinv",

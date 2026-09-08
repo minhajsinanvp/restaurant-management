@@ -4,7 +4,15 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.inventory.models import RecipeComponent, StockItem, StockMovement, StockReceive, StockReceiveLine
+from apps.inventory.models import (
+    RecipeComponent,
+    StockItem,
+    StockMovement,
+    StockReceive,
+    StockReceiveLine,
+    StockTransfer,
+    StockTransferLine,
+)
 
 
 class StockItemSerializer(serializers.ModelSerializer):
@@ -233,3 +241,83 @@ class StockReceiveCreateSerializer(serializers.Serializer):
     )
     received_at = serializers.DateTimeField(required=False, allow_null=True)
     lines = StockReceiveLineCreateSerializer(many=True, allow_empty=False)
+
+
+class StockTransferLineSerializer(serializers.ModelSerializer):
+    from_stock_item_name = serializers.CharField(
+        source="from_stock_item.name", read_only=True
+    )
+    from_stock_item_sku = serializers.CharField(
+        source="from_stock_item.sku", read_only=True
+    )
+    from_stock_item_unit = serializers.CharField(
+        source="from_stock_item.unit", read_only=True
+    )
+
+    class Meta:
+        model = StockTransferLine
+        fields = (
+            "id",
+            "from_stock_item",
+            "from_stock_item_name",
+            "from_stock_item_sku",
+            "from_stock_item_unit",
+            "to_stock_item",
+            "qty",
+            "out_movement_id",
+            "in_movement_id",
+        )
+        read_only_fields = fields
+
+
+class StockTransferSerializer(serializers.ModelSerializer):
+    from_branch_code = serializers.CharField(source="from_branch.code", read_only=True)
+    from_branch_name = serializers.CharField(source="from_branch.name", read_only=True)
+    to_branch_code = serializers.CharField(source="to_branch.code", read_only=True)
+    to_branch_name = serializers.CharField(source="to_branch.name", read_only=True)
+    lines = StockTransferLineSerializer(many=True, read_only=True)
+    line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockTransfer
+        fields = (
+            "id",
+            "number",
+            "from_branch_id",
+            "from_branch_code",
+            "from_branch_name",
+            "to_branch_id",
+            "to_branch_code",
+            "to_branch_name",
+            "notes",
+            "transferred_at",
+            "line_count",
+            "lines",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_line_count(self, obj: StockTransfer) -> int:
+        if (
+            hasattr(obj, "_prefetched_objects_cache")
+            and "lines" in obj._prefetched_objects_cache
+        ):
+            return len(obj.lines.all())
+        return obj.lines.count()
+
+
+class StockTransferLineCreateSerializer(serializers.Serializer):
+    stock_item_id = serializers.UUIDField()
+    qty = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001")
+    )
+
+
+class StockTransferCreateSerializer(serializers.Serializer):
+    from_branch_id = serializers.UUIDField()
+    to_branch_id = serializers.UUIDField()
+    notes = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=512
+    )
+    transferred_at = serializers.DateTimeField(required=False, allow_null=True)
+    lines = StockTransferLineCreateSerializer(many=True, allow_empty=False)

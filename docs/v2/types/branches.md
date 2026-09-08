@@ -55,4 +55,4 @@ Branch {
 
 ## Out of this slice
 
-- Transfer stock between branches, per-branch menu overrides, subdomain per branch
+- Transfer stock between branches — done (`stock-transfer.md`); per-branch menu overrides, subdomain per branch
