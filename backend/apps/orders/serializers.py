@@ -17,6 +17,7 @@ class OrderLineSerializer(serializers.ModelSerializer):
             "unit_price",
             "status",
             "kitchen_note",
+            "seat",
             "created_at",
         )
         read_only_fields = fields
@@ -55,6 +56,7 @@ class OrderLineCreateSerializer(serializers.Serializer):
     variant_id = serializers.UUIDField(required=False, allow_null=True)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, default=1)
     kitchen_note = serializers.CharField(required=False, allow_blank=True, default="")
+    seat = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class LineStatusSerializer(serializers.Serializer):

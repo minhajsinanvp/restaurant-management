@@ -31,6 +31,8 @@ class TenantSerializer(serializers.ModelSerializer):
             "plan_code",
             "timezone",
             "currency_code",
+            "print_bill_on_close",
+            "print_kot_on_send",
             "trial_ends_at",
             "created_at",
         )
@@ -40,5 +42,13 @@ class TenantSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ("id", "email", "role", "is_active", "tenant", "date_joined")
-        read_only_fields = ("id", "date_joined")
+        fields = (
+            "id",
+            "email",
+            "role",
+            "is_active",
+            "tenant",
+            "biometric_ref",
+            "date_joined",
+        )
+        read_only_fields = ("id", "date_joined", "biometric_ref")

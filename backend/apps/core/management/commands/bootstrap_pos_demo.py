@@ -41,6 +41,17 @@ class Command(BaseCommand):
             feature_key="orders.kds",
             defaults={"enabled": True},
         )
+        # Registered for later hardware — leave disabled until agent/device
+        PlanFeature.objects.get_or_create(
+            plan=tenant.plan,
+            feature_key="hardware.print",
+            defaults={"enabled": False},
+        )
+        PlanFeature.objects.get_or_create(
+            plan=tenant.plan,
+            feature_key="hr.biometric",
+            defaults={"enabled": False},
+        )
 
         codes = [
             ("T1", "Window 1", 2),

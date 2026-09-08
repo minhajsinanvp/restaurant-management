@@ -208,6 +208,13 @@
 - Rotates tokens (other devices kicked). Account pages on admin / POS / KDS.
 - Types: `docs/v2/types/auth.md`.
 
+## 2026-09-08 — Software-first + hardware hooks
+
+- Policy: finish software modules first; no printer/biometric blockers.
+- Roadmap: `docs/v2/brain/SOFTWARE_FIRST.md`.
+- Hooks: `PrintJob` queue + API; Tenant print prefs; `User.biometric_ref`; `OrderLine.seat`.
+- Enqueue BILL/KOT on close/send-kitchen (jobs stay pending until agent).
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.

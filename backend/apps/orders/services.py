@@ -101,6 +101,7 @@ def add_order_line(
     quantity: Decimal = Decimal("1"),
     variant: MenuItemVariant | None = None,
     kitchen_note: str = "",
+    seat: str = "",
 ) -> OrderLine:
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
@@ -131,6 +132,7 @@ def add_order_line(
         quantity=quantity,
         unit_price=unit_price,
         kitchen_note=kitchen_note or "",
+        seat=(seat or "").strip()[:32],
         status=OrderLine.Status.PENDING,
     )
     if order.status in (
@@ -170,6 +172,9 @@ def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
         line.save(update_fields=["status", "updated_at"])
     order.status = Order.Status.IN_KITCHEN
     order.save(update_fields=["status", "updated_at"])
+    from apps.printjobs.services import enqueue_kot_if_enabled
+
+    enqueue_kot_if_enabled(tenant=tenant, order=order, lines=pending)
     return order
 
 

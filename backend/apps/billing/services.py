@@ -244,4 +244,7 @@ def close_invoice(
     invoice.status = Invoice.Status.CLOSED
     invoice.closed_at = timezone.now()
     invoice.save(update_fields=["status", "closed_at", "updated_at"])
+    from apps.printjobs.services import enqueue_bill_if_enabled
+
+    enqueue_bill_if_enabled(tenant=tenant, invoice=invoice)
     return invoice

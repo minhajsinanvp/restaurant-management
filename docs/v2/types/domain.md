@@ -24,6 +24,8 @@ Tenant {
   plan_id: UUID | null
   timezone: string         # e.g. "Asia/Kolkata"
   currency_code: string    # default "INR"
+  print_bill_on_close: bool  # enqueue PrintJob BILL on close (default true)
+  print_kot_on_send: bool    # enqueue PrintJob KOT on kitchen send (default true)
   trial_ends_at: datetime | null
   created_at: datetime
 }
@@ -58,6 +60,7 @@ User {
   email: string            # unique per tenant only
   role: UserRole
   is_active: bool
+  biometric_ref: string    # blank until device enroll — see biometric.md
   password_hash: string    # never expose in API
 }
 ```

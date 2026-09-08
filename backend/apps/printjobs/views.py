@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from apps.core.exceptions import envelope, error_envelope
+from apps.printjobs.models import PrintJob
+from apps.printjobs.serializers import PrintJobAckSerializer, PrintJobSerializer
+from apps.printjobs.services import ack_print_job
+
+
+def _require_tenant(request):
+    tenant = getattr(request, "tenant", None)
+    if tenant is None:
+        return None, Response(
+            error_envelope(
+                code="tenant_required",
+                message="X-Tenant-Slug header required",
+                request_id=getattr(request, "request_id", None),
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return tenant, None
+
+
+def _require_auth(request, rid):
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    return None
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def print_job_list(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    qs = PrintJob.objects.for_tenant(tenant).order_by("created_at")
+    st = request.query_params.get("status")
+    if st:
+        qs = qs.filter(status=st)
+    kind = request.query_params.get("kind")
+    if kind:
+        qs = qs.filter(kind=kind)
+    limit = min(int(request.query_params.get("limit") or 50), 200)
+    qs = qs[:limit]
+    return Response(
+        envelope(data=PrintJobSerializer(qs, many=True).data, request_id=rid)
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def print_job_ack(request, job_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    try:
+        job = PrintJob.objects.for_tenant(tenant).get(pk=job_id)
+    except PrintJob.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="Print job not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = PrintJobAckSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        job = ack_print_job(
+            tenant=tenant,
+            job=job,
+            status=ser.validated_data["status"],
+            error_message=ser.validated_data.get("error_message") or "",
+            device_label=ser.validated_data.get("device_label") or "",
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="print_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=PrintJobSerializer(job).data, request_id=rid))

@@ -180,6 +180,7 @@ def add_line(request, order_id):
             quantity=data["quantity"],
             variant=variant,
             kitchen_note=data.get("kitchen_note", ""),
+            seat=data.get("seat", ""),
         )
     except (MenuItem.DoesNotExist, MenuItemVariant.DoesNotExist):
         return Response(

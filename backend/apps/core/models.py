@@ -59,6 +59,9 @@ class Tenant(models.Model):
     timezone = models.CharField(max_length=64, default="Asia/Kolkata")
     currency_code = models.CharField(max_length=3, default="INR")
     trial_ends_at = models.DateTimeField(null=True, blank=True)
+    # Hardware-ready prefs (agent later). Safe defaults; no printer required.
+    print_bill_on_close = models.BooleanField(default=True)
+    print_kot_on_send = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -139,6 +142,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.STAFF)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
+    # Blank until biometric enroll; vendor/device external id (see biometric.md)
+    biometric_ref = models.CharField(max_length=128, blank=True, default="")
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()

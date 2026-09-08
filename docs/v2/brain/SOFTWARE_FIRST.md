@@ -1,0 +1,42 @@
+# Software-first roadmap — MeelMate ERP V2
+
+**Rule:** Ship cafe ops in software. **No printer agent / biometric device** required until hardware exists.
+
+Hardware integration must **plug into** existing modules via stable contracts below — not rewrite POS/billing/orders.
+
+## Hardware deferred (do not block on)
+
+| Concern | Until | Contract already in code/docs |
+|---------|-------|-------------------------------|
+| Thermal print | Cafe has ESC/POS printer + agent PC | `PrintJob` + `hardware.print` + tenant print prefs |
+| Biometric HR | Device + vendor API | `User.biometric_ref` + `hr.biometric` feature key |
+| Browser print | Always OK as preview | POS `/receipt/` + `window.print` |
+
+## Ready hooks (landed)
+
+- **Tenant:** `print_bill_on_close`, `print_kot_on_send` (bool) — agent later respects these
+- **PrintJob:** queue rows on bill close / kitchen send; agent polls ack later
+- **User.biometric_ref:** empty string until device enroll maps external id
+- **OrderLine.seat:** optional label for future split-bill-by-seat (software)
+- **PlanFeature keys:** `hardware.print`, `hr.biometric` (register when needed; gate agent/device APIs)
+
+## Software backlog (no hardware)
+
+Recommended order:
+
+1. **Split bill by seat / items** — uses `OrderLine.seat`; software only
+2. **Void line + reason** — POS void with note; audit
+3. **Discounts / service charge** on invoice
+4. **Tax profile** (GST slabs) instead of hardcode 5%
+5. **Staff shifts** (clock in/out in software — biometric later attaches to same shift)
+6. **Reservations UI** (model exists)
+7. **Waste logging** (inventory adjust already has waste kind)
+8. **Tips / overpay** on payment
+9. **Multi-branch** (branch_id nullable) — only when second shop
+
+## When hardware arrives
+
+1. **Print agent** (cafe PC): poll `GET /print-jobs/?status=pending`, render ESC/POS from `payload`, `POST .../ack/`
+2. **Biometric:** set `User.biometric_ref`, write `AttendanceEvent` (future app) keyed by that ref — no User PK rewrite
+
+Do **not** call printer from browser or cloud over USB.

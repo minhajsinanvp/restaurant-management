@@ -106,7 +106,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/receipt.md`
 - `GET /api/v1/billing/invoices/<id>/receipt/`
 - POS `/receipt/[invoiceId]` — browser print stand-in for thermal
-- **Lab hardware (deferred agent):** FOOD CHOW / HOIN **HOP-H58** — 58mm ESC/POS, USB+BT, 90mm/s. Browser `window.print` dumps PostScript garbage on this device; needs raw ESC/POS print agent later. Guest-bill upgrade path: 80mm UEWB when ready.
+- **Hardware-ready (no agent required yet):** `apps.printjobs` queue; see `docs/v2/types/print-jobs.md` + `docs/v2/brain/SOFTWARE_FIRST.md`
+- Lab printer later: FOOD CHOW / HOIN **HOP-H58** — agent on cafe PC polls jobs
 
 ## Offline (POS)
 
@@ -123,3 +124,15 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Admin `/staff` — create waiter/kitchen/cashier/manager; deactivate; set password
 - Self-serve: `POST /api/v1/auth/password/` + Account screens (admin / POS / KDS)
 - Types: `docs/v2/types/auth.md`
+- `User.biometric_ref` reserved for later device enroll (`docs/v2/types/biometric.md`)
+
+## Print jobs (queue only)
+
+- App: `apps.printjobs` — enqueue on bill close / kitchen send
+- Types: `docs/v2/types/print-jobs.md`
+- API: `GET /print-jobs/`, `POST /print-jobs/<id>/ack/`
+- Agent binary deferred until cafe has printer
+
+## Software-first
+
+- Roadmap: `docs/v2/brain/SOFTWARE_FIRST.md` — no printer/biometric blockers

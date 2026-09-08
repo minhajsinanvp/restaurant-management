@@ -41,6 +41,7 @@ OrderLine {
   unit_price: Decimal         # snapshot for later bill
   status: OrderLineStatus
   kitchen_note: string        # "less spicy"
+  seat: string                # optional seat/guest label — split bill later
 }
 ```
 

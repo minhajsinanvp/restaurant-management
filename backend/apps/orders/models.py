@@ -80,6 +80,8 @@ class OrderLine(TenantAwareModel):
         max_length=16, choices=Status.choices, default=Status.PENDING
     )
     kitchen_note = models.CharField(max_length=255, blank=True, default="")
+    # Optional seat / guest label for future split-bill (software)
+    seat = models.CharField(max_length=32, blank=True, default="")
 
     class Meta:
         ordering = ["created_at"]
