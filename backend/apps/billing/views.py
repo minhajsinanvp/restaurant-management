@@ -16,6 +16,7 @@ from apps.billing.services import (
     add_invoice_line,
     close_invoice,
     create_invoice,
+    discard_open_invoice,
     record_payment,
 )
 from apps.billing.receipt import build_receipt
@@ -210,6 +211,34 @@ def close(request, invoice_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    inv = selectors.get_invoice(tenant, invoice_id)
+    return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def discard(request, invoice_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        discard_open_invoice(tenant=tenant, invoice=inv)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
 

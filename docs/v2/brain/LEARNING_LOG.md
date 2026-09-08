@@ -215,11 +215,16 @@
 - Hooks: `PrintJob` queue + API; Tenant print prefs; `User.biometric_ref`; `OrderLine.seat`.
 - Enqueue BILL/KOT on close/send-kitchen (jobs stay pending until agent).
 
-## 2026-09-08 — Split bill by seat/items
+## 2026-09-08 — Discard unpaid open bill
+
+- `POST /billing/invoices/<id>/discard/` — void unpaid open invoice; unlink lines.
+- POS: Back to floor confirms discard; **Discard bill** button. Re-select seats after.
+- Refuse discard if any payment recorded.
 
 - `OrderLine.invoice` — partial bills; order `billed` only when all lines billed.
 - `POST .../bill/` accepts `line_ids` and/or `seat`; `POST .../lines/<id>/seat/`.
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
+- Fix: table frees only after invoices **closed** (not on Open bill).
 
 ## 2026-09-06 — Takeaway / no-table
 

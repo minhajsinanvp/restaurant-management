@@ -9,7 +9,9 @@ Feature key: `billing.pos`
 - Each non-void `OrderLine` bills at most once (`order_line.invoice_id`)
 - `POST .../bill/` without selection = bill **all unbilled** active lines (legacy full bill)
 - With `line_ids` and/or `seat` = bill only matching **unbilled** lines
-- Order status → `billed` only when **no unbilled** active lines left; table frees then
+- Order status → `billed` only when **no unbilled** active lines left **and** every linked invoice is **closed**; table frees then
+- Open bill alone does **not** free the table (stay occupied while paying)
+- **Discard unpaid open bill:** `POST .../invoices/<id>/discard/` — voids invoice, clears line links; staff can re-select seats/items (POS: leave floor / Discard bill)
 - Order.invoice = latest invoice on that order (compat)
 - Pay / close each invoice independently (split pay still works per invoice)
 

@@ -181,3 +181,43 @@ class BillingTests(TestCase):
         self.assertEqual(res.data["data"]["invoice_number"], inv.number)
         self.assertEqual(res.data["data"]["shop_code"], "billcafe")
         self.assertEqual(len(res.data["data"]["lines"]), 1)
+
+    def test_discard_unpaid_open_invoice_releases_lines(self):
+        from rest_framework.authtoken.models import Token
+
+        from apps.orders.models import OrderLine
+        from apps.orders.services import (
+            add_order_line,
+            create_invoice_from_order,
+            create_order,
+        )
+
+        order = create_order(tenant=self.tenant, table_label="T9")
+        line = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+            seat="A",
+        )
+        create_invoice_from_order(tenant=self.tenant, order=order)
+        line.refresh_from_db()
+        self.assertIsNotNone(line.invoice_id)
+        inv_id = line.invoice_id
+
+        token = Token.objects.create(user=self.user)
+        res = self.client.post(
+            f"/api/v1/billing/invoices/{inv_id}/discard/",
+            {},
+            format="json",
+            HTTP_X_TENANT_SLUG="billcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["status"], "void")
+        line.refresh_from_db()
+        self.assertIsNone(line.invoice_id)
+        self.assertEqual(
+            OrderLine.objects.get(pk=line.id).invoice_id,
+            None,
+        )

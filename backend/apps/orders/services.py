@@ -281,17 +281,51 @@ def create_invoice_from_order(
         line.save(update_fields=["invoice", "updated_at"])
 
     order.invoice = invoice
-    remaining = (
-        order.lines.exclude(status=OrderLine.Status.VOID)
-        .filter(invoice__isnull=True)
-        .exists()
-    )
-    update_fields = ["invoice", "updated_at"]
-    if not remaining:
-        order.status = Order.Status.BILLED
-        update_fields.append("status")
-        order.save(update_fields=update_fields)
-        release_table_if_idle(tenant=tenant, table=order.table)
-    else:
-        order.save(update_fields=update_fields)
+    order.save(update_fields=["invoice", "updated_at"])
+    # Table stays occupied until invoices are closed — see try_finalize_order_after_invoice_close
     return order
+
+
+def try_finalize_order_after_invoice_close(*, tenant: Tenant, invoice) -> None:
+    """Mark order billed + free table only when every line is invoiced and all invoices closed."""
+    from apps.billing.models import Invoice
+
+    order_ids = set(
+        OrderLine.objects.for_tenant(tenant)
+        .filter(invoice=invoice)
+        .values_list("order_id", flat=True)
+    )
+    for oid in Order.objects.for_tenant(tenant).filter(invoice=invoice).values_list(
+        "id", flat=True
+    ):
+        order_ids.add(oid)
+
+    for order_id in order_ids:
+        order = (
+            Order.objects.for_tenant(tenant)
+            .select_related("table")
+            .filter(pk=order_id)
+            .first()
+        )
+        if order is None or order.status in (
+            Order.Status.BILLED,
+            Order.Status.CANCELLED,
+        ):
+            continue
+        active = order.lines.exclude(status=OrderLine.Status.VOID)
+        if active.filter(invoice__isnull=True).exists():
+            continue
+        inv_ids = list(
+            active.exclude(invoice_id__isnull=True)
+            .values_list("invoice_id", flat=True)
+            .distinct()
+        )
+        if not inv_ids:
+            continue
+        if Invoice.objects.filter(
+            id__in=inv_ids, status=Invoice.Status.OPEN
+        ).exists():
+            continue
+        order.status = Order.Status.BILLED
+        order.save(update_fields=["status", "updated_at"])
+        release_table_if_idle(tenant=tenant, table=order.table)

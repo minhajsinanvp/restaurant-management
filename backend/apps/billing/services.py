@@ -245,6 +245,36 @@ def close_invoice(
     invoice.closed_at = timezone.now()
     invoice.save(update_fields=["status", "closed_at", "updated_at"])
     from apps.printjobs.services import enqueue_bill_if_enabled
+    from apps.orders.services import try_finalize_order_after_invoice_close
 
     enqueue_bill_if_enabled(tenant=tenant, invoice=invoice)
+    try_finalize_order_after_invoice_close(tenant=tenant, invoice=invoice)
+    return invoice
+
+
+@transaction.atomic
+def discard_open_invoice(*, tenant: Tenant, invoice: Invoice) -> Invoice:
+    """
+    Void an unpaid open invoice and release order lines back to unbilled.
+    Used when staff leaves floor before pay — can re-select seats/items.
+    """
+    if invoice.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    if invoice.status != Invoice.Status.OPEN:
+        raise ValueError("Only an open invoice can be discarded")
+    if invoice_amount_paid(invoice) > 0:
+        raise ValueError(
+            "Invoice has payments — cannot discard; close or refund first"
+        )
+
+    from apps.orders.models import Order, OrderLine
+
+    OrderLine.objects.for_tenant(tenant).filter(invoice=invoice).update(invoice=None)
+    Order.objects.for_tenant(tenant).filter(invoice=invoice).update(invoice=None)
+
+    invoice.status = Invoice.Status.VOID
+    invoice.notes = (invoice.notes or "").strip()
+    suffix = "Discarded unpaid (re-bill)"
+    invoice.notes = f"{invoice.notes}\n{suffix}".strip() if invoice.notes else suffix
+    invoice.save(update_fields=["status", "notes", "updated_at"])
     return invoice

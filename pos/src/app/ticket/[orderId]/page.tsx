@@ -16,6 +16,10 @@ import type { Invoice, MenuItem, Order } from "@/lib/types";
 type PayMethod = "cash" | "upi" | "card";
 type MenuVariant = MenuItem["variants"][number];
 
+function lineHasInvoice(line: { invoice?: string | null }): boolean {
+  return Boolean(line.invoice);
+}
+
 export default function TicketPage() {
   const params = useParams<{ orderId: string }>();
   const router = useRouter();
@@ -44,19 +48,31 @@ export default function TicketPage() {
       ]);
       setOrder(o);
       setMenu(items.filter((i) => i));
-      const unbilled = o.lines.filter((l) => l.status !== "void" && !l.invoice);
-      setSelectedIds(new Set(unbilled.map((l) => l.id)));
+      const unbilled = o.lines.filter(
+        (l) => l.status !== "void" && !lineHasInvoice(l),
+      );
+      // Do not auto-check all lines — staff picks seat/items on purpose
+      setSelectedIds(new Set());
       if (o.invoice) {
         const inv = await api<Invoice>(`/billing/invoices/${o.invoice}/`);
         if (inv.status === "open") {
           setInvoice(inv);
           setPayAmount(inv.amount_due ?? inv.total);
+          setNote(
+            unbilled.length > 0
+              ? `Open bill ${inv.number} — pay & close, then bill remaining ${unbilled.length} item(s)`
+              : `Open bill ${inv.number} — pay & close to finish`,
+          );
         } else if (unbilled.length === 0) {
           setInvoice(inv);
           setPayAmount("0.00");
         } else {
           setInvoice(null);
           setPayAmount("");
+          setSelectedIds(new Set(unbilled.map((l) => l.id)));
+          setNote(
+            `${unbilled.length} item(s) still unbilled — select seat/items and bill`,
+          );
         }
       } else {
         setInvoice(null);
@@ -112,7 +128,7 @@ export default function TicketPage() {
   const invoiceOpen = invoice?.status === "open";
   const invoiceClosed = invoice?.status === "closed";
   const unbilledLines = useMemo(
-    () => (order?.lines || []).filter((l) => l.status !== "void" && !l.invoice),
+    () => (order?.lines || []).filter((l) => l.status !== "void" && !lineHasInvoice(l)),
     [order],
   );
   const ticketDone =
@@ -120,6 +136,7 @@ export default function TicketPage() {
   const canSendKitchen =
     !!order && !cancelled && !fullyBilled && pendingCount > 0;
   const canAdd = !!order && !cancelled && !fullyBilled;
+  // New bill only when no open invoice (finish pay first)
   const canBillSelection =
     !!order &&
     !cancelled &&
@@ -131,7 +148,7 @@ export default function TicketPage() {
     !!order &&
     !cancelled &&
     !fullyBilled &&
-    !(order.lines || []).some((l) => l.invoice);
+    !(order.lines || []).some((l) => lineHasInvoice(l));
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
   const seatOptions = ["", "A", "B", "C", "D"];
@@ -158,13 +175,7 @@ export default function TicketPage() {
         return;
       }
       setOrder(result.data);
-      setSelectedIds(
-        new Set(
-          result.data.lines
-            .filter((l) => l.status !== "void" && !l.invoice)
-            .map((l) => l.id),
-        ),
-      );
+      setSelectedIds(new Set());
       setNote(null);
       setPickItem(null);
     } catch (err) {
@@ -258,13 +269,7 @@ export default function TicketPage() {
       body,
     });
     setOrder(current);
-    setSelectedIds(
-      new Set(
-        current.lines
-          .filter((l) => l.status !== "void" && !l.invoice)
-          .map((l) => l.id),
-      ),
-    );
+    setSelectedIds(new Set());
     if (!current.invoice) throw new Error("No invoice on order");
     return refreshInvoice(current.invoice);
   }
@@ -348,6 +353,27 @@ export default function TicketPage() {
     }
   }
 
+  async function afterInvoiceClosed(closedInvoiceId: string) {
+    const o = await api<Order>(`/orders/${orderId}/`);
+    setOrder(o);
+    const still = o.lines.some(
+      (l) => l.status !== "void" && !lineHasInvoice(l),
+    );
+    if (still) {
+      const left = o.lines.filter(
+        (l) => l.status !== "void" && !lineHasInvoice(l),
+      );
+      setInvoice(null);
+      setPayAmount("");
+      setSelectedIds(new Set(left.map((l) => l.id)));
+      setNote(
+        `Paid bill closed. ${left.length} item(s) left — Bill selected / Bill seat, then pay.`,
+      );
+      return;
+    }
+    router.push(`/receipt/${closedInvoiceId}`);
+  }
+
   async function closeBill() {
     if (!invoice) return;
     setBusy(true);
@@ -357,23 +383,7 @@ export default function TicketPage() {
         method: "POST",
         body: {},
       });
-      const o = await api<Order>(`/orders/${orderId}/`);
-      setOrder(o);
-      const still = o.lines.some((l) => l.status !== "void" && !l.invoice);
-      if (still) {
-        setInvoice(null);
-        setPayAmount("");
-        setSelectedIds(
-          new Set(
-            o.lines
-              .filter((l) => l.status !== "void" && !l.invoice)
-              .map((l) => l.id),
-          ),
-        );
-        setNote("Invoice closed — bill remaining lines when ready");
-      } else {
-        router.push(`/receipt/${invoice.id}`);
-      }
+      await afterInvoiceClosed(invoice.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Close failed");
     } finally {
@@ -402,23 +412,7 @@ export default function TicketPage() {
         method: "POST",
         body: {},
       });
-      const o = await api<Order>(`/orders/${orderId}/`);
-      setOrder(o);
-      const still = o.lines.some((l) => l.status !== "void" && !l.invoice);
-      if (still) {
-        setInvoice(null);
-        setPayAmount("");
-        setSelectedIds(
-          new Set(
-            o.lines
-              .filter((l) => l.status !== "void" && !l.invoice)
-              .map((l) => l.id),
-          ),
-        );
-        setNote("Invoice closed — bill remaining lines when ready");
-      } else {
-        router.push(`/receipt/${invoice.id}`);
-      }
+      await afterInvoiceClosed(invoice.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {
@@ -433,6 +427,52 @@ export default function TicketPage() {
       else next.add(id);
       return next;
     });
+  }
+
+  async function discardOpenBill(): Promise<boolean> {
+    if (!invoice || invoice.status !== "open") return true;
+    const paid = Number(invoice.amount_paid ?? 0);
+    if (paid > 0) {
+      setError(
+        "This bill has payments — finish Pay due · close (cannot discard).",
+      );
+      return false;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/billing/invoices/${invoice.id}/discard/`, {
+        method: "POST",
+        body: {},
+      });
+      await load();
+      setNote("Open bill discarded — pick seats/items again.");
+      return true;
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Discard failed");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onBackToFloor(e: React.MouseEvent) {
+    if (!invoiceOpen || !invoice) return;
+    e.preventDefault();
+    const paid = Number(invoice.amount_paid ?? 0);
+    if (paid > 0) {
+      const ok = window.confirm(
+        "Open bill has payments. Leave without closing? Come back to finish pay.",
+      );
+      if (ok) router.push("/floor");
+      return;
+    }
+    const ok = window.confirm(
+      "Discard this open bill and go to floor?\nLines go back to unbilled — you can change seats/items and bill again.",
+    );
+    if (!ok) return;
+    const discarded = await discardOpenBill();
+    if (discarded) router.push("/floor");
   }
 
   const amountDue = Number(invoice?.amount_due ?? invoice?.total ?? 0);
@@ -465,7 +505,7 @@ export default function TicketPage() {
             </span>
           </div>
         </div>
-        <Link className="btn btn-ghost" href="/floor">
+        <Link className="btn btn-ghost" href="/floor" onClick={onBackToFloor}>
           Back to floor
         </Link>
       </header>
@@ -524,9 +564,9 @@ export default function TicketPage() {
             <p className="muted">Status: {order?.status || "…"}</p>
             <ul className="lines">
               {(order?.lines || []).map((line) => {
-                const billed = !!line.invoice;
+                const onBill = lineHasInvoice(line);
                 const voided = line.status === "void";
-                const selectable = !billed && !voided && !invoiceOpen;
+                const selectable = !onBill && !voided;
                 return (
                   <li key={line.id}>
                     <span style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
@@ -534,13 +574,13 @@ export default function TicketPage() {
                         <input
                           type="checkbox"
                           checked={selectedIds.has(line.id)}
-                          disabled={busy}
+                          disabled={busy || invoiceOpen}
                           onChange={() => toggleLine(line.id)}
                           aria-label={`Select ${line.name_snapshot}`}
                         />
                       ) : (
                         <span className="muted" style={{ width: "1rem" }}>
-                          {billed ? "✓" : ""}
+                          {onBill ? "·" : ""}
                         </span>
                       )}
                       <span>
@@ -549,7 +589,7 @@ export default function TicketPage() {
                           {" "}
                           · {line.status}
                           {line.seat ? ` · seat ${line.seat}` : ""}
-                          {billed ? " · billed" : ""}
+                          {onBill ? " · on bill" : ""}
                         </span>
                       </span>
                     </span>
@@ -645,6 +685,18 @@ export default function TicketPage() {
               </div>
             ) : null}
 
+            {invoiceOpen ? (
+              <p className="muted" style={{ marginTop: "0.75rem" }}>
+                Finish <strong>Pay due · close</strong> for this invoice first.
+                Then bill the other seat. Stay on this ticket (or come back to
+                the same table).
+              </p>
+            ) : unbilledLines.length > 0 ? (
+              <p className="muted" style={{ marginTop: "0.75rem" }}>
+                Check items (or Bill seat), then open bill. Nothing auto-selected.
+              </p>
+            ) : null}
+
             <div className="actions">
               <button
                 type="button"
@@ -685,7 +737,7 @@ export default function TicketPage() {
                   ))}
                 </>
               ) : null}
-              {invoice && amountDue > 0 ? (
+              {invoiceOpen && invoice && amountDue > 0 ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -712,6 +764,16 @@ export default function TicketPage() {
                   onClick={() => void payRemainingAndClose()}
                 >
                   Pay due · close
+                </button>
+              ) : null}
+              {invoiceOpen && Number(invoice?.amount_paid ?? 0) <= 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={() => void discardOpenBill()}
+                >
+                  Discard bill
                 </button>
               ) : null}
               <button

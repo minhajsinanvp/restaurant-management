@@ -53,14 +53,25 @@ class OrdersTests(TestCase):
 
         create_invoice_from_order(tenant=self.tenant, order=order)
         order.refresh_from_db()
-        self.assertEqual(order.status, Order.Status.BILLED)
+        self.assertNotEqual(order.status, Order.Status.BILLED)
         self.assertIsNotNone(order.invoice_id)
         inv = Invoice.objects.get(pk=order.invoice_id)
         self.assertEqual(inv.lines.count(), 1)
         line.refresh_from_db()
         self.assertEqual(line.invoice_id, inv.id)
 
+        from apps.billing.services import close_invoice, record_payment
+
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="cash", amount=inv.total
+        )
+        close_invoice(tenant=self.tenant, invoice=inv)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.BILLED)
+
     def test_split_bill_by_seat_and_lines(self):
+        from apps.billing.services import close_invoice, record_payment
+
         table = create_table(
             tenant=self.tenant, code="S1", name="Split 1", capacity=4, sort_order=1
         )
@@ -95,8 +106,23 @@ class OrdersTests(TestCase):
             tenant=self.tenant, order=order, line_ids=[b.id]
         )
         order.refresh_from_db()
-        self.assertEqual(order.status, Order.Status.BILLED)
+        # Still paying — table stays occupied until closes
+        self.assertNotEqual(order.status, Order.Status.BILLED)
         table.refresh_from_db()
+        self.assertEqual(table.status, Table.Status.OCCUPIED)
+
+        a.refresh_from_db()
+        b.refresh_from_db()
+        for inv_id in {a.invoice_id, b.invoice_id}:
+            inv = Invoice.objects.get(pk=inv_id)
+            record_payment(
+                tenant=self.tenant, invoice=inv, method="cash", amount=inv.total
+            )
+            close_invoice(tenant=self.tenant, invoice=inv)
+
+        order.refresh_from_db()
+        table.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.BILLED)
         self.assertEqual(table.status, Table.Status.FREE)
 
     def test_kds_api(self):
