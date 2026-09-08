@@ -102,3 +102,29 @@ def set_staff_password(
 
     Token.objects.filter(user=user).delete()
     return user
+
+
+def change_own_password(
+    *,
+    user: User,
+    current_password: str,
+    new_password: str,
+) -> tuple[User, str]:
+    """Self-serve password change. Returns (user, new_token_key)."""
+    if not current_password or not new_password:
+        raise ValueError("current_password and new_password required")
+    if not user.check_password(current_password):
+        raise ValueError("Current password is incorrect")
+    if len(new_password) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if current_password == new_password:
+        raise ValueError("New password must differ from current")
+
+    user.set_password(new_password)
+    user.save(update_fields=["password"])
+
+    from rest_framework.authtoken.models import Token
+
+    Token.objects.filter(user=user).delete()
+    token = Token.objects.create(user=user)
+    return user, token.key

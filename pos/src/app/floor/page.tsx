@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -211,6 +212,9 @@ export default function FloorPage() {
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             Refresh
           </button>
+          <Link className="btn btn-ghost" href="/account">
+            Account
+          </Link>
           <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
             Sign out
           </button>

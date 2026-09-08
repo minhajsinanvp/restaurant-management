@@ -99,6 +99,58 @@ class AuthTokenTests(TestCase):
         )
         self.assertEqual(me2.status_code, 401)
 
+    def test_change_own_password(self):
+        login = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "owner@authcafe.test", "password": "pass12345"},
+            format="json",
+            HTTP_X_TENANT_SLUG="authcafe",
+        )
+        self.assertEqual(login.status_code, 200)
+        old_token = login.data["data"]["token"]
+
+        bad = self.client.post(
+            "/api/v1/auth/password/",
+            {"current_password": "wrong", "new_password": "newpass99"},
+            format="json",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {old_token}",
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        ok = self.client.post(
+            "/api/v1/auth/password/",
+            {"current_password": "pass12345", "new_password": "newpass99"},
+            format="json",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {old_token}",
+        )
+        self.assertEqual(ok.status_code, 200)
+        new_token = ok.data["data"]["token"]
+        self.assertNotEqual(new_token, old_token)
+
+        stale = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {old_token}",
+        )
+        self.assertEqual(stale.status_code, 401)
+
+        me = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_X_TENANT_SLUG="authcafe",
+            HTTP_AUTHORIZATION=f"Token {new_token}",
+        )
+        self.assertEqual(me.status_code, 200)
+
+        relogin = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "owner@authcafe.test", "password": "newpass99"},
+            format="json",
+            HTTP_X_TENANT_SLUG="authcafe",
+        )
+        self.assertEqual(relogin.status_code, 200)
+
 
 class StaffApiTests(TestCase):
     def setUp(self):

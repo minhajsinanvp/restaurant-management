@@ -43,4 +43,5 @@ Admin `/staff` — list + create form + activate toggle + reset password
 
 ## Out of this slice
 
-- Password reset email, PIN login, biometric link, invite links, self-serve change-password
+- Password reset email, PIN login, biometric link, invite links
+- Self-serve change-password lives in `auth.md` (`POST /auth/password/`)

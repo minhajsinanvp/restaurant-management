@@ -74,7 +74,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - Package: `pos/` — Next.js App Router
 - Types: `docs/v2/types/pos.md`
-- Auth: `POST /api/v1/auth/login/` → DRF Token
+- Auth: `POST /api/v1/auth/login/` → DRF Token; `POST /auth/password/` self-serve change
 - Screens: login · floor · ticket (add / send-kitchen / split pay / close)
 - Ticket route: `/ticket/[orderId]`; legacy `/table/...` redirects
 - Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
@@ -121,3 +121,5 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/staff.md`
 - `GET/POST /api/v1/staff/`, `POST .../active/`, `POST .../password/`
 - Admin `/staff` — create waiter/kitchen/cashier/manager; deactivate; set password
+- Self-serve: `POST /api/v1/auth/password/` + Account screens (admin / POS / KDS)
+- Types: `docs/v2/types/auth.md`

@@ -197,6 +197,12 @@
 - Deletes auth tokens (forces re-login). Cannot reset self or owner; only owner resets managers.
 - Admin `/staff` — Set password form under list.
 
+## 2026-09-08 — Self-serve change-password
+
+- `POST /api/v1/auth/password/` `{ current_password, new_password }` → new token.
+- Rotates tokens (other devices kicked). Account pages on admin / POS / KDS.
+- Types: `docs/v2/types/auth.md`.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.

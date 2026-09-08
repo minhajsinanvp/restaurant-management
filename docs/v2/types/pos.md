@@ -25,6 +25,7 @@ POST /api/v1/auth/login/
 
 POST /api/v1/auth/logout/   # auth required — deletes token
 GET  /api/v1/auth/me/       # auth required — current user + tenant summary
+POST /api/v1/auth/password/ # self-serve — see auth.md
 ```
 
 Login resolves `username = "{slug}__{email}"`.
@@ -34,6 +35,7 @@ Login resolves `username = "{slug}__{email}"`.
 1. **Login** — shop code (`X-Tenant-Slug`) + email + password
 2. **Floor** — `GET /tables/floor/` tiles (free / occupied / reserved / blocked)
 3. **Ticket** — open or create order for a table; add catalog lines; send-kitchen; bill → split pay (cash/UPI/card chunks) → close when due = 0
+4. **Account** — change own password
 
 ## Screens (slice 2)
 

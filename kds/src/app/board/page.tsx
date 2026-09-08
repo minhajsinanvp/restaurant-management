@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -98,6 +99,9 @@ export default function BoardPage() {
           <button type="button" className="btn-ghost btn" onClick={() => void load()}>
             Refresh
           </button>
+          <Link className="btn-ghost btn" href="/account">
+            Account
+          </Link>
           <button type="button" className="btn-ghost btn" onClick={() => void logout()}>
             Sign out
           </button>

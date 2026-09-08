@@ -24,6 +24,7 @@ KdsApp {
    - Bump line: `POST /api/v1/orders/lines/<id>/status/` `{ status }`
    - Flow: `preparing` → `ready` → `served`
    - Hide `void` / ignore already `served` on board (optional show served dimmed)
+3. **Account** — self-serve change password (`/auth/password/`)
 
 ## Session
 

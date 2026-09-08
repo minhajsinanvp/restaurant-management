@@ -83,3 +83,33 @@ def me(request):
         "features": list_enabled_features(tenant),
     }
     return Response(envelope(data=data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def change_password(request):
+    rid = getattr(request, "request_id", None)
+    current_password = request.data.get("current_password") or ""
+    new_password = request.data.get("new_password") or ""
+    try:
+        from apps.core.staff_services import change_own_password
+
+        user, token_key = change_own_password(
+            user=request.user,
+            current_password=current_password,
+            new_password=new_password,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="auth_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(
+            data={
+                "token": token_key,
+                "user": UserSerializer(user).data,
+            },
+            request_id=rid,
+        )
+    )
