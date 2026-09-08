@@ -22,7 +22,7 @@ ShopAdminApp {
 2. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
 3. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
 4. **Staff** — create/deactivate/set-password (`/staff/`)
-5. **Inventory** — stock create/adjust + recipe link (`/inventory/…`)
+5. **Inventory** — stock create/adjust + recipe link (`/inventory/…`); waste log (`/waste`)
 6. **Reports** — `/reports` (day or date range + CSV)
 7. **Account** — self-serve change password (`/auth/password/`)
 

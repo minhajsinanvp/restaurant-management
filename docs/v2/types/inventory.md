@@ -64,6 +64,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 
 - `GET/POST /api/v1/inventory/items/`
 - `POST /api/v1/inventory/items/<id>/adjust/` — body `{ kind, qty_delta, reason }`
+- `GET/POST /api/v1/inventory/waste/` — categorized waste log + cost summary (`waste.md`)
 - `GET /api/v1/inventory/low-stock/`
 - `GET /api/v1/inventory/movements/` — `?stock_item=<uuid>&kind=&limit=` (default 100, max 500)
 - `GET/POST /api/v1/inventory/recipe-components/` — `?menu_item=<uuid>`
@@ -72,13 +73,13 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 
 - Package: `admin/` route `/inventory`
 - Stock list (low-stock highlight) + create item
-- Adjust: receive / adjust / waste (`qty_delta` signed; waste UI sends negative)
+- Adjust: receive / adjust (`qty_delta` signed)
+- Waste: prefer **`/waste`** (categories + cost) — see `docs/v2/types/waste.md`
 - Movement history table (filter by item / kind)
 - Recipe link: menu item → stock qty per sale
 
 ## Out of this slice
 
-- Full waste module UI/reporting (kind=`waste` movement is enough hook)
 - Cursor/page pagination beyond limit
 - Multi-warehouse / branch stock
 

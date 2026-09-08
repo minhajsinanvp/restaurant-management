@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from uuid import UUID
 
 from django.db.models import F
+from django.utils import timezone
 
 from apps.core.models import Tenant
 from apps.inventory.models import RecipeComponent, StockItem, StockMovement
+from apps.inventory.services import waste_estimated_cost
 
 
 def list_stock_items(tenant: Tenant, *, active_only: bool = True):
@@ -50,3 +54,57 @@ def list_recipe_components(tenant: Tenant, *, menu_item_id: UUID | str | None = 
     if menu_item_id:
         qs = qs.filter(menu_item_id=menu_item_id)
     return qs
+
+
+def _day_bounds(day: date):
+    start = timezone.make_aware(datetime.combine(day, time.min))
+    end = timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min))
+    return start, end
+
+
+def list_waste(
+    tenant: Tenant,
+    *,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    category: str | None = None,
+    stock_item_id: UUID | str | None = None,
+    limit: int = 100,
+):
+    qs = (
+        StockMovement.objects.for_tenant(tenant)
+        .filter(kind=StockMovement.Kind.WASTE)
+        .select_related("stock_item")
+        .order_by("-created_at")
+    )
+    if from_date:
+        start, _ = _day_bounds(from_date)
+        qs = qs.filter(created_at__gte=start)
+    if to_date:
+        _, end = _day_bounds(to_date)
+        qs = qs.filter(created_at__lt=end)
+    if category:
+        qs = qs.filter(waste_category=category)
+    if stock_item_id:
+        qs = qs.filter(stock_item_id=stock_item_id)
+    limit = max(1, min(int(limit or 100), 500))
+    return qs[:limit]
+
+
+def waste_summary(movements) -> dict:
+    total = Decimal("0.00")
+    by_cat: dict[str, Decimal] = {}
+    currency = "INR"
+    rows = list(movements)
+    for m in rows:
+        cost = waste_estimated_cost(movement=m)
+        total += cost
+        key = m.waste_category or "other"
+        by_cat[key] = by_cat.get(key, Decimal("0.00")) + cost
+        currency = m.stock_item.currency_code or currency
+    return {
+        "count": len(rows),
+        "total_cost": str(total.quantize(Decimal("0.01"))),
+        "currency_code": currency,
+        "by_category": {k: str(v.quantize(Decimal("0.01"))) for k, v in by_cat.items()},
+    }

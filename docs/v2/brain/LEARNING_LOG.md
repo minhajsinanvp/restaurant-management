@@ -228,6 +228,13 @@
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
 - Fix: table frees only after invoices **closed** (not on Open bill).
 
+## 2026-09-08 — Waste logging
+
+- `StockMovement.waste_category` + `POST/GET /inventory/waste/`
+- Categories: expired|spoiled|prep|plate|other; cost = qty × unit cost in meta.
+- Admin `/waste`; prefer over bare adjust kind=waste.
+- Types: `docs/v2/types/waste.md`.
+
 ## 2026-09-08 — Reservations hold / soft capacity
 
 - Hold: 15 min before + 15 after `starts_at` (OpenTable-style defaults).

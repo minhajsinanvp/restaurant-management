@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.inventory.models import RecipeComponent, StockItem, StockMovement
@@ -66,10 +68,59 @@ class StockMovementSerializer(serializers.ModelSerializer):
             "qty_delta",
             "qty_after",
             "reason",
+            "waste_category",
             "request_id",
             "created_at",
         )
         read_only_fields = fields
+
+
+class WasteLogSerializer(serializers.ModelSerializer):
+    stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)
+    stock_item_sku = serializers.CharField(source="stock_item.sku", read_only=True)
+    stock_item_unit = serializers.CharField(source="stock_item.unit", read_only=True)
+    qty = serializers.SerializerMethodField()
+    category = serializers.CharField(source="waste_category", read_only=True)
+    notes = serializers.CharField(source="reason", read_only=True)
+    estimated_cost = serializers.SerializerMethodField()
+    currency_code = serializers.CharField(
+        source="stock_item.currency_code", read_only=True
+    )
+
+    class Meta:
+        model = StockMovement
+        fields = (
+            "id",
+            "stock_item",
+            "stock_item_name",
+            "stock_item_sku",
+            "stock_item_unit",
+            "qty",
+            "qty_after",
+            "category",
+            "notes",
+            "estimated_cost",
+            "currency_code",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_qty(self, obj: StockMovement):
+        return f"{abs(obj.qty_delta):.3f}"
+
+    def get_estimated_cost(self, obj: StockMovement):
+        from apps.inventory.services import waste_estimated_cost
+
+        return str(waste_estimated_cost(movement=obj))
+
+
+class WasteLogCreateSerializer(serializers.Serializer):
+    stock_item_id = serializers.UUIDField()
+    qty = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001")
+    )
+    category = serializers.ChoiceField(choices=StockMovement.WasteCategory.choices)
+    notes = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class RecipeComponentSerializer(serializers.ModelSerializer):

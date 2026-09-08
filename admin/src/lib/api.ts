@@ -7,6 +7,7 @@ const API_BASE =
 export type Envelope<T> = {
   ok: boolean;
   data: T;
+  meta?: Record<string, unknown>;
   error?: { code: string; message: string };
 };
 
@@ -29,7 +30,10 @@ type RequestOpts = {
   token?: string | null;
 };
 
-export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+async function requestEnvelope<T>(
+  path: string,
+  opts: RequestOpts = {},
+): Promise<Envelope<T>> {
   const session = getSession();
   const slug = opts.slug ?? session.slug;
   const token = opts.token ?? session.token;
@@ -71,7 +75,20 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
       payload.error?.message || res.statusText,
     );
   }
+  return payload;
+}
+
+export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+  const payload = await requestEnvelope<T>(path, opts);
   return payload.data;
+}
+
+export async function apiEnvelope<T>(
+  path: string,
+  opts: RequestOpts = {},
+): Promise<{ data: T; meta: Record<string, unknown> }> {
+  const payload = await requestEnvelope<T>(path, opts);
+  return { data: payload.data, meta: payload.meta || {} };
 }
 
 export { API_BASE };

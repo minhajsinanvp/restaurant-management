@@ -41,6 +41,13 @@ class StockMovement(TenantAwareModel):
         SALE_DEDUCT = "sale_deduct", "Sale deduct"
         WASTE = "waste", "Waste"
 
+    class WasteCategory(models.TextChoices):
+        EXPIRED = "expired", "Expired"
+        SPOILED = "spoiled", "Spoiled"
+        PREP = "prep", "Prep"
+        PLATE = "plate", "Plate"
+        OTHER = "other", "Other"
+
     stock_item = models.ForeignKey(
         StockItem, on_delete=models.CASCADE, related_name="movements"
     )
@@ -48,6 +55,12 @@ class StockMovement(TenantAwareModel):
     qty_delta = models.DecimalField(max_digits=14, decimal_places=3)
     qty_after = models.DecimalField(max_digits=14, decimal_places=3)
     reason = models.CharField(max_length=255, blank=True, default="")
+    waste_category = models.CharField(
+        max_length=16,
+        choices=WasteCategory.choices,
+        blank=True,
+        default="",
+    )
     request_id = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:

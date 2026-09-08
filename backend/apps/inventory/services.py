@@ -50,6 +50,7 @@ def apply_stock_movement(
     qty_delta: Decimal,
     reason: str = "",
     request_id: str = "",
+    waste_category: str = "",
 ) -> StockMovement:
     if stock_item.tenant_id != tenant.id:
         raise ValueError("Stock item belongs to another tenant")
@@ -66,8 +67,49 @@ def apply_stock_movement(
         qty_delta=qty_delta,
         qty_after=new_qty,
         reason=reason,
+        waste_category=waste_category or "",
         request_id=request_id or "",
     )
+
+
+@transaction.atomic
+def log_waste(
+    *,
+    tenant: Tenant,
+    stock_item: StockItem,
+    qty: Decimal,
+    category: str,
+    notes: str = "",
+    request_id: str = "",
+) -> StockMovement:
+    """Positive qty removed as waste; category required."""
+    if stock_item.tenant_id != tenant.id:
+        raise ValueError("Stock item belongs to another tenant")
+    if qty <= 0:
+        raise ValueError("Waste qty must be > 0")
+    if category not in StockMovement.WasteCategory.values:
+        raise ValueError(
+            f"category must be one of {list(StockMovement.WasteCategory.values)}"
+        )
+    notes = (notes or "").strip()
+    reason = notes or StockMovement.WasteCategory(category).label
+    return apply_stock_movement(
+        tenant=tenant,
+        stock_item=stock_item,
+        kind=StockMovement.Kind.WASTE,
+        qty_delta=-qty,
+        reason=reason[:255],
+        waste_category=category,
+        request_id=request_id,
+    )
+
+
+def waste_estimated_cost(*, movement: StockMovement) -> Decimal:
+    """abs(qty) × cost_per_unit; 0 if no cost set."""
+    unit = movement.stock_item.cost_per_unit
+    if unit is None:
+        return Decimal("0.00")
+    return (abs(movement.qty_delta) * unit).quantize(Decimal("0.01"))
 
 
 def link_recipe_component(

@@ -138,6 +138,62 @@ class InventoryTests(TestCase):
         self.assertTrue(all(r["kind"] == "waste" for r in filtered.data["data"]))
         self.assertEqual(filtered.data["data"][0]["reason"], "spoil")
 
+    def test_waste_log_api_and_summary(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        self.chicken.cost_per_unit = Decimal("200.00")
+        self.chicken.save(update_fields=["cost_per_unit"])
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@invcafe.test")
+        token, _ = Token.objects.get_or_create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "invcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        create = self.client.post(
+            "/api/v1/inventory/waste/",
+            {
+                "stock_item_id": str(self.chicken.id),
+                "qty": "0.500",
+                "category": "spoiled",
+                "notes": "fridge warm",
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(create.status_code, 201)
+        self.assertEqual(create.data["data"]["category"], "spoiled")
+        self.assertEqual(str(create.data["data"]["qty"]), "0.500")
+        self.assertEqual(str(create.data["data"]["estimated_cost"]), "100.00")
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
+
+        from django.utils import timezone
+
+        day = timezone.localdate().isoformat()
+        listed = self.client.get(
+            f"/api/v1/inventory/waste/?from={day}&to={day}",
+            **auth,
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data["meta"]["count"], 1)
+        self.assertEqual(str(listed.data["meta"]["total_cost"]), "100.00")
+        self.assertEqual(str(listed.data["meta"]["by_category"]["spoiled"]), "100.00")
+
+        bad = self.client.post(
+            "/api/v1/inventory/waste/",
+            {
+                "stock_item_id": str(self.chicken.id),
+                "qty": "0.100",
+                "category": "bogus",
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(bad.status_code, 400)
+
     def test_tenant_isolation(self):
         other = provision_trial_tenant(
             slug="otherinv",

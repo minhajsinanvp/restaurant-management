@@ -16,11 +16,14 @@ from apps.inventory.serializers import (
     StockItemCreateSerializer,
     StockItemSerializer,
     StockMovementSerializer,
+    WasteLogCreateSerializer,
+    WasteLogSerializer,
 )
 from apps.inventory.services import (
     apply_stock_movement,
     create_stock_item,
     link_recipe_component,
+    log_waste,
 )
 
 
@@ -177,6 +180,123 @@ def movements(request):
     )
     return Response(
         envelope(data=StockMovementSerializer(qs, many=True).data, request_id=rid)
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def waste_logs(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        from datetime import date as date_cls
+
+        limit_raw = request.query_params.get("limit") or "100"
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="limit must be int", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        category = (request.query_params.get("category") or "").strip() or None
+        if category and category not in StockMovement.WasteCategory.values:
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=f"category must be one of {list(StockMovement.WasteCategory.values)}",
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        def parse_day(key: str):
+            raw = (request.query_params.get(key) or "").strip()
+            if not raw:
+                return None
+            try:
+                return date_cls.fromisoformat(raw)
+            except ValueError:
+                raise ValueError(f"{key} must be YYYY-MM-DD")
+
+        try:
+            from_date = parse_day("from")
+            to_date = parse_day("to")
+        except ValueError as exc:
+            return Response(
+                error_envelope(
+                    code="validation_error", message=str(exc), request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        qs = selectors.list_waste(
+            tenant,
+            from_date=from_date,
+            to_date=to_date,
+            category=category,
+            stock_item_id=request.query_params.get("stock_item") or None,
+            limit=limit,
+        )
+        rows = list(qs)
+        summary = selectors.waste_summary(rows)
+        return Response(
+            envelope(
+                data=WasteLogSerializer(rows, many=True).data,
+                request_id=rid,
+                meta=summary,
+            )
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = WasteLogCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        item = StockItem.objects.for_tenant(tenant).get(pk=data["stock_item_id"])
+    except StockItem.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Stock item not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        movement = log_waste(
+            tenant=tenant,
+            stock_item=item,
+            qty=data["qty"],
+            category=data["category"],
+            notes=data.get("notes", ""),
+            request_id=rid or "",
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="stock_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    movement = (
+        StockMovement.objects.for_tenant(tenant)
+        .select_related("stock_item")
+        .get(pk=movement.pk)
+    )
+    return Response(
+        envelope(data=WasteLogSerializer(movement).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
     )
 
 
