@@ -37,6 +37,10 @@ export default function TicketPage() {
   const [seatPick, setSeatPick] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pickItem, setPickItem] = useState<MenuItem | null>(null);
+  const [voidTarget, setVoidTarget] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  const [voidReason, setVoidReason] = useState("");
   const session = usePosSession();
 
   const load = useCallback(async () => {
@@ -429,6 +433,48 @@ export default function TicketPage() {
     });
   }
 
+  function openVoidSheet(lineId: string, name: string) {
+    setError(null);
+    setVoidTarget({ id: lineId, name });
+    setVoidReason("");
+  }
+
+  function closeVoidSheet() {
+    if (busy) return;
+    setVoidTarget(null);
+    setVoidReason("");
+  }
+
+  async function confirmVoid() {
+    if (!voidTarget) return;
+    const reason = voidReason.trim();
+    if (reason.length < 3) {
+      setError("Void reason required (min 3 characters)");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const o = await api<Order>(`/orders/lines/${voidTarget.id}/void/`, {
+        method: "POST",
+        body: { reason },
+      });
+      setOrder(o);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(voidTarget.id);
+        return next;
+      });
+      setNote(`Voided: ${voidTarget.name}`);
+      setVoidTarget(null);
+      setVoidReason("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Void failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function discardOpenBill(): Promise<boolean> {
     if (!invoice || invoice.status !== "open") return true;
     const paid = Number(invoice.amount_paid ?? 0);
@@ -567,8 +613,18 @@ export default function TicketPage() {
                 const onBill = lineHasInvoice(line);
                 const voided = line.status === "void";
                 const selectable = !onBill && !voided;
+                // Show for any unbilled active line — open invoice on other lines OK
+                const canVoid =
+                  !voided && !onBill && !cancelled && !fullyBilled;
                 return (
-                  <li key={line.id}>
+                  <li
+                    key={line.id}
+                    style={
+                      voided
+                        ? { opacity: 0.55, textDecoration: "line-through" }
+                        : undefined
+                    }
+                  >
                     <span style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
                       {selectable ? (
                         <input
@@ -590,12 +646,51 @@ export default function TicketPage() {
                           · {line.status}
                           {line.seat ? ` · seat ${line.seat}` : ""}
                           {onBill ? " · on bill" : ""}
+                          {voided && line.void_reason
+                            ? ` · ${line.void_reason}`
+                            : ""}
                         </span>
                       </span>
                     </span>
-                    <strong>
-                      ₹{(Number(line.quantity) * Number(line.unit_price)).toFixed(2)}
-                    </strong>
+                    <span
+                      style={{
+                        display: "flex",
+                        gap: "0.45rem",
+                        alignItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {canVoid ? (
+                        <button
+                          type="button"
+                          className="btn btn-void"
+                          disabled={busy}
+                          title="Void line"
+                          aria-label={`Void ${line.name_snapshot}`}
+                          onClick={() => openVoidSheet(line.id, line.name_snapshot)}
+                        >
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                          >
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            <line x1="10" y1="11" x2="10" y2="17" />
+                            <line x1="14" y1="11" x2="14" y2="17" />
+                          </svg>
+                        </button>
+                      ) : null}
+                      <strong>
+                        ₹{(Number(line.quantity) * Number(line.unit_price)).toFixed(2)}
+                      </strong>
+                    </span>
                   </li>
                 );
               })}
@@ -829,6 +924,73 @@ export default function TicketPage() {
             >
               Cancel
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {voidTarget ? (
+        <div
+          className="variant-sheet-backdrop"
+          role="presentation"
+          onClick={closeVoidSheet}
+        >
+          <div
+            className="variant-sheet panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="void-sheet-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="void-sheet-title" style={{ marginTop: 0 }}>
+              Void line
+            </h2>
+            <p className="muted" style={{ marginTop: "-0.35rem" }}>
+              {voidTarget.name} — remove from ticket (needs reason)
+            </p>
+            <div className="field" style={{ marginTop: "0.85rem" }}>
+              <label htmlFor="void-reason">Reason</label>
+              <textarea
+                id="void-reason"
+                rows={3}
+                autoFocus
+                value={voidReason}
+                disabled={busy}
+                placeholder="Guest changed mind, wrong item…"
+                onChange={(e) => setVoidReason(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void confirmVoid();
+                  }
+                }}
+              />
+            </div>
+            <div
+              style={{
+                display: "flex",
+                gap: "0.5rem",
+                marginTop: "0.85rem",
+              }}
+            >
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                disabled={busy}
+                onClick={closeVoidSheet}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                disabled={busy || voidReason.trim().length < 3}
+                onClick={() => void confirmVoid()}
+              >
+                Void item
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

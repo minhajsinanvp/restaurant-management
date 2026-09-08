@@ -221,10 +221,19 @@
 - POS: Back to floor confirms discard; **Discard bill** button. Re-select seats after.
 - Refuse discard if any payment recorded.
 
+## 2026-09-08 — Split bill by seat/items
+
 - `OrderLine.invoice` — partial bills; order `billed` only when all lines billed.
 - `POST .../bill/` accepts `line_ids` and/or `seat`; `POST .../lines/<id>/seat/`.
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
 - Fix: table frees only after invoices **closed** (not on Open bill).
+
+## 2026-09-08 — Void line + reason
+
+- `POST /orders/lines/<id>/void/` `{ reason }` (min 3); `OrderLine.void_reason`.
+- Refuse billed/invoiced lines; status endpoint cannot set void.
+- AuditLog `order.line.void`. POS ticket **Void** per line.
+- Prefer: void **always** until billed (not gated on kitchen send). UI: red trash icon-only + reason sheet (no `prompt`).
 
 ## 2026-09-06 — Takeaway / no-table
 

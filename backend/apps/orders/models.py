@@ -89,6 +89,7 @@ class OrderLine(TenantAwareModel):
         on_delete=models.SET_NULL,
         related_name="order_lines",
     )
+    void_reason = models.CharField(max_length=255, blank=True, default="")
 
     class Meta:
         ordering = ["created_at"]

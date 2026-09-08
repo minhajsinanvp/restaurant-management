@@ -19,6 +19,7 @@ class OrderLineSerializer(serializers.ModelSerializer):
             "kitchen_note",
             "seat",
             "invoice",
+            "void_reason",
             "created_at",
         )
         read_only_fields = fields
@@ -66,6 +67,10 @@ class LineStatusSerializer(serializers.Serializer):
 
 class LineSeatSerializer(serializers.Serializer):
     seat = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class LineVoidSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=3, max_length=255)
 
 
 class BillOrderSerializer(serializers.Serializer):

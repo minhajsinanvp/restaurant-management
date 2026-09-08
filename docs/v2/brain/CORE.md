@@ -60,8 +60,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Orders / KDS
 
 - App: `apps.orders` — Order, OrderLine; KDS queue; bill → Invoice (split by seat/lines OK)
-- Types: `docs/v2/types/orders.md`, `docs/v2/types/split-bill.md`
-- `table` FK + `table_label` snapshot; `OrderLine.seat` + `OrderLine.invoice`
+- Types: `docs/v2/types/orders.md`, `docs/v2/types/split-bill.md`, `docs/v2/types/void-line.md`
+- `table` FK + `table_label` snapshot; `OrderLine.seat` + `OrderLine.invoice` + `void_reason`
+- Void: `POST /orders/lines/<id>/void/` `{ reason }` + AuditLog
 
 ## Tables
 

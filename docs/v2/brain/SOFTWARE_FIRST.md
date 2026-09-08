@@ -25,7 +25,7 @@ Hardware integration must **plug into** existing modules via stable contracts be
 Recommended order:
 
 1. ~~**Split bill by seat / items**~~ — done (`docs/v2/types/split-bill.md`)
-2. **Void line + reason** — POS void with note; audit
+2. ~~**Void line + reason**~~ — done (`docs/v2/types/void-line.md`)
 3. **Discounts / service charge** on invoice
 4. **Tax profile** (GST slabs) instead of hardcode 5%
 5. **Staff shifts** (clock in/out in software — biometric later attaches to same shift)

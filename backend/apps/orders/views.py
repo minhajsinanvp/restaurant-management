@@ -12,6 +12,7 @@ from apps.orders.serializers import (
     BillOrderSerializer,
     LineSeatSerializer,
     LineStatusSerializer,
+    LineVoidSerializer,
     OrderCreateSerializer,
     OrderLineCreateSerializer,
     OrderSerializer,
@@ -24,6 +25,7 @@ from apps.orders.services import (
     send_to_kitchen,
     set_line_seat,
     set_line_status,
+    void_order_line,
 )
 from apps.tables.models import Table
 
@@ -277,6 +279,42 @@ def line_status(request, line_id):
     ser.is_valid(raise_exception=True)
     try:
         set_line_status(tenant=tenant, line=line, status=ser.validated_data["status"])
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, line.order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def line_void(request, line_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    line = selectors.get_line(tenant, line_id)
+    if line is None:
+        return Response(
+            error_envelope(code="not_found", message="Order line not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    ser = LineVoidSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        void_order_line(
+            tenant=tenant,
+            line=line,
+            reason=ser.validated_data["reason"],
+            actor=request.user if request.user.is_authenticated else None,
+            request_id=rid or "",
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),

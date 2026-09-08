@@ -29,6 +29,7 @@ export type OrderLine = {
   status: string;
   seat?: string;
   invoice?: string | null;
+  void_reason?: string;
 };
 
 export type Order = {

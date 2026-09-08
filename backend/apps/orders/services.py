@@ -209,11 +209,61 @@ def set_line_status(
         raise ValueError("Line tenant mismatch")
     if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
         raise ValueError("Order is closed for kitchen updates")
+    if status == OrderLine.Status.VOID:
+        raise ValueError("Use void endpoint with a reason")
     if status not in OrderLine.Status.values:
         raise ValueError("Invalid line status")
+    if line.status == OrderLine.Status.VOID:
+        raise ValueError("Line is void")
     line.status = status
     line.save(update_fields=["status", "updated_at"])
     _refresh_order_status_from_lines(line.order)
+    return line
+
+
+@transaction.atomic
+def void_order_line(
+    *,
+    tenant: Tenant,
+    line: OrderLine,
+    reason: str,
+    actor=None,
+    request_id: str = "",
+) -> OrderLine:
+    if line.tenant_id != tenant.id:
+        raise ValueError("Line tenant mismatch")
+    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+        raise ValueError("Cannot void lines on a closed order")
+    if line.status == OrderLine.Status.VOID:
+        raise ValueError("Line already void")
+    if line.invoice_id:
+        raise ValueError("Cannot void a billed line — discard open bill first")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise ValueError("void reason required (min 3 characters)")
+
+    line.status = OrderLine.Status.VOID
+    line.void_reason = reason[:255]
+    line.save(update_fields=["status", "void_reason", "updated_at"])
+    _refresh_order_status_from_lines(line.order)
+
+    from apps.audit.services import record_audit
+
+    record_audit(
+        action="order.line.void",
+        tenant=tenant,
+        actor=actor,
+        object_type="OrderLine",
+        object_id=str(line.id),
+        request_id=request_id or "",
+        payload={
+            "order_id": str(line.order_id),
+            "name": line.name_snapshot,
+            "quantity": str(line.quantity),
+            "reason": line.void_reason,
+            "seat": line.seat or "",
+        },
+    )
     return line
 
 

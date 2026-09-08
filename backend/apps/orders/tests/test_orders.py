@@ -125,6 +125,57 @@ class OrdersTests(TestCase):
         self.assertEqual(order.status, Order.Status.BILLED)
         self.assertEqual(table.status, Table.Status.FREE)
 
+    def test_void_line_with_reason(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        from apps.audit.models import AuditLog
+        from apps.orders.services import void_order_line
+
+        order = create_order(tenant=self.tenant, table_label="V1")
+        line = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        void_order_line(
+            tenant=self.tenant, line=line, reason="Guest changed mind"
+        )
+        line.refresh_from_db()
+        self.assertEqual(line.status, OrderLine.Status.VOID)
+        self.assertEqual(line.void_reason, "Guest changed mind")
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="order.line.void", object_id=str(line.id)
+            ).exists()
+        )
+
+        with self.assertRaises(ValueError):
+            set_line_status(
+                tenant=self.tenant, line=line, status=OrderLine.Status.VOID
+            )
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@ordcafe.test")
+        token = Token.objects.create(user=owner)
+        other = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        res = self.client.post(
+            f"/api/v1/orders/lines/{other.id}/void/",
+            {"reason": "Wrong item"},
+            format="json",
+            HTTP_X_TENANT_SLUG="ordcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        other.refresh_from_db()
+        self.assertEqual(other.status, OrderLine.Status.VOID)
+
     def test_kds_api(self):
         order = create_order(tenant=self.tenant, table_label="T1")
         add_order_line(

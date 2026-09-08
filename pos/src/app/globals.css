@@ -129,12 +129,16 @@ button {
   font-weight: 600;
 }
 
-.field input {
+.field input,
+.field textarea {
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
   border-radius: 3px;
   padding: 0.7rem 0.8rem;
+  font: inherit;
+  width: 100%;
+  resize: vertical;
 }
 
 .btn {
@@ -173,6 +177,24 @@ button {
 
 .btn-danger:hover:not(:disabled) {
   background: #f8d7cb;
+}
+
+/* Ticket line void — icon-only solid chili */
+.btn-void {
+  background: var(--chili);
+  color: #fff;
+  border: none;
+  padding: 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 2.1rem;
+  min-height: 2.1rem;
+}
+
+.btn-void:hover:not(:disabled) {
+  background: var(--chili-deep);
 }
 
 .pay-methods {
