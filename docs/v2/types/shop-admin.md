@@ -38,5 +38,4 @@ Separate from POS session keys so staff + manager can use same browser.
 
 ## Out of this slice
 
-- Variants editor
 - Staff invite links / password reset email (create+deactivate live — see `staff.md`)

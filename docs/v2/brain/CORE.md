@@ -37,6 +37,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - APIs under `/api/v1/catalog/`
 - Trial provision seeds sample Starters/Mains menu
 - Admin edit/delete: PATCH + soft DELETE (`is_active=false`) on categories and items
+- Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
 
 ## Inventory
 

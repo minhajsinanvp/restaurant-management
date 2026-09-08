@@ -146,6 +146,31 @@ def add_variant(
 ) -> MenuItemVariant:
     if item.tenant_id != tenant.id:
         raise ValueError("Item belongs to another tenant")
+    name = name.strip()
+    if not name:
+        raise ValueError("Variant name required")
+    existing = (
+        MenuItemVariant.objects.for_tenant(tenant)
+        .filter(item=item, name=name)
+        .first()
+    )
+    if existing:
+        if existing.is_active:
+            raise ValueError("Variant name already exists on this item")
+        existing.is_active = True
+        existing.price = price
+        existing.currency_code = currency_code or item.currency_code
+        existing.sort_order = sort_order
+        existing.save(
+            update_fields=[
+                "is_active",
+                "price",
+                "currency_code",
+                "sort_order",
+                "updated_at",
+            ]
+        )
+        return existing
     return MenuItemVariant.objects.create(
         tenant=tenant,
         item=item,
@@ -154,6 +179,46 @@ def add_variant(
         currency_code=currency_code or item.currency_code,
         sort_order=sort_order,
     )
+
+
+def update_variant(
+    *,
+    tenant: Tenant,
+    variant: MenuItemVariant,
+    fields: dict,
+) -> MenuItemVariant:
+    if variant.tenant_id != tenant.id:
+        raise ValueError("Variant belongs to another tenant")
+    update_fields: list[str] = ["updated_at"]
+    if "name" in fields:
+        name = (fields["name"] or "").strip()
+        if not name:
+            raise ValueError("Variant name required")
+        clash = (
+            MenuItemVariant.objects.for_tenant(tenant)
+            .filter(item_id=variant.item_id, name=name, is_active=True)
+            .exclude(pk=variant.pk)
+            .exists()
+        )
+        if clash:
+            raise ValueError("Variant name already exists on this item")
+        variant.name = name
+        update_fields.append("name")
+    if "price" in fields:
+        variant.price = fields["price"]
+        update_fields.append("price")
+    if "sort_order" in fields:
+        variant.sort_order = fields["sort_order"]
+        update_fields.append("sort_order")
+    if "is_active" in fields:
+        variant.is_active = fields["is_active"]
+        update_fields.append("is_active")
+    variant.save(update_fields=update_fields)
+    return variant
+
+
+def deactivate_variant(*, tenant: Tenant, variant: MenuItemVariant) -> MenuItemVariant:
+    return update_variant(tenant=tenant, variant=variant, fields={"is_active": False})
 
 
 def seed_sample_menu(tenant: Tenant) -> Category:

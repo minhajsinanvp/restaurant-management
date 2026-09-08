@@ -153,6 +153,12 @@
 - PATCH/DELETE categories + items; DELETE sets `is_active=false` (orders PROTECT hard delete).
 - Admin `/menu` Edit + Remove.
 
+## 2026-09-08 — Catalog variants editor
+
+- POST `/items/<id>/variants/`, PATCH/DELETE `/variants/<id>/` (soft).
+- Same name after delete reactivates; list prefetch only active variants.
+- Admin `/menu` Variants section.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.

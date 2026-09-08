@@ -11,4 +11,14 @@ urlpatterns = [
     ),
     path("items/", views.menu_items, name="catalog-items"),
     path("items/<uuid:item_id>/", views.menu_item_detail, name="catalog-item-detail"),
+    path(
+        "items/<uuid:item_id>/variants/",
+        views.item_variants,
+        name="catalog-item-variants",
+    ),
+    path(
+        "variants/<uuid:variant_id>/",
+        views.variant_detail,
+        name="catalog-variant-detail",
+    ),
 ]

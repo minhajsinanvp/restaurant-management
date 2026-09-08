@@ -14,14 +14,20 @@ from apps.catalog.serializers import (
     MenuItemCreateSerializer,
     MenuItemSerializer,
     MenuItemUpdateSerializer,
+    MenuItemVariantSerializer,
+    VariantCreateSerializer,
+    VariantUpdateSerializer,
 )
 from apps.catalog.services import (
+    add_variant,
     create_category,
     create_menu_item,
     deactivate_category,
     deactivate_menu_item,
+    deactivate_variant,
     update_category,
     update_menu_item,
+    update_variant,
 )
 from apps.core.exceptions import envelope, error_envelope
 
@@ -235,3 +241,89 @@ def menu_item_detail(request, item_id):
         )
     item = selectors.get_menu_item(tenant, item_id)
     return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def item_variants(request, item_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    item = selectors.get_menu_item(tenant, item_id)
+    if item is None or not item.is_active:
+        return Response(
+            error_envelope(code="not_found", message="Menu item not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = VariantCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        variant = add_variant(
+            tenant=tenant,
+            item=item,
+            name=data["name"],
+            price=data["price"],
+            sort_order=data.get("sort_order", 0),
+            currency_code=data.get("currency_code"),
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data=MenuItemVariantSerializer(variant).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([AllowAny])
+def variant_detail(request, variant_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    variant = selectors.get_variant(tenant, variant_id)
+    if variant is None:
+        return Response(
+            error_envelope(code="not_found", message="Variant not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "DELETE":
+        variant = deactivate_variant(tenant=tenant, variant=variant)
+        return Response(
+            envelope(data=MenuItemVariantSerializer(variant).data, request_id=rid)
+        )
+
+    ser = VariantUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    if not ser.validated_data:
+        return Response(
+            error_envelope(code="validation_error", message="No fields to update", request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        variant = update_variant(
+            tenant=tenant, variant=variant, fields=dict(ser.validated_data)
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data=MenuItemVariantSerializer(variant).data, request_id=rid)
+    )

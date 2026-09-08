@@ -104,3 +104,52 @@ class CatalogApiTests(TestCase):
         listed = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
         names = {i["name"] for i in listed.data["data"]}
         self.assertNotIn("Spicy Peanuts", names)
+
+    def test_variant_crud(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@cafe.test")
+        token = Token.objects.create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "cafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        peanuts = MenuItem.objects.for_tenant(self.tenant).get(slug="masala-peanuts")
+        created = self.client.post(
+            f"/api/v1/catalog/items/{peanuts.id}/variants/",
+            {"name": "Large", "price": "120.00"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(created.status_code, 201)
+        vid = created.data["data"]["id"]
+
+        patched = self.client.patch(
+            f"/api/v1/catalog/variants/{vid}/",
+            {"price": "125.00"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.data["data"]["price"], "125.00")
+
+        deleted = self.client.delete(f"/api/v1/catalog/variants/{vid}/", **auth)
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(deleted.data["data"]["is_active"])
+
+        listed = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
+        row = next(i for i in listed.data["data"] if i["id"] == str(peanuts.id))
+        self.assertEqual(row["variants"], [])
+
+        # same name reactivates
+        again = self.client.post(
+            f"/api/v1/catalog/items/{peanuts.id}/variants/",
+            {"name": "Large", "price": "130.00"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(again.status_code, 201)
+        self.assertTrue(again.data["data"]["is_active"])
+        self.assertEqual(again.data["data"]["price"], "130.00")

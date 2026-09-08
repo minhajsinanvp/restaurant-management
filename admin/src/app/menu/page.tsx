@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AdminShell } from "@/components/AdminShell";
 import { api, ApiError } from "@/lib/api";
 import { useAdminSession } from "@/lib/useAdminSession";
-import type { Category, MenuItem } from "@/lib/types";
+import type { Category, MenuItem, MenuItemVariant } from "@/lib/types";
 
 export default function MenuPage() {
   const router = useRouter();
@@ -24,6 +24,11 @@ export default function MenuPage() {
   const [itemCategory, setItemCategory] = useState("");
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
+  const [variantItemId, setVariantItemId] = useState("");
+  const [variantName, setVariantName] = useState("");
+  const [variantPrice, setVariantPrice] = useState("");
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     try {
       const [cats, menu] = await Promise.all([
@@ -33,6 +38,7 @@ export default function MenuPage() {
       setCategories(cats);
       setItems(menu);
       setItemCategory((prev) => prev || cats[0]?.id || "");
+      setVariantItemId((prev) => prev || menu[0]?.id || "");
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -158,9 +164,72 @@ export default function MenuPage() {
     try {
       await api(`/catalog/items/${item.id}/`, { method: "DELETE" });
       if (editingItemId === item.id) resetItemForm();
+      if (variantItemId === item.id) {
+        setVariantItemId("");
+        resetVariantForm();
+      }
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Item remove failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function resetVariantForm() {
+    setEditingVariantId(null);
+    setVariantName("");
+    setVariantPrice("");
+  }
+
+  const variantItem = items.find((i) => i.id === variantItemId) || null;
+
+  async function saveVariant(e: FormEvent) {
+    e.preventDefault();
+    if (!variantItemId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (editingVariantId) {
+        await api(`/catalog/variants/${editingVariantId}/`, {
+          method: "PATCH",
+          body: { name: variantName.trim(), price: variantPrice },
+        });
+      } else {
+        await api(`/catalog/items/${variantItemId}/variants/`, {
+          method: "POST",
+          body: {
+            name: variantName.trim(),
+            price: variantPrice,
+            sort_order: variantItem?.variants.length ?? 0,
+          },
+        });
+      }
+      resetVariantForm();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Variant failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEditVariant(v: MenuItemVariant) {
+    setEditingVariantId(v.id);
+    setVariantName(v.name);
+    setVariantPrice(v.price);
+  }
+
+  async function deactivateVariant(v: MenuItemVariant) {
+    if (!window.confirm(`Remove variant “${v.name}”?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/catalog/variants/${v.id}/`, { method: "DELETE" });
+      if (editingVariantId === v.id) resetVariantForm();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Variant remove failed");
     } finally {
       setBusy(false);
     }
@@ -314,11 +383,24 @@ export default function MenuPage() {
                 <td>{item.name}</td>
                 <td>{item.category_name}</td>
                 <td>
-                  ₹{item.variants[0]?.price ?? item.base_price}
-                  {item.variants[0] ? ` · ${item.variants[0].name}` : ""}
+                  {item.variants.length > 0
+                    ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
+                    : `₹${item.base_price}`}
                 </td>
                 <td>
                   <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
+                      disabled={busy}
+                      onClick={() => {
+                        setVariantItemId(item.id);
+                        resetVariantForm();
+                      }}
+                    >
+                      Variants
+                    </button>
                     <button
                       type="button"
                       className="btn btn-ghost"
@@ -343,6 +425,121 @@ export default function MenuPage() {
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="panel" style={{ marginTop: "1rem" }}>
+        <h2>Variants</h2>
+        <p className="muted">
+          Half / Full etc. POS uses variant price when present; else base price.
+        </p>
+        <div className="field">
+          <label htmlFor="vitem">Menu item</label>
+          <select
+            id="vitem"
+            value={variantItemId}
+            onChange={(e) => {
+              setVariantItemId(e.target.value);
+              resetVariantForm();
+            }}
+          >
+            {items.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {variantItem ? (
+          <table className="table" style={{ marginBottom: "1rem" }}>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Price</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {variantItem.variants.map((v) => (
+                <tr key={v.id}>
+                  <td>{v.name}</td>
+                  <td>₹{v.price}</td>
+                  <td>
+                    <div style={{ display: "flex", gap: "0.35rem" }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
+                        disabled={busy}
+                        onClick={() => startEditVariant(v)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
+                        disabled={busy}
+                        onClick={() => void deactivateVariant(v)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {variantItem.variants.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="muted">
+                    No variants — sells at base ₹{variantItem.base_price}
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        ) : null}
+        <form onSubmit={saveVariant}>
+          <div className="field">
+            <label htmlFor="vname">
+              {editingVariantId ? "Edit variant" : "New variant"}
+            </label>
+            <input
+              id="vname"
+              value={variantName}
+              onChange={(e) => setVariantName(e.target.value)}
+              placeholder="Half"
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="vprice">Price (₹)</label>
+            <input
+              id="vprice"
+              value={variantPrice}
+              onChange={(e) => setVariantPrice(e.target.value)}
+              placeholder="140.00"
+              required
+            />
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy || !variantItemId}
+            >
+              {editingVariantId ? "Save variant" : "Add variant"}
+            </button>
+            {editingVariantId ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={resetVariantForm}
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </form>
       </section>
     </AdminShell>
   );

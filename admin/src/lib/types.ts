@@ -26,7 +26,16 @@ export type MenuItem = {
   currency_code: string;
   is_veg: boolean | null;
   is_active: boolean;
-  variants: { id: string; name: string; price: string }[];
+  variants: MenuItemVariant[];
+};
+
+export type MenuItemVariant = {
+  id: string;
+  name: string;
+  price: string;
+  currency_code?: string;
+  is_active?: boolean;
+  sort_order?: number;
 };
 
 export type StockItem = {

@@ -70,15 +70,19 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
 - `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / …
 - `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)
+- `POST /api/v1/catalog/items/<id>/variants/` — `{ name, price, sort_order? }`
+- `PATCH /api/v1/catalog/variants/<id>/` — name / price / sort_order / is_active
+- `DELETE /api/v1/catalog/variants/<id>/` — soft-deactivate
 
 Delete is **soft** — hard delete blocked by `PROTECT` from orders/billing.
+Inactive variants omitted from item list payloads. Re-adding same name reactivates row.
 
 ## Admin UI
 
-- `/menu` — create + edit + deactivate categories and items
+- `/menu` — create + edit + deactivate categories, items, and variants
 
 ## Out of this slice
 
 - Kitchen station routing, images, modifiers/addons tree
-- Variants create/edit UI (API variants still seed-only)
 - Hard delete / purge inactive
+- POS pick-variant UI (still uses first active variant when adding)

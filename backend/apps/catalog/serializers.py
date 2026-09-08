@@ -90,3 +90,19 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     is_veg = serializers.BooleanField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+
+
+class VariantCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=64)
+    price = serializers.DecimalField(max_digits=12, decimal_places=2)
+    sort_order = serializers.IntegerField(required=False, default=0)
+    currency_code = serializers.CharField(required=False, max_length=3)
+
+
+class VariantUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=64, required=False)
+    price = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False
+    )
+    sort_order = serializers.IntegerField(required=False)
+    is_active = serializers.BooleanField(required=False)
