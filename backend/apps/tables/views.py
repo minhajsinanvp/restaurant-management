@@ -14,8 +14,15 @@ from apps.tables.serializers import (
     TableCreateSerializer,
     TableSerializer,
     TableStatusSerializer,
+    TableUpdateSerializer,
 )
-from apps.tables.services import create_reservation, create_table, set_table_status
+from apps.tables.services import (
+    create_reservation,
+    create_table,
+    deactivate_table,
+    set_table_status,
+    update_table,
+)
 
 
 def _require_tenant(request):
@@ -64,11 +71,67 @@ def tables_list(request):
         return auth_err
     ser = TableCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
-    table = create_table(tenant=tenant, **ser.validated_data)
+    try:
+        table = create_table(tenant=tenant, **ser.validated_data)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="table_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     return Response(
         envelope(data=TableSerializer(table).data, request_id=rid),
         status=status.HTTP_201_CREATED,
     )
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([AllowAny])
+def table_detail(request, table_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    try:
+        table = Table.objects.for_tenant(tenant).get(pk=table_id)
+    except Table.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="Table not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "DELETE":
+        try:
+            table = deactivate_table(tenant=tenant, table=table)
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="table_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(envelope(data=TableSerializer(table).data, request_id=rid))
+
+    ser = TableUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    if not ser.validated_data:
+        return Response(
+            error_envelope(
+                code="validation_error", message="No fields to update", request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        table = update_table(
+            tenant=tenant, table=table, fields=dict(ser.validated_data)
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="table_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=TableSerializer(table).data, request_id=rid))
 
 
 @api_view(["GET"])

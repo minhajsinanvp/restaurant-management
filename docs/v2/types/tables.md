@@ -53,11 +53,18 @@ Active order = status in `open | in_kitchen | ready | served`.
 ## API
 
 - `GET/POST /api/v1/tables/`
+- `PATCH /api/v1/tables/<id>/` — code / name / capacity / sort_order / is_active
+- `DELETE /api/v1/tables/<id>/` — soft-deactivate (refuses if open ticket)
 - `GET /api/v1/tables/floor/` — tables + current open order id/number if any
 - `POST /api/v1/tables/<id>/status/` — `{ status }`
 - `GET/POST /api/v1/tables/reservations/`
 
-Orders create accepts optional `table_id`.
+Orders create accepts optional `table_id`.  
+Re-create same `code` after soft-delete reactivates the row.
+
+## Admin UI
+
+- `/tables` — create, edit, block/unblock, soft-remove
 
 ## Out of this slice
 

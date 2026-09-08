@@ -164,6 +164,11 @@
 - Ticket: 2+ variants → bottom sheet; posts chosen `variant_id`.
 - 0 → base price; 1 → add that variant without sheet.
 
+## 2026-09-08 — Tables edit / soft-delete
+
+- PATCH/DELETE `/tables/<id>/`; DELETE soft; refuses open ticket.
+- Same code after remove reactivates; admin Edit + Remove.
+
 ## 2026-09-06 — Takeaway / no-table
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.

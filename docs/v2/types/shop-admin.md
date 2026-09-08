@@ -19,7 +19,7 @@ ShopAdminApp {
 ## Screens (slice 1)
 
 1. **Login** — shop code + email + password (same `/api/v1/auth/login/`)
-2. **Tables** — list + create (`POST /tables/`); status nudge via `POST /tables/<id>/status/`
+2. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
 3. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
 4. **Staff** — create/deactivate logins (`/staff/`)
 5. **Inventory** — stock create/adjust + recipe link (`/inventory/…`)

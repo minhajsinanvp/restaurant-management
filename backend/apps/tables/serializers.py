@@ -32,6 +32,14 @@ class TableCreateSerializer(serializers.Serializer):
     sort_order = serializers.IntegerField(required=False, default=0)
 
 
+class TableUpdateSerializer(serializers.Serializer):
+    code = serializers.SlugField(max_length=32, required=False)
+    name = serializers.CharField(required=False, allow_blank=True)
+    capacity = serializers.IntegerField(required=False, min_value=1)
+    sort_order = serializers.IntegerField(required=False)
+    is_active = serializers.BooleanField(required=False)
+
+
 class TableStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=Table.Status.choices)
 

@@ -24,6 +24,29 @@ def create_table(
     capacity: int = 4,
     sort_order: int = 0,
 ) -> Table:
+    code = (code or "").strip()
+    if not code:
+        raise ValueError("Table code required")
+    existing = Table.objects.for_tenant(tenant).filter(code=code).first()
+    if existing:
+        if existing.is_active:
+            raise ValueError("Table code already exists")
+        existing.is_active = True
+        existing.name = name or code
+        existing.capacity = capacity
+        existing.sort_order = sort_order
+        existing.status = Table.Status.FREE
+        existing.save(
+            update_fields=[
+                "is_active",
+                "name",
+                "capacity",
+                "sort_order",
+                "status",
+                "updated_at",
+            ]
+        )
+        return existing
     return Table.objects.create(
         tenant=tenant,
         code=code,
@@ -32,6 +55,56 @@ def create_table(
         sort_order=sort_order,
         status=Table.Status.FREE,
     )
+
+
+def update_table(*, tenant: Tenant, table: Table, fields: dict) -> Table:
+    if table.tenant_id != tenant.id:
+        raise ValueError("Table tenant mismatch")
+    update_fields: list[str] = ["updated_at"]
+    if "code" in fields:
+        code = (fields["code"] or "").strip()
+        if not code:
+            raise ValueError("Table code required")
+        clash = (
+            Table.objects.for_tenant(tenant)
+            .filter(code=code, is_active=True)
+            .exclude(pk=table.pk)
+            .exists()
+        )
+        if clash:
+            raise ValueError("Table code already exists")
+        table.code = code
+        update_fields.append("code")
+    if "name" in fields:
+        table.name = fields["name"] or table.code
+        update_fields.append("name")
+    if "capacity" in fields:
+        table.capacity = fields["capacity"]
+        update_fields.append("capacity")
+    if "sort_order" in fields:
+        table.sort_order = fields["sort_order"]
+        update_fields.append("sort_order")
+    if "is_active" in fields:
+        table.is_active = fields["is_active"]
+        update_fields.append("is_active")
+    table.save(update_fields=update_fields)
+    return table
+
+
+def deactivate_table(*, tenant: Tenant, table: Table) -> Table:
+    if table.tenant_id != tenant.id:
+        raise ValueError("Table tenant mismatch")
+    if current_order_for_table(tenant, table):
+        raise ValueError("Cannot remove table with an open ticket — bill or cancel first")
+    if table.status == Table.Status.OCCUPIED:
+        raise ValueError("Cannot remove occupied table")
+    table.is_active = False
+    if table.status != Table.Status.BLOCKED:
+        table.status = Table.Status.FREE
+        table.save(update_fields=["is_active", "status", "updated_at"])
+    else:
+        table.save(update_fields=["is_active", "updated_at"])
+    return table
 
 
 def set_table_status(*, tenant: Tenant, table: Table, status: str) -> Table:

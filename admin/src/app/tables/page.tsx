@@ -17,6 +17,7 @@ export default function TablesPage() {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [capacity, setCapacity] = useState("4");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -41,26 +42,57 @@ export default function TablesPage() {
     void load();
   }, [load, router, session.ready, session.token]);
 
-  async function onCreate(e: FormEvent) {
+  function resetForm() {
+    setEditingId(null);
+    setCode("");
+    setName("");
+    setCapacity("4");
+  }
+
+  function startEdit(t: TableRow) {
+    setEditingId(t.id);
+    setCode(t.code);
+    setName(t.name || t.display_name);
+    setCapacity(String(t.capacity));
+  }
+
+  async function onSave(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api<TableRow>("/tables/", {
-        method: "POST",
-        body: {
-          code: code.trim(),
-          name: name.trim() || code.trim(),
-          capacity: Number(capacity) || 4,
-          sort_order: rows.length,
-        },
-      });
-      setCode("");
-      setName("");
-      setCapacity("4");
+      const body = {
+        code: code.trim(),
+        name: name.trim() || code.trim(),
+        capacity: Number(capacity) || 4,
+      };
+      if (editingId) {
+        await api(`/tables/${editingId}/`, { method: "PATCH", body });
+      } else {
+        await api<TableRow>("/tables/", {
+          method: "POST",
+          body: { ...body, sort_order: rows.length },
+        });
+      }
+      resetForm();
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Create failed");
+      setError(err instanceof ApiError ? err.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeTable(t: TableRow) {
+    if (!window.confirm(`Remove table ${t.code} from floor?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/tables/${t.id}/`, { method: "DELETE" });
+      if (editingId === t.id) resetForm();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Remove failed");
     } finally {
       setBusy(false);
     }
@@ -109,34 +141,51 @@ export default function TablesPage() {
                   <td>{t.capacity}</td>
                   <td>{t.status}</td>
                   <td>
-                    {t.status === "blocked" ? (
+                    <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                       <button
                         type="button"
-                        className="btn btn-primary"
+                        className="btn btn-ghost"
                         disabled={busy}
-                        onClick={() => void setStatus(t.id, "free")}
+                        onClick={() => startEdit(t)}
                         style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
                       >
-                        Unblock
+                        Edit
                       </button>
-                    ) : t.status === "free" || t.status === "reserved" ? (
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={busy}
-                        onClick={() => void setStatus(t.id, "blocked")}
-                        style={{
-                          padding: "0.35rem 0.55rem",
-                          fontSize: "0.8rem",
-                          background: "#eee",
-                          color: "var(--ink)",
-                        }}
-                      >
-                        Block
-                      </button>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
+                      {t.status === "blocked" ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busy}
+                          onClick={() => void setStatus(t.id, "free")}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                        >
+                          Unblock
+                        </button>
+                      ) : t.status === "free" || t.status === "reserved" ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => void setStatus(t.id, "blocked")}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                        >
+                          Block
+                        </button>
+                      ) : null}
+                      {t.status !== "occupied" ? (
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          disabled={busy}
+                          onClick={() => void removeTable(t)}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <span className="muted">open ticket</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -144,8 +193,8 @@ export default function TablesPage() {
           </table>
         </section>
         <section className="panel">
-          <h2>Add table</h2>
-          <form onSubmit={onCreate}>
+          <h2>{editingId ? "Edit table" : "Add table"}</h2>
+          <form onSubmit={onSave}>
             <div className="form-row">
               <div className="field">
                 <label htmlFor="code">Code</label>
@@ -177,14 +226,21 @@ export default function TablesPage() {
                 />
               </div>
             </div>
-            <button
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy}
-              style={{ marginTop: "0.85rem", width: "100%" }}
-            >
-              Create table
-            </button>
+            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.85rem", flexWrap: "wrap" }}>
+              <button className="btn btn-primary" type="submit" disabled={busy}>
+                {editingId ? "Save table" : "Create table"}
+              </button>
+              {editingId ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={resetForm}
+                >
+                  Cancel
+                </button>
+              ) : null}
+            </div>
           </form>
         </section>
       </div>

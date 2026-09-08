@@ -66,6 +66,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.tables` — Table, Reservation; floor snapshot
 - Types: `docs/v2/types/tables.md`
 - Occupy on order create; free when last active order billed
+- Admin edit/soft-delete; refuse remove while open ticket
 
 ## POS (staff client)
 
@@ -83,7 +84,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - Package: `admin/` — Next.js on port **3001**
 - Types: `docs/v2/types/shop-admin.md`
-- Tables create + block/unblock; catalog categories + items create
+- Tables create + edit + block/unblock; catalog + variants + inventory + staff
 - Inventory, Staff, Day report screens
 
 ## KDS

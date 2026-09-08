@@ -7,4 +7,5 @@ urlpatterns = [
     path("floor/", views.floor, name="tables-floor"),
     path("reservations/", views.reservations, name="tables-reservations"),
     path("<uuid:table_id>/status/", views.table_status, name="tables-status"),
+    path("<uuid:table_id>/", views.table_detail, name="tables-detail"),
 ]
