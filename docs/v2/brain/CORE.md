@@ -104,9 +104,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 ## Reporting
 
-- App: `apps.reporting` — `GET /api/v1/reporting/day/` (`?date=` or `?from=&to=`)
-- Types: `docs/v2/types/reporting.md`
-- Admin UI `/reports` — from/to, Today/Yesterday/Last 7/This month, CSV
+- App: `apps.reporting` — `GET /api/v1/reporting/day/` (`?date=` or `?from=&to=` + `?branch=all|<id|code>`)
+- Types: `docs/v2/types/reporting.md` (v2: branch scope, tips, voids, shifts)
+- Scope explicit via `branch=` — does **not** use `X-Branch-Id`
+- Admin UI `/reports` — branch picker, from/to, presets, tips/voids/shifts panels, CSV
 
 ## Receipt preview
 

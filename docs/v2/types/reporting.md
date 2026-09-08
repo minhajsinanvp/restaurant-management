@@ -1,10 +1,10 @@
 # Reporting types — MeelMate ERP V2
 
-Owner/manager sales summary. Read-only over Billing + Orders + Tables.
+Owner/manager sales summary. Read-only over Billing + Orders + Tables + Shifts.
 
 Feature key: `reporting.day`
 
-## DayReport (period)
+## DayReport (period) — v2
 
 ```
 DayReport {
@@ -13,6 +13,13 @@ DayReport {
   date_to: string              # YYYY-MM-DD inclusive end
   timezone: string
   currency_code: string
+
+  branch: {                    # null when scope = all shops
+    id: string
+    code: string
+    name: string
+  } | null
+  branch_scope: "all" | "branch"
 
   closed_invoices: int
   sales_total: Decimal         # sum of closed invoice.total in range
@@ -24,7 +31,15 @@ DayReport {
     upi: Decimal
     card: Decimal
   }
-  payments_total: Decimal
+  payments_total: Decimal      # sum of Payment.amount (bill only)
+  tips_total: Decimal          # sum of Payment.tip_amount in range
+
+  voids_count: int             # OrderLine status=void in range (by updated_at)
+  voids_qty: Decimal           # sum voided line quantities
+
+  shifts_started: int          # StaffShift clocked_in_at in range
+  shifts_open_now: int         # open shifts *now* (scoped)
+  shift_hours: Decimal         # closed shifts only; hours in range window
 
   open_orders: int             # snapshot *now* (not historical)
   occupied_tables: int         # snapshot *now*
@@ -37,6 +52,18 @@ DayReport {
 }
 ```
 
+## Branch scope
+
+| Query | Meaning |
+|-------|---------|
+| (omit) or `branch=all` | Entire tenant |
+| `branch=<uuid>` | That branch id |
+| `branch=<code>` | Active branch by code (e.g. `main`) |
+
+Does **not** use `X-Branch-Id` for filter — report scope is explicit so Admin **Use** shop does not silently change numbers. Live floor snapshots (`open_orders`, `occupied_tables`, `shifts_open_now`) use the same scope.
+
+Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.branch`. Shifts on `StaffShift.branch`.
+
 ## API
 
 - `GET /api/v1/reporting/day/` — auth + tenant required  
@@ -45,15 +72,18 @@ DayReport {
   - If only `from` or only `to`, the other defaults to that day
   - Max span: **93 days** (inclusive)
   - `from` must be ≤ `to`
+  - `?branch=` — see Branch scope
 
 ## UI
 
 Admin app `/reports`:
+- **Branch** select: **All shops** · each active branch
 - **From** / **To** date pickers (load on change)
 - Presets: **Today** · **Yesterday** · **Last 7 days** · **This month**
+- Panels: Sales · Payments (+ tips) · Floor now · Voids · Shifts · Top items
 - **Download CSV** — summary + top items  
-  (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day)
+  (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day; branch code in filename when scoped)
 
 ## Out of this slice
 
-- Shifts, tips, voids report, print day sheet, server-side CSV endpoint, daily breakdown series chart
+- Print day sheet, server-side CSV endpoint, daily breakdown series chart, waste COGS % of sales

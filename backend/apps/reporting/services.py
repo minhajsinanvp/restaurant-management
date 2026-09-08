@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 from decimal import Decimal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.db.models import Count, Sum
@@ -10,8 +11,9 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
-from apps.core.models import Tenant
-from apps.orders.models import Order
+from apps.core.branch_services import get_branch_for_tenant, scope_to_branch
+from apps.core.models import Branch, StaffShift, Tenant
+from apps.orders.models import Order, OrderLine
 from apps.tables.models import Table
 
 MAX_RANGE_DAYS = 93  # inclusive
@@ -61,12 +63,32 @@ def resolve_report_period(
     return start, end
 
 
+def resolve_report_branch(
+    *, tenant: Tenant, branch_param: str | None
+) -> Branch | None:
+    """None = all shops. Else active branch by id or code."""
+    raw = (branch_param or "").strip()
+    if not raw or raw.lower() == "all":
+        return None
+    found = None
+    try:
+        found = get_branch_for_tenant(tenant, branch_id=UUID(raw))
+    except ValueError:
+        found = None
+    if found is None:
+        found = get_branch_for_tenant(tenant, branch_code=raw)
+    if found is None:
+        raise ValueError("Unknown or inactive branch")
+    return found
+
+
 def build_day_report(
     *,
     tenant: Tenant,
     day: date | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    branch: Branch | None = None,
 ) -> dict:
     tz_name = tenant.timezone or "Asia/Kolkata"
     start_day, end_day = resolve_report_period(
@@ -74,10 +96,13 @@ def build_day_report(
     )
     start, end = _range_bounds(tenant, start_day, end_day)
 
-    closed = Invoice.objects.for_tenant(tenant).filter(
-        status=Invoice.Status.CLOSED,
-        closed_at__gte=start,
-        closed_at__lte=end,
+    closed = scope_to_branch(
+        Invoice.objects.for_tenant(tenant).filter(
+            status=Invoice.Status.CLOSED,
+            closed_at__gte=start,
+            closed_at__lte=end,
+        ),
+        branch,
     )
     inv_agg = closed.aggregate(
         n=Count("id"),
@@ -91,6 +116,9 @@ def build_day_report(
         recorded_at__gte=start,
         recorded_at__lte=end,
     )
+    if branch is not None:
+        payments = payments.filter(invoice__branch=branch)
+
     by_method = {m: Decimal("0.00") for m in ("cash", "upi", "card")}
     for row in payments.values("method").annotate(
         total=Coalesce(Sum("amount"), Decimal("0"))
@@ -100,14 +128,19 @@ def build_day_report(
             by_method[method] = row["total"]
 
     payments_total = sum(by_method.values(), Decimal("0"))
+    tips_agg = payments.aggregate(tips=Coalesce(Sum("tip_amount"), Decimal("0")))
+    tips_total = tips_agg["tips"] or Decimal("0")
 
+    top_filter = {
+        "invoice__status": Invoice.Status.CLOSED,
+        "invoice__closed_at__gte": start,
+        "invoice__closed_at__lte": end,
+    }
+    if branch is not None:
+        top_filter["invoice__branch"] = branch
     top_qs = (
         InvoiceLine.objects.for_tenant(tenant)
-        .filter(
-            invoice__status=Invoice.Status.CLOSED,
-            invoice__closed_at__gte=start,
-            invoice__closed_at__lte=end,
-        )
+        .filter(**top_filter)
         .values("name_snapshot")
         .annotate(
             quantity=Coalesce(Sum("quantity"), Decimal("0")),
@@ -124,23 +157,64 @@ def build_day_report(
         for row in top_qs
     ]
 
-    open_orders = (
-        Order.objects.for_tenant(tenant)
-        .filter(
+    voids = OrderLine.objects.for_tenant(tenant).filter(
+        status=OrderLine.Status.VOID,
+        updated_at__gte=start,
+        updated_at__lte=end,
+    )
+    if branch is not None:
+        voids = voids.filter(order__branch=branch)
+    void_agg = voids.aggregate(
+        n=Count("id"),
+        qty=Coalesce(Sum("quantity"), Decimal("0")),
+    )
+
+    shifts = scope_to_branch(
+        StaffShift.objects.for_tenant(tenant).filter(
+            clocked_in_at__gte=start,
+            clocked_in_at__lte=end,
+        ),
+        branch,
+    )
+    shifts_started = shifts.count()
+    shifts_open_now = scope_to_branch(
+        StaffShift.objects.for_tenant(tenant).filter(clocked_out_at__isnull=True),
+        branch,
+    ).count()
+
+    shift_seconds = Decimal("0")
+    for cin, cout in shifts.filter(clocked_out_at__isnull=False).values_list(
+        "clocked_in_at", "clocked_out_at"
+    ):
+        if cin and cout and cout > cin:
+            shift_seconds += Decimal(str((cout - cin).total_seconds()))
+    shift_hours = (shift_seconds / Decimal("3600")).quantize(Decimal("0.01"))
+
+    open_orders = scope_to_branch(
+        Order.objects.for_tenant(tenant).filter(
             status__in=[
                 Order.Status.OPEN,
                 Order.Status.IN_KITCHEN,
                 Order.Status.READY,
                 Order.Status.SERVED,
             ]
-        )
-        .count()
-    )
-    occupied_tables = (
-        Table.objects.for_tenant(tenant)
-        .filter(is_active=True, status=Table.Status.OCCUPIED)
-        .count()
-    )
+        ),
+        branch,
+    ).count()
+    occupied_tables = scope_to_branch(
+        Table.objects.for_tenant(tenant).filter(
+            is_active=True, status=Table.Status.OCCUPIED
+        ),
+        branch,
+    ).count()
+
+    branch_payload = None
+    if branch is not None:
+        branch_payload = {
+            "id": str(branch.id),
+            "code": branch.code,
+            "name": branch.name,
+        }
 
     return {
         "date": end_day.isoformat(),
@@ -148,12 +222,20 @@ def build_day_report(
         "date_to": end_day.isoformat(),
         "timezone": tz_name,
         "currency_code": tenant.currency_code or "INR",
+        "branch": branch_payload,
+        "branch_scope": "branch" if branch is not None else "all",
         "closed_invoices": inv_agg["n"] or 0,
         "sales_total": inv_agg["sales"],
         "tax_total": inv_agg["tax"],
         "subtotal": inv_agg["sub"],
         "payments_by_method": by_method,
         "payments_total": payments_total,
+        "tips_total": tips_total,
+        "voids_count": void_agg["n"] or 0,
+        "voids_qty": void_agg["qty"] or Decimal("0"),
+        "shifts_started": shifts_started,
+        "shifts_open_now": shifts_open_now,
+        "shift_hours": shift_hours,
         "open_orders": open_orders,
         "occupied_tables": occupied_tables,
         "top_items": top_items,

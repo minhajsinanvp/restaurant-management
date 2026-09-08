@@ -8,7 +8,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
-from apps.reporting.services import build_day_report
+from apps.reporting.services import build_day_report, resolve_report_branch
 
 
 def _require_tenant(request):
@@ -41,6 +41,30 @@ def _parse_day(raw: str | None, *, field: str, rid):
         )
 
 
+def _serialize_report(data: dict) -> dict:
+    return {
+        **data,
+        "sales_total": str(data["sales_total"]),
+        "tax_total": str(data["tax_total"]),
+        "subtotal": str(data["subtotal"]),
+        "payments_total": str(data["payments_total"]),
+        "tips_total": str(data["tips_total"]),
+        "voids_qty": str(data["voids_qty"]),
+        "shift_hours": str(data["shift_hours"]),
+        "payments_by_method": {
+            k: str(v) for k, v in data["payments_by_method"].items()
+        },
+        "top_items": [
+            {
+                "name": row["name"],
+                "quantity": str(row["quantity"]),
+                "revenue": str(row["revenue"]),
+            }
+            for row in data["top_items"]
+        ],
+    }
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def day_report(request):
@@ -71,11 +95,15 @@ def day_report(request):
         return to_err
 
     try:
+        branch = resolve_report_branch(
+            tenant=tenant, branch_param=request.query_params.get("branch")
+        )
         data = build_day_report(
             tenant=tenant,
             day=day,
             date_from=date_from,
             date_to=date_to,
+            branch=branch,
         )
     except ValueError as exc:
         return Response(
@@ -83,22 +111,4 @@ def day_report(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    payload = {
-        **data,
-        "sales_total": str(data["sales_total"]),
-        "tax_total": str(data["tax_total"]),
-        "subtotal": str(data["subtotal"]),
-        "payments_total": str(data["payments_total"]),
-        "payments_by_method": {
-            k: str(v) for k, v in data["payments_by_method"].items()
-        },
-        "top_items": [
-            {
-                "name": row["name"],
-                "quantity": str(row["quantity"]),
-                "revenue": str(row["revenue"]),
-            }
-            for row in data["top_items"]
-        ],
-    }
-    return Response(envelope(data=payload, request_id=rid))
+    return Response(envelope(data=_serialize_report(data), request_id=rid))

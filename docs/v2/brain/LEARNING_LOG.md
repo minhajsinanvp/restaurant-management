@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-09 — Reporting v2 (branch-aware)
+
+- `GET /reporting/day/?branch=all|<id|code>` — explicit scope (not `X-Branch-Id`).
+- Adds `tips_total`, `voids_count`/`voids_qty`, `shifts_started`/`shift_hours`/`shifts_open_now`.
+- Admin `/reports`: branch picker + panels; CSV includes branch + tips/voids/shifts.
+- Types: `docs/v2/types/reporting.md`.
+
 ## 2026-09-08 — Multi-branch
 
 - `Branch` under tenant; default `main` on provision; backfill existing rows.

@@ -107,6 +107,8 @@ class DayReportTests(TestCase):
         self.assertEqual(report["date_from"], start.isoformat())
         self.assertEqual(report["date_to"], today.isoformat())
         self.assertEqual(report["closed_invoices"], 1)
+        self.assertEqual(report["branch_scope"], "all")
+        self.assertEqual(report["tips_total"], Decimal("0"))
 
         res = self.client.get(
             f"/api/v1/reporting/day/?from={start.isoformat()}&to={today.isoformat()}",
@@ -116,6 +118,10 @@ class DayReportTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["data"]["closed_invoices"], 1)
         self.assertEqual(res.data["data"]["date_from"], start.isoformat())
+        self.assertEqual(res.data["data"]["branch_scope"], "all")
+        self.assertIn("tips_total", res.data["data"])
+        self.assertIn("voids_count", res.data["data"])
+        self.assertIn("shift_hours", res.data["data"])
 
         inverted = self.client.get(
             f"/api/v1/reporting/day/?from={today.isoformat()}&to={start.isoformat()}",
@@ -130,3 +136,97 @@ class DayReportTests(TestCase):
             HTTP_AUTHORIZATION=f"Token {self.token.key}",
         )
         self.assertEqual(too_wide.status_code, 400)
+
+    def test_branch_scope_and_tips(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.billing.models import Payment
+        from apps.core.branch_services import create_branch, ensure_default_branch
+        from apps.core.models import PlanFeature, StaffShift
+        from apps.core.shift_services import clock_in, clock_out
+        from apps.orders.services import add_order_line, create_order, void_order_line
+        from apps.reporting.services import build_day_report
+
+        PlanFeature.objects.get_or_create(
+            plan=self.tenant.plan,
+            feature_key="tenant.branches",
+            defaults={"enabled": True},
+        )
+        main = ensure_default_branch(tenant=self.tenant)
+        other = create_branch(tenant=self.tenant, code="east", name="East")
+
+        inv_main = create_invoice(tenant=self.tenant, branch=main)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv_main,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        inv_main.refresh_from_db()
+        pay = record_payment(
+            tenant=self.tenant, invoice=inv_main, method="cash", amount=inv_main.total
+        )
+        Payment.objects.filter(pk=pay.pk).update(tip_amount=Decimal("10.00"))
+        close_invoice(tenant=self.tenant, invoice=inv_main)
+
+        inv_east = create_invoice(tenant=self.tenant, branch=other)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv_east,
+            menu_item=self.biryani,
+            quantity=Decimal("2"),
+        )
+        inv_east.refresh_from_db()
+        record_payment(
+            tenant=self.tenant, invoice=inv_east, method="upi", amount=inv_east.total
+        )
+        close_invoice(tenant=self.tenant, invoice=inv_east)
+
+        order = create_order(tenant=self.tenant, branch=main, table_label="T1")
+        line = add_order_line(
+            tenant=self.tenant, order=order, menu_item=self.biryani
+        )
+        void_order_line(tenant=self.tenant, line=line, reason="Guest left")
+
+        shift = clock_in(tenant=self.tenant, user=self.user, branch=main)
+        StaffShift.objects.filter(pk=shift.pk).update(
+            clocked_in_at=timezone.now() - timedelta(minutes=30)
+        )
+        clock_out(tenant=self.tenant, user=self.user)
+
+        all_report = build_day_report(tenant=self.tenant)
+        self.assertEqual(all_report["closed_invoices"], 2)
+        self.assertEqual(all_report["tips_total"], Decimal("10.00"))
+        self.assertEqual(all_report["voids_count"], 1)
+        self.assertEqual(all_report["shifts_started"], 1)
+        self.assertGreaterEqual(all_report["shift_hours"], Decimal("0.40"))
+
+        main_report = build_day_report(tenant=self.tenant, branch=main)
+        self.assertEqual(main_report["branch_scope"], "branch")
+        self.assertEqual(main_report["branch"]["code"], main.code)
+        self.assertEqual(main_report["closed_invoices"], 1)
+        self.assertEqual(main_report["tips_total"], Decimal("10.00"))
+        self.assertEqual(main_report["voids_count"], 1)
+
+        east_report = build_day_report(tenant=self.tenant, branch=other)
+        self.assertEqual(east_report["closed_invoices"], 1)
+        self.assertEqual(east_report["tips_total"], Decimal("0"))
+        self.assertEqual(east_report["voids_count"], 0)
+
+        res = self.client.get(
+            f"/api/v1/reporting/day/?branch={other.code}",
+            HTTP_X_TENANT_SLUG="rptcafe",
+            HTTP_AUTHORIZATION=f"Token {self.token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["closed_invoices"], 1)
+        self.assertEqual(res.data["data"]["branch"]["code"], "east")
+
+        bad = self.client.get(
+            "/api/v1/reporting/day/?branch=nope",
+            HTTP_X_TENANT_SLUG="rptcafe",
+            HTTP_AUTHORIZATION=f"Token {self.token.key}",
+        )
+        self.assertEqual(bad.status_code, 400)

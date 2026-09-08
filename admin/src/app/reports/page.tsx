@@ -7,18 +7,33 @@ import { AdminShell } from "@/components/AdminShell";
 import { api, ApiError } from "@/lib/api";
 import { useAdminSession } from "@/lib/useAdminSession";
 
+type BranchOpt = {
+  id: string;
+  code: string;
+  name: string;
+  is_default: boolean;
+};
+
 type DayReport = {
   date: string;
   date_from: string;
   date_to: string;
   timezone: string;
   currency_code: string;
+  branch: { id: string; code: string; name: string } | null;
+  branch_scope: "all" | "branch";
   closed_invoices: number;
   sales_total: string;
   tax_total: string;
   subtotal: string;
   payments_by_method: { cash: string; upi: string; card: string };
   payments_total: string;
+  tips_total: string;
+  voids_count: number;
+  voids_qty: string;
+  shifts_started: number;
+  shifts_open_now: number;
+  shift_hours: string;
   open_orders: number;
   occupied_tables: number;
   top_items: { name: string; quantity: string; revenue: string }[];
@@ -35,10 +50,15 @@ function csvEscape(value: string | number): string {
 }
 
 function dayReportToCsv(report: DayReport): string {
+  const branchLabel =
+    report.branch_scope === "branch" && report.branch
+      ? `${report.branch.code} (${report.branch.name})`
+      : "all";
   const lines: string[] = [
     ["section", "field", "value"].map(csvEscape).join(","),
     ["meta", "date_from", report.date_from].map(csvEscape).join(","),
     ["meta", "date_to", report.date_to].map(csvEscape).join(","),
+    ["meta", "branch", branchLabel].map(csvEscape).join(","),
     ["meta", "timezone", report.timezone].map(csvEscape).join(","),
     ["meta", "currency", report.currency_code].map(csvEscape).join(","),
     ["sales", "closed_invoices", report.closed_invoices].map(csvEscape).join(","),
@@ -49,6 +69,12 @@ function dayReportToCsv(report: DayReport): string {
     ["payments", "upi", report.payments_by_method.upi].map(csvEscape).join(","),
     ["payments", "card", report.payments_by_method.card].map(csvEscape).join(","),
     ["payments", "payments_total", report.payments_total].map(csvEscape).join(","),
+    ["payments", "tips_total", report.tips_total].map(csvEscape).join(","),
+    ["voids", "count", report.voids_count].map(csvEscape).join(","),
+    ["voids", "qty", report.voids_qty].map(csvEscape).join(","),
+    ["shifts", "started", report.shifts_started].map(csvEscape).join(","),
+    ["shifts", "open_now", report.shifts_open_now].map(csvEscape).join(","),
+    ["shifts", "hours", report.shift_hours].map(csvEscape).join(","),
     ["floor", "open_orders", report.open_orders].map(csvEscape).join(","),
     ["floor", "occupied_tables", report.occupied_tables].map(csvEscape).join(","),
     "",
@@ -67,10 +93,14 @@ function downloadDayCsv(report: DayReport) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
+  const branchPart =
+    report.branch_scope === "branch" && report.branch
+      ? `-${report.branch.code}`
+      : "";
   a.download =
     report.date_from === report.date_to
-      ? `meelmate-day-${report.date_from}.csv`
-      : `meelmate-report-${report.date_from}_${report.date_to}.csv`;
+      ? `meelmate-day-${report.date_from}${branchPart}.csv`
+      : `meelmate-report-${report.date_from}_${report.date_to}${branchPart}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -87,33 +117,43 @@ function monthStart(iso: string): string {
 }
 
 function periodLabel(report: DayReport): string {
-  if (report.date_from === report.date_to) return report.date_from;
-  return `${report.date_from} → ${report.date_to}`;
+  const days =
+    report.date_from === report.date_to
+      ? report.date_from
+      : `${report.date_from} → ${report.date_to}`;
+  if (report.branch_scope === "branch" && report.branch) {
+    return `${days} · ${report.branch.name}`;
+  }
+  return `${days} · all shops`;
 }
 
 export default function ReportsPage() {
   const router = useRouter();
   const session = useAdminSession();
   const [report, setReport] = useState<DayReport | null>(null);
+  const [branches, setBranches] = useState<BranchOpt[]>([]);
+  const [branchFilter, setBranchFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
-    async (from?: string, to?: string) => {
+    async (from?: string, to?: string, branch: string = "all") => {
       setBusy(true);
       setError(null);
       try {
-        let path = "/reporting/day/";
+        const params = new URLSearchParams();
         if (from && to) {
-          path += `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+          params.set("from", from);
+          params.set("to", to);
         } else if (from) {
-          path += `?from=${encodeURIComponent(from)}`;
+          params.set("from", from);
         } else if (to) {
-          path += `?to=${encodeURIComponent(to)}`;
+          params.set("to", to);
         }
-        const data = await api<DayReport>(path);
+        params.set("branch", branch || "all");
+        const data = await api<DayReport>(`/reporting/day/?${params.toString()}`);
         setReport(data);
         setDateFrom(data.date_from);
         setDateTo(data.date_to);
@@ -136,13 +176,26 @@ export default function ReportsPage() {
       router.replace("/login");
       return;
     }
-    void load();
+    void (async () => {
+      try {
+        const list = await api<BranchOpt[]>("/branches/");
+        setBranches(list);
+      } catch {
+        setBranches([]);
+      }
+      await load(undefined, undefined, "all");
+    })();
   }, [load, router, session.ready, session.token]);
 
   function applyRange(from: string, to: string) {
     setDateFrom(from);
     setDateTo(to);
-    void load(from, to);
+    void load(from, to, branchFilter);
+  }
+
+  function onBranchChange(next: string) {
+    setBranchFilter(next);
+    void load(dateFrom || undefined, dateTo || undefined, next);
   }
 
   return (
@@ -160,10 +213,27 @@ export default function ReportsPage() {
           <div>
             <h1>Sales report</h1>
             <p className="muted" style={{ margin: 0 }}>
-              Closed sales in shop timezone. Pick a range (max 93 days) or export CSV.
+              Branch-aware closed sales, tips, voids, shifts. Max 93 days. Export CSV.
             </p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "end", flexWrap: "wrap" }}>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="branch">Branch</label>
+              <select
+                id="branch"
+                value={branchFilter}
+                disabled={busy}
+                onChange={(e) => onBranchChange(e.target.value)}
+              >
+                <option value="all">All shops</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.is_default ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label htmlFor="from">From</label>
               <input
@@ -174,7 +244,7 @@ export default function ReportsPage() {
                 onChange={(e) => {
                   const next = e.target.value;
                   setDateFrom(next);
-                  if (next && dateTo) void load(next, dateTo);
+                  if (next && dateTo) void load(next, dateTo, branchFilter);
                 }}
               />
             </div>
@@ -188,7 +258,7 @@ export default function ReportsPage() {
                 onChange={(e) => {
                   const next = e.target.value;
                   setDateTo(next);
-                  if (dateFrom && next) void load(dateFrom, next);
+                  if (dateFrom && next) void load(dateFrom, next, branchFilter);
                 }}
               />
             </div>
@@ -196,7 +266,7 @@ export default function ReportsPage() {
               type="button"
               className="btn btn-ghost"
               disabled={busy}
-              onClick={() => void load()}
+              onClick={() => void load(undefined, undefined, branchFilter)}
             >
               Today
             </button>
@@ -302,6 +372,12 @@ export default function ReportsPage() {
                   </div>
                 </div>
                 <div>
+                  <div className="stat-label">Tips</div>
+                  <div className="stat-value">
+                    {money(report.currency_code, report.tips_total)}
+                  </div>
+                </div>
+                <div>
                   <div className="stat-label">Payments total</div>
                   <div className="stat-value">
                     {money(report.currency_code, report.payments_total)}
@@ -312,6 +388,39 @@ export default function ReportsPage() {
                 Open orders now: {report.open_orders} · Occupied tables now:{" "}
                 {report.occupied_tables}
               </p>
+            </section>
+          </div>
+
+          <div className="grid-2" style={{ marginTop: "1rem" }}>
+            <section className="panel">
+              <h2>Voids</h2>
+              <div className="stat-grid">
+                <div>
+                  <div className="stat-label">Voided lines</div>
+                  <div className="stat-value">{report.voids_count}</div>
+                </div>
+                <div>
+                  <div className="stat-label">Qty voided</div>
+                  <div className="stat-value">{report.voids_qty}</div>
+                </div>
+              </div>
+            </section>
+            <section className="panel">
+              <h2>Shifts</h2>
+              <div className="stat-grid">
+                <div>
+                  <div className="stat-label">Started in range</div>
+                  <div className="stat-value">{report.shifts_started}</div>
+                </div>
+                <div>
+                  <div className="stat-label">Hours (closed)</div>
+                  <div className="stat-value">{report.shift_hours}</div>
+                </div>
+                <div>
+                  <div className="stat-label">Open now</div>
+                  <div className="stat-value">{report.shifts_open_now}</div>
+                </div>
+              </div>
             </section>
           </div>
 

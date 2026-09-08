@@ -34,8 +34,9 @@ Recommended order:
 7. ~~**Waste logging** (inventory adjust already has waste kind)~~ — done (`docs/v2/types/waste.md`)
 8. ~~**Tips / overpay** on payment~~ — done (`docs/v2/types/tips.md`)
 9. ~~**Multi-branch** (branch_id nullable)~~ — done (`docs/v2/types/branches.md`)
+10. ~~**Reporting v2** (branch-aware + tips/voids/shifts)~~ — done (`docs/v2/types/reporting.md`)
 
-Software backlog complete for cafe ops path. Hardware still deferred (print agent, biometric).
+Cafe ops + reporting v2 complete. Next software candidates: stock receive/purchase, inter-branch transfer. Hardware still deferred (print agent, biometric).
 
 ## When hardware arrives
 
