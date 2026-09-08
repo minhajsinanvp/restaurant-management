@@ -17,5 +17,10 @@ urlpatterns = [
         views.discard,
         name="billing-discard",
     ),
+    path(
+        "invoices/<uuid:invoice_id>/pricing/",
+        views.set_pricing,
+        name="billing-set-pricing",
+    ),
     path("invoices/<uuid:invoice_id>/receipt/", views.receipt, name="billing-receipt"),
 ]

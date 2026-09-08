@@ -197,6 +197,49 @@ button {
   background: var(--chili-deep);
 }
 
+.pricing-box {
+  margin-top: 0.85rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.pricing-box__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+
+.pricing-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.pricing-row label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  min-width: 4.2rem;
+}
+
+.pricing-row select,
+.pricing-row input {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 3px;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+}
+
+.pricing-row input {
+  width: 5.5rem;
+}
+
 .pay-methods {
   display: flex;
   flex-wrap: wrap;

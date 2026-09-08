@@ -19,13 +19,17 @@ Invoice {
   client_uuid: UUID | null    # offline idempotency key (sync)
   currency_code: string
   subtotal: Decimal           # sum of line nets before tax
-  tax_amount: Decimal
-  total: Decimal              # subtotal + tax
+  discount_type / discount_value / discount_amount / discount_reason
+  service_charge_type / service_charge_value / service_charge_amount
+  tax_amount: Decimal         # on (subtotal − discount + service)
+  total: Decimal              # taxable + tax
   notes: string
   closed_at: datetime | null
   created_at / updated_at
 }
 ```
+
+See `docs/v2/types/discounts.md` for pricing math + `POST .../pricing/`.
 
 ## Invoice number (FY series)
 
@@ -102,7 +106,9 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
 - `GET  /api/v1/billing/invoices/<id>/`
 - `POST /api/v1/billing/invoices/<id>/lines/` — add line
 - `POST /api/v1/billing/invoices/<id>/payments/` — record payment
+- `POST /api/v1/billing/invoices/<id>/pricing/` — discount + service charge (open only)
 - `POST /api/v1/billing/invoices/<id>/close/` — close, deduct stock via recipes
+- `POST /api/v1/billing/invoices/<id>/discard/` — void unpaid open bill
 
 ## Close behaviour
 

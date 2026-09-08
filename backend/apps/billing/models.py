@@ -12,6 +12,11 @@ class Invoice(TenantAwareModel):
         CLOSED = "closed", "Closed"
         VOID = "void", "Void"
 
+    class ChargeType(models.TextChoices):
+        NONE = "none", "None"
+        PERCENT = "percent", "Percent"
+        FIXED = "fixed", "Fixed"
+
     number = models.CharField(max_length=32)
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.OPEN
@@ -21,6 +26,21 @@ class Invoice(TenantAwareModel):
     subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    discount_type = models.CharField(
+        max_length=16, choices=ChargeType.choices, default=ChargeType.NONE
+    )
+    discount_value = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    discount_reason = models.CharField(max_length=255, blank=True, default="")
+    service_charge_type = models.CharField(
+        max_length=16, choices=ChargeType.choices, default=ChargeType.NONE
+    )
+    service_charge_value = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0
+    )
+    service_charge_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0
+    )
     notes = models.TextField(blank=True, default="")
     closed_at = models.DateTimeField(null=True, blank=True)
 

@@ -9,6 +9,7 @@ from apps.billing import selectors
 from apps.billing.serializers import (
     InvoiceCreateSerializer,
     InvoiceLineCreateSerializer,
+    InvoicePricingSerializer,
     InvoiceSerializer,
     PaymentCreateSerializer,
 )
@@ -18,6 +19,7 @@ from apps.billing.services import (
     create_invoice,
     discard_open_invoice,
     record_payment,
+    set_invoice_pricing,
 )
 from apps.billing.receipt import build_receipt
 from apps.catalog.models import MenuItem, MenuItemVariant
@@ -187,6 +189,38 @@ def add_payment(request, invoice_id):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+def set_pricing(request, invoice_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = InvoicePricingSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        set_invoice_pricing(tenant=tenant, invoice=inv, **ser.validated_data)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def close(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -271,6 +305,8 @@ def receipt(request, invoice_id):
     payload = {
         **data,
         "subtotal": str(data["subtotal"]),
+        "discount_amount": str(data["discount_amount"]),
+        "service_charge_amount": str(data["service_charge_amount"]),
         "tax_amount": str(data["tax_amount"]),
         "total": str(data["total"]),
         "lines": [

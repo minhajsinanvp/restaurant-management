@@ -55,6 +55,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Close invoice → inventory deduct; `client_uuid` idempotent create
 - Invoice numbers: FY series `2627-0001` (India Apr–Mar, tenant TZ)
 - Split pay: many payments per open invoice; `amount_paid` / `amount_due`; close requires due = 0
+- Discount / service charge: `POST .../pricing/`; types `docs/v2/types/discounts.md`
 - No online payment gateway yet (manual UPI record)
 
 ## Orders / KDS

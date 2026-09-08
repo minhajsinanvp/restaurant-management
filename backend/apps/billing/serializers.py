@@ -45,6 +45,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "client_uuid",
             "currency_code",
             "subtotal",
+            "discount_type",
+            "discount_value",
+            "discount_amount",
+            "discount_reason",
+            "service_charge_type",
+            "service_charge_value",
+            "service_charge_amount",
             "tax_amount",
             "total",
             "amount_paid",
@@ -88,3 +95,21 @@ class PaymentCreateSerializer(serializers.Serializer):
     method = serializers.ChoiceField(choices=Payment.Method.choices)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     reference = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class InvoicePricingSerializer(serializers.Serializer):
+    discount_type = serializers.ChoiceField(
+        choices=Invoice.ChargeType.choices, required=False
+    )
+    discount_value = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False
+    )
+    discount_reason = serializers.CharField(
+        required=False, allow_blank=True, max_length=255
+    )
+    service_charge_type = serializers.ChoiceField(
+        choices=Invoice.ChargeType.choices, required=False
+    )
+    service_charge_value = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False
+    )

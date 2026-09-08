@@ -228,6 +228,13 @@
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
 - Fix: table frees only after invoices **closed** (not on Open bill).
 
+## 2026-09-08 — Discounts / service charge
+
+- Invoice: discount + service charge (none|percent|fixed); `POST .../pricing/`
+- Math: tax on (subtotal − discount + service) via weighted line rate
+- Refuse if new total < amount paid. POS open-bill Apply pricing.
+- Types: `docs/v2/types/discounts.md`
+
 ## 2026-09-08 — Void line + reason
 
 - `POST /orders/lines/<id>/void/` `{ reason }` (min 3); `OrderLine.void_reason`.

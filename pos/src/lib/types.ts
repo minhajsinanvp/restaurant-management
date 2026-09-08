@@ -57,6 +57,13 @@ export type Invoice = {
   total: string;
   subtotal: string;
   tax_amount: string;
+  discount_type?: string;
+  discount_value?: string;
+  discount_amount?: string;
+  discount_reason?: string;
+  service_charge_type?: string;
+  service_charge_value?: string;
+  service_charge_amount?: string;
   amount_paid?: string;
   amount_due?: string;
   payments?: InvoicePayment[];

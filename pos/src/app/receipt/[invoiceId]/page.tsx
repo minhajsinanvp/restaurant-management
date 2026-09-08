@@ -23,6 +23,9 @@ type Receipt = {
     line_total: string;
   }[];
   subtotal: string;
+  discount_amount?: string;
+  discount_reason?: string;
+  service_charge_amount?: string;
   tax_amount: string;
   total: string;
   payments: { method: string; amount: string; reference: string }[];
@@ -127,6 +130,27 @@ export default function ReceiptPage() {
                 {receipt.subtotal}
               </span>
             </div>
+            {Number(receipt.discount_amount || 0) > 0 ? (
+              <div>
+                <span>
+                  Discount
+                  {receipt.discount_reason ? ` (${receipt.discount_reason})` : ""}
+                </span>
+                <span>
+                  −{cur}
+                  {receipt.discount_amount}
+                </span>
+              </div>
+            ) : null}
+            {Number(receipt.service_charge_amount || 0) > 0 ? (
+              <div>
+                <span>Service</span>
+                <span>
+                  {cur}
+                  {receipt.service_charge_amount}
+                </span>
+              </div>
+            ) : null}
             <div>
               <span>Tax</span>
               <span>

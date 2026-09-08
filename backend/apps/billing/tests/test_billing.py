@@ -12,6 +12,7 @@ from apps.billing.services import (
     close_invoice,
     create_invoice,
     record_payment,
+    set_invoice_pricing,
 )
 from apps.catalog.models import MenuItem
 from apps.core.services import provision_trial_tenant
@@ -221,3 +222,82 @@ class BillingTests(TestCase):
             OrderLine.objects.get(pk=line.id).invoice_id,
             None,
         )
+
+    def test_discount_and_service_charge_recalc(self):
+        inv = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv,
+            menu_item=self.biryani,
+            quantity=Decimal("2"),
+            tax_rate=Decimal("5.00"),
+        )
+        inv.refresh_from_db()
+        self.assertEqual(inv.subtotal, Decimal("440.00"))
+        self.assertEqual(inv.total, Decimal("462.00"))
+
+        set_invoice_pricing(
+            tenant=self.tenant,
+            invoice=inv,
+            discount_type="percent",
+            discount_value=Decimal("10"),
+            discount_reason="loyalty",
+            service_charge_type="percent",
+            service_charge_value=Decimal("5"),
+        )
+        inv.refresh_from_db()
+        # disc 44 → 396; SC 5% = 19.80; taxable 415.80; tax 20.79; total 436.59
+        self.assertEqual(inv.discount_amount, Decimal("44.00"))
+        self.assertEqual(inv.service_charge_amount, Decimal("19.80"))
+        self.assertEqual(inv.tax_amount, Decimal("20.79"))
+        self.assertEqual(inv.total, Decimal("436.59"))
+        self.assertEqual(inv.discount_reason, "loyalty")
+
+    def test_pricing_api_and_refuse_below_paid(self):
+        from rest_framework.authtoken.models import Token
+
+        inv = create_invoice(tenant=self.tenant)
+        add_invoice_line(
+            tenant=self.tenant,
+            invoice=inv,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+            tax_rate=Decimal("5.00"),
+        )
+        inv.refresh_from_db()
+        # total 231
+        record_payment(
+            tenant=self.tenant, invoice=inv, method="cash", amount=Decimal("200.00")
+        )
+        token = Token.objects.create(user=self.user)
+        # 50% off → total ~115.50 < paid 200 → refuse
+        res = self.client.post(
+            f"/api/v1/billing/invoices/{inv.id}/pricing/",
+            {
+                "discount_type": "percent",
+                "discount_value": "50",
+                "discount_reason": "too much",
+            },
+            format="json",
+            HTTP_X_TENANT_SLUG="billcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 400)
+
+        res_ok = self.client.post(
+            f"/api/v1/billing/invoices/{inv.id}/pricing/",
+            {
+                "discount_type": "fixed",
+                "discount_value": "20",
+                "discount_reason": "vip",
+                "service_charge_type": "none",
+            },
+            format="json",
+            HTTP_X_TENANT_SLUG="billcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        # subtotal 220 − 20 = 200; tax 10; total 210
+        self.assertEqual(res_ok.data["data"]["discount_amount"], "20.00")
+        self.assertEqual(res_ok.data["data"]["total"], "210.00")
+        self.assertEqual(res_ok.data["data"]["amount_due"], "10.00")

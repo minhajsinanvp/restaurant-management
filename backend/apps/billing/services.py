@@ -82,14 +82,151 @@ def _line_amounts(
     return subtotal, tax, total
 
 
+def _compute_charge_amount(
+    *,
+    charge_type: str,
+    charge_value: Decimal,
+    base: Decimal,
+    cap_at_base: bool,
+) -> Decimal:
+    """Percent of base, or fixed ₹. Cap fixed/percent result at base when discounting."""
+    value = charge_value if charge_value >= 0 else Decimal("0")
+    if charge_type == Invoice.ChargeType.NONE or value == 0:
+        return Decimal("0.00")
+    if charge_type == Invoice.ChargeType.PERCENT:
+        if value > Decimal("100"):
+            raise ValueError("Percent must be between 0 and 100")
+        amount = _money(base * (value / Decimal("100")))
+    elif charge_type == Invoice.ChargeType.FIXED:
+        amount = _money(value)
+    else:
+        raise ValueError(f"Unknown charge type: {charge_type}")
+    if cap_at_base and amount > base:
+        amount = _money(base)
+    if amount < 0:
+        amount = Decimal("0.00")
+    return amount
+
+
 def recalculate_invoice(invoice: Invoice) -> Invoice:
     lines = list(invoice.lines.all())
     subtotal = sum((ln.line_subtotal for ln in lines), Decimal("0"))
-    tax = sum((ln.line_tax for ln in lines), Decimal("0"))
-    invoice.subtotal = _money(subtotal)
-    invoice.tax_amount = _money(tax)
-    invoice.total = _money(subtotal + tax)
-    invoice.save(update_fields=["subtotal", "tax_amount", "total", "updated_at"])
+    line_tax_sum = sum((ln.line_tax for ln in lines), Decimal("0"))
+    subtotal = _money(subtotal)
+    line_tax_sum = _money(line_tax_sum)
+
+    discount_amount = _compute_charge_amount(
+        charge_type=invoice.discount_type,
+        charge_value=invoice.discount_value or Decimal("0"),
+        base=subtotal,
+        cap_at_base=True,
+    )
+    after_discount = _money(subtotal - discount_amount)
+    service_amount = _compute_charge_amount(
+        charge_type=invoice.service_charge_type,
+        charge_value=invoice.service_charge_value or Decimal("0"),
+        base=after_discount,
+        cap_at_base=False,
+    )
+
+    taxable = _money(after_discount + service_amount)
+    if subtotal > 0:
+        rate = line_tax_sum / subtotal
+        tax = _money(taxable * rate)
+    else:
+        tax = Decimal("0.00")
+
+    invoice.subtotal = subtotal
+    invoice.discount_amount = discount_amount
+    invoice.service_charge_amount = service_amount
+    invoice.tax_amount = tax
+    invoice.total = _money(taxable + tax)
+    invoice.save(
+        update_fields=[
+            "subtotal",
+            "discount_amount",
+            "service_charge_amount",
+            "tax_amount",
+            "total",
+            "updated_at",
+        ]
+    )
+    return invoice
+
+
+@transaction.atomic
+def set_invoice_pricing(
+    *,
+    tenant: Tenant,
+    invoice: Invoice,
+    discount_type: str | None = None,
+    discount_value: Decimal | None = None,
+    discount_reason: str | None = None,
+    service_charge_type: str | None = None,
+    service_charge_value: Decimal | None = None,
+) -> Invoice:
+    if invoice.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    if invoice.status != Invoice.Status.OPEN:
+        raise ValueError("Invoice is not open")
+
+    update_fields: list[str] = []
+    if discount_type is not None:
+        if discount_type not in Invoice.ChargeType.values:
+            raise ValueError("Invalid discount_type")
+        invoice.discount_type = discount_type
+        update_fields.append("discount_type")
+        if discount_type == Invoice.ChargeType.NONE:
+            invoice.discount_value = Decimal("0")
+            update_fields.append("discount_value")
+    if discount_value is not None and (
+        discount_type is None or discount_type != Invoice.ChargeType.NONE
+    ):
+        if discount_value < 0:
+            raise ValueError("discount_value must be ≥ 0")
+        if (
+            (discount_type or invoice.discount_type) == Invoice.ChargeType.PERCENT
+            and discount_value > Decimal("100")
+        ):
+            raise ValueError("Percent must be between 0 and 100")
+        invoice.discount_value = discount_value
+        update_fields.append("discount_value")
+    if discount_reason is not None:
+        invoice.discount_reason = discount_reason.strip()[:255]
+        update_fields.append("discount_reason")
+
+    if service_charge_type is not None:
+        if service_charge_type not in Invoice.ChargeType.values:
+            raise ValueError("Invalid service_charge_type")
+        invoice.service_charge_type = service_charge_type
+        update_fields.append("service_charge_type")
+        if service_charge_type == Invoice.ChargeType.NONE:
+            invoice.service_charge_value = Decimal("0")
+            update_fields.append("service_charge_value")
+    if service_charge_value is not None and (
+        service_charge_type is None
+        or service_charge_type != Invoice.ChargeType.NONE
+    ):
+        if service_charge_value < 0:
+            raise ValueError("service_charge_value must be ≥ 0")
+        if (
+            (service_charge_type or invoice.service_charge_type)
+            == Invoice.ChargeType.PERCENT
+            and service_charge_value > Decimal("100")
+        ):
+            raise ValueError("Percent must be between 0 and 100")
+        invoice.service_charge_value = service_charge_value
+        update_fields.append("service_charge_value")
+
+    if update_fields:
+        invoice.save(update_fields=[*update_fields, "updated_at"])
+
+    invoice = recalculate_invoice(invoice)
+    paid = invoice_amount_paid(invoice)
+    if paid > invoice.total:
+        raise ValueError(
+            f"New total {invoice.total} is below amount paid {paid} — reduce payments first"
+        )
     return invoice
 
 

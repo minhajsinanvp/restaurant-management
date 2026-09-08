@@ -41,7 +41,29 @@ export default function TicketPage() {
     null,
   );
   const [voidReason, setVoidReason] = useState("");
+  const [discType, setDiscType] = useState<"none" | "percent" | "fixed">("none");
+  const [discValue, setDiscValue] = useState("");
+  const [discReason, setDiscReason] = useState("");
+  const [scType, setScType] = useState<"none" | "percent" | "fixed">("none");
+  const [scValue, setScValue] = useState("");
   const session = usePosSession();
+
+  function syncPricingForm(inv: Invoice) {
+    const dt = (inv.discount_type as "none" | "percent" | "fixed") || "none";
+    const st =
+      (inv.service_charge_type as "none" | "percent" | "fixed") || "none";
+    setDiscType(dt);
+    setDiscValue(
+      dt === "none" ? "" : String(inv.discount_value ?? "").replace(/\.00$/, ""),
+    );
+    setDiscReason(inv.discount_reason || "");
+    setScType(st);
+    setScValue(
+      st === "none"
+        ? ""
+        : String(inv.service_charge_value ?? "").replace(/\.00$/, ""),
+    );
+  }
 
   const load = useCallback(async () => {
     if (!orderId) return;
@@ -62,6 +84,7 @@ export default function TicketPage() {
         if (inv.status === "open") {
           setInvoice(inv);
           setPayAmount(inv.amount_due ?? inv.total);
+          syncPricingForm(inv);
           setNote(
             unbilled.length > 0
               ? `Open bill ${inv.number} — pay & close, then bill remaining ${unbilled.length} item(s)`
@@ -263,7 +286,39 @@ export default function TicketPage() {
     const inv = await api<Invoice>(`/billing/invoices/${invoiceId}/`);
     setInvoice(inv);
     setPayAmount(inv.amount_due ?? "0.00");
+    if (inv.status === "open") syncPricingForm(inv);
     return inv;
+  }
+
+  async function applyPricing() {
+    if (!invoice || invoice.status !== "open") return;
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Record<string, string> = {
+        discount_type: discType,
+        discount_reason: discReason.trim(),
+        service_charge_type: scType,
+      };
+      if (discType !== "none") {
+        body.discount_value = discValue.trim() || "0";
+      }
+      if (scType !== "none") {
+        body.service_charge_value = scValue.trim() || "0";
+      }
+      const inv = await api<Invoice>(`/billing/invoices/${invoice.id}/pricing/`, {
+        method: "POST",
+        body,
+      });
+      setInvoice(inv);
+      setPayAmount(inv.amount_due ?? inv.total);
+      syncPricingForm(inv);
+      setNote(`Pricing updated — due ₹${inv.amount_due ?? inv.total}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Pricing update failed");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function billLines(body: { line_ids?: string[]; seat?: string }) {
@@ -720,8 +775,22 @@ export default function TicketPage() {
                   <span>Invoice {invoice.number}</span>
                   <span>₹{invoice.total}</span>
                 </div>
+                {Number(invoice.discount_amount || 0) > 0 ? (
+                  <p className="muted" style={{ margin: "0.25rem 0 0" }}>
+                    Discount −₹{Number(invoice.discount_amount).toFixed(2)}
+                    {invoice.discount_reason
+                      ? ` · ${invoice.discount_reason}`
+                      : ""}
+                  </p>
+                ) : null}
+                {Number(invoice.service_charge_amount || 0) > 0 ? (
+                  <p className="muted" style={{ margin: "0.15rem 0 0" }}>
+                    Service +₹{Number(invoice.service_charge_amount).toFixed(2)}
+                  </p>
+                ) : null}
                 <p className="muted" style={{ marginTop: "0.35rem" }}>
-                  Paid ₹{amountPaid.toFixed(2)} · Due ₹{amountDue.toFixed(2)}
+                  Tax ₹{Number(invoice.tax_amount).toFixed(2)} · Paid ₹
+                  {amountPaid.toFixed(2)} · Due ₹{amountDue.toFixed(2)}
                 </p>
                 {(invoice.payments || []).length > 0 ? (
                   <ul className="lines" style={{ marginTop: "0.5rem" }}>
@@ -738,6 +807,83 @@ export default function TicketPage() {
                     ))}
                   </ul>
                 ) : null}
+              </div>
+            ) : null}
+
+            {invoiceOpen && invoice ? (
+              <div className="pricing-box">
+                <p className="pricing-box__title">Discount / service</p>
+                <div className="pricing-row">
+                  <label htmlFor="disc-type">Discount</label>
+                  <select
+                    id="disc-type"
+                    value={discType}
+                    disabled={busy}
+                    onChange={(e) =>
+                      setDiscType(e.target.value as "none" | "percent" | "fixed")
+                    }
+                  >
+                    <option value="none">None</option>
+                    <option value="percent">Percent %</option>
+                    <option value="fixed">Fixed ₹</option>
+                  </select>
+                  {discType !== "none" ? (
+                    <input
+                      inputMode="decimal"
+                      value={discValue}
+                      disabled={busy}
+                      placeholder={discType === "percent" ? "10" : "50"}
+                      aria-label="Discount value"
+                      onChange={(e) => setDiscValue(e.target.value)}
+                    />
+                  ) : null}
+                </div>
+                {discType !== "none" ? (
+                  <div className="field" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
+                    <label htmlFor="disc-reason">Reason</label>
+                    <input
+                      id="disc-reason"
+                      value={discReason}
+                      disabled={busy}
+                      placeholder="Loyalty, staff, VIP…"
+                      onChange={(e) => setDiscReason(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+                <div className="pricing-row" style={{ marginTop: "0.55rem" }}>
+                  <label htmlFor="sc-type">Service</label>
+                  <select
+                    id="sc-type"
+                    value={scType}
+                    disabled={busy}
+                    onChange={(e) =>
+                      setScType(e.target.value as "none" | "percent" | "fixed")
+                    }
+                  >
+                    <option value="none">None</option>
+                    <option value="percent">Percent %</option>
+                    <option value="fixed">Fixed ₹</option>
+                  </select>
+                  {scType !== "none" ? (
+                    <input
+                      inputMode="decimal"
+                      value={scValue}
+                      disabled={busy}
+                      placeholder={scType === "percent" ? "5" : "20"}
+                      aria-label="Service charge value"
+                      onChange={(e) => setScValue(e.target.value)}
+                    />
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ width: "100%", marginTop: "0.65rem" }}
+                  disabled={busy}
+                  onClick={() => void applyPricing()}
+                >
+                  Apply pricing
+                </button>
               </div>
             ) : null}
 
