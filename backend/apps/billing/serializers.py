@@ -35,6 +35,14 @@ class InvoiceSerializer(serializers.ModelSerializer):
     payments = PaymentSerializer(many=True, read_only=True)
     amount_paid = serializers.SerializerMethodField()
     amount_due = serializers.SerializerMethodField()
+    tax_split_halves = serializers.SerializerMethodField()
+    taxable_value = serializers.SerializerMethodField()
+    gst_total = serializers.SerializerMethodField()
+    gst_rate_percent = serializers.SerializerMethodField()
+    cgst_rate_percent = serializers.SerializerMethodField()
+    sgst_rate_percent = serializers.SerializerMethodField()
+    cgst_amount = serializers.SerializerMethodField()
+    sgst_amount = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -52,7 +60,15 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "service_charge_type",
             "service_charge_value",
             "service_charge_amount",
+            "taxable_value",
             "tax_amount",
+            "gst_total",
+            "gst_rate_percent",
+            "tax_split_halves",
+            "cgst_rate_percent",
+            "sgst_rate_percent",
+            "cgst_amount",
+            "sgst_amount",
             "total",
             "amount_paid",
             "amount_due",
@@ -75,6 +91,46 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
         return str(invoice_amount_due(obj))
 
+    def _tax_disp(self, obj: Invoice) -> dict:
+        from apps.core.tax_services import invoice_tax_display
+
+        cache = getattr(self, "_tax_disp_cache", None)
+        if cache is None:
+            cache = {}
+            setattr(self, "_tax_disp_cache", cache)
+        key = str(obj.pk)
+        if key not in cache:
+            cache[key] = invoice_tax_display(tenant=obj.tenant, invoice=obj)
+        return cache[key]
+
+    def get_tax_split_halves(self, obj: Invoice) -> bool:
+        return bool(self._tax_disp(obj)["tax_split_halves"])
+
+    def get_taxable_value(self, obj: Invoice) -> str:
+        return str(self._tax_disp(obj)["taxable_value"])
+
+    def get_gst_total(self, obj: Invoice) -> str:
+        return str(self._tax_disp(obj)["gst_total"])
+
+    def get_gst_rate_percent(self, obj: Invoice) -> str:
+        return str(self._tax_disp(obj)["gst_rate_percent"])
+
+    def get_cgst_rate_percent(self, obj: Invoice) -> str | None:
+        v = self._tax_disp(obj)["cgst_rate_percent"]
+        return str(v) if v is not None else None
+
+    def get_sgst_rate_percent(self, obj: Invoice) -> str | None:
+        v = self._tax_disp(obj)["sgst_rate_percent"]
+        return str(v) if v is not None else None
+
+    def get_cgst_amount(self, obj: Invoice) -> str | None:
+        v = self._tax_disp(obj)["cgst_amount"]
+        return str(v) if v is not None else None
+
+    def get_sgst_amount(self, obj: Invoice) -> str | None:
+        v = self._tax_disp(obj)["sgst_amount"]
+        return str(v) if v is not None else None
+
 
 class InvoiceCreateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
@@ -87,7 +143,7 @@ class InvoiceLineCreateSerializer(serializers.Serializer):
     variant_id = serializers.UUIDField(required=False, allow_null=True)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, default=1)
     tax_rate = serializers.DecimalField(
-        max_digits=5, decimal_places=2, required=False, default="5.00"
+        max_digits=5, decimal_places=2, required=False, allow_null=True
     )
 
 

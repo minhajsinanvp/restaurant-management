@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from apps.billing.models import Invoice
 from apps.core.models import Tenant
+from apps.core.tax_services import invoice_tax_display
 from apps.orders.models import Order
 
 
@@ -16,6 +17,17 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         .order_by("-created_at")
         .first()
     )
+    if order is None:
+        # Split-bill: invoice linked via OrderLine, not always Order.invoice
+        from apps.orders.models import OrderLine
+
+        line = (
+            OrderLine.objects.for_tenant(tenant)
+            .filter(invoice=invoice)
+            .select_related("order")
+            .first()
+        )
+        order = line.order if line else None
 
     lines = [
         {
@@ -35,6 +47,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         for p in invoice.payments.all()
     ]
 
+    tax_disp = invoice_tax_display(tenant=tenant, invoice=invoice)
+
     return {
         "shop_name": tenant.name,
         "shop_code": tenant.slug,
@@ -49,7 +63,15 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "discount_amount": invoice.discount_amount,
         "discount_reason": invoice.discount_reason or "",
         "service_charge_amount": invoice.service_charge_amount,
+        "taxable_value": tax_disp["taxable_value"],
         "tax_amount": invoice.tax_amount,
+        "gst_total": tax_disp["gst_total"],
+        "gst_rate_percent": tax_disp["gst_rate_percent"],
+        "tax_split_halves": tax_disp["tax_split_halves"],
+        "cgst_rate_percent": tax_disp["cgst_rate_percent"],
+        "sgst_rate_percent": tax_disp["sgst_rate_percent"],
+        "cgst_amount": tax_disp["cgst_amount"],
+        "sgst_amount": tax_disp["sgst_amount"],
         "total": invoice.total,
         "payments": payments,
         "footer": "Thank you — visit again",

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.core import auth_views, staff_views, views
+from apps.core import auth_views, staff_views, tax_views, views
 
 urlpatterns = [
     path("auth/login/", auth_views.login, name="auth-login"),
@@ -15,5 +15,16 @@ urlpatterns = [
         "staff/<uuid:user_id>/password/",
         staff_views.staff_password,
         name="staff-password",
+    ),
+    path("tax-profiles/", tax_views.tax_profiles, name="tax-profiles"),
+    path(
+        "tax-profiles/<uuid:profile_id>/",
+        tax_views.tax_profile_detail,
+        name="tax-profile-detail",
+    ),
+    path(
+        "tax-profiles/<uuid:profile_id>/default/",
+        tax_views.tax_profile_set_default,
+        name="tax-profile-default",
     ),
 ]

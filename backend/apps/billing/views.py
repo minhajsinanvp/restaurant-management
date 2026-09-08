@@ -307,7 +307,22 @@ def receipt(request, invoice_id):
         "subtotal": str(data["subtotal"]),
         "discount_amount": str(data["discount_amount"]),
         "service_charge_amount": str(data["service_charge_amount"]),
+        "taxable_value": str(data["taxable_value"]),
         "tax_amount": str(data["tax_amount"]),
+        "gst_total": str(data["gst_total"]),
+        "gst_rate_percent": str(data["gst_rate_percent"]),
+        "cgst_rate_percent": (
+            str(data["cgst_rate_percent"])
+            if data.get("cgst_rate_percent") is not None
+            else None
+        ),
+        "sgst_rate_percent": (
+            str(data["sgst_rate_percent"])
+            if data.get("sgst_rate_percent") is not None
+            else None
+        ),
+        "cgst_amount": str(data["cgst_amount"]) if data.get("cgst_amount") is not None else None,
+        "sgst_amount": str(data["sgst_amount"]) if data.get("sgst_amount") is not None else None,
         "total": str(data["total"]),
         "lines": [
             {

@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { AdminShell } from "@/components/AdminShell";
 import { api, ApiError } from "@/lib/api";
 import { useAdminSession } from "@/lib/useAdminSession";
-import type { Category, MenuItem, MenuItemVariant } from "@/lib/types";
+import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/types";
 
 export default function MenuPage() {
   const router = useRouter();
   const session = useAdminSession();
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
+  const [taxProfiles, setTaxProfiles] = useState<TaxProfile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -22,6 +23,7 @@ export default function MenuPage() {
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   const [itemCategory, setItemCategory] = useState("");
+  const [itemTaxProfile, setItemTaxProfile] = useState("");
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
 
   const [variantItemId, setVariantItemId] = useState("");
@@ -31,12 +33,14 @@ export default function MenuPage() {
 
   const load = useCallback(async () => {
     try {
-      const [cats, menu] = await Promise.all([
+      const [cats, menu, taxes] = await Promise.all([
         api<Category[]>("/catalog/categories/"),
         api<MenuItem[]>("/catalog/items/"),
+        api<TaxProfile[]>("/tax-profiles/"),
       ]);
       setCategories(cats);
       setItems(menu);
+      setTaxProfiles(taxes);
       setItemCategory((prev) => prev || cats[0]?.id || "");
       setVariantItemId((prev) => prev || menu[0]?.id || "");
       setError(null);
@@ -63,6 +67,7 @@ export default function MenuPage() {
     setItemName("");
     setItemPrice("");
     setItemCategory(categories[0]?.id || "");
+    setItemTaxProfile("");
   }
 
   function resetCatForm() {
@@ -129,6 +134,7 @@ export default function MenuPage() {
             category_id: itemCategory,
             name: itemName.trim(),
             base_price: itemPrice,
+            tax_profile_id: itemTaxProfile || null,
           },
         });
       } else {
@@ -138,6 +144,7 @@ export default function MenuPage() {
             category_id: itemCategory,
             name: itemName.trim(),
             base_price: itemPrice,
+            tax_profile_id: itemTaxProfile || null,
           },
         });
       }
@@ -155,6 +162,7 @@ export default function MenuPage() {
     setItemName(item.name);
     setItemPrice(item.base_price);
     setItemCategory(item.category);
+    setItemTaxProfile(item.tax_profile_id || "");
   }
 
   async function deactivateItem(item: MenuItem) {
@@ -343,6 +351,22 @@ export default function MenuPage() {
                 required
               />
             </div>
+            <div className="field">
+              <label htmlFor="itax">Tax</label>
+              <select
+                id="itax"
+                value={itemTaxProfile}
+                onChange={(e) => setItemTaxProfile(e.target.value)}
+              >
+                <option value="">Shop default</option>
+                {taxProfiles.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.rate_percent}%)
+                    {t.is_default ? " · default" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <button
                 className="btn btn-primary"
@@ -374,6 +398,7 @@ export default function MenuPage() {
               <th>Name</th>
               <th>Category</th>
               <th>Price</th>
+              <th>Tax</th>
               <th />
             </tr>
           </thead>
@@ -387,6 +412,7 @@ export default function MenuPage() {
                     ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
                     : `₹${item.base_price}`}
                 </td>
+                <td className="muted">{item.tax_rate ?? "—"}%</td>
                 <td>
                   <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                     <button

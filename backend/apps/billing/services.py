@@ -259,7 +259,7 @@ def add_invoice_line(
     invoice: Invoice,
     menu_item: MenuItem,
     quantity: Decimal = Decimal("1"),
-    tax_rate: Decimal = Decimal("5.00"),
+    tax_rate: Decimal | None = None,
     variant: MenuItemVariant | None = None,
     skip_stock_check: bool = False,
 ) -> InvoiceLine:
@@ -284,8 +284,14 @@ def add_invoice_line(
         unit_price = menu_item.base_price
         name = menu_item.name
 
+    from apps.core.tax_services import resolve_tax_rate
+
+    resolved_rate = resolve_tax_rate(
+        tenant=tenant, menu_item=menu_item, tax_rate=tax_rate
+    )
+
     subtotal, tax, total = _line_amounts(
-        quantity=quantity, unit_price=unit_price, tax_rate=tax_rate
+        quantity=quantity, unit_price=unit_price, tax_rate=resolved_rate
     )
     line = InvoiceLine.objects.create(
         tenant=tenant,
@@ -295,7 +301,7 @@ def add_invoice_line(
         name_snapshot=name,
         quantity=quantity,
         unit_price=unit_price,
-        tax_rate=tax_rate,
+        tax_rate=resolved_rate,
         line_subtotal=subtotal,
         line_tax=tax,
         line_total=total,

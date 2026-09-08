@@ -228,6 +228,13 @@
 - POS: seat chips on add; checkbox select / Bill seat / Bill all; pay each invoice; remain on ticket if lines left.
 - Fix: table frees only after invoices **closed** (not on Open bill).
 
+## 2026-09-08 — Tax profile (GST slabs)
+
+- `TaxProfile` on tenant: gst_0/5/12/18 seeded; default gst_5.
+- Resolve: item override → default → 5% fallback. `MenuItem.tax_profile`.
+- API: `/api/v1/tax-profiles/` + set default. Admin Tax page + menu tax picker.
+- Receipt CGST/SGST halves when `split_halves`. Types: `tax-profile.md`.
+
 ## 2026-09-08 — Discounts / service charge
 
 - Invoice: discount + service charge (none|percent|fixed); `POST .../pricing/`

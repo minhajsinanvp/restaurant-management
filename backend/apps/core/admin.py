@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from apps.core.models import Plan, PlanFeature, Tenant, User
+from apps.core.models import Plan, PlanFeature, TaxProfile, Tenant, User
 
 
 @admin.register(Plan)
@@ -28,3 +28,17 @@ class UserAdmin(admin.ModelAdmin):
     list_filter = ("role", "is_active", "is_staff")
     search_fields = ("email",)
     ordering = ("email",)
+
+
+@admin.register(TaxProfile)
+class TaxProfileAdmin(admin.ModelAdmin):
+    list_display = (
+        "code",
+        "name",
+        "tenant",
+        "rate_percent",
+        "is_default",
+        "is_active",
+    )
+    list_filter = ("is_default", "is_active")
+    search_fields = ("code", "name")

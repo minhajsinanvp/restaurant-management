@@ -48,6 +48,10 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
 class MenuItemSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     variants = MenuItemVariantSerializer(many=True, read_only=True)
+    tax_profile_id = serializers.PrimaryKeyRelatedField(
+        source="tax_profile", read_only=True, allow_null=True
+    )
+    tax_rate = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -61,6 +65,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "base_price",
             "currency_code",
             "is_veg",
+            "tax_profile_id",
+            "tax_rate",
             "is_active",
             "sort_order",
             "variants",
@@ -68,6 +74,11 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "slug", "created_at", "updated_at")
+
+    def get_tax_rate(self, obj: MenuItem) -> str:
+        from apps.core.tax_services import resolve_tax_rate
+
+        return str(resolve_tax_rate(tenant=obj.tenant, menu_item=obj))
 
 
 class MenuItemCreateSerializer(serializers.Serializer):
@@ -77,6 +88,7 @@ class MenuItemCreateSerializer(serializers.Serializer):
     description = serializers.CharField(required=False, allow_blank=True, default="")
     currency_code = serializers.CharField(required=False, max_length=3)
     is_veg = serializers.BooleanField(required=False, allow_null=True, default=None)
+    tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False, default=0)
 
 
@@ -88,6 +100,7 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     )
     description = serializers.CharField(required=False, allow_blank=True)
     is_veg = serializers.BooleanField(required=False, allow_null=True)
+    tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
 

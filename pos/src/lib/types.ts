@@ -57,6 +57,14 @@ export type Invoice = {
   total: string;
   subtotal: string;
   tax_amount: string;
+  taxable_value?: string;
+  gst_total?: string;
+  gst_rate_percent?: string;
+  tax_split_halves?: boolean;
+  cgst_rate_percent?: string | null;
+  sgst_rate_percent?: string | null;
+  cgst_amount?: string | null;
+  sgst_amount?: string | null;
   discount_type?: string;
   discount_value?: string;
   discount_amount?: string;

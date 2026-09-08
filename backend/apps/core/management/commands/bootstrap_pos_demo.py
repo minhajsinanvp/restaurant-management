@@ -53,6 +53,10 @@ class Command(BaseCommand):
             defaults={"enabled": False},
         )
 
+        from apps.core.tax_services import seed_tax_profiles
+
+        seed_tax_profiles(tenant)
+
         codes = [
             ("T1", "Window 1", 2),
             ("T2", "Window 2", 2),

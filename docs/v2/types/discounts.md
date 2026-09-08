@@ -71,5 +71,4 @@ Omit a side to leave it; send `type: "none"` to clear.
 ## Out of this slice
 
 - Line-level discounts, coupon codes, manager PIN, complimentary items
-- TaxProfile / GST split (CGST/SGST)
 - Tips / overpay

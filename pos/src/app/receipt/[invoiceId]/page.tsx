@@ -26,7 +26,15 @@ type Receipt = {
   discount_amount?: string;
   discount_reason?: string;
   service_charge_amount?: string;
+  taxable_value?: string;
   tax_amount: string;
+  gst_total?: string;
+  gst_rate_percent?: string;
+  tax_split_halves?: boolean;
+  cgst_rate_percent?: string | null;
+  sgst_rate_percent?: string | null;
+  cgst_amount?: string | null;
+  sgst_amount?: string | null;
   total: string;
   payments: { method: string; amount: string; reference: string }[];
   footer: string;
@@ -63,6 +71,50 @@ export default function ReceiptPage() {
   }, [load, router, session.ready, session.token]);
 
   const cur = receipt?.currency_code === "INR" ? "₹" : `${receipt?.currency_code || ""} `;
+
+  const fmtRate = (v?: string | null) => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    if (Number.isNaN(n)) return null;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, "");
+  };
+
+  const taxBlock = (() => {
+    if (!receipt) return null;
+    const tax = Number(receipt.tax_amount);
+    if (!(tax > 0)) return null;
+    const gstRate =
+      fmtRate(receipt.gst_rate_percent) ??
+      (receipt.cgst_rate_percent != null
+        ? String(Number(receipt.cgst_rate_percent) * 2)
+        : "5");
+    let cgst = receipt.cgst_amount;
+    let sgst = receipt.sgst_amount;
+    let cgstRate = fmtRate(receipt.cgst_rate_percent);
+    let sgstRate = fmtRate(receipt.sgst_rate_percent);
+    if (
+      (receipt.tax_split_halves === false && !cgst) ||
+      (cgst == null && (receipt.currency_code || "INR").toUpperCase() === "INR")
+    ) {
+      const half = Math.round((tax / 2) * 100) / 100;
+      cgst = half.toFixed(2);
+      sgst = (tax - half).toFixed(2);
+      const halfRate = Number(gstRate) / 2;
+      cgstRate = fmtRate(String(halfRate));
+      sgstRate = cgstRate;
+    }
+    if (cgst == null || sgst == null) return { mode: "single" as const, tax };
+    return {
+      mode: "split" as const,
+      taxable: receipt.taxable_value ?? receipt.subtotal,
+      gstTotal: receipt.gst_total ?? receipt.tax_amount,
+      gstRate,
+      cgst: Number(cgst).toFixed(2),
+      sgst: Number(sgst).toFixed(2),
+      cgstRate: cgstRate ?? "2.5",
+      sgstRate: sgstRate ?? "2.5",
+    };
+  })();
 
   return (
     <div className="receipt-page">
@@ -123,13 +175,6 @@ export default function ReceiptPage() {
             </tbody>
           </table>
           <div className="totals">
-            <div>
-              <span>Subtotal</span>
-              <span>
-                {cur}
-                {receipt.subtotal}
-              </span>
-            </div>
             {Number(receipt.discount_amount || 0) > 0 ? (
               <div>
                 <span>
@@ -151,15 +196,56 @@ export default function ReceiptPage() {
                 </span>
               </div>
             ) : null}
-            <div>
-              <span>Tax</span>
-              <span>
-                {cur}
-                {receipt.tax_amount}
-              </span>
-            </div>
+            {taxBlock?.mode === "split" ? (
+              <>
+                <div>
+                  <span>Taxable value</span>
+                  <span>
+                    {cur}
+                    {Number(taxBlock.taxable).toFixed(2)}
+                  </span>
+                </div>
+                <div>
+                  <span>GST total @ {taxBlock.gstRate}%</span>
+                  <span>
+                    (+) {cur}
+                    {Number(taxBlock.gstTotal).toFixed(2)}
+                  </span>
+                </div>
+                <div>
+                  <span>SGST ({taxBlock.sgstRate}%)</span>
+                  <span>
+                    {cur}
+                    {taxBlock.sgst}
+                  </span>
+                </div>
+                <div>
+                  <span>CGST ({taxBlock.cgstRate}%)</span>
+                  <span>
+                    {cur}
+                    {taxBlock.cgst}
+                  </span>
+                </div>
+              </>
+            ) : taxBlock?.mode === "single" ? (
+              <div>
+                <span>Tax</span>
+                <span>
+                  {cur}
+                  {receipt.tax_amount}
+                </span>
+              </div>
+            ) : Number(receipt.subtotal) > 0 ? (
+              <div>
+                <span>Subtotal</span>
+                <span>
+                  {cur}
+                  {receipt.subtotal}
+                </span>
+              </div>
+            ) : null}
             <div className="grand">
-              <span>Total</span>
+              <span>Net total</span>
               <span>
                 {cur}
                 {receipt.total}

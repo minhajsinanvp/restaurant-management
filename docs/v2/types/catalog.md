@@ -32,6 +32,7 @@ MenuItem {
   base_price: Decimal       # never float
   currency_code: string     # ISO 4217, default tenant currency
   is_veg: bool | null       # India-friendly; null = unset
+  tax_profile_id: UUID | null  # null → tenant default TaxProfile
   is_active: bool
   sort_order: int
   created_at: datetime

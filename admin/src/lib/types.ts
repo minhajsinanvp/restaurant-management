@@ -25,8 +25,19 @@ export type MenuItem = {
   base_price: string;
   currency_code: string;
   is_veg: boolean | null;
+  tax_profile_id?: string | null;
+  tax_rate?: string;
   is_active: boolean;
   variants: MenuItemVariant[];
+};
+
+export type TaxProfile = {
+  id: string;
+  code: string;
+  name: string;
+  rate_percent: string;
+  is_default: boolean;
+  is_active: boolean;
 };
 
 export type MenuItemVariant = {

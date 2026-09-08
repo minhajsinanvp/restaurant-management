@@ -30,4 +30,7 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
         is_staff=True,
     )
     seed_sample_menu(tenant)
+    from apps.core.tax_services import seed_tax_profiles
+
+    seed_tax_profiles(tenant)
     return tenant

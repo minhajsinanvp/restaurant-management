@@ -157,3 +157,28 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         return f"{self.email}@{self.tenant.slug}"
+
+
+class TaxProfile(TenantAwareModel):
+    """GST / VAT slab — see docs/v2/types/tax-profile.md."""
+
+    code = models.SlugField(max_length=64)
+    name = models.CharField(max_length=128)
+    rate_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    split_halves = models.BooleanField(
+        default=True,
+        help_text="Receipt shows CGST/SGST as half of combined tax",
+    )
+    is_default = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["rate_percent", "code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "code"], name="core_taxprofile_tenant_code_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant.slug}:{self.code}"

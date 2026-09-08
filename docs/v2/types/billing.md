@@ -63,7 +63,7 @@ InvoiceLine {
 }
 ```
 
-Tax model (India now, simple): single `tax_rate` % on line (CGST+SGST combined as one rate for MVP). `TaxProfile` pluggable later.
+Tax model (India): rate from **TaxProfile** slabs (`docs/v2/types/tax-profile.md`). Line stores resolved `tax_rate` snapshot. Combined % for calc; receipt may split CGST/SGST halves.
 
 ## Payment
 

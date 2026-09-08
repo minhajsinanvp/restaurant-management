@@ -35,6 +35,13 @@ class MenuItem(TenantAwareModel):
     base_price = models.DecimalField(max_digits=12, decimal_places=2)
     currency_code = models.CharField(max_length=3, default="INR")
     is_veg = models.BooleanField(null=True, blank=True)
+    tax_profile = models.ForeignKey(
+        "core.TaxProfile",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="menu_items",
+    )
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
 

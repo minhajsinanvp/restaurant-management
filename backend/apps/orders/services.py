@@ -285,7 +285,7 @@ def create_invoice_from_order(
     *,
     tenant: Tenant,
     order: Order,
-    tax_rate: Decimal = Decimal("5.00"),
+    tax_rate: Decimal | None = None,
     line_ids: list | None = None,
     seat: str | None = None,
     filter_by_seat: bool = False,
@@ -309,7 +309,7 @@ def create_invoice_from_order(
     if filter_by_seat:
         qs = qs.filter(seat=(seat or "").strip()[:32])
 
-    lines = list(qs.select_related("menu_item", "variant"))
+    lines = list(qs.select_related("menu_item", "menu_item__tax_profile", "variant"))
     if not lines:
         raise ValueError("No billable lines for selection")
 

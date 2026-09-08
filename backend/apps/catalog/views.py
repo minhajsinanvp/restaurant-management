@@ -159,6 +159,22 @@ def menu_items(request):
             status=status.HTTP_404_NOT_FOUND,
         )
 
+    tax_profile = None
+    if data.get("tax_profile_id"):
+        from apps.core.models import TaxProfile
+
+        try:
+            tax_profile = TaxProfile.objects.for_tenant(tenant).get(
+                pk=data["tax_profile_id"]
+            )
+        except TaxProfile.DoesNotExist:
+            return Response(
+                error_envelope(
+                    code="not_found", message="Tax profile not found", request_id=rid
+                ),
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
     item = create_menu_item(
         tenant=tenant,
         category=category,
@@ -167,6 +183,7 @@ def menu_items(request):
         description=data.get("description", ""),
         currency_code=data.get("currency_code"),
         is_veg=data.get("is_veg"),
+        tax_profile=tax_profile,
         sort_order=data.get("sort_order", 0),
     )
     item = selectors.get_menu_item(tenant, item.id)
@@ -231,6 +248,22 @@ def menu_item_detail(request, item_id):
     for key in ("name", "base_price", "description", "is_veg", "sort_order", "is_active"):
         if key in data:
             fields[key] = data[key]
+    if "tax_profile_id" in data:
+        tid = data["tax_profile_id"]
+        if tid is None:
+            fields["tax_profile"] = None
+        else:
+            from apps.core.models import TaxProfile
+
+            try:
+                fields["tax_profile"] = TaxProfile.objects.for_tenant(tenant).get(pk=tid)
+            except TaxProfile.DoesNotExist:
+                return Response(
+                    error_envelope(
+                        code="not_found", message="Tax profile not found", request_id=rid
+                    ),
+                    status=status.HTTP_404_NOT_FOUND,
+                )
 
     try:
         update_menu_item(tenant=tenant, item=item, fields=fields)

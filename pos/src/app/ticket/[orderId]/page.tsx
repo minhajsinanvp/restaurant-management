@@ -775,23 +775,94 @@ export default function TicketPage() {
                   <span>Invoice {invoice.number}</span>
                   <span>₹{invoice.total}</span>
                 </div>
-                {Number(invoice.discount_amount || 0) > 0 ? (
-                  <p className="muted" style={{ margin: "0.25rem 0 0" }}>
-                    Discount −₹{Number(invoice.discount_amount).toFixed(2)}
-                    {invoice.discount_reason
-                      ? ` · ${invoice.discount_reason}`
-                      : ""}
-                  </p>
-                ) : null}
-                {Number(invoice.service_charge_amount || 0) > 0 ? (
-                  <p className="muted" style={{ margin: "0.15rem 0 0" }}>
-                    Service +₹{Number(invoice.service_charge_amount).toFixed(2)}
-                  </p>
-                ) : null}
-                <p className="muted" style={{ marginTop: "0.35rem" }}>
-                  Tax ₹{Number(invoice.tax_amount).toFixed(2)} · Paid ₹
-                  {amountPaid.toFixed(2)} · Due ₹{amountDue.toFixed(2)}
-                </p>
+                <ul className="lines" style={{ marginTop: "0.45rem" }}>
+                  <li>
+                    <span className="muted">Taxable value</span>
+                    <span>
+                      ₹
+                      {Number(
+                        invoice.taxable_value ?? invoice.subtotal,
+                      ).toFixed(2)}
+                    </span>
+                  </li>
+                  {Number(invoice.discount_amount || 0) > 0 ? (
+                    <li>
+                      <span className="muted">
+                        Discount
+                        {invoice.discount_reason
+                          ? ` · ${invoice.discount_reason}`
+                          : ""}
+                      </span>
+                      <span>−₹{Number(invoice.discount_amount).toFixed(2)}</span>
+                    </li>
+                  ) : null}
+                  {Number(invoice.service_charge_amount || 0) > 0 ? (
+                    <li>
+                      <span className="muted">Service charge</span>
+                      <span>
+                        +₹{Number(invoice.service_charge_amount).toFixed(2)}
+                      </span>
+                    </li>
+                  ) : null}
+                  {Number(invoice.tax_amount) > 0 ? (
+                    <li>
+                      <span className="muted">
+                        GST total
+                        {invoice.gst_rate_percent
+                          ? ` @ ${Number(invoice.gst_rate_percent)}%`
+                          : ""}
+                      </span>
+                      <span>
+                        +₹
+                        {Number(invoice.gst_total ?? invoice.tax_amount).toFixed(
+                          2,
+                        )}
+                      </span>
+                    </li>
+                  ) : null}
+                  {invoice.tax_split_halves !== false &&
+                  invoice.cgst_amount != null &&
+                  Number(invoice.tax_amount) > 0 ? (
+                    <>
+                      <li>
+                        <span className="muted">
+                          SGST
+                          {invoice.sgst_rate_percent != null
+                            ? ` (${Number(invoice.sgst_rate_percent)}%)`
+                            : ""}
+                        </span>
+                        <span>
+                          ₹{Number(invoice.sgst_amount ?? 0).toFixed(2)}
+                        </span>
+                      </li>
+                      <li>
+                        <span className="muted">
+                          CGST
+                          {invoice.cgst_rate_percent != null
+                            ? ` (${Number(invoice.cgst_rate_percent)}%)`
+                            : ""}
+                        </span>
+                        <span>₹{Number(invoice.cgst_amount).toFixed(2)}</span>
+                      </li>
+                    </>
+                  ) : null}
+                  <li>
+                    <span>
+                      <strong>Net total</strong>
+                    </span>
+                    <strong>₹{Number(invoice.total).toFixed(2)}</strong>
+                  </li>
+                  <li>
+                    <span className="muted">Paid</span>
+                    <span>₹{amountPaid.toFixed(2)}</span>
+                  </li>
+                  <li>
+                    <span>
+                      <strong>Due</strong>
+                    </span>
+                    <strong>₹{amountDue.toFixed(2)}</strong>
+                  </li>
+                </ul>
                 {(invoice.payments || []).length > 0 ? (
                   <ul className="lines" style={{ marginTop: "0.5rem" }}>
                     {invoice.payments!.map((p) => (

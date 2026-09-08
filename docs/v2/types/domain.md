@@ -71,10 +71,16 @@ User {
 TaxProfile {
   id: UUID
   tenant_id: UUID
-  code: string             # e.g. "IN_GST"
-  rules: opaque            # GST slabs now; VAT later — same interface
+  code: string              # e.g. "gst_5"
+  name: string
+  rate_percent: Decimal     # combined GST %
+  split_halves: bool        # CGST/SGST display on receipt
+  is_default: bool
+  is_active: bool
 }
 ```
+
+See `docs/v2/types/tax-profile.md`.
 
 ## TenantAware
 

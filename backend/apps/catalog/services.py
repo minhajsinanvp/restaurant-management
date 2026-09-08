@@ -49,10 +49,13 @@ def create_menu_item(
     description: str = "",
     currency_code: str | None = None,
     is_veg: bool | None = None,
+    tax_profile=None,
     sort_order: int = 0,
 ) -> MenuItem:
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
+    if tax_profile is not None and tax_profile.tenant_id != tenant.id:
+        raise ValueError("Tax profile belongs to another tenant")
     return MenuItem.objects.create(
         tenant=tenant,
         category=category,
@@ -62,6 +65,7 @@ def create_menu_item(
         base_price=base_price,
         currency_code=currency_code or tenant.currency_code,
         is_veg=is_veg,
+        tax_profile=tax_profile,
         sort_order=sort_order,
     )
 
@@ -121,6 +125,12 @@ def update_menu_item(
     if "is_veg" in fields:
         item.is_veg = fields["is_veg"]
         update_fields.append("is_veg")
+    if "tax_profile" in fields:
+        profile = fields["tax_profile"]
+        if profile is not None and profile.tenant_id != tenant.id:
+            raise ValueError("Tax profile belongs to another tenant")
+        item.tax_profile = profile
+        update_fields.append("tax_profile")
     if "sort_order" in fields:
         item.sort_order = fields["sort_order"]
         update_fields.append("sort_order")
