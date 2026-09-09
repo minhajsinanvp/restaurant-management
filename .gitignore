@@ -11,6 +11,11 @@ staticfiles/
 .next/
 *.log
 print-agent/config.json
+print-agent/config.yaml
+print-agent/build/
+print-agent/dist/
+print-agent/*.spec
+print-agent/.venv-brew/
 mobile/android/.gradle/
 mobile/ios/Pods/
 env

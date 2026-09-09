@@ -1,5 +1,29 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-09 — Print agent USB (Food Chow)
+
+- Package `print-agent/`: poll `/print-jobs/?status=pending`, render BILL/KOT ESC/POS, USB write, ACK.
+- Lab profile HOIN/Food Chow `0456:0808`; `transport: dry-run|usb`; `--test-page` / `--once`.
+- Paper reverse = blank (manual); self-test FEED+POWER until status red.
+- New printer = config USB ids, not POS rewrite. BT transport deferred.
+- Types: `print-agent.md`.
+
+## 2026-09-09 — Print agent Bluetooth (macOS)
+
+- Food Chow SPP `/dev/cu.BlueToothPrinter` baud 9600; PIN 1234; `transport: auto|bluetooth`.
+- Ghost write: macOS `write()` OK + ACK while paper blank if serial held open or link half-dead.
+- Fix: reopen cu **per job**; optional `bluetooth.address` + `blueutil --connect`.
+- Stop agent before Settings pair; USB preferred when cable present.
+
+## 2026-09-10 — Print agent client packaging
+
+- Cafe clients will not have Python. Plan: PyInstaller/Nuitka binaries per OS → later pkg/exe/deb + Admin download.
+- Keep Python source for lab; USB default for Food Chow; BT later.
+- Types: `print-agent.md` distribution section.
+- macOS arm64 onedir landed: `print-agent/build_macos.sh` → `dist/meelmate-print/` (Homebrew Python venv; pyenv lacks shared libpython).
+- Test droplet plan: `docs/v2/deploy/TEST_DROPLET.md` (`165.22.223.64`) — agent SSH audit-blocked; user deploys.
+
+
 ## 2026-09-09 — Inter-branch stock transfer
 
 - `StockTransfer` + lines; number `XFR-0001`; `transfer_out` / `transfer_in` movements.

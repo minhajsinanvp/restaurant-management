@@ -116,9 +116,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - Types: `docs/v2/types/receipt.md`
 - `GET /api/v1/billing/invoices/<id>/receipt/`
-- POS `/receipt/[invoiceId]` — browser print stand-in for thermal
-- **Hardware-ready (no agent required yet):** `apps.printjobs` queue; see `docs/v2/types/print-jobs.md` + `docs/v2/brain/SOFTWARE_FIRST.md`
-- Lab printer later: FOOD CHOW / HOIN **HOP-H58** — agent on cafe PC polls jobs
+- POS `/receipt/[invoiceId]` — monospace slip layout + **Print** (`window.print`) + Back to floor
+- **Print agent USB:** `print-agent/` polls jobs → ESC/POS Food Chow `0456:0808` (see `print-agent.md`)
 
 ## Offline (POS)
 
@@ -141,9 +140,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Print jobs (queue only)
 
 - App: `apps.printjobs` — enqueue on bill close / kitchen send
-- Types: `docs/v2/types/print-jobs.md`
+- Types: `docs/v2/types/print-jobs.md`, `docs/v2/types/print-agent.md`
 - API: `GET /print-jobs/`, `POST /print-jobs/<id>/ack/`
-- Agent binary deferred until cafe has printer
+- Agent: `print-agent/` (USB ESC/POS; dry-run supported)
 
 ## Software-first
 

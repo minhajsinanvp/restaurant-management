@@ -1,0 +1,24 @@
+# Copy to config.yaml and fill token (never commit config.yaml).
+
+api_base: http://127.0.0.1:8000/api/v1
+tenant_slug: democafe
+token: REPLACE_WITH_DRF_TOKEN
+poll_seconds: 2
+device_label: foodchow-auto
+
+# auto = USB if plugged, else Bluetooth. Or force: usb | bluetooth | dry-run
+transport: auto
+
+usb:
+  vendor_id: 0x0456
+  product_id: 0x0808
+  # macOS Homebrew libusb; leave empty on Linux if in default path
+  libusb_path: /opt/homebrew/lib/libusb-1.0.dylib
+
+bluetooth:
+  # After pair: ls /dev/cu.*  — Food Chow often cu.BlueToothPrinter
+  port: /dev/cu.BlueToothPrinter
+  baudrate: 9600
+  # Optional macOS: blueutil reconnect before each job (avoids ghost writes)
+  address: ""   # e.g. "66:32:E6:DF:1F:FF"
+  settle_seconds: 1.5

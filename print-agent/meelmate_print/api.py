@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from typing import Any
+
+import requests
+
+from meelmate_print.config import AgentConfig
+
+
+class PrintApiError(RuntimeError):
+    pass
+
+
+class PrintApi:
+    def __init__(self, cfg: AgentConfig):
+        self.cfg = cfg
+        self.session = requests.Session()
+        self.session.headers.update(
+            {
+                "Authorization": f"Token {cfg.token}",
+                "X-Tenant-Slug": cfg.tenant_slug,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            }
+        )
+
+    def list_pending(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        url = f"{self.cfg.api_base}/print-jobs/"
+        res = self.session.get(
+            url, params={"status": "pending", "limit": limit}, timeout=30
+        )
+        return self._data(res)
+
+    def ack(
+        self,
+        job_id: str,
+        *,
+        status: str,
+        error_message: str = "",
+        device_label: str = "",
+    ) -> dict[str, Any]:
+        url = f"{self.cfg.api_base}/print-jobs/{job_id}/ack/"
+        body: dict[str, Any] = {"status": status}
+        if error_message:
+            body["error_message"] = error_message
+        if device_label:
+            body["device_label"] = device_label
+        res = self.session.post(url, json=body, timeout=30)
+        return self._data(res)
+
+    def _data(self, res: requests.Response) -> Any:
+        try:
+            payload = res.json()
+        except Exception as exc:
+            raise PrintApiError(f"HTTP {res.status_code}: invalid JSON ({exc})") from exc
+        if res.status_code >= 400 or not payload.get("ok", False):
+            err = payload.get("error") or {}
+            msg = err.get("message") or res.text[:200]
+            raise PrintApiError(f"HTTP {res.status_code}: {msg}")
+        return payload.get("data")

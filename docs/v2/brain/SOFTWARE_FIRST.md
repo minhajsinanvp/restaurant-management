@@ -8,7 +8,7 @@ Hardware integration must **plug into** existing modules via stable contracts be
 
 | Concern | Until | Contract already in code/docs |
 |---------|-------|-------------------------------|
-| Thermal print | Cafe has ESC/POS printer + agent PC | `PrintJob` + `hardware.print` + tenant print prefs |
+| Thermal print | USB agent landed (`print-agent/`); BT later | `PrintJob` + `hardware.print` + tenant print prefs |
 | Biometric HR | Device + vendor API | `User.biometric_ref` + `hr.biometric` feature key |
 | Browser print | Always OK as preview | POS `/receipt/` + `window.print` |
 
@@ -37,12 +37,14 @@ Recommended order:
 10. ~~**Reporting v2** (branch-aware + tips/voids/shifts)~~ — done (`docs/v2/types/reporting.md`)
 11. ~~**Stock receive / purchase**~~ — done (`docs/v2/types/stock-receive.md`)
 12. ~~**Inter-branch stock transfer**~~ — done (`docs/v2/types/stock-transfer.md`)
+13. ~~**Print agent (USB ESC/POS)**~~ — done (`print-agent/`, `docs/v2/types/print-agent.md`)
 
-Cafe ops + inventory receive/transfer complete. Next software candidates: supplier master / PO, offline harden. Hardware still deferred (print agent, biometric).
+Next software candidates: supplier master / PO, offline harden, print-agent Win/Linux binaries, deploy `meelmate.in` (DNS → `165.22.223.64` + Caddy + local USB agent). Biometric still deferred.
 
 ## When hardware arrives
 
-1. **Print agent** (cafe PC): poll `GET /print-jobs/?status=pending`, render ESC/POS from `payload`, `POST .../ack/`
-2. **Biometric:** set `User.biometric_ref`, write `AttendanceEvent` (future app) keyed by that ref — no User PK rewrite
+1. ~~**Print agent** (cafe PC): poll pending jobs, ESC/POS, ack~~ — USB landed in `print-agent/`
+2. **Bluetooth transport** on same agent (optional)
+3. **Biometric:** set `User.biometric_ref`, write `AttendanceEvent` (future app) keyed by that ref — no User PK rewrite
 
 Do **not** call printer from browser or cloud over USB.

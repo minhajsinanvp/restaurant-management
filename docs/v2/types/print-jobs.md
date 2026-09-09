@@ -26,6 +26,20 @@ PrintJob {
 }
 ```
 
+### BILL payload
+
+Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
+
+### KOT payload
+
+```
+{
+  order_number: string
+  table_label: string
+  lines: Array<{ name, quantity, seat?, kitchen_note? }>
+}
+```
+
 ## Tenant prefs (software)
 
 ```
@@ -33,18 +47,20 @@ Tenant.print_bill_on_close: bool   # default true — enqueue BILL on invoice cl
 Tenant.print_kot_on_send: bool     # default true — enqueue KOT on send-kitchen
 ```
 
-## API (agent later)
+## API (agent)
 
-- `GET /api/v1/print-jobs/?status=pending` — auth + tenant
-- `POST /api/v1/print-jobs/<id>/ack/` — `{ status: "printed"|"failed"|"cancelled", error_message?, device_label? }`
+- `GET /api/v1/print-jobs/?status=pending` — auth + `X-Tenant-Slug`
+- `POST /api/v1/print-jobs/<id>/ack/` — `{ status: "printing"|"printed"|"failed"|"cancelled", error_message?, device_label? }`
 
-## Triggers (software now)
+## Triggers
 
-- Invoice close → BILL job if `print_bill_on_close` (payload = receipt)
-- Send kitchen → KOT job if `print_kot_on_send` (payload = fired lines)
+- Invoice close → BILL job if `print_bill_on_close`
+- Send kitchen → KOT job if `print_kot_on_send`
 
-Jobs sit `pending` until agent exists — safe with no printer.
+## Agent
+
+See `docs/v2/types/print-agent.md` + package `print-agent/`.
 
 ## Out of this slice
 
-- Agent binary, ESC/POS bytes, multi-printer routing, reprint UI
+- Multi-printer routing, reprint UI, Bluetooth in agent (transport stub later)
