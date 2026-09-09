@@ -218,6 +218,7 @@ Flow: POS (anywhere) creates jobs on server → Mac agent polls → USB prints.
 6. [ ] Point print-agent `api_base` to HTTPS API + USB
 7. [ ] (Later) deploy POS/Admin behind Caddy; tighten firewall (drop public 8000)
 
-## RAM warning
+**RAM warning**
 
-`s-1vcpu-1gb` is tight. Swap required. Prefer API-only on droplet first; build Win/Linux agent later; add POS containers only if memory OK.
+`s-1vcpu-1gb` is tight. Swap required. Prefer API-only first; then POS/Admin/KDS via Node + Caddy — see `docs/v2/deploy/FRONTENDS.md`.
+
