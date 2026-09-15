@@ -40,8 +40,9 @@ Recommended order:
 13. ~~**Print agent (USB ESC/POS)**~~ — done (`print-agent/`, `docs/v2/types/print-agent.md`)
 14. ~~**Supplier master**~~ — done (`docs/v2/types/suppliers.md`)
 15. ~~**Purchase orders**~~ — done (`docs/v2/types/purchase-orders.md`)
+16. ~~**Offline harden**~~ — done (`docs/v2/types/offline.md` — ReadyTicket, queue UI, pay/close queue)
 
-Next software candidates: offline harden, print-agent Win/Linux binaries. Biometric still deferred.
+Next software candidates: print-agent Win/Linux binaries. Biometric still deferred.
 
 ## When hardware arrives
 

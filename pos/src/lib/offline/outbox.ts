@@ -2,7 +2,12 @@ import { api, ApiError } from "@/lib/api";
 
 import { offlineDb, type OutboxRow } from "./db";
 import { emitOpenedTickets, type OpenedTicket } from "./openedTickets";
-import { clearPendingByClientUuid, clearPendingTable, setPendingTable } from "./pendingTables";
+import {
+  clearPendingByClientUuid,
+  clearPendingTable,
+  setPendingTable,
+} from "./pendingTables";
+import { saveReadyTickets } from "./readyTickets";
 
 export async function enqueueOutbox(entry: {
   client_uuid: string;
@@ -41,7 +46,10 @@ export async function findPendingOrderCreate(
 }
 
 export async function pendingCount(): Promise<number> {
-  return offlineDb.outbox.where("status").anyOf(["pending", "error", "syncing"]).count();
+  return offlineDb.outbox
+    .where("status")
+    .anyOf(["pending", "error", "syncing"])
+    .count();
 }
 
 export async function listPending(): Promise<OutboxRow[]> {
@@ -49,6 +57,28 @@ export async function listPending(): Promise<OutboxRow[]> {
     .where("status")
     .anyOf(["pending", "error"])
     .sortBy("created_at");
+}
+
+export async function listOutboxJobs(): Promise<OutboxRow[]> {
+  return offlineDb.outbox
+    .where("status")
+    .anyOf(["pending", "error", "syncing"])
+    .sortBy("created_at");
+}
+
+export async function retryOutbox(id: number) {
+  await offlineDb.outbox.update(id, { status: "pending", last_error: "" });
+}
+
+export async function dismissOutbox(id: number) {
+  await offlineDb.outbox.delete(id);
+}
+
+export async function retryAllFailed() {
+  const failed = await offlineDb.outbox.where("status").equals("error").toArray();
+  for (const row of failed) {
+    if (row.id) await retryOutbox(row.id);
+  }
 }
 
 function tableIdFromBody(body: unknown): string | null {
@@ -135,6 +165,9 @@ export async function flushOutbox(): Promise<FlushResult> {
   }
 
   await offlineDb.outbox.where("status").equals("done").delete();
+  if (openedTickets.length > 0) {
+    await saveReadyTickets(openedTickets);
+  }
   emitOpenedTickets(openedTickets);
   return { flushed, failed, openedTickets };
 }

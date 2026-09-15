@@ -33,10 +33,19 @@ export type PendingTable = {
   created_at: string;
 };
 
+/** Synced order.create waiting for staff to open ticket (survives leave-floor). */
+export type ReadyTicketRow = {
+  order_id: string;
+  table_id: string | null;
+  client_uuid: string;
+  created_at: string;
+};
+
 class PosOfflineDb extends Dexie {
   outbox!: EntityTable<OutboxRow, "id">;
   cache!: EntityTable<CacheMeta, "id">;
   pendingTables!: EntityTable<PendingTable, "table_id">;
+  readyTickets!: EntityTable<ReadyTicketRow, "order_id">;
 
   constructor() {
     super("meelmate_pos_offline");
@@ -48,6 +57,12 @@ class PosOfflineDb extends Dexie {
       outbox: "++id, status, created_at, client_uuid, table_id, kind",
       cache: "id",
       pendingTables: "table_id, client_uuid",
+    });
+    this.version(3).stores({
+      outbox: "++id, status, created_at, client_uuid, table_id, kind",
+      cache: "id",
+      pendingTables: "table_id, client_uuid",
+      readyTickets: "order_id, client_uuid, created_at",
     });
   }
 }

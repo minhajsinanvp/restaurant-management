@@ -66,7 +66,7 @@ localStorage:
 
 ## Offline (later)
 
-Dexie queue + `apps.sync` ingest. **Slice landed:** see `docs/v2/types/offline.md` (POS cache + outbox).
+Dexie queue + `apps.sync` ingest. **Landed:** see `docs/v2/types/offline.md` (cache, outbox, ReadyTicket, queue UI, pay/close queue).
 
 ## Out of this slice
 

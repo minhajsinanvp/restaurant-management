@@ -2,15 +2,25 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { flushOutbox, pendingCount } from "./outbox";
+import type { OutboxRow } from "@/lib/offline/db";
+import {
+  dismissOutbox,
+  flushOutbox,
+  listOutboxJobs,
+  pendingCount,
+  retryAllFailed,
+  retryOutbox,
+} from "@/lib/offline/outbox";
 
 export function useOfflineStatus() {
   const [online, setOnline] = useState(true);
   const [queued, setQueued] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [jobs, setJobs] = useState<OutboxRow[]>([]);
 
   const refresh = useCallback(async () => {
     setQueued(await pendingCount());
+    setJobs(await listOutboxJobs());
   }, []);
 
   const runFlush = useCallback(async () => {
@@ -23,6 +33,29 @@ export function useOfflineStatus() {
       setSyncing(false);
     }
   }, [refresh]);
+
+  const retryJob = useCallback(
+    async (id: number) => {
+      await retryOutbox(id);
+      await refresh();
+      await runFlush();
+    },
+    [refresh, runFlush],
+  );
+
+  const dismissJob = useCallback(
+    async (id: number) => {
+      await dismissOutbox(id);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  const retryFailed = useCallback(async () => {
+    await retryAllFailed();
+    await refresh();
+    await runFlush();
+  }, [refresh, runFlush]);
 
   useEffect(() => {
     setOnline(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -46,5 +79,15 @@ export function useOfflineStatus() {
     };
   }, [refresh, runFlush]);
 
-  return { online, queued, syncing, refresh, runFlush };
+  return {
+    online,
+    queued,
+    syncing,
+    jobs,
+    refresh,
+    runFlush,
+    retryJob,
+    dismissJob,
+    retryFailed,
+  };
 }

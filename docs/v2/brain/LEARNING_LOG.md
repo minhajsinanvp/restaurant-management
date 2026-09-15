@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-15 — Offline harden (v2)
+
+- ReadyTicket Dexie store — open-after-sync survives leave-floor; floor consumes on mount.
+- Banner **Queue** panel: pending/error list, Retry / Dismiss / Retry failed.
+- Pay + close bill enqueue when invoice already open; bill-create stays online-only.
+- Types: `offline.md` updated.
+
 ## 2026-09-15 — Purchase orders
 
 - `PurchaseOrder` + lines; number `PO-0001`; status draft→ordered→partial|received|cancelled.

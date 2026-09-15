@@ -323,6 +323,9 @@ export default function TicketPage() {
 
   async function billLines(body: { line_ids?: string[]; seat?: string }) {
     if (!order) throw new Error("No order");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      throw new Error("Reconnect to open a bill (needs invoice id from server)");
+    }
     const current = await api<Order>(`/orders/${order.id}/bill/`, {
       method: "POST",
       body,
@@ -390,14 +393,20 @@ export default function TicketPage() {
       if (!(amount > 0) || amount > due + 1e-9) {
         throw new Error(`Enter amount between 0.01 and ${due.toFixed(2)}`);
       }
-      await api(`/billing/invoices/${invoice.id}/payments/`, {
+      const result = await mutateOrQueue({
+        path: `/billing/invoices/${invoice.id}/payments/`,
         method: "POST",
         body: {
           method: payMethod,
           amount: amount.toFixed(2),
           reference: payMethod === "upi" ? upiRef.trim() : "",
         },
+        kind: "billing.pay",
       });
+      if ("queued" in result && result.queued) {
+        setNote("Offline — payment queued. Syncs when online.");
+        return;
+      }
       const next = await refreshInvoice(invoice.id);
       const left = Number(next.amount_due ?? 0);
       setNote(
@@ -438,10 +447,16 @@ export default function TicketPage() {
     setBusy(true);
     setError(null);
     try {
-      await api(`/billing/invoices/${invoice.id}/close/`, {
+      const result = await mutateOrQueue({
+        path: `/billing/invoices/${invoice.id}/close/`,
         method: "POST",
         body: {},
+        kind: "billing.close",
       });
+      if ("queued" in result && result.queued) {
+        setNote("Offline — close bill queued. Syncs when online.");
+        return;
+      }
       await afterInvoiceClosed(invoice.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Close failed");
@@ -458,19 +473,41 @@ export default function TicketPage() {
     try {
       const due = Number(invoice.amount_due ?? invoice.total);
       if (due > 0) {
-        await api(`/billing/invoices/${invoice.id}/payments/`, {
+        const pay = await mutateOrQueue({
+          path: `/billing/invoices/${invoice.id}/payments/`,
           method: "POST",
           body: {
             method: payMethod,
             amount: due.toFixed(2),
             reference: payMethod === "upi" ? upiRef.trim() : "",
           },
+          kind: "billing.pay",
         });
+        if ("queued" in pay && pay.queued) {
+          const closeQ = await mutateOrQueue({
+            path: `/billing/invoices/${invoice.id}/close/`,
+            method: "POST",
+            body: {},
+            kind: "billing.close",
+          });
+          setNote(
+            "queued" in closeQ && closeQ.queued
+              ? "Offline — pay + close queued. Syncs when online."
+              : "Offline — payment queued.",
+          );
+          return;
+        }
       }
-      await api(`/billing/invoices/${invoice.id}/close/`, {
+      const close = await mutateOrQueue({
+        path: `/billing/invoices/${invoice.id}/close/`,
         method: "POST",
         body: {},
+        kind: "billing.close",
       });
+      if ("queued" in close && close.queued) {
+        setNote("Offline — close bill queued. Syncs when online.");
+        return;
+      }
       await afterInvoiceClosed(invoice.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");

@@ -125,9 +125,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - Types: `docs/v2/types/offline.md`
 - Dexie cache (menu/floor) + outbox flush; `client_uuid` on order.create
-- Banner: Offline / queued / Sync now
-- Harden: pending table tile; one create per table (no double-tap queue)
-- Open ticket after sync: flushed `order.create` → `/ticket/<id>` (table + takeaway)
+- Banner: Offline / queued / Sync now + **Queue** panel (retry/dismiss errors)
+- Harden: pending table tile; one create per table; **ReadyTicket** survives leave-floor
+- Open ticket after sync: ReadyTicket + event → `/ticket/<id>`
+- Pay/close queue when invoice already open; bill-create stays online-only
 
 ## Staff
 

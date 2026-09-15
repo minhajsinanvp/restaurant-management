@@ -16,6 +16,7 @@ import {
   type OpenedTicket,
 } from "@/lib/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/offline/pendingTables";
+import { clearReadyTicket, consumeReadyTicket } from "@/lib/offline/readyTickets";
 import { clearSession, getSession, setBranchId } from "@/lib/session";
 import { usePosSession } from "@/lib/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/types";
@@ -153,16 +154,30 @@ export default function FloorPage() {
   }, [load, router, session.ready, session.token]);
 
   useEffect(() => {
+    let cancelled = false;
+    async function openReady() {
+      const ready = await consumeReadyTicket();
+      if (cancelled || !ready) return;
+      setNote("Synced — opening ticket…");
+      void refreshPending();
+      router.push(`/ticket/${ready.orderId}`);
+    }
+    void openReady();
+
     function onOpened(ev: Event) {
       const tickets = (ev as CustomEvent<OpenedTicket[]>).detail;
       if (!tickets?.length) return;
       const first = tickets[0];
+      void clearReadyTicket(first.orderId);
       setNote("Synced — opening ticket…");
       void refreshPending();
       router.push(`/ticket/${first.orderId}`);
     }
     window.addEventListener(TICKETS_OPENED_EVENT, onOpened);
-    return () => window.removeEventListener(TICKETS_OPENED_EVENT, onOpened);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TICKETS_OPENED_EVENT, onOpened);
+    };
   }, [refreshPending, router]);
 
   function holdForTable(tableCode: string) {
