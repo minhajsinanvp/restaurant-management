@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-16 — Roadmap: hardware deferred
+
+- Windows/Linux print-agent binaries + biometric noted **later** (need Win/CI + devices).
+- Next software queue without hardware: offline bill-create → onboarding → low-stock → food cost → expenses → loyalty → SaaS billing → PWA.
+- Types/roadmap: `SOFTWARE_FIRST.md`.
+
 ## 2026-09-15 — Offline harden (v2)
 
 - ReadyTicket Dexie store — open-after-sync survives leave-floor; floor consumes on mount.

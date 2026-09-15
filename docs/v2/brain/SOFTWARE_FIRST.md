@@ -42,12 +42,35 @@ Recommended order:
 15. ~~**Purchase orders**~~ — done (`docs/v2/types/purchase-orders.md`)
 16. ~~**Offline harden**~~ — done (`docs/v2/types/offline.md` — ReadyTicket, queue UI, pay/close queue)
 
-Next software candidates: print-agent Win/Linux binaries. Biometric still deferred.
+### Deferred (need hardware / other OS)
+
+| Item | Why deferred |
+|------|----------------|
+| **Print-agent Windows `.exe`** | Needs Windows (or Win CI/VM) to build + USB printer to verify — **noted for later** |
+| **Print-agent Linux binary** | Needs Linux builder + printer lab |
+| **Bluetooth print polish** | Optional; USB preferred |
+| **Biometric / AttendanceEvent** | Needs device + vendor API |
+
+### Next software candidates (no printer / biometric)
+
+Recommended order:
+
+1. **Offline bill-create** — open invoice while offline (today pay/close only if invoice already exists)
+2. **Trial onboarding checklist** — Admin steps: menu → staff → first sale (`OnboardingStep`)
+3. **Low-stock alerts** — Admin banner + optional day-report / email stub
+4. **Food cost / recipe costing** — sell price vs recipe cost on catalog
+5. **Expenses** — simple cafe expense log (rent, gas, misc) for P&L beside sales
+6. **Customer / loyalty** (light) — phone + points; QR self-order later
+7. **SaaS billing** — Razorpay trial→paid, plan flip via `PlanFeature`
+8. **PWA install** — service worker for POS install-to-home-screen
+
+Biometric and Windows print agent stay out of this queue until hardware/OS is available.
 
 ## When hardware arrives
 
-1. ~~**Print agent** (cafe PC): poll pending jobs, ESC/POS, ack~~ — USB landed in `print-agent/`
-2. **Bluetooth transport** on same agent (optional)
-3. **Biometric:** set `User.biometric_ref`, write `AttendanceEvent` (future app) keyed by that ref — no User PK rewrite
+1. ~~**Print agent** (cafe PC): poll pending jobs, ESC/POS, ack~~ — USB landed in `print-agent/` (macOS binary landed)
+2. **Windows print-agent binary** (build on Windows / CI) — later
+3. **Bluetooth transport** on same agent (optional)
+4. **Biometric:** set `User.biometric_ref`, write `AttendanceEvent` (future app) keyed by that ref — no User PK rewrite
 
 Do **not** call printer from browser or cloud over USB.
