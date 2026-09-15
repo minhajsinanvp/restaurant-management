@@ -22,7 +22,8 @@ StockReceive {
   tenant_id: UUID
   branch_id: UUID
   number: string              # RCV-0001 per tenant
-  supplier_name: string
+  supplier_id: UUID | null    # optional FK — see suppliers.md
+  supplier_name: string       # snapshot / free-text
   reference: string           # vendor invoice / challan
   notes: string
   received_at: datetime
@@ -59,7 +60,8 @@ StockReceiveLine {
 
 ```
 POST body {
-  supplier_name?: string
+  supplier_id?: UUID         # optional Supplier master
+  supplier_name?: string     # free-text or override snapshot
   reference?: string
   notes?: string
   received_at?: datetime     # default now
@@ -80,4 +82,5 @@ Response: receive header + lines (qty, unit_cost, movement_id, stock names).
 
 ## Out of this slice
 
-- Purchase orders / approve workflow, supplier master, GST on purchase, partial receive against PO
+- Purchase orders / approve workflow, GST on purchase, partial receive against PO  
+- Supplier master landed separately: `docs/v2/types/suppliers.md`

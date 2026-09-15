@@ -8,7 +8,13 @@ from rest_framework.response import Response
 from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.inventory import selectors
-from apps.inventory.models import StockItem, StockMovement, StockReceive, StockTransfer
+from apps.inventory.models import (
+    StockItem,
+    StockMovement,
+    StockReceive,
+    StockTransfer,
+    Supplier,
+)
 from apps.inventory.serializers import (
     RecipeComponentCreateSerializer,
     RecipeComponentSerializer,
@@ -20,6 +26,9 @@ from apps.inventory.serializers import (
     StockReceiveSerializer,
     StockTransferCreateSerializer,
     StockTransferSerializer,
+    SupplierCreateSerializer,
+    SupplierSerializer,
+    SupplierUpdateSerializer,
     WasteLogCreateSerializer,
     WasteLogSerializer,
 )
@@ -28,8 +37,10 @@ from apps.inventory.services import (
     create_stock_item,
     create_stock_receive,
     create_stock_transfer,
+    create_supplier,
     link_recipe_component,
     log_waste,
+    update_supplier,
 )
 
 
@@ -370,6 +381,7 @@ def stock_receives(request):
         receive = create_stock_receive(
             tenant=tenant,
             branch=getattr(request, "branch", None),
+            supplier_id=data.get("supplier_id"),
             supplier_name=data.get("supplier_name", ""),
             reference=data.get("reference", ""),
             notes=data.get("notes", ""),
@@ -569,4 +581,119 @@ def recipe_components(request):
     return Response(
         envelope(data=RecipeComponentSerializer(comp).data, request_id=rid),
         status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def suppliers(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        active_raw = (request.query_params.get("active") or "1").strip().lower()
+        if active_raw in ("", "all"):
+            active_only = None
+        elif active_raw in ("0", "false", "no"):
+            active_only = False
+        else:
+            active_only = True
+        qs = selectors.list_suppliers(tenant, active_only=active_only)
+        return Response(
+            envelope(data=SupplierSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = SupplierCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        supplier = create_supplier(
+            tenant=tenant,
+            name=data["name"],
+            code=data.get("code", ""),
+            phone=data.get("phone", ""),
+            email=data.get("email", ""),
+            gstin=data.get("gstin", ""),
+            address=data.get("address", ""),
+            contact_person=data.get("contact_person", ""),
+            notes=data.get("notes", ""),
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data=SupplierSerializer(supplier).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET", "PATCH", "DELETE"])
+@permission_classes([AllowAny])
+def supplier_detail(request, supplier_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    try:
+        supplier = selectors.get_supplier(tenant, supplier_id)
+    except Supplier.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Supplier not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "GET":
+        return Response(
+            envelope(data=SupplierSerializer(supplier).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if request.method == "DELETE":
+        supplier.is_active = False
+        supplier.save(update_fields=["is_active", "updated_at"])
+        return Response(
+            envelope(data=SupplierSerializer(supplier).data, request_id=rid)
+        )
+
+    ser = SupplierUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    try:
+        supplier = update_supplier(supplier, **ser.validated_data)
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data=SupplierSerializer(supplier).data, request_id=rid)
     )

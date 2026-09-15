@@ -227,12 +227,34 @@ class InventoryTests(TestCase):
         self.assertEqual(self.chicken.cost_per_unit, Decimal("180.00"))
         self.assertEqual(rice.qty_on_hand, Decimal("15.000"))
 
+        from apps.inventory.services import create_supplier
+
+        vendor = create_supplier(
+            tenant=self.tenant, name="Amul Dairy", phone="999", gstin="29AAAAA0000A1Z5"
+        )
+        linked = create_stock_receive(
+            tenant=self.tenant,
+            supplier_id=vendor.id,
+            lines=[{"stock_item_id": rice.id, "qty": Decimal("1.000")}],
+        )
+        self.assertEqual(linked.supplier_id, vendor.id)
+        self.assertEqual(linked.supplier_name, "Amul Dairy")
+
         user = User.objects.get(email="owner@invcafe.test")
         token = Token.objects.create(user=user)
         auth = {
             "HTTP_X_TENANT_SLUG": "invcafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
         }
+        res_sup = self.client.post(
+            "/api/v1/inventory/suppliers/",
+            {"name": "Local Veg", "phone": "111"},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(res_sup.status_code, 201, res_sup.content)
+        self.assertEqual(res_sup.json()["data"]["code"], "local-veg")
+
         res = self.client.post(
             "/api/v1/inventory/receives/",
             {
@@ -251,12 +273,12 @@ class InventoryTests(TestCase):
         self.assertEqual(res.status_code, 201, res.data)
         self.assertEqual(res.data["data"]["line_count"], 1)
         rice.refresh_from_db()
-        self.assertEqual(rice.qty_on_hand, Decimal("16.000"))
+        self.assertEqual(rice.qty_on_hand, Decimal("17.000"))
         self.assertEqual(rice.cost_per_unit, Decimal("40.00"))
 
         listed = self.client.get("/api/v1/inventory/receives/", **auth)
         self.assertEqual(listed.status_code, 200)
-        self.assertGreaterEqual(len(listed.data["data"]), 2)
+        self.assertGreaterEqual(len(listed.data["data"]), 3)
 
         empty = self.client.post(
             "/api/v1/inventory/receives/",

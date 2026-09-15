@@ -8,6 +8,7 @@ from apps.inventory.models import (
     StockReceiveLine,
     StockTransfer,
     StockTransferLine,
+    Supplier,
 )
 
 
@@ -46,6 +47,13 @@ class RecipeComponentAdmin(admin.ModelAdmin):
     search_fields = ("menu_item__name", "stock_item__sku")
 
 
+@admin.register(Supplier)
+class SupplierAdmin(admin.ModelAdmin):
+    list_display = ("name", "code", "phone", "gstin", "is_active", "tenant")
+    list_filter = ("is_active",)
+    search_fields = ("name", "code", "phone", "gstin", "email")
+
+
 class StockReceiveLineInline(admin.TabularInline):
     model = StockReceiveLine
     extra = 0
@@ -57,13 +65,14 @@ class StockReceiveLineInline(admin.TabularInline):
 class StockReceiveAdmin(admin.ModelAdmin):
     list_display = (
         "number",
+        "supplier",
         "supplier_name",
         "reference",
         "branch",
         "received_at",
         "tenant",
     )
-    search_fields = ("number", "supplier_name", "reference")
+    search_fields = ("number", "supplier_name", "reference", "supplier__name")
     inlines = [StockReceiveLineInline]
 
 

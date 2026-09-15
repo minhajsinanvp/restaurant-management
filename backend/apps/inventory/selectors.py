@@ -15,6 +15,7 @@ from apps.inventory.models import (
     StockMovement,
     StockReceive,
     StockTransfer,
+    Supplier,
 )
 from apps.inventory.services import waste_estimated_cost
 
@@ -129,7 +130,7 @@ def list_receives(
 ):
     qs = (
         StockReceive.objects.for_tenant(tenant)
-        .select_related("branch")
+        .select_related("branch", "supplier")
         .prefetch_related("lines__stock_item")
         .order_by("-received_at", "-created_at")
     )
@@ -141,10 +142,23 @@ def list_receives(
 def get_receive(tenant: Tenant, receive_id: UUID | str):
     return (
         StockReceive.objects.for_tenant(tenant)
-        .select_related("branch")
+        .select_related("branch", "supplier")
         .prefetch_related("lines__stock_item", "lines__movement")
         .get(pk=receive_id)
     )
+
+
+def list_suppliers(tenant: Tenant, *, active_only: bool | None = True):
+    qs = Supplier.objects.for_tenant(tenant).order_by("name")
+    if active_only is True:
+        qs = qs.filter(is_active=True)
+    elif active_only is False:
+        qs = qs.filter(is_active=False)
+    return qs
+
+
+def get_supplier(tenant: Tenant, supplier_id: UUID | str):
+    return Supplier.objects.for_tenant(tenant).get(pk=supplier_id)
 
 
 def list_transfers(

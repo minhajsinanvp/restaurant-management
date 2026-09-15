@@ -12,7 +12,55 @@ from apps.inventory.models import (
     StockReceiveLine,
     StockTransfer,
     StockTransferLine,
+    Supplier,
 )
+
+
+class SupplierSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Supplier
+        fields = (
+            "id",
+            "name",
+            "code",
+            "phone",
+            "email",
+            "gstin",
+            "address",
+            "contact_person",
+            "notes",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+
+class SupplierCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=255)
+    code = serializers.SlugField(required=False, allow_blank=True, max_length=64)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    gstin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    address = serializers.CharField(required=False, allow_blank=True, max_length=512)
+    contact_person = serializers.CharField(
+        required=False, allow_blank=True, max_length=128
+    )
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=512)
+
+
+class SupplierUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(required=False, max_length=255)
+    code = serializers.SlugField(required=False, allow_blank=True, max_length=64)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    gstin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    address = serializers.CharField(required=False, allow_blank=True, max_length=512)
+    contact_person = serializers.CharField(
+        required=False, allow_blank=True, max_length=128
+    )
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=512)
+    is_active = serializers.BooleanField(required=False)
 
 
 class StockItemSerializer(serializers.ModelSerializer):
@@ -179,6 +227,8 @@ class StockReceiveLineSerializer(serializers.ModelSerializer):
 class StockReceiveSerializer(serializers.ModelSerializer):
     branch_code = serializers.CharField(source="branch.code", read_only=True)
     branch_name = serializers.CharField(source="branch.name", read_only=True)
+    supplier_id = serializers.UUIDField(read_only=True, allow_null=True)
+    supplier_code = serializers.SerializerMethodField()
     lines = StockReceiveLineSerializer(many=True, read_only=True)
     line_count = serializers.SerializerMethodField()
     estimated_total = serializers.SerializerMethodField()
@@ -191,6 +241,8 @@ class StockReceiveSerializer(serializers.ModelSerializer):
             "branch_id",
             "branch_code",
             "branch_name",
+            "supplier_id",
+            "supplier_code",
             "supplier_name",
             "reference",
             "notes",
@@ -201,6 +253,9 @@ class StockReceiveSerializer(serializers.ModelSerializer):
             "created_at",
         )
         read_only_fields = fields
+
+    def get_supplier_code(self, obj: StockReceive) -> str | None:
+        return obj.supplier.code if obj.supplier_id else None
 
     def get_line_count(self, obj: StockReceive) -> int:
         if hasattr(obj, "_prefetched_objects_cache") and "lines" in obj._prefetched_objects_cache:
@@ -230,6 +285,7 @@ class StockReceiveLineCreateSerializer(serializers.Serializer):
 
 
 class StockReceiveCreateSerializer(serializers.Serializer):
+    supplier_id = serializers.UUIDField(required=False, allow_null=True)
     supplier_name = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=255
     )

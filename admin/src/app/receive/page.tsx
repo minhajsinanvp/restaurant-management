@@ -18,6 +18,8 @@ type ReceiveLineDraft = {
 type ReceiveRow = {
   id: string;
   number: string;
+  supplier_id: string | null;
+  supplier_code: string | null;
   supplier_name: string;
   reference: string;
   notes: string;
@@ -33,6 +35,12 @@ type ReceiveRow = {
     qty: string;
     unit_cost: string | null;
   }[];
+};
+
+type SupplierOpt = {
+  id: string;
+  name: string;
+  code: string;
 };
 
 function newLine(stockId = ""): ReceiveLineDraft {
@@ -56,11 +64,13 @@ export default function ReceivePage() {
   const router = useRouter();
   const session = useAdminSession();
   const [items, setItems] = useState<StockItem[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
   const [rows, setRows] = useState<ReceiveRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [supplierId, setSupplierId] = useState("");
   const [supplier, setSupplier] = useState("");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
@@ -68,11 +78,13 @@ export default function ReceivePage() {
 
   const load = useCallback(async () => {
     try {
-      const [stock, receives] = await Promise.all([
+      const [stock, vendorList, receives] = await Promise.all([
         api<StockItem[]>("/inventory/items/"),
+        api<SupplierOpt[]>("/inventory/suppliers/?active=1"),
         api<ReceiveRow[]>("/inventory/receives/?limit=50"),
       ]);
       setItems(stock);
+      setSuppliers(vendorList);
       setRows(receives);
       setLines((prev) => {
         if (prev.length === 1 && !prev[0].stock_item_id && stock[0]) {
@@ -134,6 +146,7 @@ export default function ReceivePage() {
       const created = await api<ReceiveRow>("/inventory/receives/", {
         method: "POST",
         body: {
+          supplier_id: supplierId || null,
           supplier_name: supplier.trim(),
           reference: reference.trim(),
           notes: notes.trim(),
@@ -141,6 +154,7 @@ export default function ReceivePage() {
         },
       });
       setNote(`Posted ${created.number} · ${created.line_count} line(s)`);
+      setSupplierId("");
       setSupplier("");
       setReference("");
       setNotes("");
@@ -168,7 +182,32 @@ export default function ReceivePage() {
         <form onSubmit={onSubmit}>
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="supplier">Supplier</label>
+              <label htmlFor="supplier-pick">Supplier (master)</label>
+              <select
+                id="supplier-pick"
+                value={supplierId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSupplierId(id);
+                  const hit = suppliers.find((s) => s.id === id);
+                  if (hit) setSupplier(hit.name);
+                }}
+                disabled={busy}
+              >
+                <option value="">— Free text / none —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+              <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
+                Manage list on{" "}
+                <a href="/suppliers">Suppliers</a>.
+              </p>
+            </div>
+            <div className="field">
+              <label htmlFor="supplier">Name snapshot / free text</label>
               <input
                 id="supplier"
                 value={supplier}

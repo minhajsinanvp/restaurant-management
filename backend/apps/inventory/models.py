@@ -106,6 +106,32 @@ class RecipeComponent(TenantAwareModel):
         return f"{self.menu_item_id}→{self.stock_item_id}"
 
 
+class Supplier(TenantAwareModel):
+    """Vendor master — docs/v2/types/suppliers.md."""
+
+    name = models.CharField(max_length=255)
+    code = models.SlugField(max_length=64)
+    phone = models.CharField(max_length=32, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    gstin = models.CharField(max_length=20, blank=True, default="")
+    address = models.CharField(max_length=512, blank=True, default="")
+    contact_person = models.CharField(max_length=128, blank=True, default="")
+    notes = models.CharField(max_length=512, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "code"],
+                name="inventory_supplier_tenant_code_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant.slug}:{self.code}"
+
+
 class StockReceive(TenantAwareModel):
     """Vendor delivery / purchase batch — docs/v2/types/stock-receive.md."""
 
@@ -115,6 +141,13 @@ class StockReceive(TenantAwareModel):
         related_name="stock_receives",
     )
     number = models.CharField(max_length=32)
+    supplier = models.ForeignKey(
+        Supplier,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="receives",
+    )
     supplier_name = models.CharField(max_length=255, blank=True, default="")
     reference = models.CharField(max_length=128, blank=True, default="")
     notes = models.CharField(max_length=512, blank=True, default="")

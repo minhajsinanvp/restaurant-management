@@ -15,6 +15,12 @@
 - Fix: reopen cu **per job**; optional `bluetooth.address` + `blueutil --connect`.
 - Stop agent before Settings pair; USB preferred when cable present.
 
+## 2026-09-15 — Supplier master
+
+- `Supplier` tenant model + CRUD `/inventory/suppliers/`; soft-delete via `is_active`.
+- `StockReceive.supplier` optional FK; `supplier_name` snapshot; receive accepts `supplier_id`.
+- Admin `/suppliers` + Receive picker. Types: `suppliers.md`. PO still deferred.
+
 ## 2026-09-10 — Print agent client packaging
 
 - Cafe clients will not have Python. Plan: PyInstaller/Nuitka binaries per OS → later pkg/exe/deb + Admin download.
@@ -22,7 +28,6 @@
 - Types: `print-agent.md` distribution section.
 - macOS arm64 onedir landed: `print-agent/build_macos.sh` → `dist/meelmate-print/` (Homebrew Python venv; pyenv lacks shared libpython).
 - Test droplet plan: `docs/v2/deploy/TEST_DROPLET.md` (`165.22.223.64`) — agent SSH audit-blocked; user deploys.
-
 
 ## 2026-09-09 — Inter-branch stock transfer
 

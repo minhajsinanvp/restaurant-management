@@ -15,6 +15,7 @@ from apps.inventory.models import (
     StockMovement,
     StockReceive,
     StockTransfer,
+    Supplier,
 )
 
 
@@ -35,11 +36,86 @@ def _next_receive_number(tenant: Tenant) -> str:
 
 
 @transaction.atomic
+def create_supplier(
+    *,
+    tenant: Tenant,
+    name: str,
+    code: str = "",
+    phone: str = "",
+    email: str = "",
+    gstin: str = "",
+    address: str = "",
+    contact_person: str = "",
+    notes: str = "",
+) -> Supplier:
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Supplier name required")
+    code = (code or "").strip().lower() or slugify(name)[:64] or "supplier"
+    base = code
+    n = 2
+    while Supplier.objects.for_tenant(tenant).filter(code=code).exists():
+        code = f"{base[:50]}-{n}"
+        n += 1
+    return Supplier.objects.create(
+        tenant=tenant,
+        name=name[:255],
+        code=code[:64],
+        phone=(phone or "").strip()[:32],
+        email=(email or "").strip()[:254],
+        gstin=(gstin or "").strip().upper()[:20],
+        address=(address or "").strip()[:512],
+        contact_person=(contact_person or "").strip()[:128],
+        notes=(notes or "").strip()[:512],
+        is_active=True,
+    )
+
+
+@transaction.atomic
+def update_supplier(supplier: Supplier, **fields) -> Supplier:
+    if "name" in fields and fields["name"] is not None:
+        name = str(fields["name"]).strip()
+        if not name:
+            raise ValueError("Supplier name required")
+        supplier.name = name[:255]
+    if "code" in fields and fields["code"] is not None:
+        code = str(fields["code"]).strip().lower() or slugify(supplier.name)[:64]
+        clash = (
+            Supplier.objects.for_tenant(supplier.tenant)
+            .exclude(pk=supplier.pk)
+            .filter(code=code)
+            .exists()
+        )
+        if clash:
+            raise ValueError(f"Supplier code '{code}' already used")
+        supplier.code = code[:64]
+    for key, maxlen in (
+        ("phone", 32),
+        ("email", 254),
+        ("gstin", 20),
+        ("address", 512),
+        ("contact_person", 128),
+        ("notes", 512),
+    ):
+        if key in fields and fields[key] is not None:
+            val = str(fields[key]).strip()
+            if key == "gstin":
+                val = val.upper()
+            setattr(supplier, key, val[:maxlen])
+    if "is_active" in fields and fields["is_active"] is not None:
+        supplier.is_active = bool(fields["is_active"])
+    supplier.save()
+    return supplier
+
+
+@transaction.atomic
 def create_stock_receive(
     *,
     tenant: Tenant,
     lines: list[dict],
     branch: Branch | None = None,
+    supplier: Supplier | None = None,
+    supplier_id: UUID | str | None = None,
     supplier_name: str = "",
     reference: str = "",
     notes: str = "",
@@ -61,11 +137,28 @@ def create_stock_receive(
 
     branch = branch or ensure_default_branch(tenant=tenant)
     when = received_at or timezone.now()
+
+    if supplier is None and supplier_id:
+        try:
+            supplier = Supplier.objects.for_tenant(tenant).get(pk=supplier_id)
+        except Supplier.DoesNotExist as exc:
+            raise ValueError("Supplier not found") from exc
+    if supplier is not None and supplier.tenant_id != tenant.id:
+        raise ValueError("Supplier belongs to another tenant")
+
+    snap = (supplier_name or "").strip()
+    if supplier is not None and not snap:
+        snap = supplier.name
+    elif supplier is not None and snap:
+        snap = snap
+    # free-text only when no supplier
+
     receive = StockReceive.objects.create(
         tenant=tenant,
         branch=branch,
         number=_next_receive_number(tenant),
-        supplier_name=(supplier_name or "").strip()[:255],
+        supplier=supplier,
+        supplier_name=snap[:255],
         reference=(reference or "").strip()[:128],
         notes=(notes or "").strip()[:512],
         received_at=when,
