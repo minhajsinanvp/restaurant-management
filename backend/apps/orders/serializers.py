@@ -78,3 +78,4 @@ class BillOrderSerializer(serializers.Serializer):
         child=serializers.UUIDField(), required=False, allow_empty=False
     )
     seat = serializers.CharField(required=False, allow_blank=True)
+    client_uuid = serializers.UUIDField(required=False, allow_null=True)

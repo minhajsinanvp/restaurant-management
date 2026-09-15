@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-16 — Offline bill-create
+
+- `POST /orders/<id>/bill/` accepts `client_uuid` → `Invoice.client_uuid` (idempotent replay).
+- POS offline: provisional invoice (`OFFLINE`, estimate tax); queue `order.bill`.
+- Flush rewrites pay/close paths provisional→real id; `invoice-resolved` event refreshes ticket.
+- Types: `offline.md`, `orders.md`.
+
 ## 2026-09-16 — Roadmap: hardware deferred
 
 - Windows/Linux print-agent binaries + biometric noted **later** (need Win/CI + devices).

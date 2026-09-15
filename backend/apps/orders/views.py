@@ -390,6 +390,7 @@ def bill_order(request, order_id):
             line_ids=data.get("line_ids"),
             seat=data.get("seat") if filter_by_seat else None,
             filter_by_seat=filter_by_seat,
+            client_uuid=data.get("client_uuid"),
         )
     except ValueError as exc:
         return Response(

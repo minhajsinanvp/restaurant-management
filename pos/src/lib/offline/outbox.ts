@@ -1,6 +1,7 @@
 import { api, ApiError } from "@/lib/api";
 
 import { offlineDb, type OutboxRow } from "./db";
+import { emitInvoiceResolved } from "./invoiceResolved";
 import { emitOpenedTickets, type OpenedTicket } from "./openedTickets";
 import {
   clearPendingByClientUuid,
@@ -81,6 +82,24 @@ export async function retryAllFailed() {
   }
 }
 
+/** Replace provisional invoice UUID in pending pay/close paths after bill sync. */
+export async function rewriteProvisionalInvoicePaths(
+  provisionalId: string,
+  realInvoiceId: string,
+) {
+  if (!provisionalId || provisionalId === realInvoiceId) return;
+  const jobs = await offlineDb.outbox
+    .where("status")
+    .anyOf(["pending", "error", "syncing"])
+    .toArray();
+  for (const job of jobs) {
+    if (!job.id || !job.path.includes(provisionalId)) continue;
+    await offlineDb.outbox.update(job.id, {
+      path: job.path.split(provisionalId).join(realInvoiceId),
+    });
+  }
+}
+
 function tableIdFromBody(body: unknown): string | null {
   if (body && typeof body === "object" && "table_id" in body) {
     const id = (body as { table_id?: unknown }).table_id;
@@ -92,6 +111,14 @@ function tableIdFromBody(body: unknown): string | null {
 function orderIdFromData(data: unknown): string | null {
   if (data && typeof data === "object" && "id" in data) {
     const id = (data as { id?: unknown }).id;
+    return typeof id === "string" ? id : null;
+  }
+  return null;
+}
+
+function invoiceIdFromOrderData(data: unknown): string | null {
+  if (data && typeof data === "object" && "invoice" in data) {
+    const id = (data as { invoice?: unknown }).invoice;
     return typeof id === "string" ? id : null;
   }
   return null;
@@ -149,6 +176,17 @@ export async function flushOutbox(): Promise<FlushResult> {
             orderId,
             tableId: tid,
             client_uuid: row.client_uuid,
+          });
+        }
+      }
+      if (row.kind === "order.bill") {
+        const realInvoiceId = invoiceIdFromOrderData(data);
+        if (realInvoiceId) {
+          await rewriteProvisionalInvoicePaths(row.client_uuid, realInvoiceId);
+          emitInvoiceResolved({
+            provisionalId: row.client_uuid,
+            invoiceId: realInvoiceId,
+            orderId: orderIdFromData(data),
           });
         }
       }

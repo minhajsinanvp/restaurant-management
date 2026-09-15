@@ -12,6 +12,8 @@ function kindLabel(kind: string) {
       return "Add item";
     case "order.send_kitchen":
       return "Send kitchen";
+    case "order.bill":
+      return "Open bill";
     case "billing.pay":
       return "Payment";
     case "billing.close":

@@ -296,6 +296,7 @@ def create_invoice_from_order(
     line_ids: list | None = None,
     seat: str | None = None,
     filter_by_seat: bool = False,
+    client_uuid: UUID | None = None,
 ) -> Order:
     """Create invoice from unbilled lines. Partial bill when line_ids/seat given."""
     if order.tenant_id != tenant.id:
@@ -304,6 +305,19 @@ def create_invoice_from_order(
         raise ValueError("Cannot bill cancelled order")
     if order.status == Order.Status.BILLED:
         raise ValueError("Order already fully billed")
+
+    if client_uuid:
+        from apps.billing.models import Invoice
+
+        existing = (
+            Invoice.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
+        )
+        if existing:
+            # Idempotent offline replay — do not re-add lines
+            if order.invoice_id != existing.id:
+                order.invoice = existing
+                order.save(update_fields=["invoice", "updated_at"])
+            return order
 
     qs = order.lines.exclude(status=OrderLine.Status.VOID).filter(invoice__isnull=True)
     if line_ids is not None:
@@ -324,6 +338,7 @@ def create_invoice_from_order(
         tenant=tenant,
         notes=f"From order {order.number}",
         branch=order.branch,
+        client_uuid=client_uuid,
     )
     for line in lines:
         add_invoice_line(

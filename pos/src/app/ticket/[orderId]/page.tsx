@@ -9,7 +9,12 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import { api, ApiError } from "@/lib/api";
 import { brand } from "@/lib/brand";
 import { loadCache, saveCache } from "@/lib/offline/cache";
+import {
+  INVOICE_RESOLVED_EVENT,
+  type InvoiceResolved,
+} from "@/lib/offline/invoiceResolved";
 import { mutateOrQueue } from "@/lib/offline/mutate";
+import { newClientUuid } from "@/lib/offline/outbox";
 import { usePosSession } from "@/lib/usePosSession";
 import type { Invoice, MenuItem, Order } from "@/lib/types";
 
@@ -135,6 +140,28 @@ export default function TicketPage() {
     }
     void load();
   }, [load, orderId, router, session.ready, session.token]);
+
+  useEffect(() => {
+    function onResolved(ev: Event) {
+      const detail = (ev as CustomEvent<InvoiceResolved>).detail;
+      if (!detail) return;
+      if (detail.orderId && detail.orderId !== orderId) return;
+      setInvoice((prev) => {
+        if (!prev || prev.id !== detail.provisionalId) return prev;
+        return { ...prev, id: detail.invoiceId, number: prev.number === "OFFLINE" ? "…" : prev.number };
+      });
+      void refreshInvoice(detail.invoiceId)
+        .then((inv) => {
+          setNote(`Bill synced — ${inv.number}`);
+        })
+        .catch(() => {
+          /* still offline after path rewrite */
+        });
+      void load();
+    }
+    window.addEventListener(INVOICE_RESOLVED_EVENT, onResolved);
+    return () => window.removeEventListener(INVOICE_RESOLVED_EVENT, onResolved);
+  }, [load, orderId]);
 
   const lineTotal = useMemo(() => {
     if (!order) return "0.00";
@@ -323,17 +350,68 @@ export default function TicketPage() {
 
   async function billLines(body: { line_ids?: string[]; seat?: string }) {
     if (!order) throw new Error("No order");
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      throw new Error("Reconnect to open a bill (needs invoice id from server)");
-    }
-    const current = await api<Order>(`/orders/${order.id}/bill/`, {
+
+    const pickLines = () => {
+      let lines = order.lines.filter(
+        (l) => l.status !== "void" && !lineHasInvoice(l),
+      );
+      if (body.line_ids) {
+        const set = new Set(body.line_ids);
+        lines = lines.filter((l) => set.has(l.id));
+      }
+      if ("seat" in body) {
+        const seat = (body.seat || "").trim();
+        lines = lines.filter((l) => (l.seat || "") === seat);
+      }
+      return lines;
+    };
+
+    const client_uuid = newClientUuid();
+    const result = await mutateOrQueue<Order>({
+      path: `/orders/${order.id}/bill/`,
       method: "POST",
-      body,
+      body: { ...body, client_uuid },
+      kind: "order.bill",
+      client_uuid,
     });
-    setOrder(current);
+
+    if ("queued" in result && result.queued) {
+      const lines = pickLines();
+      if (lines.length === 0) throw new Error("No billable lines");
+      const subtotal = lines.reduce(
+        (s, l) => s + Number(l.quantity) * Number(l.unit_price),
+        0,
+      );
+      const tax = Math.round(subtotal * 0.05 * 100) / 100;
+      const total = Math.round((subtotal + tax) * 100) / 100;
+      const provisional: Invoice = {
+        id: client_uuid,
+        number: "OFFLINE",
+        status: "open",
+        subtotal: subtotal.toFixed(2),
+        tax_amount: tax.toFixed(2),
+        total: total.toFixed(2),
+        amount_paid: "0.00",
+        amount_due: total.toFixed(2),
+        payments: [],
+      };
+      setOrder({
+        ...order,
+        invoice: client_uuid,
+        lines: order.lines.map((l) =>
+          lines.some((x) => x.id === l.id) ? { ...l, invoice: client_uuid } : l,
+        ),
+      });
+      setSelectedIds(new Set());
+      setInvoice(provisional);
+      setPayAmount(provisional.amount_due ?? provisional.total);
+      return provisional;
+    }
+
+    setOrder(result.data);
     setSelectedIds(new Set());
-    if (!current.invoice) throw new Error("No invoice on order");
-    return refreshInvoice(current.invoice);
+    if (!result.data.invoice) throw new Error("No invoice on order");
+    return refreshInvoice(result.data.invoice);
   }
 
   async function openBillSelected() {
@@ -342,8 +420,12 @@ export default function TicketPage() {
     setError(null);
     setNote(null);
     try {
-      await billLines({ line_ids: Array.from(selectedIds) });
-      setNote("Bill open — add payments, then close");
+      const inv = await billLines({ line_ids: Array.from(selectedIds) });
+      setNote(
+        inv.number === "OFFLINE"
+          ? "Offline bill (estimate) — pay/close queues until sync"
+          : "Bill open — add payments, then close",
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {
@@ -357,8 +439,12 @@ export default function TicketPage() {
     setError(null);
     setNote(null);
     try {
-      await billLines({ seat });
-      setNote(`Bill open for seat ${seat || "—"}`);
+      const inv = await billLines({ seat });
+      setNote(
+        inv.number === "OFFLINE"
+          ? `Offline bill for seat ${seat || "—"} — syncs when online`
+          : `Bill open for seat ${seat || "—"}`,
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {
@@ -372,8 +458,12 @@ export default function TicketPage() {
     setError(null);
     setNote(null);
     try {
-      await billLines({});
-      setNote("Full bill open — add payments, then close");
+      const inv = await billLines({});
+      setNote(
+        inv.number === "OFFLINE"
+          ? "Offline full bill (estimate) — pay/close queues until sync"
+          : "Full bill open — add payments, then close",
+      );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {

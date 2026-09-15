@@ -195,6 +195,54 @@ class OrdersTests(TestCase):
         b = create_order(tenant=self.tenant, client_uuid=cid)
         self.assertEqual(a.id, b.id)
 
+    def test_bill_client_uuid_idempotent(self):
+        import uuid
+
+        from django.contrib.auth import get_user_model
+        from rest_framework.authtoken.models import Token
+
+        order = create_order(tenant=self.tenant, table_label="T-off")
+        add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        cid = uuid.uuid4()
+        User = get_user_model()
+        owner = User.objects.get(email="owner@ordcafe.test")
+        token = Token.objects.create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "ordcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        r1 = self.client.post(
+            f"/api/v1/orders/{order.id}/bill/",
+            {"client_uuid": str(cid)},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(r1.status_code, 200, r1.content)
+        inv1 = r1.json()["data"]["invoice"]
+        r2 = self.client.post(
+            f"/api/v1/orders/{order.id}/bill/",
+            {"client_uuid": str(cid)},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(r2.status_code, 200, r2.content)
+        self.assertEqual(r2.json()["data"]["invoice"], inv1)
+        from apps.billing.models import Invoice
+
+        self.assertEqual(
+            Invoice.objects.for_tenant(self.tenant).filter(client_uuid=cid).count(),
+            1,
+        )
+        self.assertEqual(
+            Invoice.objects.get(pk=inv1).lines.count(),
+            1,
+        )
+
     def test_takeaway_defaults_label_and_list(self):
         order = create_order(tenant=self.tenant)
         self.assertIsNone(order.table_id)

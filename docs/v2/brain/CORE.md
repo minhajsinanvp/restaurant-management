@@ -128,7 +128,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Banner: Offline / queued / Sync now + **Queue** panel (retry/dismiss errors)
 - Harden: pending table tile; one create per table; **ReadyTicket** survives leave-floor
 - Open ticket after sync: ReadyTicket + event → `/ticket/<id>`
-- Pay/close queue when invoice already open; bill-create stays online-only
+- Pay/close queue when invoice already open; bill-create offline via provisional invoice + `client_uuid`
 
 ## Staff
 

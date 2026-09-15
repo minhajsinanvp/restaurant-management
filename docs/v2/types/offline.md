@@ -25,7 +25,7 @@ OutboxEntry {
   method: "POST" | "PATCH"
   path: string                # e.g. "/orders/"
   body: object
-  kind: string                # order.create | order.add_line | order.send_kitchen | billing.pay | billing.close | …
+  kind: string                # order.create | order.bill | billing.pay | …
   status: "pending" | "syncing" | "done" | "error"
   last_error: string
   created_at: datetime
@@ -37,6 +37,12 @@ ReadyTicket {
   client_uuid: UUID
   created_at: datetime
 }
+
+ProvisionalInvoice {
+  id: UUID                    # = bill client_uuid (local only until flush)
+  number: "OFFLINE"
+  totals: estimated from order lines (tax ~5% until server)
+}
 ```
 
 ## Flush
@@ -45,27 +51,28 @@ ReadyTicket {
 2. Replay HTTP with auth + tenant headers  
 3. Also `POST /api/v1/sync/transactions/` with `{ client_uuid, kind, payload }` for server ledger (idempotent)  
 4. Mark done / keep error for retry  
-5. On flushed `order.create` with `open_after_sync`: write **ReadyTicket** (Dexie) + emit event
+5. On flushed `order.create` with `open_after_sync`: write **ReadyTicket** + emit event  
+6. On flushed `order.bill`: map provisional invoice id (`client_uuid`) → real `order.invoice`; rewrite pending pay/close paths; emit invoice-resolved
 
 ## Idempotency
 
 - `order.create` always includes `client_uuid` (server dedups)  
+- `order.bill` includes `client_uuid` → `Invoice.client_uuid` (server dedups)  
 - Other mutations: outbox `client_uuid` recorded in sync ledger; replay once  
-- Invoice create already supports `client_uuid` (bill-from-scratch offline still deferred)
 
 ## UI
 
 - Banner: Offline · N queued · Syncing… · **Queue** expands pending/error list  
-- Error rows: last_error + **Retry** (reset to pending) / **Dismiss**  
+- Error rows: last_error + **Retry** / **Dismiss**  
 - Floor/menu read from cache when offline  
 - Create order / add line / send kitchen enqueue when network fails  
-- **Pending table:** after offline `order.create`, tile shows `pending`; second tap ignored (one outbox job per table)
-- **Open after sync:** ReadyTicket consumed on floor mount + live event → `/ticket/<id>` (survives leave-floor)
-- **Pay / close:** if invoice already open, queue `billing.pay` / `billing.close` when offline; after sync staff reopens ticket or receipt when online
-- **Bill open** (create invoice) requires online — need server invoice id
+- **Pending table:** one outbox `order.create` per table  
+- **Open after sync:** ReadyTicket → `/ticket/<id>`  
+- **Bill open offline:** provisional invoice + queue `order.bill`; pay/close may queue against provisional id (rewritten on flush)  
+- **Pay / close:** queue when offline (real or provisional invoice id)
 
 ## Out of this slice
 
 - Full conflict UI / stock oversell reconciliation UI  
-- Offline bill-create (open invoice from order while offline)  
+- Exact GST on provisional totals (estimate only)  
 - KDS offline, service worker PWA install, background SyncManager

@@ -70,7 +70,7 @@ OrderLine {
 - `POST /api/v1/orders/lines/<id>/void/` — `{ reason }` (see `void-line.md`)
 - `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`
 - `GET /api/v1/orders/kds/` — kitchen queue
-- `POST /api/v1/orders/<id>/bill/` — optional `{ line_ids?, seat? }` (see `split-bill.md`)
+- `POST /api/v1/orders/<id>/bill/` — optional `{ line_ids?, seat?, client_uuid? }` (offline idempotent; see `split-bill.md`, `offline.md`)
 
 ## Out of this slice
 
