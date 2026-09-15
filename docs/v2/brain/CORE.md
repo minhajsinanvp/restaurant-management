@@ -50,6 +50,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Receive: `GET/POST /inventory/receives/` — multi-line purchase; Admin `/receive`; types `stock-receive.md`
 - Transfer: `GET/POST /inventory/transfers/` — inter-branch; Admin `/transfer`; types `stock-transfer.md`
 - Suppliers: `GET/POST/PATCH/DELETE /inventory/suppliers/` — vendor master; Admin `/suppliers`; types `suppliers.md`
+- Purchase orders: `GET/POST /inventory/purchase-orders/` + `.../order/` + `.../cancel/`; receive via `purchase_order_id`; Admin `/purchase-orders`; types `purchase-orders.md`
 - `GET /inventory/items/?branch=` — list stock for explicit branch (transfer UI)
 - Admin `/inventory` — create stock, adjust, recipe links, low-stock banner
 - `GET /inventory/movements/` — ledger history in admin

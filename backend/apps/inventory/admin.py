@@ -1,6 +1,8 @@
 from django.contrib import admin
 
 from apps.inventory.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
     RecipeComponent,
     StockItem,
     StockMovement,
@@ -54,6 +56,33 @@ class SupplierAdmin(admin.ModelAdmin):
     search_fields = ("name", "code", "phone", "gstin", "email")
 
 
+class PurchaseOrderLineInline(admin.TabularInline):
+    model = PurchaseOrderLine
+    extra = 0
+    readonly_fields = (
+        "stock_item",
+        "qty_ordered",
+        "qty_received",
+        "unit_cost",
+    )
+    can_delete = False
+
+
+@admin.register(PurchaseOrder)
+class PurchaseOrderAdmin(admin.ModelAdmin):
+    list_display = (
+        "number",
+        "status",
+        "supplier",
+        "branch",
+        "expected_at",
+        "tenant",
+    )
+    list_filter = ("status",)
+    search_fields = ("number", "reference", "supplier__name")
+    inlines = [PurchaseOrderLineInline]
+
+
 class StockReceiveLineInline(admin.TabularInline):
     model = StockReceiveLine
     extra = 0
@@ -67,6 +96,7 @@ class StockReceiveAdmin(admin.ModelAdmin):
         "number",
         "supplier",
         "supplier_name",
+        "purchase_order",
         "reference",
         "branch",
         "received_at",

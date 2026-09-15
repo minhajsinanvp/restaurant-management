@@ -10,6 +10,8 @@ from django.utils import timezone
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
 from apps.inventory.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
     RecipeComponent,
     StockItem,
     StockMovement,
@@ -130,7 +132,7 @@ def list_receives(
 ):
     qs = (
         StockReceive.objects.for_tenant(tenant)
-        .select_related("branch", "supplier")
+        .select_related("branch", "supplier", "purchase_order")
         .prefetch_related("lines__stock_item")
         .order_by("-received_at", "-created_at")
     )
@@ -142,7 +144,7 @@ def list_receives(
 def get_receive(tenant: Tenant, receive_id: UUID | str):
     return (
         StockReceive.objects.for_tenant(tenant)
-        .select_related("branch", "supplier")
+        .select_related("branch", "supplier", "purchase_order")
         .prefetch_related("lines__stock_item", "lines__movement")
         .get(pk=receive_id)
     )
@@ -159,6 +161,39 @@ def list_suppliers(tenant: Tenant, *, active_only: bool | None = True):
 
 def get_supplier(tenant: Tenant, supplier_id: UUID | str):
     return Supplier.objects.for_tenant(tenant).get(pk=supplier_id)
+
+
+def list_purchase_orders(
+    tenant: Tenant,
+    *,
+    branch: Branch | None = None,
+    status: str | None = None,
+    limit: int = 50,
+):
+    qs = (
+        PurchaseOrder.objects.for_tenant(tenant)
+        .select_related("branch", "supplier")
+        .prefetch_related("lines__stock_item")
+        .order_by("-created_at")
+    )
+    qs = scope_to_branch(qs, branch)
+    if status:
+        statuses = [s.strip() for s in status.split(",") if s.strip()]
+        if len(statuses) == 1:
+            qs = qs.filter(status=statuses[0])
+        elif statuses:
+            qs = qs.filter(status__in=statuses)
+    limit = max(1, min(int(limit or 50), 200))
+    return qs[:limit]
+
+
+def get_purchase_order(tenant: Tenant, po_id: UUID | str):
+    return (
+        PurchaseOrder.objects.for_tenant(tenant)
+        .select_related("branch", "supplier")
+        .prefetch_related("lines__stock_item")
+        .get(pk=po_id)
+    )
 
 
 def list_transfers(

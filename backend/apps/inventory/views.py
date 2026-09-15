@@ -9,6 +9,7 @@ from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.inventory import selectors
 from apps.inventory.models import (
+    PurchaseOrder,
     StockItem,
     StockMovement,
     StockReceive,
@@ -16,6 +17,8 @@ from apps.inventory.models import (
     Supplier,
 )
 from apps.inventory.serializers import (
+    PurchaseOrderCreateSerializer,
+    PurchaseOrderSerializer,
     RecipeComponentCreateSerializer,
     RecipeComponentSerializer,
     StockAdjustSerializer,
@@ -34,12 +37,15 @@ from apps.inventory.serializers import (
 )
 from apps.inventory.services import (
     apply_stock_movement,
+    cancel_purchase_order,
+    create_purchase_order,
     create_stock_item,
     create_stock_receive,
     create_stock_transfer,
     create_supplier,
     link_recipe_component,
     log_waste,
+    mark_purchase_order_ordered,
     update_supplier,
 )
 
@@ -381,6 +387,7 @@ def stock_receives(request):
         receive = create_stock_receive(
             tenant=tenant,
             branch=getattr(request, "branch", None),
+            purchase_order_id=data.get("purchase_order_id"),
             supplier_id=data.get("supplier_id"),
             supplier_name=data.get("supplier_name", ""),
             reference=data.get("reference", ""),
@@ -697,3 +704,171 @@ def supplier_detail(request, supplier_id):
     return Response(
         envelope(data=SupplierSerializer(supplier).data, request_id=rid)
     )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def purchase_orders(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        limit_raw = request.query_params.get("limit") or "50"
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="limit must be int", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        status_filter = (request.query_params.get("status") or "").strip() or None
+        qs = selectors.list_purchase_orders(
+            tenant,
+            branch=getattr(request, "branch", None),
+            status=status_filter,
+            limit=limit,
+        )
+        return Response(
+            envelope(data=PurchaseOrderSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    ser = PurchaseOrderCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        po = create_purchase_order(
+            tenant=tenant,
+            branch=getattr(request, "branch", None),
+            supplier_id=data["supplier_id"],
+            expected_at=data.get("expected_at"),
+            notes=data.get("notes", ""),
+            reference=data.get("reference", ""),
+            created_by=request.user if request.user.is_authenticated else None,
+            lines=list(data["lines"]),
+        )
+    except StockItem.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Stock item not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    po = selectors.get_purchase_order(tenant, po.id)
+    return Response(
+        envelope(data=PurchaseOrderSerializer(po).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def purchase_order_detail(request, po_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    try:
+        po = selectors.get_purchase_order(tenant, po_id)
+    except PurchaseOrder.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Purchase order not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return Response(envelope(data=PurchaseOrderSerializer(po).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def purchase_order_mark_ordered(request, po_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    try:
+        po = selectors.get_purchase_order(tenant, po_id)
+        po = mark_purchase_order_ordered(po)
+    except PurchaseOrder.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Purchase order not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    po = selectors.get_purchase_order(tenant, po.id)
+    return Response(envelope(data=PurchaseOrderSerializer(po).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def purchase_order_cancel(request, po_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    try:
+        po = selectors.get_purchase_order(tenant, po_id)
+        po = cancel_purchase_order(po)
+    except PurchaseOrder.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Purchase order not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    po = selectors.get_purchase_order(tenant, po.id)
+    return Response(envelope(data=PurchaseOrderSerializer(po).data, request_id=rid))

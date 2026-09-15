@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-15 — Purchase orders
+
+- `PurchaseOrder` + lines; number `PO-0001`; status draft→ordered→partial|received|cancelled.
+- Receive against PO via `purchase_order_id`; partial OK; refuse over-receive / off-PO SKUs.
+- API: `/inventory/purchase-orders/` (+ order/cancel); Admin `/purchase-orders` + Receive PO picker.
+- Types: `purchase-orders.md`.
+
 ## 2026-09-09 — Print agent USB (Food Chow)
 
 - Package `print-agent/`: poll `/print-jobs/?status=pending`, render BILL/KOT ESC/POS, USB write, ACK.
@@ -19,7 +26,7 @@
 
 - `Supplier` tenant model + CRUD `/inventory/suppliers/`; soft-delete via `is_active`.
 - `StockReceive.supplier` optional FK; `supplier_name` snapshot; receive accepts `supplier_id`.
-- Admin `/suppliers` + Receive picker. Types: `suppliers.md`. PO still deferred.
+- Admin `/suppliers` + Receive picker. Types: `suppliers.md`. PO: `purchase-orders.md`.
 
 ## 2026-09-10 — Print agent client packaging
 

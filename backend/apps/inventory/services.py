@@ -10,6 +10,8 @@ from django.utils.text import slugify
 from apps.catalog.models import MenuItem
 from apps.core.models import Branch, Tenant
 from apps.inventory.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
     RecipeComponent,
     StockItem,
     StockMovement,
@@ -108,6 +110,144 @@ def update_supplier(supplier: Supplier, **fields) -> Supplier:
     return supplier
 
 
+def _next_po_number(tenant: Tenant) -> str:
+    from django.db.models import Max
+
+    agg = PurchaseOrder.objects.for_tenant(tenant).aggregate(n=Max("number"))
+    last = agg["n"]
+    seq = 1
+    if last and last.startswith("PO-"):
+        try:
+            seq = int(last.split("-", 1)[1]) + 1
+        except ValueError:
+            seq = PurchaseOrder.objects.for_tenant(tenant).count() + 1
+    else:
+        seq = PurchaseOrder.objects.for_tenant(tenant).count() + 1
+    return f"PO-{seq:04d}"
+
+
+def _refresh_po_status(po: PurchaseOrder) -> PurchaseOrder:
+    if po.status == PurchaseOrder.Status.CANCELLED:
+        return po
+    lines = list(po.lines.all())
+    if not lines:
+        return po
+    any_recv = any(line.qty_received > 0 for line in lines)
+    all_done = all(line.qty_received >= line.qty_ordered for line in lines)
+    if all_done:
+        po.status = PurchaseOrder.Status.RECEIVED
+    elif any_recv:
+        po.status = PurchaseOrder.Status.PARTIAL
+    elif po.status not in (
+        PurchaseOrder.Status.DRAFT,
+        PurchaseOrder.Status.ORDERED,
+    ):
+        po.status = PurchaseOrder.Status.ORDERED
+    po.save(update_fields=["status", "updated_at"])
+    return po
+
+
+@transaction.atomic
+def create_purchase_order(
+    *,
+    tenant: Tenant,
+    supplier: Supplier | None = None,
+    supplier_id: UUID | str | None = None,
+    lines: list[dict],
+    branch: Branch | None = None,
+    expected_at=None,
+    notes: str = "",
+    reference: str = "",
+    created_by=None,
+) -> PurchaseOrder:
+    from apps.core.branch_services import ensure_default_branch
+
+    if not lines:
+        raise ValueError("At least one PO line required")
+    branch = branch or ensure_default_branch(tenant=tenant)
+    if supplier is None:
+        if not supplier_id:
+            raise ValueError("supplier_id required")
+        try:
+            supplier = Supplier.objects.for_tenant(tenant).get(pk=supplier_id)
+        except Supplier.DoesNotExist as exc:
+            raise ValueError("Supplier not found") from exc
+    if supplier.tenant_id != tenant.id:
+        raise ValueError("Supplier belongs to another tenant")
+
+    po = PurchaseOrder.objects.create(
+        tenant=tenant,
+        branch=branch,
+        supplier=supplier,
+        number=_next_po_number(tenant),
+        status=PurchaseOrder.Status.DRAFT,
+        expected_at=expected_at,
+        notes=(notes or "").strip()[:512],
+        reference=(reference or "").strip()[:128],
+        created_by=created_by,
+    )
+
+    seen: set[UUID] = set()
+    for raw in lines:
+        item = raw.get("stock_item")
+        if item is None:
+            item = StockItem.objects.for_tenant(tenant).get(pk=raw["stock_item_id"])
+        if item.tenant_id != tenant.id:
+            raise ValueError("Stock item belongs to another tenant")
+        if item.branch_id and item.branch_id != branch.id:
+            raise ValueError(f"Stock item {item.sku} belongs to another branch")
+        if item.id in seen:
+            raise ValueError(f"Duplicate stock item on PO: {item.sku}")
+        seen.add(item.id)
+        qty = Decimal(str(raw["qty_ordered"]))
+        if qty <= 0:
+            raise ValueError("qty_ordered must be > 0")
+        unit_cost = raw.get("unit_cost", None)
+        if unit_cost is not None and unit_cost != "":
+            unit_cost = Decimal(str(unit_cost))
+            if unit_cost < 0:
+                raise ValueError("unit_cost must be ≥ 0")
+        else:
+            unit_cost = None
+        PurchaseOrderLine.objects.create(
+            tenant=tenant,
+            purchase_order=po,
+            stock_item=item,
+            qty_ordered=qty,
+            qty_received=Decimal("0"),
+            unit_cost=unit_cost,
+        )
+    return po
+
+
+@transaction.atomic
+def mark_purchase_order_ordered(po: PurchaseOrder) -> PurchaseOrder:
+    from django.utils import timezone
+
+    if po.status != PurchaseOrder.Status.DRAFT:
+        raise ValueError("Only draft POs can be marked ordered")
+    if not po.lines.exists():
+        raise ValueError("PO has no lines")
+    po.status = PurchaseOrder.Status.ORDERED
+    po.ordered_at = timezone.now()
+    po.save(update_fields=["status", "ordered_at", "updated_at"])
+    return po
+
+
+@transaction.atomic
+def cancel_purchase_order(po: PurchaseOrder) -> PurchaseOrder:
+    if po.status not in (
+        PurchaseOrder.Status.DRAFT,
+        PurchaseOrder.Status.ORDERED,
+    ):
+        raise ValueError("Only draft or ordered POs can be cancelled")
+    if po.lines.filter(qty_received__gt=0).exists():
+        raise ValueError("Cannot cancel PO with received qty")
+    po.status = PurchaseOrder.Status.CANCELLED
+    po.save(update_fields=["status", "updated_at"])
+    return po
+
+
 @transaction.atomic
 def create_stock_receive(
     *,
@@ -117,6 +257,8 @@ def create_stock_receive(
     supplier: Supplier | None = None,
     supplier_id: UUID | str | None = None,
     supplier_name: str = "",
+    purchase_order: PurchaseOrder | None = None,
+    purchase_order_id: UUID | str | None = None,
     reference: str = "",
     notes: str = "",
     received_at=None,
@@ -138,6 +280,31 @@ def create_stock_receive(
     branch = branch or ensure_default_branch(tenant=tenant)
     when = received_at or timezone.now()
 
+    if purchase_order is None and purchase_order_id:
+        try:
+            purchase_order = (
+                PurchaseOrder.objects.for_tenant(tenant)
+                .select_related("supplier", "branch")
+                .prefetch_related("lines")
+                .get(pk=purchase_order_id)
+            )
+        except PurchaseOrder.DoesNotExist as exc:
+            raise ValueError("Purchase order not found") from exc
+
+    if purchase_order is not None:
+        if purchase_order.tenant_id != tenant.id:
+            raise ValueError("Purchase order belongs to another tenant")
+        if purchase_order.status not in (
+            PurchaseOrder.Status.ORDERED,
+            PurchaseOrder.Status.PARTIAL,
+        ):
+            raise ValueError("PO must be ordered or partial to receive against")
+        if purchase_order.branch_id != branch.id:
+            # Force receive onto PO branch
+            branch = purchase_order.branch
+        if supplier is None and not supplier_id:
+            supplier = purchase_order.supplier
+
     if supplier is None and supplier_id:
         try:
             supplier = Supplier.objects.for_tenant(tenant).get(pk=supplier_id)
@@ -149,9 +316,6 @@ def create_stock_receive(
     snap = (supplier_name or "").strip()
     if supplier is not None and not snap:
         snap = supplier.name
-    elif supplier is not None and snap:
-        snap = snap
-    # free-text only when no supplier
 
     receive = StockReceive.objects.create(
         tenant=tenant,
@@ -159,6 +323,7 @@ def create_stock_receive(
         number=_next_receive_number(tenant),
         supplier=supplier,
         supplier_name=snap[:255],
+        purchase_order=purchase_order,
         reference=(reference or "").strip()[:128],
         notes=(notes or "").strip()[:512],
         received_at=when,
@@ -166,9 +331,17 @@ def create_stock_receive(
     )
 
     reason_bits = [f"receive:{receive.number}"]
+    if purchase_order is not None:
+        reason_bits.append(purchase_order.number)
     if receive.supplier_name:
         reason_bits.append(receive.supplier_name)
     reason = " · ".join(reason_bits)[:255]
+
+    po_lines_by_item: dict = {}
+    if purchase_order is not None:
+        po_lines_by_item = {
+            line.stock_item_id: line for line in purchase_order.lines.all()
+        }
 
     for raw in lines:
         item = raw.get("stock_item")
@@ -184,6 +357,20 @@ def create_stock_receive(
         qty = Decimal(str(raw["qty"]))
         if qty <= 0:
             raise ValueError("Receive qty must be > 0")
+
+        po_line = None
+        if purchase_order is not None:
+            po_line = po_lines_by_item.get(item.id)
+            if po_line is None:
+                raise ValueError(
+                    f"Stock item {item.sku} is not on {purchase_order.number}"
+                )
+            remaining = po_line.qty_ordered - po_line.qty_received
+            if qty > remaining:
+                raise ValueError(
+                    f"Over-receive {item.sku}: qty {qty} > remaining {remaining}"
+                )
+
         unit_cost = raw.get("unit_cost", None)
         if unit_cost is not None and unit_cost != "":
             unit_cost = Decimal(str(unit_cost))
@@ -191,6 +378,8 @@ def create_stock_receive(
                 raise ValueError("unit_cost must be ≥ 0")
         else:
             unit_cost = None
+            if po_line is not None and po_line.unit_cost is not None:
+                unit_cost = po_line.unit_cost
 
         movement = apply_stock_movement(
             tenant=tenant,
@@ -209,6 +398,12 @@ def create_stock_receive(
             unit_cost=unit_cost,
             movement=movement,
         )
+        if po_line is not None:
+            po_line.qty_received = po_line.qty_received + qty
+            po_line.save(update_fields=["qty_received", "updated_at"])
+
+    if purchase_order is not None:
+        _refresh_po_status(purchase_order)
 
     return receive
 

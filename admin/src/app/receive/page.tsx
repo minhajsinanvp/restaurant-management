@@ -21,6 +21,8 @@ type ReceiveRow = {
   supplier_id: string | null;
   supplier_code: string | null;
   supplier_name: string;
+  purchase_order_id: string | null;
+  purchase_order_number: string | null;
   reference: string;
   notes: string;
   received_at: string;
@@ -41,6 +43,28 @@ type SupplierOpt = {
   id: string;
   name: string;
   code: string;
+};
+
+type PoLine = {
+  id: string;
+  stock_item_id: string;
+  stock_item_name: string;
+  stock_item_sku: string;
+  stock_item_unit: string;
+  qty_ordered: string;
+  qty_received: string;
+  qty_remaining: string;
+  unit_cost: string | null;
+};
+
+type OpenPo = {
+  id: string;
+  number: string;
+  status: string;
+  supplier_id: string;
+  supplier_name: string;
+  supplier_code: string;
+  lines: PoLine[];
 };
 
 function newLine(stockId = ""): ReceiveLineDraft {
@@ -65,26 +89,32 @@ export default function ReceivePage() {
   const session = useAdminSession();
   const [items, setItems] = useState<StockItem[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
+  const [openPos, setOpenPos] = useState<OpenPo[]>([]);
   const [rows, setRows] = useState<ReceiveRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [purchaseOrderId, setPurchaseOrderId] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [supplier, setSupplier] = useState("");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<ReceiveLineDraft[]>([newLine()]);
 
+  const selectedPo = openPos.find((p) => p.id === purchaseOrderId) ?? null;
+
   const load = useCallback(async () => {
     try {
-      const [stock, vendorList, receives] = await Promise.all([
+      const [stock, vendorList, pos, receives] = await Promise.all([
         api<StockItem[]>("/inventory/items/"),
         api<SupplierOpt[]>("/inventory/suppliers/?active=1"),
+        api<OpenPo[]>("/inventory/purchase-orders/?status=ordered,partial&limit=50"),
         api<ReceiveRow[]>("/inventory/receives/?limit=50"),
       ]);
       setItems(stock);
       setSuppliers(vendorList);
+      setOpenPos(pos);
       setRows(receives);
       setLines((prev) => {
         if (prev.length === 1 && !prev[0].stock_item_id && stock[0]) {
@@ -110,6 +140,30 @@ export default function ReceivePage() {
     }
     void load();
   }, [load, router, session.ready, session.token]);
+
+  function applyPo(poId: string) {
+    setPurchaseOrderId(poId);
+    if (!poId) return;
+    const po = openPos.find((p) => p.id === poId);
+    if (!po) return;
+    setSupplierId(po.supplier_id);
+    setSupplier(po.supplier_name);
+    const remaining = po.lines.filter(
+      (l) => parseFloat(l.qty_remaining) > 0,
+    );
+    if (remaining.length === 0) {
+      setLines([newLine(items[0]?.id || "")]);
+      return;
+    }
+    setLines(
+      remaining.map((l) => ({
+        key: `${l.id}-${Date.now()}`,
+        stock_item_id: l.stock_item_id,
+        qty: l.qty_remaining,
+        unit_cost: l.unit_cost ?? "",
+      })),
+    );
+  }
 
   function updateLine(key: string, patch: Partial<ReceiveLineDraft>) {
     setLines((prev) =>
@@ -146,6 +200,7 @@ export default function ReceivePage() {
       const created = await api<ReceiveRow>("/inventory/receives/", {
         method: "POST",
         body: {
+          purchase_order_id: purchaseOrderId || null,
           supplier_id: supplierId || null,
           supplier_name: supplier.trim(),
           reference: reference.trim(),
@@ -153,7 +208,14 @@ export default function ReceivePage() {
           lines: payloadLines,
         },
       });
-      setNote(`Posted ${created.number} · ${created.line_count} line(s)`);
+      setNote(
+        `Posted ${created.number}` +
+          (created.purchase_order_number
+            ? ` against ${created.purchase_order_number}`
+            : "") +
+          ` · ${created.line_count} line(s)`,
+      );
+      setPurchaseOrderId("");
       setSupplierId("");
       setSupplier("");
       setReference("");
@@ -167,12 +229,23 @@ export default function ReceivePage() {
     }
   }
 
+  const lineItemOptions = selectedPo
+    ? selectedPo.lines.map((l) => ({
+        id: l.stock_item_id,
+        label: `${l.stock_item_name} (${l.stock_item_sku}) · left ${l.qty_remaining} ${l.stock_item_unit}`,
+      }))
+    : items.map((i) => ({
+        id: i.id,
+        label: `${i.name} (${i.sku}) · ${i.qty_on_hand} ${i.unit}`,
+      }));
+
   return (
     <AdminShell>
       <h1>Stock receive</h1>
       <p className="muted">
-        Log vendor delivery for the working branch. Updates on-hand qty and optional
-        unit cost. Prefer this over single-line Inventory adjust for purchases.
+        Log vendor delivery for the working branch. Optional: pick an open PO to
+        auto-fill lines (partial OK). Manage POs on{" "}
+        <a href="/purchase-orders">Purchase orders</a>.
       </p>
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
@@ -181,6 +254,22 @@ export default function ReceivePage() {
         <h2>New delivery</h2>
         <form onSubmit={onSubmit}>
           <div className="grid-2">
+            <div className="field">
+              <label htmlFor="po-pick">Against PO (optional)</label>
+              <select
+                id="po-pick"
+                value={purchaseOrderId}
+                onChange={(e) => applyPo(e.target.value)}
+                disabled={busy}
+              >
+                <option value="">— Ad-hoc receive —</option>
+                {openPos.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.number} · {p.supplier_name} ({p.status})
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="field">
               <label htmlFor="supplier-pick">Supplier (master)</label>
               <select
@@ -192,7 +281,7 @@ export default function ReceivePage() {
                   const hit = suppliers.find((s) => s.id === id);
                   if (hit) setSupplier(hit.name);
                 }}
-                disabled={busy}
+                disabled={busy || Boolean(purchaseOrderId)}
               >
                 <option value="">— Free text / none —</option>
                 {suppliers.map((s) => (
@@ -213,7 +302,7 @@ export default function ReceivePage() {
                 value={supplier}
                 onChange={(e) => setSupplier(e.target.value)}
                 placeholder="Metro Cash & Carry"
-                disabled={busy}
+                disabled={busy || Boolean(purchaseOrderId)}
               />
             </div>
             <div className="field">
@@ -253,18 +342,18 @@ export default function ReceivePage() {
                 {idx === 0 ? <label>Item</label> : null}
                 <select
                   value={line.stock_item_id}
-                  disabled={busy || items.length === 0}
+                  disabled={busy || lineItemOptions.length === 0}
                   onChange={(e) =>
                     updateLine(line.key, { stock_item_id: e.target.value })
                   }
                   required
                 >
-                  {items.length === 0 ? (
+                  {lineItemOptions.length === 0 ? (
                     <option value="">No stock items</option>
                   ) : (
-                    items.map((i) => (
+                    lineItemOptions.map((i) => (
                       <option key={i.id} value={i.id}>
-                        {i.name} ({i.sku}) · {i.qty_on_hand} {i.unit}
+                        {i.label}
                       </option>
                     ))
                   )}
@@ -312,9 +401,12 @@ export default function ReceivePage() {
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={busy || items.length === 0}
+              disabled={busy || lineItemOptions.length === 0}
               onClick={() =>
-                setLines((prev) => [...prev, newLine(items[0]?.id || "")])
+                setLines((prev) => [
+                  ...prev,
+                  newLine(lineItemOptions[0]?.id || ""),
+                ])
               }
             >
               Add line
@@ -322,7 +414,7 @@ export default function ReceivePage() {
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={busy || items.length === 0}
+              disabled={busy || lineItemOptions.length === 0}
             >
               Post receive
             </button>
@@ -351,6 +443,9 @@ export default function ReceivePage() {
                     <span className="muted">
                       {" "}
                       · {formatWhen(r.received_at)}
+                      {r.purchase_order_number
+                        ? ` · ${r.purchase_order_number}`
+                        : ""}
                       {r.supplier_name ? ` · ${r.supplier_name}` : ""}
                       {r.reference ? ` · ${r.reference}` : ""}
                       {` · ${r.line_count} line(s)`}

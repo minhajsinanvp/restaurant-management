@@ -5,6 +5,8 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from apps.inventory.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
     RecipeComponent,
     StockItem,
     StockMovement,
@@ -229,6 +231,8 @@ class StockReceiveSerializer(serializers.ModelSerializer):
     branch_name = serializers.CharField(source="branch.name", read_only=True)
     supplier_id = serializers.UUIDField(read_only=True, allow_null=True)
     supplier_code = serializers.SerializerMethodField()
+    purchase_order_id = serializers.UUIDField(read_only=True, allow_null=True)
+    purchase_order_number = serializers.SerializerMethodField()
     lines = StockReceiveLineSerializer(many=True, read_only=True)
     line_count = serializers.SerializerMethodField()
     estimated_total = serializers.SerializerMethodField()
@@ -244,6 +248,8 @@ class StockReceiveSerializer(serializers.ModelSerializer):
             "supplier_id",
             "supplier_code",
             "supplier_name",
+            "purchase_order_id",
+            "purchase_order_number",
             "reference",
             "notes",
             "received_at",
@@ -256,6 +262,9 @@ class StockReceiveSerializer(serializers.ModelSerializer):
 
     def get_supplier_code(self, obj: StockReceive) -> str | None:
         return obj.supplier.code if obj.supplier_id else None
+
+    def get_purchase_order_number(self, obj: StockReceive) -> str | None:
+        return obj.purchase_order.number if obj.purchase_order_id else None
 
     def get_line_count(self, obj: StockReceive) -> int:
         if hasattr(obj, "_prefetched_objects_cache") and "lines" in obj._prefetched_objects_cache:
@@ -285,6 +294,7 @@ class StockReceiveLineCreateSerializer(serializers.Serializer):
 
 
 class StockReceiveCreateSerializer(serializers.Serializer):
+    purchase_order_id = serializers.UUIDField(required=False, allow_null=True)
     supplier_id = serializers.UUIDField(required=False, allow_null=True)
     supplier_name = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=255
@@ -297,6 +307,95 @@ class StockReceiveCreateSerializer(serializers.Serializer):
     )
     received_at = serializers.DateTimeField(required=False, allow_null=True)
     lines = StockReceiveLineCreateSerializer(many=True, allow_empty=False)
+
+
+class PurchaseOrderLineSerializer(serializers.ModelSerializer):
+    stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)
+    stock_item_sku = serializers.CharField(source="stock_item.sku", read_only=True)
+    stock_item_unit = serializers.CharField(source="stock_item.unit", read_only=True)
+    qty_remaining = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PurchaseOrderLine
+        fields = (
+            "id",
+            "stock_item_id",
+            "stock_item_name",
+            "stock_item_sku",
+            "stock_item_unit",
+            "qty_ordered",
+            "qty_received",
+            "qty_remaining",
+            "unit_cost",
+        )
+        read_only_fields = fields
+
+    def get_qty_remaining(self, obj: PurchaseOrderLine) -> str:
+        return str(obj.qty_remaining)
+
+
+class PurchaseOrderSerializer(serializers.ModelSerializer):
+    branch_code = serializers.CharField(source="branch.code", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+    supplier_id = serializers.UUIDField(read_only=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    supplier_code = serializers.CharField(source="supplier.code", read_only=True)
+    lines = PurchaseOrderLineSerializer(many=True, read_only=True)
+    line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PurchaseOrder
+        fields = (
+            "id",
+            "number",
+            "status",
+            "branch_id",
+            "branch_code",
+            "branch_name",
+            "supplier_id",
+            "supplier_name",
+            "supplier_code",
+            "expected_at",
+            "notes",
+            "reference",
+            "ordered_at",
+            "line_count",
+            "lines",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_line_count(self, obj: PurchaseOrder) -> int:
+        if hasattr(obj, "_prefetched_objects_cache") and "lines" in obj._prefetched_objects_cache:
+            return len(obj.lines.all())
+        return obj.lines.count()
+
+
+class PurchaseOrderLineCreateSerializer(serializers.Serializer):
+    stock_item_id = serializers.UUIDField()
+    qty_ordered = serializers.DecimalField(
+        max_digits=14, decimal_places=3, min_value=Decimal("0.001")
+    )
+    unit_cost = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        min_value=Decimal("0"),
+    )
+
+
+class PurchaseOrderCreateSerializer(serializers.Serializer):
+    supplier_id = serializers.UUIDField()
+    expected_at = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=512
+    )
+    reference = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=128
+    )
+    lines = PurchaseOrderLineCreateSerializer(many=True, allow_empty=False)
 
 
 class StockTransferLineSerializer(serializers.ModelSerializer):

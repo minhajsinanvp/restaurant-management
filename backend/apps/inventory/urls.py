@@ -20,6 +20,22 @@ urlpatterns = [
         views.supplier_detail,
         name="inventory-supplier-detail",
     ),
+    path("purchase-orders/", views.purchase_orders, name="inventory-purchase-orders"),
+    path(
+        "purchase-orders/<uuid:po_id>/",
+        views.purchase_order_detail,
+        name="inventory-purchase-order-detail",
+    ),
+    path(
+        "purchase-orders/<uuid:po_id>/order/",
+        views.purchase_order_mark_ordered,
+        name="inventory-purchase-order-order",
+    ),
+    path(
+        "purchase-orders/<uuid:po_id>/cancel/",
+        views.purchase_order_cancel,
+        name="inventory-purchase-order-cancel",
+    ),
     path("transfers/", views.stock_transfers, name="inventory-transfers"),
     path(
         "transfers/<uuid:transfer_id>/",

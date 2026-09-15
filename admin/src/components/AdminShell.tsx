@@ -76,6 +76,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             Suppliers
           </Link>
           <Link
+            href="/purchase-orders"
+            className={pathname.startsWith("/purchase-orders") ? "is-active" : ""}
+          >
+            POs
+          </Link>
+          <Link
             href="/transfer"
             className={pathname.startsWith("/transfer") ? "is-active" : ""}
           >

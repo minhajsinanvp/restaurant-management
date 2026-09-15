@@ -10,7 +10,8 @@ Feature key: `inventory.stock` (same as inventory; dedicated `inventory.supplier
 |------|---------|
 | **Supplier** | Vendor you buy stock from (tenant-scoped) |
 | **Receive** | Still posts stock via `StockReceive`; optional `supplier_id` + name snapshot |
-| **PO** | Out of this slice — orders against supplier come later |
+| **PO** | Purchase order against supplier — see `purchase-orders.md` |
+
 
 ## Model
 
@@ -76,5 +77,5 @@ supplier_name?: string   # optional override / free-text when no id
 
 ## Out of this slice
 
-- Purchase orders / approve / partial receive against PO  
 - Supplier statements, GST purchase invoices, payment terms  
+- PO email/approve workflow extras (core PO landed: `purchase-orders.md`)

@@ -132,6 +132,88 @@ class Supplier(TenantAwareModel):
         return f"{self.tenant.slug}:{self.code}"
 
 
+class PurchaseOrder(TenantAwareModel):
+    """Purchase order — docs/v2/types/purchase-orders.md."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        ORDERED = "ordered", "Ordered"
+        PARTIAL = "partial", "Partial"
+        RECEIVED = "received", "Received"
+        CANCELLED = "cancelled", "Cancelled"
+
+    branch = models.ForeignKey(
+        "core.Branch",
+        on_delete=models.PROTECT,
+        related_name="purchase_orders",
+    )
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.PROTECT,
+        related_name="purchase_orders",
+    )
+    number = models.CharField(max_length=32)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.DRAFT
+    )
+    expected_at = models.DateField(null=True, blank=True)
+    notes = models.CharField(max_length=512, blank=True, default="")
+    reference = models.CharField(max_length=128, blank=True, default="")
+    ordered_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        "core.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="purchase_orders",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "number"],
+                name="inventory_purchaseorder_tenant_number_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant.slug}:{self.number}"
+
+
+class PurchaseOrderLine(TenantAwareModel):
+    purchase_order = models.ForeignKey(
+        PurchaseOrder, on_delete=models.CASCADE, related_name="lines"
+    )
+    stock_item = models.ForeignKey(
+        StockItem, on_delete=models.PROTECT, related_name="purchase_order_lines"
+    )
+    qty_ordered = models.DecimalField(max_digits=14, decimal_places=3)
+    qty_received = models.DecimalField(max_digits=14, decimal_places=3, default=0)
+    unit_cost = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["purchase_order", "stock_item"],
+                name="inventory_poline_po_stock_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.purchase_order_id}:{self.stock_item_id}"
+
+    @property
+    def qty_remaining(self):
+        from decimal import Decimal
+
+        rem = self.qty_ordered - self.qty_received
+        return rem if rem > 0 else Decimal("0")
+
+
 class StockReceive(TenantAwareModel):
     """Vendor delivery / purchase batch — docs/v2/types/stock-receive.md."""
 
@@ -149,6 +231,13 @@ class StockReceive(TenantAwareModel):
         related_name="receives",
     )
     supplier_name = models.CharField(max_length=255, blank=True, default="")
+    purchase_order = models.ForeignKey(
+        PurchaseOrder,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="receives",
+    )
     reference = models.CharField(max_length=128, blank=True, default="")
     notes = models.CharField(max_length=512, blank=True, default="")
     received_at = models.DateTimeField()

@@ -288,6 +288,114 @@ class InventoryTests(TestCase):
         )
         self.assertEqual(empty.status_code, 400)
 
+    def test_purchase_order_partial_receive(self):
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+        from apps.inventory.models import PurchaseOrder
+        from apps.inventory.services import (
+            create_purchase_order,
+            create_stock_receive,
+            create_supplier,
+            mark_purchase_order_ordered,
+        )
+
+        vendor = create_supplier(tenant=self.tenant, name="Metro Foods")
+        po = create_purchase_order(
+            tenant=self.tenant,
+            supplier=vendor,
+            lines=[
+                {
+                    "stock_item_id": self.chicken.id,
+                    "qty_ordered": Decimal("10.000"),
+                    "unit_cost": Decimal("170.00"),
+                }
+            ],
+        )
+        self.assertTrue(po.number.startswith("PO-"))
+        self.assertEqual(po.status, PurchaseOrder.Status.DRAFT)
+
+        po = mark_purchase_order_ordered(po)
+        self.assertEqual(po.status, PurchaseOrder.Status.ORDERED)
+
+        before = self.chicken.qty_on_hand
+        recv = create_stock_receive(
+            tenant=self.tenant,
+            purchase_order=po,
+            lines=[
+                {
+                    "stock_item_id": self.chicken.id,
+                    "qty": Decimal("4.000"),
+                    "unit_cost": Decimal("170.00"),
+                }
+            ],
+        )
+        self.assertEqual(recv.purchase_order_id, po.id)
+        po.refresh_from_db()
+        self.assertEqual(po.status, PurchaseOrder.Status.PARTIAL)
+        line = po.lines.get()
+        self.assertEqual(line.qty_received, Decimal("4.000"))
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, before + Decimal("4.000"))
+
+        create_stock_receive(
+            tenant=self.tenant,
+            purchase_order=po,
+            lines=[{"stock_item_id": self.chicken.id, "qty": Decimal("6.000")}],
+        )
+        po.refresh_from_db()
+        self.assertEqual(po.status, PurchaseOrder.Status.RECEIVED)
+
+        user = User.objects.get(email="owner@invcafe.test")
+        token = Token.objects.create(user=user)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "invcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        listed = self.client.get(
+            "/api/v1/inventory/purchase-orders/?status=ordered,partial",
+            **auth,
+        )
+        self.assertEqual(listed.status_code, 200)
+        # fully received — not in open filter
+        ids = {row["id"] for row in listed.json()["data"]}
+        self.assertNotIn(str(po.id), ids)
+
+        draft = self.client.post(
+            "/api/v1/inventory/purchase-orders/",
+            {
+                "supplier_id": str(vendor.id),
+                "lines": [
+                    {"stock_item_id": str(self.chicken.id), "qty_ordered": "2.000"}
+                ],
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(draft.status_code, 201, draft.content)
+        po_id = draft.json()["data"]["id"]
+        ordered = self.client.post(
+            f"/api/v1/inventory/purchase-orders/{po_id}/order/",
+            {},
+            format="json",
+            **auth,
+        )
+        self.assertEqual(ordered.status_code, 200)
+        self.assertEqual(ordered.json()["data"]["status"], "ordered")
+
+        over = self.client.post(
+            "/api/v1/inventory/receives/",
+            {
+                "purchase_order_id": po_id,
+                "lines": [
+                    {"stock_item_id": str(self.chicken.id), "qty": "99.000"}
+                ],
+            },
+            format="json",
+            **auth,
+        )
+        self.assertEqual(over.status_code, 400)
+
     def test_stock_transfer_between_branches(self):
         from rest_framework.authtoken.models import Token
 

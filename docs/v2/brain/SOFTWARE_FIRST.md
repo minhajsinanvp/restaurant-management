@@ -39,8 +39,9 @@ Recommended order:
 12. ~~**Inter-branch stock transfer**~~ — done (`docs/v2/types/stock-transfer.md`)
 13. ~~**Print agent (USB ESC/POS)**~~ — done (`print-agent/`, `docs/v2/types/print-agent.md`)
 14. ~~**Supplier master**~~ — done (`docs/v2/types/suppliers.md`)
+15. ~~**Purchase orders**~~ — done (`docs/v2/types/purchase-orders.md`)
 
-Next software candidates: purchase orders (PO against suppliers), offline harden, print-agent Win/Linux binaries. Biometric still deferred.
+Next software candidates: offline harden, print-agent Win/Linux binaries. Biometric still deferred.
 
 ## When hardware arrives
 
