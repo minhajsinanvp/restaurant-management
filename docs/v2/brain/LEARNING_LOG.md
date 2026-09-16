@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-16 — Trial onboarding checklist
+
+- `GET /api/v1/onboarding/` — live steps: tables, menu, staff, stock (optional), first closed bill.
+- `Tenant.onboarding_dismissed_at` + dismiss/restore; Admin home `/` + Setup nav.
+- Types: `onboarding.md`. Email reminders / Razorpay still deferred.
+
 ## 2026-09-16 — Offline bill-create
 
 - `POST /orders/<id>/bill/` accepts `client_uuid` → `Invoice.client_uuid` (idempotent replay).

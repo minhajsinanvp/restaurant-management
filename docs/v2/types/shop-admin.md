@@ -18,13 +18,14 @@ ShopAdminApp {
 
 ## Screens (slice 1)
 
-1. **Login** — shop code + email + password (same `/api/v1/auth/login/`)
-2. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
-3. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
-4. **Staff** — create/deactivate/set-password (`/staff/`)
-5. **Inventory** — stock create/adjust + recipe link (`/inventory/…`); suppliers (`/suppliers`); POs (`/purchase-orders`); receive (`/receive`); transfer (`/transfer`); waste (`/waste`)
-6. **Reports** — `/reports` (day or date range + CSV)
-7. **Account** — self-serve change password (`/auth/password/`)
+1. **Setup / home** — trial onboarding checklist (`/`, `onboarding.md`)
+2. **Login** — shop code + email + password (same `/api/v1/auth/login/`)
+3. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
+4. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
+5. **Staff** — create/deactivate/set-password (`/staff/`)
+6. **Inventory** — stock create/adjust + recipe link (`/inventory/…`); suppliers (`/suppliers`); POs (`/purchase-orders`); receive (`/receive`); transfer (`/transfer`); waste (`/waste`)
+7. **Reports** — `/reports` (day or date range + CSV)
+8. **Account** — self-serve change password (`/auth/password/`)
 
 ## Session
 

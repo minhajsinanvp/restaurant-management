@@ -62,6 +62,7 @@ class Tenant(models.Model):
     # Hardware-ready prefs (agent later). Safe defaults; no printer required.
     print_bill_on_close = models.BooleanField(default=True)
     print_kot_on_send = models.BooleanField(default=True)
+    onboarding_dismissed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

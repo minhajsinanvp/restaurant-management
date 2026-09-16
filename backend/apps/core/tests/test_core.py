@@ -257,3 +257,53 @@ class StaffApiTests(TestCase):
             **self.auth,
         )
         self.assertEqual(self_pw.status_code, 400)
+
+
+class OnboardingTests(TestCase):
+    def setUp(self):
+        from rest_framework.authtoken.models import Token
+
+        self.tenant = provision_trial_tenant(
+            slug="setupcafe",
+            name="Setup Cafe",
+            owner_email="owner@setupcafe.test",
+            password="pass12345",
+        )
+        self.client = APIClient()
+        self.owner = User.objects.get(email="owner@setupcafe.test")
+        token = Token.objects.create(user=self.owner)
+        self.auth = {
+            "HTTP_X_TENANT_SLUG": "setupcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+
+    def test_status_and_dismiss(self):
+        res = self.client.get("/api/v1/onboarding/", **self.auth)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()["data"]
+        self.assertTrue(data["show"])
+        self.assertEqual(data["trial_status"], "trial")
+        keys = {s["key"]: s for s in data["steps"]}
+        self.assertTrue(keys["review_menu"]["done"])  # seeded
+        self.assertFalse(keys["add_tables"]["done"])
+        self.assertFalse(keys["add_staff"]["done"])
+        self.assertFalse(keys["first_sale"]["done"])
+        self.assertTrue(keys["add_stock"]["optional"])
+
+        from apps.tables.services import create_table
+
+        create_table(tenant=self.tenant, code="T1", name="One")
+        res2 = self.client.get("/api/v1/onboarding/", **self.auth)
+        self.assertTrue(
+            {s["key"]: s for s in res2.json()["data"]["steps"]}["add_tables"]["done"]
+        )
+
+        dismiss = self.client.post("/api/v1/onboarding/dismiss/", {}, format="json", **self.auth)
+        self.assertEqual(dismiss.status_code, 200)
+        self.assertTrue(dismiss.json()["data"]["dismissed"])
+        self.assertFalse(dismiss.json()["data"]["show"])
+
+        restore = self.client.post("/api/v1/onboarding/restore/", {}, format="json", **self.auth)
+        self.assertEqual(restore.status_code, 200)
+        self.assertFalse(restore.json()["data"]["dismissed"])
+        self.assertTrue(restore.json()["data"]["show"])

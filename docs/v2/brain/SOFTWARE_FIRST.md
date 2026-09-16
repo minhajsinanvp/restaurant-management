@@ -56,7 +56,7 @@ Recommended order:
 Recommended order:
 
 1. ~~**Offline bill-create**~~ — done (`offline.md` — provisional invoice + `order.bill` client_uuid)
-2. **Trial onboarding checklist** — Admin steps: menu → staff → first sale (`OnboardingStep`)
+2. ~~**Trial onboarding checklist**~~ — done (`docs/v2/types/onboarding.md`)
 3. **Low-stock alerts** — Admin banner + optional day-report / email stub
 4. **Food cost / recipe costing** — sell price vs recipe cost on catalog
 5. **Expenses** — simple cafe expense log (rent, gas, misc) for P&L beside sales

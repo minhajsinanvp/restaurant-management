@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.core import auth_views, branch_views, shift_views, staff_views, tax_views, views
+from apps.core import auth_views, branch_views, onboarding_views, shift_views, staff_views, tax_views, views
 
 urlpatterns = [
     path("auth/login/", auth_views.login, name="auth-login"),
@@ -8,6 +8,17 @@ urlpatterns = [
     path("auth/me/", auth_views.me, name="auth-me"),
     path("auth/password/", auth_views.change_password, name="auth-password"),
     path("tenant/me/", views.me_tenant, name="tenant-me"),
+    path("onboarding/", onboarding_views.onboarding_status, name="onboarding-status"),
+    path(
+        "onboarding/dismiss/",
+        onboarding_views.onboarding_dismiss,
+        name="onboarding-dismiss",
+    ),
+    path(
+        "onboarding/restore/",
+        onboarding_views.onboarding_restore,
+        name="onboarding-restore",
+    ),
     path("features/probe/", views.FeatureProbeView.as_view(), name="feature-probe"),
     path("branches/", branch_views.branches, name="branches"),
     path("branches/<uuid:branch_id>/", branch_views.branch_detail, name="branch-detail"),

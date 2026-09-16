@@ -1,0 +1,121 @@
+"""Trial onboarding checklist — docs/v2/types/onboarding.md."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from django.utils import timezone
+
+from apps.core.models import Tenant, User
+
+
+def _days_left(trial_ends_at: datetime | None) -> int | None:
+    if trial_ends_at is None:
+        return None
+    delta = trial_ends_at - timezone.now()
+    return max(0, delta.days)
+
+
+def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
+    from apps.billing.models import Invoice
+    from apps.catalog.models import MenuItem
+    from apps.inventory.models import StockItem
+    from apps.tables.models import Table
+
+    tables_ok = (
+        Table.objects.for_tenant(tenant).filter(is_active=True).exists()
+    )
+    menu_ok = (
+        MenuItem.objects.for_tenant(tenant).filter(is_active=True).exists()
+    )
+    staff_ok = (
+        User.objects.filter(tenant=tenant, is_active=True)
+        .exclude(role=User.Role.OWNER)
+        .exists()
+    )
+    stock_ok = StockItem.objects.for_tenant(tenant).exists()
+    sale_ok = (
+        Invoice.objects.for_tenant(tenant)
+        .filter(status=Invoice.Status.CLOSED)
+        .exists()
+    )
+
+    steps = [
+        {
+            "key": "add_tables",
+            "title": "Add floor tables",
+            "done": tables_ok,
+            "optional": False,
+            "href": "/tables",
+            "hint": "Create at least one table for the POS floor",
+        },
+        {
+            "key": "review_menu",
+            "title": "Menu has items",
+            "done": menu_ok,
+            "optional": False,
+            "href": "/menu",
+            "hint": "Sample items are seeded — edit or add your dishes",
+        },
+        {
+            "key": "add_staff",
+            "title": "Invite a teammate",
+            "done": staff_ok,
+            "optional": False,
+            "href": "/staff",
+            "hint": "Add a cashier or manager login",
+        },
+        {
+            "key": "add_stock",
+            "title": "Add a stock item",
+            "done": stock_ok,
+            "optional": True,
+            "href": "/inventory",
+            "hint": "Optional — track ingredients and recipes",
+        },
+        {
+            "key": "first_sale",
+            "title": "Close first bill",
+            "done": sale_ok,
+            "optional": False,
+            "href": "",
+            "hint": "Open POS, take an order, pay and close the bill",
+        },
+    ]
+
+    required = [s for s in steps if not s["optional"]]
+    completed_required = sum(1 for s in required if s["done"])
+    total_required = len(required)
+    all_required_done = completed_required >= total_required
+    dismissed = tenant.onboarding_dismissed_at is not None
+
+    # Show for trials, or until required steps done, unless dismissed
+    show = (not dismissed) and (
+        tenant.status == Tenant.Status.TRIAL or not all_required_done
+    )
+
+    return {
+        "show": show,
+        "dismissed": dismissed,
+        "all_required_done": all_required_done,
+        "completed_required": completed_required,
+        "total_required": total_required,
+        "trial_status": tenant.status,
+        "trial_ends_at": tenant.trial_ends_at.isoformat()
+        if tenant.trial_ends_at
+        else None,
+        "days_left": _days_left(tenant.trial_ends_at),
+        "steps": steps,
+    }
+
+
+def dismiss_onboarding(tenant: Tenant) -> Tenant:
+    tenant.onboarding_dismissed_at = timezone.now()
+    tenant.save(update_fields=["onboarding_dismissed_at"])
+    return tenant
+
+
+def restore_onboarding(tenant: Tenant) -> Tenant:
+    tenant.onboarding_dismissed_at = None
+    tenant.save(update_fields=["onboarding_dismissed_at"])
+    return tenant

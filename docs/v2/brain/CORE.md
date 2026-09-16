@@ -2,7 +2,7 @@
 
 ## Models (Sprint 1)
 
-- `Tenant` — status (trial/active/expired), plan, timezone, currency_code, trial_ends_at
+- `Tenant` — status (trial/active/expired), plan, timezone, currency_code, trial_ends_at, `onboarding_dismissed_at`
 - `Branch` — multi-location under tenant; default `main`; types `docs/v2/types/branches.md`
 - `TenantAwareModel` — abstract; `tenant` FK + scoped manager
 - `User` — custom user; belongs to tenant; role; `username` = `{slug}__{email}` (Django USERNAME_FIELD)
@@ -97,9 +97,11 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Shop admin
 
 - Package: `admin/` — Next.js on port **3001**
-- Types: `docs/v2/types/shop-admin.md`
+- Types: `docs/v2/types/shop-admin.md`, `docs/v2/types/onboarding.md`
+- Home `/` — trial onboarding checklist (auto-detect steps + dismiss)
 - Tables create + edit + block/unblock; catalog + variants + inventory + staff
 - Branches `/branches`; Inventory, Staff, Reports screens
+- API: `GET/POST /api/v1/onboarding/` (+ dismiss/restore)
 
 ## KDS
 

@@ -19,7 +19,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (getSession().token) router.replace("/tables");
+    if (getSession().token) router.replace("/");
   }, [router]);
 
   async function onSubmit(e: FormEvent) {
@@ -45,7 +45,7 @@ export default function LoginPage() {
         .catch(() => {
           /* middleware picks default branch without header */
         });
-      router.replace("/tables");
+      router.replace("/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
     } finally {
