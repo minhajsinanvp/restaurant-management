@@ -36,6 +36,8 @@ type DayReport = {
   shift_hours: string;
   open_orders: number;
   occupied_tables: number;
+  low_stock_count: number;
+  low_stock_sample: string[];
   top_items: { name: string; quantity: string; revenue: string }[];
 };
 
@@ -77,6 +79,12 @@ function dayReportToCsv(report: DayReport): string {
     ["shifts", "hours", report.shift_hours].map(csvEscape).join(","),
     ["floor", "open_orders", report.open_orders].map(csvEscape).join(","),
     ["floor", "occupied_tables", report.occupied_tables].map(csvEscape).join(","),
+    ["floor", "low_stock_count", report.low_stock_count].map(csvEscape).join(","),
+    [
+      "floor",
+      "low_stock_sample",
+      (report.low_stock_sample || []).join("; "),
+    ].map(csvEscape).join(","),
     "",
     ["top_item", "quantity", "revenue"].map(csvEscape).join(","),
     ...report.top_items.map((item) =>
@@ -387,6 +395,12 @@ export default function ReportsPage() {
               <p className="muted" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
                 Open orders now: {report.open_orders} · Occupied tables now:{" "}
                 {report.occupied_tables}
+              </p>
+              <p className="muted" style={{ marginTop: "0.35rem", marginBottom: 0 }}>
+                Low stock now: {report.low_stock_count}
+                {report.low_stock_sample?.length
+                  ? ` · ${report.low_stock_sample.join(" · ")}`
+                  : ""}
               </p>
             </section>
           </div>

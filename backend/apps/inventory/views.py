@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
+from apps.core.models import User
 from apps.inventory import selectors
 from apps.inventory.models import (
     PurchaseOrder,
@@ -46,6 +47,7 @@ from apps.inventory.services import (
     link_recipe_component,
     log_waste,
     mark_purchase_order_ordered,
+    notify_low_stock_stub,
     update_supplier,
 )
 
@@ -176,6 +178,27 @@ def adjust_stock(request, item_id):
     return Response(envelope(data=StockItemSerializer(item).data, request_id=rid))
 
 
+def _serialize_low_stock_summary(summary: dict) -> dict:
+    items = []
+    for item in summary["items"]:
+        items.append(
+            {
+                "id": str(item.id),
+                "name": item.name,
+                "sku": item.sku,
+                "unit": item.unit,
+                "qty_on_hand": str(item.qty_on_hand),
+                "reorder_level": str(item.reorder_level),
+                "branch_id": str(item.branch_id) if item.branch_id else None,
+            }
+        )
+    return {
+        "count": summary["count"],
+        "items": items,
+        "sample_names": list(summary["sample_names"]),
+    }
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def low_stock(request):
@@ -189,6 +212,52 @@ def low_stock(request):
             request_id=getattr(request, "request_id", None),
         )
     )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def low_stock_summary(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    summary = selectors.low_stock_summary(
+        tenant, branch=getattr(request, "branch", None)
+    )
+    return Response(
+        envelope(data=_serialize_low_stock_summary(summary), request_id=rid)
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def low_stock_notify(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    if request.user.role not in (User.Role.OWNER, User.Role.MANAGER):
+        return Response(
+            error_envelope(
+                code="forbidden",
+                message="Owner or manager required",
+                request_id=rid,
+            ),
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    data = notify_low_stock_stub(
+        tenant=tenant, branch=getattr(request, "branch", None)
+    )
+    return Response(envelope(data=data, request_id=rid))
 
 
 @api_view(["GET"])

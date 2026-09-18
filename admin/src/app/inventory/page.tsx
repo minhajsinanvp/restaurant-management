@@ -28,6 +28,7 @@ export default function InventoryPage() {
   const [recipes, setRecipes] = useState<RecipeComponent[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [name, setName] = useState("");
@@ -144,6 +145,27 @@ export default function InventoryPage() {
     }
   }
 
+  async function notifyLowStock() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const data = await api<{
+        queued: boolean;
+        channel: string;
+        count: number;
+        subject: string;
+      }>("/inventory/low-stock/notify/", { method: "POST", body: {} });
+      setNotice(
+        `Stub logged (${data.channel}): ${data.subject} · ${data.count} item(s)`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Notify failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function linkRecipe(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -169,13 +191,34 @@ export default function InventoryPage() {
   return (
     <AdminShell>
       {error ? <div className="error">{error}</div> : null}
+      {notice ? <p className="muted">{notice}</p> : null}
 
       {low.length > 0 ? (
         <section className="panel" style={{ marginBottom: "1rem" }}>
-          <h1>Low stock</h1>
-          <p className="muted">
-            {low.map((s) => `${s.name} (${s.qty_on_hand} ${s.unit})`).join(" · ")}
-          </p>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+            }}
+          >
+            <div>
+              <h1 style={{ margin: 0 }}>Low stock</h1>
+              <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+                {low.map((s) => `${s.name} (${s.qty_on_hand} ${s.unit})`).join(" · ")}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => void notifyLowStock()}
+            >
+              Email stub
+            </button>
+          </div>
         </section>
       ) : null}
 

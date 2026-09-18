@@ -1,6 +1,7 @@
 """Write-side inventory logic."""
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
 from uuid import UUID
 
@@ -19,6 +20,8 @@ from apps.inventory.models import (
     StockTransfer,
     Supplier,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _next_receive_number(tenant: Tenant) -> str:
@@ -806,3 +809,50 @@ def deduct_for_menu_sale(
             )
         )
     return movements
+
+
+def notify_low_stock_stub(
+    *,
+    tenant: Tenant,
+    branch: Branch | None = None,
+) -> dict:
+    """Email stub — logs payload only (no SMTP). See low-stock-alerts.md."""
+    from apps.inventory.selectors import low_stock_summary
+
+    summary = low_stock_summary(tenant, branch=branch)
+    count = summary["count"]
+    names = summary["sample_names"]
+    shop = tenant.name or tenant.slug
+    subject = f"[MeelMate] Low stock · {shop} ({count})"
+    if count == 0:
+        body = f"No low-stock items for {shop}."
+    else:
+        lines = [
+            f"{count} item(s) at or below reorder level for {shop}:",
+            "",
+        ]
+        for item in summary["items"][:10]:
+            lines.append(
+                f"- {item.name}: {item.qty_on_hand} {item.unit} "
+                f"(reorder {item.reorder_level})"
+            )
+        if count > 10:
+            lines.append(f"… and {count - 10} more")
+        lines.extend(["", "Open Admin → Inventory to restock."])
+        body = "\n".join(lines)
+
+    logger.info(
+        "low_stock_notify_stub tenant=%s count=%s subject=%s",
+        tenant.slug,
+        count,
+        subject,
+    )
+    preview = body if len(body) <= 280 else body[:277] + "..."
+    return {
+        "queued": False,
+        "channel": "log",
+        "count": count,
+        "sample_names": names,
+        "subject": subject,
+        "body_preview": preview,
+    }

@@ -6,6 +6,16 @@ urlpatterns = [
     path("items/", views.stock_items, name="inventory-items"),
     path("items/<uuid:item_id>/adjust/", views.adjust_stock, name="inventory-adjust"),
     path("low-stock/", views.low_stock, name="inventory-low-stock"),
+    path(
+        "low-stock/summary/",
+        views.low_stock_summary,
+        name="inventory-low-stock-summary",
+    ),
+    path(
+        "low-stock/notify/",
+        views.low_stock_notify,
+        name="inventory-low-stock-notify",
+    ),
     path("movements/", views.movements, name="inventory-movements"),
     path("waste/", views.waste_logs, name="inventory-waste"),
     path("receives/", views.stock_receives, name="inventory-receives"),

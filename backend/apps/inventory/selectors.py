@@ -41,6 +41,26 @@ def list_low_stock(tenant: Tenant, *, branch: Branch | None = None):
     return scope_to_branch(qs, branch)
 
 
+def low_stock_summary(
+    tenant: Tenant,
+    *,
+    branch: Branch | None = None,
+    limit: int = 20,
+    sample: int = 5,
+) -> dict:
+    """Banner / report snapshot — docs/v2/types/low-stock-alerts.md."""
+    qs = list_low_stock(tenant, branch=branch).order_by("name")
+    count = qs.count()
+    limit = max(1, min(int(limit or 20), 50))
+    sample = max(0, min(int(sample or 5), 10))
+    items = list(qs[:limit])
+    return {
+        "count": count,
+        "items": items,
+        "sample_names": [i.name for i in items[:sample]],
+    }
+
+
 def list_movements(
     tenant: Tenant,
     *,

@@ -67,6 +67,49 @@ class InventoryTests(TestCase):
         skus = {i["sku"] for i in res.data["data"]}
         self.assertIn("chicken", skus)
 
+        summary = self.client.get(
+            "/api/v1/inventory/low-stock/summary/",
+            HTTP_X_TENANT_SLUG="invcafe",
+        )
+        self.assertEqual(summary.status_code, 200)
+        self.assertGreaterEqual(summary.data["data"]["count"], 1)
+        self.assertIn("Chicken", summary.data["data"]["sample_names"])
+
+    def test_low_stock_notify_stub(self):
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+        from apps.inventory.services import notify_low_stock_stub
+
+        self.chicken.qty_on_hand = Decimal("1.000")
+        self.chicken.save(update_fields=["qty_on_hand"])
+        result = notify_low_stock_stub(tenant=self.tenant)
+        self.assertFalse(result["queued"])
+        self.assertEqual(result["channel"], "log")
+        self.assertGreaterEqual(result["count"], 1)
+        self.assertIn("Chicken", result["sample_names"])
+
+        owner = User.objects.get(email="owner@invcafe.test")
+        token = Token.objects.create(user=owner)
+        res = self.client.post(
+            "/api/v1/inventory/low-stock/notify/",
+            {},
+            format="json",
+            HTTP_X_TENANT_SLUG="invcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["channel"], "log")
+        self.assertFalse(res.data["data"]["queued"])
+
+        anon = self.client.post(
+            "/api/v1/inventory/low-stock/notify/",
+            {},
+            format="json",
+            HTTP_X_TENANT_SLUG="invcafe",
+        )
+        self.assertEqual(anon.status_code, 401)
+
     def test_deduct_for_menu_sale(self):
         biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
         link_recipe_component(

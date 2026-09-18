@@ -208,6 +208,12 @@ def build_day_report(
         branch,
     ).count()
 
+    from apps.inventory.selectors import low_stock_summary
+
+    low = low_stock_summary(tenant, branch=branch)
+    low_stock_count = low["count"]
+    low_stock_sample = list(low["sample_names"])
+
     branch_payload = None
     if branch is not None:
         branch_payload = {
@@ -238,5 +244,7 @@ def build_day_report(
         "shift_hours": shift_hours,
         "open_orders": open_orders,
         "occupied_tables": occupied_tables,
+        "low_stock_count": low_stock_count,
+        "low_stock_sample": low_stock_sample,
         "top_items": top_items,
     }

@@ -23,8 +23,8 @@ ShopAdminApp {
 3. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
 4. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
 5. **Staff** — create/deactivate/set-password (`/staff/`)
-6. **Inventory** — stock create/adjust + recipe link (`/inventory/…`); suppliers (`/suppliers`); POs (`/purchase-orders`); receive (`/receive`); transfer (`/transfer`); waste (`/waste`)
-7. **Reports** — `/reports` (day or date range + CSV)
+6. **Inventory** — stock create/adjust + recipe link (`/inventory/…`); suppliers (`/suppliers`); POs (`/purchase-orders`); receive (`/receive`); transfer (`/transfer`); waste (`/waste`); **low-stock banner** (shell) + email stub (`low-stock-alerts.md`)
+7. **Reports** — `/reports` (day or date range + CSV; includes live low-stock count)
 8. **Account** — self-serve change password (`/auth/password/`)
 
 ## Session

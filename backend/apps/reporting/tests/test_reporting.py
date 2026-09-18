@@ -122,6 +122,9 @@ class DayReportTests(TestCase):
         self.assertIn("tips_total", res.data["data"])
         self.assertIn("voids_count", res.data["data"])
         self.assertIn("shift_hours", res.data["data"])
+        self.assertIn("low_stock_count", res.data["data"])
+        self.assertIn("low_stock_sample", res.data["data"])
+        self.assertIsInstance(res.data["data"]["low_stock_sample"], list)
 
         inverted = self.client.get(
             f"/api/v1/reporting/day/?from={today.isoformat()}&to={start.isoformat()}",

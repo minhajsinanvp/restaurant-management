@@ -192,6 +192,34 @@ button {
   margin-bottom: 0.85rem;
 }
 
+.alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0 1.25rem;
+  padding: 0.65rem 0.85rem;
+  background: #f4e6d4;
+  border: 1px solid #d4a574;
+  border-radius: 4px;
+  color: #5c3a1e;
+  font-size: 0.92rem;
+}
+
+.alert-banner .muted {
+  opacity: 0.75;
+}
+
+.alert-banner .btn-ghost {
+  color: #5c3a1e;
+  border-color: rgba(92, 58, 30, 0.35);
+}
+
+.alert-banner .btn-ghost:hover {
+  background: rgba(92, 58, 30, 0.08);
+}
+
 .login-stage {
   min-height: 100dvh;
   display: grid;

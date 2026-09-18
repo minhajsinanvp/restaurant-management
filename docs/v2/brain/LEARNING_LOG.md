@@ -1,5 +1,13 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-18 — Low-stock alerts
+
+- Summary API: `GET /inventory/low-stock/summary/` (count + sample names + items).
+- Email stub: `POST /inventory/low-stock/notify/` — owner/manager; logs subject/body (`channel=log`, `queued=false`).
+- Day report live fields: `low_stock_count`, `low_stock_sample` (branch-scoped like floor snapshots).
+- Admin: global shell banner → `/inventory`; Reports floor strip + CSV; Inventory **Email stub** button.
+- Types: `docs/v2/types/low-stock-alerts.md`. Real SMTP/WhatsApp deferred to notifications app.
+
 ## 2026-09-16 — Trial onboarding checklist
 
 - `GET /api/v1/onboarding/` — live steps: tables, menu, staff, stock (optional), first closed bill.
@@ -16,7 +24,7 @@
 ## 2026-09-16 — Roadmap: hardware deferred
 
 - Windows/Linux print-agent binaries + biometric noted **later** (need Win/CI + devices).
-- Next software queue without hardware: offline bill-create → onboarding → low-stock → food cost → expenses → loyalty → SaaS billing → PWA.
+- Next software queue without hardware: food cost → expenses → loyalty → SaaS billing → PWA.
 - Types/roadmap: `SOFTWARE_FIRST.md`.
 
 ## 2026-09-15 — Offline harden (v2)

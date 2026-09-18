@@ -53,6 +53,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Purchase orders: `GET/POST /inventory/purchase-orders/` + `.../order/` + `.../cancel/`; receive via `purchase_order_id`; Admin `/purchase-orders`; types `purchase-orders.md`
 - `GET /inventory/items/?branch=` — list stock for explicit branch (transfer UI)
 - Admin `/inventory` — create stock, adjust, recipe links, low-stock banner
+- `GET /inventory/low-stock/` · `/low-stock/summary/` · `POST .../notify/` (email stub)
+- Day report: `low_stock_count` / `low_stock_sample` live snapshot
+- Types: `docs/v2/types/low-stock-alerts.md`
 - `GET /inventory/movements/` — ledger history in admin
 
 ## Billing

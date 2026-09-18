@@ -70,12 +70,15 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 - `GET /api/v1/inventory/transfers/<id>/`
 - `GET/POST /api/v1/inventory/waste/` — categorized waste log + cost summary (`waste.md`)
 - `GET /api/v1/inventory/low-stock/`
+- `GET /api/v1/inventory/low-stock/summary/` — banner count + sample (`low-stock-alerts.md`)
+- `POST /api/v1/inventory/low-stock/notify/` — email stub (log only)
 - `GET /api/v1/inventory/movements/` — `?stock_item=<uuid>&kind=&limit=` (default 100, max 500)
 - `GET/POST /api/v1/inventory/recipe-components/` — `?menu_item=<uuid>`
 
 ## Admin UI
 
 - Package: `admin/` route `/inventory`
+- **Global Admin banner** when low-stock count > 0 (shell) — see `low-stock-alerts.md`
 - Stock list (low-stock highlight) + create item
 - Adjust: receive / adjust (`qty_delta` signed)
 - **Receive / purchase:** `/receive` — multi-line delivery (`stock-receive.md`)

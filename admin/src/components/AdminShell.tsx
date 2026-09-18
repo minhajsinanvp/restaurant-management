@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { brand } from "@/lib/brand";
 import { clearSession } from "@/lib/session";
 import { useAdminSession } from "@/lib/useAdminSession";
+import { LowStockBanner } from "@/components/LowStockBanner";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const session = useAdminSession();
@@ -119,6 +120,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </button>
         </nav>
       </header>
+      <LowStockBanner />
       <main className="main">{children}</main>
     </div>
   );

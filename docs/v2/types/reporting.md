@@ -43,6 +43,8 @@ DayReport {
 
   open_orders: int             # snapshot *now* (not historical)
   occupied_tables: int         # snapshot *now*
+  low_stock_count: int         # snapshot *now* — qty <= reorder
+  low_stock_sample: string[]   # up to 5 names
 
   top_items: Array<{           # up to 10 by qty from closed invoice lines
     name: string
@@ -60,9 +62,9 @@ DayReport {
 | `branch=<uuid>` | That branch id |
 | `branch=<code>` | Active branch by code (e.g. `main`) |
 
-Does **not** use `X-Branch-Id` for filter — report scope is explicit so Admin **Use** shop does not silently change numbers. Live floor snapshots (`open_orders`, `occupied_tables`, `shifts_open_now`) use the same scope.
+Does **not** use `X-Branch-Id` for filter — report scope is explicit so Admin **Use** shop does not silently change numbers. Live floor snapshots (`open_orders`, `occupied_tables`, `shifts_open_now`, `low_stock_count`) use the same scope.
 
-Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.branch`. Shifts on `StaffShift.branch`.
+Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.branch`. Shifts on `StaffShift.branch`. Low stock on `StockItem.branch`.
 
 ## API
 
@@ -80,10 +82,12 @@ Admin app `/reports`:
 - **Branch** select: **All shops** · each active branch
 - **From** / **To** date pickers (load on change)
 - Presets: **Today** · **Yesterday** · **Last 7 days** · **This month**
-- Panels: Sales · Payments (+ tips) · Floor now · Voids · Shifts · Top items
+- Panels: Sales · Payments (+ tips) · Floor now · Voids · Shifts · Low stock · Top items
 - **Download CSV** — summary + top items  
   (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day; branch code in filename when scoped)
 
 ## Out of this slice
 
 - Print day sheet, server-side CSV endpoint, daily breakdown series chart, waste COGS % of sales
+
+Low-stock alert contract: `docs/v2/types/low-stock-alerts.md`.
