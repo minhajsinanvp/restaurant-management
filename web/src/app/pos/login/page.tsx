@@ -7,6 +7,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { getSession, setBranchId, setSession, type PosUser } from "@/lib/pos/session";
+import {
+  consumeSessionHandoff,
+  isTenantHost,
+  redirectToTenantApp,
+  tenantSlugFromHost,
+} from "@/lib/tenantHost";
 
 type LoginData = { token: string; user: PosUser };
 
@@ -17,8 +23,23 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
+    const fromHost = tenantSlugFromHost();
+    if (fromHost) {
+      setSlug(fromHost);
+      setHideShopCode(true);
+    }
+
+    const handoff = consumeSessionHandoff();
+    if (handoff) {
+      setSession(handoff.slug, handoff.token, handoff.user as PosUser);
+      if (handoff.branchId) setBranchId(handoff.branchId);
+      router.replace("/pos/floor");
+      return;
+    }
+
     if (getSession().token) router.replace("/pos/floor");
   }, [router]);
 
@@ -26,24 +47,40 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const shop = (tenantSlugFromHost() || slug).trim().toLowerCase();
     try {
       const data = await api<LoginData>("/auth/login/", {
         method: "POST",
         auth: false,
-        slug: slug.trim().toLowerCase(),
+        slug: shop,
         body: { username: username.trim(), password },
       });
-      setSession(slug.trim().toLowerCase(), data.token, data.user);
-      void api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
-        slug: slug.trim().toLowerCase(),
-        token: data.token,
-      })
-        .then((me) => {
-          if (me.current_branch?.id) setBranchId(me.current_branch.id);
-        })
-        .catch(() => {
-          /* default branch via middleware if header missing */
+      setSession(shop, data.token, data.user);
+      let branchId: string | null = null;
+      try {
+        const me = await api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
+          slug: shop,
+          token: data.token,
         });
+        if (me.current_branch?.id) {
+          branchId = me.current_branch.id;
+          setBranchId(branchId);
+        }
+      } catch {
+        /* default branch via middleware if header missing */
+      }
+
+      if (
+        !isTenantHost() &&
+        redirectToTenantApp(shop, "/pos/login", {
+          slug: shop,
+          token: data.token,
+          user: data.user,
+          branchId,
+        })
+      ) {
+        return;
+      }
       router.replace("/pos/floor");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
@@ -61,21 +98,24 @@ export default function LoginPage() {
             <h1>{brand.name}</h1>
             <p className="muted" style={{ margin: 0 }}>
               Staff POS · floor & tickets
+              {hideShopCode && slug ? ` · ${slug}` : ""}
             </p>
           </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
-        <div className="field">
-          <label htmlFor="slug">Shop Code</label>
-          <input
-            id="slug"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            placeholder="your-shop-code"
-            autoComplete="organization"
-            required
-          />
-        </div>
+        {!hideShopCode ? (
+          <div className="field">
+            <label htmlFor="slug">Shop Code</label>
+            <input
+              id="slug"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="your-shop-code"
+              autoComplete="organization"
+              required
+            />
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor="username">Username</label>
           <input

@@ -49,7 +49,7 @@ List responses may put pagination under `meta`:
 
 - Request may send `X-Request-ID`; if missing, server generates one.
 - Response always echoes `X-Request-ID`.
-- Tenant resolution (Sprint 1): `X-Tenant-Slug` header and/or `Host` subdomain.
+- Tenant resolution: `X-Tenant-Slug` header and/or `Host` subdomain (`{slug}.meelmate.in`). Host wins if both disagree. Reserved labels (`api`, `www`, `pos`, …) do not bind a tenant.
 
 ## Health
 

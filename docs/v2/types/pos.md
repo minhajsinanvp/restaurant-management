@@ -32,7 +32,7 @@ Login resolves shop handle `login_name`; Django key is `{slug}__{login_name}`. E
 
 ## Screens (slice 1)
 
-1. **Login** — shop code (`X-Tenant-Slug`) + username + password
+1. **Login** — on `{slug}.meelmate.in`: username + password (slug from Host). On apex `meelmate.in/pos/login`: shop code + username + password, then handoff to cafe origin. API still gets `X-Tenant-Slug`.
 2. **Floor** — `GET /tables/floor/` tiles (free / occupied / reserved / blocked)
 3. **Ticket** — open or create order for a table; add catalog lines (optional seat); send-kitchen; split bill by seat/lines → split pay → close when due = 0
 4. **Account** — change own password

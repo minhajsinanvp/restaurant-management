@@ -1,3 +1,4 @@
+import { tenantSlugFromHost } from "../tenantHost";
 import { clearSession, getSession } from "./session";
 
 const API_BASE =
@@ -32,7 +33,7 @@ type RequestOpts = {
 
 export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
   const session = getSession();
-  const slug = opts.slug ?? session.slug;
+  const slug = opts.slug ?? session.slug ?? tenantSlugFromHost();
   const token = opts.token ?? session.token;
   const headers: Record<string, string> = {
     Accept: "application/json",

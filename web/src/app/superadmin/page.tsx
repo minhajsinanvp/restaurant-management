@@ -10,6 +10,7 @@ import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
 import { staffLabel } from "@/lib/staffLabel";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
+import { tenantOrigin } from "@/lib/tenantHost";
 
 type ShopRow = {
   id: string;
@@ -159,8 +160,15 @@ export default function OpsHomePage() {
     return <div className="login-stage muted">Loading…</div>;
   }
 
+  const shopCode = created?.login.shop_code || "";
+  const tenantAdminOrigin = shopCode ? tenantOrigin(shopCode) : null;
   const ownerLoginHref = created
-    ? `/admin/login?slug=${encodeURIComponent(created.login.shop_code)}&username=${encodeURIComponent(created.login.username || created.login.email)}`
+    ? tenantAdminOrigin
+      ? `${tenantAdminOrigin}/admin/login?username=${encodeURIComponent(created.login.username || created.login.email)}`
+      : `/admin/login?slug=${encodeURIComponent(created.login.shop_code)}&username=${encodeURIComponent(created.login.username || created.login.email)}`
+    : "";
+  const shopUrl = created
+    ? tenantAdminOrigin || `https://${created.login.shop_code}.meelmate.in`
     : "";
 
   return (
@@ -204,7 +212,7 @@ export default function OpsHomePage() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="shop-slug">Shop code</label>
+                <label htmlFor="shop-slug">Shop code (subdomain)</label>
                 <input
                   id="shop-slug"
                   value={slug}
@@ -212,7 +220,9 @@ export default function OpsHomePage() {
                   placeholder="harbor"
                   autoComplete="off"
                 />
-              </div>
+                <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.8rem" }}>
+                  Becomes <code>harbor.meelmate.in</code>
+                </p>              </div>
             </div>
             <div className="form-row">
               <div className="field">
@@ -261,6 +271,12 @@ export default function OpsHomePage() {
             <p className="muted">Password is shown once. Copy it — do not retype (0 and O look alike).</p>
             <dl className="cred-list">
               <div>
+                <dt>Shop URL</dt>
+                <dd>
+                  <code>{shopUrl}</code>
+                </dd>
+              </div>
+              <div>
                 <dt>Shop code</dt>
                 <dd>
                   <code>{created.login.shop_code}</code>
@@ -286,11 +302,10 @@ export default function OpsHomePage() {
               </div>
             </dl>
             <p>
-              <Link className="btn btn-primary" href={ownerLoginHref}>
-                Open shop admin with this shop
-              </Link>
-            </p>
-            {created.seed ? (
+              <a className="btn btn-primary" href={ownerLoginHref}>
+                Open shop admin
+              </a>
+            </p>            {created.seed ? (
               <p className="muted">
                 Demo loaded: {created.seed.menu_items} menu items, {created.seed.tables_added}{" "}
                 new tables. Staff (password <code>pass12345</code>):{" "}

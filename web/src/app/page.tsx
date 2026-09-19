@@ -5,25 +5,25 @@ const apps = [
     href: "/pos/login",
     title: "POS",
     who: "Shop floor",
-    hint: "Take orders and bills",
+    hint: "Public login — enter shop code, or use yourshop.meelmate.in/pos",
   },
   {
     href: "/kds/login",
     title: "KDS",
     who: "Kitchen",
-    hint: "Ticket board",
+    hint: "Public login — shop code, or yourshop.meelmate.in/kds",
   },
   {
     href: "/admin/login",
     title: "Admin",
     who: "Shop owner",
-    hint: "Menu, tables, trial setup",
+    hint: "Public login — shop code, or yourshop.meelmate.in/admin",
   },
   {
     href: "/superadmin/login",
     title: "Superadmin",
     who: "MeelMate staff",
-    hint: "Create shops and trials",
+    hint: "Create shops and trials (no shop code)",
   },
 ];
 
@@ -40,7 +40,8 @@ export default function HubPage() {
       <div style={{ maxWidth: 720, margin: "0 auto" }}>
         <h1 style={{ fontSize: "1.75rem", margin: "0 0 0.35rem" }}>MeelMate</h1>
         <p style={{ opacity: 0.7, margin: "0 0 1.5rem" }}>
-          One app. Shop staff use POS / KDS / Admin. MeelMate staff use Superadmin.
+          Each shop lives at <code style={{ opacity: 1 }}>{"{shopcode}.meelmate.in"}</code>.
+          Hub logins below still ask for shop code; cafe hosts do not.
         </p>
         <div
           style={{

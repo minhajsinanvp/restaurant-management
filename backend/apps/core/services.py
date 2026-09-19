@@ -19,6 +19,10 @@ def provision_trial_tenant(
     owner_username: str = "",
 ) -> Tenant:
     """Create trial tenant + owner. Seeds Kerala cafe demo data."""
+    from apps.core.tenant_host import is_reserved_slug
+
+    if is_reserved_slug(slug):
+        raise ValueError(f"Shop code '{slug}' is reserved")
     plan, _ = Plan.objects.get_or_create(
         code="pro_trial",
         defaults={"name": "Pro Trial"},

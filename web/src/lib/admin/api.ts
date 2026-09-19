@@ -1,3 +1,4 @@
+import { tenantSlugFromHost } from "../tenantHost";
 import { clearOpsSession, getOpsSession } from "./ops-session";
 import { clearSession, getSession } from "./session";
 
@@ -44,7 +45,7 @@ async function requestEnvelope<T>(
       ? opts.slug
       : kind === "ops"
         ? null
-        : adminSession.slug;
+        : adminSession.slug ?? tenantSlugFromHost();
   const token =
     opts.token ?? (kind === "ops" ? opsSession.token : adminSession.token);
   const headers: Record<string, string> = {

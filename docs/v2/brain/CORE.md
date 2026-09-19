@@ -12,7 +12,7 @@
 
 ## Middleware
 
-- Tenant resolution (subdomain / header for now)
+- Tenant resolution: Host subdomain `{slug}.{TENANT_BASE_DOMAIN}` (prefer over header) or `X-Tenant-Slug`
 - Correlation ID (`X-Request-ID`) on request + logs + error responses
 
 ## API

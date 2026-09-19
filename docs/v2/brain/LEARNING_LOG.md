@@ -1,5 +1,13 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Tenant wildcard URLs
+
+- Cafe UI: `https://{slug}.meelmate.in` (POS `/pos`, KDS `/kds`, admin `/admin`).
+- Login on cafe host: username + password only; slug from Host.
+- Apex `meelmate.in` public logins still ask shop code, then hash handoff to cafe origin.
+- Django `TenantMiddleware`: Host first, then `X-Tenant-Slug`; reserved labels blocked.
+- Caddy: `*.meelmate.in` → web; CORS regex for cafe origins; `ALLOWED_HOSTS` `.meelmate.in`.
+
 ## 2026-09-19 — Owner login is username too
 
 - Superadmin create shop: `owner_username` + `owner_email` (both required).

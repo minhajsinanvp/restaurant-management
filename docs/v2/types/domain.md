@@ -18,7 +18,7 @@ TenantStatus = "trial" | "active" | "expired" | "suspended"
 
 Tenant {
   id: UUID
-  slug: string             # subdomain key
+  slug: string             # subdomain key → {slug}.meelmate.in
   name: string
   status: TenantStatus
   plan_id: UUID | null

@@ -52,8 +52,8 @@ List row: tenant fields + `owner_username` + `owner_email` + `days_left`.
 
 ## Owner trial login
 
-Shop admin `/admin/login` with shop code + **username** + password (email still works).
-Query `?slug=&username=` prefills the form.
+Preferred: `https://{shop_code}.meelmate.in/admin/login` (username + password; no shop code field).  
+Apex fallback: `/admin/login?slug=&username=` still works and asks for shop code.
 
 ## Bootstrap
 

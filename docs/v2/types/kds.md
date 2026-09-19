@@ -18,7 +18,7 @@ KdsApp {
 
 ## Screens (slice 1)
 
-1. **Login** — shop code + username + password
+1. **Login** — on `{slug}.meelmate.in/kds`: username + password. On apex: shop code + username + password
 2. **Board** — poll `GET /api/v1/orders/kds/`
    - Ticket cards: table + order number + active lines
    - Bump line: `POST /api/v1/orders/lines/<id>/status/` `{ status }`

@@ -12,6 +12,7 @@ from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
 from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer, UserSerializer
+from apps.core.tenant_host import TENANT_REQUIRED_MESSAGE
 
 
 @api_view(["POST"])
@@ -23,7 +24,7 @@ def login(request):
         return Response(
             error_envelope(
                 code="tenant_required",
-                message="X-Tenant-Slug header required",
+                message=TENANT_REQUIRED_MESSAGE,
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,

@@ -19,7 +19,7 @@ ShopAdminApp {
 ## Screens (slice 1)
 
 1. **Setup / home** — trial onboarding checklist (`/`, `onboarding.md`)
-2. **Login** — shop code + username + password (same `/api/v1/auth/login/`)
+2. **Login** — on cafe host: username + password. On apex: shop code + username + password (same `/api/v1/auth/login/` + `X-Tenant-Slug`)
 3. **Platform ops** — `/superadmin` for MeelMate staff (`ops-admin.md`)
 3. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
 4. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)

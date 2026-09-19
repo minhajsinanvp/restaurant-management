@@ -5,16 +5,20 @@ UI: **one** Next.js container `web` → `:3000`
 
 ## URLs
 
-| Who | Path |
-|-----|------|
+| Who | Path / host |
+|-----|-------------|
 | Hub | `https://meelmate.in/` |
-| Shop POS | `https://meelmate.in/pos/login` |
-| Kitchen | `https://meelmate.in/kds/login` |
-| Shop admin | `https://meelmate.in/admin/login` |
+| Public POS login (shop code) | `https://meelmate.in/pos/login` |
+| Public KDS login (shop code) | `https://meelmate.in/kds/login` |
+| Public admin login (shop code) | `https://meelmate.in/admin/login` |
+| Cafe POS / KDS / admin | `https://{slug}.meelmate.in/pos` · `/kds` · `/admin` |
 | MeelMate staff | `https://meelmate.in/superadmin/login` |
 | API | `https://api.meelmate.in` |
 
-Old hosts `pos.` / `admin.` / `kds.` should redirect into these paths.
+On a cafe host (`{slug}.meelmate.in`), login is username + password only (slug from Host).  
+Apex public logins still ask for shop code, then hand off into the cafe origin.
+
+Reserved labels (not cafe slugs): `www`, `api`, `pos`, `admin`, `kds`, `superadmin`, `platform`, …
 
 ## Docker
 
@@ -24,11 +28,12 @@ From repo root (laptop API at `:8000`):
 docker compose up -d --build web
 ```
 
-Droplet (bake production API URL):
+Droplet (bake production API URL + tenant base):
 
 ```bash
 cd /home/meelmate/code
 export NEXT_PUBLIC_API_BASE=https://api.meelmate.in/api/v1
+export NEXT_PUBLIC_TENANT_BASE_DOMAIN=meelmate.in
 docker compose up -d --build web
 ```
 
@@ -37,6 +42,10 @@ Stop the old systemd units if they still run:
 ```bash
 systemctl disable --now meelmate-pos meelmate-admin meelmate-kds
 ```
+
+## DNS
+
+Point wildcard `*.meelmate.in` (A/AAAA) at the same droplet as `meelmate.in`.
 
 ## Caddy
 
@@ -49,27 +58,27 @@ meelmate.in, www.meelmate.in {
 	reverse_proxy 127.0.0.1:3000
 }
 
-pos.meelmate.in {
-	redir https://meelmate.in/pos{uri}
-}
-
-admin.meelmate.in {
-	redir https://meelmate.in/admin{uri}
-}
-
-kds.meelmate.in {
-	redir https://meelmate.in/kds{uri}
+*.meelmate.in {
+	reverse_proxy 127.0.0.1:3000
 }
 ```
+
+**TLS:** a true wildcard cert needs Let’s Encrypt **DNS-01**. Alternatively Caddy on-demand TLS (HTTP-01) per `{slug}.meelmate.in` works if the wildcard A record exists.
 
 ```bash
 caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy
 ```
 
-## CORS
+## CORS / Django
 
-`CORS_ALLOWED_ORIGINS` must include `https://meelmate.in` and `https://www.meelmate.in`.
+Server `local_settings.py` (see `local_settings.docker.server.example.py`):
+
+- `ALLOWED_HOSTS` includes `.meelmate.in`
+- `CORS_ALLOWED_ORIGIN_REGEXES` allows `https://*.meelmate.in`
+- `TENANT_BASE_DOMAIN = "meelmate.in"`
+
+API calls still send `X-Tenant-Slug` (API Host is `api.meelmate.in`). Host-based tenant resolution applies when the API is reached under a cafe host (tests / future same-origin).
 
 ## Local without Docker UI
 
@@ -80,4 +89,4 @@ npm install
 npm run dev
 ```
 
-http://127.0.0.1:3000
+http://127.0.0.1:3000 — shop code field stays visible (no subdomain).

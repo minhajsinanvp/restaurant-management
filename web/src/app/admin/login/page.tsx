@@ -8,6 +8,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
+import {
+  consumeSessionHandoff,
+  isTenantHost,
+  redirectToTenantApp,
+  tenantSlugFromHost,
+} from "@/lib/tenantHost";
 
 type LoginData = { token: string; user: AdminUser };
 
@@ -18,13 +24,28 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
+    const fromHost = tenantSlugFromHost();
+    if (fromHost) {
+      setSlug(fromHost);
+      setHideShopCode(true);
+    }
+
+    const handoff = consumeSessionHandoff();
+    if (handoff) {
+      setSession(handoff.slug, handoff.token, handoff.user as AdminUser);
+      if (handoff.branchId) setBranchId(handoff.branchId);
+      router.replace("/admin");
+      return;
+    }
+
     if (getSession().token) router.replace("/admin");
     const q = new URLSearchParams(window.location.search);
     const qSlug = q.get("slug");
     const qUser = q.get("username") || q.get("email");
-    if (qSlug) setSlug(qSlug);
+    if (qSlug && !fromHost) setSlug(qSlug);
     if (qUser) setUsername(qUser);
   }, [router]);
 
@@ -32,25 +53,40 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const shop = (tenantSlugFromHost() || slug).trim().toLowerCase();
     try {
       const data = await api<LoginData>("/auth/login/", {
         method: "POST",
         auth: false,
-        slug: slug.trim().toLowerCase(),
+        slug: shop,
         body: { username: username.trim(), password },
       });
-      setSession(slug.trim().toLowerCase(), data.token, data.user);
-      // Branch pick is best-effort — never block login if /tenant/me fails
-      void api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
-        slug: slug.trim().toLowerCase(),
-        token: data.token,
-      })
-        .then((me) => {
-          if (me.current_branch?.id) setBranchId(me.current_branch.id);
-        })
-        .catch(() => {
-          /* middleware picks default branch without header */
+      setSession(shop, data.token, data.user);
+      let branchId: string | null = null;
+      try {
+        const me = await api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
+          slug: shop,
+          token: data.token,
         });
+        if (me.current_branch?.id) {
+          branchId = me.current_branch.id;
+          setBranchId(branchId);
+        }
+      } catch {
+        /* middleware picks default branch without header */
+      }
+
+      if (
+        !isTenantHost() &&
+        redirectToTenantApp(shop, "/admin/login", {
+          slug: shop,
+          token: data.token,
+          user: data.user,
+          branchId,
+        })
+      ) {
+        return;
+      }
       router.replace("/admin");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
@@ -68,21 +104,24 @@ export default function LoginPage() {
             <h1>Shop admin</h1>
             <p className="muted" style={{ margin: 0 }}>
               Tables & menu setup
+              {hideShopCode && slug ? ` · ${slug}` : ""}
             </p>
           </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
-        <div className="field">
-          <label htmlFor="slug">Shop code</label>
-          <input
-            id="slug"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            placeholder="your-shop-code"
-            autoComplete="organization"
-            required
-          />
-        </div>
+        {!hideShopCode ? (
+          <div className="field">
+            <label htmlFor="slug">Shop code</label>
+            <input
+              id="slug"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="your-shop-code"
+              autoComplete="organization"
+              required
+            />
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor="username">Username</label>
           <input
@@ -113,9 +152,11 @@ export default function LoginPage() {
         <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
           {busy ? "Signing in…" : "Open admin"}
         </button>
-        <p className="muted" style={{ marginTop: "1rem" }}>
-          MeelMate staff? <Link href="/superadmin/login">Superadmin</Link>
-        </p>
+        {!hideShopCode ? (
+          <p className="muted" style={{ marginTop: "1rem" }}>
+            MeelMate staff? <Link href="/superadmin/login">Superadmin</Link>
+          </p>
+        ) : null}
       </form>
     </div>
   );

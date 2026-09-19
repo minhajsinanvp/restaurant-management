@@ -7,6 +7,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
 import { getSession, setSession, type KdsUser } from "@/lib/kds/session";
+import {
+  consumeSessionHandoff,
+  isTenantHost,
+  redirectToTenantApp,
+  tenantSlugFromHost,
+} from "@/lib/tenantHost";
 
 type LoginData = { token: string; user: KdsUser };
 
@@ -17,8 +23,22 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
+    const fromHost = tenantSlugFromHost();
+    if (fromHost) {
+      setSlug(fromHost);
+      setHideShopCode(true);
+    }
+
+    const handoff = consumeSessionHandoff();
+    if (handoff) {
+      setSession(handoff.slug, handoff.token, handoff.user as KdsUser);
+      router.replace("/kds/board");
+      return;
+    }
+
     if (getSession().token) router.replace("/kds/board");
   }, [router]);
 
@@ -26,14 +46,26 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    const shop = (tenantSlugFromHost() || slug).trim().toLowerCase();
     try {
       const data = await api<LoginData>("/auth/login/", {
         method: "POST",
         auth: false,
-        slug: slug.trim().toLowerCase(),
+        slug: shop,
         body: { username: username.trim(), password },
       });
-      setSession(slug.trim().toLowerCase(), data.token, data.user);
+      setSession(shop, data.token, data.user);
+
+      if (
+        !isTenantHost() &&
+        redirectToTenantApp(shop, "/kds/login", {
+          slug: shop,
+          token: data.token,
+          user: data.user,
+        })
+      ) {
+        return;
+      }
       router.replace("/kds/board");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
@@ -51,21 +83,24 @@ export default function LoginPage() {
             <h1>KDS</h1>
             <p className="muted" style={{ margin: 0 }}>
               Kitchen display
+              {hideShopCode && slug ? ` · ${slug}` : ""}
             </p>
           </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
-        <div className="field">
-          <label htmlFor="slug">Shop code</label>
-          <input
-            id="slug"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            placeholder="your-shop-code"
-            autoComplete="organization"
-            required
-          />
-        </div>
+        {!hideShopCode ? (
+          <div className="field">
+            <label htmlFor="slug">Shop code</label>
+            <input
+              id="slug"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="your-shop-code"
+              autoComplete="organization"
+              required
+            />
+          </div>
+        ) : null}
         <div className="field">
           <label htmlFor="username">Username</label>
           <input

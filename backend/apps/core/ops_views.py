@@ -23,6 +23,7 @@ from apps.core.services import (
     generate_owner_password,
     provision_trial_tenant,
 )
+from apps.core.tenant_host import is_reserved_slug
 
 
 def _days_left(trial_ends_at: datetime | None) -> int | None:
@@ -130,6 +131,15 @@ def ops_tenants(request):
             error_envelope(
                 code="validation_error",
                 message="name, slug, owner_username, and owner_email required",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if is_reserved_slug(slug):
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=f"Shop code '{slug}' is reserved",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,

@@ -89,3 +89,20 @@ class OpsAdminTests(TestCase):
         self.assertIn("harbor", slugs)
         self.assertNotIn("platform", slugs)
         self.assertNotIn("danvelo", slugs)
+
+    def test_reserved_slug_rejected(self):
+        token = Token.objects.create(user=self.ops)
+        res = self.client.post(
+            "/api/v1/ops/tenants/",
+            {
+                "name": "API Shop",
+                "slug": "api",
+                "owner_username": "owner",
+                "owner_email": "owner@api.test",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["error"]["code"], "validation_error")
+        self.assertIn("reserved", res.data["error"]["message"].lower())

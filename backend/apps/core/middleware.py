@@ -6,6 +6,7 @@ import uuid
 from django.utils.deprecation import MiddlewareMixin
 
 from apps.core.models import Tenant
+from apps.core.tenant_host import slug_from_host
 
 logger = logging.getLogger(__name__)
 
@@ -31,16 +32,27 @@ class CorrelationIdMiddleware(MiddlewareMixin):
 
 class TenantMiddleware(MiddlewareMixin):
     """
-    Resolve tenant from X-Tenant-Slug (Sprint 1).
-    Later: subdomain from Host + TenantDomain mapping.
+    Resolve tenant from Host subdomain (``{slug}.meelmate.in``) or
+    ``X-Tenant-Slug``. Host wins when both are present and disagree.
     """
 
     def process_request(self, request):
         request.tenant = None
         request.branch = None
-        slug = request.META.get(TENANT_SLUG_HEADER)
+
+        host_slug = slug_from_host(request.get_host())
+        header_slug = (request.META.get(TENANT_SLUG_HEADER) or "").strip().lower() or None
+
+        slug = host_slug or header_slug
         if not slug:
             return None
+
+        if host_slug and header_slug and host_slug != header_slug:
+            logger.warning(
+                "tenant_slug_mismatch_prefer_host",
+                extra={"host_slug": host_slug, "header_slug": header_slug},
+            )
+
         try:
             request.tenant = Tenant.objects.select_related("plan").get(slug=slug)
         except Tenant.DoesNotExist:

@@ -12,17 +12,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 DEBUG = False
 SECRET_KEY = "CHANGE-ME-TO-A-LONG-RANDOM-STRING"
+# Leading-dot allows all ``*.meelmate.in`` cafe hosts.
 ALLOWED_HOSTS = [
+    ".meelmate.in",
     "meelmate.in",
-    "www.meelmate.in",
-    "api.meelmate.in",
-    "pos.meelmate.in",
-    "admin.meelmate.in",
-    "kds.meelmate.in",
     "165.22.223.64",
     "localhost",
     "127.0.0.1",
 ]
+TENANT_BASE_DOMAIN = "meelmate.in"
 
 DATABASES = {
     "default": {
@@ -42,16 +40,23 @@ CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOWED_ORIGINS = [
     "https://meelmate.in",
     "https://www.meelmate.in",
-    "https://pos.meelmate.in",
-    "https://admin.meelmate.in",
-    "https://kds.meelmate.in",
     "http://127.0.0.1:3000",
     "http://localhost:3000",
     "http://127.0.0.1:3001",
     "http://localhost:3001",
 ]
-CSRF_TRUSTED_ORIGINS = list(CORS_ALLOWED_ORIGINS) + [
+# Cafe UI origins: https://{slug}.meelmate.in
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^https://([a-z0-9-]+\.)?meelmate\.in$",
+]
+CSRF_TRUSTED_ORIGINS = [
+    "https://meelmate.in",
+    "https://www.meelmate.in",
     "https://api.meelmate.in",
+    "http://127.0.0.1:3000",
+    "http://localhost:3000",
+    "http://127.0.0.1:3001",
+    "http://localhost:3001",
 ]
 
 RAZORPAY_KEY_ID = ""

@@ -17,6 +17,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = "dev-only-change-me-meelmate-erp-v2-not-for-production"
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+# Cafe hosts are ``{slug}.{TENANT_BASE_DOMAIN}`` (see TenantMiddleware).
+TENANT_BASE_DOMAIN = "meelmate.in"
 
 DATABASES = {
     "default": {

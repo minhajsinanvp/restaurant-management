@@ -4,7 +4,7 @@ Shared login for POS / admin / KDS.
 
 ## Endpoints
 
-- `POST /api/v1/auth/login/` — `{ username | email, password }` + `X-Tenant-Slug` → `{ token, user }`
+- `POST /api/v1/auth/login/` — `{ username | email, password }` + tenant via `X-Tenant-Slug` **or** Host `{slug}.meelmate.in` → `{ token, user }`
 - `POST /api/v1/auth/logout/` — deletes caller token
 - `GET /api/v1/auth/me/` — `{ user, tenant, features }`
 - `POST /api/v1/auth/password/` — self-serve change password
