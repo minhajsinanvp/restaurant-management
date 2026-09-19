@@ -128,7 +128,7 @@ export default function OpsHomePage() {
         <div className="brand-lockup">
           <Image src={brand.logoSrc} alt="" width={36} height={36} />
           <div>
-            <strong>Danvelo ops</strong>
+            <strong>MeelMate ops</strong>
             <span>{session.user?.email || "—"}</span>
           </div>
         </div>

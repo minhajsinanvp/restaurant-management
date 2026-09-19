@@ -1,7 +1,7 @@
 # MeelMate ERP V2 Project
 
 - **Product:** MeelMate (same brand as v1; reuse logos in `brand/`)
-- **Company:** Danvelo Technologies
+- **Company:** MeelMate
 - **Branch:** `v2/foundation` (orphan — no code from `staging`)
 - **Stack:** Django + DRF modular monolith, API `/api/v1/`; Next.js POS in `pos/`
 - **Tenancy:** shared DB/schema, `tenant_id` on scoped models

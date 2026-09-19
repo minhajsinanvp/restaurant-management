@@ -1,4 +1,4 @@
-"""Danvelo platform ops — create trial shops without Django admin."""
+"""MeelMate platform ops — create trial shops without Django admin."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -18,6 +18,7 @@ from apps.core.permissions import IsPlatformSuperuser
 from apps.core.serializers import TenantSerializer, UserSerializer
 from apps.core.services import (
     PLATFORM_SLUG,
+    PLATFORM_SLUGS,
     generate_owner_password,
     provision_trial_tenant,
 )
@@ -104,7 +105,7 @@ def ops_tenants(request):
     rid = getattr(request, "request_id", None)
     if request.method == "GET":
         rows = (
-            Tenant.objects.exclude(slug=PLATFORM_SLUG)
+            Tenant.objects.exclude(slug__in=PLATFORM_SLUGS)
             .select_related("plan")
             .order_by("-created_at")
         )
@@ -183,7 +184,7 @@ def ops_owner_password(request, tenant_id):
             ),
             status=status.HTTP_404_NOT_FOUND,
         )
-    if tenant.slug == PLATFORM_SLUG:
+    if tenant.slug in PLATFORM_SLUGS:
         return Response(
             error_envelope(
                 code="forbidden",

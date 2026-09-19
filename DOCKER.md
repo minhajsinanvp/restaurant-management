@@ -3,7 +3,7 @@
 For beginners. Run all commands from the **repo root** (folder that contains `docker-compose.yml`).
 
 ```bash
-cd /Users/codesap-dev/Documents/Danvelo/meelmate
+cd /path/to/meelmate
 ```
 
 Start **Docker Desktop** first (whale icon in menu bar).

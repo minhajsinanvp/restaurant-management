@@ -1,7 +1,7 @@
 # MeelMate Print — Cafe install (Mac & Windows)
 
 For counter staff with little technical knowledge.  
-Danvelo prepares the zip with `config.yaml` already filled (API + token).
+MeelMate prepares the zip with `config.yaml` already filled (API + token).
 
 ## What you get
 
@@ -34,7 +34,7 @@ Logs (if support asks): `~/Library/Logs/MeelMate/print-agent.log`
 5. Restart the PC once to confirm auto-start.
 6. Use POS → send kitchen → KOT should print.
 
-Rare: if USB not found, Danvelo may install Zadig WinUSB once.
+Rare: if USB not found, MeelMate may install Zadig WinUSB once.
 
 ## Offline vs online
 
@@ -45,7 +45,7 @@ Rare: if USB not found, Danvelo may install Zadig WinUSB once.
 
 If the internet is down, POS can still take orders offline; thermal print resumes when the agent can reach the server again.
 
-## Danvelo (before handing zip)
+## MeelMate (before handing zip)
 
 1. Build on that OS: `./build_macos.sh` or `.\build_windows.ps1`
 2. Edit `dist/meelmate-print/config.yaml`: `api_base`, `tenant_slug`, `token`, `agent_id`, `transport: usb`

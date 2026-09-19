@@ -23,4 +23,4 @@ To stop printing: open Stop
 To remove auto-start: open Uninstall
 
 Do NOT move or rename this folder after Install & Start.
-Need help? Contact Danvelo — do not edit config.yaml unless asked.
+Need help? Contact MeelMate — do not edit config.yaml unless asked.

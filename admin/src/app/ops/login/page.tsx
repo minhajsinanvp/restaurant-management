@@ -49,7 +49,7 @@ export default function OpsLoginPage() {
         <div className="logo-row">
           <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
           <div>
-            <h1>Danvelo ops</h1>
+            <h1>MeelMate ops</h1>
             <p className="muted" style={{ margin: 0 }}>
               Create trial shops · superadmin
             </p>

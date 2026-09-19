@@ -1,6 +1,6 @@
 # Platform ops (superadmin) — MeelMate ERP V2
 
-Danvelo staff create trial shops and hand owners a login. Not Django admin. Not shop admin.
+MeelMate staff create trial shops and hand owners a login. Not Django admin. Not shop admin.
 
 ## Who
 
@@ -23,7 +23,7 @@ meelmate.ops.user
 ## API (no X-Tenant-Slug)
 
 - `POST /api/v1/ops/login/` `{ username | email, password }` → `{ token, user }`
-- `GET  /api/v1/ops/tenants/` — shops (excludes platform slug `danvelo` if present)
+- `GET  /api/v1/ops/tenants/` — shops (excludes platform slugs)
 - `POST /api/v1/ops/tenants/` — provision 14-day trial + owner
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
 
@@ -47,13 +47,13 @@ List row: tenant fields + `owner_email` + `days_left`.
 
 ## Owner trial login
 
-Shop admin `/login` with shop code + owner email + password (existing `/auth/login/`).
+Shop admin `/admin/login` with shop code + owner email + password (existing `/auth/login/`).
 Query `?slug=&email=` prefills the form.
 
 ## Bootstrap
 
 `manage.py bootstrap_ops_admin --username meelmate --password '…'`
-Internal email defaults to `meelmate@danvelo.test`.
+Internal email defaults to `meelmate@meelmate.in`.
 
 ## Out of this slice
 

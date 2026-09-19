@@ -70,7 +70,7 @@ Each OS must be built **on that OS**. Binaries use `--noconsole` (no black windo
 
 ## Device config may change
 
-| Change | Edit in `config.yaml` (Danvelo or trained staff) |
+| Change | Edit in `config.yaml` (MeelMate or trained staff) |
 |--------|--------------------------------------------------|
 | New USB printer | `usb.vendor_id` / `product_id` |
 | Different API / shop | `api_base`, `tenant_slug`, `token` |

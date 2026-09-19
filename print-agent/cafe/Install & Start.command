@@ -18,7 +18,7 @@ if [[ ! -x "${BIN}" ]]; then
 fi
 
 if [[ ! -f "${DIR}/config.yaml" ]]; then
-  echo "ERROR: config.yaml missing. Ask Danvelo to send a configured zip,"
+  echo "ERROR: config.yaml missing. Ask MeelMate to send a configured zip,"
   echo "or copy config.example.yaml → config.yaml and fill token."
   read -r -p "Press Enter to close…"
   exit 1

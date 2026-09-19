@@ -22,7 +22,7 @@ const apps = [
   {
     href: "/superadmin/login",
     title: "Superadmin",
-    who: "MeelMate / Danvelo",
+    who: "MeelMate staff",
     hint: "Create shops and trials",
   },
 ];

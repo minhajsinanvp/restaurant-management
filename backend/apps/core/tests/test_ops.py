@@ -13,7 +13,7 @@ class OpsAdminTests(TestCase):
         self.client = APIClient()
         self.platform = ensure_platform_tenant()
         self.ops = User.objects.create_superuser(
-            email="meelmate@danvelo.test",
+            email="meelmate@meelmate.in",
             password="ops-pass-12345",
             tenant=self.platform,
             username="meelmate",
@@ -74,4 +74,5 @@ class OpsAdminTests(TestCase):
         self.assertEqual(listed.status_code, 200)
         slugs = {row["slug"] for row in listed.data["data"]}
         self.assertIn("harbor", slugs)
+        self.assertNotIn("platform", slugs)
         self.assertNotIn("danvelo", slugs)

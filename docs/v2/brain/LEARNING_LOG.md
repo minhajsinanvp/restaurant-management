@@ -12,7 +12,7 @@
 - Superadmin UI at Admin `/ops/login` (no shop code) — `User.is_superuser`.
 - `POST /ops/tenants/` → `provision_trial_tenant` (14-day trial + sample menu + POS features).
 - Owner credentials returned once; shop login `/login?slug=&email=`.
-- `manage.py bootstrap_ops_admin` — `ops@danvelo.test`. Types: `ops-admin.md`.
+- `manage.py bootstrap_ops_admin` — username `meelmate`. Types: `ops-admin.md`.
 
 ## 2026-09-19 — Django admin unstyled (white)
 

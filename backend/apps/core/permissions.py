@@ -4,7 +4,7 @@ from rest_framework.permissions import BasePermission
 
 
 class IsPlatformSuperuser(BasePermission):
-    """Danvelo ops — Django superuser token, no shop slug."""
+    """MeelMate ops — Django superuser token, no shop slug."""
 
     message = "Platform superuser required."
 

@@ -111,7 +111,7 @@ export default function LoginPage() {
           {busy ? "Signing in…" : "Open admin"}
         </button>
         <p className="muted" style={{ marginTop: "1rem" }}>
-          Danvelo staff? <Link href="/ops/login">Platform ops</Link>
+          MeelMate staff? <Link href="/ops/login">Superadmin</Link>
         </p>
       </form>
     </div>

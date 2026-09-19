@@ -50,24 +50,28 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
     return tenant
 
 
-PLATFORM_SLUG = "danvelo"
+PLATFORM_SLUG = "platform"
+PLATFORM_SLUGS = ("platform", "danvelo")
 
 
 def ensure_platform_tenant() -> Tenant:
-    """Danvelo ops tenant — not a cafe trial."""
+    """MeelMate ops tenant — not a cafe trial."""
     plan, _ = Plan.objects.get_or_create(
         code="enterprise",
         defaults={"name": "Enterprise"},
     )
-    tenant, _ = Tenant.objects.get_or_create(
-        slug=PLATFORM_SLUG,
-        defaults={
-            "name": "Danvelo Ops",
-            "status": Tenant.Status.ACTIVE,
-            "plan": plan,
-            "trial_ends_at": None,
-        },
-    )
+    tenant = Tenant.objects.filter(slug__in=PLATFORM_SLUGS).first()
+    if tenant is None:
+        tenant = Tenant.objects.create(
+            slug=PLATFORM_SLUG,
+            name="MeelMate",
+            status=Tenant.Status.ACTIVE,
+            plan=plan,
+            trial_ends_at=None,
+        )
+    elif tenant.name != "MeelMate":
+        tenant.name = "MeelMate"
+        tenant.save(update_fields=["name"])
     return tenant
 
 

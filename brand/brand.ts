@@ -5,6 +5,6 @@
 export const brand = {
   name: "MeelMate",
   tagline: "Restaurant management made simple",
-  company: "Danvelo Technologies",
+  company: "MeelMate",
   logoSrc: "/brand/meelmate-logo.png",
 } as const;

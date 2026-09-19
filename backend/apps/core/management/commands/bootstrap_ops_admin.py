@@ -1,4 +1,4 @@
-"""Create Danvelo platform tenant + superuser for /ops login."""
+"""Create MeelMate platform tenant + superuser for /superadmin login."""
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
@@ -8,7 +8,7 @@ from apps.core.services import PLATFORM_SLUG, ensure_platform_tenant
 
 
 class Command(BaseCommand):
-    help = "Create danvelo platform tenant + ops superuser (idempotent)."
+    help = "Create MeelMate platform tenant + ops superuser (idempotent)."
 
     def add_arguments(self, parser):
         parser.add_argument("--username", default="meelmate")
@@ -17,7 +17,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         username = (options["username"] or "meelmate").strip()
-        email = (options["email"] or "").strip().lower() or f"{username}@danvelo.test"
+        email = (options["email"] or "").strip().lower() or f"{username}@meelmate.in"
         password = options["password"]
         tenant = ensure_platform_tenant()
         user = (

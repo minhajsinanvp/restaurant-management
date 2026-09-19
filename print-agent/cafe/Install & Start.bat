@@ -15,7 +15,7 @@ if not exist "%EXE%" (
 )
 
 if not exist "%DIR%\config.yaml" (
-  echo ERROR: config.yaml missing. Ask Danvelo to send a configured zip,
+  echo ERROR: config.yaml missing. Ask MeelMate to send a configured zip,
   echo or copy config.example.yaml to config.yaml and fill token.
   pause
   exit /b 1
