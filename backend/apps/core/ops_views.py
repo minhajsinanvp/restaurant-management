@@ -1,0 +1,213 @@
+"""Danvelo platform ops — create trial shops without Django admin."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from django.db import IntegrityError
+from django.utils import timezone
+from django.utils.text import slugify
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+
+from apps.core.exceptions import envelope, error_envelope
+from apps.core.models import Tenant, User
+from apps.core.permissions import IsPlatformSuperuser
+from apps.core.serializers import TenantSerializer, UserSerializer
+from apps.core.services import (
+    PLATFORM_SLUG,
+    generate_owner_password,
+    provision_trial_tenant,
+)
+
+
+def _days_left(trial_ends_at: datetime | None) -> int | None:
+    if trial_ends_at is None:
+        return None
+    delta = trial_ends_at - timezone.now()
+    return max(0, delta.days)
+
+
+def _owner_email(tenant: Tenant) -> str | None:
+    owner = (
+        User.objects.filter(tenant=tenant, role=User.Role.OWNER)
+        .order_by("date_joined")
+        .first()
+    )
+    return owner.email if owner else None
+
+
+def _shop_payload(tenant: Tenant) -> dict:
+    data = TenantSerializer(tenant).data
+    data["owner_email"] = _owner_email(tenant)
+    data["days_left"] = _days_left(tenant.trial_ends_at)
+    return data
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def ops_login(request):
+    rid = getattr(request, "request_id", None)
+    email = (request.data.get("email") or "").strip().lower()
+    password = request.data.get("password") or ""
+    if not email or not password:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message="email and password required",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user = None
+    candidates = User.objects.filter(
+        email=email, is_superuser=True, is_active=True
+    )
+    for candidate in candidates:
+        if candidate.check_password(password):
+            user = candidate
+            break
+    if user is None:
+        return Response(
+            error_envelope(
+                code="auth_failed",
+                message="Invalid credentials",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response(
+        envelope(
+            data={"token": token.key, "user": UserSerializer(user).data},
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_tenants(request):
+    rid = getattr(request, "request_id", None)
+    if request.method == "GET":
+        rows = (
+            Tenant.objects.exclude(slug=PLATFORM_SLUG)
+            .select_related("plan")
+            .order_by("-created_at")
+        )
+        return Response(
+            envelope(
+                data=[_shop_payload(t) for t in rows],
+                request_id=rid,
+            )
+        )
+
+    name = (request.data.get("name") or "").strip()
+    slug = slugify((request.data.get("slug") or "").strip() or name)
+    owner_email = (request.data.get("owner_email") or "").strip().lower()
+    password = (request.data.get("password") or "").strip() or generate_owner_password()
+    if not name or not slug or not owner_email:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message="name, slug, and owner_email required",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if Tenant.objects.filter(slug=slug).exists():
+        return Response(
+            error_envelope(
+                code="conflict",
+                message=f"Shop code '{slug}' already exists",
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
+        )
+    try:
+        tenant = provision_trial_tenant(
+            slug=slug,
+            name=name,
+            owner_email=owner_email,
+            password=password,
+        )
+    except IntegrityError:
+        return Response(
+            error_envelope(
+                code="conflict",
+                message="Could not create shop (duplicate)",
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
+        )
+    return Response(
+        envelope(
+            data={
+                "tenant": _shop_payload(tenant),
+                "owner": {"email": owner_email, "role": User.Role.OWNER},
+                "login": {
+                    "shop_code": tenant.slug,
+                    "email": owner_email,
+                    "password": password,
+                },
+            },
+            request_id=rid,
+        ),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_owner_password(request, tenant_id):
+    rid = getattr(request, "request_id", None)
+    try:
+        tenant = Tenant.objects.get(id=tenant_id)
+    except Tenant.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Shop not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if tenant.slug == PLATFORM_SLUG:
+        return Response(
+            error_envelope(
+                code="forbidden",
+                message="Cannot reset platform tenant this way",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    password = (request.data.get("password") or "").strip() or generate_owner_password()
+    owner = (
+        User.objects.filter(tenant=tenant, role=User.Role.OWNER)
+        .order_by("date_joined")
+        .first()
+    )
+    if owner is None:
+        return Response(
+            error_envelope(
+                code="not_found", message="Owner not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    owner.set_password(password)
+    owner.save(update_fields=["password"])
+    Token.objects.filter(user=owner).delete()
+    return Response(
+        envelope(
+            data={
+                "login": {
+                    "shop_code": tenant.slug,
+                    "email": owner.email,
+                    "password": password,
+                }
+            },
+            request_id=rid,
+        )
+    )

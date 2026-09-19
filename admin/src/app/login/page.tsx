@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
@@ -20,6 +21,11 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (getSession().token) router.replace("/");
+    const q = new URLSearchParams(window.location.search);
+    const qSlug = q.get("slug");
+    const qEmail = q.get("email");
+    if (qSlug) setSlug(qSlug);
+    if (qEmail) setEmail(qEmail);
   }, [router]);
 
   async function onSubmit(e: FormEvent) {
@@ -104,6 +110,9 @@ export default function LoginPage() {
         <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
           {busy ? "Signing in…" : "Open admin"}
         </button>
+        <p className="muted" style={{ marginTop: "1rem" }}>
+          Danvelo staff? <Link href="/ops/login">Platform ops</Link>
+        </p>
       </form>
     </div>
   );

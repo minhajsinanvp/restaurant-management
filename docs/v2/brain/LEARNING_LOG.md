@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Platform ops (create trial shops)
+
+- Superadmin UI at Admin `/ops/login` (no shop code) — `User.is_superuser`.
+- `POST /ops/tenants/` → `provision_trial_tenant` (14-day trial + sample menu + POS features).
+- Owner credentials returned once; shop login `/login?slug=&email=`.
+- `manage.py bootstrap_ops_admin` — `ops@danvelo.test`. Types: `ops-admin.md`.
+
 ## 2026-09-19 — Django admin unstyled (white)
 
 - Live `https://api.meelmate.in/admin/login/` HTML OK; `/static/admin/css/base.css` **404**.

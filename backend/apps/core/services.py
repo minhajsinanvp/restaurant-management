@@ -15,11 +15,17 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
         code="pro_trial",
         defaults={"name": "Pro Trial"},
     )
-    PlanFeature.objects.get_or_create(
-        plan=plan,
-        feature_key="tenant.branches",
-        defaults={"enabled": True},
-    )
+    for key in (
+        "tenant.branches",
+        "billing.pos",
+        "tables.floor",
+        "orders.kds",
+    ):
+        PlanFeature.objects.get_or_create(
+            plan=plan,
+            feature_key=key,
+            defaults={"enabled": True},
+        )
     tenant = Tenant.objects.create(
         slug=slug,
         name=name,
@@ -42,3 +48,32 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
 
     seed_tax_profiles(tenant)
     return tenant
+
+
+PLATFORM_SLUG = "danvelo"
+
+
+def ensure_platform_tenant() -> Tenant:
+    """Danvelo ops tenant — not a cafe trial."""
+    plan, _ = Plan.objects.get_or_create(
+        code="enterprise",
+        defaults={"name": "Enterprise"},
+    )
+    tenant, _ = Tenant.objects.get_or_create(
+        slug=PLATFORM_SLUG,
+        defaults={
+            "name": "Danvelo Ops",
+            "status": Tenant.Status.ACTIVE,
+            "plan": plan,
+            "trial_ends_at": None,
+        },
+    )
+    return tenant
+
+
+def generate_owner_password() -> str:
+    import secrets
+    import string
+
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(12))

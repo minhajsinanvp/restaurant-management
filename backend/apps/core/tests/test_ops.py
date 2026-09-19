@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from django.test import TestCase
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
+
+from apps.core.models import User
+from apps.core.services import ensure_platform_tenant, provision_trial_tenant
+
+
+class OpsAdminTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.platform = ensure_platform_tenant()
+        self.ops = User.objects.create_superuser(
+            email="ops@danvelo.test",
+            password="ops-pass-12345",
+            tenant=self.platform,
+        )
+
+    def test_ops_login_no_slug(self):
+        res = self.client.post(
+            "/api/v1/ops/login/",
+            {"email": "ops@danvelo.test", "password": "ops-pass-12345"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["data"]["token"])
+
+    def test_shop_owner_cannot_ops_login(self):
+        provision_trial_tenant(
+            slug="cafex",
+            name="Cafe X",
+            owner_email="owner@cafex.test",
+            password="pass12345",
+        )
+        res = self.client.post(
+            "/api/v1/ops/login/",
+            {"email": "owner@cafex.test", "password": "pass12345"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 401)
+
+    def test_create_trial_shop_and_owner_login(self):
+        token = Token.objects.create(user=self.ops)
+        res = self.client.post(
+            "/api/v1/ops/tenants/",
+            {
+                "name": "Harbor Cafe",
+                "slug": "harbor",
+                "owner_email": "owner@harbor.test",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(res.status_code, 201)
+        login = res.data["data"]["login"]
+        self.assertEqual(login["shop_code"], "harbor")
+        self.assertTrue(login["password"])
+
+        shop = self.client.post(
+            "/api/v1/auth/login/",
+            {"email": "owner@harbor.test", "password": login["password"]},
+            format="json",
+            HTTP_X_TENANT_SLUG="harbor",
+        )
+        self.assertEqual(shop.status_code, 200)
+
+        listed = self.client.get(
+            "/api/v1/ops/tenants/",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(listed.status_code, 200)
+        slugs = {row["slug"] for row in listed.data["data"]}
+        self.assertIn("harbor", slugs)
+        self.assertNotIn("danvelo", slugs)

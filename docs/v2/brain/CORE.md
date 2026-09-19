@@ -100,8 +100,9 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Shop admin
 
 - Package: `admin/` — Next.js on port **3001**
-- Types: `docs/v2/types/shop-admin.md`, `docs/v2/types/onboarding.md`
+- Types: `docs/v2/types/shop-admin.md`, `docs/v2/types/onboarding.md`, `docs/v2/types/ops-admin.md`
 - Home `/` — trial onboarding checklist (auto-detect steps + dismiss)
+- `/ops/login` + `/ops` — Danvelo superadmin creates trial shops + owner credentials
 - Tables create + edit + block/unblock; catalog + variants + inventory + staff
 - Branches `/branches`; Inventory, Staff, Reports screens
 - API: `GET/POST /api/v1/onboarding/` (+ dismiss/restore)

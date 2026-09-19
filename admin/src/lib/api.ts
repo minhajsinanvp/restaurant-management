@@ -1,3 +1,4 @@
+import { clearOpsSession, getOpsSession } from "./ops-session";
 import { clearSession, getSession } from "./session";
 
 const API_BASE =
@@ -28,21 +29,30 @@ type RequestOpts = {
   auth?: boolean;
   slug?: string | null;
   token?: string | null;
+  sessionKind?: "admin" | "ops";
 };
 
 async function requestEnvelope<T>(
   path: string,
   opts: RequestOpts = {},
 ): Promise<Envelope<T>> {
-  const session = getSession();
-  const slug = opts.slug ?? session.slug;
-  const token = opts.token ?? session.token;
+  const kind = opts.sessionKind || "admin";
+  const adminSession = getSession();
+  const opsSession = getOpsSession();
+  const slug =
+    opts.slug !== undefined
+      ? opts.slug
+      : kind === "ops"
+        ? null
+        : adminSession.slug;
+  const token =
+    opts.token ?? (kind === "ops" ? opsSession.token : adminSession.token);
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Content-Type": "application/json",
   };
   if (slug) headers["X-Tenant-Slug"] = slug;
-  const branchId = session.branchId;
+  const branchId = kind === "admin" ? adminSession.branchId : null;
   if (branchId) headers["X-Branch-Id"] = branchId;
   if (opts.auth !== false && token) {
     headers.Authorization = `Token ${token}`;
@@ -69,7 +79,8 @@ async function requestEnvelope<T>(
 
   if (!res.ok || !payload.ok) {
     if (res.status === 401 && opts.auth !== false) {
-      clearSession();
+      if (kind === "ops") clearOpsSession();
+      else clearSession();
     }
     throw new ApiError(
       res.status,

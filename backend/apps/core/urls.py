@@ -1,12 +1,28 @@
 from django.urls import path
 
-from apps.core import auth_views, branch_views, onboarding_views, shift_views, staff_views, tax_views, views
+from apps.core import (
+    auth_views,
+    branch_views,
+    onboarding_views,
+    ops_views,
+    shift_views,
+    staff_views,
+    tax_views,
+    views,
+)
 
 urlpatterns = [
     path("auth/login/", auth_views.login, name="auth-login"),
     path("auth/logout/", auth_views.logout, name="auth-logout"),
     path("auth/me/", auth_views.me, name="auth-me"),
     path("auth/password/", auth_views.change_password, name="auth-password"),
+    path("ops/login/", ops_views.ops_login, name="ops-login"),
+    path("ops/tenants/", ops_views.ops_tenants, name="ops-tenants"),
+    path(
+        "ops/tenants/<uuid:tenant_id>/owner-password/",
+        ops_views.ops_owner_password,
+        name="ops-owner-password",
+    ),
     path("tenant/me/", views.me_tenant, name="tenant-me"),
     path("onboarding/", onboarding_views.onboarding_status, name="onboarding-status"),
     path(

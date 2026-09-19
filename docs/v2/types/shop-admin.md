@@ -20,6 +20,7 @@ ShopAdminApp {
 
 1. **Setup / home** — trial onboarding checklist (`/`, `onboarding.md`)
 2. **Login** — shop code + email + password (same `/api/v1/auth/login/`)
+3. **Platform ops** — `/ops` for Danvelo superadmin (`ops-admin.md`)
 3. **Tables** — list + create + edit + soft-remove; block via `POST /tables/<id>/status/`
 4. **Menu** — categories list/create; items list/create (`/catalog/categories/`, `/catalog/items/`)
 5. **Staff** — create/deactivate/set-password (`/staff/`)

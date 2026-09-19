@@ -310,3 +310,29 @@ button {
   font-size: 1.45rem;
   margin-top: 0.15rem;
 }
+
+.cred-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0 0 1rem;
+}
+
+.cred-list div {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.cred-list dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+}
+
+.cred-list dd {
+  margin: 0;
+}
+
+.cred-list code {
+  font-size: 0.95rem;
+}
