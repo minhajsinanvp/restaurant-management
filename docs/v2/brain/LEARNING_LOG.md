@@ -1,5 +1,10 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Print token confirm / republish + 12h last seen
+
+- Superadmin → Printer: Confirm locks rotate (read/copy only); Republish modal unlocks for rebuild.
+- Shop Admin printer “Last seen” uses 12-hour clock.
+
 ## 2026-09-19 — Print tokens superadmin-only
 
 - Shop Admin → Printer: status only (no token UI).

@@ -112,9 +112,9 @@ def send_heartbeat(api: PrintApi, cfg: AgentConfig, transport) -> None:
             meta={"poll_seconds": cfg.poll_seconds},
         )
         online = data.get("is_online") if isinstance(data, dict) else None
-        print(f"  heartbeat ok agent_id={cfg.agent_id} online={online}")
+        print(f"  heartbeat ok agent_id={cfg.agent_id} online={online}", flush=True)
     except PrintApiError as exc:
-        print(f"  heartbeat failed: {exc}")
+        print(f"  heartbeat failed: {exc}", flush=True)
 
 
 def build_transport(cfg: AgentConfig):
@@ -201,16 +201,19 @@ def process_one(api: PrintApi, transport, job: dict, device_label: str) -> None:
 def run_loop(config_path: Path, transport_override: str | None = None) -> None:
     cfg = apply_transport_override(with_libusb(load_config(config_path)), transport_override)
     if not cfg.token or cfg.token.startswith("REPLACE"):
-        raise SystemExit("Set token in config.yaml (DRF Token from login)")
-    if not cfg.tenant_slug:
-        raise SystemExit("Set tenant_slug in config.yaml")
+        raise SystemExit(
+            "Set token in config.yaml (Superadmin → Printer → Create token)"
+        )
+    # tenant_slug optional — PrintAgent token identifies the shop
 
     api = PrintApi(cfg)
     transport = build_transport(cfg)
+    tenant_label = cfg.tenant_slug or "(from token)"
     print(
-        f"MeelMate print agent v{AGENT_VERSION} · tenant={cfg.tenant_slug} "
+        f"MeelMate print agent v{AGENT_VERSION} · tenant={tenant_label} "
         f"agent_id={cfg.agent_id} transport={cfg.transport} "
-        f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s"
+        f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s",
+        flush=True,
     )
     try:
         transport.open()
@@ -230,7 +233,7 @@ def run_loop(config_path: Path, transport_override: str | None = None) -> None:
             try:
                 jobs = api.list_pending(limit=10)
             except PrintApiError as exc:
-                print(f"poll error: {exc}")
+                print(f"poll error: {exc}", flush=True)
                 time.sleep(cfg.poll_seconds)
                 continue
 

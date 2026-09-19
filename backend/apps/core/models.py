@@ -66,6 +66,8 @@ class Tenant(models.Model):
     print_agent_token = models.CharField(
         max_length=64, unique=True, null=True, blank=True, db_index=True
     )
+    # Set when ops confirms cafe Mac app was built with this token — locks rotate.
+    print_agent_confirmed_at = models.DateTimeField(null=True, blank=True)
     onboarding_dismissed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

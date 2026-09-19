@@ -1,7 +1,11 @@
 from django.contrib import admin
 
 from apps.core.models import Branch, Plan, PlanFeature, StaffShift, TaxProfile, Tenant, User
-from apps.printjobs.tokens import ensure_print_agent_token, rotate_print_agent_token
+from apps.printjobs.tokens import (
+    PrintAgentTokenLocked,
+    ensure_print_agent_token,
+    rotate_print_agent_token,
+)
 
 
 @admin.register(Branch)
@@ -25,10 +29,18 @@ class PlanFeatureAdmin(admin.ModelAdmin):
 
 @admin.register(Tenant)
 class TenantAdmin(admin.ModelAdmin):
-    list_display = ("slug", "name", "status", "plan", "currency_code", "has_print_token")
+    list_display = (
+        "slug",
+        "name",
+        "status",
+        "plan",
+        "currency_code",
+        "has_print_token",
+        "print_agent_confirmed_at",
+    )
     list_filter = ("status",)
     search_fields = ("slug", "name")
-    readonly_fields = ("print_agent_token",)
+    readonly_fields = ("print_agent_token", "print_agent_confirmed_at")
     actions = ("mint_print_agent_token", "rotate_print_agent_token_action")
 
     @admin.display(boolean=True, description="Print token")
@@ -47,12 +59,21 @@ class TenantAdmin(admin.ModelAdmin):
 
     @admin.action(description="Rotate print-agent token (invalidates cafe config)")
     def rotate_print_agent_token_action(self, request, queryset):
+        ok = 0
+        locked = 0
         for tenant in queryset:
-            rotate_print_agent_token(tenant)
-        self.message_user(
-            request,
-            f"Rotated print-agent token for {queryset.count()} shop(s). Update cafe config.yaml.",
-        )
+            try:
+                rotate_print_agent_token(tenant)
+                ok += 1
+            except PrintAgentTokenLocked:
+                locked += 1
+        msg = f"Rotated {ok} shop(s)."
+        if locked:
+            msg += (
+                f" Skipped {locked} confirmed "
+                "(republish in Superadmin → Printer first)."
+            )
+        self.message_user(request, msg)
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

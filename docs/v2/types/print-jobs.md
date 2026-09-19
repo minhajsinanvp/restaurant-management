@@ -82,10 +82,10 @@ Authorization: PrintAgent <print_agent_token>
 `X-Tenant-Slug` is optional — the token uniquely identifies the shop. If both are sent, they must match.
 Staff Admin (shop) does **not** see or mint this token. Platform ops only:
 
-- Superadmin **Printer** (`/superadmin/printer`) — Create / Copy / Rotate per shop
-- `POST /api/v1/ops/tenants/<id>/print-agent-token/` — `{ rotate?: bool }` → `{ print_agent_token }`
-- Django admin Tenant actions: Mint / Rotate
-
+- Superadmin **Printer** (`/superadmin/printer`) — Create / Copy / Rotate / **Confirm** / **Republish**
+- Flow: create token → build Mac app → **Confirm** (locks rotate; copy still ok). **Republish** unlocks after a warning modal (old cafe app must be rebuilt).
+- `POST /api/v1/ops/tenants/<id>/print-agent-token/` — `{ action: "create"|"rotate"|"confirm"|"republish" }`
+- Django admin Tenant: Mint / Rotate (rotate skips confirmed shops)
 ## API (agent)
 
 - `GET /api/v1/print-jobs/?status=pending` — `PrintAgent` token + `X-Tenant-Slug` (staff Token also ok)

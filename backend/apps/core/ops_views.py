@@ -76,6 +76,12 @@ def _shop_payload(tenant: Tenant) -> dict:
     data["owner_username"] = owner.login_name if owner else None
     data["days_left"] = _days_left(tenant.trial_ends_at)
     data["print_agent_token"] = ensure_print_agent_token(tenant)
+    data["print_agent_confirmed"] = bool(tenant.print_agent_confirmed_at)
+    data["print_agent_confirmed_at"] = (
+        tenant.print_agent_confirmed_at.isoformat()
+        if tenant.print_agent_confirmed_at
+        else None
+    )
     data.update(_shop_host(tenant.slug))
     return data
 
@@ -286,8 +292,20 @@ def ops_owner_password(request, tenant_id):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsPlatformSuperuser])
 def ops_print_agent_token(request, tenant_id):
-    """Mint or rotate shop print-agent developer token."""
-    from apps.printjobs.tokens import ensure_print_agent_token, rotate_print_agent_token
+    """
+    Manage shop print-agent token.
+
+    Body:
+      action?: "create"|"rotate"|"confirm"|"republish"  (default create/ensure)
+      rotate?: bool  (legacy — same as action=rotate)
+    """
+    from apps.printjobs.tokens import (
+        PrintAgentTokenLocked,
+        confirm_print_agent_token,
+        ensure_print_agent_token,
+        republish_print_agent_token,
+        rotate_print_agent_token,
+    )
 
     rid = getattr(request, "request_id", None)
     try:
@@ -308,15 +326,51 @@ def ops_print_agent_token(request, tenant_id):
             ),
             status=status.HTTP_400_BAD_REQUEST,
         )
-    rotate = bool(request.data.get("rotate")) if request.data is not None else False
-    token = (
-        rotate_print_agent_token(tenant)
-        if rotate
-        else ensure_print_agent_token(tenant)
-    )
+
+    data = request.data or {}
+    action = (data.get("action") or "").strip().lower()
+    if not action and data.get("rotate"):
+        action = "rotate"
+    if not action:
+        action = "create"
+
+    try:
+        if action == "confirm":
+            if not tenant.print_agent_token:
+                return Response(
+                    error_envelope(
+                        code="validation_error",
+                        message="Create a token and build the cafe app before confirming",
+                        request_id=rid,
+                    ),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            token = confirm_print_agent_token(tenant)
+        elif action == "republish":
+            republish_print_agent_token(tenant)
+            token = ensure_print_agent_token(tenant)
+        elif action == "rotate":
+            token = rotate_print_agent_token(tenant)
+        else:
+            token = ensure_print_agent_token(tenant)
+    except PrintAgentTokenLocked as exc:
+        return Response(
+            error_envelope(
+                code="token_locked",
+                message=str(exc),
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    tenant.refresh_from_db()
     return Response(
         envelope(
-            data={"tenant": _shop_payload(tenant), "print_agent_token": token},
+            data={
+                "tenant": _shop_payload(tenant),
+                "print_agent_token": token,
+                "print_agent_confirmed": bool(tenant.print_agent_confirmed_at),
+            },
             request_id=rid,
         )
     )

@@ -79,6 +79,32 @@ class OpsAdminTests(TestCase):
             tenant["print_agent_token"],
         )
 
+        confirm = self.client.post(
+            f"/api/v1/ops/tenants/{tenant['id']}/print-agent-token/",
+            {"action": "confirm"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(confirm.status_code, 200)
+        self.assertTrue(confirm.data["data"]["print_agent_confirmed"])
+
+        locked = self.client.post(
+            f"/api/v1/ops/tenants/{tenant['id']}/print-agent-token/",
+            {"action": "rotate"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(locked.status_code, 400)
+
+        unlock = self.client.post(
+            f"/api/v1/ops/tenants/{tenant['id']}/print-agent-token/",
+            {"action": "republish"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(unlock.status_code, 200)
+        self.assertFalse(unlock.data["data"]["print_agent_confirmed"])
+
         shop = self.client.post(
             "/api/v1/auth/login/",
             {"username": "owner", "password": login["password"]},

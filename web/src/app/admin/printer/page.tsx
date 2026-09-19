@@ -14,7 +14,15 @@ function formatSeen(iso: string | null): string {
   if (!iso) return "never";
   try {
     const d = new Date(iso);
-    return d.toLocaleString();
+    return d.toLocaleString(undefined, {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    });
   } catch {
     return iso;
   }

@@ -27,9 +27,14 @@ class PrintApi:
 
     def list_pending(self, *, limit: int = 20) -> list[dict[str, Any]]:
         url = f"{self.cfg.api_base}/print-jobs/"
-        res = self.session.get(
-            url, params={"status": "pending", "limit": limit}, timeout=30
-        )
+        try:
+            res = self.session.get(
+                url,
+                params={"status": "pending", "limit": limit},
+                timeout=(5, 15),
+            )
+        except requests.RequestException as exc:
+            raise PrintApiError(f"network error: {exc}") from exc
         return self._data(res)
 
     def ack(
@@ -46,7 +51,10 @@ class PrintApi:
             body["error_message"] = error_message
         if device_label:
             body["device_label"] = device_label
-        res = self.session.post(url, json=body, timeout=30)
+        try:
+            res = self.session.post(url, json=body, timeout=(5, 15))
+        except requests.RequestException as exc:
+            raise PrintApiError(f"network error: {exc}") from exc
         return self._data(res)
 
     def heartbeat(
@@ -70,7 +78,10 @@ class PrintApi:
             "printer_status": printer_status,
             "meta": meta or {},
         }
-        res = self.session.post(url, json=body, timeout=10)
+        try:
+            res = self.session.post(url, json=body, timeout=(5, 10))
+        except requests.RequestException as exc:
+            raise PrintApiError(f"network error: {exc}") from exc
         return self._data(res)
 
     def _data(self, res: requests.Response) -> Any:

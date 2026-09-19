@@ -28,9 +28,11 @@ meelmate.ops.user
 - `POST /api/v1/ops/tenants/` — 14-day trial + owner + **Kerala demo pack** (tables, menu, stock, staff)
 - `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
-- `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ rotate?: bool }` — mint/show or rotate shop print-agent developer token
-
-Shop list / create responses include `print_agent_token` (stable; not staff DRF Token).
+- `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
+  - **create** — mint/show token (default)
+  - **confirm** — lock after cafe Mac app built (rotate blocked; copy still ok)
+  - **republish** — unlock (modal warn: old app breaks until rebuild)
+  - **rotate** — new token (fails if confirmed)
 CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`
 
 Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.

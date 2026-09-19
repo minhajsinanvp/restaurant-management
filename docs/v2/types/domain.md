@@ -27,6 +27,7 @@ Tenant {
   print_bill_on_close: bool  # enqueue PrintJob BILL on close (default true)
   print_kot_on_send: bool    # enqueue PrintJob KOT on kitchen send (default true)
   print_agent_token: string | null  # shop PrintAgent developer token (not staff DRF Token)
+  print_agent_confirmed_at: datetime | null  # ops locked token after cafe app build
   trial_ends_at: datetime | null
   created_at: datetime
 }

@@ -29,6 +29,9 @@ on installAgent()
 <key>WorkingDirectory</key><string>$WORK</string>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
+<key>EnvironmentVariables</key><dict>
+<key>PYTHONUNBUFFERED</key><string>1</string>
+</dict>
 <key>StandardOutPath</key><string>$LOG/print-agent.log</string>
 <key>StandardErrorPath</key><string>$LOG/print-agent.err.log</string>
 </dict></plist>
