@@ -1,7 +1,7 @@
 """Enqueue / ack print jobs — see docs/v2/types/print-jobs.md."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -167,6 +167,8 @@ def upsert_agent_heartbeat(
             "last_seen": now,
         },
     )
+    # Expire backlog while agent is alive so offline gaps don't dump later.
+    expire_stale_print_jobs(tenant=tenant)
     return agent
 
 
@@ -175,3 +177,72 @@ def agent_is_online(agent: PrintAgent, *, now=None) -> bool:
     if not agent.last_seen:
         return False
     return (now - agent.last_seen).total_seconds() <= ONLINE_WINDOW_SECONDS
+
+
+def print_job_timeout_seconds(tenant: Tenant) -> int:
+    raw = int(getattr(tenant, "print_job_timeout_seconds", None) or 15)
+    return max(5, min(raw, 600))
+
+
+def expire_stale_print_jobs(*, tenant: Tenant) -> int:
+    """
+    Auto-fail pending/printing jobs past the shop timeout so a returning
+    agent only sees fresh work (not a backlog dump).
+    """
+    seconds = print_job_timeout_seconds(tenant)
+    cutoff = timezone.now() - timedelta(seconds=seconds)
+    stale = PrintJob.objects.for_tenant(tenant).filter(
+        status__in=(PrintJob.Status.PENDING, PrintJob.Status.PRINTING),
+        queued_at__lt=cutoff,
+    )
+    msg = f"Timed out after {seconds}s waiting for printer"
+    return stale.update(
+        status=PrintJob.Status.FAILED,
+        error_message=msg[:512],
+        updated_at=timezone.now(),
+    )
+
+
+def list_agent_pending_jobs(*, tenant: Tenant, limit: int = 10) -> list[PrintJob]:
+    """Expire stale first; return only still-eligible pending (oldest first)."""
+    expire_stale_print_jobs(tenant=tenant)
+    seconds = print_job_timeout_seconds(tenant)
+    cutoff = timezone.now() - timedelta(seconds=seconds)
+    return list(
+        PrintJob.objects.for_tenant(tenant)
+        .filter(status=PrintJob.Status.PENDING, queued_at__gte=cutoff)
+        .order_by("queued_at")[:limit]
+    )
+
+
+@transaction.atomic
+def retry_print_jobs(*, tenant: Tenant, job_ids: list[UUID] | None = None) -> list[PrintJob]:
+    """
+    Re-queue failed jobs for another agent attempt (fresh queued_at).
+    If job_ids is None, retry all failed for the tenant (capped).
+    """
+    qs = PrintJob.objects.for_tenant(tenant).filter(status=PrintJob.Status.FAILED)
+    if job_ids is not None:
+        qs = qs.filter(pk__in=job_ids)
+    else:
+        qs = qs.order_by("-queued_at")[:100]
+    now = timezone.now()
+    updated: list[PrintJob] = []
+    for job in qs:
+        job.status = PrintJob.Status.PENDING
+        job.error_message = ""
+        job.device_label = ""
+        job.printed_at = None
+        job.queued_at = now
+        job.save(
+            update_fields=[
+                "status",
+                "error_message",
+                "device_label",
+                "printed_at",
+                "queued_at",
+                "updated_at",
+            ]
+        )
+        updated.append(job)
+    return updated

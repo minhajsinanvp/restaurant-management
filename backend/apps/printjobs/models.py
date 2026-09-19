@@ -44,10 +44,13 @@ class PrintJob(TenantAwareModel):
     device_label = models.CharField(max_length=128, blank=True, default="")
     error_message = models.CharField(max_length=512, blank=True, default="")
     printed_at = models.DateTimeField(null=True, blank=True)
+    # Eligibility clock for agent poll / auto-timeout (reset on manual retry).
+    queued_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
-        ordering = ["created_at"]
+        ordering = ["queued_at"]
         indexes = [
+            models.Index(fields=["tenant", "status", "queued_at"]),
             models.Index(fields=["tenant", "status", "created_at"]),
         ]
         constraints = [

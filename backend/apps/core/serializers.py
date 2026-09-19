@@ -33,6 +33,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "currency_code",
             "print_bill_on_close",
             "print_kot_on_send",
+            "print_job_timeout_seconds",
             "trial_ends_at",
             "created_at",
         )

@@ -89,6 +89,56 @@ class PrintJobHookTests(TestCase):
         self.assertEqual(ack.status_code, 200)
         self.assertEqual(ack.data["data"]["status"], "printed")
 
+    def test_stale_pending_auto_fails_and_is_not_polled(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        self.tenant.print_job_timeout_seconds = 15
+        self.tenant.save(update_fields=["print_job_timeout_seconds"])
+        order = create_order(tenant=self.tenant, table_label="T9")
+        add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        send_to_kitchen(tenant=self.tenant, order=order)
+        job = PrintJob.objects.for_tenant(self.tenant).filter(kind=PrintJob.Kind.KOT).latest(
+            "created_at"
+        )
+        PrintJob.objects.filter(pk=job.pk).update(
+            queued_at=timezone.now() - timedelta(seconds=60)
+        )
+
+        lst = self.client.get(
+            "/api/v1/print-jobs/?status=pending",
+            **self.agent_auth,
+        )
+        self.assertEqual(lst.status_code, 200)
+        ids = {row["id"] for row in lst.data["data"]}
+        self.assertNotIn(str(job.id), ids)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, PrintJob.Status.FAILED)
+        self.assertIn("Timed out", job.error_message)
+
+        retry = self.client.post(
+            f"/api/v1/print-jobs/{job.id}/retry/",
+            {},
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.data["data"]["status"], "pending")
+
+        lst2 = self.client.get(
+            "/api/v1/print-jobs/?status=pending",
+            **self.agent_auth,
+        )
+        ids2 = {row["id"] for row in lst2.data["data"]}
+        self.assertIn(str(job.id), ids2)
+
     def test_print_agent_token_survives_password_change(self):
         before = self.tenant.print_agent_token
         self.assertTrue(before)

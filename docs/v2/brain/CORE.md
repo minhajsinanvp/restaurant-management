@@ -157,9 +157,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - App: `apps.printjobs` — enqueue on bill close / kitchen send
 - Types: `docs/v2/types/print-jobs.md`, `docs/v2/types/print-agent.md`
-- API: `GET /print-jobs/`, `POST /print-jobs/<id>/ack/`
-- Auth: shop `Tenant.print_agent_token` via `Authorization: PrintAgent …` (not staff DRF Token)
-- Agent: `print-agent/` (USB / Bluetooth / network ESC/POS; Win/Mac/Linux onedir; heartbeat)
+- API: `GET /print-jobs/`, ack, retry, settings; agent heartbeat
+- Timeout: `Tenant.print_job_timeout_seconds` (default 15) — stale jobs fail; agent only gets fresh pending
+- Auth: shop `Tenant.print_agent_token` via `Authorization: PrintAgent …`
+- Agent: `print-agent/` (USB / Bluetooth / network ESC/POS; heartbeat)
 
 ## Software-first
 

@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Print timeout + shop retry queue
+
+- Shop setting `print_job_timeout_seconds` (default 15): stale pending/printing auto-fail.
+- Agent only polls still-eligible jobs — no backlog dump when printer returns.
+- Shop Admin → Printer: Failed (retry one/selected/all) + Completed + timeout editor.
+
 ## 2026-09-19 — Print token confirm / republish + 12h last seen
 
 - Superadmin → Printer: Confirm locks rotate (read/copy only); Republish modal unlocks for rebuild.

@@ -22,9 +22,21 @@ PrintJob {
   device_label: string         # agent fills which printer
   error_message: string
   printed_at: datetime | null
+  queued_at: datetime          # eligibility clock; reset on manual retry
   created_at / updated_at
 }
 ```
+
+### Timeout / no backlog dump
+
+```
+Tenant.print_job_timeout_seconds: int  # default 15; shop Admin can change (5–600)
+```
+
+- Pending/printing jobs older than `queued_at + timeout` auto-**fail** (`Timed out after Ns waiting for printer`).
+- Agent `GET …/print-jobs/?status=pending` only returns **still-eligible** pending jobs (expire runs first).
+- When the printer comes back online, timed-out slips are **not** reprinted automatically.
+- Shop Admin → Printer: Failed (retry one / selected / all) + Completed; timeout setting.
 
 ### BILL payload
 
@@ -46,63 +58,51 @@ Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
 PrintAgent {
   id: UUID
   tenant_id: UUID
-  agent_id: slug              # stable per cafe PC, e.g. cafe-main
+  agent_id: slug
   device_label: string
-  transport: string           # usb | bluetooth | network | …
-  os_name: string             # darwin | windows | linux
+  transport: string
+  os_name: string
   agent_version: string
-  printer_status: string      # online | …
+  printer_status: string
   meta: object
   last_seen: datetime | null
-  is_online: bool             # derived: last_seen within ~45s
+  is_online: bool
 }
 ```
 
 ## Tenant prefs (software)
 
 ```
-Tenant.print_bill_on_close: bool   # default true — enqueue BILL on invoice close
-Tenant.print_kot_on_send: bool     # default true — enqueue KOT on send-kitchen
+Tenant.print_bill_on_close: bool
+Tenant.print_kot_on_send: bool
+Tenant.print_job_timeout_seconds: int   # default 15
 ```
 
 ## Shop print-agent token (developer / device)
 
-Stable per-tenant secret for the cafe print agent. **Not** a staff DRF `Token` — password changes and staff re-login do **not** rotate it.
+Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See prior notes.
 
-```
-Tenant.print_agent_token: string | null   # 64 hex chars; unique; mint on provision
-```
+## API
 
-Header (agent only):
+**Agent**
 
-```
-Authorization: PrintAgent <print_agent_token>
-```
+- `GET /api/v1/print-jobs/?status=pending` — only fresh pending (after expire)
+- `POST /api/v1/print-jobs/<id>/ack/`
+- `POST /api/v1/print-jobs/agent/heartbeat/` — also expires stale jobs
 
-`X-Tenant-Slug` is optional — the token uniquely identifies the shop. If both are sent, they must match.
-Staff Admin (shop) does **not** see or mint this token. Platform ops only:
+**Shop staff**
 
-- Superadmin **Printer** (`/superadmin/printer`) — Create / Copy / Rotate / **Confirm** / **Republish**
-- Flow: create token → build Mac app → **Confirm** (locks rotate; copy still ok). **Republish** unlocks after a warning modal (old cafe app must be rebuilt).
-- `POST /api/v1/ops/tenants/<id>/print-agent-token/` — `{ action: "create"|"rotate"|"confirm"|"republish" }`
-- Django admin Tenant: Mint / Rotate (rotate skips confirmed shops)
-## API (agent)
-
-- `GET /api/v1/print-jobs/?status=pending` — `PrintAgent` token + `X-Tenant-Slug` (staff Token also ok)
-- `POST /api/v1/print-jobs/<id>/ack/` — `{ status: "printing"|"printed"|"failed"|"cancelled", error_message?, device_label? }`
-- `POST /api/v1/print-jobs/agent/heartbeat/` — `{ agent_id, device_label?, transport?, os_name?, agent_version?, printer_status?, meta? }`
-- `GET /api/v1/print-jobs/agents/` — list agents + `is_online` (staff only)
+- `GET /api/v1/print-jobs/?status=failed|printed|…`
+- `POST /api/v1/print-jobs/<id>/retry/`
+- `POST /api/v1/print-jobs/retry/` — `{ ids?: UUID[] }` (omit = all failed, capped)
+- `GET|PATCH /api/v1/print-jobs/settings/` — `{ print_job_timeout_seconds }`
+- `GET /api/v1/print-jobs/agents/`
 
 ## Triggers
 
-- Invoice close → BILL job if `print_bill_on_close`
-- Send kitchen → KOT job if `print_kot_on_send`
+- Invoice close → BILL if `print_bill_on_close`
+- Send kitchen → KOT if `print_kot_on_send`
 
 ## Agent
 
-See `docs/v2/types/print-agent.md` + `print-agent/macos/` (Windows later under `print-agent/windows/`).
-
-## Out of this slice
-
-- Multi-printer routing, reprint UI, Admin Hardware page UI
-- Named printer profiles beyond Food Chow lab defaults (see `print-agent.md`)
+See `docs/v2/types/print-agent.md` + `print-agent/macos/`.

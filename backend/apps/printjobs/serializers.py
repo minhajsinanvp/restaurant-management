@@ -20,6 +20,7 @@ class PrintJobSerializer(serializers.ModelSerializer):
             "device_label",
             "error_message",
             "printed_at",
+            "queued_at",
             "created_at",
             "updated_at",
         )
