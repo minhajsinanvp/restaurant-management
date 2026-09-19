@@ -1,5 +1,10 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Superadmin host fields
+
+- Ops shop list/create returns `shop_code`, `subdomain`, `domain`, `url` separately.
+- Superadmin UI labels shop code vs subdomain vs domain vs full URL.
+
 ## 2026-09-19 — Tenant wildcard URLs
 
 - Cafe UI: `https://{slug}.meelmate.in` (POS `/pos`, KDS `/kds`, admin `/admin`).

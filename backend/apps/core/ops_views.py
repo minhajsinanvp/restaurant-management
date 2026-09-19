@@ -23,7 +23,7 @@ from apps.core.services import (
     generate_owner_password,
     provision_trial_tenant,
 )
-from apps.core.tenant_host import is_reserved_slug
+from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
 
 
 def _days_left(trial_ends_at: datetime | None) -> int | None:
@@ -41,12 +41,39 @@ def _owner(tenant: Tenant) -> User | None:
     )
 
 
+def _shop_host(slug: str) -> dict:
+    domain = tenant_base_domain()
+    subdomain = slug
+    return {
+        "subdomain": subdomain,
+        "domain": domain,
+        "url": f"https://{subdomain}.{domain}",
+    }
+
+
+def _login_payload(
+    *,
+    slug: str,
+    username: str,
+    email: str,
+    password: str,
+) -> dict:
+    return {
+        "shop_code": slug,
+        "username": username,
+        "email": email,
+        "password": password,
+        **_shop_host(slug),
+    }
+
+
 def _shop_payload(tenant: Tenant) -> dict:
     data = TenantSerializer(tenant).data
     owner = _owner(tenant)
     data["owner_email"] = owner.email if owner else None
     data["owner_username"] = owner.login_name if owner else None
     data["days_left"] = _days_left(tenant.trial_ends_at)
+    data.update(_shop_host(tenant.slug))
     return data
 
 
@@ -186,12 +213,12 @@ def ops_tenants(request):
                     "email": owner_email,
                     "role": User.Role.OWNER,
                 },
-                "login": {
-                    "shop_code": tenant.slug,
-                    "username": owner.login_name if owner else owner_username,
-                    "email": owner_email,
-                    "password": password,
-                },
+                "login": _login_payload(
+                    slug=tenant.slug,
+                    username=owner.login_name if owner else owner_username,
+                    email=owner_email,
+                    password=password,
+                ),
                 "seed": seed,
             },
             request_id=rid,
@@ -241,12 +268,12 @@ def ops_owner_password(request, tenant_id):
     return Response(
         envelope(
             data={
-                "login": {
-                    "shop_code": tenant.slug,
-                    "username": owner.login_name,
-                    "email": owner.email,
-                    "password": password,
-                }
+                "login": _login_payload(
+                    slug=tenant.slug,
+                    username=owner.login_name,
+                    email=owner.email,
+                    password=password,
+                )
             },
             request_id=rid,
         )

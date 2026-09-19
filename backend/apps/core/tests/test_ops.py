@@ -58,6 +58,9 @@ class OpsAdminTests(TestCase):
         self.assertEqual(res.status_code, 201)
         login = res.data["data"]["login"]
         self.assertEqual(login["shop_code"], "harbor")
+        self.assertEqual(login["subdomain"], "harbor")
+        self.assertEqual(login["domain"], "meelmate.in")
+        self.assertEqual(login["url"], "https://harbor.meelmate.in")
         self.assertEqual(login["username"], "owner")
         self.assertEqual(login["email"], "owner@harbor.test")
         self.assertTrue(login["password"])

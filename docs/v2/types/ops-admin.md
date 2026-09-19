@@ -44,11 +44,13 @@ If `password` omitted, server generates one. Response includes plaintext **once*
 {
   tenant: Tenant,
   owner: { username, email, role },
-  login: { shop_code, username, email, password }
+  login: { shop_code, subdomain, domain, url, username, email, password }
 }
 ```
 
-List row: tenant fields + `owner_username` + `owner_email` + `days_left`.
+List row: tenant fields + `owner_username` + `owner_email` + `days_left` + `subdomain` + `domain` + `url`.
+
+`shop_code` is the login slug. `subdomain` is the host label (`{subdomain}.{domain}`). They match today but are returned as separate fields.
 
 ## Owner trial login
 

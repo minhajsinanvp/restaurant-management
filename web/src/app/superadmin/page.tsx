@@ -10,7 +10,23 @@ import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
 import { staffLabel } from "@/lib/staffLabel";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
-import { tenantOrigin } from "@/lib/tenantHost";
+import { tenantBaseDomain, tenantOrigin } from "@/lib/tenantHost";
+
+function shopHost(
+  slug: string,
+  extras?: Partial<{ subdomain: string; domain: string; url: string }>,
+) {
+  const subdomain = extras?.subdomain || slug;
+  const domain = extras?.domain || tenantBaseDomain() || "meelmate.in";
+  const url = extras?.url || `https://${subdomain}.${domain}`;
+  return { subdomain, domain, url };
+}
+
+type ShopHost = {
+  subdomain: string;
+  domain: string;
+  url: string;
+};
 
 type ShopRow = {
   id: string;
@@ -22,11 +38,16 @@ type ShopRow = {
   days_left: number | null;
   trial_ends_at: string | null;
   created_at: string;
-};
+} & Partial<ShopHost>;
 
 type Created = {
   tenant: ShopRow;
-  login: { shop_code: string; username?: string; email: string; password: string };
+  login: {
+    shop_code: string;
+    username?: string;
+    email: string;
+    password: string;
+  } & Partial<ShopHost>;
   seed?: {
     tables_added: number;
     menu_items: number;
@@ -160,15 +181,17 @@ export default function OpsHomePage() {
     return <div className="login-stage muted">Loading…</div>;
   }
 
+  const previewSlug = slug.trim().toLowerCase() || "harbor";
+  const previewHost = shopHost(previewSlug);
+  const createdHost = created
+    ? shopHost(created.login.shop_code, created.login)
+    : null;
   const shopCode = created?.login.shop_code || "";
   const tenantAdminOrigin = shopCode ? tenantOrigin(shopCode) : null;
   const ownerLoginHref = created
     ? tenantAdminOrigin
       ? `${tenantAdminOrigin}/admin/login?username=${encodeURIComponent(created.login.username || created.login.email)}`
       : `/admin/login?slug=${encodeURIComponent(created.login.shop_code)}&username=${encodeURIComponent(created.login.username || created.login.email)}`
-    : "";
-  const shopUrl = created
-    ? tenantAdminOrigin || `https://${created.login.shop_code}.meelmate.in`
     : "";
 
   return (
@@ -212,7 +235,7 @@ export default function OpsHomePage() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="shop-slug">Shop code (subdomain)</label>
+                <label htmlFor="shop-slug">Shop code</label>
                 <input
                   id="shop-slug"
                   value={slug}
@@ -220,9 +243,21 @@ export default function OpsHomePage() {
                   placeholder="harbor"
                   autoComplete="off"
                 />
-                <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.8rem" }}>
-                  Becomes <code>harbor.meelmate.in</code>
-                </p>              </div>
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="shop-subdomain">Subdomain</label>
+                <input id="shop-subdomain" value={previewHost.subdomain} readOnly />
+              </div>
+              <div className="field">
+                <label htmlFor="shop-domain">Domain</label>
+                <input id="shop-domain" value={previewHost.domain} readOnly />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="shop-url">Shop URL</label>
+              <input id="shop-url" value={previewHost.url} readOnly />
             </div>
             <div className="form-row">
               <div className="field">
@@ -271,15 +306,27 @@ export default function OpsHomePage() {
             <p className="muted">Password is shown once. Copy it — do not retype (0 and O look alike).</p>
             <dl className="cred-list">
               <div>
-                <dt>Shop URL</dt>
-                <dd>
-                  <code>{shopUrl}</code>
-                </dd>
-              </div>
-              <div>
                 <dt>Shop code</dt>
                 <dd>
                   <code>{created.login.shop_code}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Subdomain</dt>
+                <dd>
+                  <code>{createdHost?.subdomain}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Domain</dt>
+                <dd>
+                  <code>{createdHost?.domain}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Shop URL</dt>
+                <dd>
+                  <code>{createdHost?.url}</code>
                 </dd>
               </div>
               <div>
@@ -324,6 +371,9 @@ export default function OpsHomePage() {
               <thead>
                 <tr>
                   <th>Code</th>
+                  <th>Subdomain</th>
+                  <th>Domain</th>
+                  <th>URL</th>
                   <th>Name</th>
                   <th>Status</th>
                   <th>Owner</th>
@@ -332,10 +382,23 @@ export default function OpsHomePage() {
                 </tr>
               </thead>
               <tbody>
-                {shops.map((shop) => (
+                {shops.map((shop) => {
+                  const host = shopHost(shop.slug, shop);
+                  return (
                   <tr key={shop.id}>
                     <td>
                       <code>{shop.slug}</code>
+                    </td>
+                    <td>
+                      <code>{host.subdomain}</code>
+                    </td>
+                    <td>
+                      <code>{host.domain}</code>
+                    </td>
+                    <td>
+                      <a href={host.url} target="_blank" rel="noreferrer">
+                        {host.url}
+                      </a>
                     </td>
                     <td>{shop.name}</td>
                     <td>{shop.status}</td>
@@ -367,7 +430,8 @@ export default function OpsHomePage() {
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}
