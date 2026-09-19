@@ -20,7 +20,8 @@ from apps.core.shift_services import (
 
 
 class StaffShiftSerializer(serializers.ModelSerializer):
-    user_email = serializers.EmailField(source="user.email", read_only=True)
+    user_email = serializers.CharField(source="user.email", read_only=True)
+    user_username = serializers.CharField(source="user.login_name", read_only=True)
     user_role = serializers.CharField(source="user.role", read_only=True)
     is_open = serializers.SerializerMethodField()
     duration_seconds = serializers.SerializerMethodField()
@@ -31,6 +32,7 @@ class StaffShiftSerializer(serializers.ModelSerializer):
             "id",
             "user",
             "user_email",
+            "user_username",
             "user_role",
             "clocked_in_at",
             "clocked_out_at",

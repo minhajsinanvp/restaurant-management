@@ -8,6 +8,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
+import { staffLabel } from "@/lib/staffLabel";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
 
 type ShopRow = {
@@ -16,6 +17,7 @@ type ShopRow = {
   name: string;
   status: string;
   owner_email: string | null;
+  owner_username: string | null;
   days_left: number | null;
   trial_ends_at: string | null;
   created_at: string;
@@ -23,12 +25,12 @@ type ShopRow = {
 
 type Created = {
   tenant: ShopRow;
-  login: { shop_code: string; email: string; password: string };
+  login: { shop_code: string; username?: string; email: string; password: string };
   seed?: {
     tables_added: number;
     menu_items: number;
     stock_added: number;
-    staff: { email: string; password: string; role: string }[];
+    staff: { username?: string; email: string; password: string; role: string }[];
   };
 };
 
@@ -40,6 +42,7 @@ export default function OpsHomePage() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [ownerUsername, setOwnerUsername] = useState("owner");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [password, setPassword] = useState("");
   const [created, setCreated] = useState<Created | null>(null);
@@ -71,6 +74,7 @@ export default function OpsHomePage() {
       const body: Record<string, string> = {
         name: name.trim(),
         slug: slug.trim().toLowerCase(),
+        owner_username: ownerUsername.trim().toLowerCase(),
         owner_email: ownerEmail.trim().toLowerCase(),
       };
       if (password.trim()) body.password = password.trim();
@@ -83,6 +87,7 @@ export default function OpsHomePage() {
       setCreated(data);
       setName("");
       setSlug("");
+      setOwnerUsername("owner");
       setOwnerEmail("");
       setPassword("");
       await load();
@@ -107,6 +112,7 @@ export default function OpsHomePage() {
         tenant: shop,
         login: {
           shop_code: shop.slug,
+          username: shop.owner_username || "",
           email: shop.owner_email || "",
           password: "(unchanged)",
         },
@@ -121,7 +127,9 @@ export default function OpsHomePage() {
   }
 
   async function resetPassword(shop: ShopRow) {
-    const next = window.prompt(`New password for ${shop.owner_email || shop.slug} (blank = generate)`);
+    const next = window.prompt(
+      `New password for ${shop.owner_username || shop.owner_email || shop.slug} (blank = generate)`,
+    );
     if (next === null) return;
     setBusy(true);
     try {
@@ -152,7 +160,7 @@ export default function OpsHomePage() {
   }
 
   const ownerLoginHref = created
-    ? `/admin/login?slug=${encodeURIComponent(created.login.shop_code)}&email=${encodeURIComponent(created.login.email)}`
+    ? `/admin/login?slug=${encodeURIComponent(created.login.shop_code)}&username=${encodeURIComponent(created.login.username || created.login.email)}`
     : "";
 
   return (
@@ -162,7 +170,7 @@ export default function OpsHomePage() {
           <Image src={brand.logoSrc} alt="" width={36} height={36} />
           <div>
             <strong>MeelMate ops</strong>
-            <span>{session.user?.email || "—"}</span>
+            <span>{staffLabel(session.user)}</span>
           </div>
         </div>
         <nav className="nav">
@@ -208,6 +216,18 @@ export default function OpsHomePage() {
             </div>
             <div className="form-row">
               <div className="field">
+                <label htmlFor="owner-username">Owner username</label>
+                <input
+                  id="owner-username"
+                  type="text"
+                  value={ownerUsername}
+                  onChange={(e) => setOwnerUsername(e.target.value)}
+                  placeholder="owner"
+                  autoComplete="off"
+                  required
+                />
+              </div>
+              <div className="field">
                 <label htmlFor="owner-email">Owner email</label>
                 <input
                   id="owner-email"
@@ -218,16 +238,16 @@ export default function OpsHomePage() {
                   required
                 />
               </div>
-              <div className="field">
-                <label htmlFor="owner-pass">Owner password (optional)</label>
-                <input
-                  id="owner-pass"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Leave blank to generate"
-                  autoComplete="new-password"
-                />
-              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="owner-pass">Owner password (optional)</label>
+              <input
+                id="owner-pass"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Leave blank to generate"
+                autoComplete="new-password"
+              />
             </div>
             <button className="btn btn-primary" type="submit" disabled={busy}>
               {busy ? "Creating…" : "Create trial shop"}
@@ -244,6 +264,12 @@ export default function OpsHomePage() {
                 <dt>Shop code</dt>
                 <dd>
                   <code>{created.login.shop_code}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Username</dt>
+                <dd>
+                  <code>{created.login.username || "—"}</code>
                 </dd>
               </div>
               <div>
@@ -268,7 +294,7 @@ export default function OpsHomePage() {
               <p className="muted">
                 Demo loaded: {created.seed.menu_items} menu items, {created.seed.tables_added}{" "}
                 new tables. Staff (password <code>pass12345</code>):{" "}
-                {created.seed.staff.map((s) => s.email).join(" · ")}
+                {created.seed.staff.map((s) => s.username || s.email).join(" · ")}
               </p>
             ) : null}
           </section>
@@ -298,7 +324,12 @@ export default function OpsHomePage() {
                     </td>
                     <td>{shop.name}</td>
                     <td>{shop.status}</td>
-                    <td>{shop.owner_email || "—"}</td>
+                    <td>
+                      <strong>{shop.owner_username || "—"}</strong>
+                      {shop.owner_email ? (
+                        <span className="muted"> · {shop.owner_email}</span>
+                      ) : null}
+                    </td>
                     <td>
                       {shop.days_left != null ? `${shop.days_left}d left` : "—"}
                     </td>

@@ -16,7 +16,7 @@ class OpsAdminTests(TestCase):
             email="meelmate@meelmate.in",
             password="ops-pass-12345",
             tenant=self.platform,
-            username="meelmate",
+            login_name="meelmate",
         )
 
     def test_ops_login_no_slug(self):
@@ -49,6 +49,7 @@ class OpsAdminTests(TestCase):
             {
                 "name": "Harbor Cafe",
                 "slug": "harbor",
+                "owner_username": "owner",
                 "owner_email": "owner@harbor.test",
             },
             format="json",
@@ -57,15 +58,24 @@ class OpsAdminTests(TestCase):
         self.assertEqual(res.status_code, 201)
         login = res.data["data"]["login"]
         self.assertEqual(login["shop_code"], "harbor")
+        self.assertEqual(login["username"], "owner")
+        self.assertEqual(login["email"], "owner@harbor.test")
         self.assertTrue(login["password"])
 
         shop = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "owner", "password": login["password"]},
+            format="json",
+            HTTP_X_TENANT_SLUG="harbor",
+        )
+        self.assertEqual(shop.status_code, 200)
+        by_email = self.client.post(
             "/api/v1/auth/login/",
             {"email": "owner@harbor.test", "password": login["password"]},
             format="json",
             HTTP_X_TENANT_SLUG="harbor",
         )
-        self.assertEqual(shop.status_code, 200)
+        self.assertEqual(by_email.status_code, 200)
         seed = res.data["data"]["seed"]
         self.assertGreaterEqual(seed["menu_items"], 15)
         self.assertTrue(any(s["role"] == "kitchen" for s in seed["staff"]))

@@ -20,19 +20,19 @@ PosApp {
 ```
 POST /api/v1/auth/login/
   headers: X-Tenant-Slug
-  body: { email, password }
-  → { token, user: { id, email, role } }
+  body: { username | email, password }
+  → { token, user: { id, username, email, role } }
 
 POST /api/v1/auth/logout/   # auth required — deletes token
 GET  /api/v1/auth/me/       # auth required — current user + tenant summary
 POST /api/v1/auth/password/ # self-serve — see auth.md
 ```
 
-Login resolves `username = "{slug}__{email}"`.
+Login resolves shop handle `login_name`; Django key is `{slug}__{login_name}`. Email still accepted.
 
 ## Screens (slice 1)
 
-1. **Login** — shop code (`X-Tenant-Slug`) + email + password
+1. **Login** — shop code (`X-Tenant-Slug`) + username + password
 2. **Floor** — `GET /tables/floor/` tiles (free / occupied / reserved / blocked)
 3. **Ticket** — open or create order for a table; add catalog lines (optional seat); send-kitchen; split bill by seat/lines → split pay → close when due = 0
 4. **Account** — change own password

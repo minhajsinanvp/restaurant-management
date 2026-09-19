@@ -40,10 +40,13 @@ class TenantSerializer(serializers.ModelSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source="login_name", read_only=True)
+
     class Meta:
         model = User
         fields = (
             "id",
+            "username",
             "email",
             "role",
             "is_active",

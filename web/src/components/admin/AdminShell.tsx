@@ -2,18 +2,33 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
-import { LowStockBanner } from "@/components/admin/LowStockBanner";
+import { staffLabel } from "@/lib/staffLabel";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const session = useAdminSession();
   const pathname = usePathname();
   const router = useRouter();
+  const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => {
+    setNavOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!navOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setNavOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navOpen]);
 
   async function logout() {
     try {
@@ -34,12 +49,21 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <strong>{brand.name} Admin</strong>
             <span>
               {session.ready
-                ? `${session.slug || "—"} · ${session.user?.email || "—"}`
+                ? `${session.slug || "—"} · ${staffLabel(session.user)}`
                 : "…"}
             </span>
           </div>
         </div>
-        <nav className="nav">
+        <button
+          type="button"
+          className="nav-toggle"
+          aria-expanded={navOpen}
+          aria-controls="admin-nav"
+          onClick={() => setNavOpen((open) => !open)}
+        >
+          {navOpen ? "Close" : "Menu"}
+        </button>
+        <nav id="admin-nav" className={navOpen ? "nav is-open" : "nav"}>
           <Link
             href="/admin"
             className={pathname === "/admin" || pathname === "/admin/" ? "is-active" : ""}

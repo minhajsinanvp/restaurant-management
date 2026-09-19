@@ -58,8 +58,9 @@ UserRole = "owner" | "manager" | "cashier" | "waiter" | "kitchen" | "staff"
 User {
   id: UUID
   tenant_id: UUID
-  username: string         # globally unique: "{tenant.slug}__{email}" (Django USERNAME_FIELD)
-  email: string            # unique per tenant only
+  username: string         # Django USERNAME_FIELD: "{tenant.slug}__{login_name}"
+  login_name: string       # shop-facing handle, unique per tenant (API: username)
+  email: string            # optional; unique per tenant when set
   role: UserRole
   is_active: bool
   biometric_ref: string    # blank until device enroll — see biometric.md

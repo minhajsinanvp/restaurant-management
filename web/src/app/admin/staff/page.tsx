@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
+import { staffLabel } from "@/lib/staffLabel";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
 type StaffUser = {
   id: string;
+  username: string;
   email: string;
   role: string;
   is_active: boolean;
@@ -30,7 +32,7 @@ export default function StaffPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("waiter");
   const [resetUser, setResetUser] = useState<StaffUser | null>(null);
@@ -67,9 +69,9 @@ export default function StaffPage() {
     try {
       await api("/staff/", {
         method: "POST",
-        body: { email: email.trim(), password, role },
+        body: { username: username.trim(), password, role },
       });
-      setEmail("");
+      setUsername("");
       setPassword("");
       setRole("waiter");
       await load();
@@ -81,7 +83,7 @@ export default function StaffPage() {
   }
 
   async function toggleActive(user: StaffUser) {
-    if (user.email === session.user?.email) {
+    if (user.id === session.user?.id) {
       setError("Cannot change your own active status");
       return;
     }
@@ -112,7 +114,7 @@ export default function StaffPage() {
         method: "POST",
         body: { password: resetPassword },
       });
-      setNote(`Password updated for ${resetUser.email}`);
+      setNote(`Password updated for ${staffLabel(resetUser)}`);
       setResetUser(null);
       setResetPassword("");
     } catch (err) {
@@ -128,7 +130,7 @@ export default function StaffPage() {
         <section className="panel">
           <h1>Staff</h1>
           <p className="muted">
-            Logins for POS / KDS. Same shop code · their email · password.
+            Logins for POS / KDS. Shop code · username · password (email not required).
           </p>
           {error ? <div className="error">{error}</div> : null}
           {note ? (
@@ -142,7 +144,7 @@ export default function StaffPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>Email</th>
+                <th>Username</th>
                 <th>Role</th>
                 <th>Status</th>
                 <th />
@@ -151,7 +153,7 @@ export default function StaffPage() {
             <tbody>
               {rows.map((u) => (
                 <tr key={u.id}>
-                  <td>{u.email}</td>
+                  <td>{staffLabel(u)}</td>
                   <td>{u.role}</td>
                   <td>{u.is_active ? "active" : "off"}</td>
                   <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
@@ -192,7 +194,7 @@ export default function StaffPage() {
 
           {resetUser ? (
             <form onSubmit={onResetPassword} style={{ marginTop: "1.25rem" }}>
-              <h2>Set password · {resetUser.email}</h2>
+              <h2>Set password · {staffLabel(resetUser)}</h2>
               <p className="muted">Min 8 characters. Forces re-login on POS/KDS.</p>
               <div className="field">
                 <label htmlFor="reset-password">New password</label>
@@ -230,12 +232,14 @@ export default function StaffPage() {
           <h2>Add staff</h2>
           <form onSubmit={onCreate}>
             <div className="field">
-              <label htmlFor="email">Email</label>
+              <label htmlFor="username">Username</label>
               <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="cashier"
+                autoComplete="off"
                 required
               />
             </div>

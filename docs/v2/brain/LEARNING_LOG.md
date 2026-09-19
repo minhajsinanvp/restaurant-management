@@ -1,5 +1,17 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Owner login is username too
+
+- Superadmin create shop: `owner_username` + `owner_email` (both required).
+- Owner signs in with username; email still works and is stored.
+
+## 2026-09-19 — Staff login is username
+
+- Cashiers/waiters/kitchen sign in with shop code + **username**, not email.
+- `User.login_name` unique per tenant; Django `USERNAME_FIELD` still `{slug}__{login_name}`.
+- Email optional on staff create; owner email login still works.
+- Demo staff: `cashier` / `kitchen` / `waiter` (`pass12345`).
+
 ## 2026-09-19 — Kerala demo pack on new shops
 
 - `seed_kerala_cafe()`: 8 tables, Kerala menu (puttu, fish curry, biryani…), stock, supplier, demo staff `pass12345`.

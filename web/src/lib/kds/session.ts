@@ -1,4 +1,4 @@
-export type KdsUser = { id: string; email: string; role: string };
+export type KdsUser = { id: string; username?: string; email: string; role: string };
 
 const KEYS = {
   slug: "meelmate.kds.tenant_slug",

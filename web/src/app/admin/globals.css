@@ -50,6 +50,10 @@ button {
   gap: 1rem;
   padding: 0.85rem 1.25rem;
   border-bottom: 1px solid rgba(238, 243, 241, 0.1);
+  background: #14303a;
+  position: sticky;
+  top: 0;
+  z-index: 30;
 }
 
 .brand-lockup {
@@ -74,8 +78,21 @@ button {
   opacity: 0.65;
 }
 
+.nav-toggle {
+  display: none;
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid rgba(238, 243, 241, 0.25);
+  border-radius: 4px;
+  padding: 0.5rem 0.85rem;
+  font-weight: 600;
+  margin-left: auto;
+}
+
 .nav {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.4rem;
 }
 
@@ -259,10 +276,50 @@ button {
   }
 }
 
+@media (max-width: 960px) {
+  .topbar {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .nav {
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: 100%;
+    gap: 0.25rem;
+    padding-top: 0.35rem;
+  }
+
+  .nav.is-open {
+    display: flex;
+  }
+
+  .nav a,
+  .nav .btn {
+    width: 100%;
+    text-align: left;
+  }
+
+  .table {
+    min-width: 36rem;
+  }
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.92rem;
+}
+
+.panel {
+  overflow-x: auto;
 }
 
 .table th,

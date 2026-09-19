@@ -17,6 +17,7 @@ import {
 } from "@/lib/pos/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/pos/offline/pendingTables";
 import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
+import { staffLabel } from "@/lib/staffLabel";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
@@ -328,7 +329,7 @@ export default function FloorPage() {
           <div>
             <strong>{brand.name}</strong>
             <span>
-              {session.ready ? `${session.slug || "—"} · ${session.user?.email || "staff"}` : "…"}
+              {session.ready ? `${session.slug || "—"} · ${staffLabel(session.user)}` : "…"}
             </span>
           </div>
         </div>

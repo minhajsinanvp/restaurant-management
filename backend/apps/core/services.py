@@ -5,11 +5,19 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from apps.core.login_names import login_name_from_email, normalize_login_name
 from apps.core.models import Plan, PlanFeature, Tenant, User
 from apps.core.demo_seed import seed_kerala_cafe
 
 
-def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: str) -> Tenant:
+def provision_trial_tenant(
+    *,
+    slug: str,
+    name: str,
+    owner_email: str,
+    password: str,
+    owner_username: str = "",
+) -> Tenant:
     """Create trial tenant + owner. Seeds Kerala cafe demo data."""
     plan, _ = Plan.objects.get_or_create(
         code="pro_trial",
@@ -33,11 +41,13 @@ def provision_trial_tenant(*, slug: str, name: str, owner_email: str, password: 
         plan=plan,
         trial_ends_at=timezone.now() + timedelta(days=14),
     )
+    login_name = normalize_login_name(owner_username) if owner_username else login_name_from_email(owner_email)
     User.objects.create_user(
         email=owner_email,
         password=password,
         tenant=tenant,
         role=User.Role.OWNER,
+        login_name=login_name,
         is_staff=True,
     )
     from apps.core.branch_services import ensure_default_branch

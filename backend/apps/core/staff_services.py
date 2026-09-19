@@ -1,6 +1,7 @@
 """Staff user management — see docs/v2/types/staff.md."""
 from __future__ import annotations
 
+from apps.core.login_names import normalize_login_name
 from apps.core.models import Tenant, User
 
 STAFF_ROLES = {
@@ -13,16 +14,17 @@ MANAGER_OK = STAFF_ROLES | {User.Role.MANAGER}
 
 
 def list_staff(*, tenant: Tenant):
-    return User.objects.filter(tenant=tenant).order_by("email")
+    return User.objects.filter(tenant=tenant).order_by("login_name")
 
 
 def create_staff_user(
     *,
     tenant: Tenant,
     actor: User,
-    email: str,
     password: str,
     role: str,
+    username: str = "",
+    email: str = "",
 ) -> User:
     if actor.tenant_id != tenant.id:
         raise ValueError("Actor tenant mismatch")
@@ -39,8 +41,14 @@ def create_staff_user(
     if actor.role == User.Role.MANAGER and role not in STAFF_ROLES:
         raise ValueError("Managers can only create waiter/kitchen/cashier/staff")
 
-    email = email.strip().lower()
-    if User.objects.filter(tenant=tenant, email=email).exists():
+    email = (email or "").strip().lower()
+    handle = (username or "").strip() or email
+    if not handle or not password:
+        raise ValueError("username and password required")
+    login_name = normalize_login_name(handle)
+    if User.objects.filter(tenant=tenant, login_name=login_name).exists():
+        raise ValueError("User with this username already exists")
+    if email and User.objects.filter(tenant=tenant, email=email).exists():
         raise ValueError("User with this email already exists")
 
     return User.objects.create_user(
@@ -48,6 +56,7 @@ def create_staff_user(
         password=password,
         tenant=tenant,
         role=role,
+        login_name=login_name,
         is_staff=False,
     )
 

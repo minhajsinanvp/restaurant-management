@@ -21,7 +21,8 @@ class Command(BaseCommand):
         password = options["password"]
         tenant = ensure_platform_tenant()
         user = (
-            User.objects.filter(tenant=tenant, username=username).first()
+            User.objects.filter(tenant=tenant, login_name=username).first()
+            or User.objects.filter(tenant=tenant, username=username).first()
             or User.objects.filter(tenant=tenant, email=email).first()
         )
         if user is None:
@@ -29,11 +30,12 @@ class Command(BaseCommand):
                 email=email,
                 password=password,
                 tenant=tenant,
-                username=username,
+                login_name=username,
             )
             self.stdout.write(self.style.SUCCESS(f"Created ops user {username}"))
         else:
-            user.username = username
+            user.login_name = username
+            user.username = f"{tenant.slug}__{username}"
             user.email = email
             user.is_superuser = True
             user.is_staff = True

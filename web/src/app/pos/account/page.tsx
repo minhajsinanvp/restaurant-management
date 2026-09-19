@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
+import { staffLabel } from "@/lib/staffLabel";
 import { getSession, setSession } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 
@@ -152,7 +153,7 @@ export default function AccountPage() {
           <div>
             <strong>{brand.name}</strong>
             <span>
-              Account · {session.ready ? session.user?.email || "—" : "…"}
+              Account · {session.ready ? staffLabel(session.user) : "…"}
             </span>
           </div>
         </div>

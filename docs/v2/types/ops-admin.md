@@ -30,16 +30,12 @@ meelmate.ops.user
 
 CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`
 
-Demo staff (all shops): password `pass12345`
-
-- `cashier@<shop-code>.test`
-- `kitchen@<shop-code>.test`
-- `waiter@<shop-code>.test`
+Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.
 
 Create body:
 
 ```
-{ slug, name, owner_email, password? }
+{ slug, name, owner_username, owner_email, password? }
 ```
 
 If `password` omitted, server generates one. Response includes plaintext **once**:
@@ -47,17 +43,17 @@ If `password` omitted, server generates one. Response includes plaintext **once*
 ```
 {
   tenant: Tenant,
-  owner: { email, role },
-  login: { shop_code, email, password }
+  owner: { username, email, role },
+  login: { shop_code, username, email, password }
 }
 ```
 
-List row: tenant fields + `owner_email` + `days_left`.
+List row: tenant fields + `owner_username` + `owner_email` + `days_left`.
 
 ## Owner trial login
 
-Shop admin `/admin/login` with shop code + owner email + password (existing `/auth/login/`).
-Query `?slug=&email=` prefills the form.
+Shop admin `/admin/login` with shop code + **username** + password (email still works).
+Query `?slug=&username=` prefills the form.
 
 ## Bootstrap
 

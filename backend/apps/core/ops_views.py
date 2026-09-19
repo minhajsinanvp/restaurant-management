@@ -32,18 +32,19 @@ def _days_left(trial_ends_at: datetime | None) -> int | None:
     return max(0, delta.days)
 
 
-def _owner_email(tenant: Tenant) -> str | None:
-    owner = (
+def _owner(tenant: Tenant) -> User | None:
+    return (
         User.objects.filter(tenant=tenant, role=User.Role.OWNER)
         .order_by("date_joined")
         .first()
     )
-    return owner.email if owner else None
 
 
 def _shop_payload(tenant: Tenant) -> dict:
     data = TenantSerializer(tenant).data
-    data["owner_email"] = _owner_email(tenant)
+    owner = _owner(tenant)
+    data["owner_email"] = owner.email if owner else None
+    data["owner_username"] = owner.login_name if owner else None
     data["days_left"] = _days_left(tenant.trial_ends_at)
     return data
 
@@ -74,8 +75,10 @@ def ops_login(request):
     if "@" in identifier:
         candidates = candidates.filter(email=ident_lower)
     else:
-        candidates = candidates.filter(username__iexact=identifier) | candidates.filter(
-            email__iexact=ident_lower
+        candidates = (
+            candidates.filter(login_name__iexact=ident_lower)
+            | candidates.filter(username__iexact=identifier)
+            | candidates.filter(email__iexact=ident_lower)
         )
     for candidate in candidates:
         if candidate.check_password(password):
@@ -120,12 +123,13 @@ def ops_tenants(request):
     name = (request.data.get("name") or "").strip()
     slug = slugify((request.data.get("slug") or "").strip() or name)
     owner_email = (request.data.get("owner_email") or "").strip().lower()
+    owner_username = (request.data.get("owner_username") or request.data.get("username") or "").strip()
     password = (request.data.get("password") or "").strip() or generate_owner_password()
-    if not name or not slug or not owner_email:
+    if not name or not slug or not owner_email or not owner_username:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="name, slug, and owner_email required",
+                message="name, slug, owner_username, and owner_email required",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
@@ -144,6 +148,7 @@ def ops_tenants(request):
             slug=slug,
             name=name,
             owner_email=owner_email,
+            owner_username=owner_username,
             password=password,
         )
         seed = seed_kerala_cafe(tenant)
@@ -156,13 +161,24 @@ def ops_tenants(request):
             ),
             status=status.HTTP_409_CONFLICT,
         )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    owner = _owner(tenant)
     return Response(
         envelope(
             data={
                 "tenant": _shop_payload(tenant),
-                "owner": {"email": owner_email, "role": User.Role.OWNER},
+                "owner": {
+                    "username": owner.login_name if owner else owner_username,
+                    "email": owner_email,
+                    "role": User.Role.OWNER,
+                },
                 "login": {
                     "shop_code": tenant.slug,
+                    "username": owner.login_name if owner else owner_username,
                     "email": owner_email,
                     "password": password,
                 },
@@ -217,6 +233,7 @@ def ops_owner_password(request, tenant_id):
             data={
                 "login": {
                     "shop_code": tenant.slug,
+                    "username": owner.login_name,
                     "email": owner.email,
                     "password": password,
                 }

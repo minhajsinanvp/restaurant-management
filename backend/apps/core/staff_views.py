@@ -18,7 +18,8 @@ from apps.core.staff_services import (
 
 
 class StaffCreateSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    username = serializers.CharField(required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
     password = serializers.CharField(min_length=8, write_only=True)
     role = serializers.ChoiceField(choices=User.Role.choices)
 
@@ -81,7 +82,8 @@ def staff_list(request):
         user = create_staff_user(
             tenant=tenant,
             actor=request.user,
-            email=ser.validated_data["email"],
+            username=ser.validated_data.get("username") or "",
+            email=ser.validated_data.get("email") or "",
             password=ser.validated_data["password"],
             role=ser.validated_data["role"],
         )

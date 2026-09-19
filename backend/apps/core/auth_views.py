@@ -29,29 +29,30 @@ def login(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    email = (request.data.get("email") or "").strip().lower()
+    ident = (
+        (request.data.get("username") or request.data.get("email") or "").strip().lower()
+    )
     password = (request.data.get("password") or "").strip()
-    if not email or not password:
+    if not ident or not password:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="email and password required",
+                message="username and password required",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    qs = User.objects.filter(tenant=tenant, is_active=True)
     user = (
-        User.objects.filter(tenant=tenant, is_active=True, email__iexact=email).first()
-        or User.objects.filter(
-            tenant=tenant,
-            is_active=True,
-            username__iexact=f"{tenant.slug}__{email}",
-        ).first()
+        qs.filter(login_name__iexact=ident).first()
+        or qs.filter(email__iexact=ident).first()
+        or qs.filter(username__iexact=ident).first()
+        or qs.filter(username__iexact=f"{tenant.slug}__{ident}").first()
     )
     if user is None or not user.check_password(password):
         user = authenticate(
-            request, username=f"{tenant.slug}__{email}", password=password
+            request, username=f"{tenant.slug}__{ident}", password=password
         )
     if user is None or not user.is_active or user.tenant_id != tenant.id:
         return Response(

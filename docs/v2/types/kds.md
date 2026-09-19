@@ -18,7 +18,7 @@ KdsApp {
 
 ## Screens (slice 1)
 
-1. **Login** — shop code + email + password
+1. **Login** — shop code + username + password
 2. **Board** — poll `GET /api/v1/orders/kds/`
    - Ticket cards: table + order number + active lines
    - Bump line: `POST /api/v1/orders/lines/<id>/status/` `{ status }`

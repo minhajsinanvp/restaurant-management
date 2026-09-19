@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
+import { staffLabel } from "@/lib/staffLabel";
 import { clearSession } from "@/lib/kds/session";
 import { useKdsSession } from "@/lib/kds/useKdsSession";
 import type { Order, OrderLine } from "@/lib/kds/types";
@@ -91,7 +92,7 @@ export default function BoardPage() {
           <div>
             <strong>KDS</strong>
             <span>
-              {session.ready ? `${session.slug || "—"} · ${session.user?.email || ""}` : "…"}
+              {session.ready ? `${session.slug || "—"} · ${staffLabel(session.user)}` : "…"}
             </span>
           </div>
         </div>

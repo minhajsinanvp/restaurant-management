@@ -14,7 +14,7 @@ type LoginData = { token: string; user: AdminUser };
 export default function LoginPage() {
   const router = useRouter();
   const [slug, setSlug] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,9 +23,9 @@ export default function LoginPage() {
     if (getSession().token) router.replace("/admin");
     const q = new URLSearchParams(window.location.search);
     const qSlug = q.get("slug");
-    const qEmail = q.get("email");
+    const qUser = q.get("username") || q.get("email");
     if (qSlug) setSlug(qSlug);
-    if (qEmail) setEmail(qEmail);
+    if (qUser) setUsername(qUser);
   }, [router]);
 
   async function onSubmit(e: FormEvent) {
@@ -37,7 +37,7 @@ export default function LoginPage() {
         method: "POST",
         auth: false,
         slug: slug.trim().toLowerCase(),
-        body: { email: email.trim(), password },
+        body: { username: username.trim(), password },
       });
       setSession(slug.trim().toLowerCase(), data.token, data.user);
       // Branch pick is best-effort — never block login if /tenant/me fails
@@ -84,16 +84,19 @@ export default function LoginPage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="email">Email</label>
+          <label htmlFor="username">Username</label>
           <input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            autoComplete="off"
+            id="username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="owner"
+            autoComplete="username"
             required
           />
+          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.8rem" }}>
+            Username first. Email still works if the account has one.
+          </p>
         </div>
         <div className="field">
           <label htmlFor="password">Password</label>

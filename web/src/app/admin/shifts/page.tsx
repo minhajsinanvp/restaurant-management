@@ -10,6 +10,7 @@ import { useAdminSession } from "@/lib/admin/useAdminSession";
 type StaffShift = {
   id: string;
   user_email: string;
+  user_username: string;
   user_role: string;
   clocked_in_at: string;
   clocked_out_at: string | null;
@@ -84,7 +85,7 @@ export default function ShiftsPage() {
             {openRows.map((s) => (
               <li key={s.id}>
                 <span>
-                  <strong>{s.user_email}</strong>
+                  <strong>{s.user_username || s.user_email}</strong>
                   <span className="muted">
                     {" "}
                     · {s.user_role} · since {formatWhen(s.clocked_in_at)}
@@ -106,7 +107,7 @@ export default function ShiftsPage() {
             {recent.map((s) => (
               <li key={s.id}>
                 <span>
-                  <strong>{s.user_email}</strong>
+                  <strong>{s.user_username || s.user_email}</strong>
                   <span className="muted">
                     {" "}
                     · {formatWhen(s.clocked_in_at)}

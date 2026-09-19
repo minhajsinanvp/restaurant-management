@@ -1,5 +1,6 @@
 export type OpsUser = {
   id: string;
+  username?: string;
   email: string;
   role: string;
 };

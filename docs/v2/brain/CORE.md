@@ -5,7 +5,7 @@
 - `Tenant` — status (trial/active/expired), plan, timezone, currency_code, trial_ends_at, `onboarding_dismissed_at`
 - `Branch` — multi-location under tenant; default `main`; types `docs/v2/types/branches.md`
 - `TenantAwareModel` — abstract; `tenant` FK + scoped manager
-- `User` — custom user; belongs to tenant; role; `username` = `{slug}__{email}` (Django USERNAME_FIELD)
+- `User` — custom user; belongs to tenant; role; shop handle `login_name`; Django `username` = `{slug}__{login_name}` (email optional)
 - `Plan` / `PlanFeature` — feature keys enabled per plan (`tenant.branches` for 2nd+ shop)
 - `AuditLog` stub — actor, action, object refs, request_id
 - Sync stubs — client UUID idempotency contract only

@@ -57,12 +57,7 @@ class StaffShiftTests(TestCase):
         self.assertIsNone(me2.data["data"])
 
     def test_list_open_all_as_owner(self):
-        waiter = User.objects.create_user(
-            email="waiter@shiftcafe.test",
-            password="pass12345",
-            tenant=self.tenant,
-            role=User.Role.WAITER,
-        )
+        waiter = User.objects.get(tenant=self.tenant, login_name="waiter")
         clock_in(tenant=self.tenant, user=waiter)
         headers = {
             "HTTP_X_TENANT_SLUG": "shiftcafe",
@@ -71,4 +66,4 @@ class StaffShiftTests(TestCase):
         res = self.client.get("/api/v1/shifts/?mine=0&open=1", **headers)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(len(res.data["data"]), 1)
-        self.assertEqual(res.data["data"][0]["user_email"], "waiter@shiftcafe.test")
+        self.assertEqual(res.data["data"][0]["user_username"], "waiter")

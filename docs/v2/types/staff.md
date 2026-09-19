@@ -11,19 +11,20 @@ UserRole = "owner" | "manager" | "cashier" | "waiter" | "kitchen" | "staff"
 
 StaffUser {
   id: UUID
-  email: string
+  username: string        # shop-facing handle (cashier, ramu)
+  email: string           # optional
   role: UserRole
   is_active: bool
   date_joined: datetime
 }
 ```
 
-Login still uses shop code + email + password (`username = "{slug}__{email}"`).
+Login uses shop code + **username** + password. Email still works if set. Django `USERNAME_FIELD` remains `{slug}__{login_name}`.
 
 ## Rules (slice 1)
 
 - List / create: auth required; caller role `owner` or `manager`
-- Create body: `{ email, password, role }`
+- Create body: `{ username, password, role, email? }`
 - Allowed create roles: `waiter` | `kitchen` | `cashier` | `staff`  
   - `manager` only if caller is `owner`
   - never create `owner` via this API

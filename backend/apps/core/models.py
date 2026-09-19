@@ -129,15 +129,28 @@ class TenantAwareModel(models.Model):
 
 
 class UserManager(BaseUserManager):
-    def create_user(self, email: str, password: str | None = None, **extra):
-        if not email:
-            raise ValueError("Users must have an email address")
+    def create_user(self, email: str | None = None, password: str | None = None, **extra):
+        from apps.core.login_names import login_name_from_email, normalize_login_name
+
         tenant = extra.get("tenant")
         if tenant is None:
             raise ValueError("Users must belong to a tenant")
-        email = self.normalize_email(email).lower()
-        username = extra.pop("username", None) or f"{tenant.slug}__{email}"
-        user = self.model(email=email, username=username, **extra)
+        email = self.normalize_email(email or "").lower() if email else ""
+        login_name = extra.pop("login_name", None)
+        if login_name:
+            login_name = normalize_login_name(login_name)
+        elif email:
+            login_name = login_name_from_email(email)
+        else:
+            raise ValueError("login_name or email required")
+        extra.pop("username", None)
+        django_username = f"{tenant.slug}__{login_name}"
+        user = self.model(
+            email=email,
+            login_name=login_name,
+            username=django_username,
+            **extra,
+        )
         user.set_password(password)
         user.save(using=self._db)
         return user
@@ -162,9 +175,11 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="users")
-    # Globally unique login key: "{tenant.slug}__{email}" (email unique per tenant only)
+    # Globally unique Django key: "{tenant.slug}__{login_name}"
     username = models.CharField(max_length=320, unique=True)
-    email = models.EmailField()
+    # Shop-facing handle (cashier, raju) — unique per tenant
+    login_name = models.CharField(max_length=64)
+    email = models.EmailField(blank=True, default="")
     role = models.CharField(max_length=16, choices=Role.choices, default=Role.STAFF)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
@@ -175,14 +190,24 @@ class User(AbstractBaseUser, PermissionsMixin):
     objects = UserManager()
 
     USERNAME_FIELD = "username"
-    REQUIRED_FIELDS = ["email"]
+    REQUIRED_FIELDS = ["login_name"]
 
     class Meta:
-        unique_together = ("tenant", "email")
-        ordering = ["email"]
+        ordering = ["login_name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "login_name"],
+                name="core_user_tenant_login_name_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["tenant", "email"],
+                condition=~models.Q(email=""),
+                name="core_user_tenant_email_when_set_uniq",
+            ),
+        ]
 
     def __str__(self) -> str:
-        return f"{self.email}@{self.tenant.slug}"
+        return f"{self.login_name}@{self.tenant.slug}"
 
 
 class TaxProfile(TenantAwareModel):

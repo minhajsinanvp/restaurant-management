@@ -31,10 +31,10 @@ class TenantAdmin(admin.ModelAdmin):
 
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
-    list_display = ("email", "tenant", "role", "is_active", "is_staff")
+    list_display = ("login_name", "email", "tenant", "role", "is_active", "is_staff")
     list_filter = ("role", "is_active", "is_staff")
-    search_fields = ("email",)
-    ordering = ("email",)
+    search_fields = ("login_name", "email")
+    ordering = ("login_name",)
 
 
 @admin.register(TaxProfile)

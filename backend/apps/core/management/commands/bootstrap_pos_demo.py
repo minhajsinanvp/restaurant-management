@@ -20,6 +20,7 @@ class Command(BaseCommand):
                 slug=slug,
                 name="Demo Cafe",
                 owner_email="owner@democafe.test",
+                owner_username="owner",
                 password="pass12345",
             )
             self.stdout.write(self.style.SUCCESS(f"Created tenant {slug}"))
@@ -87,6 +88,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"POS demo ready. tables_added={created}\n"
                 f"  slug={slug}\n"
+                f"  username=owner\n"
                 f"  email=owner@democafe.test\n"
                 f"  password=pass12345"
             )

@@ -243,16 +243,18 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         (User.Role.WAITER, "waiter"),
     ):
         email = f"{prefix}@{tenant.slug}.test"
-        user = User.objects.filter(tenant=tenant, email=email).first()
+        user = User.objects.filter(tenant=tenant, login_name=prefix).first()
         if user is None:
             User.objects.create_user(
                 email=email,
                 password=DEMO_STAFF_PASSWORD,
                 tenant=tenant,
                 role=role,
+                login_name=prefix,
             )
         staff_rows.append(
             {
+                "username": prefix,
                 "email": email,
                 "password": DEMO_STAFF_PASSWORD,
                 "role": role,

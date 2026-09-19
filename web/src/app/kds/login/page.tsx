@@ -13,7 +13,7 @@ type LoginData = { token: string; user: KdsUser };
 export default function LoginPage() {
   const router = useRouter();
   const [slug, setSlug] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ export default function LoginPage() {
         method: "POST",
         auth: false,
         slug: slug.trim().toLowerCase(),
-        body: { email: email.trim(), password },
+        body: { username: username.trim(), password },
       });
       setSession(slug.trim().toLowerCase(), data.token, data.user);
       router.replace("/kds/board");
@@ -67,13 +67,13 @@ export default function LoginPage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="email">Email</label>
+          <label htmlFor="username">Username</label>
           <input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
+            id="username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="kitchen"
             autoComplete="username"
             required
           />

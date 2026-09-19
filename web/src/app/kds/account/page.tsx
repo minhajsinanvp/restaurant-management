@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
+import { staffLabel } from "@/lib/staffLabel";
 import { getSession, setSession } from "@/lib/kds/session";
 import { useKdsSession } from "@/lib/kds/useKdsSession";
 
@@ -67,7 +68,7 @@ export default function AccountPage() {
           <Image src={brand.logoSrc} alt="" width={34} height={34} />
           <div>
             <strong>KDS</strong>
-            <span>Account · {session.ready ? session.user?.email || "—" : "…"}</span>
+            <span>Account · {session.ready ? staffLabel(session.user) : "…"}</span>
           </div>
         </div>
         <Link className="btn-ghost btn" href="/kds/board">

@@ -174,7 +174,8 @@ class StaffApiTests(TestCase):
         res = self.client.post(
             "/api/v1/staff/",
             {
-                "email": "waiter@staffcafe.test",
+                "username": "ramu",
+                "email": "ramu@staffcafe.test",
                 "password": "pass12345",
                 "role": "waiter",
             },
@@ -186,8 +187,8 @@ class StaffApiTests(TestCase):
 
         lst = self.client.get("/api/v1/staff/", **self.auth)
         self.assertEqual(lst.status_code, 200)
-        emails = {u["email"] for u in lst.data["data"]}
-        self.assertIn("waiter@staffcafe.test", emails)
+        names = {u["username"] for u in lst.data["data"]}
+        self.assertIn("ramu", names)
 
         off = self.client.post(
             f"/api/v1/staff/{uid}/active/",
@@ -200,7 +201,7 @@ class StaffApiTests(TestCase):
 
         login = self.client.post(
             "/api/v1/auth/login/",
-            {"email": "waiter@staffcafe.test", "password": "pass12345"},
+            {"username": "ramu", "password": "pass12345"},
             format="json",
             HTTP_X_TENANT_SLUG="staffcafe",
         )
@@ -257,6 +258,28 @@ class StaffApiTests(TestCase):
             **self.auth,
         )
         self.assertEqual(self_pw.status_code, 400)
+
+    def test_login_by_username_without_email(self):
+        res = self.client.post(
+            "/api/v1/staff/",
+            {
+                "username": "cashier1",
+                "password": "pass12345",
+                "role": "cashier",
+            },
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data["data"]["username"], "cashier1")
+        login = self.client.post(
+            "/api/v1/auth/login/",
+            {"username": "cashier1", "password": "pass12345"},
+            format="json",
+            HTTP_X_TENANT_SLUG="staffcafe",
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertEqual(login.data["data"]["user"]["username"], "cashier1")
 
 
 class OnboardingTests(TestCase):
