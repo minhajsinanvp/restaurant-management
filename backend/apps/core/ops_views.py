@@ -68,11 +68,14 @@ def _login_payload(
 
 
 def _shop_payload(tenant: Tenant) -> dict:
+    from apps.printjobs.tokens import ensure_print_agent_token
+
     data = TenantSerializer(tenant).data
     owner = _owner(tenant)
     data["owner_email"] = owner.email if owner else None
     data["owner_username"] = owner.login_name if owner else None
     data["days_left"] = _days_left(tenant.trial_ends_at)
+    data["print_agent_token"] = ensure_print_agent_token(tenant)
     data.update(_shop_host(tenant.slug))
     return data
 
@@ -275,6 +278,45 @@ def ops_owner_password(request, tenant_id):
                     password=password,
                 )
             },
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_print_agent_token(request, tenant_id):
+    """Mint or rotate shop print-agent developer token."""
+    from apps.printjobs.tokens import ensure_print_agent_token, rotate_print_agent_token
+
+    rid = getattr(request, "request_id", None)
+    try:
+        tenant = Tenant.objects.get(id=tenant_id)
+    except Tenant.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Shop not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if tenant.slug in PLATFORM_SLUGS:
+        return Response(
+            error_envelope(
+                code="forbidden",
+                message="Cannot manage platform tenant this way",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    rotate = bool(request.data.get("rotate")) if request.data is not None else False
+    token = (
+        rotate_print_agent_token(tenant)
+        if rotate
+        else ensure_print_agent_token(tenant)
+    )
+    return Response(
+        envelope(
+            data={"tenant": _shop_payload(tenant), "print_agent_token": token},
             request_id=rid,
         )
     )

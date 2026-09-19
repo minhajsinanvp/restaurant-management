@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from apps.core.models import Branch, Plan, PlanFeature, StaffShift, TaxProfile, Tenant, User
+from apps.printjobs.tokens import ensure_print_agent_token, rotate_print_agent_token
 
 
 @admin.register(Branch)
@@ -24,10 +25,38 @@ class PlanFeatureAdmin(admin.ModelAdmin):
 
 @admin.register(Tenant)
 class TenantAdmin(admin.ModelAdmin):
-    list_display = ("slug", "name", "status", "plan", "currency_code")
+    list_display = ("slug", "name", "status", "plan", "currency_code", "has_print_token")
     list_filter = ("status",)
     search_fields = ("slug", "name")
     readonly_fields = ("print_agent_token",)
+    actions = ("mint_print_agent_token", "rotate_print_agent_token_action")
+
+    @admin.display(boolean=True, description="Print token")
+    def has_print_token(self, obj: Tenant) -> bool:
+        return bool(obj.print_agent_token)
+
+    @admin.action(description="Mint print-agent token (if missing)")
+    def mint_print_agent_token(self, request, queryset):
+        n = 0
+        for tenant in queryset:
+            before = tenant.print_agent_token
+            ensure_print_agent_token(tenant)
+            if tenant.print_agent_token != before:
+                n += 1
+        self.message_user(request, f"Minted tokens for {n} shop(s).")
+
+    @admin.action(description="Rotate print-agent token (invalidates cafe config)")
+    def rotate_print_agent_token_action(self, request, queryset):
+        for tenant in queryset:
+            rotate_print_agent_token(tenant)
+        self.message_user(
+            request,
+            f"Rotated print-agent token for {queryset.count()} shop(s). Update cafe config.yaml.",
+        )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        ensure_print_agent_token(obj)
 
 
 @admin.register(User)

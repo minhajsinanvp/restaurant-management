@@ -27,7 +27,9 @@ meelmate.ops.user
 - `POST /api/v1/ops/tenants/` — 14-day trial + owner + **Kerala demo pack** (tables, menu, stock, staff)
 - `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
+- `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ rotate?: bool }` — mint/show or rotate shop print-agent developer token
 
+Shop list / create responses include `print_agent_token` (stable; not staff DRF Token).
 CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`
 
 Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.

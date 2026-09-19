@@ -24,6 +24,11 @@ urlpatterns = [
         name="ops-owner-password",
     ),
     path(
+        "ops/tenants/<uuid:tenant_id>/print-agent-token/",
+        ops_views.ops_print_agent_token,
+        name="ops-print-agent-token",
+    ),
+    path(
         "ops/tenants/<uuid:tenant_id>/seed/",
         ops_views.ops_seed_shop,
         name="ops-seed-shop",

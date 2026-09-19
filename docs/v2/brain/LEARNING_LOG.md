@@ -1,5 +1,10 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Print token in Django admin + ops
+
+- Django admin Tenant: view `print_agent_token`, actions Mint / Rotate.
+- Superadmin ops: token on shop create + Copy / Mint / Rotate per shop.
+
 ## 2026-09-19 — Shop print-agent developer token
 
 - Cafe agent no longer uses staff DRF `Token` (password / re-login churn).

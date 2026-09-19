@@ -19,6 +19,7 @@ type ShopRow = {
   days_left: number | null;
   trial_ends_at: string | null;
   created_at: string;
+  print_agent_token?: string | null;
 };
 
 type Created = {
@@ -104,6 +105,72 @@ export default function OpsHomePage() {
       setCreated({ tenant: shop, login: data.login });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Reset failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyPrintToken(shop: ShopRow) {
+    const token = shop.print_agent_token;
+    if (!token) {
+      setError("No print token yet — click Mint / show token");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(token);
+      setError(null);
+      window.alert(`Copied print token for ${shop.slug}`);
+    } catch {
+      setError("Could not copy token");
+    }
+  }
+
+  async function mintOrRotatePrintToken(shop: ShopRow, rotate: boolean) {
+    if (
+      rotate &&
+      !window.confirm(
+        `Rotate print token for ${shop.slug}? Cafe Mac config.yaml must be updated.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = await api<{ print_agent_token: string; tenant: ShopRow }>(
+        `/ops/tenants/${shop.id}/print-agent-token/`,
+        {
+          method: "POST",
+          sessionKind: "ops",
+          slug: null,
+          body: { rotate },
+        },
+      );
+      setShops((rows) =>
+        rows.map((s) =>
+          s.id === shop.id
+            ? { ...s, print_agent_token: data.print_agent_token }
+            : s,
+        ),
+      );
+      if (created?.tenant.id === shop.id) {
+        setCreated({
+          ...created,
+          tenant: { ...created.tenant, print_agent_token: data.print_agent_token },
+        });
+      }
+      setError(null);
+      try {
+        await navigator.clipboard.writeText(data.print_agent_token);
+      } catch {
+        /* ignore */
+      }
+      window.alert(
+        rotate
+          ? `New print token for ${shop.slug} (copied if clipboard allowed)`
+          : `Print token for ${shop.slug} ready (copied if clipboard allowed)`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Print token failed");
     } finally {
       setBusy(false);
     }
@@ -224,6 +291,20 @@ export default function OpsHomePage() {
                   <code>{created.login.password}</code>
                 </dd>
               </div>
+              {created.tenant.print_agent_token ? (
+                <div>
+                  <dt>Print agent token</dt>
+                  <dd>
+                    <code style={{ wordBreak: "break-all" }}>
+                      {created.tenant.print_agent_token}
+                    </code>
+                    <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+                      Paste into cafe Mac <code>config.yaml</code> as{" "}
+                      <code>token</code>. Survives owner password resets.
+                    </p>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
             <p>
               <Link className="btn btn-primary" href={ownerLoginHref}>
@@ -262,14 +343,40 @@ export default function OpsHomePage() {
                       {shop.days_left != null ? `${shop.days_left}d left` : "—"}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy}
-                        onClick={() => resetPassword(shop)}
-                      >
-                        Reset owner password
-                      </button>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => resetPassword(shop)}
+                        >
+                          Reset owner password
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => void copyPrintToken(shop)}
+                        >
+                          Copy print token
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => void mintOrRotatePrintToken(shop, false)}
+                        >
+                          Mint / show token
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => void mintOrRotatePrintToken(shop, true)}
+                        >
+                          Rotate print token
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
