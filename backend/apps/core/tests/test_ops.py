@@ -13,15 +13,16 @@ class OpsAdminTests(TestCase):
         self.client = APIClient()
         self.platform = ensure_platform_tenant()
         self.ops = User.objects.create_superuser(
-            email="ops@danvelo.test",
+            email="meelmate@danvelo.test",
             password="ops-pass-12345",
             tenant=self.platform,
+            username="meelmate",
         )
 
     def test_ops_login_no_slug(self):
         res = self.client.post(
             "/api/v1/ops/login/",
-            {"email": "ops@danvelo.test", "password": "ops-pass-12345"},
+            {"username": "meelmate", "password": "ops-pass-12345"},
             format="json",
         )
         self.assertEqual(res.status_code, 200)

@@ -22,7 +22,7 @@ meelmate.ops.user
 
 ## API (no X-Tenant-Slug)
 
-- `POST /api/v1/ops/login/` `{ email, password }` → `{ token, user }`
+- `POST /api/v1/ops/login/` `{ username | email, password }` → `{ token, user }`
 - `GET  /api/v1/ops/tenants/` — shops (excludes platform slug `danvelo` if present)
 - `POST /api/v1/ops/tenants/` — provision 14-day trial + owner
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
@@ -52,8 +52,8 @@ Query `?slug=&email=` prefills the form.
 
 ## Bootstrap
 
-`manage.py bootstrap_ops_admin` — tenant `danvelo` (active) + superuser.
-Default: `ops@danvelo.test` / env or `--password`.
+`manage.py bootstrap_ops_admin --username meelmate --password '…'`
+Internal email defaults to `meelmate@danvelo.test`.
 
 ## Out of this slice
 

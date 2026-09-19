@@ -32,7 +32,7 @@ export default function OpsLoginPage() {
         auth: false,
         sessionKind: "ops",
         slug: null,
-        body: { email: email.trim(), password },
+        body: { username: email.trim(), password },
       });
       setOpsSession(data.token, data.user);
       router.replace("/ops");
@@ -57,13 +57,13 @@ export default function OpsLoginPage() {
         </div>
         {error ? <div className="error">{error}</div> : null}
         <div className="field">
-          <label htmlFor="ops-email">Email</label>
+          <label htmlFor="ops-email">Username</label>
           <input
             id="ops-email"
-            type="email"
+            type="text"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="ops@danvelo.test"
+            placeholder="meelmate"
             autoComplete="username"
             required
           />

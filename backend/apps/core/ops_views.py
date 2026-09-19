@@ -50,22 +50,31 @@ def _shop_payload(tenant: Tenant) -> dict:
 @permission_classes([AllowAny])
 def ops_login(request):
     rid = getattr(request, "request_id", None)
-    email = (request.data.get("email") or "").strip().lower()
+    identifier = (
+        request.data.get("username")
+        or request.data.get("email")
+        or ""
+    ).strip()
     password = request.data.get("password") or ""
-    if not email or not password:
+    if not identifier or not password:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="email and password required",
+                message="username (or email) and password required",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
         )
 
     user = None
-    candidates = User.objects.filter(
-        email=email, is_superuser=True, is_active=True
-    )
+    ident_lower = identifier.lower()
+    candidates = User.objects.filter(is_superuser=True, is_active=True)
+    if "@" in identifier:
+        candidates = candidates.filter(email=ident_lower)
+    else:
+        candidates = candidates.filter(username__iexact=identifier) | candidates.filter(
+            email__iexact=ident_lower
+        )
     for candidate in candidates:
         if candidate.check_password(password):
             user = candidate
