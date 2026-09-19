@@ -135,7 +135,7 @@ class UserManager(BaseUserManager):
         tenant = extra.get("tenant")
         if tenant is None:
             raise ValueError("Users must belong to a tenant")
-        email = self.normalize_email(email)
+        email = self.normalize_email(email).lower()
         username = extra.pop("username", None) or f"{tenant.slug}__{email}"
         user = self.model(email=email, username=username, **extra)
         user.set_password(password)

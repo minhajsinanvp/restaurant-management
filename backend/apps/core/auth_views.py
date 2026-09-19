@@ -9,6 +9,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
+from apps.core.models import User
 from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer, UserSerializer
 
@@ -29,7 +30,7 @@ def login(request):
         )
 
     email = (request.data.get("email") or "").strip().lower()
-    password = request.data.get("password") or ""
+    password = (request.data.get("password") or "").strip()
     if not email or not password:
         return Response(
             error_envelope(
@@ -40,8 +41,18 @@ def login(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    username = f"{tenant.slug}__{email}"
-    user = authenticate(request, username=username, password=password)
+    user = (
+        User.objects.filter(tenant=tenant, is_active=True, email__iexact=email).first()
+        or User.objects.filter(
+            tenant=tenant,
+            is_active=True,
+            username__iexact=f"{tenant.slug}__{email}",
+        ).first()
+    )
+    if user is None or not user.check_password(password):
+        user = authenticate(
+            request, username=f"{tenant.slug}__{email}", password=password
+        )
     if user is None or not user.is_active or user.tenant_id != tenant.id:
         return Response(
             error_envelope(

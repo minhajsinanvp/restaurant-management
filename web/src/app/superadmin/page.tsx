@@ -204,7 +204,7 @@ export default function OpsHomePage() {
         {created ? (
           <section className="panel" style={{ marginTop: "1rem" }}>
             <h2>Give this to the shop owner</h2>
-            <p className="muted">Password is shown once. Copy it now.</p>
+            <p className="muted">Password is shown once. Copy it — do not retype (0 and O look alike).</p>
             <dl className="cred-list">
               <div>
                 <dt>Shop code</dt>
