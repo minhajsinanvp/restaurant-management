@@ -48,7 +48,7 @@ bluetooth: SPP /dev/cu.BlueToothPrinter baud 9600, PIN 1234
 ```yaml
 api_base: https://api.meelmate.in/api/v1
 tenant_slug: democafe
-token: "<DRF token>"
+token: "<shop print_agent_token>"   # NOT staff DRF Token — from Admin → Printer
 agent_id: cafe-main          # unique per cafe PC (heartbeat / online)
 device_label: foodchow-auto
 poll_seconds: 2
@@ -58,6 +58,8 @@ usb:
   vendor_id: 0x0456
   product_id: 0x0808
 ```
+
+Agent sends `Authorization: PrintAgent <token>`. Shop token survives staff password changes; rotate only from Admin → Printer (or `POST .../agent/token/rotate/`).
 
 **Device change later:** edit `config.yaml` only. Same agent binary.
 
@@ -137,6 +139,6 @@ Lab: `cd print-agent/macos && python -m meelmate_print`. Production: cafe `.app`
 ## Out of this slice
 
 - Named yaml profiles (`foodchow_h58`, `generic_escpos_80mm`)
-- Multi-printer routing (KOT vs bill devices), auto-login token mint, reprint UI
+- Multi-printer routing (KOT vs bill devices), reprint UI
 - BLE-only printers without SPP `/dev/cu.*` (macOS)
 - Windows RFCOMM / signed installers + CI release artifacts

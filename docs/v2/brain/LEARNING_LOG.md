@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Shop print-agent developer token
+
+- Cafe agent no longer uses staff DRF `Token` (password / re-login churn).
+- `Tenant.print_agent_token` (64 hex) + `Authorization: PrintAgent <token>`.
+- Admin `/admin/printer`: view / copy / rotate; agent `config.yaml` uses that value.
+
 ## 2026-09-19 — Admin printer live badge
 
 - Shop Admin: topbar **Printer live / offline** badge + `/admin/printer` page polls `GET /print-jobs/agents/` (`is_online`).

@@ -2,7 +2,8 @@
 
 api_base: http://api.meelmate.in:8000/api/v1
 tenant_slug: democafe
-token: REPLACE_WITH_DRF_TOKEN
+# Shop developer token from Admin → Printer (NOT staff login Token)
+token: REPLACE_WITH_PRINT_AGENT_TOKEN
 
 agent_id: cafe-main
 device_label: foodchow-usb

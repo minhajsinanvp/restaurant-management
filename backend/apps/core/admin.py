@@ -27,6 +27,7 @@ class TenantAdmin(admin.ModelAdmin):
     list_display = ("slug", "name", "status", "plan", "currency_code")
     list_filter = ("status",)
     search_fields = ("slug", "name")
+    readonly_fields = ("print_agent_token",)
 
 
 @admin.register(User)

@@ -6,7 +6,8 @@
 
 api_base: https://api.meelmate.in/api/v1
 tenant_slug: democafe
-token: REPLACE_WITH_DRF_TOKEN
+# Shop developer token from Admin → Printer (NOT staff login Token)
+token: REPLACE_WITH_PRINT_AGENT_TOKEN
 
 # Stable id for this cafe PC (server shows online/offline by agent_id)
 agent_id: cafe-main

@@ -24,9 +24,12 @@ export default function PrinterPage() {
   const router = useRouter();
   const session = useAdminSession();
   const [agents, setAgents] = useState<PrintAgentRow[] | null>(null);
+  const [shopToken, setShopToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const load = useCallback(async () => {
+  const loadAgents = useCallback(async () => {
     try {
       const data = await api<PrintAgentRow[]>("/print-jobs/agents/");
       setAgents(data);
@@ -40,16 +43,64 @@ export default function PrinterPage() {
     }
   }, [router]);
 
+  const loadToken = useCallback(async () => {
+    try {
+      const data = await api<{ token: string }>("/print-jobs/agent/token/");
+      setShopToken(data.token);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Token load failed");
+    }
+  }, [router]);
+
   useEffect(() => {
     if (!session.ready) return;
     if (!session.token) {
       router.replace("/admin/login");
       return;
     }
-    void load();
-    const id = window.setInterval(() => void load(), 10000);
+    void loadAgents();
+    void loadToken();
+    const id = window.setInterval(() => void loadAgents(), 10000);
     return () => window.clearInterval(id);
-  }, [load, router, session.ready, session.token]);
+  }, [loadAgents, loadToken, router, session.ready, session.token]);
+
+  async function copyToken() {
+    if (!shopToken) return;
+    try {
+      await navigator.clipboard.writeText(shopToken);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Could not copy token");
+    }
+  }
+
+  async function rotateToken() {
+    if (
+      !window.confirm(
+        "Rotate the shop print token? The cafe Mac config.yaml must be updated, or printing stops until you do.",
+      )
+    ) {
+      return;
+    }
+    setTokenBusy(true);
+    try {
+      const data = await api<{ token: string }>("/print-jobs/agent/token/", {
+        method: "POST",
+      });
+      setShopToken(data.token);
+      setCopied(false);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Rotate failed");
+    } finally {
+      setTokenBusy(false);
+    }
+  }
 
   const onlineCount = (agents || []).filter((a) => a.is_online).length;
 
@@ -62,8 +113,43 @@ export default function PrinterPage() {
       </p>
       {error ? <div className="error">{error}</div> : null}
 
+      <section className="panel" style={{ marginTop: "1rem" }}>
+        <h2 style={{ marginTop: 0 }}>Shop print token</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Put this in the Mac agent <code>config.yaml</code> as{" "}
+          <code>token</code>. It does not change when staff change passwords.
+          Rotate only if the token was leaked.
+        </p>
+        {shopToken ? (
+          <p
+            style={{
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+              fontSize: "0.85rem",
+              wordBreak: "break-all",
+              margin: "0.75rem 0",
+            }}
+          >
+            {shopToken}
+          </p>
+        ) : (
+          <p className="muted">Loading token…</p>
+        )}
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button type="button" onClick={() => void copyToken()} disabled={!shopToken}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void rotateToken()}
+            disabled={tokenBusy || !shopToken}
+          >
+            {tokenBusy ? "Rotating…" : "Rotate"}
+          </button>
+        </div>
+      </section>
+
       {!agents ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">Loading agents…</p>
       ) : (
         <section className="panel" style={{ marginTop: "1rem" }}>
           <h2 style={{ marginTop: 0 }}>
@@ -73,8 +159,8 @@ export default function PrinterPage() {
           </h2>
           {agents.length === 0 ? (
             <p className="muted">
-              No agent has checked in yet. On the cafe Mac: open MeelMate Print →
-              Test Print → Start.
+              No agent has checked in yet. On the cafe Mac: paste the shop token
+              into config → open MeelMate Print → Test Print → Start.
             </p>
           ) : (
             <ul className="lines" style={{ marginTop: "0.75rem" }}>

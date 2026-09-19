@@ -17,7 +17,7 @@ class PrintApi:
         self.session = requests.Session()
         self.session.headers.update(
             {
-                "Authorization": f"Token {cfg.token}",
+                "Authorization": f"PrintAgent {cfg.token}",
                 "X-Tenant-Slug": cfg.tenant_slug,
                 "Content-Type": "application/json",
                 "Accept": "application/json",

@@ -62,6 +62,10 @@ class Tenant(models.Model):
     # Hardware-ready prefs (agent later). Safe defaults; no printer required.
     print_bill_on_close = models.BooleanField(default=True)
     print_kot_on_send = models.BooleanField(default=True)
+    # Shop developer token for print-agent poll/ack/heartbeat — not staff DRF Token.
+    print_agent_token = models.CharField(
+        max_length=64, unique=True, null=True, blank=True, db_index=True
+    )
     onboarding_dismissed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

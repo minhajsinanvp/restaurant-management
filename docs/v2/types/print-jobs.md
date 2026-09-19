@@ -65,12 +65,32 @@ Tenant.print_bill_on_close: bool   # default true — enqueue BILL on invoice cl
 Tenant.print_kot_on_send: bool     # default true — enqueue KOT on send-kitchen
 ```
 
+## Shop print-agent token (developer / device)
+
+Stable per-tenant secret for the cafe print agent. **Not** a staff DRF `Token` — password changes and staff re-login do **not** rotate it.
+
+```
+Tenant.print_agent_token: string | null   # 64 hex chars; unique; mint on provision
+```
+
+Header (agent only):
+
+```
+Authorization: PrintAgent <print_agent_token>
+X-Tenant-Slug: <tenant.slug>
+```
+
+Staff Admin (DRF Token) can view / rotate:
+
+- `GET /api/v1/print-jobs/agent/token/` → `{ token }`
+- `POST /api/v1/print-jobs/agent/token/rotate/` → `{ token }` (new value; update cafe `config.yaml`)
+
 ## API (agent)
 
-- `GET /api/v1/print-jobs/?status=pending` — auth + `X-Tenant-Slug`
+- `GET /api/v1/print-jobs/?status=pending` — `PrintAgent` token + `X-Tenant-Slug` (staff Token also ok)
 - `POST /api/v1/print-jobs/<id>/ack/` — `{ status: "printing"|"printed"|"failed"|"cancelled", error_message?, device_label? }`
 - `POST /api/v1/print-jobs/agent/heartbeat/` — `{ agent_id, device_label?, transport?, os_name?, agent_version?, printer_status?, meta? }`
-- `GET /api/v1/print-jobs/agents/` — list agents + `is_online`
+- `GET /api/v1/print-jobs/agents/` — list agents + `is_online` (staff only)
 
 ## Triggers
 

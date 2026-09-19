@@ -45,6 +45,9 @@ def provision_trial_tenant(
         plan=plan,
         trial_ends_at=timezone.now() + timedelta(days=14),
     )
+    from apps.printjobs.tokens import ensure_print_agent_token
+
+    ensure_print_agent_token(tenant)
     login_name = normalize_login_name(owner_username) if owner_username else login_name_from_email(owner_email)
     User.objects.create_user(
         email=owner_email,

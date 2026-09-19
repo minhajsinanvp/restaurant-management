@@ -17,6 +17,7 @@ from apps.core.models import User
 from apps.core.services import provision_trial_tenant
 from apps.orders.services import add_order_line, create_order, send_to_kitchen
 from apps.printjobs.models import PrintJob
+from apps.printjobs.tokens import ensure_print_agent_token
 
 
 class PrintJobHookTests(TestCase):
@@ -29,11 +30,16 @@ class PrintJobHookTests(TestCase):
         )
         self.user = User.objects.get(email="owner@printcafe.test")
         self.token = Token.objects.create(user=self.user)
+        self.agent_token = ensure_print_agent_token(self.tenant)
         self.biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
         self.client = APIClient()
         self.auth = {
             "HTTP_X_TENANT_SLUG": "printcafe",
             "HTTP_AUTHORIZATION": f"Token {self.token.key}",
+        }
+        self.agent_auth = {
+            "HTTP_X_TENANT_SLUG": "printcafe",
+            "HTTP_AUTHORIZATION": f"PrintAgent {self.agent_token}",
         }
 
     def test_kot_and_bill_enqueue(self):
@@ -68,7 +74,7 @@ class PrintJobHookTests(TestCase):
 
         lst = self.client.get(
             "/api/v1/print-jobs/?status=pending",
-            **self.auth,
+            **self.agent_auth,
         )
         self.assertEqual(lst.status_code, 200)
         self.assertGreaterEqual(len(lst.data["data"]), 2)
@@ -78,7 +84,50 @@ class PrintJobHookTests(TestCase):
             f"/api/v1/print-jobs/{job_id}/ack/",
             {"status": "printed", "device_label": "H58-lab"},
             format="json",
-            **self.auth,
+            **self.agent_auth,
         )
         self.assertEqual(ack.status_code, 200)
         self.assertEqual(ack.data["data"]["status"], "printed")
+
+    def test_print_agent_token_survives_password_change(self):
+        before = self.tenant.print_agent_token
+        self.assertTrue(before)
+        self.user.set_password("brand-new-password")
+        self.user.save()
+        self.tenant.refresh_from_db()
+        self.assertEqual(self.tenant.print_agent_token, before)
+
+        hb = self.client.post(
+            "/api/v1/print-jobs/agent/heartbeat/",
+            {"agent_id": "cafe-main", "transport": "usb"},
+            format="json",
+            **self.agent_auth,
+        )
+        self.assertEqual(hb.status_code, 200)
+
+    def test_staff_can_view_and_rotate_agent_token(self):
+        got = self.client.get("/api/v1/print-jobs/agent/token/", **self.auth)
+        self.assertEqual(got.status_code, 200)
+        self.assertEqual(got.data["data"]["token"], self.agent_token)
+
+        rotated = self.client.post("/api/v1/print-jobs/agent/token/", **self.auth)
+        self.assertEqual(rotated.status_code, 200)
+        new_key = rotated.data["data"]["token"]
+        self.assertNotEqual(new_key, self.agent_token)
+
+        bad = self.client.get(
+            "/api/v1/print-jobs/?status=pending",
+            **self.agent_auth,
+        )
+        self.assertEqual(bad.status_code, 401)
+
+        ok = self.client.get(
+            "/api/v1/print-jobs/?status=pending",
+            HTTP_X_TENANT_SLUG="printcafe",
+            HTTP_AUTHORIZATION=f"PrintAgent {new_key}",
+        )
+        self.assertEqual(ok.status_code, 200)
+
+    def test_staff_token_still_lists_agents(self):
+        lst = self.client.get("/api/v1/print-jobs/agents/", **self.auth)
+        self.assertEqual(lst.status_code, 200)
