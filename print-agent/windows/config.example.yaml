@@ -5,8 +5,8 @@
 #   usb.* / bluetooth.* / network.* for the new printer
 
 api_base: https://api.meelmate.in/api/v1
-tenant_slug: democafe
-# Shop developer token from Admin → Printer (NOT staff login Token)
+tenant_slug: ""   # optional — print token identifies the shop
+# Shop print token from Superadmin → Printer
 token: REPLACE_WITH_PRINT_AGENT_TOKEN
 
 # Stable id for this cafe PC (server shows online/offline by agent_id)

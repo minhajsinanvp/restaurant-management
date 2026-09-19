@@ -105,28 +105,10 @@ class PrintJobHookTests(TestCase):
         )
         self.assertEqual(hb.status_code, 200)
 
-    def test_staff_can_view_and_rotate_agent_token(self):
+    def test_shop_staff_cannot_fetch_agent_token_endpoint(self):
+        """Token mint/rotate is ops-only — shop staff URL removed."""
         got = self.client.get("/api/v1/print-jobs/agent/token/", **self.auth)
-        self.assertEqual(got.status_code, 200)
-        self.assertEqual(got.data["data"]["token"], self.agent_token)
-
-        rotated = self.client.post("/api/v1/print-jobs/agent/token/", **self.auth)
-        self.assertEqual(rotated.status_code, 200)
-        new_key = rotated.data["data"]["token"]
-        self.assertNotEqual(new_key, self.agent_token)
-
-        bad = self.client.get(
-            "/api/v1/print-jobs/?status=pending",
-            **self.agent_auth,
-        )
-        self.assertEqual(bad.status_code, 401)
-
-        ok = self.client.get(
-            "/api/v1/print-jobs/?status=pending",
-            HTTP_X_TENANT_SLUG="printcafe",
-            HTTP_AUTHORIZATION=f"PrintAgent {new_key}",
-        )
-        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(got.status_code, 404)
 
     def test_staff_token_still_lists_agents(self):
         lst = self.client.get("/api/v1/print-jobs/agents/", **self.auth)

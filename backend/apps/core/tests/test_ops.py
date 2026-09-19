@@ -64,6 +64,20 @@ class OpsAdminTests(TestCase):
         self.assertEqual(login["username"], "owner")
         self.assertEqual(login["email"], "owner@harbor.test")
         self.assertTrue(login["password"])
+        tenant = res.data["data"]["tenant"]
+        self.assertTrue(tenant.get("print_agent_token"))
+
+        rotate = self.client.post(
+            f"/api/v1/ops/tenants/{tenant['id']}/print-agent-token/",
+            {"rotate": True},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(rotate.status_code, 200)
+        self.assertNotEqual(
+            rotate.data["data"]["print_agent_token"],
+            tenant["print_agent_token"],
+        )
 
         shop = self.client.post(
             "/api/v1/auth/login/",

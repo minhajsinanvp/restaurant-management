@@ -1,9 +1,9 @@
 # MeelMate Print — macOS cafe config (copy to config.yaml; never commit tokens)
 
 api_base: http://api.meelmate.in:8000/api/v1
-tenant_slug: democafe
-# Shop developer token from Admin → Printer (NOT staff login Token)
+# Shop print token from Superadmin → Printer (identifies the cafe — slug optional)
 token: REPLACE_WITH_PRINT_AGENT_TOKEN
+tenant_slug: ""   # optional; leave blank — token is enough
 
 agent_id: cafe-main
 device_label: foodchow-usb

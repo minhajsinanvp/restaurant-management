@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Print tokens superadmin-only
+
+- Shop Admin → Printer: status only (no token UI).
+- Superadmin → **Printer** (`/superadmin/printer`): Create / Copy / Rotate per shop.
+- Removed shop `GET/POST /print-jobs/agent/token/`.
+
 ## 2026-09-19 — Print token in Django admin + ops
 
 - Django admin Tenant: view `print_agent_token`, actions Mint / Rotate.

@@ -77,13 +77,14 @@ Header (agent only):
 
 ```
 Authorization: PrintAgent <print_agent_token>
-X-Tenant-Slug: <tenant.slug>
 ```
 
-Staff Admin (DRF Token) can view / rotate:
+`X-Tenant-Slug` is optional — the token uniquely identifies the shop. If both are sent, they must match.
+Staff Admin (shop) does **not** see or mint this token. Platform ops only:
 
-- `GET /api/v1/print-jobs/agent/token/` → `{ token }`
-- `POST /api/v1/print-jobs/agent/token/rotate/` → `{ token }` (new value; update cafe `config.yaml`)
+- Superadmin **Printer** (`/superadmin/printer`) — Create / Copy / Rotate per shop
+- `POST /api/v1/ops/tenants/<id>/print-agent-token/` — `{ rotate?: bool }` → `{ print_agent_token }`
+- Django admin Tenant actions: Mint / Rotate
 
 ## API (agent)
 

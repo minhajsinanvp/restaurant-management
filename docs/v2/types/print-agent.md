@@ -47,21 +47,14 @@ bluetooth: SPP /dev/cu.BlueToothPrinter baud 9600, PIN 1234
 
 ```yaml
 api_base: https://api.meelmate.in/api/v1
-tenant_slug: democafe
-token: "<shop print_agent_token>"   # NOT staff DRF Token — from Admin → Printer
-agent_id: cafe-main          # unique per cafe PC (heartbeat / online)
+token: "<shop print_agent_token>"   # from Superadmin → Printer — identifies the shop
+tenant_slug: ""                     # optional (token is enough)
+agent_id: cafe-main
 device_label: foodchow-auto
-poll_seconds: 2
-heartbeat_seconds: 10
-transport: usb
-usb:
-  vendor_id: 0x0456
-  product_id: 0x0808
+…
 ```
 
-Agent sends `Authorization: PrintAgent <token>`. Shop token survives staff password changes; rotate only from Admin → Printer (or `POST .../agent/token/rotate/`).
-
-**Device change later:** edit `config.yaml` only. Same agent binary.
+Agent sends `Authorization: PrintAgent <token>`. `X-Tenant-Slug` is optional. Rotate only from Superadmin → Printer.
 
 ## Distribution
 

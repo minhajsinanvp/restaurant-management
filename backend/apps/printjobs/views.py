@@ -16,7 +16,6 @@ from apps.printjobs.serializers import (
     PrintJobSerializer,
 )
 from apps.printjobs.services import ack_print_job, upsert_agent_heartbeat
-from apps.printjobs.tokens import ensure_print_agent_token, rotate_print_agent_token
 
 _AGENT_OR_STAFF = [
     PrintAgentTokenAuthentication,
@@ -187,23 +186,3 @@ def print_agent_list(request):
     return Response(
         envelope(data=PrintAgentSerializer(qs, many=True).data, request_id=rid)
     )
-
-
-@api_view(["GET", "POST"])
-@authentication_classes(_STAFF_ONLY)
-@permission_classes([AllowAny])
-def print_agent_token(request):
-    """Staff: view or rotate the shop print-agent developer token."""
-    tenant, err = _require_tenant(request)
-    if err:
-        return err
-    rid = getattr(request, "request_id", None)
-    auth_err = _require_staff_user(request, rid)
-    if auth_err:
-        return auth_err
-
-    if request.method == "POST":
-        token = rotate_print_agent_token(tenant)
-    else:
-        token = ensure_print_agent_token(tenant)
-    return Response(envelope(data={"token": token}, request_id=rid))

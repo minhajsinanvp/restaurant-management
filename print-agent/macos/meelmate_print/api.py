@@ -15,14 +15,15 @@ class PrintApi:
     def __init__(self, cfg: AgentConfig):
         self.cfg = cfg
         self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "Authorization": f"PrintAgent {cfg.token}",
-                "X-Tenant-Slug": cfg.tenant_slug,
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            }
-        )
+        headers = {
+            "Authorization": f"PrintAgent {cfg.token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        # Optional — token already identifies the shop. Sent only if set (extra check).
+        if cfg.tenant_slug:
+            headers["X-Tenant-Slug"] = cfg.tenant_slug
+        self.session.headers.update(headers)
 
     def list_pending(self, *, limit: int = 20) -> list[dict[str, Any]]:
         url = f"{self.cfg.api_base}/print-jobs/"

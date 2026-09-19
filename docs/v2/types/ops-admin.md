@@ -12,6 +12,7 @@ Shop admin app (`web/`) routes:
 
 - `/superadmin/login` — username + password (no shop code)
 - `/superadmin` — create shop + list trials
+- `/superadmin/printer` — Create / Copy / Rotate print-agent tokens per shop (ops only)
 
 Session keys (separate from shop admin):
 
