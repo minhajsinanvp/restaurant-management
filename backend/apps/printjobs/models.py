@@ -60,3 +60,31 @@ class PrintJob(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.kind}:{self.status}:{self.id}"
+
+
+class PrintAgent(TenantAwareModel):
+    """Cafe-side print agent presence — heartbeat so Admin knows who is live."""
+
+    agent_id = models.SlugField(max_length=64)  # stable per cafe PC, e.g. counter-1
+    device_label = models.CharField(max_length=128, blank=True, default="")
+    transport = models.CharField(max_length=32, blank=True, default="")
+    os_name = models.CharField(max_length=32, blank=True, default="")
+    agent_version = models.CharField(max_length=32, blank=True, default="")
+    printer_status = models.CharField(max_length=32, blank=True, default="online")
+    meta = models.JSONField(default=dict, blank=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-last_seen", "agent_id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "agent_id"],
+                name="printjobs_tenant_agent_id_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["tenant", "last_seen"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.agent_id}:{self.last_seen}"

@@ -8,7 +8,7 @@ Hardware integration must **plug into** existing modules via stable contracts be
 
 | Concern | Until | Contract already in code/docs |
 |---------|-------|-------------------------------|
-| Thermal print | USB agent landed (`print-agent/`); BT later | `PrintJob` + `hardware.print` + tenant print prefs |
+| Thermal print | USB + Bluetooth agent (`print-agent/`) | `PrintJob` + `hardware.print` + tenant print prefs |
 | Biometric HR | Device + vendor API | `User.biometric_ref` + `hr.biometric` feature key |
 | Browser print | Always OK as preview | POS `/receipt/` + `window.print` |
 

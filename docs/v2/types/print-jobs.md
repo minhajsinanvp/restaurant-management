@@ -40,6 +40,24 @@ Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
 }
 ```
 
+## PrintAgent (presence / heartbeat)
+
+```
+PrintAgent {
+  id: UUID
+  tenant_id: UUID
+  agent_id: slug              # stable per cafe PC, e.g. cafe-main
+  device_label: string
+  transport: string           # usb | bluetooth | network | …
+  os_name: string             # darwin | windows | linux
+  agent_version: string
+  printer_status: string      # online | …
+  meta: object
+  last_seen: datetime | null
+  is_online: bool             # derived: last_seen within ~45s
+}
+```
+
 ## Tenant prefs (software)
 
 ```
@@ -51,6 +69,8 @@ Tenant.print_kot_on_send: bool     # default true — enqueue KOT on send-kitche
 
 - `GET /api/v1/print-jobs/?status=pending` — auth + `X-Tenant-Slug`
 - `POST /api/v1/print-jobs/<id>/ack/` — `{ status: "printing"|"printed"|"failed"|"cancelled", error_message?, device_label? }`
+- `POST /api/v1/print-jobs/agent/heartbeat/` — `{ agent_id, device_label?, transport?, os_name?, agent_version?, printer_status?, meta? }`
+- `GET /api/v1/print-jobs/agents/` — list agents + `is_online`
 
 ## Triggers
 
@@ -59,8 +79,9 @@ Tenant.print_kot_on_send: bool     # default true — enqueue KOT on send-kitche
 
 ## Agent
 
-See `docs/v2/types/print-agent.md` + package `print-agent/`.
+See `docs/v2/types/print-agent.md` + package `print-agent/` (+ `SHARE.md` for Win/Mac/Linux folders).
 
 ## Out of this slice
 
-- Multi-printer routing, reprint UI, Bluetooth in agent (transport stub later)
+- Multi-printer routing, reprint UI, Admin Hardware page UI
+- Named printer profiles beyond Food Chow lab defaults (see `print-agent.md`)

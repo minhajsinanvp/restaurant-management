@@ -40,6 +40,8 @@ pyinstaller \
   "${ROOT}/run_agent.py"
 
 cp config.example.yaml dist/meelmate-print/config.example.yaml
+cp START.txt dist/meelmate-print/START.txt
+cp SHARE.md dist/meelmate-print/SHARE.md
 # Cafe copies example → config.yaml next to binary
 if [[ ! -f dist/meelmate-print/config.yaml ]]; then
   cp config.example.yaml dist/meelmate-print/config.yaml
@@ -47,6 +49,7 @@ fi
 
 echo ""
 echo "Built: ${ROOT}/dist/meelmate-print/meelmate-print"
+echo "Zip the folder dist/meelmate-print for cafe Macs (see SHARE.md)."
 echo "Put config.yaml beside it (token + api_base), then:"
 echo "  ./dist/meelmate-print/meelmate-print --test-page"
 echo "  ./dist/meelmate-print/meelmate-print"

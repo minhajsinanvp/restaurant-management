@@ -12,7 +12,10 @@ from django.utils import timezone
 from apps.billing.models import Invoice
 from apps.core.models import Tenant
 from apps.orders.models import Order, OrderLine
-from apps.printjobs.models import PrintJob
+from apps.printjobs.models import PrintAgent, PrintJob
+
+# Agent considered live if heartbeat within this window
+ONLINE_WINDOW_SECONDS = 45
 
 
 def _jsonable(value: Any) -> Any:
@@ -134,3 +137,41 @@ def ack_print_job(
         ]
     )
     return job
+
+
+def upsert_agent_heartbeat(
+    *,
+    tenant: Tenant,
+    agent_id: str,
+    device_label: str = "",
+    transport: str = "",
+    os_name: str = "",
+    agent_version: str = "",
+    printer_status: str = "online",
+    meta: dict[str, Any] | None = None,
+) -> PrintAgent:
+    agent_id = (agent_id or "").strip().lower()
+    if not agent_id:
+        raise ValueError("agent_id required")
+    now = timezone.now()
+    agent, _ = PrintAgent.objects.update_or_create(
+        tenant=tenant,
+        agent_id=agent_id,
+        defaults={
+            "device_label": (device_label or "")[:128],
+            "transport": (transport or "")[:32],
+            "os_name": (os_name or "")[:32],
+            "agent_version": (agent_version or "")[:32],
+            "printer_status": (printer_status or "online")[:32],
+            "meta": meta or {},
+            "last_seen": now,
+        },
+    )
+    return agent
+
+
+def agent_is_online(agent: PrintAgent, *, now=None) -> bool:
+    now = now or timezone.now()
+    if not agent.last_seen:
+        return False
+    return (now - agent.last_seen).total_seconds() <= ONLINE_WINDOW_SECONDS

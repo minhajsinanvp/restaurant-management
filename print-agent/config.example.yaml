@@ -1,24 +1,41 @@
-# Copy to config.yaml and fill token (never commit config.yaml).
+# Copy to config.yaml next to the binary (never commit real tokens).
+#
+# Device may change later — only edit this file:
+#   transport: usb | bluetooth | network | auto
+#   usb.* / bluetooth.* / network.* for the new printer
 
-api_base: http://127.0.0.1:8000/api/v1
+api_base: https://api.meelmate.in/api/v1
 tenant_slug: democafe
 token: REPLACE_WITH_DRF_TOKEN
-poll_seconds: 2
+
+# Stable id for this cafe PC (server shows online/offline by agent_id)
+agent_id: cafe-main
 device_label: foodchow-auto
 
-# auto = USB if plugged, else Bluetooth. Or force: usb | bluetooth | dry-run
+poll_seconds: 2
+heartbeat_seconds: 10
+
+# auto = USB if plugged, else Bluetooth, else network.host
+# CLI: meelmate-print --transport usb --test-page
 transport: auto
 
 usb:
   vendor_id: 0x0456
   product_id: 0x0808
-  # macOS Homebrew libusb; leave empty on Linux if in default path
-  libusb_path: /opt/homebrew/lib/libusb-1.0.dylib
+  # macOS Homebrew; leave empty on Windows/Linux if libusb is on PATH
+  libusb_path: ""
 
 bluetooth:
-  # After pair: ls /dev/cu.*  — Food Chow often cu.BlueToothPrinter
+  # macOS: /dev/cu.BlueToothPrinter  |  Linux: /dev/rfcomm0
   port: /dev/cu.BlueToothPrinter
   baudrate: 9600
-  # Optional macOS: blueutil reconnect before each job (avoids ghost writes)
-  address: ""   # e.g. "66:32:E6:DF:1F:FF"
-  settle_seconds: 1.5
+  address: ""   # macOS: blueutil --paired MAC
+  settle_seconds: 2.0
+  drain_seconds: 1.0
+  force_reconnect: true
+
+# Only if printer has LAN ESC/POS (Food Chow H58 does NOT)
+network:
+  host: ""
+  port: 9100
+  timeout: 5.0

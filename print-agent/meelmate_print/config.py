@@ -6,6 +6,8 @@ from typing import Any
 
 import yaml
 
+AGENT_VERSION = "0.2.0"
+
 
 @dataclass
 class UsbConfig:
@@ -17,10 +19,20 @@ class UsbConfig:
 @dataclass
 class BluetoothConfig:
     port: str = "/dev/cu.BlueToothPrinter"
-    baudrate: int = 9600
-    # macOS: blueutil --connect before each write (Food Chow lab)
+    baudrate: int = 9600  # unused (jubail-style raw write); kept for yaml compat
     address: str = ""
-    settle_seconds: float = 1.5
+    settle_seconds: float = 2.0
+    drain_seconds: float = 1.0
+    force_reconnect: bool = True
+
+
+@dataclass
+class NetworkConfig:
+    """WiFi / LAN ESC/POS (jubail: host:9100 raw TCP)."""
+
+    host: str = ""
+    port: int = 9100
+    timeout: float = 5.0
 
 
 @dataclass
@@ -29,10 +41,13 @@ class AgentConfig:
     tenant_slug: str
     token: str
     poll_seconds: float
+    heartbeat_seconds: float
+    agent_id: str
     device_label: str
     transport: str
     usb: UsbConfig
     bluetooth: BluetoothConfig
+    network: NetworkConfig
 
 
 def _as_int(value: Any) -> int:
@@ -45,11 +60,14 @@ def load_config(path: str | Path) -> AgentConfig:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     usb_raw = raw.get("usb") or {}
     bt_raw = raw.get("bluetooth") or {}
+    net_raw = raw.get("network") or {}
     return AgentConfig(
         api_base=(raw.get("api_base") or "http://127.0.0.1:8000/api/v1").rstrip("/"),
         tenant_slug=str(raw.get("tenant_slug") or "").strip(),
         token=str(raw.get("token") or "").strip(),
         poll_seconds=float(raw.get("poll_seconds") or 2),
+        heartbeat_seconds=float(raw.get("heartbeat_seconds") or 10),
+        agent_id=str(raw.get("agent_id") or "cafe-main").strip().lower(),
         device_label=str(raw.get("device_label") or "escpos"),
         transport=str(raw.get("transport") or "usb").strip().lower(),
         usb=UsbConfig(
@@ -61,6 +79,13 @@ def load_config(path: str | Path) -> AgentConfig:
             port=str(bt_raw.get("port") or "/dev/cu.BlueToothPrinter").strip(),
             baudrate=int(bt_raw.get("baudrate") or 9600),
             address=str(bt_raw.get("address") or "").strip(),
-            settle_seconds=float(bt_raw.get("settle_seconds") or 1.5),
+            settle_seconds=float(bt_raw.get("settle_seconds") or 2.0),
+            drain_seconds=float(bt_raw.get("drain_seconds") or 1.0),
+            force_reconnect=bool(bt_raw.get("force_reconnect", True)),
+        ),
+        network=NetworkConfig(
+            host=str(net_raw.get("host") or "").strip(),
+            port=int(net_raw.get("port") or 9100),
+            timeout=float(net_raw.get("timeout") or 5.0),
         ),
     )

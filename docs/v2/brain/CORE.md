@@ -125,6 +125,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - `GET /api/v1/billing/invoices/<id>/receipt/`
 - POS `/receipt/[invoiceId]` — monospace slip layout + **Print** (`window.print`) + Back to floor
 - **Print agent USB:** `print-agent/` polls jobs → ESC/POS Food Chow `0456:0808` (see `print-agent.md`)
+- **Print agent Bluetooth:** `--transport bluetooth` + SPP `/dev/cu.BlueToothPrinter` (macOS); `--test-page` for local ink check
 
 ## Offline (POS)
 
@@ -150,7 +151,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.printjobs` — enqueue on bill close / kitchen send
 - Types: `docs/v2/types/print-jobs.md`, `docs/v2/types/print-agent.md`
 - API: `GET /print-jobs/`, `POST /print-jobs/<id>/ack/`
-- Agent: `print-agent/` (USB ESC/POS; dry-run supported)
+- Agent: `print-agent/` (USB / Bluetooth / network ESC/POS; Win/Mac/Linux onedir; heartbeat)
 
 ## Software-first
 

@@ -1,10 +1,9 @@
-"""Pick USB if plugged, else Bluetooth serial — both configs stay in yaml."""
+"""Pick USB → Bluetooth → network (WiFi :9100). Config stays in yaml."""
 from __future__ import annotations
-
-from pathlib import Path
 
 from meelmate_print.bluetooth_transport import BluetoothTransport, BluetoothTransportError
 from meelmate_print.config import AgentConfig
+from meelmate_print.network_transport import NetworkTransport, NetworkTransportError
 from meelmate_print.usb_transport import UsbTransport, UsbTransportError
 
 
@@ -15,8 +14,8 @@ class AutoTransportError(RuntimeError):
 class AutoTransport:
     """
     Prefer USB when the Food Chow is plugged in.
-    Else use Bluetooth SPP (/dev/cu.*) if the port exists / opens.
-    Re-resolves on write failure so unplug/replug mid-run works.
+    Else Bluetooth SPP (jubail-style raw /dev/cu.*).
+    Else WiFi ESC/POS host:9100 if network.host is set.
     """
 
     def __init__(self, cfg: AgentConfig):
@@ -46,7 +45,7 @@ class AutoTransport:
                 if attempt == 0:
                     self._resolve(force=True)
         raise AutoTransportError(
-            f"No printer available (USB + Bluetooth failed): {last_err}"
+            f"No printer available (USB + Bluetooth + network failed): {last_err}"
         )
 
     def close(self) -> None:
@@ -67,7 +66,6 @@ class AutoTransport:
         self._close_quiet()
         errors: list[str] = []
 
-        # 1) USB first
         try:
             usb = UsbTransport(self.cfg.usb)
             usb.open()
@@ -78,25 +76,42 @@ class AutoTransport:
         except UsbTransportError as exc:
             errors.append(f"usb: {exc}")
 
-        # 2) Bluetooth if port looks present (or try open anyway)
         port = self.cfg.bluetooth.port
-        if not Path(port).exists():
-            errors.append(f"bluetooth: port missing ({port})")
-        else:
+        try:
+            bc = self.cfg.bluetooth
+            bt = BluetoothTransport(
+                port,
+                bc.baudrate,
+                address=bc.address,
+                settle_seconds=bc.settle_seconds,
+                drain_seconds=bc.drain_seconds,
+                force_reconnect=bc.force_reconnect,
+            )
+            bt.open()
+            self._active = bt
+            self._mode = "bluetooth"
+            print(f"  using Bluetooth ({port})")
+            return
+        except BluetoothTransportError as exc:
+            errors.append(f"bluetooth: {exc}")
+        except OSError as exc:
+            errors.append(f"bluetooth: {exc}")
+
+        if self.cfg.network.host:
             try:
-                bc = self.cfg.bluetooth
-                bt = BluetoothTransport(
-                    port,
-                    bc.baudrate,
-                    address=bc.address,
-                    settle_seconds=bc.settle_seconds,
+                net = NetworkTransport(
+                    self.cfg.network.host,
+                    self.cfg.network.port,
+                    self.cfg.network.timeout,
                 )
-                bt.open()
-                self._active = bt
-                self._mode = "bluetooth"
-                print(f"  using Bluetooth ({port})")
+                net.open()
+                self._active = net
+                self._mode = "network"
+                print(f"  using network {self.cfg.network.host}:{self.cfg.network.port}")
                 return
-            except BluetoothTransportError as exc:
-                errors.append(f"bluetooth: {exc}")
+            except NetworkTransportError as exc:
+                errors.append(f"network: {exc}")
+        else:
+            errors.append("network: host not set")
 
         raise AutoTransportError("; ".join(errors))

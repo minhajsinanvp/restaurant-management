@@ -22,7 +22,16 @@ POS / API
   POST /print-jobs/<id>/ack/  printed|failed
 ```
 
-New printer brand = new **profile** (USB ids, cut command), not a POS rewrite.
+**Swap printer later = new profile + config**, not a POS rewrite.
+
+| Layer | Stays stable | Changes per hardware |
+|---|---|---|
+| `PrintJob` payload (bill/kot JSON) | yes | no |
+| ESC/POS layout (`render.py`) | yes for 58mm ESC/POS | 80mm width / Star/ZPL later |
+| Profile (USB ids, BT port/baud, cut, cols) | Food Chow lab defaults | new yaml / named profile |
+| Transport (`usb` / `bluetooth` / `auto` / `dry-run`) | interface | OS serial path |
+
+Planned (not required yet): yaml `profile: foodchow_h58` → later `epson_tm_t20` / `generic_escpos_80mm`.
 
 ## Lab profile (Food Chow / HOIN HOP-H58)
 
@@ -31,31 +40,82 @@ usb_vendor_id:  0x0456
 usb_product_id: 0x0808
 paper: 58mm (print width ~48mm / 384 dots)
 protocol: ESC/POS
+bluetooth: SPP /dev/cu.BlueToothPrinter baud 9600, PIN 1234
 ```
 
 ## Config (`print-agent/config.yaml`)
 
 ```yaml
-api_base: http://127.0.0.1:8000/api/v1
+api_base: https://api.meelmate.in/api/v1
 tenant_slug: democafe
 token: "<DRF token>"
-poll_seconds: 2
+agent_id: cafe-main          # unique per cafe PC (heartbeat / online)
 device_label: foodchow-auto
-transport: auto          # auto = USB if plugged else Bluetooth
+poll_seconds: 2
+heartbeat_seconds: 10
+transport: auto              # auto | usb | bluetooth | network | dry-run
 usb:
   vendor_id: 0x0456
   product_id: 0x0808
-  libusb_path: /opt/homebrew/lib/libusb-1.0.dylib   # macOS Homebrew
+  libusb_path: ""            # macOS Homebrew path optional
 bluetooth:
-  port: /dev/cu.BlueToothPrinter   # ls /dev/cu.* after pair
+  port: /dev/cu.BlueToothPrinter
   baudrate: 9600
-  address: "66:32:E6:DF:1F:FF"     # optional; blueutil --connect each job
-  settle_seconds: 1.5
+  address: ""                # blueutil MAC on macOS
+  settle_seconds: 2.0
+  drain_seconds: 1.0
+  force_reconnect: true
+network:
+  host: ""                   # WiFi ESC/POS only (not Food Chow H58)
+  port: 9100
 ```
 
-**macOS BT caveat:** long-held `/dev/cu.*` can `write()` OK while paper stays blank.
-Agent re-opens serial (and optional `blueutil --connect`) **per job**. Never leave agent holding port during Settings pair/reconnect.
+**Device change later:** edit `config.yaml` only (USB ids / BT port / transport). Same agent binary.
 
+## Distribution (Win / Mac / Linux)
+
+Shareable **onedir** folders (PyInstaller). Build on each OS:
+
+| Script | Output |
+|--------|--------|
+| `build_macos.sh` | `dist/meelmate-print/` |
+| `build_linux.sh` | `dist/meelmate-print/` |
+| `build_windows.ps1` | `dist\meelmate-print\` |
+
+Zip the folder for cafes. See [print-agent/SHARE.md](../../../print-agent/SHARE.md).
+
+Heartbeat: agent POSTs every `heartbeat_seconds`; Admin/API `GET .../print-jobs/agents/` → `is_online`.
+
+### Bluetooth pairing (macOS)
+
+Same idea as jubail Linux (`rfcomm bind` → raw write to `/dev/rfcomm0`), adapted for macOS:
+
+1. **Unplug USB** — `transport: auto` prefers USB when the cable is present.
+2. Pair in System Settings → Bluetooth; PIN **1234**.
+3. Confirm serial node: `ls /dev/cu.*` → often `cu.BlueToothPrinter`.
+4. Set `bluetooth.address` from `blueutil --paired` (agent disconnect+reconnects each job).
+5. Stop any other process holding the cu port before re-pairing.
+
+**Write path (jubail-style):** `open(port, 'wb')` → write ESC/POS → flush. **No pyserial / baud** (baud is ignored).
+
+**Ghost write:** `/dev/cu.*` can accept `write()` while unlinked. Agent requires `blueutil --is-connected == 1` when address is set.
+
+Paper blank with `linked=True`: flip thermal roll; or use USB / WiFi `:9100`.
+
+### WiFi / LAN (jubail `:9100`)
+
+If Food Chow is on cafe WiFi:
+
+```yaml
+transport: network   # or auto (fallback after USB/BT)
+network:
+  host: 192.168.1.50
+  port: 9100
+```
+
+```bash
+python -m meelmate_print --transport network --test-page
+```
 
 ## Run
 
@@ -67,12 +127,26 @@ cp config.example.yaml config.yaml   # edit token + slug
 python -m meelmate_print
 ```
 
+### CLI overrides
+
+```bash
+# Force Bluetooth test page (ignores yaml transport; works without config.yaml)
+python -m meelmate_print --transport bluetooth --test-page
+
+# Force USB / auto / dry-run
+python -m meelmate_print --transport usb --test-page
+python -m meelmate_print --transport bluetooth   # poll jobs over BT
+```
+
+`--test-page` prints local ESC/POS (no API). Label is `BT TEST OK` / `USB TEST OK` / `AUTO TEST OK` by transport.
+If `config.yaml` is missing, Food Chow USB/BT defaults are used for test-page only.
+
 ## Client distribution (planned — no Python on cafe PC)
 
 Cafe staff will not install Python. Keep `print-agent/` as source of truth; ship **binaries**:
 
 | Phase | What | Why |
-|-------|------|-----|
+|---|---|---|
 | **1 (next)** | PyInstaller (or Nuitka) one-file / one-folder builds: `meelmate-print-macos`, `meelmate-print-win.exe`, `meelmate-print-linux` | Fast; reuse current Python; CI build per OS |
 | **1a (landed)** | macOS arm64 onedir: `print-agent/build_macos.sh` → `dist/meelmate-print/` | Cafe Mac USB; config.yaml beside binary |
 | **1b** | Tiny first-run UI or `config.yaml` wizard + paste token (or deep-link from Admin) | Avoid CLI for owners |
@@ -87,6 +161,7 @@ Lab keep: `python -m meelmate_print` for us. Production: download agent from Adm
 
 ## Out of this slice
 
+- Named yaml profiles (`foodchow_h58`, `generic_escpos_80mm`)
 - Multi-printer routing (KOT vs bill devices), auto-login token mint, reprint UI
 - BLE-only printers without SPP `/dev/cu.*` (macOS)
-- Signed installers + CI release artifacts (phase 1–2 above)
+- Windows RFCOMM / signed installers + CI release artifacts

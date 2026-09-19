@@ -7,8 +7,13 @@ from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
 from apps.printjobs.models import PrintJob
-from apps.printjobs.serializers import PrintJobAckSerializer, PrintJobSerializer
-from apps.printjobs.services import ack_print_job
+from apps.printjobs.serializers import (
+    PrintAgentHeartbeatSerializer,
+    PrintAgentSerializer,
+    PrintJobAckSerializer,
+    PrintJobSerializer,
+)
+from apps.printjobs.services import ack_print_job, upsert_agent_heartbeat
 
 
 def _require_tenant(request):
@@ -98,3 +103,56 @@ def print_job_ack(request, job_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     return Response(envelope(data=PrintJobSerializer(job).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def print_agent_heartbeat(request):
+    """Cafe agent pings so Admin can see online/offline."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    ser = PrintAgentHeartbeatSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        agent = upsert_agent_heartbeat(
+            tenant=tenant,
+            agent_id=data["agent_id"],
+            device_label=data.get("device_label") or "",
+            transport=data.get("transport") or "",
+            os_name=data.get("os_name") or "",
+            agent_version=data.get("agent_version") or "",
+            printer_status=data.get("printer_status") or "online",
+            meta=data.get("meta") or {},
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="agent_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=PrintAgentSerializer(agent).data, request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def print_agent_list(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    from apps.printjobs.models import PrintAgent
+
+    qs = PrintAgent.objects.for_tenant(tenant).order_by("-last_seen", "agent_id")
+    return Response(
+        envelope(data=PrintAgentSerializer(qs, many=True).data, request_id=rid)
+    )

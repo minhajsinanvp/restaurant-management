@@ -1,5 +1,22 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Universal print agent pack + heartbeat
+
+- Shareable onedir builds: `build_macos.sh` / `build_linux.sh` / `build_windows.ps1` → zip `dist/meelmate-print/` (see `print-agent/SHARE.md`).
+- Device changes = edit `config.yaml` only (`transport`, USB ids, BT port) — one agent for all OS.
+- Server presence: `PrintAgent` model + `POST /print-jobs/agent/heartbeat/` + `GET /print-jobs/agents/` (`is_online` if `last_seen` ≤ 45s).
+- Agent config: `agent_id`, `heartbeat_seconds`; loop pings while polling jobs.
+- Types: `print-jobs.md`, `print-agent.md`.
+
+## 2026-09-19 — Print agent Bluetooth (Food Chow)
+
+- CLI `--transport bluetooth|usb|network|auto|dry-run` overrides yaml (test-page + poll).
+- Learned from jubail `print_agent/printer.py`: **raw `open(port,'wb')` + write + flush** (no pyserial/baud). Linux uses `/dev/rfcomm0` after `rfcomm bind`; macOS uses `/dev/cu.BlueToothPrinter` + `blueutil` reconnect.
+- Also added jubail-style **WiFi TCP :9100** (`network.host` / `--transport network`) — more reliable when printer has LAN.
+- Ghost write: cu can accept writes while unlinked; require `bluetooth.address` + linked=1.
+- Paper blank with linked=True → flip thermal roll; or use USB/WiFi.
+- Types: `print-agent.md`, `print-jobs.md`.
+
 ## 2026-09-18 — Low-stock alerts
 
 - Summary API: `GET /inventory/low-stock/summary/` (count + sample names + items).

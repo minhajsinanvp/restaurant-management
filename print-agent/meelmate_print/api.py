@@ -48,6 +48,30 @@ class PrintApi:
         res = self.session.post(url, json=body, timeout=30)
         return self._data(res)
 
+    def heartbeat(
+        self,
+        *,
+        agent_id: str,
+        device_label: str = "",
+        transport: str = "",
+        os_name: str = "",
+        agent_version: str = "",
+        printer_status: str = "online",
+        meta: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        url = f"{self.cfg.api_base}/print-jobs/agent/heartbeat/"
+        body: dict[str, Any] = {
+            "agent_id": agent_id,
+            "device_label": device_label,
+            "transport": transport,
+            "os_name": os_name,
+            "agent_version": agent_version,
+            "printer_status": printer_status,
+            "meta": meta or {},
+        }
+        res = self.session.post(url, json=body, timeout=10)
+        return self._data(res)
+
     def _data(self, res: requests.Response) -> Any:
         try:
             payload = res.json()

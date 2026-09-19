@@ -8,9 +8,29 @@ from pathlib import Path
 from meelmate_print.api import PrintApi, PrintApiError
 from meelmate_print.auto_transport import AutoTransport, AutoTransportError
 from meelmate_print.bluetooth_transport import BluetoothTransport, BluetoothTransportError
-from meelmate_print.config import AgentConfig, BluetoothConfig, UsbConfig, load_config
+from meelmate_print.config import (
+    AGENT_VERSION,
+    AgentConfig,
+    BluetoothConfig,
+    NetworkConfig,
+    UsbConfig,
+    load_config,
+)
+from meelmate_print.network_transport import NetworkTransport, NetworkTransportError
 from meelmate_print.render import render_job
 from meelmate_print.usb_transport import DryRunTransport, UsbTransport, UsbTransportError
+
+TRANSPORT_CHOICES = (
+    "auto",
+    "usb",
+    "bluetooth",
+    "bt",
+    "serial",
+    "network",
+    "wifi",
+    "dry-run",
+    "both",
+)
 
 
 def app_dir() -> Path:
@@ -50,6 +70,53 @@ def with_libusb(cfg: AgentConfig) -> AgentConfig:
     return cfg
 
 
+def apply_transport_override(cfg: AgentConfig, transport: str | None) -> AgentConfig:
+    if transport:
+        cfg.transport = transport.strip().lower()
+    return cfg
+
+
+def default_test_config(transport: str) -> AgentConfig:
+    """Food Chow lab defaults when config.yaml is missing (test-page only)."""
+    return AgentConfig(
+        api_base="",
+        tenant_slug="",
+        token="",
+        poll_seconds=2,
+        heartbeat_seconds=10,
+        agent_id="test",
+        device_label="test",
+        transport=transport,
+        usb=UsbConfig(0x0456, 0x0808, bundled_libusb_path()),
+        bluetooth=BluetoothConfig(),
+        network=NetworkConfig(),
+    )
+
+
+def detect_os_name() -> str:
+    import platform
+
+    return platform.system().lower() or "unknown"
+
+
+def send_heartbeat(api: PrintApi, cfg: AgentConfig, transport) -> None:
+    mode = getattr(transport, "mode", "") or cfg.transport
+    try:
+        data = api.heartbeat(
+            agent_id=cfg.agent_id,
+            device_label=cfg.device_label,
+            transport=mode,
+            os_name=detect_os_name(),
+            agent_version=AGENT_VERSION,
+            printer_status="online",
+            meta={"poll_seconds": cfg.poll_seconds},
+        )
+        online = data.get("is_online") if isinstance(data, dict) else None
+        print(f"  heartbeat ok agent_id={cfg.agent_id} online={online}")
+    except PrintApiError as exc:
+        print(f"  heartbeat failed: {exc}")
+
+
 def build_transport(cfg: AgentConfig):
     if cfg.transport == "dry-run":
         return DryRunTransport()
@@ -62,12 +129,32 @@ def build_transport(cfg: AgentConfig):
             bt.baudrate,
             address=bt.address,
             settle_seconds=bt.settle_seconds,
+            drain_seconds=bt.drain_seconds,
+            force_reconnect=bt.force_reconnect,
         )
+    if cfg.transport in ("network", "wifi"):
+        net = cfg.network
+        if not net.host:
+            raise SystemExit("Set network.host in config.yaml (e.g. 192.168.1.50)")
+        return NetworkTransport(net.host, net.port, net.timeout)
     if cfg.transport in ("auto", "both"):
         return AutoTransport(cfg)
     raise SystemExit(
-        f"Unknown transport: {cfg.transport} (use auto|usb|bluetooth|dry-run)"
+        f"Unknown transport: {cfg.transport} "
+        "(use auto|usb|bluetooth|network|dry-run)"
     )
+
+
+def test_page_label(transport: str) -> str:
+    if transport in ("bluetooth", "bt", "serial"):
+        return "BT TEST OK"
+    if transport in ("network", "wifi"):
+        return "WIFI TEST OK"
+    if transport == "dry-run":
+        return "DRY-RUN TEST OK"
+    if transport in ("auto", "both"):
+        return "AUTO TEST OK"
+    return "USB TEST OK"
 
 
 def process_one(api: PrintApi, transport, job: dict, device_label: str) -> None:
@@ -80,6 +167,8 @@ def process_one(api: PrintApi, transport, job: dict, device_label: str) -> None:
             return "foodchow-usb"
         if mode == "bluetooth":
             return "foodchow-bt"
+        if mode == "network":
+            return "foodchow-wifi"
         return device_label
 
     print(f"job {job_id} kind={kind}")
@@ -109,8 +198,8 @@ def process_one(api: PrintApi, transport, job: dict, device_label: str) -> None:
             print(f"  ack failed also: {ack_exc}")
 
 
-def run_loop(config_path: Path) -> None:
-    cfg = with_libusb(load_config(config_path))
+def run_loop(config_path: Path, transport_override: str | None = None) -> None:
+    cfg = apply_transport_override(with_libusb(load_config(config_path)), transport_override)
     if not cfg.token or cfg.token.startswith("REPLACE"):
         raise SystemExit("Set token in config.yaml (DRF Token from login)")
     if not cfg.tenant_slug:
@@ -119,16 +208,25 @@ def run_loop(config_path: Path) -> None:
     api = PrintApi(cfg)
     transport = build_transport(cfg)
     print(
-        f"MeelMate print agent · tenant={cfg.tenant_slug} "
-        f"transport={cfg.transport} poll={cfg.poll_seconds}s"
+        f"MeelMate print agent v{AGENT_VERSION} · tenant={cfg.tenant_slug} "
+        f"agent_id={cfg.agent_id} transport={cfg.transport} "
+        f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s"
     )
     try:
         transport.open()
-    except (UsbTransportError, BluetoothTransportError, AutoTransportError) as exc:
+    except (UsbTransportError, BluetoothTransportError, NetworkTransportError, AutoTransportError) as exc:
         raise SystemExit(str(exc)) from exc
+
+    send_heartbeat(api, cfg, transport)
+    last_hb = time.monotonic()
 
     try:
         while True:
+            now = time.monotonic()
+            if now - last_hb >= cfg.heartbeat_seconds:
+                send_heartbeat(api, cfg, transport)
+                last_hb = now
+
             try:
                 jobs = api.list_pending(limit=10)
             except PrintApiError as exc:
@@ -158,6 +256,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to config.yaml",
     )
     parser.add_argument(
+        "--transport",
+        choices=TRANSPORT_CHOICES,
+        default=None,
+        help="Override config transport (e.g. bluetooth for BT test-page)",
+    )
+    parser.add_argument(
         "--once",
         action="store_true",
         help="Process pending jobs once then exit",
@@ -165,27 +269,32 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--test-page",
         action="store_true",
-        help="Print local USB test page (no API) then exit",
+        help="Print local test page (no API) then exit",
     )
     args = parser.parse_args(argv)
     config_path = Path(args.config)
 
     if args.test_page:
         if config_path.exists():
-            cfg = with_libusb(load_config(config_path))
-        else:
-            cfg = AgentConfig(
-                api_base="",
-                tenant_slug="",
-                token="",
-                poll_seconds=2,
-                device_label="test",
-                transport="usb",
-                usb=UsbConfig(0x0456, 0x0808, bundled_libusb_path()),
-                bluetooth=BluetoothConfig(),
+            cfg = apply_transport_override(
+                with_libusb(load_config(config_path)), args.transport
             )
+        else:
+            transport = (args.transport or "usb").strip().lower()
+            cfg = default_test_config(transport)
+            print(f"no config.yaml — using Food Chow defaults (transport={transport})")
+        label = test_page_label(cfg.transport)
+        print(f"test-page transport={cfg.transport}")
         transport = build_transport(cfg)
-        transport.open()
+        try:
+            transport.open()
+        except (
+            UsbTransportError,
+            BluetoothTransportError,
+            NetworkTransportError,
+            AutoTransportError,
+        ) as exc:
+            raise SystemExit(str(exc)) from exc
         try:
             data = (
                 b"\x1b\x40"
@@ -193,14 +302,15 @@ def main(argv: list[str] | None = None) -> None:
                 b"MEELMATE\n"
                 b"\x1d\x21\x00"
                 b"\x1b\x61\x01"
-                b"USB TEST OK\n"
-                b"\x1b\x61\x00"
-                b"print-agent --test-page\n"
-                b"\n\n\n\n"
-                b"\x1d\x56\x00"
+                + label.encode("ascii")
+                + b"\n"
+                + b"\x1b\x61\x00"
+                + b"print-agent --test-page\n"
+                + b"\n\n\n\n"
+                + b"\x1d\x56\x00"
             )
             n = transport.write(data)
-            print(f"test page sent ({n} bytes)")
+            print(f"test page sent ({n} bytes) label={label}")
         finally:
             transport.close()
         return
@@ -211,10 +321,21 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     if args.once:
-        cfg = with_libusb(load_config(config_path))
+        cfg = apply_transport_override(
+            with_libusb(load_config(config_path)), args.transport
+        )
         api = PrintApi(cfg)
         transport = build_transport(cfg)
-        transport.open()
+        print(f"once transport={cfg.transport}")
+        try:
+            transport.open()
+        except (
+            UsbTransportError,
+            BluetoothTransportError,
+            NetworkTransportError,
+            AutoTransportError,
+        ) as exc:
+            raise SystemExit(str(exc)) from exc
         try:
             jobs = api.list_pending(limit=20)
             if not jobs:
@@ -226,7 +347,7 @@ def main(argv: list[str] | None = None) -> None:
             transport.close()
         return
 
-    run_loop(config_path)
+    run_loop(config_path, transport_override=args.transport)
 
 
 if __name__ == "__main__":

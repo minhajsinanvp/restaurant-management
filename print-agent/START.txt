@@ -1,0 +1,21 @@
+MeelMate Print Agent
+====================
+
+1. Edit config.yaml
+   - api_base, tenant_slug, token, agent_id
+   - transport: usb (recommended for Food Chow)
+
+2. Plug printer USB, power ON, paper correct side.
+
+3. Test:
+   Windows:  meelmate-print.exe --test-page
+   Mac/Linux: ./meelmate-print --test-page
+
+4. Run (keep this window open):
+   Windows:  meelmate-print.exe
+   Mac/Linux: ./meelmate-print
+
+Agent polls MeelMate for bills/KOTs and sends a heartbeat so the
+server knows this PC is online.
+
+New printer later? Only change config.yaml — no new software.
