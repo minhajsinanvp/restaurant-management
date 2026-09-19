@@ -74,17 +74,17 @@ network:
 
 ## Distribution (Win / Mac / Linux)
 
-Shareable **onedir** folders (PyInstaller). Build on each OS:
+Shareable **onedir** folders (PyInstaller `--noconsole`). Build on each OS:
 
 | Script | Output |
 |--------|--------|
-| `build_macos.sh` | `dist/meelmate-print/` |
+| `build_macos.sh` | `dist/meelmate-print/` + cafe `.command` launchers |
 | `build_linux.sh` | `dist/meelmate-print/` |
-| `build_windows.ps1` | `dist\meelmate-print\` |
+| `build_windows.ps1` | `dist\meelmate-print\` + cafe `.bat` launchers |
 
-Zip the folder for cafes. See [print-agent/SHARE.md](../../../print-agent/SHARE.md).
+Cafe UX: **Test Print** → **Install & Start** (Mac LaunchAgent / Windows Task Scheduler — background + login auto-start). See [print-agent/CAFE_INSTALL.md](../../../print-agent/CAFE_INSTALL.md).
 
-Heartbeat: agent POSTs every `heartbeat_seconds`; Admin/API `GET .../print-jobs/agents/` → `is_online`.
+Zip the folder for cafes. Heartbeat: agent POSTs every `heartbeat_seconds`; Admin/API `GET .../print-jobs/agents/` → `is_online`.
 
 ### Bluetooth pairing (macOS)
 

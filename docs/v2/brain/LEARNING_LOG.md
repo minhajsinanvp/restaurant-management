@@ -1,5 +1,13 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Cafe print client (background + auto-start)
+
+- Cafe zip: **Test Print** / **Install & Start** / **Stop** / **Uninstall** (Mac `.command`, Windows `.bat`).
+- Mac: LaunchAgent `com.meelmate.print` (`RunAtLoad` + `KeepAlive`) — survives reboot.
+- Windows: Task Scheduler `MeelMatePrint` at logon + hidden start.
+- Builds use `--noconsole`; docs: `CAFE_INSTALL.md`, `START.txt`, `SHARE.md`.
+- Source launchers in `print-agent/cafe/`; copied by `build_macos.sh` / `build_windows.ps1`.
+
 ## 2026-09-19 — Universal print agent pack + heartbeat
 
 - Shareable onedir builds: `build_macos.sh` / `build_linux.sh` / `build_windows.ps1` → zip `dist/meelmate-print/` (see `print-agent/SHARE.md`).

@@ -28,10 +28,12 @@ source "${VENV}/bin/activate"
 echo "Using venv: ${VENV} ($(python --version))"
 rm -rf build dist/meelmate-print
 
+# --noconsole: no black window when LaunchAgent runs; Test Print.command still shows its own messages
 pyinstaller \
   --noconfirm \
   --clean \
   --onedir \
+  --noconsole \
   --name meelmate-print \
   --paths "${ROOT}" \
   --hidden-import usb.backend.libusb1 \
@@ -42,14 +44,20 @@ pyinstaller \
 cp config.example.yaml dist/meelmate-print/config.example.yaml
 cp START.txt dist/meelmate-print/START.txt
 cp SHARE.md dist/meelmate-print/SHARE.md
-# Cafe copies example → config.yaml next to binary
+cp CAFE_INSTALL.md dist/meelmate-print/CAFE_INSTALL.md
+# Cafe double-click launchers
+cp cafe/"Test Print.command" dist/meelmate-print/
+cp cafe/"Install & Start.command" dist/meelmate-print/
+cp cafe/"Stop.command" dist/meelmate-print/
+cp cafe/"Uninstall.command" dist/meelmate-print/
+chmod +x dist/meelmate-print/*.command dist/meelmate-print/meelmate-print
+
 if [[ ! -f dist/meelmate-print/config.yaml ]]; then
   cp config.example.yaml dist/meelmate-print/config.yaml
 fi
 
 echo ""
-echo "Built: ${ROOT}/dist/meelmate-print/meelmate-print"
-echo "Zip the folder dist/meelmate-print for cafe Macs (see SHARE.md)."
-echo "Put config.yaml beside it (token + api_base), then:"
-echo "  ./dist/meelmate-print/meelmate-print --test-page"
-echo "  ./dist/meelmate-print/meelmate-print"
+echo "Built: ${ROOT}/dist/meelmate-print/"
+echo "Zip that folder for cafe Macs (see CAFE_INSTALL.md)."
+echo "Pre-fill config.yaml (token), then cafe:"
+echo "  Test Print.command → Install & Start.command"

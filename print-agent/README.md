@@ -4,7 +4,9 @@ Runs on the **cafe Mac/PC/Linux** next to the printer. Polls MeelMate API `Print
 
 POS never talks to USB or Bluetooth. Swap printer later = change `config.yaml` — not a POS rewrite.
 
-**Share with cafes:** see [SHARE.md](SHARE.md) (Win / Mac / Linux zip folders).
+**Share with cafes:** see [CAFE_INSTALL.md](CAFE_INSTALL.md) (staff) and [SHARE.md](SHARE.md) (build/zip).
+
+Cafe staff: **Test Print** → **Install & Start** (background + auto-start after reboot). Launchers live in `cafe/` and are copied into the build folder.
 
 ## Setup (dev)
 

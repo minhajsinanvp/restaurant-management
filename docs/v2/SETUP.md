@@ -32,12 +32,35 @@ docker compose up --build
 curl -s http://127.0.0.1:8000/health/
 ```
 
-Command cheat sheet (up / down / rebuild / migrate): **[DOCKER.md](../../DOCKER.md)** at repo root.
+Command cheat sheet (up / down / rebuild / migrate / **wipe DB**): **[DOCKER.md](../../DOCKER.md)** at repo root.  
+**First-time / fresh login:** repo root **[README.md](../../README.md)** → Initial setup.
 
 | Where API runs | `DATABASES["default"]["HOST"]` |
 |----------------|--------------------------------|
 | Laptop (`runserver`) | `127.0.0.1` |
 | Inside Compose `api` container | `db` |
+
+## Wipe database and recreate login
+
+```bash
+# From repo root — DESTROYS all data
+docker compose down -v
+docker compose up -d --build
+docker compose exec api python manage.py migrate
+
+docker compose exec api python manage.py shell -c "
+from apps.core.services import provision_trial_tenant
+provision_trial_tenant(
+    slug='myshop',
+    name='My Shop',
+    owner_email='owner@myshop.test',
+    password='ChooseAStrongPassword',
+)
+"
+```
+
+Django admin: http://127.0.0.1:8000/admin/ (same email/password).  
+POS/Admin/KDS login: shop code `myshop` + that email/password (forms have no default credentials).
 
 ## What goes in local_settings
 

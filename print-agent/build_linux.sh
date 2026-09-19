@@ -40,6 +40,7 @@ pyinstaller \
 cp config.example.yaml dist/meelmate-print/config.example.yaml
 cp START.txt dist/meelmate-print/START.txt
 cp SHARE.md dist/meelmate-print/SHARE.md
+cp CAFE_INSTALL.md dist/meelmate-print/CAFE_INSTALL.md
 if [[ ! -f dist/meelmate-print/config.yaml ]]; then
   cp config.example.yaml dist/meelmate-print/config.yaml
 fi

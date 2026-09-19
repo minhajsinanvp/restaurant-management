@@ -75,6 +75,44 @@ Plain `restart` does **not** re-run `pip install`.
 
 ---
 
+## Wipe DB / start over
+
+**Full reset** (delete Postgres volume + recreate):
+
+```bash
+docker compose down -v
+docker compose up -d --build
+docker compose exec api python manage.py migrate
+```
+
+Then create a login (owner is `is_staff` → Django admin at `/admin/`):
+
+```bash
+docker compose exec api python manage.py shell -c "
+from apps.core.services import provision_trial_tenant
+provision_trial_tenant(
+    slug='myshop',
+    name='My Shop',
+    owner_email='owner@myshop.test',
+    password='ChooseAStrongPassword',
+)
+"
+# Open http://127.0.0.1:8000/admin/
+```
+
+Or seed demo: `docker compose exec api python manage.py bootstrap_pos_demo`
+
+**Flush only** (keep volume, empty tables):
+
+```bash
+docker compose exec api python manage.py flush --no-input
+docker compose exec api python manage.py migrate
+```
+
+Full initial setup steps: repo root [`README.md`](README.md).
+
+---
+
 ## Restart (settings / stuck process)
 
 ```bash

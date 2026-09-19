@@ -1,21 +1,26 @@
-MeelMate Print Agent
-====================
+MeelMate Print — Cafe setup
+===========================
 
-1. Edit config.yaml
-   - api_base, tenant_slug, token, agent_id
-   - transport: usb (recommended for Food Chow)
+1. Unzip this folder to a FIXED place and leave it there.
+   Mac:     Applications → MeelMate Print
+   Windows: C:\MeelMate\Print
 
-2. Plug printer USB, power ON, paper correct side.
+2. Plug the printer USB cable. Power ON. Paper correct side.
 
-3. Test:
-   Windows:  meelmate-print.exe --test-page
-   Mac/Linux: ./meelmate-print --test-page
+3. Double-click:  Test Print
+   Look at the paper — you should see MEELMATE / USB TEST OK.
+   (If blank: flip the paper roll and try again.)
 
-4. Run (keep this window open):
-   Windows:  meelmate-print.exe
-   Mac/Linux: ./meelmate-print
+4. Double-click:  Install & Start  (once)
+   The printer app runs in the BACKGROUND.
+   It starts again automatically after restart / shutdown.
+   You do NOT need to leave a window open.
 
-Agent polls MeelMate for bills/KOTs and sends a heartbeat so the
-server knows this PC is online.
+5. Use MeelMate POS as usual (send kitchen / close bill).
+   Slips print on the thermal printer.
 
-New printer later? Only change config.yaml — no new software.
+To stop printing: open Stop
+To remove auto-start: open Uninstall
+
+Do NOT move or rename this folder after Install & Start.
+Need help? Contact Danvelo — do not edit config.yaml unless asked.

@@ -17,4 +17,7 @@ npm run dev
 
 Open http://127.0.0.1:3000  
 
-Demo: slug `democafe` · `owner@democafe.test` · `pass12345`
+Login fields are empty — use your shop code / email / password  
+(or after `bootstrap_pos_demo`: slug `democafe` · `owner@democafe.test` · `pass12345`).
+
+Fresh DB / wipe: see repo root `README.md` → **Wipe everything**.

@@ -12,9 +12,9 @@ type LoginData = { token: string; user: KdsUser };
 
 export default function LoginPage() {
   const router = useRouter();
-  const [slug, setSlug] = useState("democafe");
-  const [email, setEmail] = useState("owner@democafe.test");
-  const [password, setPassword] = useState("pass12345");
+  const [slug, setSlug] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -57,7 +57,14 @@ export default function LoginPage() {
         {error ? <div className="error">{error}</div> : null}
         <div className="field">
           <label htmlFor="slug">Shop code</label>
-          <input id="slug" value={slug} onChange={(e) => setSlug(e.target.value)} required />
+          <input
+            id="slug"
+            value={slug}
+            onChange={(e) => setSlug(e.target.value)}
+            placeholder="your-shop-code"
+            autoComplete="organization"
+            required
+          />
         </div>
         <div className="field">
           <label htmlFor="email">Email</label>
@@ -66,6 +73,8 @@ export default function LoginPage() {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            autoComplete="username"
             required
           />
         </div>
@@ -76,6 +85,8 @@ export default function LoginPage() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
             required
           />
         </div>
