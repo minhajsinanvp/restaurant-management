@@ -82,7 +82,7 @@ Shareable **onedir** folders (PyInstaller `--noconsole`). Build on each OS:
 | `build_linux.sh` | `dist/meelmate-print/` |
 | `build_windows.ps1` | `dist\meelmate-print\` + cafe `.bat` launchers |
 
-Cafe UX: **Test Print** → **Install & Start** (Mac LaunchAgent / Windows Task Scheduler — background + login auto-start). See [print-agent/CAFE_INSTALL.md](../../../print-agent/CAFE_INSTALL.md).
+Cafe UX: Mac **MeelMate Print.app** (double-click dialogs); Windows **Test Print** → **Install & Start**. See [print-agent/CAFE_INSTALL.md](../../../print-agent/CAFE_INSTALL.md).
 
 Zip the folder for cafes. Heartbeat: agent POSTs every `heartbeat_seconds`; Admin/API `GET .../print-jobs/agents/` → `is_online`.
 

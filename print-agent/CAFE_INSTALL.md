@@ -14,13 +14,14 @@ MeelMate prepares the zip with `config.yaml` already filled (API + token).
 
 ## Mac
 
-1. Unzip to **`Applications/MeelMate Print/`** (keep this path forever).
-2. Plug Food Chow **USB** (Bluetooth not used in cafe setup).
-3. First time: right-click **Test Print.command** → **Open** (Gatekeeper).
-4. Confirm paper shows **USB TEST OK**.
-5. Open **Install & Start.command** once.
-6. Restart the Mac once to confirm it comes back by itself.
-7. Use POS → send kitchen → KOT should print.
+1. Unzip **MeelMate-Print-Mac.zip**. Drag **MeelMate Print** into **Applications**.
+2. Plug the printer **USB**. Power ON. Paper correct side.
+3. First time: right-click **MeelMate Print** → **Open** (Gatekeeper).
+4. Click **Test Print**. Paper should show **USB TEST OK**.
+5. Click **Start**. Printing stays on after restart. No Terminal window.
+6. Use POS → send kitchen → KOT should print.
+
+To stop later: open the app again → **Stop**.
 
 Logs (if support asks): `~/Library/Logs/MeelMate/print-agent.log`
 
@@ -47,9 +48,7 @@ If the internet is down, POS can still take orders offline; thermal print resume
 
 ## MeelMate (before handing zip)
 
-1. Build on that OS: `./build_macos.sh` or `.\build_windows.ps1`
-2. Edit `dist/meelmate-print/config.yaml`: `api_base`, `tenant_slug`, `token`, `agent_id`, `transport: usb`
-3. Zip the **whole** `meelmate-print` folder (include `_internal`)
-4. Name zip `MeelMate-Print-Mac.zip` or `MeelMate-Print-Windows.zip`
+1. Mac: edit `print-agent/macos/config.yaml` then `./build_macos.sh` → send `dist/MeelMate-Print-Mac.zip`
+2. Windows: `.\build_windows.ps1`, edit `dist/meelmate-print/config.yaml`, zip the whole folder
 
 Do not ask cafe staff to run `curl` or edit YAML in the happy path.

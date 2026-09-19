@@ -1,5 +1,17 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Mac print agent pack cleaned
+
+- Mac ship path is only `print-agent/macos/` + packed `.app`: config (`macos/config.yaml`), AppleScript UI, install/stop scripts.
+- App agent folder: `meelmate-print` + `_internal` + `config.yaml` only (no `.command` / docs / Untitled).
+- `macos/config.yaml` gitignored; template is `macos/config.example.yaml`.
+
+## 2026-09-19 — Mac print agent as .app
+
+- Cafe Macs: `print-agent/macos/pack_app.sh` wraps the onedir into `MeelMate Print.app` (AppleScript applet + native dialogs + LaunchAgent).
+- Bare bash as `CFBundleExecutable` + `with icon note` failed silently on double-click; applet Mach-O fixes that.
+- Ship `dist/MeelMate-Print-Mac.zip`. Pre-fill `Contents/Resources/agent/config.yaml`. First open: right-click → Open.
+
 ## 2026-09-19 — Superadmin host fields
 
 - Ops shop list/create returns `shop_code`, `subdomain`, `domain`, `url` separately.

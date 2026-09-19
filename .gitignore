@@ -12,6 +12,7 @@ staticfiles/
 *.log
 print-agent/config.json
 print-agent/config.yaml
+print-agent/macos/config.yaml
 print-agent/build/
 print-agent/dist/
 print-agent/*.spec

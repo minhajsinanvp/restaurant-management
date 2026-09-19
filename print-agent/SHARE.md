@@ -1,9 +1,9 @@
 # MeelMate Print Agent — share with cafe users
 
 One **universal** agent. Build once per OS into a **folder** you zip and copy.
-Cafe staff double-click **Test Print** then **Install & Start** (background + auto-start on login).
+Cafe Macs get **MeelMate Print.app** (double-click, dialogs only). Config lives in `print-agent/macos/config.yaml` before pack. Windows still uses folder + `.bat`.
 
-See **[CAFE_INSTALL.md](CAFE_INSTALL.md)** for the cafe-facing guide.
+See **[CAFE_INSTALL.md](CAFE_INSTALL.md)** and **[macos/README.md](macos/README.md)**.
 
 ## Architecture
 
@@ -19,44 +19,34 @@ Server knows the agent is **live** when heartbeats arrive (`last_seen` within ~4
 
 ## Folder you share (after build)
 
-```
-meelmate-print/
-  meelmate-print[.exe]
-  _internal/
-  config.yaml                    # PRE-FILL before shipping
-  Test Print.command|.bat
-  Install & Start.command|.bat   # LaunchAgent / Task Scheduler
-  Stop.command|.bat
-  Uninstall.command|.bat
-  START.txt
-  CAFE_INSTALL.md
-```
+**Mac (send this):** `dist/MeelMate-Print-Mac.zip` → **MeelMate Print.app**  
+Fill `print-agent/macos/config.yaml` before `./build_macos.sh` / `macos/pack_app.sh`. App contains only `meelmate-print` + `_internal` + `config.yaml`.
 
-Zip the whole folder. Do **not** ship only the `.exe` without `_internal`.
+**Windows:** zip the whole `meelmate-print/` folder (include `_internal`). Do **not** ship only the `.exe`.
 
 ## Build (developers)
 
 | OS | Script | Output |
 |----|--------|--------|
-| macOS arm64 | `./build_macos.sh` | `dist/meelmate-print/` |
+| macOS arm64 | `./build_macos.sh` | `dist/MeelMate-Print-Mac.zip` (`.app`) |
 | Linux | `./build_linux.sh` | `dist/meelmate-print/` |
 | Windows | `.\build_windows.ps1` | `dist\meelmate-print\` |
 
 ```bash
 # Mac example
+# edit macos/config.yaml (token)
 ./build_macos.sh
-# edit dist/meelmate-print/config.yaml (token)
-# zip dist/meelmate-print → MeelMate-Print-Mac.zip
+# → dist/MeelMate-Print-Mac.zip
 ```
 
 Each OS must be built **on that OS**. Binaries use `--noconsole` (no black window when backgrounded).
 
 ## Cafe flow (happy path)
 
-1. Unzip to fixed path (`Applications/MeelMate Print` or `C:\MeelMate\Print`)
+1. Mac: drag **MeelMate Print.app** to Applications. Windows: unzip to `C:\MeelMate\Print`
 2. USB plug printer
 3. **Test Print** → ink on paper
-4. **Install & Start** once → background + reboot auto-start
+4. **Start** (Mac app) or **Install & Start** (Windows) → background + reboot auto-start
 5. POS send kitchen / close bill
 
 ## Background + auto-start

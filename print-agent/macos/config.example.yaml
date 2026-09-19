@@ -1,0 +1,31 @@
+# MeelMate Print — macOS cafe config (copy to config.yaml; never commit tokens)
+
+api_base: http://api.meelmate.in:8000/api/v1
+tenant_slug: democafe
+token: REPLACE_WITH_DRF_TOKEN
+
+agent_id: cafe-main
+device_label: foodchow-usb
+
+poll_seconds: 2
+heartbeat_seconds: 10
+
+transport: usb
+
+usb:
+  vendor_id: 0x0456
+  product_id: 0x0808
+  libusb_path: ""
+
+bluetooth:
+  port: /dev/cu.BlueToothPrinter
+  baudrate: 9600
+  address: ""
+  settle_seconds: 2.0
+  drain_seconds: 1.0
+  force_reconnect: true
+
+network:
+  host: ""
+  port: 9100
+  timeout: 5.0
