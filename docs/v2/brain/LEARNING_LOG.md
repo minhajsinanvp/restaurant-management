@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Kerala demo pack on new shops
+
+- `seed_kerala_cafe()`: 8 tables, Kerala menu (puttu, fish curry, biryani…), stock, supplier, demo staff `pass12345`.
+- Superadmin create shop always seeds; **Load Kerala demo** for existing shops.
+- CLI: `manage.py seed_kerala_shop --slug <code>`.
+
 ## 2026-09-19 — Root restart scripts
 
 - Removed `scripts/`. Repo root: `backend_restart.sh`, `frontend_restart.sh`, `server_restart.sh`.

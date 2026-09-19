@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from apps.core.demo_seed import seed_kerala_cafe
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Tenant, User
 from apps.core.permissions import IsPlatformSuperuser
@@ -145,6 +146,7 @@ def ops_tenants(request):
             owner_email=owner_email,
             password=password,
         )
+        seed = seed_kerala_cafe(tenant)
     except IntegrityError:
         return Response(
             error_envelope(
@@ -164,6 +166,7 @@ def ops_tenants(request):
                     "email": owner_email,
                     "password": password,
                 },
+                "seed": seed,
             },
             request_id=rid,
         ),
@@ -218,6 +221,37 @@ def ops_owner_password(request, tenant_id):
                     "password": password,
                 }
             },
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_seed_shop(request, tenant_id):
+    rid = getattr(request, "request_id", None)
+    try:
+        tenant = Tenant.objects.get(id=tenant_id)
+    except Tenant.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Shop not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if tenant.slug in PLATFORM_SLUGS:
+        return Response(
+            error_envelope(
+                code="forbidden",
+                message="Cannot seed platform tenant",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    seed = seed_kerala_cafe(tenant)
+    return Response(
+        envelope(
+            data={"tenant": _shop_payload(tenant), "seed": seed},
             request_id=rid,
         )
     )

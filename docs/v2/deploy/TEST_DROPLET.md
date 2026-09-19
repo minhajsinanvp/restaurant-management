@@ -86,9 +86,7 @@ On server (after `git pull`):
 
 ```bash
 cd /home/meelmate/code
-./backend_restart.sh     # Docker API
-./frontend_restart.sh    # web UI
-./server_restart.sh      # API + web + Caddy
+./server_restart.sh      # git pull + API + web + Caddy
 ```
 
 ---

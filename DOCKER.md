@@ -128,9 +128,12 @@ docker compose restart
 Run on the server yourself (`ssh meelmate`) — not from local Docker Desktop:
 
 ```bash
-./backend_restart.sh     # API
-./frontend_restart.sh    # web (/pos /kds /admin /superadmin)
-./server_restart.sh      # API + web + Caddy
+git pull --ff-only          # if you have not pulled yet
+./server_restart.sh         # API + web + Caddy (also pulls unless SKIP_PULL=1)
+
+# or only one piece:
+./backend_restart.sh
+./frontend_restart.sh
 ```
 
 Full list: `docs/v2/deploy/TEST_DROPLET.md` → **Server restart**.

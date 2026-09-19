@@ -36,7 +36,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.catalog` — Category, MenuItem, MenuItemVariant
 - Types: `docs/v2/types/catalog.md`
 - APIs under `/api/v1/catalog/`
-- Trial provision seeds sample Starters/Mains menu
+- Trial provision seeds **Kerala cafe pack** (tables, menu, stock, cashier/kitchen/waiter)
+- CLI: `manage.py seed_kerala_shop --slug <shop>` · Superadmin **Load Kerala demo**
 - Admin edit/delete: PATCH + soft DELETE (`is_active=false`) on categories and items
 - Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
 

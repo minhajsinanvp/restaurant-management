@@ -24,8 +24,17 @@ meelmate.ops.user
 
 - `POST /api/v1/ops/login/` `{ username | email, password }` → `{ token, user }`
 - `GET  /api/v1/ops/tenants/` — shops (excludes platform slugs)
-- `POST /api/v1/ops/tenants/` — provision 14-day trial + owner
+- `POST /api/v1/ops/tenants/` — 14-day trial + owner + **Kerala demo pack** (tables, menu, stock, staff)
+- `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
+
+CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`
+
+Demo staff (all shops): password `pass12345`
+
+- `cashier@<shop-code>.test`
+- `kitchen@<shop-code>.test`
+- `waiter@<shop-code>.test`
 
 Create body:
 

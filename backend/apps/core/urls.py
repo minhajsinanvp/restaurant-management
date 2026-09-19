@@ -23,6 +23,11 @@ urlpatterns = [
         ops_views.ops_owner_password,
         name="ops-owner-password",
     ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/seed/",
+        ops_views.ops_seed_shop,
+        name="ops-seed-shop",
+    ),
     path("tenant/me/", views.me_tenant, name="tenant-me"),
     path("onboarding/", onboarding_views.onboarding_status, name="onboarding-status"),
     path(

@@ -24,6 +24,12 @@ type ShopRow = {
 type Created = {
   tenant: ShopRow;
   login: { shop_code: string; email: string; password: string };
+  seed?: {
+    tables_added: number;
+    menu_items: number;
+    stock_added: number;
+    staff: { email: string; password: string; role: string }[];
+  };
 };
 
 export default function OpsHomePage() {
@@ -82,6 +88,33 @@ export default function OpsHomePage() {
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadDemo(shop: ShopRow) {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await api<{ seed: Created["seed"] }>(`/ops/tenants/${shop.id}/seed/`, {
+        method: "POST",
+        sessionKind: "ops",
+        slug: null,
+        body: {},
+      });
+      setCreated({
+        tenant: shop,
+        login: {
+          shop_code: shop.slug,
+          email: shop.owner_email || "",
+          password: "(unchanged)",
+        },
+        seed: data.seed,
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Seed failed");
     } finally {
       setBusy(false);
     }
@@ -146,7 +179,8 @@ export default function OpsHomePage() {
         <section className="panel">
           <h1>New trial shop</h1>
           <p className="muted">
-            Creates a 14-day trial, sample menu, and an owner login for shop admin / POS.
+            14-day trial plus Kerala demo: tables, menu, stock, and cashier / kitchen / waiter
+            (password <code>pass12345</code>) so POS is not empty.
           </p>
           {error ? <div className="error">{error}</div> : null}
           <form onSubmit={onCreate}>
@@ -230,6 +264,13 @@ export default function OpsHomePage() {
                 Open shop admin with this shop
               </Link>
             </p>
+            {created.seed ? (
+              <p className="muted">
+                Demo loaded: {created.seed.menu_items} menu items, {created.seed.tables_added}{" "}
+                new tables. Staff (password <code>pass12345</code>):{" "}
+                {created.seed.staff.map((s) => s.email).join(" · ")}
+              </p>
+            ) : null}
           </section>
         ) : null}
 
@@ -262,6 +303,14 @@ export default function OpsHomePage() {
                       {shop.days_left != null ? `${shop.days_left}d left` : "—"}
                     </td>
                     <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => loadDemo(shop)}
+                      >
+                        Load Kerala demo
+                      </button>{" "}
                       <button
                         type="button"
                         className="btn btn-ghost"

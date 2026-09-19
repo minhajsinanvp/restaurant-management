@@ -66,6 +66,9 @@ class OpsAdminTests(TestCase):
             HTTP_X_TENANT_SLUG="harbor",
         )
         self.assertEqual(shop.status_code, 200)
+        seed = res.data["data"]["seed"]
+        self.assertGreaterEqual(seed["menu_items"], 15)
+        self.assertTrue(any(s["role"] == "kitchen" for s in seed["staff"]))
 
         listed = self.client.get(
             "/api/v1/ops/tenants/",
