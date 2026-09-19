@@ -37,11 +37,14 @@ on run
 		return
 	end if
 
+	-- Free USB before Test Print (background agent otherwise causes Access denied)
+	do shell script "/bin/bash " & quoted form of res("stop_agent.sh")
+
 	try
 		set out to do shell script "cd " & quoted form of agentDir() & " && " & quoted form of agentBin() & " --transport usb --test-page"
 		display dialog "Look at the paper. You should see MEELMATE / USB TEST OK." & return & return & "If blank: flip the paper roll." & return & return & out buttons {"OK"} default button "OK" with title "MeelMate Print"
 	on error errMsg
-		display dialog "Printer not ready." & return & return & errMsg & return & return & "Plug USB, power ON, close lid, then try again." buttons {"OK"} default button "OK" with title "MeelMate Print"
+		display dialog "Printer not ready." & return & return & errMsg & return & return & "Open this app → Stop, unplug/replug USB, then Test Print again." buttons {"OK"} default button "OK" with title "MeelMate Print"
 		return
 	end try
 

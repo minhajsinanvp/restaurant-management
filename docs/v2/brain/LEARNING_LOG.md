@@ -1,5 +1,19 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Compact KOT paper use
+
+- KOT: one bold line `KOT  T1 #42`, tighter ESC 3 line spacing, `2x Name`, 2 feeds before cut (no tall header / multi-line table+order).
+
+## 2026-09-19 — USB Access denied on Test Print
+
+- Errno 13 when LaunchAgent still held the printer; Test Print now stops the agent first.
+- `usb_transport.py` wraps Access denied with a clear cafe-facing message.
+
+## 2026-09-19 — KOT ESC/POS layout fix
+
+- Double-width `GS ! 0x11` left no extra feed → Order/items overlapped (looked like KOT twice + crooked lines).
+- `render.py`: tall header only (`0x01`) + blank line after; wrap long names; bill `_row` helper for parallel columns.
+
 ## 2026-09-19 — Mac print agent pack cleaned
 
 - Mac ship path is only `print-agent/macos/` + packed `.app`: config (`macos/config.yaml`), AppleScript UI, install/stop scripts.

@@ -1,11 +1,20 @@
 """USB ESC/POS transport (Food Chow / generic USB printer class)."""
 from __future__ import annotations
 
+import time
+
 from meelmate_print.config import UsbConfig
 
 
 class UsbTransportError(RuntimeError):
     pass
+
+
+_ACCESS_HINT = (
+    "USB Access denied — another program is using the printer. "
+    "Open MeelMate Print → Stop, unplug/replug USB, then try again. "
+    "(Do not run Test Print while the background agent is running.)"
+)
 
 
 class UsbTransport:
@@ -30,6 +39,31 @@ class UsbTransport:
             )
         else:
             backend = usb.backend.libusb1.get_backend()
+
+        last_err: Exception | None = None
+        for attempt in range(2):
+            try:
+                self._open_once(usb, backend)
+                return
+            except usb.core.USBError as exc:
+                last_err = exc
+                self.close()
+                # errno 13 = LIBUSB_ERROR_ACCESS (busy / permissions)
+                if getattr(exc, "errno", None) == 13 or "Access denied" in str(exc):
+                    if attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    raise UsbTransportError(_ACCESS_HINT) from exc
+                raise UsbTransportError(str(exc)) from exc
+            except UsbTransportError:
+                raise
+            except Exception as exc:
+                raise UsbTransportError(str(exc)) from exc
+        if last_err:
+            raise UsbTransportError(str(last_err)) from last_err
+
+    def _open_once(self, usb, backend) -> None:
+        import usb.util
 
         dev = usb.core.find(
             idVendor=self.cfg.vendor_id,
@@ -56,7 +90,38 @@ class UsbTransport:
 
         cfg = dev.get_active_configuration()
         intf = cfg[(0, 0)]
-        usb.util.claim_interface(dev, intf.bInterfaceNumber)
+        intf_num = intf.bInterfaceNumber
+
+        try:
+            usb.util.claim_interface(dev, intf_num)
+        except usb.core.USBError:
+            # Another handle may be half-open — release & retry once inside this open
+            try:
+                usb.util.release_interface(dev, intf_num)
+            except Exception:
+                pass
+            try:
+                usb.util.dispose_resources(dev)
+            except Exception:
+                pass
+            time.sleep(0.4)
+            # re-find after dispose
+            dev = usb.core.find(
+                idVendor=self.cfg.vendor_id,
+                idProduct=self.cfg.product_id,
+                backend=backend,
+            )
+            if dev is None:
+                raise UsbTransportError(_ACCESS_HINT)
+            try:
+                dev.set_configuration()
+            except usb.core.USBError:
+                pass
+            cfg = dev.get_active_configuration()
+            intf = cfg[(0, 0)]
+            intf_num = intf.bInterfaceNumber
+            usb.util.claim_interface(dev, intf_num)
+
         ep_out = usb.util.find_descriptor(
             intf,
             custom_match=lambda e: usb.util.endpoint_direction(e.bEndpointAddress)
@@ -67,17 +132,22 @@ class UsbTransport:
 
         self._dev = dev
         self._ep_out = ep_out
-        self._intf_num = intf.bInterfaceNumber
+        self._intf_num = intf_num
 
     def write(self, data: bytes) -> int:
         if not self._ep_out:
             raise UsbTransportError("USB not open")
-        # chunk for small bulk endpoints
-        total = 0
-        chunk = 64
-        for i in range(0, len(data), chunk):
-            total += self._ep_out.write(data[i : i + chunk], timeout=5000)
-        return total
+        try:
+            total = 0
+            chunk = 64
+            for i in range(0, len(data), chunk):
+                total += self._ep_out.write(data[i : i + chunk], timeout=5000)
+            return total
+        except Exception as exc:
+            errno = getattr(exc, "errno", None)
+            if errno == 13 or "Access denied" in str(exc):
+                raise UsbTransportError(_ACCESS_HINT) from exc
+            raise UsbTransportError(str(exc)) from exc
 
     def close(self) -> None:
         if self._dev is None:
