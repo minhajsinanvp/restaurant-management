@@ -128,13 +128,9 @@ docker compose restart
 Run on the server yourself (`ssh meelmate`) — not from local Docker Desktop:
 
 ```bash
-# On server (after scripts are deployed):
-./scripts/meelmate-restart.sh api      # backend only
-./scripts/meelmate-restart.sh docker   # all compose
-./scripts/meelmate-restart.sh full     # API + frontends + Caddy
-
-# From laptop:
-./scripts/meelmate-restart-remote.sh api
+./backend_restart.sh     # API
+./frontend_restart.sh    # web (/pos /kds /admin /superadmin)
+./server_restart.sh      # API + web + Caddy
 ```
 
 Full list: `docs/v2/deploy/TEST_DROPLET.md` → **Server restart**.

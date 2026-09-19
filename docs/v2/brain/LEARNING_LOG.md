@@ -1,5 +1,9 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Root restart scripts
+
+- Removed `scripts/`. Repo root: `backend_restart.sh`, `frontend_restart.sh`, `server_restart.sh`.
+
 ## 2026-09-19 — One frontend (`web/`)
 
 - Single Next.js + Docker service `web` :3000.

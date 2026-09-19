@@ -80,28 +80,15 @@ sudo systemctl reload caddy
 curl -sI https://api.meelmate.in/health/
 ```
 
-### Bash scripts (repo `scripts/`)
+### Restart (repo root)
 
 On server (after `git pull`):
 
 ```bash
-cd /home/meelmate/code   # or /opt/meelmate
-./scripts/meelmate-restart.sh api        # backend / Docker API only
-./scripts/meelmate-restart.sh docker     # all compose (api+db+redis)
-./scripts/meelmate-restart.sh full       # API + POS/Admin/KDS + Caddy
-./scripts/meelmate-restart.sh deploy     # pull + build + migrate + API
-./scripts/restart-api.sh                 # same as api
-./scripts/restart-docker.sh
-./scripts/restart-full.sh
-```
-
-From laptop (uses `ssh meelmate`):
-
-```bash
-./scripts/meelmate-restart-remote.sh api
-./scripts/meelmate-restart-remote.sh docker
-./scripts/meelmate-restart-remote.sh full
-./scripts/meelmate-restart-remote.sh deploy
+cd /home/meelmate/code
+./backend_restart.sh     # Docker API
+./frontend_restart.sh    # web UI
+./server_restart.sh      # API + web + Caddy
 ```
 
 ---
