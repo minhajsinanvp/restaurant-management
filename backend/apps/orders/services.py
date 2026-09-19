@@ -138,7 +138,7 @@ def add_order_line(
         name_snapshot=name,
         quantity=quantity,
         unit_price=unit_price,
-        kitchen_note=kitchen_note or "",
+        kitchen_note=(kitchen_note or "").strip()[:40],
         seat=(seat or "").strip()[:32],
         status=OrderLine.Status.PENDING,
     )

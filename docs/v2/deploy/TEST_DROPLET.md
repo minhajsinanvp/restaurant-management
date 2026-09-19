@@ -254,7 +254,7 @@ curl -sI https://api.meelmate.in/health/
 
 ## 4) Local print agent → remote API
 
-On cafe Mac (`print-agent/config.yaml` or `dist/meelmate-print/config.yaml`):
+On cafe Mac (`print-agent/macos/config.yaml` baked into the `.app`):
 
 ```yaml
 api_base: https://api.meelmate.in/api/v1

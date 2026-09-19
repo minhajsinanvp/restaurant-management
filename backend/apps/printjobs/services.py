@@ -89,7 +89,7 @@ def enqueue_kot_if_enabled(
                 "name": line.name_snapshot,
                 "quantity": str(line.quantity),
                 "seat": getattr(line, "seat", "") or "",
-                "kitchen_note": line.kitchen_note or "",
+                "kitchen_note": (line.kitchen_note or "")[:40],
             }
             for line in lines
         ],

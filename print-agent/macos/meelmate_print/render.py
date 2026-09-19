@@ -165,44 +165,70 @@ def render_bill(p: dict[str, Any]) -> bytes:
 
 
 def render_kot(p: dict[str, Any]) -> bytes:
-    """Compact kitchen ticket — minimal header/margins for 58mm paper."""
+    """KOT: Kot No # one line; tall table; item+qty; note on next line only if set."""
     out = bytearray(b"\x1b\x40")
     out += _line_spacing(20)
     out += _align_left()
 
-    table = _txt(p.get("table_label") or "Takeaway")
     order = _txt(p.get("order_number"))
-    # Single header line: KOT  T1 #42
-    head = "KOT"
-    if table:
-        head += f"  {table}"
+    table = _txt(p.get("table_label") or "Takeaway")
+    lines = list(p.get("lines") or [])
+
     if order:
-        head += f" #{order}"
-    out += b"\x1b\x45\x01"  # bold (normal height — no tall waste)
-    out += _line(head)
-    out += b"\x1b\x45\x00"
+        out += _line(f"Kot No {order}")
+    else:
+        out += _line("Kot No")
+
+    out += (
+        _align_center()
+        + _size_tall()
+        + _line(f"Table {table}")
+        + _size_normal()
+        + _blank(1)
+        + _align_left()
+    )
+
+    out += _rule()
+    out += _row("# Item", "Qty", left_width=26)
     out += _rule()
 
-    for row in p.get("lines") or []:
-        qty = _txt(row.get("quantity")) or "1"
+    total_qty = 0.0
+    for i, row in enumerate(lines, 1):
+        qty_raw = _txt(row.get("quantity")) or "1"
+        try:
+            total_qty += float(qty_raw)
+        except ValueError:
+            total_qty += 1.0
         name = _txt(row.get("name"))
         seat = _txt(row.get("seat"))
-        note = _txt(row.get("kitchen_note"))
-        # Dense item line: 2x Name [A]
-        label = f"{qty}x {name}"
+        note = _txt(row.get("kitchen_note")).strip()
         if seat:
-            label = f"{label} [{seat}]"
-        while label:
-            out += _line(label[:COLS])
-            label = label[COLS:]
+            name = f"{name} [{seat}]"
+        left = f"{i} {name}"
+        if len(left) <= 26:
+            out += _row(left, qty_raw, left_width=26)
+        else:
+            out += _row(left[:26], qty_raw, left_width=26)
+            rest = left[26:]
+            while rest:
+                out += _line(("  " + rest)[:COLS])
+                rest = rest[COLS - 2 :]
+        # Best for kitchen: note on its own line under that item only (skip if empty)
+        # Cap length so one order note cannot flood the slip (≈1 thermal line)
         if note:
-            note_line = f"*{note}"
-            while note_line:
-                out += _line(note_line[:COLS])
-                note_line = note_line[COLS:]
+            note = note[:40]
+            out += _line(f"  > {note}")
 
     out += _rule()
+    qty_label = (
+        str(int(total_qty))
+        if total_qty == int(total_qty)
+        else f"{total_qty:g}"
+    )
+    out += b"\x1b\x45\x01"
+    out += _row("Total Qty", qty_label, left_width=26)
+    out += b"\x1b\x45\x00"
     out += _line_spacing_default()
-    out += _blank(2)  # just enough to clear the cutter
+    out += _blank(2)
     out += b"\x1d\x56\x00"
     return bytes(out)

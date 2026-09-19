@@ -1,8 +1,17 @@
-# Build cafe-facing Windows print agent (onedir — zip & share the folder).
-# Run in PowerShell on Windows with Python 3.11+ and libusb available.
+# Build Windows print agent (onedir). Run on Windows after copying source from macos/.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+if (-not (Test-Path "meelmate_print")) {
+  Write-Host "Copy source first:"
+  Write-Host "  Copy-Item -Recurse ..\macos\meelmate_print .\meelmate_print"
+  Write-Host "  Copy-Item ..\macos\run_agent.py .\run_agent.py"
+  exit 1
+}
+if (-not (Test-Path "run_agent.py")) {
+  Write-Host "Missing run_agent.py — copy from ..\macos\run_agent.py"
+  exit 1
+}
 if (-not (Test-Path ".venv\Scripts\pyinstaller.exe")) {
   Write-Host "Create venv first:"
   Write-Host "  py -3 -m venv .venv"
@@ -14,7 +23,6 @@ if (-not (Test-Path ".venv\Scripts\pyinstaller.exe")) {
 Write-Host "Building meelmate-print (Windows onedir, noconsole)..."
 Remove-Item -Recurse -Force build, dist\meelmate-print -ErrorAction SilentlyContinue
 
-# --noconsole: no black window when Task Scheduler / Install starts the agent
 & pyinstaller `
   --noconfirm `
   --clean `
@@ -27,9 +35,6 @@ Remove-Item -Recurse -Force build, dist\meelmate-print -ErrorAction SilentlyCont
   .\run_agent.py
 
 Copy-Item config.example.yaml dist\meelmate-print\config.example.yaml
-Copy-Item START.txt dist\meelmate-print\START.txt
-Copy-Item SHARE.md dist\meelmate-print\SHARE.md
-Copy-Item CAFE_INSTALL.md dist\meelmate-print\CAFE_INSTALL.md
 Copy-Item "cafe\Test Print.bat" dist\meelmate-print\
 Copy-Item "cafe\Install & Start.bat" dist\meelmate-print\
 Copy-Item "cafe\Stop.bat" dist\meelmate-print\
@@ -40,6 +45,4 @@ if (-not (Test-Path dist\meelmate-print\config.yaml)) {
 
 Write-Host ""
 Write-Host "Built: dist\meelmate-print\"
-Write-Host "Zip that folder for Windows cafes. Pre-fill config.yaml (token)."
-Write-Host "Cafe: Test Print.bat → Install & Start.bat"
-Write-Host "Note: Food Chow USB may need Zadig WinUSB driver once."
+Write-Host "Pre-fill config.yaml (token), then zip the folder for cafes."

@@ -12,7 +12,7 @@ Scratch rebuild on orphan branch `v2/foundation`. Same product brand (**MeelMate
 - Logo: `brand/meelmate-logo.png`
 - Backend: `backend/` (Django + DRF `/api/v1/`)
 - Frontend: `web/` (one app: `/pos` `/kds` `/admin` `/superadmin` — Docker `web` `:3000`)
-- Print agent: `print-agent/` (cafe USB — see `print-agent/CAFE_INSTALL.md`)
+- Print agent: `print-agent/macos/` — edit `config.yaml`, run `./build.sh`
 
 V1 on `staging` stays separate. Do not merge until intentional.
 

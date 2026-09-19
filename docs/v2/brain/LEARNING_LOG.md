@@ -1,5 +1,26 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — macos/ slimmed to build + config
+
+- Kept only what build/runtime need: source, `build.sh`, `config.yaml`, applescript UI, `requirements.txt`.
+- Removed docs / pack_app / install+stop scripts (inlined into applescript + single `build.sh`).
+
+## 2026-09-19 — Print agent = macos/ + windows/ only
+
+- Removed root scripts, cafe/, linux, shared docs at `print-agent/` root.
+- Active: `print-agent/macos/` (source + `./build.sh` + app pack).
+- Later: `print-agent/windows/` (bats + `build.ps1`; copy source from macos when building).
+
+## 2026-09-19 — Kitchen note max 40 chars
+
+- API / add line / KOT print truncate `kitchen_note` to 40 so remarks stay one slip line.
+
+## 2026-09-19 — KOT layout like cafe ticket
+
+- Header: Kot No + tall order #, tall `Table {label}`.
+- Columns: `# Item` | `Qty` only — no Remark column; `kitchen_note` appended as `*note` on the item when set.
+- Footer: Total Qty.
+
 ## 2026-09-19 — Compact KOT paper use
 
 - KOT: one bold line `KOT  T1 #42`, tighter ESC 3 line spacing, `2x Name`, 2 feeds before cut (no tall header / multi-line table+order).

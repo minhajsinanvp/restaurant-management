@@ -57,7 +57,9 @@ class OrderLineCreateSerializer(serializers.Serializer):
     menu_item_id = serializers.UUIDField()
     variant_id = serializers.UUIDField(required=False, allow_null=True)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, default=1)
-    kitchen_note = serializers.CharField(required=False, allow_blank=True, default="")
+    kitchen_note = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=40
+    )
     seat = serializers.CharField(required=False, allow_blank=True, default="")
 
 

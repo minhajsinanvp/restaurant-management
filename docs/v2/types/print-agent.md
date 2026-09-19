@@ -43,7 +43,7 @@ protocol: ESC/POS
 bluetooth: SPP /dev/cu.BlueToothPrinter baud 9600, PIN 1234
 ```
 
-## Config (`print-agent/config.yaml`)
+## Config (`print-agent/macos/config.yaml`)
 
 ```yaml
 api_base: https://api.meelmate.in/api/v1
@@ -53,36 +53,22 @@ agent_id: cafe-main          # unique per cafe PC (heartbeat / online)
 device_label: foodchow-auto
 poll_seconds: 2
 heartbeat_seconds: 10
-transport: auto              # auto | usb | bluetooth | network | dry-run
+transport: usb
 usb:
   vendor_id: 0x0456
   product_id: 0x0808
-  libusb_path: ""            # macOS Homebrew path optional
-bluetooth:
-  port: /dev/cu.BlueToothPrinter
-  baudrate: 9600
-  address: ""                # blueutil MAC on macOS
-  settle_seconds: 2.0
-  drain_seconds: 1.0
-  force_reconnect: true
-network:
-  host: ""                   # WiFi ESC/POS only (not Food Chow H58)
-  port: 9100
 ```
 
-**Device change later:** edit `config.yaml` only (USB ids / BT port / transport). Same agent binary.
+**Device change later:** edit `config.yaml` only. Same agent binary.
 
-## Distribution (Win / Mac / Linux)
+## Distribution
 
-Shareable **onedir** folders (PyInstaller `--noconsole`). Build on each OS:
-
-| Script | Output |
+| Folder | Status |
 |--------|--------|
-| `build_macos.sh` | `dist/meelmate-print/` + cafe `.command` launchers |
-| `build_linux.sh` | `dist/meelmate-print/` |
-| `build_windows.ps1` | `dist\meelmate-print\` + cafe `.bat` launchers |
+| `print-agent/macos/` | Active — `./build.sh` → `MeelMate-Print-Mac.zip` |
+| `print-agent/windows/` | Later — build on Windows when needed |
 
-Cafe UX: Mac **MeelMate Print.app** (double-click dialogs); Windows **Test Print** → **Install & Start**. See [print-agent/CAFE_INSTALL.md](../../../print-agent/CAFE_INSTALL.md).
+Cafe UX: Mac **MeelMate Print.app**. Build: `print-agent/macos/build.sh`.
 
 Zip the folder for cafes. Heartbeat: agent POSTs every `heartbeat_seconds`; Admin/API `GET .../print-jobs/agents/` → `is_online`.
 
@@ -120,44 +106,33 @@ python -m meelmate_print --transport network --test-page
 ## Run
 
 ```bash
-cd print-agent
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp config.example.yaml config.yaml   # edit token + slug
-python -m meelmate_print
+cd print-agent/macos
+source .venv-brew/bin/activate   # or create venv — see README.md
+python -m meelmate_print --transport usb
 ```
 
 ### CLI overrides
 
 ```bash
-# Force Bluetooth test page (ignores yaml transport; works without config.yaml)
-python -m meelmate_print --transport bluetooth --test-page
-
-# Force USB / auto / dry-run
 python -m meelmate_print --transport usb --test-page
-python -m meelmate_print --transport bluetooth   # poll jobs over BT
+python -m meelmate_print --transport bluetooth --test-page
 ```
 
-`--test-page` prints local ESC/POS (no API). Label is `BT TEST OK` / `USB TEST OK` / `AUTO TEST OK` by transport.
-If `config.yaml` is missing, Food Chow USB/BT defaults are used for test-page only.
+`--test-page` prints local ESC/POS (no API).
 
-## Client distribution (planned — no Python on cafe PC)
+## Client distribution
 
-Cafe staff will not install Python. Keep `print-agent/` as source of truth; ship **binaries**:
-
-| Phase | What | Why |
-|---|---|---|
-| **1 (next)** | PyInstaller (or Nuitka) one-file / one-folder builds: `meelmate-print-macos`, `meelmate-print-win.exe`, `meelmate-print-linux` | Fast; reuse current Python; CI build per OS |
-| **1a (landed)** | macOS arm64 onedir: `print-agent/build_macos.sh` → `dist/meelmate-print/` | Cafe Mac USB; config.yaml beside binary |
-| **1b** | Tiny first-run UI or `config.yaml` wizard + paste token (or deep-link from Admin) | Avoid CLI for owners |
-| **2** | macOS `.pkg` / Windows InnoSetup / Linux `.deb` | Double-click install + optional autostart |
-| **3 (optional)** | Rewrite agent in Go/Rust if PyInstaller size/AV false-positives hurt | Smaller native USB; only if needed |
+| Phase | What |
+|---|---|
+| **1a (landed)** | `print-agent/macos/build.sh` → `MeelMate-Print-Mac.zip` |
+| **1b** | Windows: `print-agent/windows/build.ps1` when needed |
+| **2** | Optional `.pkg` / InnoSetup later |
 
 **Not** browser print for kitchen/bill ESC/POS (no USB from web). Browser receipt stays preview/backup.
 
-Bundled app needs: libusb (USB) on each OS; Windows may need Zadig/WinUSB once per printer; macOS may need notarization for Gatekeeper.
+Bundled app needs: libusb (USB) on each OS; Windows may need Zadig WinUSB once; macOS may need notarization for Gatekeeper.
 
-Lab keep: `python -m meelmate_print` for us. Production: download agent from Admin “Hardware” page.
+Lab: `cd print-agent/macos && python -m meelmate_print`. Production: cafe `.app` / zip.
 
 ## Out of this slice
 

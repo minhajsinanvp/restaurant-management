@@ -36,7 +36,7 @@ Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
 {
   order_number: string
   table_label: string
-  lines: Array<{ name, quantity, seat?, kitchen_note? }>
+  lines: Array<{ name, quantity, seat?, kitchen_note? }>  # kitchen_note max 40 chars
 }
 ```
 
@@ -79,7 +79,7 @@ Tenant.print_kot_on_send: bool     # default true — enqueue KOT on send-kitche
 
 ## Agent
 
-See `docs/v2/types/print-agent.md` + package `print-agent/` (+ `SHARE.md` for Win/Mac/Linux folders).
+See `docs/v2/types/print-agent.md` + `print-agent/macos/` (Windows later under `print-agent/windows/`).
 
 ## Out of this slice
 

@@ -10,9 +10,31 @@ on agentBin()
 	return agentDir() & "meelmate-print"
 end agentBin
 
-on res(name)
-	return appRoot() & "Contents/Resources/" & name
-end res
+on stopAgent()
+	set bin to agentBin()
+	do shell script "LABEL=com.meelmate.print; PLIST=\"$HOME/Library/LaunchAgents/$LABEL.plist\"; launchctl bootout \"gui/$(id -u)/$LABEL\" 2>/dev/null || true; launchctl unload \"$PLIST\" 2>/dev/null || true; pkill -f " & quoted form of bin & " 2>/dev/null || true; pkill -f /meelmate-print 2>/dev/null || true; sleep 1; exit 0"
+end stopAgent
+
+on installAgent()
+	set bin to agentBin()
+	set work to agentDir()
+	do shell script "LABEL=com.meelmate.print; PLIST=\"$HOME/Library/LaunchAgents/$LABEL.plist\"; LOG=\"$HOME/Library/Logs/MeelMate\"; BIN=" & quoted form of bin & "; WORK=" & quoted form of work & "; mkdir -p \"$HOME/Library/LaunchAgents\" \"$LOG\"; launchctl bootout \"gui/$(id -u)/$LABEL\" 2>/dev/null || true; launchctl unload \"$PLIST\" 2>/dev/null || true; cat > \"$PLIST\" <<EOF
+<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<plist version=\"1.0\"><dict>
+<key>Label</key><string>com.meelmate.print</string>
+<key>ProgramArguments</key><array>
+<string>$BIN</string><string>--transport</string><string>usb</string>
+</array>
+<key>WorkingDirectory</key><string>$WORK</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>StandardOutPath</key><string>$LOG/print-agent.log</string>
+<key>StandardErrorPath</key><string>$LOG/print-agent.err.log</string>
+</dict></plist>
+EOF
+launchctl bootstrap \"gui/$(id -u)\" \"$PLIST\" 2>/dev/null || launchctl load \"$PLIST\""
+end installAgent
 
 on run
 	try
@@ -32,13 +54,12 @@ on run
 	set choice to button returned of result
 
 	if choice is "Stop" then
-		do shell script "/bin/bash " & quoted form of res("stop_agent.sh")
+		stopAgent()
 		display dialog "MeelMate Print is stopped." buttons {"OK"} default button "OK" with title "MeelMate Print"
 		return
 	end if
 
-	-- Free USB before Test Print (background agent otherwise causes Access denied)
-	do shell script "/bin/bash " & quoted form of res("stop_agent.sh")
+	stopAgent()
 
 	try
 		set out to do shell script "cd " & quoted form of agentDir() & " && " & quoted form of agentBin() & " --transport usb --test-page"
@@ -51,6 +72,6 @@ on run
 	display dialog "Paper looks OK?" & return & return & "Start MeelMate Print in the background so kitchen and bills print automatically (also after restart)." buttons {"Not now", "Start"} default button "Start" with title "MeelMate Print"
 	if button returned of result is not "Start" then return
 
-	do shell script "/bin/bash " & quoted form of res("install_agent.sh")
+	installAgent()
 	display dialog "MeelMate Print is running in the background." & return & return & "Leave this app in Applications. Do not move it after Start." & return & return & "Use MeelMate POS as usual (send kitchen / close bill)." buttons {"OK"} default button "OK" with title "MeelMate Print"
 end run
