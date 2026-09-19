@@ -236,6 +236,44 @@ button {
   background: rgba(92, 58, 30, 0.08);
 }
 
+.print-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: 0.75rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.print-agent-badge.is-live {
+  color: #1a5c2e;
+  background: #e4f3e8;
+  border-color: #8fbf9a;
+}
+
+.print-agent-badge.is-off {
+  color: #6b3a12;
+  background: #f5ebe0;
+  border-color: #d4b896;
+}
+
+.print-agent-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.print-agent-badge.is-live .print-agent-dot {
+  box-shadow: 0 0 0 2px rgba(26, 92, 46, 0.2);
+}
+
 .login-stage {
   min-height: 100dvh;
   display: grid;

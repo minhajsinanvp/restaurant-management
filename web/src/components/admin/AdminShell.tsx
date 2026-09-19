@@ -10,6 +10,7 @@ import { brand } from "@/lib/admin/brand";
 import { clearSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
+import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -54,6 +55,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 : "…"}
             </span>
           </div>
+          <PrintAgentBadge />
         </div>
         <button
           type="button"
@@ -139,6 +141,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             className={pathname.startsWith("/admin/account") ? "is-active" : ""}
           >
             Account
+          </Link>
+          <Link
+            href="/admin/printer"
+            className={pathname.startsWith("/admin/printer") ? "is-active" : ""}
+          >
+            Printer
           </Link>
           <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
             Sign out

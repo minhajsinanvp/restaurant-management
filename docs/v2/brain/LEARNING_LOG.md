@@ -1,5 +1,10 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Admin printer live badge
+
+- Shop Admin: topbar **Printer live / offline** badge + `/admin/printer` page polls `GET /print-jobs/agents/` (`is_online`).
+- Types: `print-agent.md`.
+
 ## 2026-09-19 — macos/ slimmed to build + config
 
 - Kept only what build/runtime need: source, `build.sh`, `config.yaml`, applescript UI, `requirements.txt`.

@@ -70,7 +70,7 @@ usb:
 
 Cafe UX: Mac **MeelMate Print.app**. Build: `print-agent/macos/build.sh`.
 
-Zip the folder for cafes. Heartbeat: agent POSTs every `heartbeat_seconds`; Admin/API `GET .../print-jobs/agents/` → `is_online`.
+Zip the folder for cafes. Heartbeat: agent POSTs every `heartbeat_seconds`; Admin UI **Printer** nav + topbar badge (`GET .../print-jobs/agents/` → `is_online`, live if `last_seen` within ~45s).
 
 ### Bluetooth pairing (macOS)
 
