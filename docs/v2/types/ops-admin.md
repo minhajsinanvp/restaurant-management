@@ -8,10 +8,10 @@ Danvelo staff create trial shops and hand owners a login. Not Django admin. Not 
 
 ## Client
 
-Shop admin app (`admin/`) routes:
+Shop admin app (`web/`) routes:
 
-- `/ops/login` — email + password (no shop code)
-- `/ops` — create shop + list trials
+- `/superadmin/login` — username + password (no shop code)
+- `/superadmin` — create shop + list trials
 
 Session keys (separate from shop admin):
 

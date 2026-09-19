@@ -1,0 +1,461 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { AdminShell } from "@/components/admin/AdminShell";
+import { api, ApiError } from "@/lib/admin/api";
+import type { StockItem } from "@/lib/admin/types";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+
+type SupplierOpt = { id: string; name: string; code: string };
+
+type LineDraft = {
+  key: string;
+  stock_item_id: string;
+  qty_ordered: string;
+  unit_cost: string;
+};
+
+type PoLine = {
+  id: string;
+  stock_item_id: string;
+  stock_item_name: string;
+  stock_item_sku: string;
+  stock_item_unit: string;
+  qty_ordered: string;
+  qty_received: string;
+  qty_remaining: string;
+  unit_cost: string | null;
+};
+
+type PurchaseOrder = {
+  id: string;
+  number: string;
+  status: string;
+  supplier_id: string;
+  supplier_name: string;
+  supplier_code: string;
+  expected_at: string | null;
+  notes: string;
+  reference: string;
+  ordered_at: string | null;
+  line_count: number;
+  lines: PoLine[];
+  created_at: string;
+};
+
+function newLine(stockId = ""): LineDraft {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    stock_item_id: stockId,
+    qty_ordered: "",
+    unit_cost: "",
+  };
+}
+
+function formatWhen(iso: string | null) {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
+export default function PurchaseOrdersPage() {
+  const router = useRouter();
+  const session = useAdminSession();
+  const [items, setItems] = useState<StockItem[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
+  const [rows, setRows] = useState<PurchaseOrder[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [supplierId, setSupplierId] = useState("");
+  const [expectedAt, setExpectedAt] = useState("");
+  const [reference, setReference] = useState("");
+  const [notes, setNotes] = useState("");
+  const [lines, setLines] = useState<LineDraft[]>([newLine()]);
+
+  const openRows = useMemo(
+    () => rows.filter((r) => r.status === "ordered" || r.status === "partial"),
+    [rows],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams({ limit: "50" });
+      if (statusFilter) qs.set("status", statusFilter);
+      const [stock, vendorList, pos] = await Promise.all([
+        api<StockItem[]>("/inventory/items/"),
+        api<SupplierOpt[]>("/inventory/suppliers/?active=1"),
+        api<PurchaseOrder[]>(`/inventory/purchase-orders/?${qs}`),
+      ]);
+      setItems(stock);
+      setSuppliers(vendorList);
+      setRows(pos);
+      setSupplierId((prev) => prev || vendorList[0]?.id || "");
+      setLines((prev) => {
+        if (prev.length === 1 && !prev[0].stock_item_id && stock[0]) {
+          return [{ ...prev[0], stock_item_id: stock[0].id }];
+        }
+        return prev;
+      });
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Load failed");
+    }
+  }, [router, statusFilter]);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/admin/login");
+      return;
+    }
+    void load();
+  }, [load, router, session.ready, session.token]);
+
+  function updateLine(key: string, patch: Partial<LineDraft>) {
+    setLines((prev) =>
+      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
+    );
+  }
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!supplierId) {
+      setError("Pick a supplier");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const payloadLines = lines
+        .filter((l) => l.stock_item_id && l.qty_ordered)
+        .map((l) => {
+          const row: {
+            stock_item_id: string;
+            qty_ordered: string;
+            unit_cost?: string | null;
+          } = {
+            stock_item_id: l.stock_item_id,
+            qty_ordered: l.qty_ordered,
+          };
+          if (l.unit_cost.trim() !== "") row.unit_cost = l.unit_cost;
+          return row;
+        });
+      if (payloadLines.length === 0) {
+        setError("Add at least one line");
+        return;
+      }
+      const created = await api<PurchaseOrder>("/inventory/purchase-orders/", {
+        method: "POST",
+        body: {
+          supplier_id: supplierId,
+          expected_at: expectedAt || null,
+          reference: reference.trim(),
+          notes: notes.trim(),
+          lines: payloadLines,
+        },
+      });
+      setNote(`Created ${created.number} (draft)`);
+      setExpectedAt("");
+      setReference("");
+      setNotes("");
+      setLines([newLine(items[0]?.id || "")]);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function markOrdered(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const po = await api<PurchaseOrder>(
+        `/inventory/purchase-orders/${id}/order/`,
+        { method: "POST", body: {} },
+      );
+      setNote(`${po.number} marked ordered`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Order failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelPo(id: string) {
+    if (!window.confirm("Cancel this PO?")) return;
+    setBusy(true);
+    try {
+      const po = await api<PurchaseOrder>(
+        `/inventory/purchase-orders/${id}/cancel/`,
+        { method: "POST", body: {} },
+      );
+      setNote(`${po.number} cancelled`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Cancel failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminShell>
+      <h1>Purchase orders</h1>
+      <p className="muted">
+        Draft → mark ordered → receive against the PO on{" "}
+        <a href="/admin/receive">Receive</a>. Partial deliveries supported.
+      </p>
+      {error ? <div className="error">{error}</div> : null}
+      {note ? <p className="muted">{note}</p> : null}
+
+      {openRows.length > 0 ? (
+        <p className="muted" style={{ marginTop: "0.5rem" }}>
+          Open for receive: {openRows.map((p) => p.number).join(", ")}
+        </p>
+      ) : null}
+
+      <section className="panel" style={{ marginTop: "1rem" }}>
+        <h2>New PO (draft)</h2>
+        <form onSubmit={onCreate}>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="supplier">Supplier</label>
+              <select
+                id="supplier"
+                value={supplierId}
+                onChange={(e) => setSupplierId(e.target.value)}
+                disabled={busy || suppliers.length === 0}
+                required
+              >
+                {suppliers.length === 0 ? (
+                  <option value="">Add suppliers first</option>
+                ) : null}
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="expected">Expected date</label>
+              <input
+                id="expected"
+                type="date"
+                value={expectedAt}
+                onChange={(e) => setExpectedAt(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="ref">Reference / quote #</label>
+              <input
+                id="ref"
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="notes">Notes</label>
+              <input
+                id="notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+          </div>
+
+          <h3 style={{ marginTop: "1rem" }}>Lines</h3>
+          {lines.map((line) => (
+            <div
+              key={line.key}
+              className="grid-2"
+              style={{ marginBottom: "0.5rem", alignItems: "end" }}
+            >
+              <div className="field">
+                <label>Stock item</label>
+                <select
+                  value={line.stock_item_id}
+                  onChange={(e) =>
+                    updateLine(line.key, { stock_item_id: e.target.value })
+                  }
+                  disabled={busy}
+                >
+                  {items.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name} ({i.sku}) · {i.unit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Qty ordered</label>
+                <input
+                  value={line.qty_ordered}
+                  onChange={(e) =>
+                    updateLine(line.key, { qty_ordered: e.target.value })
+                  }
+                  inputMode="decimal"
+                  disabled={busy}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Unit cost (optional)</label>
+                <input
+                  value={line.unit_cost}
+                  onChange={(e) =>
+                    updateLine(line.key, { unit_cost: e.target.value })
+                  }
+                  inputMode="decimal"
+                  disabled={busy}
+                />
+              </div>
+              <div>
+                {lines.length > 1 ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={() =>
+                      setLines((prev) => prev.filter((l) => l.key !== line.key))
+                    }
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => setLines((prev) => [...prev, newLine(items[0]?.id || "")])}
+            >
+              Add line
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              Create draft
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel" style={{ marginTop: "1.25rem" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <h2 style={{ margin: 0 }}>Orders</h2>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter status"
+          >
+            <option value="">All</option>
+            <option value="draft">Draft</option>
+            <option value="ordered">Ordered</option>
+            <option value="partial">Partial</option>
+            <option value="received">Received</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        {rows.length === 0 ? (
+          <p className="muted">No purchase orders yet.</p>
+        ) : (
+          <ul className="lines" style={{ marginTop: "0.75rem" }}>
+            {rows.map((po) => (
+              <li
+                key={po.id}
+                style={{
+                  flexDirection: "column",
+                  alignItems: "stretch",
+                  gap: "0.35rem",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span>
+                    <strong>{po.number}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {po.status} · {po.supplier_name} · {po.line_count}{" "}
+                      line(s)
+                      {po.expected_at ? ` · due ${po.expected_at}` : ""}
+                    </span>
+                  </span>
+                  <span style={{ display: "flex", gap: "0.35rem" }}>
+                    {po.status === "draft" ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        onClick={() => void markOrdered(po.id)}
+                      >
+                        Mark ordered
+                      </button>
+                    ) : null}
+                    {po.status === "draft" || po.status === "ordered" ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void cancelPo(po.id)}
+                      >
+                        Cancel
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+                <ul className="lines muted" style={{ margin: 0 }}>
+                  {po.lines.map((l) => (
+                    <li key={l.id}>
+                      <span>
+                        {l.qty_ordered} {l.stock_item_unit} {l.stock_item_name}{" "}
+                        · recv {l.qty_received} · left {l.qty_remaining}
+                        {l.unit_cost ? ` · ₹${l.unit_cost}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <span className="muted" style={{ fontSize: "0.85rem" }}>
+                  Created {formatWhen(po.created_at)}
+                  {po.ordered_at ? ` · ordered ${formatWhen(po.ordered_at)}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </AdminShell>
+  );
+}

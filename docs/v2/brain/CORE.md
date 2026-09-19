@@ -85,13 +85,19 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Occupy on order create refuses active booked hold; free (or re-reserve) when idle
 - Admin edit/soft-delete; refuse remove while open ticket
 
+## POS / KDS / shop admin / superadmin
+
+- Package: **`web/`** — one Next.js app, Docker service `web` on **:3000**
+- Shop: `/pos` · `/kds` · `/admin`
+- MeelMate: `/superadmin`
+- Types: `docs/v2/types/shop-admin.md`, `docs/v2/types/ops-admin.md`, `docs/v2/types/pos.md`, `docs/v2/types/kds.md`
+
 ## POS (staff client)
 
-- Package: `pos/` — Next.js App Router
-- Types: `docs/v2/types/pos.md`
+- Routes under `/pos` (login · floor · ticket)
 - Auth: `POST /api/v1/auth/login/` → DRF Token; `POST /auth/password/` self-serve change
 - Screens: login · floor · ticket (add / seat / send-kitchen / split bill / split pay / close)
-- Ticket route: `/ticket/[orderId]`; legacy `/table/...` redirects
+- Ticket route: `/pos/ticket/[orderId]`; legacy `/pos/table/...` redirects
 - Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
 - Variant picker on ticket when item has 2+ sizes
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
@@ -99,19 +105,18 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 ## Shop admin
 
-- Package: `admin/` — Next.js on port **3001**
-- Types: `docs/v2/types/shop-admin.md`, `docs/v2/types/onboarding.md`, `docs/v2/types/ops-admin.md`
-- Home `/` — trial onboarding checklist (auto-detect steps + dismiss)
-- `/ops/login` + `/ops` — Danvelo superadmin creates trial shops + owner credentials
+- Routes under `/admin` — tables + menu + onboarding (`onboarding.md`)
 - Tables create + edit + block/unblock; catalog + variants + inventory + staff
-- Branches `/branches`; Inventory, Staff, Reports screens
+- Branches `/admin/branches`; Inventory, Staff, Reports
 - API: `GET/POST /api/v1/onboarding/` (+ dismiss/restore)
+
+## Superadmin
+
+- `/superadmin/login` + `/superadmin` — create 14-day trials + owner credentials (`ops-admin.md`)
 
 ## KDS
 
-- Package: `kds/` — Next.js on port **3002**
-- Types: `docs/v2/types/kds.md`
-- Board polls `/orders/kds/`; bump line preparing → ready → served
+- Routes under `/kds` — kitchen tickets, poll, bump preparing→ready→served
 
 ## Reporting
 

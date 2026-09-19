@@ -1,0 +1,283 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+
+import { api, ApiError } from "@/lib/admin/api";
+import { brand } from "@/lib/admin/brand";
+import { clearOpsSession } from "@/lib/admin/ops-session";
+import { useOpsSession } from "@/lib/admin/useOpsSession";
+
+type ShopRow = {
+  id: string;
+  slug: string;
+  name: string;
+  status: string;
+  owner_email: string | null;
+  days_left: number | null;
+  trial_ends_at: string | null;
+  created_at: string;
+};
+
+type Created = {
+  tenant: ShopRow;
+  login: { shop_code: string; email: string; password: string };
+};
+
+export default function OpsHomePage() {
+  const router = useRouter();
+  const session = useOpsSession();
+  const [shops, setShops] = useState<ShopRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [created, setCreated] = useState<Created | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await api<ShopRow[]>("/ops/tenants/", { sessionKind: "ops", slug: null });
+      setShops(rows);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not load shops");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/superadmin/login");
+      return;
+    }
+    void load();
+  }, [session.ready, session.token, router, load]);
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const body: Record<string, string> = {
+        name: name.trim(),
+        slug: slug.trim().toLowerCase(),
+        owner_email: ownerEmail.trim().toLowerCase(),
+      };
+      if (password.trim()) body.password = password.trim();
+      const data = await api<Created>("/ops/tenants/", {
+        method: "POST",
+        sessionKind: "ops",
+        slug: null,
+        body,
+      });
+      setCreated(data);
+      setName("");
+      setSlug("");
+      setOwnerEmail("");
+      setPassword("");
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPassword(shop: ShopRow) {
+    const next = window.prompt(`New password for ${shop.owner_email || shop.slug} (blank = generate)`);
+    if (next === null) return;
+    setBusy(true);
+    try {
+      const data = await api<{ login: Created["login"] }>(
+        `/ops/tenants/${shop.id}/owner-password/`,
+        {
+          method: "POST",
+          sessionKind: "ops",
+          slug: null,
+          body: next.trim() ? { password: next.trim() } : {},
+        },
+      );
+      setCreated({ tenant: shop, login: data.login });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Reset failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function logout() {
+    clearOpsSession();
+    router.replace("/superadmin/login");
+  }
+
+  if (!session.ready || !session.token) {
+    return <div className="login-stage muted">Loading…</div>;
+  }
+
+  const ownerLoginHref = created
+    ? `/admin/login?slug=${encodeURIComponent(created.login.shop_code)}&email=${encodeURIComponent(created.login.email)}`
+    : "";
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <Image src={brand.logoSrc} alt="" width={36} height={36} />
+          <div>
+            <strong>Danvelo ops</strong>
+            <span>{session.user?.email || "—"}</span>
+          </div>
+        </div>
+        <nav className="nav">
+          <Link href="/superadmin" className="is-active">
+            Shops
+          </Link>
+          <button type="button" className="btn btn-ghost" onClick={logout}>
+            Sign out
+          </button>
+        </nav>
+      </header>
+
+      <main className="main">
+        <section className="panel">
+          <h1>New trial shop</h1>
+          <p className="muted">
+            Creates a 14-day trial, sample menu, and an owner login for shop admin / POS.
+          </p>
+          {error ? <div className="error">{error}</div> : null}
+          <form onSubmit={onCreate}>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="shop-name">Shop name</label>
+                <input
+                  id="shop-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Harbor Cafe"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="shop-slug">Shop code</label>
+                <input
+                  id="shop-slug"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="harbor"
+                  autoComplete="off"
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="owner-email">Owner email</label>
+                <input
+                  id="owner-email"
+                  type="email"
+                  value={ownerEmail}
+                  onChange={(e) => setOwnerEmail(e.target.value)}
+                  placeholder="owner@harbor.test"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="owner-pass">Owner password (optional)</label>
+                <input
+                  id="owner-pass"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Leave blank to generate"
+                  autoComplete="new-password"
+                />
+              </div>
+            </div>
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {busy ? "Creating…" : "Create trial shop"}
+            </button>
+          </form>
+        </section>
+
+        {created ? (
+          <section className="panel" style={{ marginTop: "1rem" }}>
+            <h2>Give this to the shop owner</h2>
+            <p className="muted">Password is shown once. Copy it now.</p>
+            <dl className="cred-list">
+              <div>
+                <dt>Shop code</dt>
+                <dd>
+                  <code>{created.login.shop_code}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>
+                  <code>{created.login.email}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Password</dt>
+                <dd>
+                  <code>{created.login.password}</code>
+                </dd>
+              </div>
+            </dl>
+            <p>
+              <Link className="btn btn-primary" href={ownerLoginHref}>
+                Open shop admin with this shop
+              </Link>
+            </p>
+          </section>
+        ) : null}
+
+        <section className="panel" style={{ marginTop: "1rem" }}>
+          <h2>Shops</h2>
+          {shops.length === 0 ? (
+            <p className="muted">No shops yet.</p>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th>Owner</th>
+                  <th>Trial</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {shops.map((shop) => (
+                  <tr key={shop.id}>
+                    <td>
+                      <code>{shop.slug}</code>
+                    </td>
+                    <td>{shop.name}</td>
+                    <td>{shop.status}</td>
+                    <td>{shop.owner_email || "—"}</td>
+                    <td>
+                      {shop.days_left != null ? `${shop.days_left}d left` : "—"}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => resetPassword(shop)}
+                      >
+                        Reset owner password
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

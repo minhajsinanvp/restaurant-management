@@ -17,9 +17,8 @@ backend/
     subscriptions/  # SaaS plan/trial (later)
     catalog/ inventory/ billing/ orders/ tables/
     hr/ biometric/ waste/ reporting/
-pos/                # Next.js staff POS (login / floor / ticket)
-admin/              # Next.js shop admin (tables / menu) — :3001
-kds/                # Next.js kitchen display — :3002
+pos/ admin/ kds/  # legacy packages — UI lives in web/
+web/                # Next.js: /pos /kds /admin /superadmin (:3000, Docker `web`)
 ```
 
 ## Module template (every app)

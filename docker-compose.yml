@@ -40,5 +40,16 @@ services:
       redis:
         condition: service_started
 
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://127.0.0.1:8000/api/v1}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
 volumes:
   meelmate_pg:

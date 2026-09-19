@@ -1,0 +1,60 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import { api, ApiError } from "@/lib/admin/api";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+
+type LowStockSummary = {
+  count: number;
+  sample_names: string[];
+};
+
+export function LowStockBanner() {
+  const session = useAdminSession();
+  const [summary, setSummary] = useState<LowStockSummary | null>(null);
+
+  const load = useCallback(async () => {
+    if (!session.token) {
+      setSummary(null);
+      return;
+    }
+    try {
+      const data = await api<LowStockSummary>("/inventory/low-stock/summary/");
+      setSummary(data);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setSummary(null);
+        return;
+      }
+      /* non-blocking — banner is best-effort */
+    }
+  }, [session.token]);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    void load();
+  }, [load, session.ready]);
+
+  if (!summary || summary.count <= 0) return null;
+
+  const sample =
+    summary.sample_names.length > 0
+      ? summary.sample_names.join(" · ")
+      : "Check inventory";
+
+  return (
+    <div className="alert-banner" role="status">
+      <div>
+        <strong>
+          Low stock · {summary.count} item{summary.count === 1 ? "" : "s"}
+        </strong>
+        <span className="muted"> {sample}</span>
+      </div>
+      <Link href="/admin/inventory" className="btn btn-ghost">
+        Restock
+      </Link>
+    </div>
+  );
+}

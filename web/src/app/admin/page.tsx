@@ -1,0 +1,220 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+
+import { AdminShell } from "@/components/admin/AdminShell";
+import { api, ApiError } from "@/lib/admin/api";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+
+type OnboardingStep = {
+  key: string;
+  title: string;
+  done: boolean;
+  optional: boolean;
+  href: string;
+  hint: string;
+};
+
+type OnboardingStatus = {
+  show: boolean;
+  dismissed: boolean;
+  all_required_done: boolean;
+  completed_required: number;
+  total_required: number;
+  trial_status: string;
+  trial_ends_at: string | null;
+  days_left: number | null;
+  steps: OnboardingStep[];
+};
+
+export default function SetupHomePage() {
+  const router = useRouter();
+  const session = useAdminSession();
+  const [status, setStatus] = useState<OnboardingStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<OnboardingStatus>("/onboarding/");
+      setStatus(data);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Load failed");
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/admin/login");
+      return;
+    }
+    void load();
+  }, [load, router, session.ready, session.token]);
+
+  async function dismiss() {
+    setBusy(true);
+    try {
+      const data = await api<OnboardingStatus>("/onboarding/dismiss/", {
+        method: "POST",
+        body: {},
+      });
+      setStatus(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Dismiss failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restore() {
+    setBusy(true);
+    try {
+      const data = await api<OnboardingStatus>("/onboarding/restore/", {
+        method: "POST",
+        body: {},
+      });
+      setStatus(data);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Restore failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminShell>
+      <h1>Setup</h1>
+      <p className="muted">
+        Get your shop ready for the first sale. Steps update automatically as you
+        work.
+      </p>
+      {error ? <div className="error">{error}</div> : null}
+
+      {!status ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <>
+          <section className="panel" style={{ marginTop: "1rem" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: "1rem",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0 }}>
+                  {status.all_required_done
+                    ? "Shop is ready"
+                    : `Checklist · ${status.completed_required}/${status.total_required}`}
+                </h2>
+                <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+                  Status: {status.trial_status}
+                  {status.days_left != null
+                    ? ` · ${status.days_left} day(s) left on trial`
+                    : ""}
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                {status.dismissed ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => void restore()}
+                  >
+                    Show setup again
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={() => void dismiss()}
+                  >
+                    Dismiss
+                  </button>
+                )}
+                <Link href="/admin/tables" className="btn btn-primary">
+                  Go to tables
+                </Link>
+              </div>
+            </div>
+          </section>
+
+          {status.show || status.dismissed ? (
+            <section className="panel" style={{ marginTop: "1rem" }}>
+              <h2>Steps</h2>
+              {!status.show && status.dismissed ? (
+                <p className="muted">Checklist hidden — restore to see progress.</p>
+              ) : null}
+              <ul className="lines" style={{ marginTop: "0.75rem" }}>
+                {status.steps.map((step) => (
+                  <li
+                    key={step.key}
+                    style={{
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                      gap: "0.25rem",
+                      opacity: status.show ? 1 : 0.55,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: "0.75rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span>
+                        <strong>
+                          {step.done ? "✓" : "○"} {step.title}
+                        </strong>
+                        {step.optional ? (
+                          <span className="muted"> · optional</span>
+                        ) : null}
+                      </span>
+                      {step.href ? (
+                        <Link href={`/admin${step.href}`} className="btn btn-ghost">
+                          {step.done ? "Open" : "Do this"}
+                        </Link>
+                      ) : (
+                        <span className="muted" style={{ fontSize: "0.9rem" }}>
+                          Use POS (/pos)
+                        </span>
+                      )}
+                    </div>
+                    <span className="muted" style={{ fontSize: "0.85rem" }}>
+                      {step.hint}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          <section className="panel" style={{ marginTop: "1rem" }}>
+            <h2>Quick links</h2>
+            <p className="muted" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+              <Link href="/admin/menu">Menu</Link>
+              <Link href="/admin/staff">Staff</Link>
+              <Link href="/admin/inventory">Inventory</Link>
+              <Link href="/admin/reports">Reports</Link>
+            </p>
+          </section>
+        </>
+      )}
+    </AdminShell>
+  );
+}

@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — One frontend (`web/`)
+
+- Single Next.js + Docker service `web` :3000.
+- Shop: `/pos` `/kds` `/admin`. MeelMate: `/superadmin`.
+- Hub `/`. Stop systemd pos/admin/kds; Caddy → `:3000`.
+- Legacy `pos/` `admin/` `kds/` packages kept on disk, not the live UI.
+
 ## 2026-09-19 — Platform ops (create trial shops)
 
 - Superadmin UI at Admin `/ops/login` (no shop code) — `User.is_superuser`.

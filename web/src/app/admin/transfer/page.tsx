@@ -1,0 +1,377 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { AdminShell } from "@/components/admin/AdminShell";
+import { api, ApiError } from "@/lib/admin/api";
+import { getSession } from "@/lib/admin/session";
+import type { StockItem } from "@/lib/admin/types";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+
+type BranchOpt = {
+  id: string;
+  code: string;
+  name: string;
+  is_default: boolean;
+  is_active: boolean;
+};
+
+type LineDraft = {
+  key: string;
+  stock_item_id: string;
+  qty: string;
+};
+
+type TransferRow = {
+  id: string;
+  number: string;
+  from_branch_code: string;
+  from_branch_name: string;
+  to_branch_code: string;
+  to_branch_name: string;
+  notes: string;
+  transferred_at: string;
+  line_count: number;
+  lines: {
+    id: string;
+    from_stock_item_name: string;
+    from_stock_item_sku: string;
+    from_stock_item_unit: string;
+    qty: string;
+  }[];
+};
+
+function newLine(stockId = ""): LineDraft {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    stock_item_id: stockId,
+    qty: "",
+  };
+}
+
+function formatWhen(iso: string) {
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
+export default function TransferPage() {
+  const router = useRouter();
+  const session = useAdminSession();
+  const [branches, setBranches] = useState<BranchOpt[]>([]);
+  const [fromId, setFromId] = useState("");
+  const [toId, setToId] = useState("");
+  const [sourceItems, setSourceItems] = useState<StockItem[]>([]);
+  const [rows, setRows] = useState<TransferRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [lines, setLines] = useState<LineDraft[]>([newLine()]);
+
+  const loadTransfers = useCallback(async () => {
+    const list = await api<TransferRow[]>("/inventory/transfers/?scope=all&limit=50");
+    setRows(list);
+  }, []);
+
+  const loadSourceStock = useCallback(async (branchId: string) => {
+    if (!branchId) {
+      setSourceItems([]);
+      return;
+    }
+    const stock = await api<StockItem[]>(
+      `/inventory/items/?branch=${encodeURIComponent(branchId)}`,
+    );
+    setSourceItems(stock);
+    setLines((prev) => {
+      const first = stock[0]?.id || "";
+      if (prev.length === 1 && !prev[0].qty) {
+        return [{ ...prev[0], stock_item_id: first }];
+      }
+      return prev.map((l) =>
+        stock.some((s) => s.id === l.stock_item_id)
+          ? l
+          : { ...l, stock_item_id: first },
+      );
+    });
+  }, []);
+
+  const bootstrap = useCallback(async () => {
+    try {
+      const list = await api<BranchOpt[]>("/branches/");
+      setBranches(list);
+      const saved = getSession().branchId;
+      const from =
+        list.find((b) => b.id === saved)?.id ||
+        list.find((b) => b.is_default)?.id ||
+        list[0]?.id ||
+        "";
+      const to =
+        list.find((b) => b.id !== from)?.id || list[1]?.id || list[0]?.id || "";
+      setFromId(from);
+      setToId(to);
+      if (from) await loadSourceStock(from);
+      await loadTransfers();
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Load failed");
+    }
+  }, [loadSourceStock, loadTransfers, router]);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/admin/login");
+      return;
+    }
+    void bootstrap();
+  }, [bootstrap, router, session.ready, session.token]);
+
+  async function onFromChange(next: string) {
+    setFromId(next);
+    setBusy(true);
+    try {
+      await loadSourceStock(next);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Load stock failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateLine(key: string, patch: Partial<LineDraft>) {
+    setLines((prev) =>
+      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
+    );
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      if (!fromId || !toId) {
+        setError("Pick from and to branches");
+        return;
+      }
+      if (fromId === toId) {
+        setError("From and to branches must differ");
+        return;
+      }
+      const payloadLines = lines
+        .filter((l) => l.stock_item_id && l.qty)
+        .map((l) => ({ stock_item_id: l.stock_item_id, qty: l.qty }));
+      if (payloadLines.length === 0) {
+        setError("Add at least one line with qty");
+        return;
+      }
+      const created = await api<TransferRow>("/inventory/transfers/", {
+        method: "POST",
+        body: {
+          from_branch_id: fromId,
+          to_branch_id: toId,
+          notes: notes.trim(),
+          lines: payloadLines,
+        },
+      });
+      setNote(
+        `Posted ${created.number}: ${created.from_branch_code} → ${created.to_branch_code}`,
+      );
+      setNotes("");
+      setLines([newLine(sourceItems[0]?.id || "")]);
+      await loadSourceStock(fromId);
+      await loadTransfers();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Transfer failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminShell>
+      <h1>Stock transfer</h1>
+      <p className="muted">
+        Move qty between shops. Dest SKU created automatically if missing. Needs 2+
+        active branches.
+      </p>
+      {error ? <div className="error">{error}</div> : null}
+      {note ? <p className="muted">{note}</p> : null}
+
+      {branches.length < 2 ? (
+        <section className="panel" style={{ marginTop: "1rem" }}>
+          <p className="muted">
+            Only one branch — create another under Branches (plan feature{" "}
+            <code>tenant.branches</code>) before transferring.
+          </p>
+        </section>
+      ) : (
+        <section className="panel" style={{ marginTop: "1rem" }}>
+          <h2>New transfer</h2>
+          <form onSubmit={onSubmit}>
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="from">From</label>
+                <select
+                  id="from"
+                  value={fromId}
+                  disabled={busy}
+                  onChange={(e) => void onFromChange(e.target.value)}
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="to">To</label>
+                <select
+                  id="to"
+                  value={toId}
+                  disabled={busy}
+                  onChange={(e) => setToId(e.target.value)}
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="notes">Notes</label>
+              <input
+                id="notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+
+            <h3 style={{ marginTop: "1rem" }}>Lines (source stock)</h3>
+            {sourceItems.length === 0 ? (
+              <p className="muted">No stock items on source branch.</p>
+            ) : (
+              lines.map((line, idx) => (
+                <div
+                  key={line.key}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "2fr 1fr auto",
+                    gap: "0.5rem",
+                    alignItems: "end",
+                    marginBottom: "0.5rem",
+                  }}
+                >
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    {idx === 0 ? <label>Item</label> : null}
+                    <select
+                      value={line.stock_item_id}
+                      disabled={busy}
+                      onChange={(e) =>
+                        updateLine(line.key, { stock_item_id: e.target.value })
+                      }
+                      required
+                    >
+                      {sourceItems.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name} ({i.sku}) · {i.qty_on_hand} {i.unit}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    {idx === 0 ? <label>Qty</label> : null}
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0.001"
+                      value={line.qty}
+                      onChange={(e) => updateLine(line.key, { qty: e.target.value })}
+                      required
+                      disabled={busy}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy || lines.length <= 1}
+                    onClick={() =>
+                      setLines((prev) => prev.filter((l) => l.key !== line.key))
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || sourceItems.length === 0}
+                onClick={() =>
+                  setLines((prev) => [...prev, newLine(sourceItems[0]?.id || "")])
+                }
+              >
+                Add line
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || sourceItems.length === 0}
+              >
+                Post transfer
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section className="panel" style={{ marginTop: "1rem" }}>
+        <h2>Recent transfers</h2>
+        {rows.length === 0 ? (
+          <p className="muted">No transfers yet.</p>
+        ) : (
+          <ul className="lines">
+            {rows.map((r) => (
+              <li
+                key={r.id}
+                style={{ flexDirection: "column", alignItems: "stretch" }}
+              >
+                <span>
+                  <strong>{r.number}</strong>
+                  <span className="muted">
+                    {" "}
+                    · {r.from_branch_code} → {r.to_branch_code} ·{" "}
+                    {formatWhen(r.transferred_at)}
+                    {r.notes ? ` · ${r.notes}` : ""}
+                    {` · ${r.line_count} line(s)`}
+                  </span>
+                </span>
+                <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
+                  {r.lines.map((l) => (
+                    <li key={l.id} className="muted">
+                      {l.from_stock_item_name}: {l.qty} {l.from_stock_item_unit}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </AdminShell>
+  );
+}

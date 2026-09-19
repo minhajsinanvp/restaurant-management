@@ -1,0 +1,275 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { AdminShell } from "@/components/admin/AdminShell";
+import { api, ApiError } from "@/lib/admin/api";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+
+type StaffUser = {
+  id: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  date_joined: string;
+};
+
+const ROLES = [
+  { value: "waiter", label: "Waiter" },
+  { value: "kitchen", label: "Kitchen" },
+  { value: "cashier", label: "Cashier" },
+  { value: "staff", label: "Staff" },
+  { value: "manager", label: "Manager" },
+];
+
+export default function StaffPage() {
+  const router = useRouter();
+  const session = useAdminSession();
+  const [rows, setRows] = useState<StaffUser[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState("waiter");
+  const [resetUser, setResetUser] = useState<StaffUser | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<StaffUser[]>("/staff/");
+      setRows(data);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Load failed");
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/admin/login");
+      return;
+    }
+    void load();
+  }, [load, router, session.ready, session.token]);
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await api("/staff/", {
+        method: "POST",
+        body: { email: email.trim(), password, role },
+      });
+      setEmail("");
+      setPassword("");
+      setRole("waiter");
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleActive(user: StaffUser) {
+    if (user.email === session.user?.email) {
+      setError("Cannot change your own active status");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await api(`/staff/${user.id}/active/`, {
+        method: "POST",
+        body: { is_active: !user.is_active },
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onResetPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!resetUser) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await api(`/staff/${resetUser.id}/password/`, {
+        method: "POST",
+        body: { password: resetPassword },
+      });
+      setNote(`Password updated for ${resetUser.email}`);
+      setResetUser(null);
+      setResetPassword("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Password reset failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminShell>
+      <div className="grid-2">
+        <section className="panel">
+          <h1>Staff</h1>
+          <p className="muted">
+            Logins for POS / KDS. Same shop code · their email · password.
+          </p>
+          {error ? <div className="error">{error}</div> : null}
+          {note ? (
+            <div
+              className="panel"
+              style={{ marginBottom: "1rem", background: "#dff3ec", color: "var(--mint)" }}
+            >
+              {note}
+            </div>
+          ) : null}
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.email}</td>
+                  <td>{u.role}</td>
+                  <td>{u.is_active ? "active" : "off"}</td>
+                  <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    {u.role === "owner" ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busy}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                          onClick={() => void toggleActive(u)}
+                        >
+                          {u.is_active ? "Deactivate" : "Activate"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
+                          onClick={() => {
+                            setResetUser(u);
+                            setResetPassword("");
+                            setNote(null);
+                            setError(null);
+                          }}
+                        >
+                          Set password
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {resetUser ? (
+            <form onSubmit={onResetPassword} style={{ marginTop: "1.25rem" }}>
+              <h2>Set password · {resetUser.email}</h2>
+              <p className="muted">Min 8 characters. Forces re-login on POS/KDS.</p>
+              <div className="field">
+                <label htmlFor="reset-password">New password</label>
+                <input
+                  id="reset-password"
+                  type="password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button className="btn btn-primary" type="submit" disabled={busy}>
+                  Save password
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setResetUser(null);
+                    setResetPassword("");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : null}
+        </section>
+
+        <section className="panel">
+          <h2>Add staff</h2>
+          <form onSubmit={onCreate}>
+            <div className="field">
+              <label htmlFor="email">Email</label>
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="password">Password</label>
+              <input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={8}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="role">Role</label>
+              <select
+                id="role"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                {ROLES.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              Create login
+            </button>
+          </form>
+        </section>
+      </div>
+    </AdminShell>
+  );
+}

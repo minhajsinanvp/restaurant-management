@@ -1,0 +1,31 @@
+export type KdsUser = { id: string; email: string; role: string };
+
+const KEYS = {
+  slug: "meelmate.kds.tenant_slug",
+  token: "meelmate.kds.token",
+  user: "meelmate.kds.user",
+} as const;
+
+export function getSession() {
+  if (typeof window === "undefined") {
+    return { slug: null as string | null, token: null as string | null, user: null as KdsUser | null };
+  }
+  const raw = localStorage.getItem(KEYS.user);
+  return {
+    slug: localStorage.getItem(KEYS.slug),
+    token: localStorage.getItem(KEYS.token),
+    user: raw ? (JSON.parse(raw) as KdsUser) : null,
+  };
+}
+
+export function setSession(slug: string, token: string, user: KdsUser) {
+  localStorage.setItem(KEYS.slug, slug);
+  localStorage.setItem(KEYS.token, token);
+  localStorage.setItem(KEYS.user, JSON.stringify(user));
+}
+
+export function clearSession() {
+  localStorage.removeItem(KEYS.slug);
+  localStorage.removeItem(KEYS.token);
+  localStorage.removeItem(KEYS.user);
+}

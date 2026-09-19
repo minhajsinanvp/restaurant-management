@@ -11,9 +11,7 @@ Scratch rebuild on orphan branch `v2/foundation`. Same product brand (**MeelMate
 - Config: `backend/config/local_settings.py` (gitignored; Postgres — copy from `*.example.py`)
 - Logo: `brand/meelmate-logo.png`
 - Backend: `backend/` (Django + DRF `/api/v1/`)
-- POS: `pos/` (staff floor — `:3000`, see `pos/README.md`)
-- Admin: `admin/` (tables + menu — `:3001`, see `admin/README.md`)
-- KDS: `kds/` (kitchen board — `:3002`, see `kds/README.md`)
+- Frontend: `web/` (one app: `/pos` `/kds` `/admin` `/superadmin` — Docker `web` `:3000`)
 - Print agent: `print-agent/` (cafe USB — see `print-agent/CAFE_INSTALL.md`)
 
 V1 on `staging` stays separate. Do not merge until intentional.
@@ -71,14 +69,8 @@ docker compose exec api python manage.py bootstrap_pos_demo
 ### 4. Frontends (optional local)
 
 ```bash
-# POS :3000
-cd pos && cp .env.local.example .env.local && npm install && npm run dev
-
-# Shop admin :3001
-cd admin && cp .env.local.example .env.local && npm install && npm run dev
-
-# KDS :3002
-cd kds && cp .env.local.example .env.local && npm install && npm run dev
+cd web && cp .env.local.example .env.local && npm install && npm run dev
+# http://127.0.0.1:3000  →  /pos  /kds  /admin  /superadmin
 ```
 
 Login forms are empty — use the slug / email / password from step 3.

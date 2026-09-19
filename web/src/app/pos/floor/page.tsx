@@ -1,0 +1,552 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { api, ApiError } from "@/lib/pos/api";
+import { brand } from "@/lib/pos/brand";
+import { loadCache, saveCache } from "@/lib/pos/offline/cache";
+import { mutateOrQueue } from "@/lib/pos/offline/mutate";
+import {
+  isTakeawayPendingKey,
+  TICKETS_OPENED_EVENT,
+  type OpenedTicket,
+} from "@/lib/pos/offline/openedTickets";
+import { getPendingTable, listPendingTableIds } from "@/lib/pos/offline/pendingTables";
+import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
+import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
+import { usePosSession } from "@/lib/pos/usePosSession";
+import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
+
+type BranchRow = {
+  id: string;
+  code: string;
+  name: string;
+  is_default: boolean;
+  is_active: boolean;
+};
+
+export default function FloorPage() {
+  const router = useRouter();
+  const [rows, setRows] = useState<FloorRow[]>([]);
+  const [takeaways, setTakeaways] = useState<Order[]>([]);
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [takeawayBusy, setTakeawayBusy] = useState(false);
+  const [onDuty, setOnDuty] = useState(false);
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [branches, setBranches] = useState<BranchRow[]>([]);
+  const [branchId, setBranchIdState] = useState<string>("");
+  const [reservations, setReservations] = useState<
+    {
+      id: string;
+      guest_name: string;
+      party_size: number;
+      starts_at: string;
+      hold_until: string | null;
+      table_code: string | null;
+    }[]
+  >([]);
+  const session = usePosSession();
+
+  const refreshPending = useCallback(async () => {
+    const ids = await listPendingTableIds();
+    setPendingIds(new Set(ids));
+  }, []);
+
+  const pendingTakeawayKeys = useMemo(
+    () => [...pendingIds].filter(isTakeawayPendingKey),
+    [pendingIds],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const branchList = await api<BranchRow[]>("/branches/").catch(
+        () => [] as BranchRow[],
+      );
+      setBranches(branchList);
+      const saved = getSession().branchId;
+      const pick =
+        branchList.find((b) => b.id === saved)?.id ||
+        branchList.find((b) => b.is_default)?.id ||
+        branchList[0]?.id ||
+        "";
+      if (pick) {
+        setBranchId(pick);
+        setBranchIdState(pick);
+      } else {
+        setBranchIdState(saved || "");
+      }
+
+      const [floor, menu, openTakeaways, meShift, resList] = await Promise.all([
+        api<FloorRow[]>("/tables/floor/"),
+        api<MenuItem[]>("/catalog/items/"),
+        api<Order[]>("/orders/?no_table=1&active=1"),
+        api<{ id: string } | null>("/shifts/me/").catch(() => null),
+        api<
+          {
+            id: string;
+            guest_name: string;
+            party_size: number;
+            starts_at: string;
+            hold_until?: string;
+            table_code: string | null;
+            status: string;
+          }[]
+        >(`/tables/reservations/?status=booked&from=${today}&to=${today}`).catch(
+          () => [],
+        ),
+      ]);
+      setOnDuty(Boolean(meShift));
+      setReservations(
+        resList.map((r) => ({
+          id: r.id,
+          guest_name: r.guest_name,
+          party_size: r.party_size,
+          starts_at: r.starts_at,
+          hold_until: r.hold_until ?? null,
+          table_code: r.table_code,
+        })),
+      );
+      setRows(floor);
+      setTakeaways(openTakeaways);
+      await saveCache(menu, floor);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/pos/login");
+        return;
+      }
+      const cached = await loadCache();
+      if (cached?.floor?.length) {
+        setRows(cached.floor);
+        setError("Offline — showing cached floor");
+      } else {
+        setError(err instanceof ApiError ? err.message : "Could not load floor");
+      }
+    } finally {
+      await refreshPending();
+    }
+  }, [refreshPending, router]);
+
+  async function onBranchChange(nextId: string) {
+    setBranchId(nextId);
+    setBranchIdState(nextId);
+    setNote("Switched shop — loading floor…");
+    await load();
+  }
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/pos/login");
+      return;
+    }
+    void load();
+    const t = window.setInterval(() => void load(), 8000);
+    return () => window.clearInterval(t);
+  }, [load, router, session.ready, session.token]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function openReady() {
+      const ready = await consumeReadyTicket();
+      if (cancelled || !ready) return;
+      setNote("Synced — opening ticket…");
+      void refreshPending();
+      router.push(`/pos/ticket/${ready.orderId}`);
+    }
+    void openReady();
+
+    function onOpened(ev: Event) {
+      const tickets = (ev as CustomEvent<OpenedTicket[]>).detail;
+      if (!tickets?.length) return;
+      const first = tickets[0];
+      void clearReadyTicket(first.orderId);
+      setNote("Synced — opening ticket…");
+      void refreshPending();
+      router.push(`/pos/ticket/${first.orderId}`);
+    }
+    window.addEventListener(TICKETS_OPENED_EVENT, onOpened);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TICKETS_OPENED_EVENT, onOpened);
+    };
+  }, [refreshPending, router]);
+
+  function holdForTable(tableCode: string) {
+    return reservations.find((r) => r.table_code === tableCode) ?? null;
+  }
+
+  function holdStillActive(hold: { hold_until: string | null } | null) {
+    if (!hold?.hold_until) return Boolean(hold);
+    return new Date(hold.hold_until).getTime() > Date.now();
+  }
+
+  async function openTable(row: FloorRow) {
+    if (row.table.status === "blocked") return;
+    setBusyId(row.table.id);
+    setError(null);
+    setNote(null);
+    try {
+      const localPending = await getPendingTable(row.table.id);
+      if (localPending) {
+        setNote(
+          `Table ${row.table.code} already queued offline. Opens ticket when synced.`,
+        );
+        await refreshPending();
+        return;
+      }
+
+      if (row.current_order_id) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setError("Reconnect to open an existing ticket");
+          return;
+        }
+        router.push(`/pos/ticket/${row.current_order_id}`);
+        return;
+      }
+
+      const hold = holdForTable(row.table.code);
+      if (row.table.status === "reserved" && holdStillActive(hold)) {
+        const until = hold?.hold_until
+          ? new Date(hold.hold_until).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : null;
+        setError(
+          hold
+            ? `Reserved for ${hold.guest_name}${until ? ` (hold until ${until})` : ""}. Mark Seated in Admin / Reservations first.`
+            : "Table reserved — mark Seated in Reservations before opening a ticket.",
+        );
+        return;
+      }
+
+      const result = await mutateOrQueue<Order>({
+        path: "/orders/",
+        method: "POST",
+        body: { table_id: row.table.id },
+        kind: "order.create",
+        table_id: row.table.id,
+        open_after_sync: true,
+      });
+
+      if ("queued" in result && result.queued) {
+        await refreshPending();
+        setNote(
+          result.alreadyQueued
+            ? `Table ${row.table.code} already queued — opens ticket when synced.`
+            : `Offline — ${row.table.code} held. Ticket opens when synced.`,
+        );
+        return;
+      }
+      router.push(`/pos/ticket/${result.data.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not open table");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function newTakeaway() {
+    setTakeawayBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const result = await mutateOrQueue<Order>({
+        path: "/orders/",
+        method: "POST",
+        body: { table_label: "Takeaway" },
+        kind: "order.create",
+        open_after_sync: true,
+      });
+      if ("queued" in result && result.queued) {
+        await refreshPending();
+        setNote(
+          result.alreadyQueued
+            ? "Takeaway already queued — opens when synced."
+            : "Offline — takeaway queued. Ticket opens when synced.",
+        );
+        return;
+      }
+      router.push(`/pos/ticket/${result.data.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not start takeaway");
+    } finally {
+      setTakeawayBusy(false);
+    }
+  }
+
+  async function logout() {
+    try {
+      await api("/auth/logout/", { method: "POST" });
+    } catch {
+      /* ignore */
+    }
+    clearSession();
+    router.replace("/pos/login");
+  }
+
+  async function toggleShift() {
+    setShiftBusy(true);
+    setError(null);
+    try {
+      if (onDuty) {
+        await api("/shifts/clock-out/", { method: "POST", body: {} });
+        setOnDuty(false);
+        setNote("Clocked out");
+      } else {
+        await api("/shifts/clock-in/", { method: "POST", body: {} });
+        setOnDuty(true);
+        setNote("Clocked in");
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Shift update failed");
+    } finally {
+      setShiftBusy(false);
+    }
+  }
+
+  function displayStatus(row: FloorRow): string {
+    if (pendingIds.has(row.table.id)) return "pending";
+    return row.table.status;
+  }
+
+  return (
+    <div className="app-shell">
+      <OfflineBanner />
+      <header className="topbar">
+        <div className="brand-lockup">
+          <Image src={brand.logoSrc} alt="" width={36} height={36} />
+          <div>
+            <strong>{brand.name}</strong>
+            <span>
+              {session.ready ? `${session.slug || "—"} · ${session.user?.email || "staff"}` : "…"}
+            </span>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          {branches.length > 0 ? (
+            <label style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
+              <span className="muted" style={{ fontSize: "0.85rem" }}>
+                Shop
+              </span>
+              <select
+                value={branchId}
+                onChange={(e) => void onBranchChange(e.target.value)}
+                aria-label="Branch"
+                style={{
+                  padding: "0.35rem 0.5rem",
+                  borderRadius: "6px",
+                  border: "1px solid var(--line, #ccc)",
+                }}
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.is_default ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button
+            type="button"
+            className={onDuty ? "btn btn-secondary" : "btn btn-primary"}
+            disabled={shiftBusy}
+            onClick={() => void toggleShift()}
+            title={onDuty ? "End shift" : "Start shift"}
+          >
+            {onDuty ? "Clock out" : "Clock in"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={takeawayBusy}
+            onClick={() => void newTakeaway()}
+          >
+            New takeaway
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            Refresh
+          </button>
+          <Link className="btn btn-ghost" href="/pos/account">
+            Account
+          </Link>
+          <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+      </header>
+      <main className="main">
+        <h1
+          style={{
+            fontFamily: "var(--font-display), sans-serif",
+            letterSpacing: "0.04em",
+            marginTop: 0,
+          }}
+        >
+          Floor
+        </h1>
+        <p className="muted" style={{ marginTop: "-0.4rem" }}>
+          Tap free table or start takeaway. Reserved tables need Seated first (hold ±15 min).
+        </p>
+        {error ? (
+          <div className="error" style={{ marginTop: "1rem" }}>
+            {error}
+          </div>
+        ) : null}
+        {note ? (
+          <div
+            className="panel"
+            style={{ marginTop: "1rem", background: "#dff3ec", color: "var(--mint)" }}
+          >
+            {note}
+          </div>
+        ) : null}
+
+        {reservations.length > 0 ? (
+          <section style={{ marginTop: "1.1rem" }}>
+            <h2
+              style={{
+                fontFamily: "var(--font-display), sans-serif",
+                fontSize: "1.1rem",
+                margin: "0 0 0.65rem",
+              }}
+            >
+              Today’s bookings
+            </h2>
+            <ul className="lines" style={{ margin: 0 }}>
+              {reservations.map((r) => (
+                <li key={r.id}>
+                  <span>
+                    <strong>{r.guest_name}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {r.party_size}p ·{" "}
+                      {new Date(r.starts_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                      {r.hold_until
+                        ? ` · hold until ${new Date(r.hold_until).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : ""}
+                      {r.table_code ? ` · ${r.table_code}` : ""}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {(takeaways.length > 0 || pendingTakeawayKeys.length > 0) ? (
+          <section style={{ marginTop: "1.1rem" }}>
+            <h2
+              style={{
+                fontFamily: "var(--font-display), sans-serif",
+                fontSize: "1.1rem",
+                margin: "0 0 0.65rem",
+              }}
+            >
+              Takeaway
+            </h2>
+            <div className="floor-grid">
+              {pendingTakeawayKeys.map((key) => (
+                <div
+                  key={key}
+                  className="table-tile"
+                  data-status="pending"
+                  style={{ cursor: "default" }}
+                >
+                  <div className="code">Takeaway</div>
+                  <div style={{ fontWeight: 600 }}>Queued offline</div>
+                  <div className="status">pending</div>
+                </div>
+              ))}
+              {takeaways.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className="table-tile"
+                  data-status="occupied"
+                  onClick={() => router.push(`/pos/ticket/${o.id}`)}
+                >
+                  <div className="code">{o.table_label || "Takeaway"}</div>
+                  <div className="muted">{o.number}</div>
+                  <div className="status">{o.status}</div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <section style={{ marginTop: "1.1rem" }}>
+          <h2
+            style={{
+              fontFamily: "var(--font-display), sans-serif",
+              fontSize: "1.1rem",
+              margin: "0 0 0.65rem",
+            }}
+          >
+            Tables
+          </h2>
+          <div className="floor-grid">
+            {rows.map((row) => {
+              const status = displayStatus(row);
+              const isPending = status === "pending";
+              const hold = holdForTable(row.table.code);
+              const reservedLocked =
+                row.table.status === "reserved" &&
+                !row.current_order_id &&
+                holdStillActive(hold);
+              return (
+                <button
+                  key={row.table.id}
+                  type="button"
+                  className="table-tile"
+                  data-status={status}
+                  disabled={
+                    row.table.status === "blocked" || busyId === row.table.id
+                  }
+                  onClick={() => void openTable(row)}
+                  title={
+                    reservedLocked && hold
+                      ? `Reserved: ${hold.guest_name} — Seat in Admin first`
+                      : undefined
+                  }
+                >
+                  <div className="code">{row.table.code}</div>
+                  <div className="muted">{row.table.display_name}</div>
+                  <div className="muted">{row.table.capacity} seats</div>
+                  {row.current_order_number ? (
+                    <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
+                  ) : null}
+                  {reservedLocked && hold ? (
+                    <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>
+                      {hold.guest_name}
+                    </div>
+                  ) : null}
+                  {isPending ? (
+                    <div style={{ fontWeight: 600 }}>Queued offline</div>
+                  ) : null}
+                  <div className="status">{status}</div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

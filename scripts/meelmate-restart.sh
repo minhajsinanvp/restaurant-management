@@ -75,9 +75,10 @@ cmd_docker() {
 }
 
 cmd_frontends() {
-  echo "==> systemctl restart meelmate-pos meelmate-admin meelmate-kds"
-  sudo systemctl restart meelmate-pos meelmate-admin meelmate-kds
-  sudo systemctl status meelmate-pos meelmate-admin meelmate-kds --no-pager || true
+  cd_code
+  echo "==> docker compose up web (POS/KDS/admin/superadmin)"
+  docker compose up -d --build web
+  docker compose ps web
 }
 
 cmd_caddy() {
@@ -88,21 +89,20 @@ cmd_caddy() {
 
 cmd_full() {
   cd_code
-  echo "==> full restart: api + frontends + caddy"
+  echo "==> full restart: api + web + caddy"
   docker compose restart api
-  sudo systemctl restart meelmate-pos meelmate-admin meelmate-kds
+  docker compose up -d --build web
   sudo systemctl reload caddy
   docker compose ps
-  sudo systemctl status meelmate-pos meelmate-admin meelmate-kds --no-pager || true
   health_check
 }
 
 cmd_deploy() {
   cd_code
-  echo "==> deploy: pull (${BRANCH}) + build + migrate + api restart"
+  echo "==> deploy: pull (${BRANCH}) + build + migrate + api + web"
   git pull --ff-only "origin" "${BRANCH}"
-  docker compose build api
-  docker compose up -d
+  NEXT_PUBLIC_API_BASE="${NEXT_PUBLIC_API_BASE:-https://api.meelmate.in/api/v1}" \
+    docker compose up -d --build
   docker compose exec -T api pip install -r requirements.txt
   docker compose exec -T api python manage.py collectstatic --noinput
   docker compose exec -T api python manage.py migrate

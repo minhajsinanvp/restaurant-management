@@ -8,8 +8,8 @@ Feature key: `billing.pos` (same tenant; role owner/manager preferred)
 
 ```
 ShopAdminApp {
-  package: "admin/"          # Next.js App Router
-  port_dev: 3001             # POS stays on 3000
+  package: "web/"           # one Next.js app
+  path: "/admin"
   api_base: string
   tenant_slug: string        # shop code → X-Tenant-Slug
   auth_token: string
