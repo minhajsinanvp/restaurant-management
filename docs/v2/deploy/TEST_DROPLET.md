@@ -18,6 +18,94 @@ Agent SSH to this droplet is **you only** (`ssh meelmate`). Cursor agent cannot.
 
 ---
 
+## Server restart (production droplet)
+
+SSH as root (you run these — not the Cursor audit user):
+
+```bash
+ssh meelmate
+```
+
+**Code path:** prefer `/home/meelmate/code` if frontends live there; else `/opt/meelmate`.
+
+### API only (most common)
+
+```bash
+cd /home/meelmate/code   # or: cd /opt/meelmate
+docker compose restart api
+curl -sI https://api.meelmate.in/health/
+```
+
+### All Docker services (api + db + redis)
+
+```bash
+cd /home/meelmate/code
+docker compose restart
+docker compose ps
+```
+
+### After `git pull` / code or deps change
+
+```bash
+cd /home/meelmate/code
+git pull --ff-only origin staging
+docker compose up -d --build
+docker compose exec api python manage.py migrate
+docker compose restart api
+curl -sI https://api.meelmate.in/health/
+```
+
+### Frontends (POS / Admin / KDS)
+
+```bash
+sudo systemctl restart meelmate-pos meelmate-admin meelmate-kds
+sudo systemctl status meelmate-pos meelmate-admin meelmate-kds --no-pager
+```
+
+### Caddy (TLS / reverse proxy)
+
+```bash
+sudo systemctl reload caddy
+# hard restart if needed:
+# sudo systemctl restart caddy
+```
+
+### Full stack bounce (API + frontends)
+
+```bash
+cd /home/meelmate/code
+docker compose restart api
+sudo systemctl restart meelmate-pos meelmate-admin meelmate-kds
+sudo systemctl reload caddy
+curl -sI https://api.meelmate.in/health/
+```
+
+### Bash scripts (repo `scripts/`)
+
+On server (after `git pull`):
+
+```bash
+cd /home/meelmate/code   # or /opt/meelmate
+./scripts/meelmate-restart.sh api        # backend / Docker API only
+./scripts/meelmate-restart.sh docker     # all compose (api+db+redis)
+./scripts/meelmate-restart.sh full       # API + POS/Admin/KDS + Caddy
+./scripts/meelmate-restart.sh deploy     # pull + build + migrate + API
+./scripts/restart-api.sh                 # same as api
+./scripts/restart-docker.sh
+./scripts/restart-full.sh
+```
+
+From laptop (uses `ssh meelmate`):
+
+```bash
+./scripts/meelmate-restart-remote.sh api
+./scripts/meelmate-restart-remote.sh docker
+./scripts/meelmate-restart-remote.sh full
+./scripts/meelmate-restart-remote.sh deploy
+```
+
+---
+
 ## 0) DNS first
 
 Check:

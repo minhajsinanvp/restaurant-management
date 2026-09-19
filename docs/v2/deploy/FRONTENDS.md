@@ -139,6 +139,30 @@ CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS + ["https://api.meelmate.in"]
 cd /home/meelmate/code && docker compose restart api
 ```
 
+## Server restart cheat sheet
+
+```bash
+ssh meelmate
+cd /home/meelmate/code
+
+# API
+docker compose restart api
+# or after pull/build:
+# git pull --ff-only origin staging
+# docker compose up -d --build
+# docker compose exec api python manage.py migrate
+
+# Frontends
+sudo systemctl restart meelmate-pos meelmate-admin meelmate-kds
+
+# Proxy
+sudo systemctl reload caddy
+
+curl -sI https://api.meelmate.in/health/
+```
+
+More detail: `docs/v2/deploy/TEST_DROPLET.md` → **Server restart**.
+
 ## 6) Open in browser
 
 - POS: https://pos.meelmate.in  
