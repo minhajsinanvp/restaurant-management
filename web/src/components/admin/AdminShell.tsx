@@ -9,6 +9,7 @@ import { api } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { staffLabel } from "@/lib/staffLabel";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
