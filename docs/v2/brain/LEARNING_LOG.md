@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-19 — Django admin unstyled (white)
+
+- Live `https://api.meelmate.in/admin/login/` HTML OK; `/static/admin/css/base.css` **404**.
+- Gunicorn does not serve Django static; WhiteNoise + `collectstatic` in image/entrypoint.
+- Rebuild API image after this change; unstyled admin is missing CSS, not a theme toggle.
+- Droplet bind-mounts `/home/meelmate/code/backend` → image-only rebuild does nothing if that tree has no WhiteNoise. `docker compose up --build` showed `Built 0.0s` / `Entrypoint=null`. Copy settings + `pip install whitenoise` + `collectstatic` on the host tree.
+
 ## 2026-09-19 — Cafe print client (background + auto-start)
 
 - Cafe zip: **Test Print** / **Install & Start** / **Stop** / **Uninstall** (Mac `.command`, Windows `.bat`).

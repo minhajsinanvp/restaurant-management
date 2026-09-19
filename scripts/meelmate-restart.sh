@@ -101,7 +101,10 @@ cmd_deploy() {
   cd_code
   echo "==> deploy: pull (${BRANCH}) + build + migrate + api restart"
   git pull --ff-only "origin" "${BRANCH}"
-  docker compose up -d --build
+  docker compose build api
+  docker compose up -d
+  docker compose exec -T api pip install -r requirements.txt
+  docker compose exec -T api python manage.py collectstatic --noinput
   docker compose exec -T api python manage.py migrate
   docker compose restart api
   docker compose ps

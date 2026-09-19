@@ -7,5 +7,6 @@ psycopg[binary]>=3.2
 structlog>=25.1
 python-json-logger>=3.0
 gunicorn>=23.0
+whitenoise>=6.9
 redis>=5.2
 celery>=5.5
