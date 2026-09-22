@@ -1,12 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/admin/api";
-import { brand } from "@/lib/admin/brand";
+import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
 import {
   consumeSessionHandoff,
@@ -24,6 +24,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
@@ -96,19 +97,14 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="login-stage">
-      <form className="panel login-card" onSubmit={onSubmit}>
-        <div className="logo-row">
-          <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
-          <div>
-            <h1>Shop admin</h1>
-            <p className="muted" style={{ margin: 0 }}>
-              Tables & menu setup
-              {hideShopCode && slug ? ` · ${slug}` : ""}
-            </p>
-          </div>
-        </div>
-        {error ? <div className="error">{error}</div> : null}
+    <AdminLoginLayout>
+      <form className="admin-login-form" onSubmit={onSubmit} aria-busy={busy}>
+        <div className="login-form-icon"><AdminIcon name="restaurant" width={24} height={24} /></div>
+        <span className="login-form-kicker">RESTAURANT ADMIN</span>
+        <h2>Welcome back.</h2>
+        <p className="login-intro">Sign in to keep your restaurant running smoothly.</p>
+        {hideShopCode && slug ? <div className="login-shop"><AdminIcon name="restaurant" /> {slug}</div> : null}
+        {error ? <div className="error" role="alert">{error}</div> : null}
         {!hideShopCode ? (
           <div className="field">
             <label htmlFor="slug">Shop code</label>
@@ -116,48 +112,52 @@ export default function LoginPage() {
               id="slug"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              placeholder="your-shop-code"
+              placeholder="e.g. your-restaurant"
+              autoCapitalize="none"
+              spellCheck={false}
               autoComplete="organization"
               required
             />
           </div>
         ) : null}
         <div className="field">
-          <label htmlFor="username">Username</label>
+          <label htmlFor="username">Username or email</label>
           <input
             id="username"
             type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="owner"
+            placeholder="Enter your username or email"
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="username"
             required
           />
-          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.8rem" }}>
-            Username first. Email still works if the account has one.
-          </p>
         </div>
         <div className="field">
           <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter your password"
-            autoComplete="off"
-            required
-          />
+          <div className="password-input">
+            <input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              required
+            />
+            <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}><AdminIcon name="eye" /></button>
+          </div>
         </div>
-        <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
-          {busy ? "Signing in…" : "Open admin"}
+        <button className="btn login-submit" type="submit" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in to admin"}<AdminIcon name="arrow" />
         </button>
         {!hideShopCode ? (
-          <p className="muted" style={{ marginTop: "1rem" }}>
-            MeelMate staff? <Link href="/superadmin/login">Superadmin</Link>
+          <p className="login-switch">
+            MeelMate staff? <Link href="/superadmin/login">Superadmin sign in <span aria-hidden="true">↗</span></Link>
           </p>
         ) : null}
       </form>
-    </div>
+    </AdminLoginLayout>
   );
 }

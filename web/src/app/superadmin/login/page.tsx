@@ -1,12 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/admin/api";
-import { brand } from "@/lib/admin/brand";
+import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { getOpsSession, setOpsSession, type OpsUser } from "@/lib/admin/ops-session";
 
 type LoginData = { token: string; user: OpsUser };
@@ -17,6 +17,7 @@ export default function OpsLoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (getOpsSession().token) router.replace("/superadmin");
@@ -44,18 +45,13 @@ export default function OpsLoginPage() {
   }
 
   return (
-    <div className="login-stage">
-      <form className="panel login-card" onSubmit={onSubmit}>
-        <div className="logo-row">
-          <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
-          <div>
-            <h1>MeelMate ops</h1>
-            <p className="muted" style={{ margin: 0 }}>
-              Create trial shops · superadmin
-            </p>
-          </div>
-        </div>
-        {error ? <div className="error">{error}</div> : null}
+    <AdminLoginLayout operations>
+      <form className="admin-login-form" onSubmit={onSubmit} aria-busy={busy}>
+        <div className="login-form-icon"><AdminIcon name="settings" width={24} height={24} /></div>
+        <span className="login-form-kicker">SUPERADMIN</span>
+        <h2>A great service starts here.</h2>
+        <p className="login-intro">Sign in to manage shops and MeelMate operations.</p>
+        {error ? <div className="error" role="alert">{error}</div> : null}
         <div className="field">
           <label htmlFor="ops-email">Username</label>
           <input
@@ -63,29 +59,35 @@ export default function OpsLoginPage() {
             type="text"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="meelmate"
+            placeholder="Enter your username"
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="username"
             required
           />
         </div>
         <div className="field">
           <label htmlFor="ops-password">Password</label>
-          <input
-            id="ops-password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
+          <div className="password-input">
+            <input
+              id="ops-password"
+              type={showPassword ? "text" : "password"}
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}><AdminIcon name="eye" /></button>
+          </div>
         </div>
-        <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
-          {busy ? "Signing in…" : "Open ops"}
+        <button className="btn login-submit" type="submit" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in to operations"}<AdminIcon name="arrow" />
         </button>
-        <p className="muted" style={{ marginTop: "1rem" }}>
-          Shop owner? <Link href="/admin/login">Shop admin login</Link>
+        <p className="login-switch">
+          Shop owner? <Link href="/admin/login">Admin sign in</Link>
         </p>
       </form>
-    </div>
+    </AdminLoginLayout>
   );
 }

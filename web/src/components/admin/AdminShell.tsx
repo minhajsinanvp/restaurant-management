@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "@/lib/admin/api";
@@ -12,12 +12,30 @@ import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
+import { AdminIcon, type AdminIconName } from "./AdminIcon";
+
+type NavGroup = { label: string; icon: AdminIconName; links: { label: string; href: string }[] };
+const navGroups: NavGroup[] = [
+  { label: "Overview", icon: "overview", links: [{ label: "Setup", href: "/admin" }] },
+  { label: "Restaurant", icon: "restaurant", links: [{ label: "Tables", href: "/admin/tables" }, { label: "Reservations", href: "/admin/reservations" }, { label: "Branches", href: "/admin/branches" }] },
+  { label: "Menu", icon: "menu", links: [{ label: "Menu management", href: "/admin/menu" }] },
+  { label: "Inventory", icon: "inventory", links: [{ label: "Stock", href: "/admin/inventory" }, { label: "Receive stock", href: "/admin/receive" }, { label: "Suppliers", href: "/admin/suppliers" }, { label: "Purchase orders", href: "/admin/purchase-orders" }, { label: "Transfers", href: "/admin/transfer" }, { label: "Waste", href: "/admin/waste" }] },
+  { label: "Team", icon: "team", links: [{ label: "Staff", href: "/admin/staff" }, { label: "Shifts", href: "/admin/shifts" }] },
+  { label: "Reports", icon: "reports", links: [{ label: "Reports", href: "/admin/reports" }] },
+  { label: "Settings", icon: "settings", links: [{ label: "Tax", href: "/admin/tax" }, { label: "Account", href: "/admin/account" }, { label: "Printer", href: "/admin/printer" }] },
+];
+
+function matchesRoute(pathname: string, href: string) {
+  return pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)) || (href === "/admin" && pathname === "/admin/");
+}
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const session = useAdminSession();
   const pathname = usePathname();
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const activeGroup = navGroups.find((group) => group.links.some((link) => matchesRoute(pathname, link.href))) || navGroups[0];
 
   useEffect(() => {
     setNavOpen(false);
@@ -26,7 +44,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!navOpen) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setNavOpen(false);
+      if (e.key === "Escape") {
+        setNavOpen(false);
+        toggleRef.current?.focus();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -44,114 +65,43 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>{brand.name} Admin</strong>
-            <span>
-              {session.ready
-                ? `${session.slug || "—"} · ${staffLabel(session.user)}`
-                : "…"}
-            </span>
+      <header className="admin-header">
+        <div className="admin-topbar">
+          <Link href="/admin" className="admin-brand" aria-label="MeelMate admin home">
+            <Image src={brand.logoSrc} alt="" width={38} height={38} />
+            <strong>{brand.name}</strong><span className="admin-brand-tag">ADMIN</span>
+          </Link>
+          <div className="admin-workspace"><AdminIcon name="restaurant" /><span>{session.ready ? session.slug || "Restaurant workspace" : "Loading workspace…"}</span></div>
+          <div className="admin-utilities">
+            <PrintAgentBadge />
+            <Link href="/admin/account" className="admin-profile" aria-label="Your account">
+              <span className="admin-avatar">{session.ready ? staffLabel(session.user).slice(0, 1).toUpperCase() : "•"}</span>
+              <span className="admin-profile-name">{session.ready ? staffLabel(session.user) : "…"}<small>My account</small></span>
+            </Link>
+            <button type="button" className="admin-signout" onClick={() => void logout()} aria-label="Sign out" title="Sign out"><AdminIcon name="logout" /></button>
           </div>
-          <PrintAgentBadge />
-        </div>
-        <button
-          type="button"
-          className="nav-toggle"
-          aria-expanded={navOpen}
-          aria-controls="admin-nav"
-          onClick={() => setNavOpen((open) => !open)}
-        >
-          {navOpen ? "Close" : "Menu"}
-        </button>
-        <nav id="admin-nav" className={navOpen ? "nav is-open" : "nav"}>
-          <Link
-            href="/admin"
-            className={pathname === "/admin" || pathname === "/admin/" ? "is-active" : ""}
-          >
-            Setup
-          </Link>
-          <Link href="/admin/tables" className={pathname.startsWith("/admin/tables") ? "is-active" : ""}>
-            Tables
-          </Link>
-          <Link
-            href="/admin/branches"
-            className={pathname.startsWith("/admin/branches") ? "is-active" : ""}
-          >
-            Branches
-          </Link>
-          <Link
-            href="/admin/reservations"
-            className={pathname.startsWith("/admin/reservations") ? "is-active" : ""}
-          >
-            Reservations
-          </Link>
-          <Link href="/admin/menu" className={pathname.startsWith("/admin/menu") ? "is-active" : ""}>
-            Menu
-          </Link>
-          <Link
-            href="/admin/inventory"
-            className={pathname.startsWith("/admin/inventory") ? "is-active" : ""}
-          >
-            Inventory
-          </Link>
-          <Link
-            href="/admin/receive"
-            className={pathname.startsWith("/admin/receive") ? "is-active" : ""}
-          >
-            Receive
-          </Link>
-          <Link
-            href="/admin/suppliers"
-            className={pathname.startsWith("/admin/suppliers") ? "is-active" : ""}
-          >
-            Suppliers
-          </Link>
-          <Link
-            href="/admin/purchase-orders"
-            className={pathname.startsWith("/admin/purchase-orders") ? "is-active" : ""}
-          >
-            POs
-          </Link>
-          <Link
-            href="/admin/transfer"
-            className={pathname.startsWith("/admin/transfer") ? "is-active" : ""}
-          >
-            Transfer
-          </Link>
-          <Link href="/admin/waste" className={pathname.startsWith("/admin/waste") ? "is-active" : ""}>
-            Waste
-          </Link>
-          <Link href="/admin/reports" className={pathname.startsWith("/admin/reports") ? "is-active" : ""}>
-            Reports
-          </Link>
-          <Link href="/admin/tax" className={pathname.startsWith("/admin/tax") ? "is-active" : ""}>
-            Tax
-          </Link>
-          <Link href="/admin/staff" className={pathname.startsWith("/admin/staff") ? "is-active" : ""}>
-            Staff
-          </Link>
-          <Link href="/admin/shifts" className={pathname.startsWith("/admin/shifts") ? "is-active" : ""}>
-            Shifts
-          </Link>
-          <Link
-            href="/admin/account"
-            className={pathname.startsWith("/admin/account") ? "is-active" : ""}
-          >
-            Account
-          </Link>
-          <Link
-            href="/admin/printer"
-            className={pathname.startsWith("/admin/printer") ? "is-active" : ""}
-          >
-            Printer
-          </Link>
-          <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
-            Sign out
+          <button ref={toggleRef} type="button" className="admin-nav-toggle" aria-expanded={navOpen} aria-controls="admin-navigation" onClick={() => setNavOpen((open) => !open)}>
+            <AdminIcon name={navOpen ? "close" : "bars"} />{navOpen ? "Close" : "Menu"}
           </button>
-        </nav>
+        </div>
+        <div id="admin-navigation" className={`admin-navigation${navOpen ? " is-open" : ""}`}>
+          <nav className="admin-primary-nav" aria-label="Main navigation">
+            {navGroups.map((group) => (
+              <div className="admin-nav-group" key={group.label}>
+                <Link href={group.links[0].href} className={`admin-nav-link${activeGroup === group ? " is-active" : ""}`} aria-current={activeGroup === group ? "true" : undefined}>
+                  <AdminIcon name={group.icon} /><span>{group.label}</span>
+                </Link>
+                <div className="admin-mobile-links">
+                  {group.links.map((link) => <Link key={link.href} href={link.href} className={matchesRoute(pathname, link.href) ? "is-active" : ""} aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}>{link.label}</Link>)}
+                </div>
+              </div>
+            ))}
+          </nav>
+          <nav className="admin-secondary-nav" aria-label={`${activeGroup.label} navigation`}>
+            <span className="admin-section-label">{activeGroup.label}</span>
+            {activeGroup.links.map((link) => <Link key={link.href} href={link.href} className={matchesRoute(pathname, link.href) ? "is-active" : ""} aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}>{link.label}</Link>)}
+          </nav>
+        </div>
       </header>
       <LowStockBanner />
       <main className="main">{children}</main>
