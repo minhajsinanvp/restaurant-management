@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setBranchId } from "@/lib/admin/session";
@@ -142,7 +143,7 @@ export default function BranchesPage() {
 
   return (
     <AdminShell>
-      <h1>Branches</h1>
+
       <p className="muted">
         Same login for every shop. Tap <strong>Use</strong> to work that outlet
         (tables / stock). Inactive rows stay listed so you can Activate again —
@@ -151,115 +152,118 @@ export default function BranchesPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>New branch</h2>
-        <form onSubmit={onCreate}>
-          <div className="field">
-            <label htmlFor="bcode">Code</label>
-            <input
-              id="bcode"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="koramangala"
-              required
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="bname">Name</label>
-            <input
-              id="bname"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Koramangala"
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="baddr">Address</label>
-            <input
-              id="baddr"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              disabled={busy}
-            />
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Create branch
-          </button>
-        </form>
-      </section>
-
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Locations ({rows.length})</h2>
-        {rows.length === 0 ? (
-          <p className="muted">No branches</p>
-        ) : (
-          <ul className="lines">
-            {rows.map((b) => (
-              <li key={b.id}>
-                <span>
-                  <strong>{b.name}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {b.code}
-                    {b.is_default ? " · default" : ""}
-                    {!b.is_active ? " · inactive" : ""}
-                    {activeId === b.id ? " · working" : ""}
-                    {b.address ? ` · ${b.address}` : ""}
+      <div className="admin-split">
+        <section className="panel">
+          <h2>Locations ({rows.length})</h2>
+          {rows.length === 0 ? (
+            <p className="muted">No branches</p>
+          ) : (
+            <ul className="lines">
+              {rows.map((b) => (
+                <li key={b.id}>
+                  <span>
+                    <strong>{b.name}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {b.code}
+                      {b.is_default ? " · default" : ""}
+                      {!b.is_active ? " · inactive" : ""}
+                      {activeId === b.id ? " · working" : ""}
+                      {b.address ? ` · ${b.address}` : ""}
+                    </span>
                   </span>
-                </span>
-                <span style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                  {b.is_active ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => selectWorking(b.id)}
-                    >
-                      Use
-                    </button>
-                  ) : null}
-                  {!b.is_default && b.is_active ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => void makeDefault(b.id)}
-                    >
-                      Set default
-                    </button>
-                  ) : null}
-                  {b.is_active && !b.is_default ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => void setActive(b.id, false)}
-                    >
-                      Deactivate
-                    </button>
-                  ) : null}
-                  {!b.is_active ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => void setActive(b.id, true)}
-                    >
-                      Activate
-                    </button>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  <span style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    {b.is_active ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={() => selectWorking(b.id)}
+                        icon="check"
+                        label={`Use · ${b.name}`}
+                      />
+                    ) : null}
+                    {!b.is_default && b.is_active ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        onClick={() => void makeDefault(b.id)}
+                        icon="star"
+                        label={`Set default · ${b.name}`}
+                      />
+                    ) : null}
+                    {b.is_active && !b.is_default ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void setActive(b.id, false)}
+                        icon="power"
+                        label={`Deactivate · ${b.name}`}
+                      />
+                    ) : null}
+                    {!b.is_active ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void setActive(b.id, true)}
+                        icon="power"
+                        label={`Activate · ${b.name}`}
+                      />
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="panel">
+          <h2>New branch</h2>
+          <form onSubmit={onCreate}>
+            <div className="field">
+              <label htmlFor="bcode">Code</label>
+              <input
+                id="bcode"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="koramangala"
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="bname">Name</label>
+              <input
+                id="bname"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Koramangala"
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="baddr">Address</label>
+              <input
+                id="baddr"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <AdminAction
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy}
+              icon="plus"
+              label="Create branch"
+            />
+          </form>
+        </section>
+      </div>
+
+
     </AdminShell>
   );
 }

@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -158,7 +159,7 @@ export default function ReservationsPage() {
 
   return (
     <AdminShell>
-      <h1>Reservations</h1>
+
       <p className="muted">
         Book guests · hold window ±15 min around start · Seat frees table for POS ·
         party size need not match seats (soft warn only).
@@ -166,172 +167,176 @@ export default function ReservationsPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>New booking</h2>
-        <form onSubmit={onCreate}>
-          <div className="field">
-            <label htmlFor="guest">Guest name</label>
+      <div className="admin-split">
+        <section className="panel">
+          <div
+            style={{
+              display: "flex",
+              gap: "0.75rem",
+              alignItems: "center",
+              flexWrap: "wrap",
+              marginBottom: "0.75rem",
+            }}
+          >
+            <h2 style={{ margin: 0 }}>Day</h2>
             <input
-              id="guest"
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              required
+              type="date"
+              value={day}
+              onChange={(e) => setDay(e.target.value)}
               disabled={busy}
             />
           </div>
-          <div className="field">
-            <label htmlFor="party">Party size</label>
-            <input
-              id="party"
-              inputMode="numeric"
-              value={partySize}
-              onChange={(e) => setPartySize(e.target.value)}
-              required
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="when">Starts at</label>
-            <input
-              id="when"
-              type="datetime-local"
-              value={startsAt}
-              onChange={(e) => setStartsAt(e.target.value)}
-              required
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="tbl">Table (optional)</label>
-            <select
-              id="tbl"
-              value={tableId}
-              onChange={(e) => setTableId(e.target.value)}
-              disabled={busy}
-            >
-              <option value="">Unassigned</option>
-              {freeTables.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.display_name || t.code} · {t.capacity} seats · {t.status}
-                </option>
-              ))}
-            </select>
-            {softCapacityWarn ? (
-              <p className="muted" style={{ color: "#b8892a", marginTop: "0.35rem" }}>
-                Party ({partySize}) larger than table ({selectedTable?.capacity} seats) —
-                OK to book; host judgment / combine tables.
-              </p>
-            ) : null}
-          </div>
-          <div className="field">
-            <label htmlFor="rnotes">Notes</label>
-            <input
-              id="rnotes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Window / birthday…"
-              disabled={busy}
-            />
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Book
-          </button>
-        </form>
-      </section>
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <div
-          style={{
-            display: "flex",
-            gap: "0.75rem",
-            alignItems: "center",
-            flexWrap: "wrap",
-            marginBottom: "0.75rem",
-          }}
-        >
-          <h2 style={{ margin: 0 }}>Day</h2>
-          <input
-            type="date"
-            value={day}
-            onChange={(e) => setDay(e.target.value)}
-            disabled={busy}
-          />
-        </div>
-
-        <h3>Booked ({booked.length})</h3>
-        {booked.length === 0 ? (
-          <p className="muted">No open bookings this day</p>
-        ) : (
-          <ul className="lines">
-            {booked.map((r) => (
-              <li key={r.id}>
-                <span>
-                  <strong>{r.guest_name}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {r.party_size}p · {formatWhen(r.starts_at)}
-                    {r.hold_until
-                      ? ` · hold until ${formatWhen(r.hold_until)}`
-                      : ""}
-                    {r.table_code ? ` · ${r.table_code}` : " · no table"}
-                    {r.capacity_warning ? " · over capacity" : ""}
-                    {r.notes ? ` · ${r.notes}` : ""}
-                  </span>
-                </span>
-                <span style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                    disabled={busy}
-                    onClick={() => void setStatus(r.id, "seated")}
-                  >
-                    Seated
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                    disabled={busy}
-                    onClick={() => void setStatus(r.id, "cancelled")}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    style={{ padding: "0.3rem 0.55rem", fontSize: "0.8rem" }}
-                    disabled={busy}
-                    onClick={() => void setStatus(r.id, "no_show")}
-                  >
-                    No-show
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {done.length > 0 ? (
-          <>
-            <h3 style={{ marginTop: "1.25rem" }}>Done ({done.length})</h3>
+          <h3>Booked ({booked.length})</h3>
+          {booked.length === 0 ? (
+            <p className="muted">No open bookings this day</p>
+          ) : (
             <ul className="lines">
-              {done.map((r) => (
+              {booked.map((r) => (
                 <li key={r.id}>
                   <span>
                     <strong>{r.guest_name}</strong>
                     <span className="muted">
                       {" "}
-                      · {r.status} · {formatWhen(r.starts_at)}
-                      {r.table_code ? ` · ${r.table_code}` : ""}
+                      · {r.party_size}p · {formatWhen(r.starts_at)}
+                      {r.hold_until
+                        ? ` · hold until ${formatWhen(r.hold_until)}`
+                        : ""}
+                      {r.table_code ? ` · ${r.table_code}` : " · no table"}
+                      {r.capacity_warning ? " · over capacity" : ""}
+                      {r.notes ? ` · ${r.notes}` : ""}
                     </span>
+                  </span>
+                  <span style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    <AdminAction
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={() => void setStatus(r.id, "seated")}
+                      icon="check"
+                      label={`Seated · ${r.guest_name}`}
+                    />
+                    <AdminAction
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => void setStatus(r.id, "cancelled")}
+                      icon="close"
+                      label={`Cancel · ${r.guest_name}`}
+                    />
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy}
+                      onClick={() => void setStatus(r.id, "no_show")}
+                      icon="block"
+                      label={`No-show · ${r.guest_name}`}
+                    />
                   </span>
                 </li>
               ))}
             </ul>
-          </>
-        ) : null}
-      </section>
+          )}
+
+          {done.length > 0 ? (
+            <>
+              <h3>Done ({done.length})</h3>
+              <ul className="lines">
+                {done.map((r) => (
+                  <li key={r.id}>
+                    <span>
+                      <strong>{r.guest_name}</strong>
+                      <span className="muted">
+                        {" "}
+                        · {r.status} · {formatWhen(r.starts_at)}
+                        {r.table_code ? ` · ${r.table_code}` : ""}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
+        <section className="panel">
+          <h2>New booking</h2>
+          <form onSubmit={onCreate}>
+            <div className="field">
+              <label htmlFor="guest">Guest name</label>
+              <input
+                id="guest"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="party">Party size</label>
+              <input
+                id="party"
+                inputMode="numeric"
+                value={partySize}
+                onChange={(e) => setPartySize(e.target.value)}
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="when">Starts at</label>
+              <input
+                id="when"
+                type="datetime-local"
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="tbl">Table (optional)</label>
+              <select
+                id="tbl"
+                value={tableId}
+                onChange={(e) => setTableId(e.target.value)}
+                disabled={busy}
+              >
+                <option value="">Unassigned</option>
+                {freeTables.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.display_name || t.code} · {t.capacity} seats · {t.status}
+                  </option>
+                ))}
+              </select>
+              {softCapacityWarn ? (
+                <p className="muted" style={{ color: "#b8892a", marginTop: "0.35rem" }}>
+                  Party ({partySize}) larger than table ({selectedTable?.capacity} seats) —
+                  OK to book; host judgment / combine tables.
+                </p>
+              ) : null}
+            </div>
+            <div className="field">
+              <label htmlFor="rnotes">Notes</label>
+              <input
+                id="rnotes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Window / birthday…"
+                disabled={busy}
+              />
+            </div>
+            <AdminAction
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy}
+              icon="calendar"
+              label="Book"
+            />
+          </form>
+        </section>
+      </div>
+
+
     </AdminShell>
   );
 }

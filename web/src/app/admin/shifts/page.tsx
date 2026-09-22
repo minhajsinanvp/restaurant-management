@@ -72,7 +72,7 @@ export default function ShiftsPage() {
 
   return (
     <AdminShell>
-      <h1>Staff shifts</h1>
+
       <p className="muted">Who is on duty now · closed shifts today.</p>
       {error ? <div className="error">{error}</div> : null}
 

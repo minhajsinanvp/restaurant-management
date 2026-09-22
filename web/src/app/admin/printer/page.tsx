@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import {
   PrintAgentRow,
@@ -157,7 +158,7 @@ export default function PrinterPage() {
 
   return (
     <AdminShell>
-      <h1>Printer</h1>
+
       <p className="muted">
         Agent status, failed / completed slips, and how long a job waits before
         it times out (so coming back online does not dump old tickets).
@@ -231,9 +232,14 @@ export default function PrinterPage() {
             style={{ width: "6rem" }}
           />
           <span className="muted">seconds</span>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveTimeout()}>
-            Save
-          </button>
+          <AdminAction
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void saveTimeout()}
+            icon="save"
+            label="Save"
+          />
           {settings ? (
             <span className="muted">Current: {settings.print_job_timeout_seconds}s</span>
           ) : null}
@@ -242,40 +248,42 @@ export default function PrinterPage() {
 
       <section className="panel" style={{ marginTop: "1rem" }}>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-          <button
+          <AdminAction
             type="button"
             className={tab === "failed" ? "btn btn-primary" : "btn btn-ghost"}
             onClick={() => setTab("failed")}
-          >
-            Failed ({failed.length})
-          </button>
-          <button
+            icon="warning"
+            label={`Failed (${failed.length})`}
+            showLabel
+          />
+          <AdminAction
             type="button"
             className={tab === "printed" ? "btn btn-primary" : "btn btn-ghost"}
             onClick={() => setTab("printed")}
-          >
-            Completed ({printed.length})
-          </button>
+            icon="check"
+            label={`Completed (${printed.length})`}
+            showLabel
+          />
         </div>
 
         {tab === "failed" ? (
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-            <button
+            <AdminAction
               type="button"
               className="btn btn-primary"
               disabled={busy || selectedIds.length === 0}
               onClick={() => void retryBulk(false)}
-            >
-              Retry selected ({selectedIds.length})
-            </button>
-            <button
+              icon="refresh"
+              label={`Retry selected (${selectedIds.length})`}
+            />
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy || failed.length === 0}
               onClick={() => void retryBulk(true)}
-            >
-              Retry all failed
-            </button>
+              icon="refresh"
+              label="Retry all failed"
+            />
           </div>
         ) : null}
 
@@ -314,14 +322,14 @@ export default function PrinterPage() {
                     <strong>{jobLabel(job)}</strong>
                   </label>
                   {tab === "failed" ? (
-                    <button
+                    <AdminAction
                       type="button"
                       className="btn btn-ghost"
                       disabled={busy}
                       onClick={() => void retryOne(job.id)}
-                    >
-                      Retry
-                    </button>
+                      icon="refresh"
+                      label="Retry"
+                    />
                   ) : null}
                 </div>
                 <span className="muted" style={{ fontSize: "0.85rem" }}>

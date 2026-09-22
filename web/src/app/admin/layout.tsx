@@ -4,6 +4,7 @@ import { Fraunces, IBM_Plex_Sans } from "next/font/google";
 import { brand } from "@/lib/admin/brand";
 
 import "./globals.css";
+import "./workspace.css";
 
 const display = Fraunces({
   subsets: ["latin"],
@@ -24,7 +25,7 @@ export const metadata: Metadata = {
 
 export default function SectionLayout({
   children,
-}: Readonly<{ children: React.ReactNode }> ) {
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <div className={`${display.variable} ${body.variable} admin-shell`}>
       {children}

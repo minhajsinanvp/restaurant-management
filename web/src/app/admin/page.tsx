@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -91,7 +92,7 @@ export default function SetupHomePage() {
 
   return (
     <AdminShell>
-      <h1>Setup</h1>
+
       <p className="muted">
         Get your shop ready for the first sale. Steps update automatically as you
         work.
@@ -127,27 +128,25 @@ export default function SetupHomePage() {
               </div>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 {status.dismissed ? (
-                  <button
+                  <AdminAction
                     type="button"
                     className="btn btn-secondary"
                     disabled={busy}
                     onClick={() => void restore()}
-                  >
-                    Show setup again
-                  </button>
+                    icon="refresh"
+                    label="Show setup again"
+                  />
                 ) : (
-                  <button
+                  <AdminAction
                     type="button"
                     className="btn btn-ghost"
                     disabled={busy}
                     onClick={() => void dismiss()}
-                  >
-                    Dismiss
-                  </button>
+                    icon="close"
+                    label="Dismiss"
+                  />
                 )}
-                <Link href="/admin/tables" className="btn btn-primary">
-                  Go to tables
-                </Link>
+                <AdminActionLink href="/admin/tables" className="btn btn-primary" icon="arrow" label="Go to tables" />
               </div>
             </div>
           </section>
@@ -186,9 +185,7 @@ export default function SetupHomePage() {
                         ) : null}
                       </span>
                       {step.href ? (
-                        <Link href={`/admin${step.href}`} className="btn btn-ghost">
-                          {step.done ? "Open" : "Do this"}
-                        </Link>
+                        <AdminActionLink href={`/admin${step.href}`} icon="arrow" label={`${step.done ? "Open" : "Set up"} ${step.title}`} />
                       ) : (
                         <span className="muted" style={{ fontSize: "0.9rem" }}>
                           Use POS (/pos)

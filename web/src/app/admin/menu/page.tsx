@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -120,6 +121,7 @@ export default function MenuPage() {
   function startEditCategory(cat: Category) {
     setEditingCatId(cat.id);
     setCatName(cat.name);
+    document.getElementById("cat")?.focus();
   }
 
   async function saveItem(e: FormEvent) {
@@ -163,6 +165,7 @@ export default function MenuPage() {
     setItemPrice(item.base_price);
     setItemCategory(item.category);
     setItemTaxProfile(item.tax_profile_id || "");
+    document.getElementById("iname")?.focus();
   }
 
   async function deactivateItem(item: MenuItem) {
@@ -226,6 +229,7 @@ export default function MenuPage() {
     setEditingVariantId(v.id);
     setVariantName(v.name);
     setVariantPrice(v.price);
+    document.getElementById("vname")?.focus();
   }
 
   async function deactivateVariant(v: MenuItemVariant) {
@@ -246,9 +250,9 @@ export default function MenuPage() {
   return (
     <AdminShell>
       {error ? <div className="error">{error}</div> : null}
-      <div className="grid-2">
-        <section className="panel">
-          <h1>Categories</h1>
+      <div className="admin-menu-workspace">
+        <section className="panel admin-menu-categories">
+          <h2>Categories</h2>
           <ul style={{ margin: "0 0 1rem", paddingLeft: 0, listStyle: "none" }}>
             {categories.map((c) => (
               <li
@@ -263,24 +267,22 @@ export default function MenuPage() {
               >
                 <strong>{c.name}</strong>
                 <span className="muted">· {c.slug}</span>
-                <button
+                <AdminAction
                   type="button"
                   className="btn btn-ghost"
-                  style={{ padding: "0.25rem 0.5rem", fontSize: "0.8rem" }}
                   disabled={busy}
                   onClick={() => startEditCategory(c)}
-                >
-                  Edit
-                </button>
-                <button
+                  icon="edit"
+                  label={`Edit · ${c.name}`}
+                />
+                <AdminAction
                   type="button"
                   className="btn btn-danger"
-                  style={{ padding: "0.25rem 0.5rem", fontSize: "0.8rem" }}
                   disabled={busy}
                   onClick={() => void deactivateCategory(c)}
-                >
-                  Remove
-                </button>
+                  icon="trash"
+                  label={`Remove · ${c.name}`}
+                />
               </li>
             ))}
           </ul>
@@ -297,24 +299,93 @@ export default function MenuPage() {
               />
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button className="btn btn-primary" type="submit" disabled={busy}>
-                {editingCatId ? "Save category" : "Add category"}
-              </button>
+              <AdminAction
+                className="btn btn-primary"
+                type="submit"
+                disabled={busy}
+                icon={editingCatId ? "save" : "plus"}
+                label={editingCatId ? "Save category" : "Add category"}
+              />
               {editingCatId ? (
-                <button
+                <AdminAction
                   type="button"
                   className="btn btn-ghost"
                   disabled={busy}
                   onClick={resetCatForm}
-                >
-                  Cancel
-                </button>
+                  icon="close"
+                  label="Cancel"
+                />
               ) : null}
             </div>
           </form>
         </section>
-
-        <section className="panel">
+        <section className="panel admin-menu-items">
+          <h2>Menu items</h2>
+          <div className="admin-table-region">
+            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+            <div className="admin-table-scroll" role="region" aria-label="Menu items" tabIndex={0}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Price</th>
+                    <th>Tax</th>
+                    <th className="admin-actions-heading">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => (
+                    <tr key={item.id}>
+                      <td>{item.name}</td>
+                      <td>{item.category_name}</td>
+                      <td>
+                        {item.variants.length > 0
+                          ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
+                          : `₹${item.base_price}`}
+                      </td>
+                      <td className="muted">{item.tax_rate ?? "—"}%</td>
+                      <td>
+                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                          <AdminAction
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={busy}
+                            onClick={() => {
+                              setVariantItemId(item.id);
+                              resetVariantForm();
+                              document.getElementById("vitem")?.focus();
+                            }}
+                            icon="variants"
+                            label={`Variants · ${item.name}`}
+                          />
+                          <AdminAction
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={busy}
+                            onClick={() => startEditItem(item)}
+                            icon="edit"
+                            label={`Edit · ${item.name}`}
+                          />
+                          <AdminAction
+                            type="button"
+                            className="btn btn-danger"
+                            disabled={busy}
+                            onClick={() => void deactivateItem(item)}
+                            icon="trash"
+                            label={`Remove · ${item.name}`}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {items.length === 0 ? <tr><td colSpan={5} className="admin-empty">Your menu starts here. Add a category, then your first item.</td></tr> : null}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <section className="panel admin-menu-editor">
           <h2>{editingItemId ? "Edit menu item" : "Add menu item"}</h2>
           <form onSubmit={saveItem}>
             <div className="field">
@@ -368,205 +439,144 @@ export default function MenuPage() {
               </select>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button
+              <AdminAction
                 className="btn btn-primary"
                 type="submit"
                 disabled={busy || !itemCategory}
-              >
-                {editingItemId ? "Save item" : "Add item"}
-              </button>
+                icon={editingItemId ? "save" : "plus"}
+                label={editingItemId ? "Save item" : "Add item"}
+              />
               {editingItemId ? (
-                <button
+                <AdminAction
                   type="button"
                   className="btn btn-ghost"
                   disabled={busy}
                   onClick={resetItemForm}
-                >
-                  Cancel
-                </button>
+                  icon="close"
+                  label="Cancel"
+                />
+              ) : null}
+            </div>
+          </form>
+        </section>
+        <section className="panel admin-menu-variants">
+          <h2>Variants</h2>
+          <p className="muted">
+            Half / Full etc. POS uses variant price when present; else base price.
+          </p>
+          <div className="field">
+            <label htmlFor="vitem">Menu item</label>
+            <select
+              id="vitem"
+              value={variantItemId}
+              onChange={(e) => {
+                setVariantItemId(e.target.value);
+                resetVariantForm();
+              }}
+            >
+              {items.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {variantItem ? (
+            <div className="admin-table-region">
+              <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+              <div className="admin-table-scroll" role="region" aria-label="Item variants" tabIndex={0}>
+                <table className="table" style={{ marginBottom: "1rem" }}>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Price</th>
+                      <th className="admin-actions-heading">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {variantItem.variants.map((v) => (
+                      <tr key={v.id}>
+                        <td>{v.name}</td>
+                        <td>₹{v.price}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: "0.35rem" }}>
+                            <AdminAction
+                              type="button"
+                              className="btn btn-ghost"
+                              disabled={busy}
+                              onClick={() => startEditVariant(v)}
+                              icon="edit"
+                              label={`Edit · ${v.name}`}
+                            />
+                            <AdminAction
+                              type="button"
+                              className="btn btn-danger"
+                              disabled={busy}
+                              onClick={() => void deactivateVariant(v)}
+                              icon="trash"
+                              label={`Remove · ${v.name}`}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {variantItem.variants.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="muted">
+                          No variants — sells at base ₹{variantItem.base_price}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+          <form onSubmit={saveVariant}>
+            <div className="field">
+              <label htmlFor="vname">
+                {editingVariantId ? "Edit variant" : "New variant"}
+              </label>
+              <input
+                id="vname"
+                value={variantName}
+                onChange={(e) => setVariantName(e.target.value)}
+                placeholder="Half"
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="vprice">Price (₹)</label>
+              <input
+                id="vprice"
+                value={variantPrice}
+                onChange={(e) => setVariantPrice(e.target.value)}
+                placeholder="140.00"
+                required
+              />
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
+                className="btn btn-primary"
+                type="submit"
+                disabled={busy || !variantItemId}
+                icon={editingVariantId ? "save" : "plus"}
+                label={editingVariantId ? "Save variant" : "Add variant"}
+              />
+              {editingVariantId ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={resetVariantForm}
+                  icon="close"
+                  label="Cancel"
+                />
               ) : null}
             </div>
           </form>
         </section>
       </div>
-
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Menu items</h2>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Category</th>
-              <th>Price</th>
-              <th>Tax</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>{item.name}</td>
-                <td>{item.category_name}</td>
-                <td>
-                  {item.variants.length > 0
-                    ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
-                    : `₹${item.base_price}`}
-                </td>
-                <td className="muted">{item.tax_rate ?? "—"}%</td>
-                <td>
-                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => {
-                        setVariantItemId(item.id);
-                        resetVariantForm();
-                      }}
-                    >
-                      Variants
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => startEditItem(item)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
-                      disabled={busy}
-                      onClick={() => void deactivateItem(item)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Variants</h2>
-        <p className="muted">
-          Half / Full etc. POS uses variant price when present; else base price.
-        </p>
-        <div className="field">
-          <label htmlFor="vitem">Menu item</label>
-          <select
-            id="vitem"
-            value={variantItemId}
-            onChange={(e) => {
-              setVariantItemId(e.target.value);
-              resetVariantForm();
-            }}
-          >
-            {items.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        {variantItem ? (
-          <table className="table" style={{ marginBottom: "1rem" }}>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Price</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {variantItem.variants.map((v) => (
-                <tr key={v.id}>
-                  <td>{v.name}</td>
-                  <td>₹{v.price}</td>
-                  <td>
-                    <div style={{ display: "flex", gap: "0.35rem" }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
-                        disabled={busy}
-                        onClick={() => startEditVariant(v)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        style={{ padding: "0.3rem 0.5rem", fontSize: "0.8rem" }}
-                        disabled={busy}
-                        onClick={() => void deactivateVariant(v)}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {variantItem.variants.length === 0 ? (
-                <tr>
-                  <td colSpan={3} className="muted">
-                    No variants — sells at base ₹{variantItem.base_price}
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        ) : null}
-        <form onSubmit={saveVariant}>
-          <div className="field">
-            <label htmlFor="vname">
-              {editingVariantId ? "Edit variant" : "New variant"}
-            </label>
-            <input
-              id="vname"
-              value={variantName}
-              onChange={(e) => setVariantName(e.target.value)}
-              placeholder="Half"
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="vprice">Price (₹)</label>
-            <input
-              id="vprice"
-              value={variantPrice}
-              onChange={(e) => setVariantPrice(e.target.value)}
-              placeholder="140.00"
-              required
-            />
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <button
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy || !variantItemId}
-            >
-              {editingVariantId ? "Save variant" : "Add variant"}
-            </button>
-            {editingVariantId ? (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy}
-                onClick={resetVariantForm}
-              >
-                Cancel
-              </button>
-            ) : null}
-          </div>
-        </form>
-      </section>
     </AdminShell>
   );
 }

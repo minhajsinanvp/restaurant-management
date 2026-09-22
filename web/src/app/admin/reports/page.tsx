@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -219,7 +220,7 @@ export default function ReportsPage() {
           }}
         >
           <div>
-            <h1>Sales report</h1>
+            <h2>Sales report</h2>
             <p className="muted" style={{ margin: 0 }}>
               Branch-aware closed sales, tips, voids, shifts. Max 93 days. Export CSV.
             </p>
@@ -270,15 +271,16 @@ export default function ReportsPage() {
                 }}
               />
             </div>
-            <button
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy}
               onClick={() => void load(undefined, undefined, branchFilter)}
-            >
-              Today
-            </button>
-            <button
+              icon="calendar"
+              label="Today"
+              showLabel
+            />
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy || !dateTo}
@@ -286,10 +288,11 @@ export default function ReportsPage() {
                 const y = shiftIsoDate(dateTo || dateFrom, -1);
                 applyRange(y, y);
               }}
-            >
-              Yesterday
-            </button>
-            <button
+              icon="calendar"
+              label="Yesterday"
+              showLabel
+            />
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy || !dateTo}
@@ -297,10 +300,11 @@ export default function ReportsPage() {
                 const end = dateTo || dateFrom;
                 applyRange(shiftIsoDate(end, -6), end);
               }}
-            >
-              Last 7 days
-            </button>
-            <button
+              icon="calendar"
+              label="Last 7 days"
+              showLabel
+            />
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy || !dateTo}
@@ -308,17 +312,18 @@ export default function ReportsPage() {
                 const end = dateTo || dateFrom;
                 applyRange(monthStart(end), end);
               }}
-            >
-              This month
-            </button>
-            <button
+              icon="calendar"
+              label="This month"
+              showLabel
+            />
+            <AdminAction
               type="button"
               className="btn btn-primary"
               disabled={busy || !report}
               onClick={() => report && downloadDayCsv(report)}
-            >
-              Download CSV
-            </button>
+              icon="download"
+              label="Download CSV"
+            />
           </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
@@ -443,24 +448,29 @@ export default function ReportsPage() {
             {report.top_items.length === 0 ? (
               <p className="muted">No closed sales in this range.</p>
             ) : (
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Qty</th>
-                    <th>Revenue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.top_items.map((row) => (
-                    <tr key={row.name}>
-                      <td>{row.name}</td>
-                      <td>{row.quantity}</td>
-                      <td>{money(report.currency_code, row.revenue)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="admin-table-region">
+                <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+                <div className="admin-table-scroll" role="region" aria-label="Top items" tabIndex={0}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th>Qty</th>
+                        <th>Revenue</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.top_items.map((row) => (
+                        <tr key={row.name}>
+                          <td>{row.name}</td>
+                          <td>{row.quantity}</td>
+                          <td>{money(report.currency_code, row.revenue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
           </section>
         </>

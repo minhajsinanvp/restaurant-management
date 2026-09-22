@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -67,6 +68,7 @@ export default function SuppliersPage() {
   }, [load, router, session.ready, session.token]);
 
   function startEdit(s: Supplier) {
+    document.getElementById("name")?.focus();
     setEditId(s.id);
     setForm({
       name: s.name,
@@ -161,7 +163,7 @@ export default function SuppliersPage() {
 
   return (
     <AdminShell>
-      <h1>Suppliers</h1>
+
       <p className="muted">
         Vendor master for purchases. Pick them on Receive instead of typing a name
         every time. Purchase orders come later.
@@ -169,176 +171,183 @@ export default function SuppliersPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>{editId ? "Edit supplier" : "New supplier"}</h2>
-        <form onSubmit={onSubmit}>
-          <div className="grid-2">
-            <div className="field">
-              <label htmlFor="name">Name</label>
+      <div className="admin-split">
+        <section className="panel">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "1rem",
+            }}
+          >
+            <h2 style={{ margin: 0 }}>Directory</h2>
+            <label className="muted" style={{ display: "flex", gap: "0.4rem" }}>
               <input
-                id="name"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-                disabled={busy}
-                placeholder="Metro Cash & Carry"
+                type="checkbox"
+                checked={showInactive}
+                onChange={(e) => setShowInactive(e.target.checked)}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="code">Code (optional)</label>
-              <input
-                id="code"
-                value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value })}
-                disabled={busy}
-                placeholder="auto from name"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="phone">Phone</label>
-              <input
-                id="phone"
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                disabled={busy}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="email">Email</label>
-              <input
-                id="email"
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                disabled={busy}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="gstin">GSTIN</label>
-              <input
-                id="gstin"
-                value={form.gstin}
-                onChange={(e) => setForm({ ...form, gstin: e.target.value })}
-                disabled={busy}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="contact">Contact person</label>
-              <input
-                id="contact"
-                value={form.contact_person}
-                onChange={(e) =>
-                  setForm({ ...form, contact_person: e.target.value })
-                }
-                disabled={busy}
-              />
-            </div>
+              Show inactive
+            </label>
           </div>
-          <div className="field">
-            <label htmlFor="address">Address</label>
-            <input
-              id="address"
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="notes">Notes</label>
-            <input
-              id="notes"
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              disabled={busy}
-            />
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem" }}>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {editId ? "Save" : "Create"}
-            </button>
-            {editId ? (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={busy}
-                onClick={resetForm}
-              >
-                Cancel edit
-              </button>
-            ) : null}
-          </div>
-        </form>
-      </section>
-
-      <section className="panel" style={{ marginTop: "1.25rem" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "1rem",
-          }}
-        >
-          <h2 style={{ margin: 0 }}>Directory</h2>
-          <label className="muted" style={{ display: "flex", gap: "0.4rem" }}>
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-            />
-            Show inactive
-          </label>
-        </div>
-        {rows.length === 0 ? (
-          <p className="muted">No suppliers yet.</p>
-        ) : (
-          <ul className="lines" style={{ marginTop: "0.75rem" }}>
-            {rows.map((s) => (
-              <li key={s.id} style={{ alignItems: "flex-start" }}>
-                <span>
-                  <strong>{s.name}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {s.code}
-                    {!s.is_active ? " · inactive" : ""}
-                    {s.phone ? ` · ${s.phone}` : ""}
-                    {s.gstin ? ` · ${s.gstin}` : ""}
+          {rows.length === 0 ? (
+            <p className="muted">No suppliers yet.</p>
+          ) : (
+            <ul className="lines" style={{ marginTop: "0.75rem" }}>
+              {rows.map((s) => (
+                <li key={s.id} style={{ alignItems: "flex-start" }}>
+                  <span>
+                    <strong>{s.name}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {s.code}
+                      {!s.is_active ? " · inactive" : ""}
+                      {s.phone ? ` · ${s.phone}` : ""}
+                      {s.gstin ? ` · ${s.gstin}` : ""}
+                    </span>
                   </span>
-                </span>
-                <span style={{ display: "flex", gap: "0.35rem" }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busy}
-                    onClick={() => startEdit(s)}
-                  >
-                    Edit
-                  </button>
-                  {s.is_active ? (
-                    <button
+                  <span style={{ display: "flex", gap: "0.35rem" }}>
+                    <AdminAction
                       type="button"
                       className="btn btn-ghost"
                       disabled={busy}
-                      onClick={() => void deactivate(s.id)}
-                    >
-                      Deactivate
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={busy}
-                      onClick={() => void reactivate(s.id)}
-                    >
-                      Reactivate
-                    </button>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                      onClick={() => startEdit(s)}
+                      icon="edit"
+                      label={`Edit · ${s.name}`}
+                    />
+                    {s.is_active ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void deactivate(s.id)}
+                        icon="power"
+                        label={`Deactivate · ${s.name}`}
+                      />
+                    ) : (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void reactivate(s.id)}
+                        icon="power"
+                        label={`Reactivate · ${s.name}`}
+                      />
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="panel">
+          <h2>{editId ? "Edit supplier" : "New supplier"}</h2>
+          <form onSubmit={onSubmit}>
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="name">Name</label>
+                <input
+                  id="name"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  required
+                  disabled={busy}
+                  placeholder="Metro Cash & Carry"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="code">Code (optional)</label>
+                <input
+                  id="code"
+                  value={form.code}
+                  onChange={(e) => setForm({ ...form, code: e.target.value })}
+                  disabled={busy}
+                  placeholder="auto from name"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="phone">Phone</label>
+                <input
+                  id="phone"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  disabled={busy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="email">Email</label>
+                <input
+                  id="email"
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  disabled={busy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="gstin">GSTIN</label>
+                <input
+                  id="gstin"
+                  value={form.gstin}
+                  onChange={(e) => setForm({ ...form, gstin: e.target.value })}
+                  disabled={busy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="contact">Contact person</label>
+                <input
+                  id="contact"
+                  value={form.contact_person}
+                  onChange={(e) =>
+                    setForm({ ...form, contact_person: e.target.value })
+                  }
+                  disabled={busy}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="address">Address</label>
+              <input
+                id="address"
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="notes">Notes</label>
+              <input
+                id="notes"
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                disabled={busy}
+              />
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem" }}>
+              <AdminAction
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy}
+                icon={editId ? "save" : "plus"}
+                label={editId ? "Save" : "Create"}
+              />
+              {editId ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={resetForm}
+                  icon="close"
+                  label="Cancel edit"
+                />
+              ) : null}
+            </div>
+          </form>
+        </section>
+      </div>
+
+
     </AdminShell>
   );
 }

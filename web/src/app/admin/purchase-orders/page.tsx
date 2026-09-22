@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
@@ -216,7 +217,7 @@ export default function PurchaseOrdersPage() {
 
   return (
     <AdminShell>
-      <h1>Purchase orders</h1>
+
       <p className="muted">
         Draft → mark ordered → receive against the PO on{" "}
         <a href="/admin/receive">Receive</a>. Partial deliveries supported.
@@ -331,32 +332,36 @@ export default function PurchaseOrdersPage() {
               </div>
               <div>
                 {lines.length > 1 ? (
-                  <button
+                  <AdminAction
                     type="button"
                     className="btn btn-ghost"
                     disabled={busy}
                     onClick={() =>
                       setLines((prev) => prev.filter((l) => l.key !== line.key))
                     }
-                  >
-                    Remove
-                  </button>
+                    icon="trash"
+                    label="Remove"
+                  />
                 ) : null}
               </div>
             </div>
           ))}
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
-            <button
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy}
               onClick={() => setLines((prev) => [...prev, newLine(items[0]?.id || "")])}
-            >
-              Add line
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              Create draft
-            </button>
+              icon="plus"
+              label="Add line"
+            />
+            <AdminAction
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy}
+              icon="plus"
+              label="Create draft"
+            />
           </div>
         </form>
       </section>
@@ -415,24 +420,24 @@ export default function PurchaseOrdersPage() {
                   </span>
                   <span style={{ display: "flex", gap: "0.35rem" }}>
                     {po.status === "draft" ? (
-                      <button
+                      <AdminAction
                         type="button"
                         className="btn btn-secondary"
                         disabled={busy}
                         onClick={() => void markOrdered(po.id)}
-                      >
-                        Mark ordered
-                      </button>
+                        icon="check"
+                        label="Mark ordered"
+                      />
                     ) : null}
                     {po.status === "draft" || po.status === "ordered" ? (
-                      <button
+                      <AdminAction
                         type="button"
                         className="btn btn-ghost"
                         disabled={busy}
                         onClick={() => void cancelPo(po.id)}
-                      >
-                        Cancel
-                      </button>
+                        icon="close"
+                        label="Cancel"
+                      />
                     ) : null}
                   </span>
                 </div>

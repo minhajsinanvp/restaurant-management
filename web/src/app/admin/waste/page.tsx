@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
@@ -148,52 +149,37 @@ export default function WastePage() {
 
   return (
     <AdminShell>
-      <h1>Waste</h1>
+
       <p className="muted">
         Log expired / spoiled / prep / plate waste · stock drops · cost from unit cost.
       </p>
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Log waste</h2>
-        <form onSubmit={onLog}>
-          <div className="field">
-            <label htmlFor="stock">Stock item</label>
-            <select
-              id="stock"
-              value={stockId}
-              onChange={(e) => setStockId(e.target.value)}
-              disabled={busy}
-              required
-            >
-              {items.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name} · {i.qty_on_hand} {i.unit} on hand
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="wqty">Qty wasted</label>
+      <div className="admin-split">
+        <section className="panel">
+          <div
+            style={{
+              display: "flex",
+              gap: "0.75rem",
+              alignItems: "center",
+              flexWrap: "wrap",
+              marginBottom: "0.75rem",
+            }}
+          >
+            <h2 style={{ margin: 0 }}>Day</h2>
             <input
-              id="wqty"
-              inputMode="decimal"
-              value={qty}
-              onChange={(e) => setQty(e.target.value)}
-              placeholder={selected ? selected.unit : "qty"}
-              required
+              type="date"
+              value={day}
+              onChange={(e) => setDay(e.target.value)}
               disabled={busy}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="wcat">Category</label>
             <select
-              id="wcat"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              value={filterCat}
+              onChange={(e) => setFilterCat(e.target.value)}
               disabled={busy}
             >
+              <option value="">All categories</option>
               {CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
                   {c.label}
@@ -201,88 +187,110 @@ export default function WastePage() {
               ))}
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="wnotes">Notes (optional)</label>
-            <input
-              id="wnotes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Fridge fail / trim…"
-              disabled={busy}
-            />
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={busy || !stockId}>
-            Log waste
-          </button>
-        </form>
-      </section>
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <div
-          style={{
-            display: "flex",
-            gap: "0.75rem",
-            alignItems: "center",
-            flexWrap: "wrap",
-            marginBottom: "0.75rem",
-          }}
-        >
-          <h2 style={{ margin: 0 }}>Day</h2>
-          <input
-            type="date"
-            value={day}
-            onChange={(e) => setDay(e.target.value)}
-            disabled={busy}
-          />
-          <select
-            value={filterCat}
-            onChange={(e) => setFilterCat(e.target.value)}
-            disabled={busy}
-          >
-            <option value="">All categories</option>
-            {CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <p className="muted" style={{ marginTop: 0 }}>
-          Total cost:{" "}
-          <strong>
-            {currency} {meta.total_cost ?? "0.00"}
-          </strong>
-          {meta.count != null ? ` · ${meta.count} entries` : ""}
-        </p>
-        {meta.by_category && Object.keys(meta.by_category).length > 0 ? (
-          <p className="muted" style={{ marginTop: "-0.35rem" }}>
-            {Object.entries(meta.by_category)
-              .map(([k, v]) => `${k}: ${currency} ${v}`)
-              .join(" · ")}
+          <p className="muted" style={{ marginTop: 0 }}>
+            Total cost:{" "}
+            <strong>
+              {currency} {meta.total_cost ?? "0.00"}
+            </strong>
+            {meta.count != null ? ` · ${meta.count} entries` : ""}
           </p>
-        ) : null}
+          {meta.by_category && Object.keys(meta.by_category).length > 0 ? (
+            <p className="muted" style={{ marginTop: "-0.35rem" }}>
+              {Object.entries(meta.by_category)
+                .map(([k, v]) => `${k}: ${currency} ${v}`)
+                .join(" · ")}
+            </p>
+          ) : null}
 
-        {rows.length === 0 ? (
-          <p className="muted">No waste logged this day</p>
-        ) : (
-          <ul className="lines">
-            {rows.map((r) => (
-              <li key={r.id}>
-                <span>
-                  <strong>{r.stock_item_name}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {r.qty} {r.stock_item_unit} · {r.category || "—"} ·{" "}
-                    {r.currency_code} {r.estimated_cost}
-                    {r.notes ? ` · ${r.notes}` : ""} · {formatWhen(r.created_at)}
+          {rows.length === 0 ? (
+            <p className="muted">No waste logged this day</p>
+          ) : (
+            <ul className="lines">
+              {rows.map((r) => (
+                <li key={r.id}>
+                  <span>
+                    <strong>{r.stock_item_name}</strong>
+                    <span className="muted">
+                      {" "}
+                      · {r.qty} {r.stock_item_unit} · {r.category || "—"} ·{" "}
+                      {r.currency_code} {r.estimated_cost}
+                      {r.notes ? ` · ${r.notes}` : ""} · {formatWhen(r.created_at)}
+                    </span>
                   </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="panel">
+          <h2>Log waste</h2>
+          <form onSubmit={onLog}>
+            <div className="field">
+              <label htmlFor="stock">Stock item</label>
+              <select
+                id="stock"
+                value={stockId}
+                onChange={(e) => setStockId(e.target.value)}
+                disabled={busy}
+                required
+              >
+                {items.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name} · {i.qty_on_hand} {i.unit} on hand
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="wqty">Qty wasted</label>
+              <input
+                id="wqty"
+                inputMode="decimal"
+                value={qty}
+                onChange={(e) => setQty(e.target.value)}
+                placeholder={selected ? selected.unit : "qty"}
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="wcat">Category</label>
+              <select
+                id="wcat"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                disabled={busy}
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="wnotes">Notes (optional)</label>
+              <input
+                id="wnotes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Fridge fail / trim…"
+                disabled={busy}
+              />
+            </div>
+            <AdminAction
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || !stockId}
+              icon="trash"
+              label="Log waste"
+            />
+          </form>
+        </section>
+      </div>
+
+
     </AdminShell>
   );
 }

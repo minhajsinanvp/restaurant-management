@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
@@ -210,10 +211,10 @@ export default function ReceivePage() {
       });
       setNote(
         `Posted ${created.number}` +
-          (created.purchase_order_number
-            ? ` against ${created.purchase_order_number}`
-            : "") +
-          ` · ${created.line_count} line(s)`,
+        (created.purchase_order_number
+          ? ` against ${created.purchase_order_number}`
+          : "") +
+        ` · ${created.line_count} line(s)`,
       );
       setPurchaseOrderId("");
       setSupplierId("");
@@ -231,17 +232,17 @@ export default function ReceivePage() {
 
   const lineItemOptions = selectedPo
     ? selectedPo.lines.map((l) => ({
-        id: l.stock_item_id,
-        label: `${l.stock_item_name} (${l.stock_item_sku}) · left ${l.qty_remaining} ${l.stock_item_unit}`,
-      }))
+      id: l.stock_item_id,
+      label: `${l.stock_item_name} (${l.stock_item_sku}) · left ${l.qty_remaining} ${l.stock_item_unit}`,
+    }))
     : items.map((i) => ({
-        id: i.id,
-        label: `${i.name} (${i.sku}) · ${i.qty_on_hand} ${i.unit}`,
-      }));
+      id: i.id,
+      label: `${i.name} (${i.sku}) · ${i.qty_on_hand} ${i.unit}`,
+    }));
 
   return (
     <AdminShell>
-      <h1>Stock receive</h1>
+
       <p className="muted">
         Log vendor delivery for the working branch. Optional: pick an open PO to
         auto-fill lines (partial OK). Manage POs on{" "}
@@ -385,20 +386,20 @@ export default function ReceivePage() {
                   disabled={busy}
                 />
               </div>
-              <button
+              <AdminAction
                 type="button"
                 className="btn btn-ghost"
                 disabled={busy || lines.length <= 1}
                 onClick={() =>
                   setLines((prev) => prev.filter((l) => l.key !== line.key))
                 }
-              >
-                Remove
-              </button>
+                icon="trash"
+                label="Remove"
+              />
             </div>
           ))}
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <button
+            <AdminAction
               type="button"
               className="btn btn-secondary"
               disabled={busy || lineItemOptions.length === 0}
@@ -408,16 +409,16 @@ export default function ReceivePage() {
                   newLine(lineItemOptions[0]?.id || ""),
                 ])
               }
-            >
-              Add line
-            </button>
-            <button
+              icon="plus"
+              label="Add line"
+            />
+            <AdminAction
               type="submit"
               className="btn btn-primary"
               disabled={busy || lineItemOptions.length === 0}
-            >
-              Post receive
-            </button>
+              icon="receive"
+              label="Post receive"
+            />
           </div>
         </form>
       </section>

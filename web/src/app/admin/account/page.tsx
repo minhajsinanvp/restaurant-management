@@ -1,9 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setSession } from "@/lib/admin/session";
@@ -61,8 +61,8 @@ export default function AccountPage() {
 
   return (
     <AdminShell>
-      <section className="panel" style={{ maxWidth: 420 }}>
-        <h1>Account</h1>
+      <section className="panel admin-settings-section">
+        <h2>Password & security</h2>
         <p className="muted">
           Change your login password. Other devices signed in as you will need to
           log in again.
@@ -113,12 +113,14 @@ export default function AccountPage() {
             />
           </div>
           <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Save password
-            </button>
-            <Link className="btn btn-ghost" href="/admin/tables">
-              Back
-            </Link>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon="save"
+              label="Save password"
+            />
+            <AdminActionLink href="/admin/tables" icon="back" label="Back to tables" />
           </div>
         </form>
       </section>

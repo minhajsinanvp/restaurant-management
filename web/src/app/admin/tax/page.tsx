@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -112,7 +113,7 @@ export default function TaxPage() {
 
   return (
     <AdminShell>
-      <h1>Tax profiles</h1>
+
       <p className="muted">
         India GST: pick one slab as <strong>shop default</strong> (e.g. 5%). Billing uses
         that combined rate. Receipt shows <strong>CGST + SGST</strong> as equal halves
@@ -122,89 +123,96 @@ export default function TaxPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Add slab</h2>
-        <form onSubmit={onCreate} className="stack-form">
-          <div className="field">
-            <label htmlFor="tax-code">Code</label>
-            <input
-              id="tax-code"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="gst_28"
-              required
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="tax-name">Name</label>
-            <input
-              id="tax-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="GST 28%"
-              required
-              disabled={busy}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="tax-rate">Rate %</label>
-            <input
-              id="tax-rate"
-              inputMode="decimal"
-              value={rate}
-              onChange={(e) => setRate(e.target.value)}
-              required
-              disabled={busy}
-            />
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Create
-          </button>
-        </form>
-      </section>
-
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Slabs</h2>
-        <ul className="lines">
-          {rows.map((p) => (
-            <li key={p.id}>
-              <span>
-                <strong>{p.name}</strong>
-                <span className="muted">
-                  {" "}
-                  · {p.code} · {p.rate_percent}% GST
-                  {p.split_halves
-                    ? ` (CGST ${Number(p.rate_percent) / 2}% + SGST ${Number(p.rate_percent) / 2}%)`
-                    : ""}
-                  {p.is_default ? " · default" : ""}
-                  {!p.is_active ? " · inactive" : ""}
+      <div className="admin-split">
+        <section className="panel">
+          <h2>Slabs</h2>
+          <ul className="lines">
+            {rows.map((p) => (
+              <li key={p.id}>
+                <span>
+                  <strong>{p.name}</strong>
+                  <span className="muted">
+                    {" "}
+                    · {p.code} · {p.rate_percent}% GST
+                    {p.split_halves
+                      ? ` (CGST ${Number(p.rate_percent) / 2}% + SGST ${Number(p.rate_percent) / 2}%)`
+                      : ""}
+                    {p.is_default ? " · default" : ""}
+                    {!p.is_active ? " · inactive" : ""}
+                  </span>
                 </span>
-              </span>
-              <span style={{ display: "flex", gap: "0.4rem" }}>
-                {!p.is_default && p.is_active ? (
-                  <button
+                <span style={{ display: "flex", gap: "0.4rem" }}>
+                  {!p.is_default && p.is_active ? (
+                    <AdminAction
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => void setDefault(p)}
+                      icon="star"
+                      label={`Set default · ${p.name}`}
+                    />
+                  ) : null}
+                  <AdminAction
                     type="button"
-                    className="btn btn-secondary"
-                    disabled={busy}
-                    onClick={() => void setDefault(p)}
-                  >
-                    Set default
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy || p.is_default}
-                  onClick={() => void toggleActive(p)}
-                >
-                  {p.is_active ? "Deactivate" : "Activate"}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+                    className="btn btn-ghost"
+                    disabled={busy || p.is_default}
+                    onClick={() => void toggleActive(p)}
+                    icon="power"
+                    label={`${p.is_active ? "Deactivate" : "Activate"} · ${p.name}`}
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="panel">
+          <h2>Add slab</h2>
+          <form onSubmit={onCreate} className="stack-form">
+            <div className="field">
+              <label htmlFor="tax-code">Code</label>
+              <input
+                id="tax-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="gst_28"
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="tax-name">Name</label>
+              <input
+                id="tax-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="GST 28%"
+                required
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="tax-rate">Rate %</label>
+              <input
+                id="tax-rate"
+                inputMode="decimal"
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
+                required
+                disabled={busy}
+              />
+            </div>
+            <AdminAction
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy}
+              icon="plus"
+              label="Create"
+            />
+          </form>
+        </section>
+      </div>
+
+
     </AdminShell>
   );
 }

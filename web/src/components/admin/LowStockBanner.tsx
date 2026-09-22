@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AdminActionLink } from "./AdminAction";
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/admin/api";
@@ -52,9 +52,7 @@ export function LowStockBanner() {
         </strong>
         <span className="muted"> {sample}</span>
       </div>
-      <Link href="/admin/inventory" className="btn btn-ghost">
-        Restock
-      </Link>
+      <AdminActionLink href="/admin/inventory" icon="receive" label="Restock inventory" />
     </div>
   );
 }

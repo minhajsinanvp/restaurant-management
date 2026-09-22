@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
@@ -205,19 +206,19 @@ export default function InventoryPage() {
             }}
           >
             <div>
-              <h1 style={{ margin: 0 }}>Low stock</h1>
+              <h2 style={{ margin: 0 }}>Low stock</h2>
               <p className="muted" style={{ margin: "0.35rem 0 0" }}>
                 {low.map((s) => `${s.name} (${s.qty_on_hand} ${s.unit})`).join(" · ")}
               </p>
             </div>
-            <button
+            <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy}
               onClick={() => void notifyLowStock()}
-            >
-              Email stub
-            </button>
+              icon="mail"
+              label="Email stub"
+            />
           </div>
         </section>
       ) : null}
@@ -263,9 +264,13 @@ export default function InventoryPage() {
                 inputMode="decimal"
               />
             </div>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Create stock
-            </button>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon="plus"
+              label="Create stock"
+            />
           </form>
         </section>
 
@@ -322,52 +327,57 @@ export default function InventoryPage() {
                 placeholder="optional"
               />
             </div>
-            <button
+            <AdminAction
               className="btn btn-primary"
               type="submit"
               disabled={busy || !adjItem}
-            >
-              Apply
-            </button>
+              icon="check"
+              label="Apply"
+            />
           </form>
         </section>
       </div>
 
       <section className="panel" style={{ marginTop: "1rem" }}>
         <h2>Stock</h2>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>SKU</th>
-              <th>On hand</th>
-              <th>Reorder</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((s) => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
-                <td className="muted">{s.sku}</td>
-                <td>
-                  {s.qty_on_hand} {s.unit}
-                </td>
-                <td>
-                  {s.reorder_level} {s.unit}
-                </td>
-                <td>{s.is_low_stock ? "low" : "ok"}</td>
-              </tr>
-            ))}
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="muted">
-                  No stock items yet
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+        <div className="admin-table-region">
+          <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+          <div className="admin-table-scroll" role="region" aria-label="Stock levels" tabIndex={0}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>SKU</th>
+                  <th>On hand</th>
+                  <th>Reorder</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.name}</td>
+                    <td className="muted">{s.sku}</td>
+                    <td>
+                      {s.qty_on_hand} {s.unit}
+                    </td>
+                    <td>
+                      {s.reorder_level} {s.unit}
+                    </td>
+                    <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
+                  </tr>
+                ))}
+                {items.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="muted">
+                      No stock items yet
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <section className="panel" style={{ marginTop: "1rem" }}>
@@ -411,48 +421,53 @@ export default function InventoryPage() {
             </select>
           </div>
         </div>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Item</th>
-              <th>Kind</th>
-              <th>Delta</th>
-              <th>After</th>
-              <th>Reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            {movements.map((m) => (
-              <tr key={m.id}>
-                <td className="muted">
-                  {new Date(m.created_at).toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </td>
-                <td>{m.stock_item_name}</td>
-                <td>{m.kind}</td>
-                <td>
-                  {m.qty_delta} {m.stock_item_unit}
-                </td>
-                <td>
-                  {m.qty_after} {m.stock_item_unit}
-                </td>
-                <td className="muted">{m.reason || "—"}</td>
-              </tr>
-            ))}
-            {movements.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="muted">
-                  No movements yet — adjust stock to create ledger rows
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+        <div className="admin-table-region">
+          <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+          <div className="admin-table-scroll" role="region" aria-label="Movement history" tabIndex={0}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Item</th>
+                  <th>Kind</th>
+                  <th>Delta</th>
+                  <th>After</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movements.map((m) => (
+                  <tr key={m.id}>
+                    <td className="muted">
+                      {new Date(m.created_at).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </td>
+                    <td>{m.stock_item_name}</td>
+                    <td>{m.kind}</td>
+                    <td>
+                      {m.qty_delta} {m.stock_item_unit}
+                    </td>
+                    <td>
+                      {m.qty_after} {m.stock_item_unit}
+                    </td>
+                    <td className="muted">{m.reason || "—"}</td>
+                  </tr>
+                ))}
+                {movements.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      No movements yet — adjust stock to create ledger rows
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <div className="grid-2" style={{ marginTop: "1rem" }}>
@@ -501,43 +516,48 @@ export default function InventoryPage() {
                 required
               />
             </div>
-            <button
+            <AdminAction
               className="btn btn-primary"
               type="submit"
               disabled={busy || !recMenu || !recStock}
-            >
-              Link
-            </button>
+              icon="link"
+              label="Link"
+            />
           </form>
         </section>
 
         <section className="panel">
           <h2>Recipes</h2>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Menu</th>
-                <th>Stock</th>
-                <th>Per sale</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recipes.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.menu_item_name}</td>
-                  <td>{r.stock_item_name}</td>
-                  <td>{r.qty_per_sale}</td>
-                </tr>
-              ))}
-              {recipes.length === 0 ? (
-                <tr>
-                  <td colSpan={3} className="muted">
-                    No recipe links
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+          <div className="admin-table-region">
+            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+            <div className="admin-table-scroll" role="region" aria-label="Recipes" tabIndex={0}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Menu</th>
+                    <th>Stock</th>
+                    <th>Per sale</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recipes.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.menu_item_name}</td>
+                      <td>{r.stock_item_name}</td>
+                      <td>{r.qty_per_sale}</td>
+                    </tr>
+                  ))}
+                  {recipes.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="muted">
+                        No recipe links
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </section>
       </div>
     </AdminShell>

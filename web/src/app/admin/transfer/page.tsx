@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession } from "@/lib/admin/session";
@@ -198,7 +199,7 @@ export default function TransferPage() {
 
   return (
     <AdminShell>
-      <h1>Stock transfer</h1>
+
       <p className="muted">
         Move qty between shops. Dest SKU created automatically if missing. Needs 2+
         active branches.
@@ -303,37 +304,37 @@ export default function TransferPage() {
                       disabled={busy}
                     />
                   </div>
-                  <button
+                  <AdminAction
                     type="button"
                     className="btn btn-ghost"
                     disabled={busy || lines.length <= 1}
                     onClick={() =>
                       setLines((prev) => prev.filter((l) => l.key !== line.key))
                     }
-                  >
-                    Remove
-                  </button>
+                    icon="trash"
+                    label="Remove"
+                  />
                 </div>
               ))
             )}
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button
+              <AdminAction
                 type="button"
                 className="btn btn-secondary"
                 disabled={busy || sourceItems.length === 0}
                 onClick={() =>
                   setLines((prev) => [...prev, newLine(sourceItems[0]?.id || "")])
                 }
-              >
-                Add line
-              </button>
-              <button
+                icon="plus"
+                label="Add line"
+              />
+              <AdminAction
                 type="submit"
                 className="btn btn-primary"
                 disabled={busy || sourceItems.length === 0}
-              >
-                Post transfer
-              </button>
+                icon="transfer"
+                label="Post transfer"
+              />
             </div>
           </form>
         </section>

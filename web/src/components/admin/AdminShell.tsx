@@ -25,6 +25,26 @@ const navGroups: NavGroup[] = [
   { label: "Settings", icon: "settings", links: [{ label: "Tax", href: "/admin/tax" }, { label: "Account", href: "/admin/account" }, { label: "Printer", href: "/admin/printer" }] },
 ];
 
+const pageDescriptions: Record<string, string> = {
+  "/admin": "Everything you need to get your restaurant ready for service.",
+  "/admin/tables": "Organize your floor, manage seating, and keep tables ready for guests.",
+  "/admin/reservations": "Plan arrivals and manage your daily guest list.",
+  "/admin/branches": "Manage your locations and choose the outlet you’re working in.",
+  "/admin/menu": "Bring your menu together with categories, prices, and variants.",
+  "/admin/inventory": "Keep track of ingredients, stock levels, and movements.",
+  "/admin/receive": "Record deliveries and bring incoming stock into your inventory.",
+  "/admin/suppliers": "Keep supplier details organized and ready for your next order.",
+  "/admin/purchase-orders": "Prepare purchase orders and track what’s on the way.",
+  "/admin/transfer": "Move stock between your restaurant locations.",
+  "/admin/waste": "Record wastage and understand where stock is being lost.",
+  "/admin/staff": "Manage your team, access, and account security.",
+  "/admin/shifts": "See who’s on duty and review today’s completed shifts.",
+  "/admin/reports": "A closer look at sales, payments, and restaurant performance.",
+  "/admin/tax": "Manage tax rates and the default profile for your menu.",
+  "/admin/account": "Manage your account and keep your sign-in secure.",
+  "/admin/printer": "Monitor your printers and manage the print queue.",
+};
+
 function matchesRoute(pathname: string, href: string) {
   return pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)) || (href === "/admin" && pathname === "/admin/");
 }
@@ -36,6 +56,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const activeGroup = navGroups.find((group) => group.links.some((link) => matchesRoute(pathname, link.href))) || navGroups[0];
+  const activePage = activeGroup.links.find((link) => matchesRoute(pathname, link.href)) || activeGroup.links[0];
 
   useEffect(() => {
     setNavOpen(false);
@@ -64,7 +85,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell admin-workbench">
+      <a className="admin-skip-link" href="#admin-content">Skip to content</a>
       <header className="admin-header">
         <div className="admin-topbar">
           <Link href="/admin" className="admin-brand" aria-label="MeelMate admin home">
@@ -80,8 +102,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </Link>
             <button type="button" className="admin-signout" onClick={() => void logout()} aria-label="Sign out" title="Sign out"><AdminIcon name="logout" /></button>
           </div>
-          <button ref={toggleRef} type="button" className="admin-nav-toggle" aria-expanded={navOpen} aria-controls="admin-navigation" onClick={() => setNavOpen((open) => !open)}>
-            <AdminIcon name={navOpen ? "close" : "bars"} />{navOpen ? "Close" : "Menu"}
+          <button ref={toggleRef} type="button" className="admin-nav-toggle" aria-label={navOpen ? "Close navigation" : "Open navigation"} title={navOpen ? "Close navigation" : "Open navigation"} aria-expanded={navOpen} aria-controls="admin-navigation" onClick={() => setNavOpen((open) => !open)}>
+            <AdminIcon name={navOpen ? "close" : "bars"} /><span>{navOpen ? "Close" : "Menu"}</span>
           </button>
         </div>
         <div id="admin-navigation" className={`admin-navigation${navOpen ? " is-open" : ""}`}>
@@ -91,7 +113,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 <Link href={group.links[0].href} className={`admin-nav-link${activeGroup === group ? " is-active" : ""}`} aria-current={activeGroup === group ? "true" : undefined}>
                   <AdminIcon name={group.icon} /><span>{group.label}</span>
                 </Link>
-                <div className="admin-mobile-links">
+                <div className="admin-group-links">
                   {group.links.map((link) => <Link key={link.href} href={link.href} className={matchesRoute(pathname, link.href) ? "is-active" : ""} aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}>{link.label}</Link>)}
                 </div>
               </div>
@@ -104,7 +126,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <LowStockBanner />
-      <main className="main">{children}</main>
+      <main id="admin-content" className="main" tabIndex={-1}>
+        <header className="admin-page-heading">
+          <div className="admin-breadcrumb">Workspace <span>/</span> {activeGroup.label}</div>
+          <div className="admin-page-title"><span className="admin-page-symbol"><AdminIcon name={activeGroup.icon} /></span><h1>{activePage.label}</h1></div>
+          <p>{pageDescriptions[activePage.href]}</p>
+        </header>
+        <div className={`admin-page-content admin-page-${activePage.href.split("/").pop() || "overview"}`}>{children}</div>
+      </main>
     </div>
   );
 }

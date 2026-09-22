@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { staffLabel } from "@/lib/staffLabel";
@@ -126,9 +127,9 @@ export default function StaffPage() {
 
   return (
     <AdminShell>
-      <div className="grid-2">
+      <div className="admin-split">
         <section className="panel">
-          <h1>Staff</h1>
+          <h2>Team directory</h2>
           <p className="muted">
             Logins for POS / KDS. Shop code · username · password (email not required).
           </p>
@@ -141,56 +142,60 @@ export default function StaffPage() {
               {note}
             </div>
           ) : null}
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Username</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((u) => (
-                <tr key={u.id}>
-                  <td>{staffLabel(u)}</td>
-                  <td>{u.role}</td>
-                  <td>{u.is_active ? "active" : "off"}</td>
-                  <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                    {u.role === "owner" ? (
-                      <span className="muted">—</span>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={busy}
-                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
-                          onClick={() => void toggleActive(u)}
-                        >
-                          {u.is_active ? "Deactivate" : "Activate"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          disabled={busy}
-                          style={{ padding: "0.35rem 0.55rem", fontSize: "0.8rem" }}
-                          onClick={() => {
-                            setResetUser(u);
-                            setResetPassword("");
-                            setNote(null);
-                            setError(null);
-                          }}
-                        >
-                          Set password
-                        </button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="admin-table-region">
+            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+            <div className="admin-table-scroll" role="region" aria-label="Staff directory" tabIndex={0}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th className="admin-actions-heading">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((u) => (
+                    <tr key={u.id}>
+                      <td>{staffLabel(u)}</td>
+                      <td>{u.role}</td>
+                      <td><span className="admin-status" data-status={u.is_active ? "active" : "off"}>{u.is_active ? "active" : "off"}</span></td>
+                      <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                        {u.role === "owner" ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <>
+                            <AdminAction
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={busy}
+                              onClick={() => void toggleActive(u)}
+                              icon="power"
+                              label={`${u.is_active ? "Deactivate" : "Activate"} · ${staffLabel(u)}`}
+                            />
+                            <AdminAction
+                              type="button"
+                              className="btn btn-secondary"
+                              disabled={busy}
+                              onClick={() => {
+                                setResetUser(u);
+                                setResetPassword("");
+                                setNote(null);
+                                setError(null);
+                              }}
+                              icon="key"
+                              label={`Set password · ${staffLabel(u)}`}
+                            />
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {rows.length === 0 ? <tr><td colSpan={4} className="admin-empty">Your team will appear here. Add a staff login to get started.</td></tr> : null}
+                </tbody>
+              </table>
+            </div>
+          </div>
 
           {resetUser ? (
             <form onSubmit={onResetPassword} style={{ marginTop: "1.25rem" }}>
@@ -209,10 +214,14 @@ export default function StaffPage() {
                 />
               </div>
               <div style={{ display: "flex", gap: "0.5rem" }}>
-                <button className="btn btn-primary" type="submit" disabled={busy}>
-                  Save password
-                </button>
-                <button
+                <AdminAction
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={busy}
+                  icon="save"
+                  label="Save password"
+                />
+                <AdminAction
                   className="btn btn-ghost"
                   type="button"
                   disabled={busy}
@@ -220,9 +229,9 @@ export default function StaffPage() {
                     setResetUser(null);
                     setResetPassword("");
                   }}
-                >
-                  Cancel
-                </button>
+                  icon="close"
+                  label="Cancel"
+                />
               </div>
             </form>
           ) : null}
@@ -268,9 +277,13 @@ export default function StaffPage() {
                 ))}
               </select>
             </div>
-            <button className="btn btn-primary" type="submit" disabled={busy}>
-              Create login
-            </button>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon="plus"
+              label="Create login"
+            />
           </form>
         </section>
       </div>
