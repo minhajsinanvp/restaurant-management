@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-28 — Unknown subdomain → shop enquiry
+
+- Cafe host with no matching `Tenant` shows enquiry form (not login) on admin/POS/KDS.
+- Public: `GET /public/shops/<slug>/`, `POST /public/enquiries/`.
+- Ops: `GET/PATCH /ops/enquiries/` + Superadmin “New shop enquiries” panel.
+- Types: `docs/v2/types/shop-enquiry.md`.
+
 ## 2026-09-19 — Print timeout + shop retry queue
 
 - Shop setting `print_job_timeout_seconds` (default 15): stale pending/printing auto-fail.

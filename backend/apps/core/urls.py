@@ -3,6 +3,7 @@ from django.urls import path
 from apps.core import (
     auth_views,
     branch_views,
+    enquiry_views,
     onboarding_views,
     ops_views,
     shift_views,
@@ -32,6 +33,22 @@ urlpatterns = [
         "ops/tenants/<uuid:tenant_id>/seed/",
         ops_views.ops_seed_shop,
         name="ops-seed-shop",
+    ),
+    path("ops/enquiries/", enquiry_views.ops_enquiries, name="ops-enquiries"),
+    path(
+        "ops/enquiries/<uuid:enquiry_id>/",
+        enquiry_views.ops_enquiry_detail,
+        name="ops-enquiry-detail",
+    ),
+    path(
+        "public/shops/<slug:slug>/",
+        enquiry_views.public_shop_resolve,
+        name="public-shop-resolve",
+    ),
+    path(
+        "public/enquiries/",
+        enquiry_views.public_enquiry_create,
+        name="public-enquiry-create",
     ),
     path("tenant/me/", views.me_tenant, name="tenant-me"),
     path("onboarding/", onboarding_views.onboarding_status, name="onboarding-status"),

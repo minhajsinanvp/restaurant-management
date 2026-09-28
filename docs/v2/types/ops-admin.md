@@ -11,7 +11,7 @@ MeelMate staff create trial shops and hand owners a login. Not Django admin. Not
 Shop admin app (`web/`) routes:
 
 - `/superadmin/login` — username + password (no shop code)
-- `/superadmin` — create shop + list trials
+- `/superadmin` — create shop + list trials + **new shop enquiries**
 - `/superadmin/printer` — Create / Copy / Rotate print-agent tokens per shop (ops only)
 
 Session keys (separate from shop admin):
@@ -33,6 +33,8 @@ meelmate.ops.user
   - **confirm** — lock after cafe Mac app built (rotate blocked; copy still ok)
   - **republish** — unlock (modal warn: old app breaks until rebuild)
   - **rotate** — new token (fails if confirmed)
+- `GET /api/v1/ops/enquiries/` — leads from unknown cafe subdomains (`shop-enquiry.md`)
+- `PATCH /api/v1/ops/enquiries/<id>/` `{ status }` — `new` | `contacted` | `converted` | `closed`
 CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`
 
 Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.
@@ -67,6 +69,15 @@ Apex fallback: `/admin/login?slug=&username=` still works and asks for shop code
 `manage.py bootstrap_ops_admin --username meelmate --password '…'`
 Internal email defaults to `meelmate@meelmate.in`.
 
+## Unknown subdomain
+
+Cafe host with no matching `Tenant` → enquiry form (not login). See `shop-enquiry.md`.
+
+## Unknown subdomain
+
+Cafe host with no matching `Tenant` → enquiry form (not login). See `shop-enquiry.md`.
+
 ## Out of this slice
 
 - Self-serve public signup, Razorpay convert, email invite
+- Email notify on new enquiry

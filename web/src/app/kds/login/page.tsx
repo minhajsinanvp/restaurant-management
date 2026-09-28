@@ -4,9 +4,11 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
+import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
 import { getSession, setSession, type KdsUser } from "@/lib/kds/session";
+import { useHostShopGate } from "@/lib/useHostShopGate";
 import {
   consumeSessionHandoff,
   isTenantHost,
@@ -18,6 +20,7 @@ type LoginData = { token: string; user: KdsUser };
 
 export default function LoginPage() {
   const router = useRouter();
+  const gate = useHostShopGate();
   const [slug, setSlug] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -72,6 +75,40 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (gate.status === "checking") {
+    return (
+      <div className="login-stage">
+        <div className="panel muted">Checking shop…</div>
+      </div>
+    );
+  }
+
+  if (gate.status === "missing") {
+    return (
+      <div className="login-stage">
+        <div className="panel">
+          <div className="brand" style={{ marginBottom: "1rem" }}>
+            <Image src={brand.logoSrc} alt="" width={40} height={40} priority />
+            <div>
+              <h1>{brand.name}</h1>
+            </div>
+          </div>
+          <ShopEnquiryForm requestedSlug={gate.slug} sourcePath="/kds/login" />
+        </div>
+      </div>
+    );
+  }
+
+  if (gate.status === "error") {
+    return (
+      <div className="login-stage">
+        <div className="panel">
+          <div className="error">{gate.message}</div>
+        </div>
+      </div>
+    );
   }
 
   return (

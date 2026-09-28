@@ -57,10 +57,31 @@ type Created = {
   };
 };
 
+type EnquiryRow = {
+  id: string;
+  requested_slug: string;
+  business_name: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  message: string;
+  source_path: string;
+  status: "new" | "contacted" | "converted" | "closed";
+  created_at: string;
+};
+
+const ENQUIRY_STATUSES: EnquiryRow["status"][] = [
+  "new",
+  "contacted",
+  "converted",
+  "closed",
+];
+
 export default function OpsHomePage() {
   const router = useRouter();
   const session = useOpsSession();
   const [shops, setShops] = useState<ShopRow[]>([]);
+  const [enquiries, setEnquiries] = useState<EnquiryRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -72,8 +93,12 @@ export default function OpsHomePage() {
 
   const load = useCallback(async () => {
     try {
-      const rows = await api<ShopRow[]>("/ops/tenants/", { sessionKind: "ops", slug: null });
+      const [rows, leads] = await Promise.all([
+        api<ShopRow[]>("/ops/tenants/", { sessionKind: "ops", slug: null }),
+        api<EnquiryRow[]>("/ops/enquiries/", { sessionKind: "ops", slug: null }),
+      ]);
       setShops(rows);
+      setEnquiries(leads);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load shops");
@@ -89,6 +114,31 @@ export default function OpsHomePage() {
     void load();
   }, [session.ready, session.token, router, load]);
 
+  async function setEnquiryStatus(row: EnquiryRow, status: EnquiryRow["status"]) {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<EnquiryRow>(`/ops/enquiries/${row.id}/`, {
+        method: "PATCH",
+        sessionKind: "ops",
+        slug: null,
+        body: { status },
+      });
+      setEnquiries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update enquiry");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function prefillFromEnquiry(row: EnquiryRow) {
+    setName(row.business_name);
+    setSlug(row.requested_slug);
+    setOwnerEmail(row.email);
+    setOwnerUsername("owner");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   async function onCreate(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -368,6 +418,84 @@ export default function OpsHomePage() {
             ) : null}
           </section>
         ) : null}
+
+        <section className="panel" style={{ marginTop: "1rem" }}>
+          <h2>New shop enquiries</h2>
+          <p className="muted">
+            Submitted when someone opens a cafe subdomain that is not provisioned yet.
+          </p>
+          {enquiries.length === 0 ? (
+            <p className="muted">No enquiries yet.</p>
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Subdomain</th>
+                  <th>Business</th>
+                  <th>Contact</th>
+                  <th>Message</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {enquiries.map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      <span className="muted">
+                        {new Date(row.created_at).toLocaleString()}
+                      </span>
+                    </td>
+                    <td>
+                      <code>{row.requested_slug}</code>
+                    </td>
+                    <td>{row.business_name}</td>
+                    <td>
+                      <strong>{row.contact_name}</strong>
+                      <br />
+                      <span className="muted">{row.email}</span>
+                      {row.phone ? (
+                        <>
+                          <br />
+                          <span className="muted">{row.phone}</span>
+                        </>
+                      ) : null}
+                    </td>
+                    <td style={{ maxWidth: 220 }}>
+                      {row.message || <span className="muted">—</span>}
+                    </td>
+                    <td>
+                      <select
+                        value={row.status}
+                        disabled={busy}
+                        onChange={(e) =>
+                          setEnquiryStatus(row, e.target.value as EnquiryRow["status"])
+                        }
+                      >
+                        {ENQUIRY_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => prefillFromEnquiry(row)}
+                      >
+                        Prefill create
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
 
         <section className="panel" style={{ marginTop: "1rem" }}>
           <h2>Shops</h2>

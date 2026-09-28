@@ -279,3 +279,34 @@ class StaffShift(TenantAwareModel):
     @property
     def is_open(self) -> bool:
         return self.clocked_out_at is None
+
+
+class ShopEnquiry(models.Model):
+    """Lead from an unknown cafe subdomain — see docs/v2/types/shop-enquiry.md."""
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        CONTACTED = "contacted", "Contacted"
+        CONVERTED = "converted", "Converted"
+        CLOSED = "closed", "Closed"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    requested_slug = models.SlugField(max_length=64, db_index=True)
+    business_name = models.CharField(max_length=255)
+    contact_name = models.CharField(max_length=255)
+    email = models.EmailField()
+    phone = models.CharField(max_length=32, blank=True, default="")
+    message = models.TextField(blank=True, default="")
+    source_path = models.CharField(max_length=128, blank=True, default="")
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.NEW
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name_plural = "shop enquiries"
+
+    def __str__(self) -> str:
+        return f"{self.requested_slug}:{self.email}"

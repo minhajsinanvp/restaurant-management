@@ -7,7 +7,9 @@ import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/admin/api";
 import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
+import { useHostShopGate } from "@/lib/useHostShopGate";
 import {
   consumeSessionHandoff,
   isTenantHost,
@@ -19,6 +21,7 @@ type LoginData = { token: string; user: AdminUser };
 
 export default function LoginPage() {
   const router = useRouter();
+  const gate = useHostShopGate();
   const [slug, setSlug] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -94,6 +97,43 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (gate.status === "checking") {
+    return (
+      <AdminLoginLayout>
+        <div className="admin-login-form">
+          <p className="login-intro muted">Checking shop…</p>
+        </div>
+      </AdminLoginLayout>
+    );
+  }
+
+  if (gate.status === "missing") {
+    return (
+      <AdminLoginLayout>
+        <ShopEnquiryForm
+          requestedSlug={gate.slug}
+          sourcePath="/admin/login"
+          variant="admin"
+        />
+      </AdminLoginLayout>
+    );
+  }
+
+  if (gate.status === "error") {
+    return (
+      <AdminLoginLayout>
+        <div className="admin-login-form">
+          <span className="login-form-kicker">SHOP CHECK</span>
+          <h2>Could not verify this shop.</h2>
+          <p className="login-intro">{gate.message}</p>
+          <div className="error" role="alert">
+            Refresh the page, or contact MeelMate support.
+          </div>
+        </div>
+      </AdminLoginLayout>
+    );
   }
 
   return (

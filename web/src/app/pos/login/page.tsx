@@ -4,9 +4,11 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
+import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { getSession, setBranchId, setSession, type PosUser } from "@/lib/pos/session";
+import { useHostShopGate } from "@/lib/useHostShopGate";
 import {
   consumeSessionHandoff,
   isTenantHost,
@@ -18,6 +20,7 @@ type LoginData = { token: string; user: PosUser };
 
 export default function LoginPage() {
   const router = useRouter();
+  const gate = useHostShopGate();
   const [slug, setSlug] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -87,6 +90,40 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (gate.status === "checking") {
+    return (
+      <div className="login-stage">
+        <div className="panel login-card muted">Checking shop…</div>
+      </div>
+    );
+  }
+
+  if (gate.status === "missing") {
+    return (
+      <div className="login-stage">
+        <div className="panel login-card">
+          <div className="logo-row" style={{ marginBottom: "1rem" }}>
+            <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
+            <div>
+              <h1>{brand.name}</h1>
+            </div>
+          </div>
+          <ShopEnquiryForm requestedSlug={gate.slug} sourcePath="/pos/login" />
+        </div>
+      </div>
+    );
+  }
+
+  if (gate.status === "error") {
+    return (
+      <div className="login-stage">
+        <div className="panel login-card">
+          <div className="error">{gate.message}</div>
+        </div>
+      </div>
+    );
   }
 
   return (

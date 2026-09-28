@@ -1,6 +1,15 @@
 from django.contrib import admin
 
-from apps.core.models import Branch, Plan, PlanFeature, StaffShift, TaxProfile, Tenant, User
+from apps.core.models import (
+    Branch,
+    Plan,
+    PlanFeature,
+    ShopEnquiry,
+    StaffShift,
+    TaxProfile,
+    Tenant,
+    User,
+)
 from apps.printjobs.tokens import (
     PrintAgentTokenLocked,
     ensure_print_agent_token,
@@ -113,3 +122,18 @@ class StaffShiftAdmin(admin.ModelAdmin):
     )
     list_filter = ("source",)
     search_fields = ("user__email", "note")
+
+
+@admin.register(ShopEnquiry)
+class ShopEnquiryAdmin(admin.ModelAdmin):
+    list_display = (
+        "requested_slug",
+        "business_name",
+        "contact_name",
+        "email",
+        "status",
+        "created_at",
+    )
+    list_filter = ("status",)
+    search_fields = ("requested_slug", "business_name", "email", "contact_name")
+    readonly_fields = ("created_at", "updated_at")
