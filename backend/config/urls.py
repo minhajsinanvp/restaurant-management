@@ -1,7 +1,7 @@
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.views.static import serve
 
 from apps.core.views import health
 
@@ -19,5 +19,12 @@ urlpatterns = [
     path("api/v1/sync/", include("apps.sync.urls")),
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Local FileSystemStorage uploads. django.conf.urls.static.static() is a no-op
+# when DEBUG=False, so mount serve() explicitly for staging/droplet until S3/Caddy.
+urlpatterns += [
+    re_path(
+        r"^media/(?P<path>.*)$",
+        serve,
+        {"document_root": settings.MEDIA_ROOT},
+    ),
+]

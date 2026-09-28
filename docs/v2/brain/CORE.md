@@ -43,7 +43,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Menu item optional image: `POST/DELETE .../items/<id>/image/` (multipart); `image_url` on item payloads
 - Kerala/sample seed attaches bundled category PNGs from `apps/core/seed_assets/categories/`
 - Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
-- Media: `MEDIA_ROOT` / `MEDIA_URL=/media/` (local FileSystemStorage; served when DEBUG)
+- Media: `MEDIA_ROOT` / `MEDIA_URL=/media/` (local FileSystemStorage; Django `serve()` for `/media/` even when `DEBUG=False` — staging until S3/Caddy)
 
 ## Inventory
 

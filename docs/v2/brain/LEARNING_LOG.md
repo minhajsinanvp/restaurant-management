@@ -576,3 +576,8 @@
 
 - POS + KDS login use the same green split-panel shell as Admin/Superadmin (`AdminLoginLayout` + `styles/login-shell.css`).
 - Product copy differs (POS floor / KDS board); fonts match admin (Fraunces + IBM Plex).
+
+## 2026-09-28 — Serve catalog media when DEBUG=False
+
+- Broken `https://api.meelmate.in/media/catalog/...` was 404: file existed under `MEDIA_ROOT`, but `static()` only mounts `/media/` when `DEBUG=True` (and is a no-op otherwise).
+- Fix: always register `django.views.static.serve` for `^media/` in `config/urls.py` until object storage or Caddy `file_server` takes over.
