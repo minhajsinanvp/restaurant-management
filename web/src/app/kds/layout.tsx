@@ -1,21 +1,14 @@
 import type { Metadata } from "next";
-import { Bebas_Neue, IBM_Plex_Sans } from "next/font/google";
 
 import { brand } from "@/lib/kds/brand";
 
+import "@fontsource/bebas-neue/400.css";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+
 import "./globals.css";
-
-const display = Bebas_Neue({
-  subsets: ["latin"],
-  weight: "400",
-  variable: "--font-display",
-});
-
-const body = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-body",
-});
 
 export const metadata: Metadata = {
   title: `${brand.name} KDS`,
@@ -24,10 +17,6 @@ export const metadata: Metadata = {
 
 export default function SectionLayout({
   children,
-}: Readonly<{ children: React.ReactNode }> ) {
-  return (
-    <div className={`${display.variable} ${body.variable} kds-shell`}>
-      {children}
-    </div>
-  );
+}: Readonly<{ children: React.ReactNode }>) {
+  return <div className="kds-shell">{children}</div>;
 }

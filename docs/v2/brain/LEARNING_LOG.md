@@ -1,5 +1,15 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-09-29 — Web fonts self-hosted for Docker builds
+
+- Replaced `next/font/google` with `@fontsource/*` in POS/KDS/Admin/Superadmin layouts.
+- Avoids flaky Docker `npm run build` failures when Google Fonts is unreachable.
+
+## 2026-09-29 — POS ticket browse layout
+
+- Ticket `/pos/ticket/[orderId]`: category rail + search + 3-col tap tiles + sticky check (replaces flat Add list).
+- Loads `/catalog/categories/` for rail order/images; item `image_url` on tiles when present.
+
 ## 2026-09-28 — Unknown subdomain → shop enquiry
 
 - Cafe host with no matching `Tenant` shows enquiry form (not login) on admin/POS/KDS.

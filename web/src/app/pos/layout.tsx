@@ -1,21 +1,16 @@
 import type { Metadata } from "next";
-import { Archivo_Narrow, Source_Sans_3 } from "next/font/google";
 
 import { brand } from "@/lib/pos/brand";
 
+import "@fontsource/archivo-narrow/500.css";
+import "@fontsource/archivo-narrow/600.css";
+import "@fontsource/archivo-narrow/700.css";
+import "@fontsource/source-sans-3/400.css";
+import "@fontsource/source-sans-3/500.css";
+import "@fontsource/source-sans-3/600.css";
+import "@fontsource/source-sans-3/700.css";
+
 import "./globals.css";
-
-const display = Archivo_Narrow({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-display",
-});
-
-const body = Source_Sans_3({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-body",
-});
 
 export const metadata: Metadata = {
   title: `${brand.name} POS`,
@@ -24,10 +19,6 @@ export const metadata: Metadata = {
 
 export default function SectionLayout({
   children,
-}: Readonly<{ children: React.ReactNode }> ) {
-  return (
-    <div className={`${display.variable} ${body.variable} pos-shell`}>
-      {children}
-    </div>
-  );
+}: Readonly<{ children: React.ReactNode }>) {
+  return <div className="pos-shell">{children}</div>;
 }

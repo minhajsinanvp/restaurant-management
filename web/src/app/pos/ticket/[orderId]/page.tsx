@@ -6,8 +6,10 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { PosThumb } from "@/components/pos/PosThumb";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
+import { categorySampleUrl, resolveMediaUrl } from "@/lib/pos/mediaUrl";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import {
   INVOICE_RESOLVED_EVENT,
@@ -16,7 +18,12 @@ import {
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import { usePosSession } from "@/lib/pos/usePosSession";
-import type { Invoice, MenuItem, Order } from "@/lib/pos/types";
+import type {
+  CatalogCategory,
+  Invoice,
+  MenuItem,
+  Order,
+} from "@/lib/pos/types";
 
 type PayMethod = "cash" | "upi" | "card";
 type MenuVariant = MenuItem["variants"][number];
@@ -32,6 +39,9 @@ export default function TicketPage() {
 
   const [order, setOrder] = useState<Order | null>(null);
   const [menu, setMenu] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [menuCategory, setMenuCategory] = useState<string>("all");
+  const [menuQuery, setMenuQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -75,12 +85,20 @@ export default function TicketPage() {
   const load = useCallback(async () => {
     if (!orderId) return;
     try {
-      const [o, items] = await Promise.all([
+      const [o, items, cats] = await Promise.all([
         api<Order>(`/orders/${orderId}/`),
         api<MenuItem[]>("/catalog/items/"),
+        api<CatalogCategory[]>("/catalog/categories/").catch(
+          () => [] as CatalogCategory[],
+        ),
       ]);
       setOrder(o);
       setMenu(items.filter((i) => i));
+      setCategories(
+        [...cats].sort(
+          (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
+        ),
+      );
       const unbilled = o.lines.filter(
         (l) => l.status !== "void" && !lineHasInvoice(l),
       );
@@ -835,6 +853,51 @@ export default function TicketPage() {
     return Array.from(s).sort();
   }, [unbilledLines]);
 
+  const categoryRail = useMemo(() => {
+    const itemThumbByCategory = new Map<string, string>();
+    for (const item of menu) {
+      const src = resolveMediaUrl(item.image_url);
+      if (!src || !item.category_name) continue;
+      if (!itemThumbByCategory.has(item.category_name)) {
+        itemThumbByCategory.set(item.category_name, src);
+      }
+    }
+
+    const rows =
+      categories.length > 0
+        ? categories.map((c) => ({
+            key: c.name,
+            label: c.name,
+            image_url:
+              resolveMediaUrl(c.image_url) ||
+              itemThumbByCategory.get(c.name) ||
+              categorySampleUrl(c.name),
+          }))
+        : Array.from(
+            new Set(menu.map((m) => m.category_name).filter(Boolean)),
+          )
+            .sort()
+            .map((name) => ({
+              key: name,
+              label: name,
+              image_url:
+                itemThumbByCategory.get(name) || categorySampleUrl(name),
+            }));
+
+    return rows;
+  }, [categories, menu]);
+
+  const filteredMenu = useMemo(() => {
+    const q = menuQuery.trim().toLowerCase();
+    return menu.filter((item) => {
+      if (menuCategory !== "all" && item.category_name !== menuCategory) {
+        return false;
+      }
+      if (q && !item.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [menu, menuCategory, menuQuery]);
+
   const sendLabel =
     order?.status === "open" || !order
       ? "Send kitchen"
@@ -858,7 +921,7 @@ export default function TicketPage() {
           Back to floor
         </Link>
       </header>
-      <main className="main">
+      <main className="main main--ticket">
         {error ? <div className="error">{error}</div> : null}
         {note ? (
           <div
@@ -868,47 +931,101 @@ export default function TicketPage() {
             {note}
           </div>
         ) : null}
-        <div className="ticket-layout">
-          <section className="panel">
-            <h2>Menu</h2>
-            <p className="muted">
-              Tap Add → set qty. Change qty on ticket lines with − / +.
-            </p>
-            <div className="pay-methods" role="group" aria-label="Seat for new items">
-              {seatOptions.map((s) => (
-                <button
-                  key={s || "none"}
-                  type="button"
-                  className={`pay-chip${seatPick === s ? " is-active" : ""}`}
+        <div className="ticket-layout ticket-layout--browse">
+          <aside className="cat-rail" aria-label="Menu categories">
+            <button
+              type="button"
+              className={`cat-rail__item${menuCategory === "all" ? " is-active" : ""}`}
+              disabled={busy || !canAdd}
+              onClick={() => setMenuCategory("all")}
+            >
+              <span className="cat-rail__thumb cat-rail__thumb--all" aria-hidden>
+                All
+              </span>
+              <span className="cat-rail__label">All</span>
+            </button>
+            {categoryRail.map((cat) => (
+              <button
+                key={cat.key}
+                type="button"
+                className={`cat-rail__item${
+                  menuCategory === cat.key ? " is-active" : ""
+                }`}
+                disabled={busy || !canAdd}
+                onClick={() => setMenuCategory(cat.key)}
+              >
+                <PosThumb
+                  className="cat-rail__thumb"
+                  fallbackClassName="cat-rail__thumb--fallback"
+                  src={cat.image_url}
+                  fallback={cat.label.slice(0, 1)}
+                />
+                <span className="cat-rail__label">{cat.label}</span>
+              </button>
+            ))}
+          </aside>
+
+          <section className="panel ticket-browse">
+            <div className="ticket-browse__toolbar">
+              <label className="ticket-search">
+                <span className="sr-only">Search menu</span>
+                <input
+                  type="search"
+                  placeholder="Search items…"
+                  value={menuQuery}
                   disabled={busy || !canAdd}
-                  onClick={() => setSeatPick(s)}
-                >
-                  {s ? `Seat ${s}` : "No seat"}
-                </button>
-              ))}
-            </div>
-            <div className="menu-list" style={{ marginTop: "0.75rem" }}>
-              {menu.map((item) => (
-                <div key={item.id} className="menu-row">
-                  <div>
-                    <div style={{ fontWeight: 600 }}>{item.name}</div>
-                    <div className="muted">
-                      {item.category_name} · {priceHint(item)}
-                      {item.variants.length > 1 ? " · pick size" : ""}
-                    </div>
-                  </div>
+                  onChange={(e) => setMenuQuery(e.target.value)}
+                  autoComplete="off"
+                />
+              </label>
+              <div className="pay-methods pay-methods--seats" role="group" aria-label="Seat for new items">
+                {seatOptions.map((s) => (
                   <button
+                    key={s || "none"}
                     type="button"
+                    className={`pay-chip${seatPick === s ? " is-active" : ""}`}
+                    disabled={busy || !canAdd}
+                    onClick={() => setSeatPick(s)}
+                  >
+                    {s ? `Seat ${s}` : "No seat"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {filteredMenu.length === 0 ? (
+              <p className="muted" style={{ marginTop: "1rem" }}>
+                No items match{menuQuery.trim() ? ` “${menuQuery.trim()}”` : ""}.
+              </p>
+            ) : (
+              <div className="menu-grid">
+                {filteredMenu.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="menu-tile"
                     disabled={busy || !canAdd}
                     onClick={() => onTapAdd(item)}
                   >
-                    Add
+                    {item.image_url ? (
+                      <PosThumb
+                        className="menu-tile__img"
+                        fallbackClassName="menu-tile__img--fallback"
+                        src={item.image_url}
+                        fallback={item.name.slice(0, 1)}
+                      />
+                    ) : null}
+                    <span className="menu-tile__name">{item.name}</span>
+                    <span className="menu-tile__meta">
+                      {item.variants.length > 1 ? "pick size · " : ""}
+                      {priceHint(item)}
+                    </span>
                   </button>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
-          <section className="panel">
+
+          <section className="panel ticket-check">
             <h2>{order?.number || "Ticket"}</h2>
             <p className="muted">Status: {order?.status || "…"}</p>
             <ul className="lines">

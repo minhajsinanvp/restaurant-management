@@ -21,6 +21,8 @@
 }
 
 .pos-shell {
+  --font-display: "Archivo Narrow", "Arial Narrow", sans-serif;
+  --font-body: "Source Sans 3", "Source Sans Pro", system-ui, sans-serif;
   margin: 0;
   min-height: 100dvh;
   background:
@@ -56,6 +58,7 @@ button {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 .topbar {
@@ -350,9 +353,325 @@ button {
   gap: 1rem;
 }
 
+.main--ticket {
+  width: min(1440px, 100%);
+  max-width: 100%;
+  padding-top: 0.85rem;
+  overflow-x: clip;
+}
+
+.ticket-layout--browse {
+  grid-template-columns: 5.25rem minmax(0, 1fr) minmax(17rem, 22rem);
+  align-items: start;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 100%;
+}
+
+.cat-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: calc(100dvh - 5.5rem);
+  overflow: auto;
+  padding: 0.15rem 0;
+  position: sticky;
+  top: 0.5rem;
+  min-width: 0;
+  z-index: 1;
+}
+
+.cat-rail__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.45rem 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: rgba(243, 236, 218, 0.08);
+  color: var(--paper);
+  min-height: 4.4rem;
+  width: 100%;
+}
+
+.cat-rail__item:hover:not(:disabled) {
+  background: rgba(243, 236, 218, 0.14);
+}
+
+.cat-rail__item.is-active {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--mint);
+  box-shadow: inset 3px 0 0 var(--mint);
+}
+
+.cat-rail__item:disabled {
+  opacity: 0.45;
+}
+
+.cat-rail__thumb {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.cat-rail__thumb--all,
+.cat-rail__thumb--fallback {
+  display: grid;
+  place-items: center;
+  background: rgba(61, 154, 132, 0.35);
+  color: var(--paper);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cat-rail__item.is-active .cat-rail__thumb--all,
+.cat-rail__item.is-active .cat-rail__thumb--fallback {
+  background: var(--mint);
+  color: #fff;
+}
+
+.cat-rail__label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.ticket-browse {
+  min-width: 0;
+  min-height: calc(100dvh - 5.5rem);
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem;
+  overflow: hidden;
+}
+
+.ticket-browse__toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+  padding-bottom: 0.35rem;
+  flex-shrink: 0;
+}
+
+.ticket-search input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 3px;
+  padding: 0.65rem 0.8rem;
+  font: inherit;
+}
+
+.pay-methods--seats {
+  margin-top: 0;
+}
+
+.menu-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  flex: 1;
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: calc(100dvh - 11rem);
+  padding-bottom: 0.25rem;
+  min-width: 0;
+}
+
+.menu-tile {
+  appearance: none;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  padding: 0.7rem 0.75rem;
+  min-height: 5.5rem;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  overflow: hidden;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+.menu-tile:hover:not(:disabled) {
+  border-color: var(--mint);
+  transform: translateY(-1px);
+}
+
+.menu-tile:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.menu-tile__img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  height: auto;
+  max-height: 7rem;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 3px;
+  margin-bottom: 0.15rem;
+  flex-shrink: 0;
+  background: var(--paper-dim);
+}
+
+.menu-tile__img--fallback {
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--mint);
+  background: #e8f6f1;
+}
+
+.menu-tile__name {
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.menu-tile__meta {
+  margin-top: auto;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket-check {
+  position: sticky;
+  top: 0.5rem;
+  max-height: calc(100dvh - 5.5rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0.95rem;
+  min-width: 0;
+}
+
+.ticket-check .lines li {
+  flex-wrap: wrap;
+  row-gap: 0.35rem;
+  align-items: flex-start;
+}
+
+.ticket-check .ticket-line-main {
+  flex: 1 1 100%;
+  max-width: 100%;
+}
+
+.ticket-check .ticket-line-actions {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.ticket-check .ticket-line-price {
+  min-width: 3.75rem;
+  flex: 0 0 auto;
+}
+
+.ticket-check .qty-row--ticket {
+  width: auto;
+  min-width: 5.75rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 1100px) {
+  .ticket-layout--browse {
+    grid-template-columns: 5rem minmax(0, 1fr) minmax(16rem, 20rem);
+  }
+
+  .menu-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 860px) {
   .ticket-layout {
     grid-template-columns: 1fr;
+  }
+
+  .ticket-layout--browse {
+    grid-template-columns: 1fr;
+  }
+
+  .cat-rail {
+    flex-direction: row;
+    max-height: none;
+    overflow-x: auto;
+    position: static;
+    padding-bottom: 0.25rem;
+  }
+
+  .cat-rail__item {
+    min-width: 4.6rem;
+    flex: 0 0 auto;
+  }
+
+  .cat-rail__item.is-active {
+    box-shadow: inset 0 -3px 0 var(--mint);
+  }
+
+  .ticket-browse {
+    min-height: 0;
+  }
+
+  .menu-grid {
+    max-height: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ticket-check {
+    position: static;
+    max-height: none;
   }
 }
 

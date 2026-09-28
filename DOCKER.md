@@ -71,6 +71,9 @@ docker compose up -d --build api
 docker compose up -d --build
 ```
 
+Web fonts are **self-hosted** (`@fontsource/*`) — Docker build does **not** call Google Fonts.
+If `next/font` Google errors appear in an old branch, pull latest or rebuild after this change.
+
 Plain `restart` does **not** re-run `pip install`.
 
 ---

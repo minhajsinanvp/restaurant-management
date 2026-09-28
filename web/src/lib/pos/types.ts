@@ -11,6 +11,13 @@ export type FloorRow = {
   current_order_number: string | null;
 };
 
+export type CatalogCategory = {
+  id: string;
+  name: string;
+  sort_order?: number;
+  image_url?: string | null;
+};
+
 export type MenuItem = {
   id: string;
   name: string;
@@ -18,6 +25,7 @@ export type MenuItem = {
   base_price: string;
   currency_code: string;
   is_veg: boolean | null;
+  image_url?: string | null;
   variants: { id: string; name: string; price: string }[];
 };
 
