@@ -107,16 +107,19 @@ CATEGORY_IMAGE_CONTENT_TYPES = frozenset(
         "image/gif",
     }
 )
+# Shared catalog media rules (category + menu item)
+CATALOG_IMAGE_MAX_BYTES = CATEGORY_IMAGE_MAX_BYTES
+CATALOG_IMAGE_CONTENT_TYPES = CATEGORY_IMAGE_CONTENT_TYPES
 
 
 def set_category_image(*, tenant: Tenant, category: Category, image) -> Category:
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
     content_type = getattr(image, "content_type", "") or ""
-    if content_type not in CATEGORY_IMAGE_CONTENT_TYPES:
+    if content_type not in CATALOG_IMAGE_CONTENT_TYPES:
         raise ValueError("Image must be JPEG, PNG, WebP, or GIF")
     size = getattr(image, "size", None)
-    if size is not None and size > CATEGORY_IMAGE_MAX_BYTES:
+    if size is not None and size > CATALOG_IMAGE_MAX_BYTES:
         raise ValueError("Image must be 2 MB or smaller")
     if category.image:
         category.image.delete(save=False)
@@ -133,6 +136,32 @@ def clear_category_image(*, tenant: Tenant, category: Category) -> Category:
         category.image = None
         category.save(update_fields=["image", "updated_at"])
     return category
+
+
+def set_menu_item_image(*, tenant: Tenant, item: MenuItem, image) -> MenuItem:
+    if item.tenant_id != tenant.id:
+        raise ValueError("Item belongs to another tenant")
+    content_type = getattr(image, "content_type", "") or ""
+    if content_type not in CATALOG_IMAGE_CONTENT_TYPES:
+        raise ValueError("Image must be JPEG, PNG, WebP, or GIF")
+    size = getattr(image, "size", None)
+    if size is not None and size > CATALOG_IMAGE_MAX_BYTES:
+        raise ValueError("Image must be 2 MB or smaller")
+    if item.image:
+        item.image.delete(save=False)
+    item.image = image
+    item.save(update_fields=["image", "updated_at"])
+    return item
+
+
+def clear_menu_item_image(*, tenant: Tenant, item: MenuItem) -> MenuItem:
+    if item.tenant_id != tenant.id:
+        raise ValueError("Item belongs to another tenant")
+    if item.image:
+        item.image.delete(save=False)
+        item.image = None
+        item.save(update_fields=["image", "updated_at"])
+    return item
 
 
 def update_menu_item(

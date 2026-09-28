@@ -42,6 +42,8 @@ export default function TicketPage() {
   const [seatPick, setSeatPick] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pickItem, setPickItem] = useState<MenuItem | null>(null);
+  /** Per-variant qty when item has 2+ sizes; single key `_` for plain/one-size. */
+  const [pickQtys, setPickQtys] = useState<Record<string, number>>({});
   const [voidTarget, setVoidTarget] = useState<{ id: string; name: string } | null>(
     null,
   );
@@ -207,31 +209,83 @@ export default function TicketPage() {
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
   const seatOptions = ["", "A", "B", "C", "D"];
 
-  async function addLine(item: MenuItem, variant: MenuVariant | null) {
-    if (!order) return;
+  function resetAddSheet() {
+    setPickItem(null);
+    setPickQtys({});
+  }
+
+  function closeAddSheet() {
+    if (busy) return;
+    resetAddSheet();
+  }
+
+  function setVariantQty(key: string, next: number) {
+    const qty = Math.max(0, Math.min(99, Math.floor(next)));
+    setPickQtys((prev) => ({ ...prev, [key]: qty }));
+  }
+
+  async function confirmAdd() {
+    if (!pickItem || !order) return;
+    const item = pickItem;
+
+    type Entry = { variant: MenuVariant | null; qty: number; label: string };
+    const entries: Entry[] = [];
+
+    if (item.variants.length > 1) {
+      for (const v of item.variants) {
+        const qty = pickQtys[v.id] ?? 0;
+        if (qty > 0) {
+          entries.push({
+            variant: v,
+            qty,
+            label: `${qty}× ${v.name}`,
+          });
+        }
+      }
+      if (entries.length === 0) {
+        setError("Set quantity on at least one size");
+        return;
+      }
+    } else {
+      const qty = Math.max(1, pickQtys._ ?? 1);
+      const variant = item.variants[0] ?? null;
+      entries.push({
+        variant,
+        qty,
+        label: `${qty}× ${item.name}`,
+      });
+    }
+
     setBusy(true);
     setError(null);
     try {
-      const result = await mutateOrQueue<Order>({
-        path: `/orders/${order.id}/lines/`,
-        method: "POST",
-        body: {
-          menu_item_id: item.id,
-          variant_id: variant?.id ?? null,
-          quantity: "1",
-          seat: seatPick,
-        },
-        kind: "order.add_line",
-      });
-      if ("queued" in result && result.queued) {
-        setNote("Offline — line queued. Syncs when online.");
-        setPickItem(null);
-        return;
+      let queued = false;
+      // Use latest order id for path; body always uses same order.id
+      for (const entry of entries) {
+        const result = await mutateOrQueue<Order>({
+          path: `/orders/${order.id}/lines/`,
+          method: "POST",
+          body: {
+            menu_item_id: item.id,
+            variant_id: entry.variant?.id ?? null,
+            quantity: String(entry.qty),
+            seat: seatPick,
+          },
+          kind: "order.add_line",
+        });
+        if ("queued" in result && result.queued) {
+          queued = true;
+          continue;
+        }
+        setOrder(result.data);
       }
-      setOrder(result.data);
       setSelectedIds(new Set());
-      setNote(null);
-      setPickItem(null);
+      if (queued) {
+        setNote("Offline — line(s) queued. Syncs when online.");
+      } else {
+        setNote(`Added ${entries.map((e) => e.label).join(", ")}`);
+      }
+      resetAddSheet();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Add failed");
     } finally {
@@ -241,12 +295,28 @@ export default function TicketPage() {
 
   function onTapAdd(item: MenuItem) {
     if (!canAdd || busy) return;
+    setError(null);
+    setPickItem(item);
     if (item.variants.length > 1) {
-      setPickItem(item);
-      return;
+      // Each size starts at 0 — set Half=4 without touching Full
+      const next: Record<string, number> = {};
+      for (const v of item.variants) next[v.id] = 0;
+      setPickQtys(next);
+    } else {
+      setPickQtys({ _: 1 });
     }
-    void addLine(item, item.variants[0] ?? null);
   }
+
+  const pickTotalQty = useMemo(() => {
+    if (!pickItem) return 0;
+    if (pickItem.variants.length > 1) {
+      return pickItem.variants.reduce(
+        (sum, v) => sum + (pickQtys[v.id] ?? 0),
+        0,
+      );
+    }
+    return pickQtys._ ?? 0;
+  }, [pickItem, pickQtys]);
 
   function priceHint(item: MenuItem): string {
     if (item.variants.length === 0) return `₹${item.base_price}`;
@@ -751,7 +821,7 @@ export default function TicketPage() {
           <section className="panel">
             <h2>Menu</h2>
             <p className="muted">
-              Tap Add. Optional seat for split bill. Sizes open a picker.
+              Tap Add → set qty per size. Optional seat for split bill.
             </p>
             <div className="pay-methods" role="group" aria-label="Seat for new items">
               {seatOptions.map((s) => (
@@ -1232,42 +1302,143 @@ export default function TicketPage() {
         <div
           className="variant-sheet-backdrop"
           role="presentation"
-          onClick={() => !busy && setPickItem(null)}
+          onClick={closeAddSheet}
         >
           <div
             className="variant-sheet panel"
             role="dialog"
             aria-modal="true"
-            aria-label={`Choose size for ${pickItem.name}`}
+            aria-label={`Add ${pickItem.name}`}
             onClick={(e) => e.stopPropagation()}
           >
             <h2 style={{ marginTop: 0 }}>{pickItem.name}</h2>
             <p className="muted" style={{ marginTop: "-0.35rem" }}>
-              Choose size / portion
+              {pickItem.variants.length > 1
+                ? "Set qty per size (Half and Full are separate)"
+                : "Set quantity, then add"}
             </p>
-            <div className="variant-choices">
-              {pickItem.variants.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  className="variant-choice"
-                  disabled={busy}
-                  onClick={() => void addLine(pickItem, v)}
-                >
-                  <span>{v.name}</span>
-                  <strong>₹{v.price}</strong>
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ width: "100%", marginTop: "0.75rem" }}
-              disabled={busy}
-              onClick={() => setPickItem(null)}
+            {pickItem.variants.length > 1 ? (
+              <div className="variant-choices">
+                {pickItem.variants.map((v) => {
+                  const qty = pickQtys[v.id] ?? 0;
+                  return (
+                    <div key={v.id} className="variant-qty-row">
+                      <div className="variant-qty-meta">
+                        <span>{v.name}</span>
+                        <strong>₹{v.price}</strong>
+                      </div>
+                      <div
+                        className="qty-row qty-row--inline"
+                        role="group"
+                        aria-label={`${v.name} quantity`}
+                      >
+                        <button
+                          type="button"
+                          className="qty-step"
+                          disabled={busy || qty <= 0}
+                          aria-label={`Decrease ${v.name}`}
+                          onClick={() => setVariantQty(v.id, qty - 1)}
+                        >
+                          −
+                        </button>
+                        <span className="qty-value" aria-live="polite">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          className="qty-step"
+                          disabled={busy || qty >= 99}
+                          aria-label={`Increase ${v.name}`}
+                          onClick={() => setVariantQty(v.id, qty + 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <>
+                {pickItem.variants.length === 1 ? (
+                  <p className="muted" style={{ marginTop: "0.65rem" }}>
+                    {pickItem.variants[0].name} · ₹{pickItem.variants[0].price}
+                  </p>
+                ) : (
+                  <p className="muted" style={{ marginTop: "0.65rem" }}>
+                    ₹{pickItem.base_price}
+                  </p>
+                )}
+                <div className="qty-row" role="group" aria-label="Quantity">
+                  <button
+                    type="button"
+                    className="qty-step"
+                    disabled={busy || (pickQtys._ ?? 1) <= 1}
+                    aria-label="Decrease quantity"
+                    onClick={() =>
+                      setVariantQty("_", Math.max(1, (pickQtys._ ?? 1) - 1))
+                    }
+                  >
+                    −
+                  </button>
+                  <span className="qty-value" aria-live="polite">
+                    {pickQtys._ ?? 1}
+                  </span>
+                  <button
+                    type="button"
+                    className="qty-step"
+                    disabled={busy || (pickQtys._ ?? 1) >= 99}
+                    aria-label="Increase quantity"
+                    onClick={() =>
+                      setVariantQty("_", Math.min(99, (pickQtys._ ?? 1) + 1))
+                    }
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="qty-chips" role="group" aria-label="Quick quantity">
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`qty-chip${
+                        (pickQtys._ ?? 1) === n ? " is-active" : ""
+                      }`}
+                      disabled={busy}
+                      onClick={() => setVariantQty("_", n)}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <div
+              style={{
+                display: "flex",
+                gap: "0.5rem",
+                marginTop: "0.85rem",
+              }}
             >
-              Cancel
-            </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ flex: 1 }}
+                disabled={busy}
+                onClick={closeAddSheet}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1 }}
+                disabled={busy || pickTotalQty < 1}
+                onClick={() => void confirmAdd()}
+              >
+                Add{pickTotalQty > 0 ? ` ${pickTotalQty}×` : ""}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

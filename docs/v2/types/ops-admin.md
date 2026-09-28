@@ -25,8 +25,9 @@ meelmate.ops.user
 
 - `POST /api/v1/ops/login/` `{ username | email, password }` → `{ token, user }`
 - `GET  /api/v1/ops/tenants/` — shops (excludes platform slugs)
-- `POST /api/v1/ops/tenants/` — 14-day trial + owner + **Kerala demo pack** (tables, menu, stock, staff)
-- `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop
+- `POST /api/v1/ops/tenants/` — 14-day trial + owner + **Kerala demo pack** (categories, menu + portion prices + images, recipes → stock, tables, stock, staff)
+- `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop (idempotent; re-activates cleared pack)
+- `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, recipes, tables, stock, demo staff; owner kept)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
 - `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
   - **create** — mint/show token (default)
@@ -35,7 +36,8 @@ meelmate.ops.user
   - **rotate** — new token (fails if confirmed)
 - `GET /api/v1/ops/enquiries/` — leads from unknown cafe subdomains (`shop-enquiry.md`)
 - `PATCH /api/v1/ops/enquiries/<id>/` `{ status }` — `new` | `contacted` | `converted` | `closed`
-CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`
+CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`  
+Clear: `python manage.py seed_kerala_shop --slug big-day-cafe --clear`
 
 Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.
 

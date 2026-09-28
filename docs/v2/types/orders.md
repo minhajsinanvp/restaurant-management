@@ -63,7 +63,7 @@ OrderLine {
 - `GET/POST /api/v1/orders/`
   - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled)
 - `GET /api/v1/orders/<id>/`
-- `POST /api/v1/orders/<id>/lines/` — optional `seat`
+- `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note? }` (`quantity` default 1)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
 - `POST /api/v1/orders/<id>/cancel/` — cancel + release table
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)

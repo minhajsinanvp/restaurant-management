@@ -211,3 +211,48 @@ class CatalogApiTests(TestCase):
         self.assertIsNone(cleared.data["data"]["image_url"])
         cat.refresh_from_db()
         self.assertFalse(cat.image)
+
+    def test_menu_item_image_upload_and_clear(self):
+        from io import BytesIO
+
+        from django.contrib.auth import get_user_model
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from rest_framework.authtoken.models import Token
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@cafe.test")
+        token = Token.objects.create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "cafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        item = MenuItem.objects.for_tenant(self.tenant).get(slug="masala-peanuts")
+        self.assertFalse(item.image)
+
+        buf = BytesIO()
+        Image.new("RGB", (8, 8), (40, 160, 80)).save(buf, format="PNG")
+        upload = SimpleUploadedFile(
+            "peanuts.png", buf.getvalue(), content_type="image/png"
+        )
+        uploaded = self.client.post(
+            f"/api/v1/catalog/items/{item.id}/image/",
+            {"image": upload},
+            format="multipart",
+            **auth,
+        )
+        self.assertEqual(uploaded.status_code, 200, uploaded.data)
+        self.assertIsNotNone(uploaded.data["data"]["image_url"])
+        self.assertIn("/media/", uploaded.data["data"]["image_url"])
+
+        item.refresh_from_db()
+        self.assertTrue(item.image)
+
+        cleared = self.client.delete(
+            f"/api/v1/catalog/items/{item.id}/image/",
+            **auth,
+        )
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIsNone(cleared.data["data"]["image_url"])
+        item.refresh_from_db()
+        self.assertFalse(item.image)

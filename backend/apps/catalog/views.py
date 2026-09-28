@@ -13,6 +13,7 @@ from apps.catalog.serializers import (
     CategorySerializer,
     CategoryUpdateSerializer,
     MenuItemCreateSerializer,
+    MenuItemImageUploadSerializer,
     MenuItemSerializer,
     MenuItemUpdateSerializer,
     MenuItemVariantSerializer,
@@ -22,12 +23,14 @@ from apps.catalog.serializers import (
 from apps.catalog.services import (
     add_variant,
     clear_category_image,
+    clear_menu_item_image,
     create_category,
     create_menu_item,
     deactivate_category,
     deactivate_menu_item,
     deactivate_variant,
     set_category_image,
+    set_menu_item_image,
     update_category,
     update_menu_item,
     update_variant,
@@ -37,6 +40,10 @@ from apps.core.exceptions import envelope, error_envelope
 
 def _category_data(cat, request):
     return CategorySerializer(cat, context={"request": request}).data
+
+
+def _item_data(item, request):
+    return MenuItemSerializer(item, context={"request": request}).data
 
 
 def _require_tenant(request):
@@ -191,7 +198,12 @@ def menu_items(request):
         category_id = request.query_params.get("category")
         qs = selectors.list_menu_items(tenant, category_id=category_id or None)
         return Response(
-            envelope(data=MenuItemSerializer(qs, many=True).data, request_id=rid)
+            envelope(
+                data=MenuItemSerializer(
+                    qs, many=True, context={"request": request}
+                ).data,
+                request_id=rid,
+            )
         )
 
     auth_err = _require_auth(request, rid)
@@ -242,7 +254,7 @@ def menu_items(request):
     )
     item = selectors.get_menu_item(tenant, item.id)
     return Response(
-        envelope(data=MenuItemSerializer(item).data, request_id=rid),
+        envelope(data=_item_data(item, request), request_id=rid),
         status=status.HTTP_201_CREATED,
     )
 
@@ -266,7 +278,7 @@ def menu_item_detail(request, item_id):
         )
 
     if request.method == "GET":
-        return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))
+        return Response(envelope(data=_item_data(item, request), request_id=rid))
 
     auth_err = _require_auth(request, rid)
     if auth_err:
@@ -275,7 +287,7 @@ def menu_item_detail(request, item_id):
     if request.method == "DELETE":
         item = deactivate_menu_item(tenant=tenant, item=item)
         item = selectors.get_menu_item(tenant, item.id)
-        return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))
+        return Response(envelope(data=_item_data(item, request), request_id=rid))
 
     ser = MenuItemUpdateSerializer(data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
@@ -327,7 +339,53 @@ def menu_item_detail(request, item_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     item = selectors.get_menu_item(tenant, item_id)
-    return Response(envelope(data=MenuItemSerializer(item).data, request_id=rid))
+    return Response(envelope(data=_item_data(item, request), request_id=rid))
+
+
+@api_view(["POST", "DELETE"])
+@permission_classes([AllowAny])
+def menu_item_image(request, item_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    item = selectors.get_menu_item(tenant, item_id)
+    if item is None:
+        return Response(
+            error_envelope(
+                code="not_found", message="Menu item not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "DELETE":
+        try:
+            item = clear_menu_item_image(tenant=tenant, item=item)
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        item = selectors.get_menu_item(tenant, item.id)
+        return Response(envelope(data=_item_data(item, request), request_id=rid))
+
+    ser = MenuItemImageUploadSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        item = set_menu_item_image(
+            tenant=tenant, item=item, image=ser.validated_data["image"]
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    item = selectors.get_menu_item(tenant, item.id)
+    return Response(envelope(data=_item_data(item, request), request_id=rid))
 
 
 @api_view(["POST"])

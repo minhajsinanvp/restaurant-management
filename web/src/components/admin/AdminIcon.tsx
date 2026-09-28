@@ -28,6 +28,8 @@ const paths = {
   link: "m10 13 4-4 M8 16l-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0 M16 8l1-1a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0",
   variants: "M4 4h6v6H4Z M14 4h6v6h-6Z M4 14h6v6H4Z M17 14v6 M14 17h6",
   download: "M12 3v12 m-5-5 5 5 5-5 M4 16v5h16v-5",
+  upload: "M12 21V9 m-5 5 5-5 5 5 M4 3h16",
+  image: "M4 5h16v14H4Z M8 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z m12 8-5-6-4 5-2-2-5 3",
   calendar: "M3 5h18v16H3Z M7 3v4 M17 3v4 M3 10h18 M7 14h3 M14 14h3",
   transfer: "M3 7h18 m-4-4 4 4-4 4 M21 17H3 m4-4-4 4 4 4",
   receive: "M12 3v11 m-4-4 4 4 4-4 M5 10H3v11h18V10h-2 M3 16h5l2 2h4l2-2h5",

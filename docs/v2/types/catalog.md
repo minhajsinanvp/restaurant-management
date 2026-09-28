@@ -41,10 +41,15 @@ MenuItem {
   tax_profile_id: UUID | null  # null → tenant default TaxProfile
   is_active: bool
   sort_order: int
+  image_url: string | null  # absolute URL when set; optional dish photo
   created_at: datetime
   updated_at: datetime
 }
 ```
+
+Item image is **optional** (same rules as category: JPEG/PNG/WebP/GIF ≤2 MiB).
+Path: `catalog/<tenant_id>/items/<id>.<ext>`.
+Default Kerala seed attaches bundled PNGs from `apps/core/seed_assets/menu-items/` when an item has no image yet (idempotent). Only dishes with approved sample art are seeded; dropped slugs are soft-deactivated on re-seed.
 
 ## MenuItemVariant
 
@@ -79,6 +84,8 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
 - `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / …
 - `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)
+- `POST /api/v1/catalog/items/<id>/image/` — multipart field `image` (auth); replaces prior file
+- `DELETE /api/v1/catalog/items/<id>/image/` — clear image (auth)
 - `POST /api/v1/catalog/items/<id>/variants/` — `{ name, price, sort_order? }`
 - `PATCH /api/v1/catalog/variants/<id>/` — name / price / sort_order / is_active
 - `DELETE /api/v1/catalog/variants/<id>/` — soft-deactivate
@@ -92,6 +99,7 @@ Inactive variants omitted from item list payloads. Re-adding same name reactivat
 
 ## Out of this slice
 
-- Kitchen station routing, **menu item** images, modifiers/addons tree
+- Kitchen station routing, modifiers/addons tree
+- Bundled default images for every menu item (upload or future seed pack)
 - Object storage (S3) for media — filesystem OK for local/staging
 - Hard delete / purge inactive

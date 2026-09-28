@@ -40,6 +40,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - CLI: `manage.py seed_kerala_shop --slug <shop>` · Superadmin **Load Kerala demo**
 - Admin edit/delete: PATCH + soft DELETE (`is_active=false`) on categories and items
 - Category optional image: `POST/DELETE .../categories/<id>/image/` (multipart); `image_url` on list
+- Menu item optional image: `POST/DELETE .../items/<id>/image/` (multipart); `image_url` on item payloads
 - Kerala/sample seed attaches bundled category PNGs from `apps/core/seed_assets/categories/`
 - Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
 - Media: `MEDIA_ROOT` / `MEDIA_URL=/media/` (local FileSystemStorage; served when DEBUG)
@@ -100,10 +101,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - Routes under `/pos` (login · floor · ticket)
 - Auth: `POST /api/v1/auth/login/` → DRF Token; `POST /auth/password/` self-serve change
-- Screens: login · floor · ticket (add / seat / send-kitchen / split bill / split pay / close)
+- Screens: login · floor · ticket (add with qty / seat / send-kitchen / split bill / split pay / close)
 - Ticket route: `/pos/ticket/[orderId]`; legacy `/pos/table/...` redirects
 - Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
-- Variant picker on ticket when item has 2+ sizes
+- Variant + quantity sheet on ticket Add — multi-size: **qty per variant**; plain items: shared qty chips
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
 - Slice 2: cash|upi|card pay, cancel ticket, fire-new pending lines
 
@@ -117,6 +118,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Superadmin
 
 - `/superadmin/login` + `/superadmin` — create 14-day trials + owner credentials (`ops-admin.md`)
+- Superadmin: **Load Kerala demo** / **Clear Kerala demo** per shop; CLI `seed_kerala_shop --slug …` / `--clear`
 
 ## KDS
 

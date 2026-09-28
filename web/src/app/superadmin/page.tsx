@@ -52,8 +52,23 @@ type Created = {
   seed?: {
     tables_added: number;
     menu_items: number;
+    menu_variants?: number;
+    categories?: number;
     stock_added: number;
+    stock_items?: number;
+    recipes_linked?: number;
+    recipe_components?: number;
     staff: { username?: string; email: string; password: string; role: string }[];
+  };
+  cleared?: {
+    menu_items: number;
+    menu_variants: number;
+    categories: number;
+    tables: number;
+    stock_items: number;
+    recipe_components?: number;
+    suppliers: number;
+    staff: number;
   };
 };
 
@@ -199,6 +214,44 @@ export default function OpsHomePage() {
     }
   }
 
+  async function clearDemo(shop: ShopRow) {
+    if (
+      !window.confirm(
+        `Clear Kerala demo on ${shop.name} (${shop.slug})?\n\nRemoves demo categories, menu items, recipes, tables, stock, supplier, and cashier/kitchen/waiter. Owner login stays.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await api<{ cleared: NonNullable<Created["cleared"]> }>(
+        `/ops/tenants/${shop.id}/clear-demo/`,
+        {
+          method: "POST",
+          sessionKind: "ops",
+          slug: null,
+          body: {},
+        },
+      );
+      setCreated({
+        tenant: shop,
+        login: {
+          shop_code: shop.slug,
+          username: shop.owner_username || "",
+          email: shop.owner_email || "",
+          password: "(unchanged)",
+        },
+        cleared: data.cleared,
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Clear demo failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function resetPassword(shop: ShopRow) {
     const next = window.prompt(
       `New password for ${shop.owner_username || shop.owner_email || shop.slug} (blank = generate)`,
@@ -270,7 +323,9 @@ export default function OpsHomePage() {
         <section className="panel">
           <h1>New trial shop</h1>
           <p className="muted">
-            14-day trial plus Kerala demo: tables, menu, stock, and cashier / kitchen / waiter
+            14-day trial plus Kerala demo: categories, menu with sample prices/portions
+            and images, inventory recipes, tables, stock, and cashier / kitchen / waiter.
+            Use Clear Kerala demo to wipe the pack without deleting the shop.
             (password <code>pass12345</code>) so POS is not empty.
           </p>
           {error ? <div className="error">{error}</div> : null}
@@ -409,11 +464,33 @@ export default function OpsHomePage() {
               <a className="btn btn-primary" href={ownerLoginHref}>
                 Open shop admin
               </a>
-            </p>            {created.seed ? (
+            </p>
+            {created.seed ? (
               <p className="muted">
-                Demo loaded: {created.seed.menu_items} menu items, {created.seed.tables_added}{" "}
-                new tables. Staff (password <code>pass12345</code>):{" "}
+                Demo loaded: {created.seed.categories ?? "—"} categories,{" "}
+                {created.seed.menu_items} menu items
+                {created.seed.menu_variants != null
+                  ? ` (${created.seed.menu_variants} portion prices)`
+                  : ""}
+                , {created.seed.stock_items ?? created.seed.stock_added} stock
+                {created.seed.recipe_components != null
+                  ? `, ${created.seed.recipe_components} recipe links`
+                  : ""}
+                , {created.seed.tables_added} new tables. Staff (password{" "}
+                <code>pass12345</code>):{" "}
                 {created.seed.staff.map((s) => s.username || s.email).join(" · ")}
+              </p>
+            ) : null}
+            {created.cleared ? (
+              <p className="muted">
+                Demo cleared: {created.cleared.categories} categories,{" "}
+                {created.cleared.menu_items} menu items, {created.cleared.menu_variants}{" "}
+                variants, {created.cleared.tables} tables, {created.cleared.stock_items}{" "}
+                stock
+                {created.cleared.recipe_components != null
+                  ? `, ${created.cleared.recipe_components} recipes`
+                  : ""}
+                , {created.cleared.staff} demo staff.
               </p>
             ) : null}
           </section>
@@ -554,6 +631,14 @@ export default function OpsHomePage() {
                         onClick={() => loadDemo(shop)}
                       >
                         Load Kerala demo
+                      </button>{" "}
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => clearDemo(shop)}
+                      >
+                        Clear Kerala demo
                       </button>{" "}
                       <button
                         type="button"

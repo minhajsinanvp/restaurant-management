@@ -1,22 +1,116 @@
-"""Kerala cafe demo pack — tables, menu, stock, staff. Idempotent."""
+"""Kerala cafe demo pack — tables, menu, stock, staff. Seed + clear."""
 from __future__ import annotations
 
 from decimal import Decimal
 
 from django.utils.text import slugify
 
-from apps.catalog.models import Category, MenuItem
+from apps.catalog.models import Category, MenuItem, MenuItemVariant
 from apps.catalog.services import add_variant, create_category, create_menu_item
 from apps.core.branch_services import ensure_default_branch
 from apps.core.category_seed_images import ensure_category_seed_image
+from apps.core.menu_item_seed_images import (
+    ALL_KERALA_MENU_SLUGS,
+    KERALA_CATEGORY_SLUGS,
+    KERALA_DEMO_STAFF_LOGINS,
+    KERALA_STOCK_SKUS,
+    KERALA_SUPPLIER_NAME,
+    KERALA_TABLE_CODES,
+    MENU_ITEM_SEED_IMAGES,
+    REMOVED_KERALA_MENU_SLUGS,
+    ensure_menu_item_seed_image,
+)
 from apps.core.models import Tenant, User
 from apps.core.tax_services import seed_tax_profiles
-from apps.inventory.models import StockItem, Supplier
-from apps.inventory.services import create_stock_item, create_supplier
+from apps.inventory.models import RecipeComponent, StockItem, Supplier
+from apps.inventory.services import create_stock_item, create_supplier, link_recipe_component
 from apps.tables.models import Table
 from apps.tables.services import create_table
 
 DEMO_STAFF_PASSWORD = "pass12345"
+
+# menu slug → [(stock sku, qty_per_sale)] — sample recipes for client demos
+KERALA_RECIPE_LINKS: dict[str, list[tuple[str, str]]] = {
+    "puttu-kadala": [("kerala-matta-rice", "0.150"), ("coconut", "0.500")],
+    "palappam": [("kerala-matta-rice", "0.080"), ("coconut", "0.250")],
+    "idiyappam": [("kerala-matta-rice", "0.100"), ("coconut", "0.200")],
+    "dosa": [("kerala-matta-rice", "0.120"), ("coconut-oil", "0.020")],
+    "idli-sambar": [("kerala-matta-rice", "0.100"), ("coconut", "0.150")],
+    "parippu-vada": [("coconut-oil", "0.030")],
+    "uzhunnu-vada": [("coconut-oil", "0.030")],
+    "banana-chips": [("coconut-oil", "0.050")],
+    "kerala-fish-curry": [
+        ("fish", "0.250"),
+        ("coconut", "1.000"),
+        ("coconut-oil", "0.050"),
+    ],
+    "beef-fry": [("coconut", "0.500"), ("coconut-oil", "0.080")],
+    "chicken-roast": [("chicken", "0.300"), ("coconut-oil", "0.050")],
+    "vegetable-stew": [("coconut", "1.000"), ("coconut-oil", "0.030")],
+    "chicken-biryani": [
+        ("chicken", "0.250"),
+        ("kerala-matta-rice", "0.200"),
+        ("coconut-oil", "0.030"),
+    ],
+    "ghee-rice": [("kerala-matta-rice", "0.200"), ("coconut-oil", "0.040")],
+    "kerala-meals": [
+        ("kerala-matta-rice", "0.250"),
+        ("coconut", "0.500"),
+        ("coconut-oil", "0.030"),
+    ],
+    "tender-coconut": [("coconut", "1.000")],
+    "ada-pradhaman": [("coconut", "1.000"), ("coconut-oil", "0.020")],
+}
+
+
+def _ensure_stock(
+    tenant: Tenant,
+    branch,
+    *,
+    name: str,
+    unit: str,
+    qty: str,
+    reorder: str,
+    cost: str,
+) -> tuple[StockItem, bool]:
+    sku = slugify(name)
+    existing = StockItem.objects.filter(tenant=tenant, branch=branch, sku=sku).first()
+    if existing is not None:
+        if not existing.is_active:
+            existing.is_active = True
+            existing.save(update_fields=["is_active", "updated_at"])
+        return existing, False
+    item = create_stock_item(
+        tenant=tenant,
+        branch=branch,
+        name=name,
+        sku=sku,
+        unit=unit,
+        qty_on_hand=Decimal(qty),
+        reorder_level=Decimal(reorder),
+        cost_per_unit=Decimal(cost),
+    )
+    return item, True
+
+
+def _seed_recipes(tenant: Tenant, stock_by_sku: dict[str, StockItem]) -> int:
+    linked = 0
+    for menu_slug, comps in KERALA_RECIPE_LINKS.items():
+        menu_item = MenuItem.objects.filter(tenant=tenant, slug=menu_slug).first()
+        if menu_item is None:
+            continue
+        for stock_sku, qty in comps:
+            stock = stock_by_sku.get(stock_sku)
+            if stock is None:
+                continue
+            link_recipe_component(
+                tenant=tenant,
+                menu_item=menu_item,
+                stock_item=stock,
+                qty_per_sale=Decimal(qty),
+            )
+            linked += 1
+    return linked
 
 
 def _category(tenant: Tenant, name: str, sort_order: int) -> Category:
@@ -26,6 +120,19 @@ def _category(tenant: Tenant, name: str, sort_order: int) -> Category:
         obj = create_category(
             tenant=tenant, name=name, slug=slug, sort_order=sort_order
         )
+    else:
+        changed = False
+        if not obj.is_active:
+            obj.is_active = True
+            changed = True
+        if obj.sort_order != sort_order:
+            obj.sort_order = sort_order
+            changed = True
+        if obj.name != name:
+            obj.name = name
+            changed = True
+        if changed:
+            obj.save(update_fields=["is_active", "sort_order", "name", "updated_at"])
     ensure_category_seed_image(obj)
     return obj
 
@@ -54,22 +161,58 @@ def _item(
             sort_order=sort_order,
             description=description,
         )
+    else:
+        item.category = category
+        item.name = name
+        item.base_price = Decimal(price)
+        item.is_veg = veg
+        item.sort_order = sort_order
+        item.description = description
+        item.is_active = True
+        item.save(
+            update_fields=[
+                "category",
+                "name",
+                "base_price",
+                "is_veg",
+                "sort_order",
+                "description",
+                "is_active",
+                "updated_at",
+            ]
+        )
     if variants:
         for i, (vname, vprice) in enumerate(variants):
-            if item.variants.filter(name=vname).exists():
-                continue
-            add_variant(
-                tenant=tenant,
-                item=item,
-                name=vname,
-                price=Decimal(vprice),
-                sort_order=i + 1,
-            )
+            existing = item.variants.filter(name=vname).first()
+            if existing is None:
+                add_variant(
+                    tenant=tenant,
+                    item=item,
+                    name=vname,
+                    price=Decimal(vprice),
+                    sort_order=i + 1,
+                )
+            else:
+                existing.price = Decimal(vprice)
+                existing.sort_order = i + 1
+                existing.is_active = True
+                existing.save(
+                    update_fields=["price", "sort_order", "is_active", "updated_at"]
+                )
+    ensure_menu_item_seed_image(item)
     return item
 
 
+def _deactivate_removed_menu_items(tenant: Tenant) -> int:
+    return (
+        MenuItem.objects.for_tenant(tenant)
+        .filter(slug__in=REMOVED_KERALA_MENU_SLUGS, is_active=True)
+        .update(is_active=False)
+    )
+
+
 def seed_kerala_cafe(tenant: Tenant) -> dict:
-    """Fill a shop so POS / Admin / KDS are not empty. Safe to run twice."""
+    """Fill a shop so POS / Admin / KDS show a realistic Kerala cafe. Idempotent."""
     branch = ensure_default_branch(tenant=tenant)
     seed_tax_profiles(tenant)
 
@@ -85,7 +228,22 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
     ]
     tables_added = 0
     for i, (code, name, cap) in enumerate(tables_spec):
-        if Table.objects.for_tenant(tenant).filter(code=code).exists():
+        existing = Table.objects.for_tenant(tenant).filter(code=code).first()
+        if existing is not None:
+            if not existing.is_active or existing.name != name or existing.capacity != cap:
+                existing.is_active = True
+                existing.name = name
+                existing.capacity = cap
+                existing.sort_order = i
+                existing.save(
+                    update_fields=[
+                        "is_active",
+                        "name",
+                        "capacity",
+                        "sort_order",
+                        "updated_at",
+                    ]
+                )
             continue
         create_table(
             tenant=tenant,
@@ -104,25 +262,90 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
     drinks = _category(tenant, "Beverages", 5)
     sweets = _category(tenant, "Desserts", 6)
 
+    # Prices / portion names are sample sell values for client demos.
     breakfast_items = [
-        ("Puttu & Kadala", "90.00", True, "Steamed rice puttu with kadala curry"),
-        ("Palappam", "25.00", True, "Lacy fermented rice appam"),
-        ("Idiyappam", "40.00", True, "String hoppers"),
-        ("Dosa", "70.00", True, "Crisp dosa, sambar & chutney"),
-        ("Idli sambar", "50.00", True, "Soft idli with sambar"),
+        (
+            "Puttu & Kadala",
+            "90.00",
+            True,
+            "Steamed rice puttu with kadala curry — sample breakfast plate",
+            [("Single", "90.00"), ("Double", "160.00")],
+        ),
+        (
+            "Palappam",
+            "25.00",
+            True,
+            "Lacy fermented rice appam — pair with stew at service",
+            [("Plain", "25.00"), ("With stew", "60.00"), ("Egg appam", "45.00")],
+        ),
+        (
+            "Idiyappam",
+            "40.00",
+            True,
+            "String hoppers — soft rice nests",
+            [("Plain", "40.00"), ("With stew", "70.00")],
+        ),
+        (
+            "Dosa",
+            "70.00",
+            True,
+            "Crisp dosa with sambar & coconut chutney",
+            [("Plain", "70.00"), ("Masala", "90.00")],
+        ),
+        (
+            "Idli sambar",
+            "50.00",
+            True,
+            "Soft idli with sambar & chutney",
+            [("2 pcs", "50.00"), ("4 pcs", "90.00")],
+        ),
     ]
-    for i, (name, price, veg, desc) in enumerate(breakfast_items, start=1):
-        _item(tenant, breakfast, name, price, veg=veg, sort_order=i, description=desc)
+    for i, (name, price, veg, desc, variants) in enumerate(breakfast_items, start=1):
+        _item(
+            tenant,
+            breakfast,
+            name,
+            price,
+            veg=veg,
+            sort_order=i,
+            description=desc,
+            variants=variants,
+        )
 
     snacks = [
-        ("Pazhampori", "20.00", True, "Banana fritters"),
-        ("Parippu vada", "18.00", True, "Dal vada"),
-        ("Uzhunnu vada", "18.00", True, "Medu vada"),
-        ("Banana chips", "40.00", True, "Kerala banana chips"),
-        ("Masala Peanuts", "80.00", True, "Spiced peanuts"),
+        (
+            "Parippu vada",
+            "18.00",
+            True,
+            "Crispy dal vada — tea-time snack",
+            [("1 pc", "18.00"), ("2 pcs", "30.00")],
+        ),
+        (
+            "Uzhunnu vada",
+            "18.00",
+            True,
+            "Medu vada with coconut chutney",
+            [("1 pc", "18.00"), ("2 pcs", "30.00")],
+        ),
+        (
+            "Banana chips",
+            "40.00",
+            True,
+            "Kerala banana chips — packet / plate",
+            [("Small", "40.00"), ("Large", "70.00")],
+        ),
     ]
-    for i, (name, price, veg, desc) in enumerate(snacks, start=1):
-        _item(tenant, starters, name, price, veg=veg, sort_order=i, description=desc)
+    for i, (name, price, veg, desc, variants) in enumerate(snacks, start=1):
+        _item(
+            tenant,
+            starters,
+            name,
+            price,
+            veg=veg,
+            sort_order=i,
+            description=desc,
+            variants=variants,
+        )
 
     _item(
         tenant,
@@ -131,7 +354,8 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         "220.00",
         veg=False,
         sort_order=1,
-        description="Coconut fish curry",
+        description="Coconut fish curry — sample non-veg main",
+        variants=[("Half", "140.00"), ("Full", "220.00")],
     )
     _item(
         tenant,
@@ -140,7 +364,8 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         "240.00",
         veg=False,
         sort_order=2,
-        description="Kerala-style beef roast",
+        description="Kerala-style beef roast with coconut & pepper",
+        variants=[("Half", "150.00"), ("Full", "240.00")],
     )
     _item(
         tenant,
@@ -150,6 +375,7 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         veg=False,
         sort_order=3,
         description="Pepper chicken roast",
+        variants=[("Half", "130.00"), ("Full", "210.00")],
     )
     _item(
         tenant,
@@ -158,7 +384,8 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         "140.00",
         veg=True,
         sort_order=4,
-        description="Coconut milk veg stew",
+        description="Mild coconut-milk veg stew — pairs with appam / puttu",
+        variants=[("Bowl", "140.00"), ("Family", "240.00")],
     )
     _item(
         tenant,
@@ -167,45 +394,78 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         "220.00",
         veg=False,
         sort_order=5,
-        description="Malabar chicken biryani",
+        description="Malabar chicken biryani with raita",
         variants=[("Half", "140.00"), ("Full", "220.00")],
     )
 
     rice_items = [
-        ("Kerala matta rice", "40.00", True, "Red parboiled rice"),
-        ("Ghee rice", "90.00", True, "Neychoru"),
-        ("Kerala meals", "160.00", True, "Veg meals / sadya plate"),
+        (
+            "Ghee rice",
+            "90.00",
+            True,
+            "Neychoru — fragrant ghee rice",
+            [("Half", "60.00"), ("Full", "90.00")],
+        ),
+        (
+            "Kerala meals",
+            "160.00",
+            True,
+            "Veg meals / sadya-style plate — rice + sides",
+            [("Mini", "120.00"), ("Full", "160.00")],
+        ),
     ]
-    for i, (name, price, veg, desc) in enumerate(rice_items, start=1):
-        _item(tenant, rice, name, price, veg=veg, sort_order=i, description=desc)
+    for i, (name, price, veg, desc, variants) in enumerate(rice_items, start=1):
+        _item(
+            tenant,
+            rice,
+            name,
+            price,
+            veg=veg,
+            sort_order=i,
+            description=desc,
+            variants=variants,
+        )
 
     drink_items = [
-        ("Sulaimani", "25.00", True, "Black tea with lemon"),
-        ("Filter coffee", "35.00", True, "South Indian filter coffee"),
-        ("Lime soda", "40.00", True, "Fresh lime soda"),
-        ("Tender coconut", "50.00", True, "Karikku"),
+        (
+            "Lime soda",
+            "40.00",
+            True,
+            "Fresh lime soda — sweet / salt / mixed at counter",
+            [("Regular", "40.00"), ("Large", "55.00")],
+        ),
+        (
+            "Tender coconut",
+            "50.00",
+            True,
+            "Karikku — chilled tender coconut water",
+            [("One", "50.00")],
+        ),
     ]
-    for i, (name, price, veg, desc) in enumerate(drink_items, start=1):
-        _item(tenant, drinks, name, price, veg=veg, sort_order=i, description=desc)
+    for i, (name, price, veg, desc, variants) in enumerate(drink_items, start=1):
+        _item(
+            tenant,
+            drinks,
+            name,
+            price,
+            veg=veg,
+            sort_order=i,
+            description=desc,
+            variants=variants,
+        )
 
-    _item(
-        tenant,
-        sweets,
-        "Palada payasam",
-        "70.00",
-        veg=True,
-        sort_order=1,
-        description="Ada payasam",
-    )
     _item(
         tenant,
         sweets,
         "Ada pradhaman",
         "80.00",
         veg=True,
-        sort_order=2,
-        description="Jaggery coconut payasam",
+        sort_order=1,
+        description="Jaggery coconut payasam — festival dessert sample",
+        variants=[("Cup", "80.00"), ("Bowl", "120.00")],
     )
+
+    removed = _deactivate_removed_menu_items(tenant)
 
     stock_spec = [
         ("Kerala matta rice", "kg", "50", "10", "45.00"),
@@ -215,30 +475,36 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         ("Tea dust", "kg", "5", "1", "420.00"),
         ("Coconut", "pcs", "80", "20", "25.00"),
     ]
+    stock_by_sku: dict[str, StockItem] = {}
     stock_added = 0
     for name, unit, qty, reorder, cost in stock_spec:
-        sku = slugify(name)
-        if StockItem.objects.filter(tenant=tenant, branch=branch, sku=sku).exists():
-            continue
-        create_stock_item(
-            tenant=tenant,
-            branch=branch,
+        item, created = _ensure_stock(
+            tenant,
+            branch,
             name=name,
-            sku=sku,
             unit=unit,
-            qty_on_hand=Decimal(qty),
-            reorder_level=Decimal(reorder),
-            cost_per_unit=Decimal(cost),
+            qty=qty,
+            reorder=reorder,
+            cost=cost,
         )
-        stock_added += 1
+        stock_by_sku[item.sku] = item
+        if created:
+            stock_added += 1
 
-    if not Supplier.objects.for_tenant(tenant).exists():
-        create_supplier(
-            tenant=tenant,
-            name="Kozhikode market",
-            phone="9876543210",
-            address="Valiyangadi, Kozhikode",
-        )
+    recipes_linked = _seed_recipes(tenant, stock_by_sku)
+
+    supplier = Supplier.objects.for_tenant(tenant).filter(name=KERALA_SUPPLIER_NAME).first()
+    if supplier is None:
+        if not Supplier.objects.for_tenant(tenant).exists():
+            create_supplier(
+                tenant=tenant,
+                name=KERALA_SUPPLIER_NAME,
+                phone="9876543210",
+                address="Valiyangadi, Kozhikode",
+            )
+    elif not supplier.is_active:
+        supplier.is_active = True
+        supplier.save(update_fields=["is_active", "updated_at"])
 
     staff_rows = []
     for role, prefix in (
@@ -256,6 +522,11 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
                 role=role,
                 login_name=prefix,
             )
+        else:
+            if not user.is_active or user.role != role:
+                user.is_active = True
+                user.role = role
+                user.save(update_fields=["is_active", "role"])
         staff_rows.append(
             {
                 "username": prefix,
@@ -265,9 +536,96 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
             }
         )
 
+    menu_count = (
+        MenuItem.objects.for_tenant(tenant)
+        .filter(slug__in=MENU_ITEM_SEED_IMAGES, is_active=True)
+        .count()
+    )
+    variant_count = (
+        MenuItemVariant.objects.for_tenant(tenant)
+        .filter(item__slug__in=MENU_ITEM_SEED_IMAGES, is_active=True)
+        .count()
+    )
+    recipe_count = (
+        RecipeComponent.objects.for_tenant(tenant)
+        .filter(menu_item__slug__in=MENU_ITEM_SEED_IMAGES)
+        .count()
+    )
+
     return {
         "tables_added": tables_added,
-        "menu_items": MenuItem.objects.for_tenant(tenant).filter(is_active=True).count(),
+        "menu_items": menu_count,
+        "menu_variants": variant_count,
+        "categories": Category.objects.for_tenant(tenant)
+        .filter(slug__in=KERALA_CATEGORY_SLUGS, is_active=True)
+        .count(),
+        "menu_items_removed": removed,
         "stock_added": stock_added,
+        "stock_items": len(stock_by_sku),
+        "recipes_linked": recipes_linked,
+        "recipe_components": recipe_count,
         "staff": staff_rows,
+    }
+
+
+def clear_kerala_cafe(tenant: Tenant) -> dict:
+    """Soft-clear Kerala demo pack (menu, categories, tables, stock, recipes, demo staff).
+
+    Owner account, branches, tax profiles, and real orders are left intact.
+    Menu items are deactivated (not deleted) because order lines PROTECT them.
+    """
+    recipes = RecipeComponent.objects.for_tenant(tenant).filter(
+        menu_item__slug__in=ALL_KERALA_MENU_SLUGS
+    ).count()
+    RecipeComponent.objects.for_tenant(tenant).filter(
+        menu_item__slug__in=ALL_KERALA_MENU_SLUGS
+    ).delete()
+
+    items = (
+        MenuItem.objects.for_tenant(tenant)
+        .filter(slug__in=ALL_KERALA_MENU_SLUGS, is_active=True)
+        .update(is_active=False)
+    )
+    variants = (
+        MenuItemVariant.objects.for_tenant(tenant)
+        .filter(item__slug__in=ALL_KERALA_MENU_SLUGS, is_active=True)
+        .update(is_active=False)
+    )
+    categories = (
+        Category.objects.for_tenant(tenant)
+        .filter(slug__in=KERALA_CATEGORY_SLUGS, is_active=True)
+        .update(is_active=False)
+    )
+    tables = (
+        Table.objects.for_tenant(tenant)
+        .filter(code__in=KERALA_TABLE_CODES, is_active=True)
+        .update(is_active=False)
+    )
+    stock = (
+        StockItem.objects.filter(tenant=tenant, sku__in=KERALA_STOCK_SKUS, is_active=True)
+        .update(is_active=False)
+    )
+    suppliers = (
+        Supplier.objects.for_tenant(tenant)
+        .filter(name=KERALA_SUPPLIER_NAME, is_active=True)
+        .update(is_active=False)
+    )
+    staff = (
+        User.objects.filter(
+            tenant=tenant,
+            login_name__in=KERALA_DEMO_STAFF_LOGINS,
+            is_active=True,
+        )
+        .exclude(role=User.Role.OWNER)
+        .update(is_active=False)
+    )
+    return {
+        "menu_items": items,
+        "menu_variants": variants,
+        "categories": categories,
+        "tables": tables,
+        "stock_items": stock,
+        "recipe_components": recipes,
+        "suppliers": suppliers,
+        "staff": staff,
     }

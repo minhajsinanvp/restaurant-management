@@ -121,7 +121,29 @@ class OpsAdminTests(TestCase):
         self.assertEqual(by_email.status_code, 200)
         seed = res.data["data"]["seed"]
         self.assertGreaterEqual(seed["menu_items"], 15)
+        self.assertGreaterEqual(seed.get("menu_variants", 0), 10)
+        self.assertGreaterEqual(seed.get("categories", 0), 6)
         self.assertTrue(any(s["role"] == "kitchen" for s in seed["staff"]))
+
+        clear = self.client.post(
+            f"/api/v1/ops/tenants/{tenant['id']}/clear-demo/",
+            {},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(clear.status_code, 200)
+        cleared = clear.data["data"]["cleared"]
+        self.assertGreaterEqual(cleared["menu_items"], 15)
+        self.assertGreaterEqual(cleared["categories"], 6)
+
+        reseed = self.client.post(
+            f"/api/v1/ops/tenants/{tenant['id']}/seed/",
+            {},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
+        self.assertEqual(reseed.status_code, 200)
+        self.assertGreaterEqual(reseed.data["data"]["seed"]["menu_items"], 15)
 
         listed = self.client.get(
             "/api/v1/ops/tenants/",

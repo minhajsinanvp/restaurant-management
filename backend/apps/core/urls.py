@@ -34,6 +34,11 @@ urlpatterns = [
         ops_views.ops_seed_shop,
         name="ops-seed-shop",
     ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/clear-demo/",
+        ops_views.ops_clear_demo,
+        name="ops-clear-demo",
+    ),
     path("ops/enquiries/", enquiry_views.ops_enquiries, name="ops-enquiries"),
     path(
         "ops/enquiries/<uuid:enquiry_id>/",

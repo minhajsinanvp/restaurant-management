@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
@@ -158,26 +159,23 @@ export default function WastePage() {
 
       <div className="admin-split">
         <section className="panel">
-          <div
-            style={{
-              display: "flex",
-              gap: "0.75rem",
-              alignItems: "center",
-              flexWrap: "wrap",
-              marginBottom: "0.75rem",
-            }}
-          >
-            <h2 style={{ margin: 0 }}>Day</h2>
-            <input
-              type="date"
-              value={day}
-              onChange={(e) => setDay(e.target.value)}
-              disabled={busy}
-            />
+          <div className="admin-filter-bar">
+            <h2>Day</h2>
+            <label className="admin-date-control">
+              <AdminIcon name="calendar" />
+              <input
+                type="date"
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+                disabled={busy}
+                aria-label="Waste day"
+              />
+            </label>
             <select
               value={filterCat}
               onChange={(e) => setFilterCat(e.target.value)}
               disabled={busy}
+              aria-label="Waste category"
             >
               <option value="">All categories</option>
               {CATEGORIES.map((c) => (

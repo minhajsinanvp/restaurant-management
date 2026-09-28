@@ -288,13 +288,16 @@ export default function PurchaseOrdersPage() {
             </div>
             <div className="field">
               <label htmlFor="expected">Expected date</label>
-              <input
-                id="expected"
-                type="date"
-                value={expectedAt}
-                onChange={(e) => setExpectedAt(e.target.value)}
-                disabled={busy}
-              />
+              <div className="admin-date-control">
+                <AdminIcon name="calendar" />
+                <input
+                  id="expected"
+                  type="date"
+                  value={expectedAt}
+                  onChange={(e) => setExpectedAt(e.target.value)}
+                  disabled={busy}
+                />
+              </div>
             </div>
             <div className="field">
               <label htmlFor="ref">Reference / quote #</label>

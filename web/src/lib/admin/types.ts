@@ -29,6 +29,7 @@ export type MenuItem = {
   tax_profile_id?: string | null;
   tax_rate?: string;
   is_active: boolean;
+  image_url?: string | null;
   variants: MenuItemVariant[];
 };
 

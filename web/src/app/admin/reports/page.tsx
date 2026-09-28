@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -245,31 +246,37 @@ export default function ReportsPage() {
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label htmlFor="from">From</label>
-              <input
-                id="from"
-                type="date"
-                value={dateFrom}
-                disabled={busy}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setDateFrom(next);
-                  if (next && dateTo) void load(next, dateTo, branchFilter);
-                }}
-              />
+              <div className="admin-date-control">
+                <AdminIcon name="calendar" />
+                <input
+                  id="from"
+                  type="date"
+                  value={dateFrom}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setDateFrom(next);
+                    if (next && dateTo) void load(next, dateTo, branchFilter);
+                  }}
+                />
+              </div>
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label htmlFor="to">To</label>
-              <input
-                id="to"
-                type="date"
-                value={dateTo}
-                disabled={busy}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setDateTo(next);
-                  if (dateFrom && next) void load(dateFrom, next, branchFilter);
-                }}
-              />
+              <div className="admin-date-control">
+                <AdminIcon name="calendar" />
+                <input
+                  id="to"
+                  type="date"
+                  value={dateTo}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setDateTo(next);
+                    if (dateFrom && next) void load(dateFrom, next, branchFilter);
+                  }}
+                />
+              </div>
             </div>
             <AdminAction
               type="button"

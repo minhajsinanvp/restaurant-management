@@ -187,22 +187,18 @@ export default function ReservationsPage() {
 
       <div className="admin-split">
         <section className="panel">
-          <div
-            style={{
-              display: "flex",
-              gap: "0.75rem",
-              alignItems: "center",
-              flexWrap: "wrap",
-              marginBottom: "0.75rem",
-            }}
-          >
-            <h2 style={{ margin: 0 }}>Day</h2>
-            <input
-              type="date"
-              value={day}
-              onChange={(e) => setDay(e.target.value)}
-              disabled={busy}
-            />
+          <div className="admin-filter-bar">
+            <h2>Day</h2>
+            <label className="admin-date-control">
+              <AdminIcon name="calendar" />
+              <input
+                type="date"
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+                disabled={busy}
+                aria-label="Reservation day"
+              />
+            </label>
           </div>
 
           <h3>Bookings</h3>
@@ -341,14 +337,17 @@ export default function ReservationsPage() {
             </div>
             <div className="field">
               <label htmlFor="when">Starts at</label>
-              <input
-                id="when"
-                type="datetime-local"
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-                required
-                disabled={busy}
-              />
+              <div className="admin-date-control">
+                <AdminIcon name="calendar" />
+                <input
+                  id="when"
+                  type="datetime-local"
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                  required
+                  disabled={busy}
+                />
+              </div>
             </div>
             <div className="field">
               <label htmlFor="tbl">Table (optional)</label>

@@ -66,14 +66,16 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
   }
 
   if (!res.ok || !payload.ok) {
-    if (res.status === 401 && opts.auth !== false) {
+    const code = payload.error?.code || "http_error";
+    const message = payload.error?.message || res.statusText;
+    const invalidToken =
+      opts.auth !== false &&
+      (res.status === 401 ||
+        (res.status === 403 && /invalid token/i.test(message)));
+    if (invalidToken) {
       clearSession();
     }
-    throw new ApiError(
-      res.status,
-      payload.error?.code || "http_error",
-      payload.error?.message || res.statusText,
-    );
+    throw new ApiError(res.status, code, message);
   }
   return payload.data;
 }

@@ -68,6 +68,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
         source="tax_profile", read_only=True, allow_null=True
     )
     tax_rate = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -85,16 +86,26 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "tax_rate",
             "is_active",
             "sort_order",
+            "image_url",
             "variants",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "slug", "created_at", "updated_at")
+        read_only_fields = ("id", "slug", "image_url", "created_at", "updated_at")
 
     def get_tax_rate(self, obj: MenuItem) -> str:
         from apps.core.tax_services import resolve_tax_rate
 
         return str(resolve_tax_rate(tenant=obj.tenant, menu_item=obj))
+
+    def get_image_url(self, obj: MenuItem) -> str | None:
+        if not obj.image:
+            return None
+        request = self.context.get("request")
+        url = obj.image.url
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
 
 
 class MenuItemCreateSerializer(serializers.Serializer):
@@ -119,6 +130,10 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+
+
+class MenuItemImageUploadSerializer(serializers.Serializer):
+    image = serializers.ImageField()
 
 
 class VariantCreateSerializer(serializers.Serializer):

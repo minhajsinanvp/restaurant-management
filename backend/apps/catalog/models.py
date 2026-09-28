@@ -13,6 +13,13 @@ def category_image_upload_to(instance: "Category", filename: str) -> str:
     return f"catalog/{instance.tenant_id}/categories/{instance.id}.{ext}"
 
 
+def menu_item_image_upload_to(instance: "MenuItem", filename: str) -> str:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
+    if ext not in ("jpg", "jpeg", "png", "webp", "gif"):
+        ext = "jpg"
+    return f"catalog/{instance.tenant_id}/items/{instance.id}.{ext}"
+
+
 class Category(TenantAwareModel):
     name = models.CharField(max_length=128)
     slug = models.SlugField(max_length=128)
@@ -57,6 +64,12 @@ class MenuItem(TenantAwareModel):
     )
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
+    image = models.ImageField(
+        upload_to=menu_item_image_upload_to,
+        blank=True,
+        null=True,
+        max_length=512,
+    )
 
     class Meta:
         ordering = ["sort_order", "name"]

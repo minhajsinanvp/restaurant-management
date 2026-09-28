@@ -28,10 +28,15 @@ class MenuItemAdmin(admin.ModelAdmin):
         "currency_code",
         "tenant",
         "is_active",
+        "has_image",
     )
     list_filter = ("is_active", "is_veg")
     search_fields = ("name", "slug")
     inlines = [MenuItemVariantInline]
+
+    @admin.display(boolean=True, description="Image")
+    def has_image(self, obj: MenuItem) -> bool:
+        return bool(obj.image)
 
 
 @admin.register(MenuItemVariant)

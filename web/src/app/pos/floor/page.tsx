@@ -120,7 +120,11 @@ export default function FloorPage() {
       await saveCache(menu, floor);
       setError(null);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 401 ||
+          (err.status === 403 && /invalid token/i.test(err.message)))
+      ) {
         router.replace("/pos/login");
         return;
       }

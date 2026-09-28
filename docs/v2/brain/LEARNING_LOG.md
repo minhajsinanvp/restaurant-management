@@ -555,3 +555,19 @@
 - Local `MEDIA_ROOT` + `/media/` when DEBUG. Admin Menu: optional file on category form.
 - Kerala seed attaches bundled PNGs (`apps/core/seed_assets/categories/`) when image empty.
 - Types: `docs/v2/types/catalog.md`. Item images still out of slice.
+
+## 2026-09-28 — Menu item image upload
+
+- Optional `MenuItem.image`; `image_url` on item list/detail.
+- `POST/DELETE /catalog/items/<id>/image/` — same rules as category (≤2MB JPEG/PNG/WebP/GIF).
+- Admin Menu item form: optional upload + clear; thumbs on item cards.
+- Kerala seed: 18 dishes with bundled PNGs (`apps/core/seed_assets/menu-items/`); mirrors under `web/public/brand/menu-item-samples/`.
+- Dropped from demo (no approved image): Pazhampori, Masala Peanuts, Kerala matta rice (menu), Sulaimani, Filter coffee, Palada payasam — soft-deactivated on re-seed.
+- Seed includes sample **portion prices** (Half/Full, Plain/Masala, etc.) so client demos show how variants look.
+- Seed also links **inventory recipes** (menu item → stock qty per sale) for nearly all dishes using demo stock (rice, oil, chicken, fish, coconut).
+- Superadmin **Clear Kerala demo** + `POST /ops/tenants/<id>/clear-demo/` + CLI `--clear` soft-clears categories, menu, recipes, tables, stock, demo staff.
+
+## 2026-09-28 — POS add quantity
+
+- Ticket **Add** opens sheet with qty. Multi-size items: **qty per variant** (Half=4, Full=0) — each size independent; Add posts one line per size with qty &gt; 0.
+- Plain / single-size items: one shared qty stepper + chips.
