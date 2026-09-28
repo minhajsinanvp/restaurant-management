@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
@@ -69,6 +71,7 @@ export default function ReservationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [day, setDay] = useState(todayLocal());
   const [guestName, setGuestName] = useState("");
   const [partySize, setPartySize] = useState("2");
@@ -145,6 +148,7 @@ export default function ReservationsPage() {
       setPartySize("2");
       setNotes("");
       setTableId("");
+      setFormOpen(false);
       setNote("Reservation booked");
       await load();
     } catch (err) {
@@ -152,6 +156,14 @@ export default function ReservationsPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
   }
 
   async function setStatus(id: string, status: string) {
@@ -185,8 +197,7 @@ export default function ReservationsPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <div className="admin-split">
-        <section className="panel">
+      <section className="panel">
           <div className="admin-filter-bar">
             <h2>Day</h2>
             <label className="admin-date-control">
@@ -201,7 +212,18 @@ export default function ReservationsPage() {
             </label>
           </div>
 
-          <h3>Bookings</h3>
+          <div className="admin-panel-head">
+            <h3>Bookings</h3>
+            <AdminAction
+              type="button"
+              className="btn btn-primary"
+              icon="plus"
+              label="Add reservation"
+              showLabel
+              disabled={busy}
+              onClick={openAdd}
+            />
+          </div>
           <AdminTabs
             label="Reservation lists"
             value={listTab}
@@ -214,7 +236,13 @@ export default function ReservationsPage() {
 
           {listTab === "booked" ? (
             booked.length === 0 ? (
-              <p className="admin-empty">No open bookings this day</p>
+              <AdminEmptyState
+                icon="calendar"
+                title="No open bookings"
+                description="Nothing booked for this day yet."
+                actionLabel="Add reservation"
+                onAction={openAdd}
+              />
             ) : (
               <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Booked reservations">
                 {booked.map((r) => (
@@ -277,7 +305,11 @@ export default function ReservationsPage() {
               </div>
             )
           ) : done.length === 0 ? (
-            <p className="admin-empty">No completed bookings this day</p>
+            <AdminEmptyState
+              icon="check"
+              title="No completed bookings"
+              description="Seated, cancelled, and no-show bookings for this day show up here."
+            />
           ) : (
             <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Completed reservations">
               {done.map((r) => (
@@ -311,8 +343,8 @@ export default function ReservationsPage() {
             </div>
           )}
         </section>
-        <section className="panel">
-          <h2>New booking</h2>
+
+      <AdminDrawer open={formOpen} title="Add reservation" onClose={closeForm}>
           <form onSubmit={onCreate}>
             <div className="field">
               <label htmlFor="guest">Guest name</label>
@@ -381,17 +413,27 @@ export default function ReservationsPage() {
                 disabled={busy}
               />
             </div>
-            <AdminAction
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy}
-              icon="calendar"
-              label="Book"
-            />
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy}
+                icon="calendar"
+                label="Add reservation"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={closeForm}
+                icon="close"
+                label="Cancel"
+                showLabel
+              />
+            </div>
           </form>
-        </section>
-      </div>
-
+      </AdminDrawer>
 
     </AdminShell>
   );

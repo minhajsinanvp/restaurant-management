@@ -1336,10 +1336,9 @@ export default function TicketPage() {
                           type="button"
                           className="qty-step"
                           disabled={busy || qty <= 0}
-                          aria-label={`Decrease ${v.name}`}
                           onClick={() => setVariantQty(v.id, qty - 1)}
                         >
-                          −
+                          Less
                         </button>
                         <span className="qty-value" aria-live="polite">
                           {qty}
@@ -1348,10 +1347,9 @@ export default function TicketPage() {
                           type="button"
                           className="qty-step"
                           disabled={busy || qty >= 99}
-                          aria-label={`Increase ${v.name}`}
                           onClick={() => setVariantQty(v.id, qty + 1)}
                         >
-                          +
+                          More
                         </button>
                       </div>
                     </div>
@@ -1374,12 +1372,11 @@ export default function TicketPage() {
                     type="button"
                     className="qty-step"
                     disabled={busy || (pickQtys._ ?? 1) <= 1}
-                    aria-label="Decrease quantity"
                     onClick={() =>
                       setVariantQty("_", Math.max(1, (pickQtys._ ?? 1) - 1))
                     }
                   >
-                    −
+                    Less
                   </button>
                   <span className="qty-value" aria-live="polite">
                     {pickQtys._ ?? 1}
@@ -1388,12 +1385,11 @@ export default function TicketPage() {
                     type="button"
                     className="qty-step"
                     disabled={busy || (pickQtys._ ?? 1) >= 99}
-                    aria-label="Increase quantity"
                     onClick={() =>
                       setVariantQty("_", Math.min(99, (pickQtys._ ?? 1) + 1))
                     }
                   >
-                    +
+                    More
                   </button>
                 </div>
                 <div className="qty-chips" role="group" aria-label="Quick quantity">

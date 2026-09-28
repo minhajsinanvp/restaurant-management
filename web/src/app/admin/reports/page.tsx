@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
@@ -453,7 +454,11 @@ export default function ReportsPage() {
           <section className="panel" style={{ marginTop: "1rem" }}>
             <h2>Top items</h2>
             {report.top_items.length === 0 ? (
-              <p className="muted">No closed sales in this range.</p>
+              <AdminEmptyState
+                icon="reports"
+                title="No closed sales"
+                description="Pick another day or close tickets on POS to see top items."
+              />
             ) : (
               <div className="admin-table-region">
                 <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>

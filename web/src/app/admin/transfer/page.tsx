@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
@@ -71,6 +73,7 @@ export default function TransferPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<LineDraft[]>([newLine()]);
 
@@ -189,6 +192,7 @@ export default function TransferPage() {
       );
       setNotes("");
       setLines([newLine(sourceItems[0]?.id || "")]);
+      setFormOpen(false);
       await loadSourceStock(fromId);
       await loadTransfers();
     } catch (err) {
@@ -196,6 +200,14 @@ export default function TransferPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
   }
 
   return (
@@ -215,9 +227,9 @@ export default function TransferPage() {
             <code>tenant.branches</code>) before transferring.
           </p>
         </section>
-      ) : (
-        <section className="panel" style={{ marginTop: "1rem" }}>
-          <h2>New transfer</h2>
+      ) : null}
+
+      <AdminDrawer open={formOpen} title="Add transfer" onClose={closeForm} wide>
           <form onSubmit={onSubmit}>
             <div className="grid-2">
               <div className="field">
@@ -335,18 +347,45 @@ export default function TransferPage() {
                 className="btn btn-primary"
                 disabled={busy || sourceItems.length === 0}
                 icon="transfer"
-                label="Post transfer"
+                label="Add transfer"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={closeForm}
+                icon="close"
+                label="Cancel"
                 showLabel
               />
             </div>
           </form>
-        </section>
-      )}
+      </AdminDrawer>
 
       <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Recent transfers</h2>
+        <div className="admin-panel-head">
+          <h2>Recent transfers</h2>
+          {branches.length >= 2 ? (
+            <AdminAction
+              type="button"
+              className="btn btn-primary"
+              icon="plus"
+              label="Add transfer"
+              showLabel
+              disabled={busy}
+              onClick={openAdd}
+            />
+          ) : null}
+        </div>
         {rows.length === 0 ? (
-          <p className="admin-empty">No transfers yet.</p>
+          <AdminEmptyState
+            icon="transfer"
+            title="No transfers yet"
+            description="Move stock between branches when you have 2+ shops."
+            actionLabel={branches.length >= 2 ? "Add transfer" : undefined}
+            onAction={branches.length >= 2 ? openAdd : undefined}
+          />
         ) : (
           <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Recent transfers">
             {rows.map((r) => (

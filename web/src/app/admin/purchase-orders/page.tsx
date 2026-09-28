@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
@@ -100,6 +102,7 @@ export default function PurchaseOrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
 
   const [supplierId, setSupplierId] = useState("");
   const [expectedAt, setExpectedAt] = useState("");
@@ -205,12 +208,21 @@ export default function PurchaseOrdersPage() {
       setReference("");
       setNotes("");
       setLines([newLine(items[0] || null)]);
+      setFormOpen(false);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Create failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
   }
 
   async function markOrdered(id: string) {
@@ -263,8 +275,7 @@ export default function PurchaseOrdersPage() {
         </p>
       ) : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>New PO (draft)</h2>
+      <AdminDrawer open={formOpen} title="Add purchase order" onClose={closeForm} wide>
         <form onSubmit={onCreate}>
           <div className="grid-2">
             <div className="field">
@@ -414,15 +425,35 @@ export default function PurchaseOrdersPage() {
               className="btn btn-primary"
               disabled={busy}
               icon="plus"
-              label="Create draft"
+              label="Add draft"
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={closeForm}
+              icon="close"
+              label="Cancel"
               showLabel
             />
           </div>
         </form>
-      </section>
+      </AdminDrawer>
 
       <section className="panel" style={{ marginTop: "1.25rem" }}>
-        <h2 style={{ margin: "0 0 0.75rem" }}>Orders</h2>
+        <div className="admin-panel-head">
+          <h2>Orders</h2>
+          <AdminAction
+              type="button"
+              className="btn btn-primary"
+              icon="plus"
+              label="Add purchase order"
+              showLabel
+              disabled={busy}
+              onClick={openAdd}
+            />
+        </div>
         <AdminTabs
           label="Purchase order status"
           value={statusFilter || "all"}
@@ -437,7 +468,13 @@ export default function PurchaseOrdersPage() {
           ]}
         />
         {rows.length === 0 ? (
-          <p className="admin-empty">No purchase orders yet.</p>
+          <AdminEmptyState
+            icon="calendar"
+            title="No purchase orders yet"
+            description="Add a draft PO, then order it and receive against it."
+            actionLabel="Add purchase order"
+            onAction={openAdd}
+          />
         ) : (
           <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Purchase orders" style={{ marginTop: "0.75rem" }}>
             {rows.map((po) => (

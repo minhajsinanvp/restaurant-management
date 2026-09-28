@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
@@ -42,6 +44,8 @@ export default function InventoryPage() {
   const [reorder, setReorder] = useState("0");
   const [cost, setCost] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [recipeFormOpen, setRecipeFormOpen] = useState(false);
 
   const [adjItem, setAdjItem] = useState("");
   const [adjKind, setAdjKind] = useState<"receive" | "adjust" | "waste">("receive");
@@ -102,6 +106,18 @@ export default function InventoryPage() {
     setQty("0");
     setReorder("0");
     setCost("");
+    setFormOpen(false);
+  }
+
+  function openAddStock() {
+    setEditingId(null);
+    setName("");
+    setUnit("pcs");
+    setQty("0");
+    setReorder("0");
+    setCost("");
+    setFormOpen(true);
+    setTab("stock");
   }
 
   function startEditItem(item: StockItem) {
@@ -112,7 +128,7 @@ export default function InventoryPage() {
     setQty(item.qty_on_hand);
     setReorder(item.reorder_level);
     setCost(item.cost_per_unit ?? "");
-    document.getElementById("sname")?.focus({ preventScroll: true });
+    setFormOpen(true);
   }
 
   async function saveItem(e: FormEvent) {
@@ -237,12 +253,22 @@ export default function InventoryPage() {
         },
       });
       setRecQty("");
+      setRecipeFormOpen(false);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Recipe link failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAddRecipe() {
+    setRecipeFormOpen(true);
+    setTab("recipes");
+  }
+
+  function closeRecipeForm() {
+    setRecipeFormOpen(false);
   }
 
   return (
@@ -273,7 +299,8 @@ export default function InventoryPage() {
               disabled={busy}
               onClick={() => void notifyLowStock()}
               icon="mail"
-              label="Email stub"
+              label="Email alert"
+              showLabel
             />
           </div>
         </section>
@@ -293,147 +320,84 @@ export default function InventoryPage() {
 
       {tab === "stock" ? (
         <div className="admin-tab-panel">
-          <div className="admin-split">
-            <section className="panel">
-              <h2>Stock</h2>
-              <div className="admin-table-region">
-                <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-                <div className="admin-table-scroll" role="region" aria-label="Stock levels" tabIndex={0}>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>SKU</th>
-                        <th>On hand</th>
-                        <th>Reorder</th>
-                        <th>Status</th>
-                        <th className="admin-actions-heading">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((s) => (
-                        <tr key={s.id}>
-                          <td>{s.name}</td>
-                          <td className="muted">{s.sku}</td>
-                          <td>
-                            {s.qty_on_hand} {s.unit}
-                          </td>
-                          <td>
-                            {s.reorder_level} {s.unit}
-                          </td>
-                          <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
-                          <td>
-                            <div style={{ display: "flex", gap: "0.35rem" }}>
-                              <AdminAction
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={busy}
-                                onClick={() => startEditItem(s)}
-                                icon="edit"
-                                label={`Edit · ${s.name}`}
-                              />
-                              <AdminAction
-                                type="button"
-                                className="btn btn-danger"
-                                disabled={busy}
-                                onClick={() => void removeItem(s)}
-                                icon="trash"
-                                label={`Remove · ${s.name}`}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {items.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="muted">
-                            No stock items yet
-                          </td>
-                        </tr>
-                      ) : null}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-            <section className="panel">
-              <h2>{editingId ? "Edit stock item" : "Add stock item"}</h2>
-              <form onSubmit={saveItem}>
-                <div className="field">
-                  <label htmlFor="sname">Name</label>
-                  <input
-                    id="sname"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="sunit">Unit</label>
-                  <select id="sunit" value={unit} onChange={(e) => setUnit(e.target.value)} required>
-                    {[...UNITS, ...(UNITS.includes(unit) ? [] : [unit])].filter(Boolean).map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {editingId ? (
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    On hand: {qty} {unit}. Change qty with <strong>Adjust</strong> tab.
-                  </p>
-                ) : (
-                  <div className="field">
-                    <label htmlFor="sqty">Opening qty</label>
-                    <input
-                      id="sqty"
-                      value={qty}
-                      onChange={(e) => setQty(e.target.value)}
-                      inputMode="decimal"
-                    />
-                  </div>
-                )}
-                <div className="field">
-                  <label htmlFor="sreorder">Reorder level</label>
-                  <input
-                    id="sreorder"
-                    value={reorder}
-                    onChange={(e) => setReorder(e.target.value)}
-                    inputMode="decimal"
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="scost">Unit cost (optional)</label>
-                  <input
-                    id="scost"
-                    value={cost}
-                    onChange={(e) => setCost(e.target.value)}
-                    inputMode="decimal"
-                    placeholder="e.g. 200.00"
-                  />
-                </div>
-                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <section className="panel">
+              <div className="admin-panel-head">
+                <h2>Stock</h2>
+                {items.length > 0 ? (
                   <AdminAction
+                    type="button"
                     className="btn btn-primary"
-                    type="submit"
+                    icon="plus"
+                    label="Add stock"
+                    showLabel
                     disabled={busy}
-                    icon={editingId ? "save" : "plus"}
-                    label={editingId ? "Save item" : "Create stock"}
+                    onClick={openAddStock}
                   />
-                  {editingId ? (
-                    <AdminAction
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={busy}
-                      onClick={resetItemForm}
-                      icon="close"
-                      label="Cancel"
-                    />
-                  ) : null}
+                ) : null}
+              </div>
+              {items.length === 0 ? (
+                <AdminEmptyState
+                  icon="inventory"
+                  title="No stock items yet"
+                  description="Add ingredients and supplies you track on hand."
+                  actionLabel="Add stock"
+                  onAction={openAddStock}
+                />
+              ) : (
+                <div className="admin-table-region">
+                  <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+                  <div className="admin-table-scroll" role="region" aria-label="Stock levels" tabIndex={0}>
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Name</th>
+                          <th>SKU</th>
+                          <th>On hand</th>
+                          <th>Reorder</th>
+                          <th>Status</th>
+                          <th className="admin-actions-heading">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((s) => (
+                          <tr key={s.id}>
+                            <td>{s.name}</td>
+                            <td className="muted">{s.sku}</td>
+                            <td>
+                              {s.qty_on_hand} {s.unit}
+                            </td>
+                            <td>
+                              {s.reorder_level} {s.unit}
+                            </td>
+                            <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
+                            <td>
+                              <div style={{ display: "flex", gap: "0.35rem" }}>
+                                <AdminAction
+                                  type="button"
+                                  className="btn btn-ghost"
+                                  disabled={busy}
+                                  onClick={() => startEditItem(s)}
+                                  icon="edit"
+                                  label={`Edit · ${s.name}`}
+                                />
+                                <AdminAction
+                                  type="button"
+                                  className="btn btn-danger"
+                                  disabled={busy}
+                                  onClick={() => void removeItem(s)}
+                                  icon="trash"
+                                  label={`Remove · ${s.name}`}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </form>
+              )}
             </section>
-          </div>
         </div>
       ) : null}
 
@@ -585,8 +549,12 @@ export default function InventoryPage() {
                     ))}
                     {movements.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="muted">
-                          No movements yet — adjust stock to create ledger rows
+                        <td colSpan={6}>
+                          <AdminEmptyState
+                            icon="inventory"
+                            title="No movements yet"
+                            description="Adjust or receive stock to create ledger rows."
+                          />
                         </td>
                       </tr>
                     ) : null}
@@ -600,9 +568,30 @@ export default function InventoryPage() {
 
       {tab === "recipes" ? (
         <div className="admin-tab-panel">
-          <div className="admin-split">
-            <section className="panel">
-              <h2>Recipes</h2>
+          <section className="panel">
+              <div className="admin-panel-head">
+                <h2>Recipes</h2>
+                {recipes.length > 0 ? (
+                  <AdminAction
+                    type="button"
+                    className="btn btn-primary"
+                    icon="plus"
+                    label="Add recipe"
+                    showLabel
+                    disabled={busy}
+                    onClick={openAddRecipe}
+                  />
+                ) : null}
+              </div>
+              {recipes.length === 0 ? (
+                <AdminEmptyState
+                  icon="link"
+                  title="No recipe links"
+                  description="Link menu dishes to stock so sales deduct inventory."
+                  actionLabel="Add recipe"
+                  onAction={openAddRecipe}
+                />
+              ) : (
               <div className="admin-table-region">
                 <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
                 <div className="admin-table-scroll" role="region" aria-label="Recipes" tabIndex={0}>
@@ -622,75 +611,161 @@ export default function InventoryPage() {
                           <td>{r.qty_per_sale}</td>
                         </tr>
                       ))}
-                      {recipes.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} className="muted">
-                            No recipe links
-                          </td>
-                        </tr>
-                      ) : null}
                     </tbody>
                   </table>
                 </div>
               </div>
+              )}
             </section>
-            <section className="panel">
-              <h2>Link recipe</h2>
-              <p className="muted">Stock used when one menu item sells.</p>
-              <form onSubmit={linkRecipe}>
-                <div className="field">
-                  <label htmlFor="rmenu">Menu item</label>
-                  <select
-                    id="rmenu"
-                    value={recMenu}
-                    onChange={(e) => setRecMenu(e.target.value)}
-                    required
-                  >
-                    {menu.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="rstock">Stock item</label>
-                  <select
-                    id="rstock"
-                    value={recStock}
-                    onChange={(e) => setRecStock(e.target.value)}
-                    required
-                  >
-                    {items.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.unit})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="rqty">Qty per sale</label>
-                  <input
-                    id="rqty"
-                    value={recQty}
-                    onChange={(e) => setRecQty(e.target.value)}
-                    placeholder="0.250"
-                    inputMode="decimal"
-                    required
-                  />
-                </div>
-                <AdminAction
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={busy || !recMenu || !recStock}
-                  icon="link"
-                  label="Link"
-                />
-              </form>
-            </section>
-          </div>
         </div>
       ) : null}
+
+      <AdminDrawer
+        open={formOpen}
+        title={editingId ? "Edit stock item" : "Add stock item"}
+        onClose={resetItemForm}
+      >
+        <form onSubmit={saveItem}>
+          <div className="field">
+            <label htmlFor="sname">Name</label>
+            <input
+              id="sname"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="sunit">Unit</label>
+            <select id="sunit" value={unit} onChange={(e) => setUnit(e.target.value)} required>
+              {[...UNITS, ...(UNITS.includes(unit) ? [] : [unit])].filter(Boolean).map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </div>
+          {editingId ? (
+            <p className="muted" style={{ marginTop: 0 }}>
+              On hand: {qty} {unit}. Change qty with <strong>Adjust</strong> tab.
+            </p>
+          ) : (
+            <div className="field">
+              <label htmlFor="sqty">Opening qty</label>
+              <input
+                id="sqty"
+                value={qty}
+                onChange={(e) => setQty(e.target.value)}
+                inputMode="decimal"
+              />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="sreorder">Reorder level</label>
+            <input
+              id="sreorder"
+              value={reorder}
+              onChange={(e) => setReorder(e.target.value)}
+              inputMode="decimal"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="scost">Unit cost (optional)</label>
+            <input
+              id="scost"
+              value={cost}
+              onChange={(e) => setCost(e.target.value)}
+              inputMode="decimal"
+              placeholder="e.g. 200.00"
+            />
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon={editingId ? "save" : "plus"}
+              label={editingId ? "Save item" : "Add stock"}
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={resetItemForm}
+              icon="close"
+              label="Cancel"
+              showLabel
+            />
+          </div>
+        </form>
+      </AdminDrawer>
+
+      <AdminDrawer open={recipeFormOpen} title="Link recipe" onClose={closeRecipeForm}>
+        <p className="muted">Stock used when one menu item sells.</p>
+        <form onSubmit={linkRecipe}>
+          <div className="field">
+            <label htmlFor="rmenu">Menu item</label>
+            <select
+              id="rmenu"
+              value={recMenu}
+              onChange={(e) => setRecMenu(e.target.value)}
+              required
+            >
+              {menu.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="rstock">Stock item</label>
+            <select
+              id="rstock"
+              value={recStock}
+              onChange={(e) => setRecStock(e.target.value)}
+              required
+            >
+              {items.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="rqty">Qty per sale</label>
+            <input
+              id="rqty"
+              value={recQty}
+              onChange={(e) => setRecQty(e.target.value)}
+              placeholder="0.250"
+              inputMode="decimal"
+              required
+            />
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy || !recMenu || !recStock}
+              icon="link"
+              label="Add recipe"
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={closeRecipeForm}
+              icon="close"
+              label="Cancel"
+              showLabel
+            />
+          </div>
+        </form>
+      </AdminDrawer>
     </AdminShell>
   );
 }

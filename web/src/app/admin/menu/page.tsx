@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
@@ -62,6 +64,7 @@ export default function MenuPage() {
 
   const [catName, setCatName] = useState("");
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catFormOpen, setCatFormOpen] = useState(false);
   const [catImageFile, setCatImageFile] = useState<File | null>(null);
   const [catImagePreview, setCatImagePreview] = useState<string | null>(null);
   const [catClearImage, setCatClearImage] = useState(false);
@@ -71,6 +74,7 @@ export default function MenuPage() {
   const [itemCategory, setItemCategory] = useState("");
   const [itemTaxProfile, setItemTaxProfile] = useState("");
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [itemFormOpen, setItemFormOpen] = useState(false);
   const [itemImageFile, setItemImageFile] = useState<File | null>(null);
   const [itemImagePreview, setItemImagePreview] = useState<string | null>(null);
   const [itemClearImage, setItemClearImage] = useState(false);
@@ -137,6 +141,7 @@ export default function MenuPage() {
     setItemImageFile(null);
     setItemImagePreview(null);
     setItemClearImage(false);
+    setItemFormOpen(false);
   }
 
   function onItemImagePick(file: File | null) {
@@ -155,6 +160,7 @@ export default function MenuPage() {
     setCatImageFile(null);
     setCatImagePreview(null);
     setCatClearImage(false);
+    setCatFormOpen(false);
   }
 
   function onCatImagePick(file: File | null) {
@@ -228,7 +234,17 @@ export default function MenuPage() {
     setCatImageFile(null);
     setCatImagePreview(cat.image_url || null);
     setCatClearImage(false);
-    document.getElementById("cat")?.focus({ preventScroll: true });
+    setCatFormOpen(true);
+  }
+
+  function openAddCategory() {
+    setEditingCatId(null);
+    setCatName("");
+    setCatImageFile(null);
+    setCatImagePreview(null);
+    setCatClearImage(false);
+    setCatFormOpen(true);
+    setMenuTab("categories");
   }
 
   async function saveItem(e: FormEvent) {
@@ -287,7 +303,20 @@ export default function MenuPage() {
     setItemImageFile(null);
     setItemImagePreview(item.image_url || null);
     setItemClearImage(false);
-    document.getElementById("iname")?.focus({ preventScroll: true });
+    setItemFormOpen(true);
+  }
+
+  function openAddItem() {
+    setEditingItemId(null);
+    setItemName("");
+    setItemPrice("");
+    setItemCategory(categories[0]?.id || "");
+    setItemTaxProfile("");
+    setItemImageFile(null);
+    setItemImagePreview(null);
+    setItemClearImage(false);
+    setItemFormOpen(true);
+    setMenuTab("items");
   }
 
   async function deactivateItem(item: MenuItem) {
@@ -419,8 +448,30 @@ export default function MenuPage() {
         ]}
       />
       <div className="admin-menu-workspace" data-menu-tab={menuTab}>
-        <section className="panel admin-menu-categories">
-          <h2>Categories</h2>
+        <section className="panel admin-menu-categories" id="admin-add-category">
+          <div className="admin-panel-head">
+            <h2>Categories</h2>
+            {categories.length > 0 ? (
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="plus"
+                label="Add category"
+                showLabel
+                disabled={busy}
+                onClick={openAddCategory}
+              />
+            ) : null}
+          </div>
+          {categories.length === 0 ? (
+            <AdminEmptyState
+              icon="menu"
+              title="No categories yet"
+              description="Add a category first — then you can add menu items under it."
+              actionLabel="Add category"
+              onAction={openAddCategory}
+            />
+          ) : (
           <ul style={{ margin: "0 0 1rem", paddingLeft: 0, listStyle: "none" }}>
             {categories.map((c) => (
               <li
@@ -464,98 +515,35 @@ export default function MenuPage() {
               </li>
             ))}
           </ul>
-          <form onSubmit={saveCategory}>
-            <div className="field">
-              <label htmlFor="cat">
-                {editingCatId ? "Edit category" : "New category"}
-              </label>
-              <input
-                id="cat"
-                value={catName}
-                onChange={(e) => setCatName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label id="cat-image-label">Image (optional)</label>
-              <div className="admin-image-field" role="group" aria-labelledby="cat-image-label">
-                <div className="admin-image-field-row">
-                  <div
-                    className={`admin-image-field-preview${catImagePreview ? "" : " is-empty"}`}
-                    aria-hidden={catImagePreview ? undefined : true}
-                  >
-                    {catImagePreview ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={catImagePreview} alt="" />
-                    ) : (
-                      <>
-                        <AdminIcon name="image" />
-                        <span>No image</span>
-                      </>
-                    )}
-                  </div>
-                  <div className="admin-image-field-actions">
-                    <label className="admin-file-btn">
-                      <AdminIcon name="upload" />
-                      <span>{catImagePreview ? "Change image" : "Upload image"}</span>
-                      <input
-                        id="cat-image"
-                        className="admin-file-input"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        disabled={busy}
-                        onChange={(e) => onCatImagePick(e.target.files?.[0] ?? null)}
-                      />
-                    </label>
-                    {catImagePreview || catClearImage ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-ghost admin-action-labeled"
-                        showLabel
-                        disabled={busy}
-                        onClick={() => {
-                          setCatImageFile(null);
-                          setCatImagePreview(null);
-                          setCatClearImage(Boolean(editingCatId));
-                          const input = document.getElementById("cat-image") as HTMLInputElement | null;
-                          if (input) input.value = "";
-                        }}
-                        icon="close"
-                        label={catClearImage ? "Image will be removed on save" : "Remove image"}
-                      />
-                    ) : null}
-                    <p className="muted">
-                      JPEG, PNG, WebP or GIF · max 2 MB. Shown on guest menu categories.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <AdminAction
-                className="btn btn-primary"
-                type="submit"
-                disabled={busy}
-                icon={editingCatId ? "save" : "plus"}
-                label={editingCatId ? "Save category" : "Add category"}
-              />
-              {editingCatId ? (
-                <AdminAction
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={resetCatForm}
-                  icon="close"
-                  label="Cancel"
-                />
-              ) : null}
-            </div>
-          </form>
+          )}
         </section>
         <section className="panel admin-menu-items">
-          <h2>Menu items</h2>
+          <div className="admin-panel-head">
+            <h2>Menu items</h2>
+            {items.length > 0 ? (
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="plus"
+                label="Add item"
+                showLabel
+                disabled={busy || categories.length === 0}
+                onClick={openAddItem}
+              />
+            ) : null}
+          </div>
           {items.length === 0 ? (
-            <p className="admin-empty">Your menu starts here. Add a category, then your first item.</p>
+            <AdminEmptyState
+              icon="menu"
+              title="No menu items yet"
+              description={
+                categories.length === 0
+                  ? "Add a category first, then add your first dish."
+                  : "Add your first dish — price, category, and optional photo."
+              }
+              actionLabel={categories.length === 0 ? "Add category" : "Add item"}
+              onAction={categories.length === 0 ? openAddCategory : openAddItem}
+            />
           ) : (
             <div className="admin-card-grid admin-menu-card-grid" role="list" aria-label="Menu items">
               {items.map((item) => {
@@ -629,135 +617,6 @@ export default function MenuPage() {
             </div>
           )}
         </section>
-        <section className="panel admin-menu-editor">
-          <h2>{editingItemId ? "Edit menu item" : "Add menu item"}</h2>
-          <form onSubmit={saveItem}>
-            <div className="field">
-              <label htmlFor="icat">Category</label>
-              <select
-                id="icat"
-                value={itemCategory}
-                onChange={(e) => setItemCategory(e.target.value)}
-                required
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="iname">Name</label>
-              <input
-                id="iname"
-                value={itemName}
-                onChange={(e) => setItemName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="iprice">Base price (₹)</label>
-              <input
-                id="iprice"
-                value={itemPrice}
-                onChange={(e) => setItemPrice(e.target.value)}
-                placeholder="120.00"
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="itax">Tax</label>
-              <select
-                id="itax"
-                value={itemTaxProfile}
-                onChange={(e) => setItemTaxProfile(e.target.value)}
-              >
-                <option value="">Shop default</option>
-                {taxProfiles.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.rate_percent}%)
-                    {t.is_default ? " · default" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label id="item-image-label">Image (optional)</label>
-              <div className="admin-image-field" role="group" aria-labelledby="item-image-label">
-                <div className="admin-image-field-row">
-                  <div
-                    className={`admin-image-field-preview${itemImagePreview ? "" : " is-empty"}`}
-                    aria-hidden={itemImagePreview ? undefined : true}
-                  >
-                    {itemImagePreview ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={itemImagePreview} alt="" />
-                    ) : (
-                      <>
-                        <AdminIcon name="image" />
-                        <span>No image</span>
-                      </>
-                    )}
-                  </div>
-                  <div className="admin-image-field-actions">
-                    <label className="admin-file-btn">
-                      <AdminIcon name="upload" />
-                      <span>{itemImagePreview ? "Change image" : "Upload image"}</span>
-                      <input
-                        id="item-image"
-                        className="admin-file-input"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
-                        disabled={busy}
-                        onChange={(e) => onItemImagePick(e.target.files?.[0] ?? null)}
-                      />
-                    </label>
-                    {itemImagePreview || itemClearImage ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-ghost admin-action-labeled"
-                        showLabel
-                        disabled={busy}
-                        onClick={() => {
-                          setItemImageFile(null);
-                          setItemImagePreview(null);
-                          setItemClearImage(Boolean(editingItemId));
-                          const input = document.getElementById("item-image") as HTMLInputElement | null;
-                          if (input) input.value = "";
-                        }}
-                        icon="close"
-                        label={itemClearImage ? "Image will be removed on save" : "Remove image"}
-                      />
-                    ) : null}
-                    <p className="muted">
-                      JPEG, PNG, WebP or GIF · max 2 MB. Best for guest / QR menu.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <AdminAction
-                className="btn btn-primary"
-                type="submit"
-                disabled={busy || !itemCategory}
-                icon={editingItemId ? "save" : "plus"}
-                label={editingItemId ? "Save item" : "Add item"}
-              />
-              {editingItemId ? (
-                <AdminAction
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={resetItemForm}
-                  icon="close"
-                  label="Cancel"
-                />
-              ) : null}
-            </div>
-          </form>
-        </section>
         <section className="panel admin-menu-variants">
           <h2>Variants</h2>
           <p className="muted">
@@ -806,6 +665,7 @@ export default function MenuPage() {
                 disabled={busy || !newVariantLabel.trim()}
                 icon="plus"
                 label="Add name"
+                showLabel
               />
             </form>
           </div>
@@ -917,6 +777,7 @@ export default function MenuPage() {
                 disabled={busy || !variantItemId || !variantName}
                 icon={editingVariantId ? "save" : "plus"}
                 label={editingVariantId ? "Save variant" : "Add variant"}
+                showLabel
               />
               {editingVariantId ? (
                 <AdminAction
@@ -932,6 +793,232 @@ export default function MenuPage() {
           </form>
         </section>
       </div>
+
+      <AdminDrawer
+        open={catFormOpen}
+        title={editingCatId ? "Edit category" : "Add category"}
+        onClose={resetCatForm}
+      >
+        <form id="admin-add-category-form" onSubmit={saveCategory}>
+          <div className="field">
+            <label htmlFor="cat">Name</label>
+            <input
+              id="cat"
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label id="cat-image-label">Image (optional)</label>
+            <div className="admin-image-field" role="group" aria-labelledby="cat-image-label">
+              <div className="admin-image-field-row">
+                <div
+                  className={`admin-image-field-preview${catImagePreview ? "" : " is-empty"}`}
+                  aria-hidden={catImagePreview ? undefined : true}
+                >
+                  {catImagePreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={catImagePreview} alt="" />
+                  ) : (
+                    <>
+                      <AdminIcon name="image" />
+                      <span>No image</span>
+                    </>
+                  )}
+                </div>
+                <div className="admin-image-field-actions">
+                  <label className="admin-file-btn">
+                    <AdminIcon name="upload" />
+                    <span>{catImagePreview ? "Change image" : "Upload image"}</span>
+                    <input
+                      id="cat-image"
+                      className="admin-file-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      disabled={busy}
+                      onChange={(e) => onCatImagePick(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {catImagePreview || catClearImage ? (
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost admin-action-labeled"
+                      showLabel
+                      disabled={busy}
+                      onClick={() => {
+                        setCatImageFile(null);
+                        setCatImagePreview(null);
+                        setCatClearImage(Boolean(editingCatId));
+                        const input = document.getElementById("cat-image") as HTMLInputElement | null;
+                        if (input) input.value = "";
+                      }}
+                      icon="close"
+                      label={catClearImage ? "Image will be removed on save" : "Remove image"}
+                    />
+                  ) : null}
+                  <p className="muted">
+                    JPEG, PNG, WebP or GIF · max 2 MB. Shown on guest menu categories.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon={editingCatId ? "save" : "plus"}
+              label={editingCatId ? "Save category" : "Add category"}
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={resetCatForm}
+              icon="close"
+              label="Cancel"
+              showLabel
+            />
+          </div>
+        </form>
+      </AdminDrawer>
+
+      <AdminDrawer
+        open={itemFormOpen}
+        title={editingItemId ? "Edit menu item" : "Add menu item"}
+        onClose={resetItemForm}
+        wide
+      >
+        <form id="admin-add-item" onSubmit={saveItem}>
+          <div className="field">
+            <label htmlFor="icat">Category</label>
+            <select
+              id="icat"
+              value={itemCategory}
+              onChange={(e) => setItemCategory(e.target.value)}
+              required
+            >
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="iname">Name</label>
+            <input
+              id="iname"
+              value={itemName}
+              onChange={(e) => setItemName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="iprice">Base price (₹)</label>
+            <input
+              id="iprice"
+              value={itemPrice}
+              onChange={(e) => setItemPrice(e.target.value)}
+              placeholder="120.00"
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="itax">Tax</label>
+            <select
+              id="itax"
+              value={itemTaxProfile}
+              onChange={(e) => setItemTaxProfile(e.target.value)}
+            >
+              <option value="">Shop default</option>
+              {taxProfiles.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.rate_percent}%)
+                  {t.is_default ? " · default" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label id="item-image-label">Image (optional)</label>
+            <div className="admin-image-field" role="group" aria-labelledby="item-image-label">
+              <div className="admin-image-field-row">
+                <div
+                  className={`admin-image-field-preview${itemImagePreview ? "" : " is-empty"}`}
+                  aria-hidden={itemImagePreview ? undefined : true}
+                >
+                  {itemImagePreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={itemImagePreview} alt="" />
+                  ) : (
+                    <>
+                      <AdminIcon name="image" />
+                      <span>No image</span>
+                    </>
+                  )}
+                </div>
+                <div className="admin-image-field-actions">
+                  <label className="admin-file-btn">
+                    <AdminIcon name="upload" />
+                    <span>{itemImagePreview ? "Change image" : "Upload image"}</span>
+                    <input
+                      id="item-image"
+                      className="admin-file-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      disabled={busy}
+                      onChange={(e) => onItemImagePick(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {itemImagePreview || itemClearImage ? (
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost admin-action-labeled"
+                      showLabel
+                      disabled={busy}
+                      onClick={() => {
+                        setItemImageFile(null);
+                        setItemImagePreview(null);
+                        setItemClearImage(Boolean(editingItemId));
+                        const input = document.getElementById("item-image") as HTMLInputElement | null;
+                        if (input) input.value = "";
+                      }}
+                      icon="close"
+                      label={itemClearImage ? "Image will be removed on save" : "Remove image"}
+                    />
+                  ) : null}
+                  <p className="muted">
+                    JPEG, PNG, WebP or GIF · max 2 MB. Best for guest / QR menu.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy || !itemCategory}
+              icon={editingItemId ? "save" : "plus"}
+              label={editingItemId ? "Save item" : "Add item"}
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={resetItemForm}
+              icon="close"
+              label="Cancel"
+              showLabel
+            />
+          </div>
+        </form>
+      </AdminDrawer>
     </AdminShell>
   );
 }

@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -25,6 +27,7 @@ export default function TaxPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [rate, setRate] = useState("5");
@@ -70,6 +73,7 @@ export default function TaxPage() {
       setCode("");
       setName("");
       setRate("5");
+      setFormOpen(false);
       setNote("Tax profile created");
       await load();
     } catch (err) {
@@ -77,6 +81,20 @@ export default function TaxPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setCode("");
+    setName("");
+    setRate("5");
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setCode("");
+    setName("");
+    setRate("5");
+    setFormOpen(false);
   }
 
   async function setDefault(p: TaxProfile) {
@@ -123,9 +141,30 @@ export default function TaxPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <div className="admin-split">
-        <section className="panel">
-          <h2>Slabs</h2>
+      <section className="panel">
+          <div className="admin-panel-head">
+            <h2>Slabs</h2>
+            {rows.length > 0 ? (
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="plus"
+                label="Add tax slab"
+                showLabel
+                disabled={busy}
+                onClick={openAdd}
+              />
+            ) : null}
+          </div>
+          {rows.length === 0 ? (
+            <AdminEmptyState
+              icon="reports"
+              title="No tax slabs yet"
+              description="Add a GST slab and set one as the shop default."
+              actionLabel="Add tax slab"
+              onAction={openAdd}
+            />
+          ) : (
           <ul className="lines">
             {rows.map((p) => (
               <li key={p.id}>
@@ -164,9 +203,10 @@ export default function TaxPage() {
               </li>
             ))}
           </ul>
+          )}
         </section>
-        <section className="panel">
-          <h2>Add slab</h2>
+
+      <AdminDrawer open={formOpen} title="Add tax slab" onClose={closeForm}>
           <form onSubmit={onCreate} className="stack-form">
             <div className="field">
               <label htmlFor="tax-code">Code</label>
@@ -201,17 +241,27 @@ export default function TaxPage() {
                 disabled={busy}
               />
             </div>
-            <AdminAction
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy}
-              icon="plus"
-              label="Create"
-            />
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy}
+                icon="plus"
+                label="Add tax slab"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={closeForm}
+                icon="close"
+                label="Cancel"
+                showLabel
+              />
+            </div>
           </form>
-        </section>
-      </div>
-
+      </AdminDrawer>
 
     </AdminShell>
   );

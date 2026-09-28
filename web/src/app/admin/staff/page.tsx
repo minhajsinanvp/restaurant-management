@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { staffLabel } from "@/lib/staffLabel";
@@ -33,6 +35,7 @@ export default function StaffPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("waiter");
@@ -75,12 +78,27 @@ export default function StaffPage() {
       setUsername("");
       setPassword("");
       setRole("waiter");
+      setFormOpen(false);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Create failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setUsername("");
+    setPassword("");
+    setRole("waiter");
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setUsername("");
+    setPassword("");
+    setRole("waiter");
+    setFormOpen(false);
   }
 
   async function toggleActive(user: StaffUser) {
@@ -127,12 +145,24 @@ export default function StaffPage() {
 
   return (
     <AdminShell>
-      <div className="admin-split">
-        <section className="panel">
-          <h2>Team directory</h2>
-          <p className="muted">
-            Logins for POS / KDS. Shop code · username · password (email not required).
-          </p>
+      <section className="panel">
+          <div className="admin-panel-head">
+            <h2>Team directory</h2>
+            {rows.length > 0 ? (
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="plus"
+                label="Add staff"
+                showLabel
+                disabled={busy}
+                onClick={openAdd}
+              />
+            ) : null}
+            <p className="muted">
+              Logins for POS / KDS. Shop code · username · password (email not required).
+            </p>
+          </div>
           {error ? <div className="error">{error}</div> : null}
           {note ? (
             <div
@@ -143,7 +173,13 @@ export default function StaffPage() {
             </div>
           ) : null}
           {rows.length === 0 ? (
-            <p className="admin-empty">Your team will appear here. Add a staff login to get started.</p>
+            <AdminEmptyState
+              icon="team"
+              title="No staff yet"
+              description="Add a login so your team can open POS and KDS."
+              actionLabel="Add staff"
+              onAction={openAdd}
+            />
           ) : (
             <div className="admin-card-grid" role="list" aria-label="Staff directory">
               {rows.map((u) => {
@@ -229,6 +265,7 @@ export default function StaffPage() {
                   disabled={busy}
                   icon="save"
                   label="Save password"
+                  showLabel
                 />
                 <AdminAction
                   className="btn btn-ghost"
@@ -240,62 +277,74 @@ export default function StaffPage() {
                   }}
                   icon="close"
                   label="Cancel"
+                  showLabel
                 />
               </div>
             </form>
           ) : null}
         </section>
 
-        <section className="panel">
-          <h2>Add staff</h2>
-          <form onSubmit={onCreate}>
-            <div className="field">
-              <label htmlFor="username">Username</label>
-              <input
-                id="username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="cashier"
-                autoComplete="off"
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="password">Password</label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                minLength={8}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="role">Role</label>
-              <select
-                id="role"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-              >
-                {ROLES.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <AdminAction
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy}
-              icon="plus"
-              label="Create login"
-            />
-          </form>
-        </section>
-      </div>
+      <AdminDrawer open={formOpen} title="Add staff" onClose={closeForm}>
+            <form id="admin-add-staff" onSubmit={onCreate}>
+              <div className="field">
+                <label htmlFor="username">Username</label>
+                <input
+                  id="username"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="cashier"
+                  autoComplete="off"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="password">Password</label>
+                <input
+                  id="password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="role">Role</label>
+                <select
+                  id="role"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                >
+                  {ROLES.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <AdminAction
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={busy}
+                  icon="plus"
+                  label="Add staff"
+                  showLabel
+                />
+                <AdminAction
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={busy}
+                  onClick={closeForm}
+                  icon="close"
+                  label="Cancel"
+                  showLabel
+                />
+              </div>
+            </form>
+      </AdminDrawer>
     </AdminShell>
   );
 }

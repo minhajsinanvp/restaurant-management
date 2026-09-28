@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
@@ -16,6 +18,7 @@ export default function TablesPage() {
   const [rows, setRows] = useState<TableRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [capacity, setCapacity] = useState("4");
@@ -49,6 +52,15 @@ export default function TablesPage() {
     setCode("");
     setName("");
     setCapacity("4");
+    setFormOpen(false);
+  }
+
+  function openAdd() {
+    setEditingId(null);
+    setCode("");
+    setName("");
+    setCapacity("4");
+    setFormOpen(true);
   }
 
   function startEdit(t: TableRow) {
@@ -56,7 +68,7 @@ export default function TablesPage() {
     setCode(t.code);
     setName(t.name || t.display_name);
     setCapacity(String(t.capacity));
-    document.getElementById("code")?.focus();
+    setFormOpen(true);
   }
 
   async function onSave(e: FormEvent) {
@@ -119,135 +131,154 @@ export default function TablesPage() {
 
   return (
     <AdminShell>
-      <div className="admin-split">
-        <section className="panel">
+      <section className="panel">
+        <div className="admin-panel-head">
           <h2>Floor plan</h2>
+          {rows.length > 0 ? (
+            <AdminAction
+              type="button"
+              className="btn btn-primary"
+              icon="plus"
+              label="Add table"
+              showLabel
+              disabled={busy}
+              onClick={openAdd}
+            />
+          ) : null}
           <p className="muted">Floor seats for POS. Blocked tables cannot open tickets.</p>
-          {error ? <div className="error">{error}</div> : null}
-          {rows.length === 0 ? (
-            <p className="admin-empty">No tables yet. Add your first table to set up the floor.</p>
-          ) : (
-            <div className="admin-floor-grid" role="list" aria-label="Restaurant tables">
-              {rows.map((t) => (
-                <article
-                  key={t.id}
-                  className={`admin-floor-card${editingId === t.id ? " is-editing" : ""}`}
-                  data-status={t.status}
-                  role="listitem"
-                >
-                  <div className="admin-floor-card-top">
-                    <span className="admin-floor-card-icon" aria-hidden="true">
-                      <AdminIcon name="restaurant" />
-                    </span>
-                    <span className="admin-status" data-status={t.status}>{t.status}</span>
-                  </div>
-                  <div className="admin-floor-card-body">
-                    <strong className="admin-floor-card-code">{t.code}</strong>
-                    <span className="admin-floor-card-name">{t.display_name}</span>
-                    <span className="admin-floor-card-meta">{t.capacity} seats</span>
-                  </div>
-                  <div className="admin-floor-card-actions">
+        </div>
+        {error ? <div className="error">{error}</div> : null}
+        {rows.length === 0 ? (
+          <AdminEmptyState
+            icon="restaurant"
+            title="No tables yet"
+            description="Add your first table to set up the floor for POS."
+            actionLabel="Add table"
+            onAction={openAdd}
+          />
+        ) : (
+          <div className="admin-floor-grid" role="list" aria-label="Restaurant tables">
+            {rows.map((t) => (
+              <article
+                key={t.id}
+                className={`admin-floor-card${editingId === t.id ? " is-editing" : ""}`}
+                data-status={t.status}
+                role="listitem"
+              >
+                <div className="admin-floor-card-top">
+                  <span className="admin-floor-card-icon" aria-hidden="true">
+                    <AdminIcon name="restaurant" />
+                  </span>
+                  <span className="admin-status" data-status={t.status}>{t.status}</span>
+                </div>
+                <div className="admin-floor-card-body">
+                  <strong className="admin-floor-card-code">{t.code}</strong>
+                  <span className="admin-floor-card-name">{t.display_name}</span>
+                  <span className="admin-floor-card-meta">{t.capacity} seats</span>
+                </div>
+                <div className="admin-floor-card-actions">
+                  <AdminAction
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={() => startEdit(t)}
+                    icon="edit"
+                    label={`Edit · ${t.code}`}
+                  />
+                  {t.status === "blocked" ? (
+                    <AdminAction
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={() => void setStatus(t.id, "free")}
+                      icon="unlock"
+                      label={`Unblock · ${t.code}`}
+                    />
+                  ) : t.status === "free" || t.status === "reserved" ? (
                     <AdminAction
                       type="button"
                       className="btn btn-ghost"
                       disabled={busy}
-                      onClick={() => startEdit(t)}
-                      icon="edit"
-                      label={`Edit · ${t.code}`}
+                      onClick={() => void setStatus(t.id, "blocked")}
+                      icon="block"
+                      label={`Block · ${t.code}`}
                     />
-                    {t.status === "blocked" ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busy}
-                        onClick={() => void setStatus(t.id, "free")}
-                        icon="unlock"
-                        label={`Unblock · ${t.code}`}
-                      />
-                    ) : t.status === "free" || t.status === "reserved" ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy}
-                        onClick={() => void setStatus(t.id, "blocked")}
-                        icon="block"
-                        label={`Block · ${t.code}`}
-                      />
-                    ) : null}
-                    {t.status !== "occupied" ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-danger"
-                        disabled={busy}
-                        onClick={() => void removeTable(t)}
-                        icon="trash"
-                        label={`Remove · ${t.code}`}
-                      />
-                    ) : (
-                      <span className="admin-floor-card-note">Open ticket</span>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-        <section className="panel">
-          <h2>{editingId ? "Edit table" : "Add table"}</h2>
-          <form onSubmit={onSave}>
-            <div className="form-row">
-              <div className="field">
-                <label htmlFor="code">Code</label>
-                <input
-                  id="code"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="T9"
-                  required
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="name">Name</label>
-                <input
-                  id="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Patio 9"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="capacity">Seats</label>
-                <input
-                  id="capacity"
-                  type="number"
-                  min={1}
-                  value={capacity}
-                  onChange={(e) => setCapacity(e.target.value)}
-                />
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.85rem", flexWrap: "wrap" }}>
-              <AdminAction
-                className="btn btn-primary"
-                type="submit"
-                disabled={busy}
-                icon={editingId ? "save" : "plus"}
-                label={editingId ? "Save table" : "Create table"}
-              />
-              {editingId ? (
-                <AdminAction
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={resetForm}
-                  icon="close"
-                  label="Cancel"
-                />
-              ) : null}
-            </div>
-          </form>
-        </section>
-      </div>
+                  ) : null}
+                  {t.status !== "occupied" ? (
+                    <AdminAction
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={busy}
+                      onClick={() => void removeTable(t)}
+                      icon="trash"
+                      label={`Remove · ${t.code}`}
+                    />
+                  ) : (
+                    <span className="admin-floor-card-note">Open ticket</span>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <AdminDrawer
+        open={formOpen}
+        title={editingId ? "Edit table" : "Add table"}
+        onClose={resetForm}
+      >
+        <form onSubmit={onSave}>
+          <div className="field">
+            <label htmlFor="code">Code</label>
+            <input
+              id="code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="T9"
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="name">Name</label>
+            <input
+              id="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Patio 9"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="capacity">Seats</label>
+            <input
+              id="capacity"
+              type="number"
+              min={1}
+              value={capacity}
+              onChange={(e) => setCapacity(e.target.value)}
+            />
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon={editingId ? "save" : "plus"}
+              label={editingId ? "Save table" : "Add table"}
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={resetForm}
+              icon="close"
+              label="Cancel"
+              showLabel
+            />
+          </div>
+        </form>
+      </AdminDrawer>
     </AdminShell>
   );
 }

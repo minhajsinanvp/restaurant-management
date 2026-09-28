@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
@@ -27,6 +29,7 @@ export default function BranchesPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -86,6 +89,7 @@ export default function BranchesPage() {
       setCode("");
       setName("");
       setAddress("");
+      setFormOpen(false);
       setNote("Branch created");
       await load();
     } catch (err) {
@@ -93,6 +97,20 @@ export default function BranchesPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setCode("");
+    setName("");
+    setAddress("");
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setCode("");
+    setName("");
+    setAddress("");
+    setFormOpen(false);
   }
 
   async function makeDefault(id: string) {
@@ -153,11 +171,29 @@ export default function BranchesPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <div className="admin-split">
-        <section className="panel">
-          <h2>Locations ({rows.length})</h2>
+      <section className="panel">
+          <div className="admin-panel-head">
+            <h2>Locations ({rows.length})</h2>
+            {rows.length > 0 ? (
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="plus"
+                label="Add branch"
+                showLabel
+                disabled={busy}
+                onClick={openAdd}
+              />
+            ) : null}
+          </div>
           {rows.length === 0 ? (
-            <p className="admin-empty">No branches yet. Add your first location.</p>
+            <AdminEmptyState
+              icon="link"
+              title="No branches yet"
+              description="Add your first location for tables, stock, and POS."
+              actionLabel="Add branch"
+              onAction={openAdd}
+            />
           ) : (
             <div className="admin-card-grid" role="list" aria-label="Branches">
               {rows.map((b) => {
@@ -230,8 +266,8 @@ export default function BranchesPage() {
             </div>
           )}
         </section>
-        <section className="panel">
-          <h2>New branch</h2>
+
+      <AdminDrawer open={formOpen} title="Add branch" onClose={closeForm}>
           <form onSubmit={onCreate}>
             <div className="field">
               <label htmlFor="bcode">Code</label>
@@ -242,6 +278,7 @@ export default function BranchesPage() {
                 placeholder="koramangala"
                 required
                 disabled={busy}
+                autoFocus
               />
             </div>
             <div className="field">
@@ -263,17 +300,27 @@ export default function BranchesPage() {
                 disabled={busy}
               />
             </div>
-            <AdminAction
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy}
-              icon="plus"
-              label="Create branch"
-            />
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy}
+                icon="plus"
+                label="Add branch"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={closeForm}
+                icon="close"
+                label="Cancel"
+                showLabel
+              />
+            </div>
           </form>
-        </section>
-      </div>
-
+      </AdminDrawer>
 
     </AdminShell>
   );

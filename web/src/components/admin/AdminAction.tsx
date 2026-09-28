@@ -25,6 +25,26 @@ export function AdminAction({ icon, label, showLabel = false, className = "btn b
   );
 }
 
-export function AdminActionLink({ icon, label, className = "btn btn-ghost", ...props }: Omit<ComponentProps<typeof Link>, "children"> & { icon: AdminIconName; label: string }) {
-  return <Link {...props} className={`${className} admin-action`} aria-label={label} title={label}><AdminIcon name={icon} /></Link>;
+export function AdminActionLink({
+  icon,
+  label,
+  showLabel = false,
+  className = "btn btn-ghost",
+  ...props
+}: Omit<ComponentProps<typeof Link>, "children"> & {
+  icon: AdminIconName;
+  label: string;
+  showLabel?: boolean;
+}) {
+  return (
+    <Link
+      {...props}
+      className={`${className} admin-action${showLabel ? " admin-action-labeled" : ""}`}
+      aria-label={label}
+      title={label}
+    >
+      <AdminIcon name={icon} />
+      {showLabel ? <span>{label}</span> : null}
+    </Link>
+  );
 }

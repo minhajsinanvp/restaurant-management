@@ -581,3 +581,19 @@
 
 - Broken `https://api.meelmate.in/media/catalog/...` was 404: file existed under `MEDIA_ROOT`, but `static()` only mounts `/media/` when `DEBUG=True` (and is a no-op otherwise).
 - Fix: always register `django.views.static.serve` for `^media/` in `config/urls.py` until object storage or Caddy `file_server` takes over.
+
+## 2026-09-28 — Admin empty states + Add CTAs
+
+- Shared `AdminEmptyState`: illustration blob + title + copy + optional **Add …** button that focuses the side form.
+- Wired across menu, tables, staff, branches, suppliers, inventory, receive, transfer, POs, tax, reservations, waste, printer, shifts, reports.
+- Primary create buttons use **Add** wording (not bare + / Create).
+
+## 2026-09-28 — Add forms open on demand
+
+- List/empty is the default; add/edit forms stay hidden until **Add** (or Edit).
+- Cancel / successful save closes the form again.
+
+## 2026-09-28 — Add/edit as offcanvas drawer
+
+- `AdminDrawer`: right slide-over overlay (backdrop + Escape) so lists keep full width.
+- Admin CRUD forms (tables, staff, menu, inventory, receive, etc.) open in the drawer, not a side column.

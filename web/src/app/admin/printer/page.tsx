@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import {
   PrintAgentRow,
@@ -176,7 +177,11 @@ export default function PrinterPage() {
         {!agents ? (
           <p className="muted">Loading…</p>
         ) : agents.length === 0 ? (
-          <p className="muted">No agent has checked in yet.</p>
+          <AdminEmptyState
+            icon="settings"
+            title="No print agent yet"
+            description="Install the MeelMate print agent on a cafe Mac so bills and KOTs can print."
+          />
         ) : (
           <ul className="lines" style={{ marginTop: "0.75rem" }}>
             {agents.map((a) => (
@@ -288,7 +293,11 @@ export default function PrinterPage() {
         ) : null}
 
         {rows.length === 0 ? (
-          <p className="muted">No {tab} jobs.</p>
+          <AdminEmptyState
+            icon="download"
+            title={`No ${tab} jobs`}
+            description="Print jobs from POS and KDS show up here once tickets are sent."
+          />
         ) : (
           <ul className="lines">
             {rows.map((job) => (

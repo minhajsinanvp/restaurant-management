@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -79,7 +80,11 @@ export default function ShiftsPage() {
       <section className="panel" style={{ marginTop: "1rem" }}>
         <h2>On duty ({openRows.length})</h2>
         {openRows.length === 0 ? (
-          <p className="muted">Nobody clocked in</p>
+          <AdminEmptyState
+            icon="team"
+            title="Nobody on duty"
+            description="Staff clock in from POS. Open shifts will show here."
+          />
         ) : (
           <ul className="lines">
             {openRows.map((s) => (
@@ -101,7 +106,11 @@ export default function ShiftsPage() {
       <section className="panel" style={{ marginTop: "1rem" }}>
         <h2>Closed today</h2>
         {recent.length === 0 ? (
-          <p className="muted">No closed shifts yet today</p>
+          <AdminEmptyState
+            icon="check"
+            title="No closed shifts today"
+            description="When staff clock out, today’s closed shifts list here."
+          />
         ) : (
           <ul className="lines">
             {recent.map((s) => (

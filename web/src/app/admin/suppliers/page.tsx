@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
@@ -41,6 +43,7 @@ export default function SuppliersPage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editId, setEditId] = useState<string | null>(null);
 
@@ -69,7 +72,6 @@ export default function SuppliersPage() {
   }, [load, router, session.ready, session.token]);
 
   function startEdit(s: Supplier) {
-    document.getElementById("name")?.focus();
     setEditId(s.id);
     setForm({
       name: s.name,
@@ -82,11 +84,20 @@ export default function SuppliersPage() {
       notes: s.notes || "",
     });
     setNote(null);
+    setFormOpen(true);
   }
 
   function resetForm() {
     setEditId(null);
     setForm(emptyForm);
+    setFormOpen(false);
+  }
+
+  function openAdd() {
+    setEditId(null);
+    setForm(emptyForm);
+    setNote(null);
+    setFormOpen(true);
   }
 
   async function onSubmit(e: FormEvent) {
@@ -172,28 +183,39 @@ export default function SuppliersPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <div className="admin-split">
-        <section className="panel">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "1rem",
-            }}
-          >
-            <h2 style={{ margin: 0 }}>Directory</h2>
-            <label className="muted" style={{ display: "flex", gap: "0.4rem" }}>
-              <input
-                type="checkbox"
-                checked={showInactive}
-                onChange={(e) => setShowInactive(e.target.checked)}
-              />
-              Show inactive
-            </label>
+      <section className="panel">
+          <div className="admin-panel-head">
+            <h2>Directory</h2>
+            <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
+              <label className="muted" style={{ display: "flex", gap: "0.4rem" }}>
+                <input
+                  type="checkbox"
+                  checked={showInactive}
+                  onChange={(e) => setShowInactive(e.target.checked)}
+                />
+                Show inactive
+              </label>
+              {rows.length > 0 ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-primary"
+                  icon="plus"
+                  label="Add supplier"
+                  showLabel
+                  disabled={busy}
+                  onClick={openAdd}
+                />
+              ) : null}
+            </div>
           </div>
           {rows.length === 0 ? (
-            <p className="admin-empty">No suppliers yet.</p>
+            <AdminEmptyState
+              icon="receive"
+              title="No suppliers yet"
+              description="Add vendors you buy from for receives and purchase orders."
+              actionLabel="Add supplier"
+              onAction={openAdd}
+            />
           ) : (
             <div className="admin-card-grid" role="list" aria-label="Suppliers" style={{ marginTop: "0.75rem" }}>
               {rows.map((s) => (
@@ -254,8 +276,13 @@ export default function SuppliersPage() {
             </div>
           )}
         </section>
-        <section className="panel">
-          <h2>{editId ? "Edit supplier" : "New supplier"}</h2>
+
+      <AdminDrawer
+        open={formOpen}
+        title={editId ? "Edit supplier" : "Add supplier"}
+        onClose={resetForm}
+        wide
+      >
           <form onSubmit={onSubmit}>
             <div className="grid-2">
               <div className="field">
@@ -267,6 +294,7 @@ export default function SuppliersPage() {
                   required
                   disabled={busy}
                   placeholder="Metro Cash & Carry"
+                  autoFocus
                 />
               </div>
               <div className="field">
@@ -343,23 +371,21 @@ export default function SuppliersPage() {
                 className="btn btn-primary"
                 disabled={busy}
                 icon={editId ? "save" : "plus"}
-                label={editId ? "Save" : "Create"}
+                label={editId ? "Save supplier" : "Add supplier"}
+                showLabel
               />
-              {editId ? (
-                <AdminAction
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={resetForm}
-                  icon="close"
-                  label="Cancel edit"
-                />
-              ) : null}
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={resetForm}
+                icon="close"
+                label="Cancel"
+                showLabel
+              />
             </div>
           </form>
-        </section>
-      </div>
-
+      </AdminDrawer>
 
     </AdminShell>
   );

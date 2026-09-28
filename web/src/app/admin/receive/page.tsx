@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
@@ -96,6 +98,7 @@ export default function ReceivePage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
 
   const [purchaseOrderId, setPurchaseOrderId] = useState("");
   const [supplierId, setSupplierId] = useState("");
@@ -223,12 +226,21 @@ export default function ReceivePage() {
       setReference("");
       setNotes("");
       setLines([newLine(items[0] || null)]);
+      setFormOpen(false);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Receive failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
   }
 
   const lineItemOptions = selectedPo
@@ -256,8 +268,7 @@ export default function ReceivePage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>New delivery</h2>
+      <AdminDrawer open={formOpen} title="Add receive" onClose={closeForm} wide>
         <form onSubmit={onSubmit}>
           <div className="grid-2">
             <div className="field">
@@ -446,17 +457,43 @@ export default function ReceivePage() {
               className="btn btn-primary"
               disabled={busy || lineItemOptions.length === 0}
               icon="receive"
-              label="Post receive"
+              label="Add receive"
+              showLabel
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={closeForm}
+              icon="close"
+              label="Cancel"
               showLabel
             />
           </div>
         </form>
-      </section>
+      </AdminDrawer>
 
       <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Recent receives</h2>
+        <div className="admin-panel-head">
+          <h2>Recent receives</h2>
+          <AdminAction
+              type="button"
+              className="btn btn-primary"
+              icon="plus"
+              label="Add receive"
+              showLabel
+              disabled={busy}
+              onClick={openAdd}
+            />
+        </div>
         {rows.length === 0 ? (
-          <p className="admin-empty">No receives yet for this branch.</p>
+          <AdminEmptyState
+            icon="receive"
+            title="No receives yet"
+            description="Add a receive to put stock on this branch."
+            actionLabel="Add receive"
+            onAction={openAdd}
+          />
         ) : (
           <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Recent receives">
             {rows.map((r) => (

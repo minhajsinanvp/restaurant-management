@@ -52,7 +52,13 @@ export function LowStockBanner() {
         </strong>
         <span className="muted"> {sample}</span>
       </div>
-      <AdminActionLink href="/admin/inventory" icon="receive" label="Restock inventory" />
+      <AdminActionLink
+        href="/admin/inventory"
+        className="btn btn-ghost"
+        icon="warning"
+        label="Open inventory"
+        showLabel
+      />
     </div>
   );
 }

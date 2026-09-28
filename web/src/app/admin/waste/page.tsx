@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
@@ -64,6 +66,7 @@ export default function WastePage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [day, setDay] = useState(todayLocal());
   const [filterCat, setFilterCat] = useState("");
 
@@ -137,6 +140,7 @@ export default function WastePage() {
       });
       setQty("");
       setNotes("");
+      setFormOpen(false);
       setNote("Waste logged");
       await load();
     } catch (err) {
@@ -144,6 +148,14 @@ export default function WastePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openAdd() {
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
   }
 
   const currency = meta.currency_code || selected?.currency_code || "INR";
@@ -157,10 +169,20 @@ export default function WastePage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      <div className="admin-split">
-        <section className="panel">
-          <div className="admin-filter-bar">
+      <section className="panel">
+          <div className="admin-panel-head">
             <h2>Day</h2>
+            <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="plus"
+                label="Add waste"
+                showLabel
+                disabled={busy}
+                onClick={openAdd}
+              />
+          </div>
+          <div className="admin-filter-bar">
             <label className="admin-date-control">
               <AdminIcon name="calendar" />
               <input
@@ -202,7 +224,13 @@ export default function WastePage() {
           ) : null}
 
           {rows.length === 0 ? (
-            <p className="muted">No waste logged this day</p>
+            <AdminEmptyState
+              icon="trash"
+              title="No waste logged"
+              description="Log spoilage or prep waste for this day to track cost."
+              actionLabel="Add waste"
+              onAction={openAdd}
+            />
           ) : (
             <ul className="lines">
               {rows.map((r) => (
@@ -221,9 +249,9 @@ export default function WastePage() {
             </ul>
           )}
         </section>
-        <section className="panel">
-          <h2>Log waste</h2>
-          <form onSubmit={onLog}>
+
+      <AdminDrawer open={formOpen} title="Add waste" onClose={closeForm}>
+          <form id="admin-add-waste" onSubmit={onLog}>
             <div className="field">
               <label htmlFor="stock">Stock item</label>
               <select
@@ -232,6 +260,7 @@ export default function WastePage() {
                 onChange={(e) => setStockId(e.target.value)}
                 disabled={busy}
                 required
+                autoFocus
               >
                 {items.map((i) => (
                   <option key={i.id} value={i.id}>
@@ -277,17 +306,27 @@ export default function WastePage() {
                 disabled={busy}
               />
             </div>
-            <AdminAction
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy || !stockId}
-              icon="trash"
-              label="Log waste"
-            />
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || !stockId}
+                icon="trash"
+                label="Add waste"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={closeForm}
+                icon="close"
+                label="Cancel"
+                showLabel
+              />
+            </div>
           </form>
-        </section>
-      </div>
-
+      </AdminDrawer>
 
     </AdminShell>
   );
