@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -20,9 +21,12 @@ const MOVE_KINDS = [
   { value: "transfer_in", label: "Transfer in" },
 ];
 
+type InventoryTab = "stock" | "adjust" | "history" | "recipes";
+
 export default function InventoryPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const [tab, setTab] = useState<InventoryTab>("stock");
   const [items, setItems] = useState<StockItem[]>([]);
   const [low, setLow] = useState<StockItem[]>([]);
   const [menu, setMenu] = useState<MenuItem[]>([]);
@@ -101,6 +105,7 @@ export default function InventoryPage() {
   }
 
   function startEditItem(item: StockItem) {
+    setTab("stock");
     setEditingId(item.id);
     setName(item.name);
     setUnit(item.unit);
@@ -274,392 +279,418 @@ export default function InventoryPage() {
         </section>
       ) : null}
 
-      <div className="grid-2">
-        <section className="panel">
-          <h2>{editingId ? "Edit stock item" : "Add stock item"}</h2>
-          <form onSubmit={saveItem}>
-            <div className="field">
-              <label htmlFor="sname">Name</label>
-              <input
-                id="sname"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="sunit">Unit</label>
-              <select id="sunit" value={unit} onChange={(e) => setUnit(e.target.value)} required>
-                {[...UNITS, ...(UNITS.includes(unit) ? [] : [unit])].filter(Boolean).map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {editingId ? (
-              <p className="muted" style={{ marginTop: 0 }}>
-                On hand: {qty} {unit}. Change qty with <strong>Adjust qty</strong>.
-              </p>
-            ) : (
+      <AdminTabs
+        label="Inventory sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "stock", label: "Stock", count: items.length },
+          { id: "adjust", label: "Adjust" },
+          { id: "history", label: "History", count: movements.length },
+          { id: "recipes", label: "Recipes", count: recipes.length },
+        ]}
+      />
+
+      {tab === "stock" ? (
+        <div className="admin-tab-panel">
+          <div className="admin-split">
+            <section className="panel">
+              <h2>Stock</h2>
+              <div className="admin-table-region">
+                <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+                <div className="admin-table-scroll" role="region" aria-label="Stock levels" tabIndex={0}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>SKU</th>
+                        <th>On hand</th>
+                        <th>Reorder</th>
+                        <th>Status</th>
+                        <th className="admin-actions-heading">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((s) => (
+                        <tr key={s.id}>
+                          <td>{s.name}</td>
+                          <td className="muted">{s.sku}</td>
+                          <td>
+                            {s.qty_on_hand} {s.unit}
+                          </td>
+                          <td>
+                            {s.reorder_level} {s.unit}
+                          </td>
+                          <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
+                          <td>
+                            <div style={{ display: "flex", gap: "0.35rem" }}>
+                              <AdminAction
+                                type="button"
+                                className="btn btn-ghost"
+                                disabled={busy}
+                                onClick={() => startEditItem(s)}
+                                icon="edit"
+                                label={`Edit · ${s.name}`}
+                              />
+                              <AdminAction
+                                type="button"
+                                className="btn btn-danger"
+                                disabled={busy}
+                                onClick={() => void removeItem(s)}
+                                icon="trash"
+                                label={`Remove · ${s.name}`}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {items.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="muted">
+                            No stock items yet
+                          </td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+            <section className="panel">
+              <h2>{editingId ? "Edit stock item" : "Add stock item"}</h2>
+              <form onSubmit={saveItem}>
+                <div className="field">
+                  <label htmlFor="sname">Name</label>
+                  <input
+                    id="sname"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="sunit">Unit</label>
+                  <select id="sunit" value={unit} onChange={(e) => setUnit(e.target.value)} required>
+                    {[...UNITS, ...(UNITS.includes(unit) ? [] : [unit])].filter(Boolean).map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {editingId ? (
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    On hand: {qty} {unit}. Change qty with <strong>Adjust</strong> tab.
+                  </p>
+                ) : (
+                  <div className="field">
+                    <label htmlFor="sqty">Opening qty</label>
+                    <input
+                      id="sqty"
+                      value={qty}
+                      onChange={(e) => setQty(e.target.value)}
+                      inputMode="decimal"
+                    />
+                  </div>
+                )}
+                <div className="field">
+                  <label htmlFor="sreorder">Reorder level</label>
+                  <input
+                    id="sreorder"
+                    value={reorder}
+                    onChange={(e) => setReorder(e.target.value)}
+                    inputMode="decimal"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="scost">Unit cost (optional)</label>
+                  <input
+                    id="scost"
+                    value={cost}
+                    onChange={(e) => setCost(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="e.g. 200.00"
+                  />
+                </div>
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <AdminAction
+                    className="btn btn-primary"
+                    type="submit"
+                    disabled={busy}
+                    icon={editingId ? "save" : "plus"}
+                    label={editingId ? "Save item" : "Create stock"}
+                  />
+                  {editingId ? (
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy}
+                      onClick={resetItemForm}
+                      icon="close"
+                      label="Cancel"
+                    />
+                  ) : null}
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "adjust" ? (
+        <div className="admin-tab-panel">
+          <section className="panel" style={{ maxWidth: 480 }}>
+            <h2>Adjust qty</h2>
+            <form onSubmit={adjustStock}>
               <div className="field">
-                <label htmlFor="sqty">Opening qty</label>
+                <label htmlFor="aitem">Item</label>
+                <select
+                  id="aitem"
+                  value={adjItem}
+                  onChange={(e) => setAdjItem(e.target.value)}
+                  required
+                >
+                  {items.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} · {s.qty_on_hand} {s.unit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="akind">Kind</label>
+                <select
+                  id="akind"
+                  value={adjKind}
+                  onChange={(e) =>
+                    setAdjKind(e.target.value as "receive" | "adjust" | "waste")
+                  }
+                >
+                  <option value="receive">Receive (+)</option>
+                  <option value="adjust">Adjust (+/−)</option>
+                  <option value="waste">Waste (−)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="aqty">
+                  Qty {adjKind === "adjust" ? "(use − to reduce)" : ""}
+                </label>
                 <input
-                  id="sqty"
-                  value={qty}
-                  onChange={(e) => setQty(e.target.value)}
+                  id="aqty"
+                  value={adjQty}
+                  onChange={(e) => setAdjQty(e.target.value)}
                   inputMode="decimal"
+                  required
                 />
               </div>
-            )}
-            <div className="field">
-              <label htmlFor="sreorder">Reorder level</label>
-              <input
-                id="sreorder"
-                value={reorder}
-                onChange={(e) => setReorder(e.target.value)}
-                inputMode="decimal"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="scost">Unit cost (optional)</label>
-              <input
-                id="scost"
-                value={cost}
-                onChange={(e) => setCost(e.target.value)}
-                inputMode="decimal"
-                placeholder="e.g. 200.00"
-              />
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <div className="field">
+                <label htmlFor="areason">Reason</label>
+                <input
+                  id="areason"
+                  value={adjReason}
+                  onChange={(e) => setAdjReason(e.target.value)}
+                  placeholder="optional"
+                />
+              </div>
               <AdminAction
                 className="btn btn-primary"
                 type="submit"
-                disabled={busy}
-                icon={editingId ? "save" : "plus"}
-                label={editingId ? "Save item" : "Create stock"}
+                disabled={busy || !adjItem}
+                icon="check"
+                label="Apply"
               />
-              {editingId ? (
-                <AdminAction
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={resetItemForm}
-                  icon="close"
-                  label="Cancel"
-                />
-              ) : null}
-            </div>
-          </form>
-        </section>
-
-        <section className="panel">
-          <h2>Adjust qty</h2>
-          <form onSubmit={adjustStock}>
-            <div className="field">
-              <label htmlFor="aitem">Item</label>
-              <select
-                id="aitem"
-                value={adjItem}
-                onChange={(e) => setAdjItem(e.target.value)}
-                required
-              >
-                {items.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {s.qty_on_hand} {s.unit}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="akind">Kind</label>
-              <select
-                id="akind"
-                value={adjKind}
-                onChange={(e) =>
-                  setAdjKind(e.target.value as "receive" | "adjust" | "waste")
-                }
-              >
-                <option value="receive">Receive (+)</option>
-                <option value="adjust">Adjust (+/−)</option>
-                <option value="waste">Waste (−)</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="aqty">
-                Qty {adjKind === "adjust" ? "(use − to reduce)" : ""}
-              </label>
-              <input
-                id="aqty"
-                value={adjQty}
-                onChange={(e) => setAdjQty(e.target.value)}
-                inputMode="decimal"
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="areason">Reason</label>
-              <input
-                id="areason"
-                value={adjReason}
-                onChange={(e) => setAdjReason(e.target.value)}
-                placeholder="optional"
-              />
-            </div>
-            <AdminAction
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy || !adjItem}
-              icon="check"
-              label="Apply"
-            />
-          </form>
-        </section>
-      </div>
-
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Stock</h2>
-        <div className="admin-table-region">
-          <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-          <div className="admin-table-scroll" role="region" aria-label="Stock levels" tabIndex={0}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>SKU</th>
-                  <th>On hand</th>
-                  <th>Reorder</th>
-                  <th>Status</th>
-                  <th className="admin-actions-heading">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.name}</td>
-                    <td className="muted">{s.sku}</td>
-                    <td>
-                      {s.qty_on_hand} {s.unit}
-                    </td>
-                    <td>
-                      {s.reorder_level} {s.unit}
-                    </td>
-                    <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.35rem" }}>
-                        <AdminAction
-                          type="button"
-                          className="btn btn-ghost"
-                          disabled={busy}
-                          onClick={() => startEditItem(s)}
-                          icon="edit"
-                          label={`Edit · ${s.name}`}
-                        />
-                        <AdminAction
-                          type="button"
-                          className="btn btn-danger"
-                          disabled={busy}
-                          onClick={() => void removeItem(s)}
-                          icon="trash"
-                          label={`Remove · ${s.name}`}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {items.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="muted">
-                      No stock items yet
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
+            </form>
+          </section>
         </div>
-      </section>
+      ) : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>Movement history</h2>
-        <p className="muted">Latest ledger rows (receive / adjust / waste / sale deduct).</p>
-        <div
-          style={{
-            display: "flex",
-            gap: "0.75rem",
-            flexWrap: "wrap",
-            marginBottom: "0.75rem",
-          }}
-        >
-          <div className="field" style={{ margin: 0, minWidth: "10rem" }}>
-            <label htmlFor="hitem">Item</label>
-            <select
-              id="hitem"
-              value={histItem}
-              onChange={(e) => setHistItem(e.target.value)}
+      {tab === "history" ? (
+        <div className="admin-tab-panel">
+          <section className="panel">
+            <h2>Movement history</h2>
+            <p className="muted">Latest ledger rows (receive / adjust / waste / sale deduct).</p>
+            <div
+              style={{
+                display: "flex",
+                gap: "0.75rem",
+                flexWrap: "wrap",
+                marginBottom: "0.75rem",
+              }}
             >
-              <option value="">All items</option>
-              {items.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field" style={{ margin: 0, minWidth: "10rem" }}>
-            <label htmlFor="hkind">Kind</label>
-            <select
-              id="hkind"
-              value={histKind}
-              onChange={(e) => setHistKind(e.target.value)}
-            >
-              {MOVE_KINDS.map((k) => (
-                <option key={k.value || "all"} value={k.value}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="admin-table-region">
-          <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-          <div className="admin-table-scroll" role="region" aria-label="Movement history" tabIndex={0}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>When</th>
-                  <th>Item</th>
-                  <th>Kind</th>
-                  <th>Delta</th>
-                  <th>After</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movements.map((m) => (
-                  <tr key={m.id}>
-                    <td className="muted">
-                      {new Date(m.created_at).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </td>
-                    <td>{m.stock_item_name}</td>
-                    <td>{m.kind}</td>
-                    <td>
-                      {m.qty_delta} {m.stock_item_unit}
-                    </td>
-                    <td>
-                      {m.qty_after} {m.stock_item_unit}
-                    </td>
-                    <td className="muted">{m.reason || "—"}</td>
-                  </tr>
-                ))}
-                {movements.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="muted">
-                      No movements yet — adjust stock to create ledger rows
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <div className="grid-2" style={{ marginTop: "1rem" }}>
-        <section className="panel">
-          <h2>Link recipe</h2>
-          <p className="muted">Stock used when one menu item sells.</p>
-          <form onSubmit={linkRecipe}>
-            <div className="field">
-              <label htmlFor="rmenu">Menu item</label>
-              <select
-                id="rmenu"
-                value={recMenu}
-                onChange={(e) => setRecMenu(e.target.value)}
-                required
-              >
-                {menu.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="rstock">Stock item</label>
-              <select
-                id="rstock"
-                value={recStock}
-                onChange={(e) => setRecStock(e.target.value)}
-                required
-              >
-                {items.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.unit})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="rqty">Qty per sale</label>
-              <input
-                id="rqty"
-                value={recQty}
-                onChange={(e) => setRecQty(e.target.value)}
-                placeholder="0.250"
-                inputMode="decimal"
-                required
-              />
-            </div>
-            <AdminAction
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy || !recMenu || !recStock}
-              icon="link"
-              label="Link"
-            />
-          </form>
-        </section>
-
-        <section className="panel">
-          <h2>Recipes</h2>
-          <div className="admin-table-region">
-            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-            <div className="admin-table-scroll" role="region" aria-label="Recipes" tabIndex={0}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Menu</th>
-                    <th>Stock</th>
-                    <th>Per sale</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recipes.map((r) => (
-                    <tr key={r.id}>
-                      <td>{r.menu_item_name}</td>
-                      <td>{r.stock_item_name}</td>
-                      <td>{r.qty_per_sale}</td>
-                    </tr>
+              <div className="field" style={{ margin: 0, minWidth: "10rem" }}>
+                <label htmlFor="hitem">Item</label>
+                <select
+                  id="hitem"
+                  value={histItem}
+                  onChange={(e) => setHistItem(e.target.value)}
+                >
+                  <option value="">All items</option>
+                  {items.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
                   ))}
-                  {recipes.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="muted">
-                        No recipe links
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
+                </select>
+              </div>
+              <div className="field" style={{ margin: 0, minWidth: "10rem" }}>
+                <label htmlFor="hkind">Kind</label>
+                <select
+                  id="hkind"
+                  value={histKind}
+                  onChange={(e) => setHistKind(e.target.value)}
+                >
+                  {MOVE_KINDS.map((k) => (
+                    <option key={k.value || "all"} value={k.value}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+            <div className="admin-table-region">
+              <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+              <div className="admin-table-scroll" role="region" aria-label="Movement history" tabIndex={0}>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Item</th>
+                      <th>Kind</th>
+                      <th>Delta</th>
+                      <th>After</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movements.map((m) => (
+                      <tr key={m.id}>
+                        <td className="muted">
+                          {new Date(m.created_at).toLocaleString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </td>
+                        <td>{m.stock_item_name}</td>
+                        <td>{m.kind}</td>
+                        <td>
+                          {m.qty_delta} {m.stock_item_unit}
+                        </td>
+                        <td>
+                          {m.qty_after} {m.stock_item_unit}
+                        </td>
+                        <td className="muted">{m.reason || "—"}</td>
+                      </tr>
+                    ))}
+                    {movements.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="muted">
+                          No movements yet — adjust stock to create ledger rows
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {tab === "recipes" ? (
+        <div className="admin-tab-panel">
+          <div className="admin-split">
+            <section className="panel">
+              <h2>Recipes</h2>
+              <div className="admin-table-region">
+                <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
+                <div className="admin-table-scroll" role="region" aria-label="Recipes" tabIndex={0}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Menu</th>
+                        <th>Stock</th>
+                        <th>Per sale</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recipes.map((r) => (
+                        <tr key={r.id}>
+                          <td>{r.menu_item_name}</td>
+                          <td>{r.stock_item_name}</td>
+                          <td>{r.qty_per_sale}</td>
+                        </tr>
+                      ))}
+                      {recipes.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="muted">
+                            No recipe links
+                          </td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+            <section className="panel">
+              <h2>Link recipe</h2>
+              <p className="muted">Stock used when one menu item sells.</p>
+              <form onSubmit={linkRecipe}>
+                <div className="field">
+                  <label htmlFor="rmenu">Menu item</label>
+                  <select
+                    id="rmenu"
+                    value={recMenu}
+                    onChange={(e) => setRecMenu(e.target.value)}
+                    required
+                  >
+                    {menu.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="rstock">Stock item</label>
+                  <select
+                    id="rstock"
+                    value={recStock}
+                    onChange={(e) => setRecStock(e.target.value)}
+                    required
+                  >
+                    {items.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="rqty">Qty per sale</label>
+                  <input
+                    id="rqty"
+                    value={recQty}
+                    onChange={(e) => setRecQty(e.target.value)}
+                    placeholder="0.250"
+                    inputMode="decimal"
+                    required
+                  />
+                </div>
+                <AdminAction
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={busy || !recMenu || !recStock}
+                  icon="link"
+                  label="Link"
+                />
+              </form>
+            </section>
           </div>
-        </section>
-      </div>
+        </div>
+      ) : null}
     </AdminShell>
   );
 }

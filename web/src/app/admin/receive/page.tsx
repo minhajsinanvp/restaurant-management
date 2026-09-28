@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
@@ -438,6 +439,7 @@ export default function ReceivePage() {
               }}
               icon="plus"
               label="Add line"
+              showLabel
             />
             <AdminAction
               type="submit"
@@ -445,6 +447,7 @@ export default function ReceivePage() {
               disabled={busy || lineItemOptions.length === 0}
               icon="receive"
               label="Post receive"
+              showLabel
             />
           </div>
         </form>
@@ -453,47 +456,45 @@ export default function ReceivePage() {
       <section className="panel" style={{ marginTop: "1rem" }}>
         <h2>Recent receives</h2>
         {rows.length === 0 ? (
-          <p className="muted">No receives yet for this branch.</p>
+          <p className="admin-empty">No receives yet for this branch.</p>
         ) : (
-          <ul className="lines">
+          <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Recent receives">
             {rows.map((r) => (
-              <li key={r.id} style={{ flexDirection: "column", alignItems: "stretch" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: "0.5rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span>
-                    <strong>{r.number}</strong>
-                    <span className="muted">
-                      {" "}
-                      · {formatWhen(r.received_at)}
-                      {r.purchase_order_number
-                        ? ` · ${r.purchase_order_number}`
-                        : ""}
-                      {r.supplier_name ? ` · ${r.supplier_name}` : ""}
-                      {r.reference ? ` · ${r.reference}` : ""}
-                      {` · ${r.line_count} line(s)`}
-                      {r.estimated_total !== "0.00"
-                        ? ` · ₹${r.estimated_total}`
-                        : ""}
-                    </span>
+              <article key={r.id} className="admin-entity-card admin-doc-card" data-status="active" role="listitem">
+                <div className="admin-entity-card-top">
+                  <span className="admin-entity-card-icon" aria-hidden="true">
+                    <AdminIcon name="receive" />
+                  </span>
+                  <span className="admin-status" data-status="active">
+                    {r.line_count} line{r.line_count === 1 ? "" : "s"}
                   </span>
                 </div>
-                <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
-                  {r.lines.map((l) => (
-                    <li key={l.id} className="muted">
-                      {l.stock_item_name}: +{l.qty} {l.stock_item_unit}
-                      {l.unit_cost != null ? ` @ ${l.unit_cost}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </li>
+                <div className="admin-entity-card-body">
+                  <strong className="admin-entity-card-title">{r.number}</strong>
+                  <span className="admin-entity-card-subtitle">
+                    {r.supplier_name || "No supplier"}
+                  </span>
+                  <span className="admin-entity-card-meta">
+                    {formatWhen(r.received_at)}
+                    {r.purchase_order_number ? ` · ${r.purchase_order_number}` : ""}
+                    {r.reference ? ` · ${r.reference}` : ""}
+                  </span>
+                  {r.estimated_total !== "0.00" ? (
+                    <span className="admin-entity-card-meta">₹{r.estimated_total}</span>
+                  ) : null}
+                  <ul className="admin-doc-card-lines">
+                    {r.lines.slice(0, 3).map((l) => (
+                      <li key={l.id}>
+                        {l.stock_item_name}: +{l.qty} {l.stock_item_unit}
+                        {l.unit_cost != null ? ` @ ${l.unit_cost}` : ""}
+                      </li>
+                    ))}
+                    {r.lines.length > 3 ? <li>+{r.lines.length - 3} more</li> : null}
+                  </ul>
+                </div>
+              </article>
             ))}
-          </ul>
+          </div>
         )}
       </section>
     </AdminShell>

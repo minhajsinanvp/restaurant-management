@@ -300,6 +300,35 @@
 .admin-workbench .lines > li > span:first-child > .muted { display: block; margin-top: .3rem; line-height: 1.6; }
 
 .admin-menu-workspace { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 1.75rem 2rem; align-items: start; }
+
+.admin-menu-workspace[data-menu-tab="items"] {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+}
+
+.admin-menu-workspace[data-menu-tab="items"] .admin-menu-categories,
+.admin-menu-workspace[data-menu-tab="items"] .admin-menu-variants {
+  display: none;
+}
+
+.admin-menu-workspace[data-menu-tab="categories"] {
+  grid-template-columns: minmax(0, 560px);
+}
+
+.admin-menu-workspace[data-menu-tab="categories"] .admin-menu-items,
+.admin-menu-workspace[data-menu-tab="categories"] .admin-menu-editor,
+.admin-menu-workspace[data-menu-tab="categories"] .admin-menu-variants {
+  display: none;
+}
+
+.admin-menu-workspace[data-menu-tab="variants"] {
+  grid-template-columns: minmax(0, 640px);
+}
+
+.admin-menu-workspace[data-menu-tab="variants"] .admin-menu-categories,
+.admin-menu-workspace[data-menu-tab="variants"] .admin-menu-items,
+.admin-menu-workspace[data-menu-tab="variants"] .admin-menu-editor {
+  display: none;
+}
 .admin-shell .admin-workbench .admin-menu-categories, .admin-shell .admin-workbench .admin-menu-items { border-top: 0; }
 .admin-menu-categories ul > li { padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .admin-menu-categories ul > li strong { flex: 1 1 100%; font-size: .85rem; }
@@ -547,6 +576,91 @@
 
 .admin-reservation-grid .admin-entity-card {
   min-height: 200px;
+}
+
+.admin-doc-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.admin-doc-card {
+  min-height: 220px;
+}
+
+.admin-doc-card-lines {
+  list-style: none;
+  margin: .35rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  color: #6c7c71;
+  font-size: .76rem;
+  line-height: 1.35;
+}
+
+.admin-doc-card-lines li {
+  overflow-wrap: anywhere;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin: 0 0 1.15rem;
+  padding: .35rem;
+  border-radius: 12px;
+  background: #f0f3eb;
+  border: 1px solid #e1e7da;
+}
+
+.admin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 40px;
+  padding: .45rem .9rem;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #516657;
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  cursor: pointer;
+}
+
+.admin-tab:hover {
+  background: #ffffffaa;
+  color: #1d3d30;
+}
+
+.admin-tab.is-active {
+  background: #fff;
+  color: #1d3d30;
+  box-shadow: 0 1px 2px #193e3114;
+}
+
+.admin-tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.4rem;
+  height: 1.25rem;
+  padding: 0 .35rem;
+  border-radius: 999px;
+  background: #e4ecdf;
+  color: #3f5d49;
+  font-size: .7rem;
+  font-weight: 700;
+}
+
+.admin-tab.is-active .admin-tab-count {
+  background: #e8f0e4;
+  color: #2a5140;
+}
+
+.admin-tab-panel {
+  min-width: 0;
 }
 
 .admin-workbench .panel > h3 {

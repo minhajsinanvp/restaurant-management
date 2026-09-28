@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { TableRow } from "@/lib/admin/types";
@@ -79,6 +80,7 @@ export default function ReservationsPage() {
   });
   const [tableId, setTableId] = useState("");
   const [notes, setNotes] = useState("");
+  const [listTab, setListTab] = useState<"booked" | "done">("booked");
 
   const freeTables = useMemo(
     () => tables.filter((t) => t.status === "free" || t.status === "reserved"),
@@ -203,106 +205,115 @@ export default function ReservationsPage() {
             />
           </div>
 
-          <h3>Booked ({booked.length})</h3>
-          {booked.length === 0 ? (
-            <p className="admin-empty">No open bookings this day</p>
+          <h3>Bookings</h3>
+          <AdminTabs
+            label="Reservation lists"
+            value={listTab}
+            onChange={setListTab}
+            tabs={[
+              { id: "booked", label: "Booked", count: booked.length },
+              { id: "done", label: "Done", count: done.length },
+            ]}
+          />
+
+          {listTab === "booked" ? (
+            booked.length === 0 ? (
+              <p className="admin-empty">No open bookings this day</p>
+            ) : (
+              <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Booked reservations">
+                {booked.map((r) => (
+                  <article
+                    key={r.id}
+                    className="admin-entity-card"
+                    data-status={r.capacity_warning ? "occupied" : "reserved"}
+                    role="listitem"
+                  >
+                    <div className="admin-entity-card-top">
+                      <span className="admin-entity-card-icon" aria-hidden="true">
+                        <AdminIcon name="calendar" />
+                      </span>
+                      <span className="admin-status" data-status="reserved">
+                        booked
+                      </span>
+                    </div>
+                    <div className="admin-entity-card-body">
+                      <strong className="admin-entity-card-title">{r.guest_name}</strong>
+                      <span className="admin-entity-card-subtitle">
+                        {r.party_size} guests · {formatWhen(r.starts_at)}
+                      </span>
+                      <span className="admin-entity-card-meta">
+                        {r.table_code ? `Table ${r.table_code}` : "No table assigned"}
+                        {r.hold_until ? ` · hold until ${formatHold(r.hold_until)}` : ""}
+                      </span>
+                      {r.capacity_warning ? (
+                        <span className="admin-entity-card-note">Over capacity</span>
+                      ) : null}
+                      {r.notes ? <span className="admin-entity-card-meta">{r.notes}</span> : null}
+                    </div>
+                    <div className="admin-entity-card-actions">
+                      <AdminAction
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={() => void setStatus(r.id, "seated")}
+                        icon="check"
+                        label={`Seated · ${r.guest_name}`}
+                      />
+                      <AdminAction
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        onClick={() => void setStatus(r.id, "cancelled")}
+                        icon="close"
+                        label={`Cancel · ${r.guest_name}`}
+                      />
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void setStatus(r.id, "no_show")}
+                        icon="block"
+                        label={`No-show · ${r.guest_name}`}
+                      />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : done.length === 0 ? (
+            <p className="admin-empty">No completed bookings this day</p>
           ) : (
-            <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Booked reservations">
-              {booked.map((r) => (
+            <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Completed reservations">
+              {done.map((r) => (
                 <article
                   key={r.id}
                   className="admin-entity-card"
-                  data-status={r.capacity_warning ? "occupied" : "reserved"}
+                  data-status={r.status === "cancelled" || r.status === "no_show" ? "off" : "active"}
                   role="listitem"
                 >
                   <div className="admin-entity-card-top">
                     <span className="admin-entity-card-icon" aria-hidden="true">
-                      <AdminIcon name="calendar" />
+                      {r.guest_name.slice(0, 1).toUpperCase()}
                     </span>
-                    <span className="admin-status" data-status="reserved">
-                      booked
+                    <span
+                      className="admin-status"
+                      data-status={r.status === "seated" ? "occupied" : r.status === "cancelled" || r.status === "no_show" ? "off" : "active"}
+                    >
+                      {r.status.replace("_", " ")}
                     </span>
                   </div>
                   <div className="admin-entity-card-body">
                     <strong className="admin-entity-card-title">{r.guest_name}</strong>
-                    <span className="admin-entity-card-subtitle">
-                      {r.party_size} guests · {formatWhen(r.starts_at)}
-                    </span>
+                    <span className="admin-entity-card-subtitle">{formatWhen(r.starts_at)}</span>
                     <span className="admin-entity-card-meta">
-                      {r.table_code ? `Table ${r.table_code}` : "No table assigned"}
-                      {r.hold_until ? ` · hold until ${formatHold(r.hold_until)}` : ""}
+                      {r.party_size} guests
+                      {r.table_code ? ` · Table ${r.table_code}` : ""}
                     </span>
-                    {r.capacity_warning ? (
-                      <span className="admin-entity-card-note">Over capacity</span>
-                    ) : null}
-                    {r.notes ? <span className="admin-entity-card-meta">{r.notes}</span> : null}
-                  </div>
-                  <div className="admin-entity-card-actions">
-                    <AdminAction
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={() => void setStatus(r.id, "seated")}
-                      icon="check"
-                      label={`Seated · ${r.guest_name}`}
-                    />
-                    <AdminAction
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => void setStatus(r.id, "cancelled")}
-                      icon="close"
-                      label={`Cancel · ${r.guest_name}`}
-                    />
-                    <AdminAction
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={busy}
-                      onClick={() => void setStatus(r.id, "no_show")}
-                      icon="block"
-                      label={`No-show · ${r.guest_name}`}
-                    />
                   </div>
                 </article>
               ))}
             </div>
           )}
-
-          {done.length > 0 ? (
-            <>
-              <h3>Done ({done.length})</h3>
-              <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Completed reservations">
-                {done.map((r) => (
-                  <article
-                    key={r.id}
-                    className="admin-entity-card"
-                    data-status={r.status === "cancelled" || r.status === "no_show" ? "off" : "active"}
-                    role="listitem"
-                  >
-                    <div className="admin-entity-card-top">
-                      <span className="admin-entity-card-icon" aria-hidden="true">
-                        {r.guest_name.slice(0, 1).toUpperCase()}
-                      </span>
-                      <span
-                        className="admin-status"
-                        data-status={r.status === "seated" ? "occupied" : r.status === "cancelled" || r.status === "no_show" ? "off" : "active"}
-                      >
-                        {r.status.replace("_", " ")}
-                      </span>
-                    </div>
-                    <div className="admin-entity-card-body">
-                      <strong className="admin-entity-card-title">{r.guest_name}</strong>
-                      <span className="admin-entity-card-subtitle">{formatWhen(r.starts_at)}</span>
-                      <span className="admin-entity-card-meta">
-                        {r.party_size} guests
-                        {r.table_code ? ` · Table ${r.table_code}` : ""}
-                      </span>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </>
-          ) : null}
         </section>
         <section className="panel">
           <h2>New booking</h2>

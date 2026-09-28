@@ -4,7 +4,9 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -79,6 +81,13 @@ function formatWhen(iso: string | null) {
   } catch {
     return iso;
   }
+}
+
+function poStatusTone(status: string) {
+  if (status === "cancelled") return "off";
+  if (status === "received") return "active";
+  if (status === "partial" || status === "ordered") return "occupied";
+  return "reserved";
 }
 
 export default function PurchaseOrdersPage() {
@@ -395,6 +404,7 @@ export default function PurchaseOrdersPage() {
               onClick={() => setLines((prev) => [...prev, newLine(items[0] || null)])}
               icon="plus"
               label="Add line"
+              showLabel
             />
             <AdminAction
               type="submit"
@@ -402,64 +412,71 @@ export default function PurchaseOrdersPage() {
               disabled={busy}
               icon="plus"
               label="Create draft"
+              showLabel
             />
           </div>
         </form>
       </section>
 
       <section className="panel" style={{ marginTop: "1.25rem" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <h2 style={{ margin: 0 }}>Orders</h2>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter status"
-          >
-            <option value="">All</option>
-            <option value="draft">Draft</option>
-            <option value="ordered">Ordered</option>
-            <option value="partial">Partial</option>
-            <option value="received">Received</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
+        <h2 style={{ margin: "0 0 0.75rem" }}>Orders</h2>
+        <AdminTabs
+          label="Purchase order status"
+          value={statusFilter || "all"}
+          onChange={(id) => setStatusFilter(id === "all" ? "" : id)}
+          tabs={[
+            { id: "all", label: "All" },
+            { id: "draft", label: "Draft" },
+            { id: "ordered", label: "Ordered" },
+            { id: "partial", label: "Partial" },
+            { id: "received", label: "Received" },
+            { id: "cancelled", label: "Cancelled" },
+          ]}
+        />
         {rows.length === 0 ? (
-          <p className="muted">No purchase orders yet.</p>
+          <p className="admin-empty">No purchase orders yet.</p>
         ) : (
-          <ul className="lines" style={{ marginTop: "0.75rem" }}>
+          <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Purchase orders" style={{ marginTop: "0.75rem" }}>
             {rows.map((po) => (
-              <li
+              <article
                 key={po.id}
-                style={{
-                  flexDirection: "column",
-                  alignItems: "stretch",
-                  gap: "0.35rem",
-                }}
+                className="admin-entity-card admin-doc-card"
+                data-status={poStatusTone(po.status)}
+                role="listitem"
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: "0.75rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span>
-                    <strong>{po.number}</strong>
-                    <span className="muted">
-                      {" "}
-                      · {po.status} · {po.supplier_name} · {po.line_count}{" "}
-                      line(s)
-                      {po.expected_at ? ` · due ${po.expected_at}` : ""}
-                    </span>
+                <div className="admin-entity-card-top">
+                  <span className="admin-entity-card-icon" aria-hidden="true">
+                    <AdminIcon name="download" />
                   </span>
-                  <span style={{ display: "flex", gap: "0.35rem" }}>
+                  <span className="admin-status" data-status={poStatusTone(po.status)}>
+                    {po.status}
+                  </span>
+                </div>
+                <div className="admin-entity-card-body">
+                  <strong className="admin-entity-card-title">{po.number}</strong>
+                  <span className="admin-entity-card-subtitle">{po.supplier_name}</span>
+                  <span className="admin-entity-card-meta">
+                    {po.line_count} line{po.line_count === 1 ? "" : "s"}
+                    {po.expected_at ? ` · due ${po.expected_at}` : ""}
+                  </span>
+                  <ul className="admin-doc-card-lines">
+                    {po.lines.slice(0, 3).map((l) => (
+                      <li key={l.id}>
+                        {l.qty_ordered} {l.stock_item_unit} {l.stock_item_name}
+                        <span> · left {l.qty_remaining}</span>
+                      </li>
+                    ))}
+                    {po.lines.length > 3 ? (
+                      <li>+{po.lines.length - 3} more</li>
+                    ) : null}
+                  </ul>
+                  <span className="admin-entity-card-meta">
+                    Created {formatWhen(po.created_at)}
+                    {po.ordered_at ? ` · ordered ${formatWhen(po.ordered_at)}` : ""}
+                  </span>
+                </div>
+                {(po.status === "draft" || po.status === "ordered") ? (
+                  <div className="admin-entity-card-actions">
                     {po.status === "draft" ? (
                       <AdminAction
                         type="button"
@@ -468,38 +485,23 @@ export default function PurchaseOrdersPage() {
                         onClick={() => void markOrdered(po.id)}
                         icon="check"
                         label="Mark ordered"
+                        showLabel
                       />
                     ) : null}
-                    {po.status === "draft" || po.status === "ordered" ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy}
-                        onClick={() => void cancelPo(po.id)}
-                        icon="close"
-                        label="Cancel"
-                      />
-                    ) : null}
-                  </span>
-                </div>
-                <ul className="lines muted" style={{ margin: 0 }}>
-                  {po.lines.map((l) => (
-                    <li key={l.id}>
-                      <span>
-                        {l.qty_ordered} {l.stock_item_unit} {l.stock_item_name}{" "}
-                        · recv {l.qty_received} · left {l.qty_remaining}
-                        {l.unit_cost ? ` · ₹${l.unit_cost}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <span className="muted" style={{ fontSize: "0.85rem" }}>
-                  Created {formatWhen(po.created_at)}
-                  {po.ordered_at ? ` · ordered ${formatWhen(po.ordered_at)}` : ""}
-                </span>
-              </li>
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy}
+                      onClick={() => void cancelPo(po.id)}
+                      icon="close"
+                      label="Cancel"
+                      showLabel
+                    />
+                  </div>
+                ) : null}
+              </article>
             ))}
-          </ul>
+          </div>
         )}
       </section>
     </AdminShell>

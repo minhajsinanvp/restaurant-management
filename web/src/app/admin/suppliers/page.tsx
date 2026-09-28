@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -192,22 +193,34 @@ export default function SuppliersPage() {
             </label>
           </div>
           {rows.length === 0 ? (
-            <p className="muted">No suppliers yet.</p>
+            <p className="admin-empty">No suppliers yet.</p>
           ) : (
-            <ul className="lines" style={{ marginTop: "0.75rem" }}>
+            <div className="admin-card-grid" role="list" aria-label="Suppliers" style={{ marginTop: "0.75rem" }}>
               {rows.map((s) => (
-                <li key={s.id} style={{ alignItems: "flex-start" }}>
-                  <span>
-                    <strong>{s.name}</strong>
-                    <span className="muted">
-                      {" "}
-                      · {s.code}
-                      {!s.is_active ? " · inactive" : ""}
-                      {s.phone ? ` · ${s.phone}` : ""}
-                      {s.gstin ? ` · ${s.gstin}` : ""}
+                <article
+                  key={s.id}
+                  className={`admin-entity-card${editId === s.id ? " is-editing" : ""}`}
+                  data-status={s.is_active ? "active" : "off"}
+                  role="listitem"
+                >
+                  <div className="admin-entity-card-top">
+                    <span className="admin-entity-card-icon" aria-hidden="true">
+                      <AdminIcon name="team" />
                     </span>
-                  </span>
-                  <span style={{ display: "flex", gap: "0.35rem" }}>
+                    <span className="admin-status" data-status={s.is_active ? "active" : "off"}>
+                      {s.is_active ? "active" : "inactive"}
+                    </span>
+                  </div>
+                  <div className="admin-entity-card-body">
+                    <strong className="admin-entity-card-title">{s.name}</strong>
+                    <span className="admin-entity-card-subtitle">{s.code || "No code"}</span>
+                    {s.contact_person ? (
+                      <span className="admin-entity-card-meta">{s.contact_person}</span>
+                    ) : null}
+                    {s.phone ? <span className="admin-entity-card-meta">{s.phone}</span> : null}
+                    {s.gstin ? <span className="admin-entity-card-meta">GSTIN {s.gstin}</span> : null}
+                  </div>
+                  <div className="admin-entity-card-actions">
                     <AdminAction
                       type="button"
                       className="btn btn-ghost"
@@ -235,10 +248,10 @@ export default function SuppliersPage() {
                         label={`Reactivate · ${s.name}`}
                       />
                     )}
-                  </span>
-                </li>
+                  </div>
+                </article>
               ))}
-            </ul>
+            </div>
           )}
         </section>
         <section className="panel">

@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession } from "@/lib/admin/session";
@@ -327,6 +328,7 @@ export default function TransferPage() {
                 }
                 icon="plus"
                 label="Add line"
+                showLabel
               />
               <AdminAction
                 type="submit"
@@ -334,6 +336,7 @@ export default function TransferPage() {
                 disabled={busy || sourceItems.length === 0}
                 icon="transfer"
                 label="Post transfer"
+                showLabel
               />
             </div>
           </form>
@@ -343,34 +346,38 @@ export default function TransferPage() {
       <section className="panel" style={{ marginTop: "1rem" }}>
         <h2>Recent transfers</h2>
         {rows.length === 0 ? (
-          <p className="muted">No transfers yet.</p>
+          <p className="admin-empty">No transfers yet.</p>
         ) : (
-          <ul className="lines">
+          <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Recent transfers">
             {rows.map((r) => (
-              <li
-                key={r.id}
-                style={{ flexDirection: "column", alignItems: "stretch" }}
-              >
-                <span>
-                  <strong>{r.number}</strong>
-                  <span className="muted">
-                    {" "}
-                    · {r.from_branch_code} → {r.to_branch_code} ·{" "}
-                    {formatWhen(r.transferred_at)}
-                    {r.notes ? ` · ${r.notes}` : ""}
-                    {` · ${r.line_count} line(s)`}
+              <article key={r.id} className="admin-entity-card admin-doc-card" data-status="reserved" role="listitem">
+                <div className="admin-entity-card-top">
+                  <span className="admin-entity-card-icon" aria-hidden="true">
+                    <AdminIcon name="transfer" />
                   </span>
-                </span>
-                <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
-                  {r.lines.map((l) => (
-                    <li key={l.id} className="muted">
-                      {l.from_stock_item_name}: {l.qty} {l.from_stock_item_unit}
-                    </li>
-                  ))}
-                </ul>
-              </li>
+                  <span className="admin-status" data-status="reserved">
+                    {r.line_count} line{r.line_count === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div className="admin-entity-card-body">
+                  <strong className="admin-entity-card-title">{r.number}</strong>
+                  <span className="admin-entity-card-subtitle">
+                    {r.from_branch_code} → {r.to_branch_code}
+                  </span>
+                  <span className="admin-entity-card-meta">{formatWhen(r.transferred_at)}</span>
+                  {r.notes ? <span className="admin-entity-card-meta">{r.notes}</span> : null}
+                  <ul className="admin-doc-card-lines">
+                    {r.lines.slice(0, 3).map((l) => (
+                      <li key={l.id}>
+                        {l.from_stock_item_name}: {l.qty} {l.from_stock_item_unit}
+                      </li>
+                    ))}
+                    {r.lines.length > 3 ? <li>+{r.lines.length - 3} more</li> : null}
+                  </ul>
+                </div>
+              </article>
             ))}
-          </ul>
+          </div>
         )}
       </section>
     </AdminShell>

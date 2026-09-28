@@ -6,12 +6,15 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
 
 const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "Large"];
 const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
+
+type MenuTab = "items" | "categories" | "variants";
 
 function loadStoredVariantNames(): string[] {
   if (typeof window === "undefined") return [];
@@ -72,6 +75,7 @@ export default function MenuPage() {
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [customVariantNames, setCustomVariantNames] = useState<string[]>([]);
   const [newVariantLabel, setNewVariantLabel] = useState("");
+  const [menuTab, setMenuTab] = useState<MenuTab>("items");
 
   useEffect(() => {
     setCustomVariantNames(loadStoredVariantNames());
@@ -174,6 +178,7 @@ export default function MenuPage() {
   }
 
   function startEditCategory(cat: Category) {
+    setMenuTab("categories");
     setEditingCatId(cat.id);
     setCatName(cat.name);
     document.getElementById("cat")?.focus({ preventScroll: true });
@@ -215,6 +220,7 @@ export default function MenuPage() {
   }
 
   function startEditItem(item: MenuItem) {
+    setMenuTab("items");
     setEditingItemId(item.id);
     setItemName(item.name);
     setItemPrice(item.base_price);
@@ -316,6 +322,7 @@ export default function MenuPage() {
   }
 
   function startEditVariant(v: MenuItemVariant) {
+    setMenuTab("variants");
     setEditingVariantId(v.id);
     setVariantName(v.name);
     setVariantPrice(v.price);
@@ -340,7 +347,17 @@ export default function MenuPage() {
   return (
     <AdminShell>
       {error ? <div className="error">{error}</div> : null}
-      <div className="admin-menu-workspace">
+      <AdminTabs
+        label="Menu sections"
+        value={menuTab}
+        onChange={setMenuTab}
+        tabs={[
+          { id: "items", label: "Items", count: items.length },
+          { id: "categories", label: "Categories", count: categories.length },
+          { id: "variants", label: "Variants", count: variantNameOptions.length },
+        ]}
+      />
+      <div className="admin-menu-workspace" data-menu-tab={menuTab}>
         <section className="panel admin-menu-categories">
           <h2>Categories</h2>
           <ul style={{ margin: "0 0 1rem", paddingLeft: 0, listStyle: "none" }}>
@@ -448,6 +465,7 @@ export default function MenuPage() {
                         onClick={() => {
                           setVariantItemId(item.id);
                           resetVariantForm();
+                          setMenuTab("variants");
                           document.getElementById("vitem")?.focus({ preventScroll: true });
                         }}
                         icon="variants"
