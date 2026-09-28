@@ -21,6 +21,7 @@ import { staffLabel } from "@/lib/staffLabel";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
+import { formatTime } from "@/lib/datetime";
 
 type BranchRow = {
   id: string;
@@ -220,12 +221,7 @@ export default function FloorPage() {
 
       const hold = holdForTable(row.table.code);
       if (row.table.status === "reserved" && holdStillActive(hold)) {
-        const until = hold?.hold_until
-          ? new Date(hold.hold_until).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          : null;
+        const until = hold?.hold_until ? formatTime(hold.hold_until, "") : null;
         setError(
           hold
             ? `Reserved for ${hold.guest_name}${until ? ` (hold until ${until})` : ""}. Mark Seated in Admin / Reservations first.`
@@ -435,17 +431,8 @@ export default function FloorPage() {
                     <strong>{r.guest_name}</strong>
                     <span className="muted">
                       {" "}
-                      · {r.party_size}p ·{" "}
-                      {new Date(r.starts_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                      {r.hold_until
-                        ? ` · hold until ${new Date(r.hold_until).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}`
-                        : ""}
+                      · {r.party_size}p · {formatTime(r.starts_at)}
+                      {r.hold_until ? ` · hold until ${formatTime(r.hold_until)}` : ""}
                       {r.table_code ? ` · ${r.table_code}` : ""}
                     </span>
                   </span>

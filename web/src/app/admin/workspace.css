@@ -189,32 +189,61 @@
 }
 
 .admin-page-heading {
-  padding-bottom: 1.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.15rem 0 1.35rem;
   margin-bottom: 1.4rem;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid #e2eadc;
+}
+
+.admin-page-heading-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 3rem;
+  height: 3rem;
+  margin-top: 0.15rem;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #2f5d47 0%, #1b3f31 100%);
+  color: #eef6ef;
+  box-shadow:
+    inset 0 1px 0 #ffffff30,
+    0 10px 22px rgb(22 54 43 / 12%);
+}
+
+.admin-page-heading-icon svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.admin-page-heading-copy {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .admin-page-kicker {
-  margin: 0 0 .45rem;
-  color: #8a9a8e;
-  font-size: .72rem;
+  margin: 0 0 .4rem;
+  color: #6f8475;
+  font-size: .7rem;
   font-weight: 700;
-  letter-spacing: .08em;
+  letter-spacing: .1em;
   text-transform: uppercase;
 }
 
 .admin-page-heading h1 {
   margin: 0;
-  font-size: clamp(1.45rem, 2.2vw, 1.85rem);
-  letter-spacing: -.04em;
-  font-weight: 600;
-  color: #1d3d30;
+  font-size: clamp(1.5rem, 2.3vw, 1.95rem);
+  letter-spacing: -.045em;
+  font-weight: 650;
+  color: #16362b;
 }
 
-.admin-page-heading > p:last-child {
-  margin: .55rem 0 0;
+.admin-page-heading > p:last-child,
+.admin-page-heading-copy > p:last-child {
+  margin: .5rem 0 0;
   color: #6c7c71;
-  font-size: .86rem;
+  font-size: .88rem;
   line-height: 1.55;
   max-width: 46rem;
 }
@@ -1094,6 +1123,113 @@
   overflow-wrap: anywhere;
 }
 
+.admin-entity-card.is-clickable {
+  cursor: pointer;
+}
+
+.admin-entity-card.is-clickable:focus-visible {
+  outline: 2px solid #cf8054;
+  outline-offset: 2px;
+}
+
+.admin-entity-card.is-clickable:hover {
+  border-color: #b7c9b0;
+  box-shadow: 0 8px 22px rgb(22 54 43 / 7%);
+}
+
+.admin-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.admin-detail-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.admin-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem 1rem;
+}
+
+.admin-detail-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.admin-detail-field span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7a8c7e;
+}
+
+.admin-detail-field strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #1d3d30;
+  overflow-wrap: anywhere;
+}
+
+.admin-detail-field.admin-detail-field--full {
+  grid-column: 1 / -1;
+}
+
+.admin-detail-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #e0e7da;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.admin-detail-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border-bottom: 1px solid #eef2ea;
+  font-size: 0.85rem;
+}
+
+.admin-detail-lines li:last-child {
+  border-bottom: 0;
+}
+
+.admin-detail-lines li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-detail-lines .muted {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+}
+
+.admin-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+@media (max-width: 520px) {
+  .admin-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 .admin-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1265,7 +1401,8 @@
   .admin-workbench .admin-nav-toggle { display: inline-flex; align-items: center; gap: .4rem; }
   .admin-shell .admin-workbench .main { width: 100%; margin-left: 0; padding: 1.5rem 1rem 3rem; }
   .admin-workbench > .alert-banner { margin: 1rem 1rem 0; }
-  .admin-page-heading { margin-bottom: 1rem; padding-bottom: 1.25rem; }
+  .admin-page-heading { margin-bottom: 1rem; padding-bottom: 1.1rem; }
+  .admin-page-heading-icon { width: 2.55rem; height: 2.55rem; border-radius: 12px; }
   .admin-breadcrumb { margin-bottom: .9rem; }
   .admin-page-heading p { font-size: .8rem; }
   .admin-table-hint { display: block; font-size: .7rem; color: #6c7c71; margin-bottom: .65rem; }

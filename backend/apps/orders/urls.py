@@ -13,4 +13,9 @@ urlpatterns = [
     path("lines/<uuid:line_id>/status/", views.line_status, name="orders-line-status"),
     path("lines/<uuid:line_id>/void/", views.line_void, name="orders-line-void"),
     path("lines/<uuid:line_id>/seat/", views.line_seat, name="orders-line-seat"),
+    path(
+        "lines/<uuid:line_id>/quantity/",
+        views.line_quantity,
+        name="orders-line-quantity",
+    ),
 ]

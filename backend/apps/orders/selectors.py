@@ -15,7 +15,7 @@ def list_orders(
     active: bool | None = None,
     branch: Branch | None = None,
 ):
-    qs = Order.objects.for_tenant(tenant).prefetch_related("lines")
+    qs = Order.objects.for_tenant(tenant).select_related("table").prefetch_related("lines")
     qs = scope_to_branch(qs, branch)
     if status:
         qs = qs.filter(status=status)
@@ -33,6 +33,7 @@ def list_orders(
 def get_order(tenant: Tenant, order_id: UUID) -> Order | None:
     return (
         Order.objects.for_tenant(tenant)
+        .select_related("table")
         .prefetch_related("lines")
         .filter(pk=order_id)
         .first()

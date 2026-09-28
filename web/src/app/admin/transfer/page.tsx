@@ -12,6 +12,7 @@ import { api, ApiError } from "@/lib/admin/api";
 import { getSession } from "@/lib/admin/session";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatDateTime } from "@/lib/datetime";
 
 type BranchOpt = {
   id: string;
@@ -54,14 +55,6 @@ function newLine(stockId = ""): LineDraft {
   };
 }
 
-function formatWhen(iso: string) {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
-
 export default function TransferPage() {
   const router = useRouter();
   const session = useAdminSession();
@@ -74,6 +67,7 @@ export default function TransferPage() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [detail, setDetail] = useState<TransferRow | null>(null);
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<LineDraft[]>([newLine()]);
 
@@ -203,11 +197,27 @@ export default function TransferPage() {
   }
 
   function openAdd() {
+    setDetail(null);
     setFormOpen(true);
   }
 
   function closeForm() {
     setFormOpen(false);
+  }
+
+  async function openDetail(row: TransferRow) {
+    setFormOpen(false);
+    setDetail(row);
+    try {
+      const fresh = await api<TransferRow>(`/inventory/transfers/${row.id}/`);
+      setDetail(fresh);
+    } catch {
+      /* keep list snapshot */
+    }
+  }
+
+  function closeDetail() {
+    setDetail(null);
   }
 
   return (
@@ -389,7 +399,21 @@ export default function TransferPage() {
         ) : (
           <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Recent transfers">
             {rows.map((r) => (
-              <article key={r.id} className="admin-entity-card admin-doc-card" data-status="reserved" role="listitem">
+              <article
+                key={r.id}
+                className={`admin-entity-card admin-doc-card is-clickable${detail?.id === r.id ? " is-selected" : ""}`}
+                data-status="reserved"
+                role="button"
+                tabIndex={0}
+                aria-label={`Open ${r.number}`}
+                onClick={() => void openDetail(r)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void openDetail(r);
+                  }
+                }}
+              >
                 <div className="admin-entity-card-top">
                   <span className="admin-entity-card-icon" aria-hidden="true">
                     <AdminIcon name="transfer" />
@@ -403,7 +427,7 @@ export default function TransferPage() {
                   <span className="admin-entity-card-subtitle">
                     {r.from_branch_code} → {r.to_branch_code}
                   </span>
-                  <span className="admin-entity-card-meta">{formatWhen(r.transferred_at)}</span>
+                  <span className="admin-entity-card-meta">{formatDateTime(r.transferred_at)}</span>
                   {r.notes ? <span className="admin-entity-card-meta">{r.notes}</span> : null}
                   <ul className="admin-doc-card-lines">
                     {r.lines.slice(0, 3).map((l) => (
@@ -414,11 +438,72 @@ export default function TransferPage() {
                     {r.lines.length > 3 ? <li>+{r.lines.length - 3} more</li> : null}
                   </ul>
                 </div>
+                <div className="admin-entity-card-actions">
+                  <span className="admin-entity-card-note">View details</span>
+                </div>
               </article>
             ))}
           </div>
         )}
       </section>
+
+      <AdminDrawer
+        open={Boolean(detail)}
+        title={detail ? detail.number : "Transfer"}
+        onClose={closeDetail}
+        wide
+      >
+        {detail ? (
+          <div className="admin-detail-block">
+            <div className="admin-detail-status">
+              <span className="admin-status" data-status="reserved">Transfer</span>
+              <span className="muted">
+                {detail.line_count} line{detail.line_count === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="admin-detail-grid">
+              <div className="admin-detail-field">
+                <span>From</span>
+                <strong>
+                  {detail.from_branch_name} ({detail.from_branch_code})
+                </strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>To</span>
+                <strong>
+                  {detail.to_branch_name} ({detail.to_branch_code})
+                </strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Transferred</span>
+                <strong>{formatDateTime(detail.transferred_at)}</strong>
+              </div>
+              {detail.notes ? (
+                <div className="admin-detail-field admin-detail-field--full">
+                  <span>Notes</span>
+                  <strong>{detail.notes}</strong>
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <h3 style={{ margin: "0 0 0.55rem", fontSize: "0.92rem" }}>Lines</h3>
+              <ul className="admin-detail-lines">
+                {detail.lines.map((l) => (
+                  <li key={l.id}>
+                    <span>
+                      <strong>{l.from_stock_item_name}</strong>
+                      <span className="muted">{l.from_stock_item_sku}</span>
+                    </span>
+                    <strong>
+                      {l.qty} {l.from_stock_item_unit}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : null}
+      </AdminDrawer>
     </AdminShell>
   );
 }

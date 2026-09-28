@@ -8,6 +8,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
+import { formatDateTime } from "@/lib/datetime";
 import { staffLabel } from "@/lib/staffLabel";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
 import { tenantBaseDomain, tenantOrigin } from "@/lib/tenantHost";
@@ -521,7 +522,7 @@ export default function OpsHomePage() {
                   <tr key={row.id}>
                     <td>
                       <span className="muted">
-                        {new Date(row.created_at).toLocaleString()}
+                        {formatDateTime(row.created_at)}
                       </span>
                     </td>
                     <td>

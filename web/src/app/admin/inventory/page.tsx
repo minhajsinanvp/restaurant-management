@@ -11,6 +11,7 @@ import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatDateTime } from "@/lib/datetime";
 
 const UNITS = ["pcs", "kg", "g", "L", "ml"];
 const MOVE_KINDS = [
@@ -529,11 +530,10 @@ export default function InventoryPage() {
                     {movements.map((m) => (
                       <tr key={m.id}>
                         <td className="muted">
-                          {new Date(m.created_at).toLocaleString(undefined, {
+                          {formatDateTime(m.created_at, "—", {
+                            year: undefined,
                             month: "short",
                             day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
                           })}
                         </td>
                         <td>{m.stock_item_name}</td>

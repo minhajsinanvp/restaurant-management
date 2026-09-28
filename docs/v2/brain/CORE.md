@@ -106,6 +106,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Ticket route: `/pos/ticket/[orderId]`; legacy `/pos/table/...` redirects
 - Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
 - Variant + quantity sheet on ticket Add — multi-size: **qty per variant**; plain items: shared qty chips
+- Ticket lines: **Less / More** qty on unbilled lines (`POST .../lines/<id>/quantity/`)
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
 - Slice 2: cash|upi|card pay, cancel ticket, fire-new pending lines
 

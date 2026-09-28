@@ -12,6 +12,7 @@ import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatDateTime } from "@/lib/datetime";
 
 type SupplierOpt = { id: string; name: string; code: string };
 
@@ -76,14 +77,6 @@ function newLine(item?: StockItem | null): LineDraft {
   };
 }
 
-function formatWhen(iso: string | null) {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
 
 function poStatusTone(status: string) {
   if (status === "cancelled") return "off";
@@ -103,6 +96,7 @@ export default function PurchaseOrdersPage() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [detail, setDetail] = useState<PurchaseOrder | null>(null);
 
   const [supplierId, setSupplierId] = useState("");
   const [expectedAt, setExpectedAt] = useState("");
@@ -218,11 +212,27 @@ export default function PurchaseOrdersPage() {
   }
 
   function openAdd() {
+    setDetail(null);
     setFormOpen(true);
   }
 
   function closeForm() {
     setFormOpen(false);
+  }
+
+  async function openDetail(po: PurchaseOrder) {
+    setFormOpen(false);
+    setDetail(po);
+    try {
+      const fresh = await api<PurchaseOrder>(`/inventory/purchase-orders/${po.id}/`);
+      setDetail(fresh);
+    } catch {
+      /* keep list snapshot */
+    }
+  }
+
+  function closeDetail() {
+    setDetail(null);
   }
 
   async function markOrdered(id: string) {
@@ -234,6 +244,7 @@ export default function PurchaseOrdersPage() {
         { method: "POST", body: {} },
       );
       setNote(`${po.number} marked ordered`);
+      setDetail(po);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Order failed");
@@ -251,6 +262,7 @@ export default function PurchaseOrdersPage() {
         { method: "POST", body: {} },
       );
       setNote(`${po.number} cancelled`);
+      setDetail(po);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Cancel failed");
@@ -480,9 +492,18 @@ export default function PurchaseOrdersPage() {
             {rows.map((po) => (
               <article
                 key={po.id}
-                className="admin-entity-card admin-doc-card"
+                className={`admin-entity-card admin-doc-card is-clickable${detail?.id === po.id ? " is-selected" : ""}`}
                 data-status={poStatusTone(po.status)}
-                role="listitem"
+                role="button"
+                tabIndex={0}
+                aria-label={`Open ${po.number}`}
+                onClick={() => void openDetail(po)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void openDetail(po);
+                  }
+                }}
               >
                 <div className="admin-entity-card-top">
                   <span className="admin-entity-card-icon" aria-hidden="true">
@@ -511,39 +532,112 @@ export default function PurchaseOrdersPage() {
                     ) : null}
                   </ul>
                   <span className="admin-entity-card-meta">
-                    Created {formatWhen(po.created_at)}
-                    {po.ordered_at ? ` · ordered ${formatWhen(po.ordered_at)}` : ""}
+                    Created {formatDateTime(po.created_at)}
+                    {po.ordered_at ? ` · ordered ${formatDateTime(po.ordered_at)}` : ""}
                   </span>
                 </div>
-                {(po.status === "draft" || po.status === "ordered") ? (
-                  <div className="admin-entity-card-actions">
-                    {po.status === "draft" ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={busy}
-                        onClick={() => void markOrdered(po.id)}
-                        icon="check"
-                        label="Mark ordered"
-                        showLabel
-                      />
-                    ) : null}
-                    <AdminAction
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={busy}
-                      onClick={() => void cancelPo(po.id)}
-                      icon="close"
-                      label="Cancel"
-                      showLabel
-                    />
-                  </div>
-                ) : null}
+                <div className="admin-entity-card-actions">
+                  <span className="admin-entity-card-note">View details</span>
+                </div>
               </article>
             ))}
           </div>
         )}
       </section>
+
+      <AdminDrawer
+        open={Boolean(detail)}
+        title={detail ? detail.number : "Purchase order"}
+        onClose={closeDetail}
+        wide
+      >
+        {detail ? (
+          <div className="admin-detail-block">
+            <div className="admin-detail-status">
+              <span className="admin-status" data-status={poStatusTone(detail.status)}>
+                {detail.status}
+              </span>
+              <span className="muted">
+                {detail.line_count} line{detail.line_count === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="admin-detail-grid">
+              <div className="admin-detail-field">
+                <span>Supplier</span>
+                <strong>{detail.supplier_name}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Code</span>
+                <strong>{detail.supplier_code || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Expected</span>
+                <strong>{detail.expected_at || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Reference</span>
+                <strong>{detail.reference || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Created</span>
+                <strong>{formatDateTime(detail.created_at)}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Ordered</span>
+                <strong>{formatDateTime(detail.ordered_at)}</strong>
+              </div>
+              {detail.notes ? (
+                <div className="admin-detail-field admin-detail-field--full">
+                  <span>Notes</span>
+                  <strong>{detail.notes}</strong>
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <h3 style={{ margin: "0 0 0.55rem", fontSize: "0.92rem" }}>Lines</h3>
+              <ul className="admin-detail-lines">
+                {detail.lines.map((l) => (
+                  <li key={l.id}>
+                    <span>
+                      <strong>{l.stock_item_name}</strong>
+                      <span className="muted">
+                        {l.stock_item_sku} · ordered {l.qty_ordered} {l.stock_item_unit}
+                        {" · "}received {l.qty_received}
+                        {" · "}left {l.qty_remaining}
+                      </span>
+                    </span>
+                    <strong>{l.unit_cost != null ? `₹${l.unit_cost}` : "—"}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {(detail.status === "draft" || detail.status === "ordered") ? (
+              <div className="admin-detail-actions">
+                {detail.status === "draft" ? (
+                  <AdminAction
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() => void markOrdered(detail.id)}
+                    icon="check"
+                    label="Mark ordered"
+                    showLabel
+                  />
+                ) : null}
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={() => void cancelPo(detail.id)}
+                  icon="close"
+                  label="Cancel PO"
+                  showLabel
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </AdminDrawer>
     </AdminShell>
   );
 }

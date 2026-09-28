@@ -10,6 +10,7 @@ import {
   PrintAgentRow,
 } from "@/components/admin/PrintAgentBadge";
 import { api, ApiError } from "@/lib/admin/api";
+import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
 type PrintJobRow = {
@@ -33,20 +34,12 @@ type PrintSettings = {
 };
 
 function format12h(iso: string | null): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTime(iso, "—", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    second: "2-digit",
+  });
 }
 
 function jobLabel(job: PrintJobRow): string {

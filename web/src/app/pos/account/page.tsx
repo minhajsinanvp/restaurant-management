@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
+import { formatDateTime } from "@/lib/datetime";
 import { staffLabel } from "@/lib/staffLabel";
 import { getSession, setSession } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
@@ -25,14 +26,6 @@ type StaffShift = {
   duration_seconds: number | null;
   note: string;
 };
-
-function formatWhen(iso: string) {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
 
 export default function AccountPage() {
   const router = useRouter();
@@ -168,7 +161,7 @@ export default function AccountPage() {
           {shift ? (
             <p>
               <strong>On duty</strong>
-              <span className="muted"> since {formatWhen(shift.clocked_in_at)}</span>
+              <span className="muted"> since {formatDateTime(shift.clocked_in_at)}</span>
             </p>
           ) : (
             <p className="muted">Not clocked in</p>

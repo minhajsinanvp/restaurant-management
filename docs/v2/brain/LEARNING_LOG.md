@@ -597,3 +597,24 @@
 
 - `AdminDrawer`: right slide-over overlay (backdrop + Escape) so lists keep full width.
 - Admin CRUD forms (tables, staff, menu, inventory, receive, etc.) open in the drawer, not a side column.
+
+## 2026-09-28 — Document click → detail drawer
+
+- Purchase orders, receives, and transfers: click a card to open a wide detail drawer (meta + full lines).
+- Detail fetches `GET …/<id>/` when available; list snapshot used as fallback.
+- PO detail keeps Mark ordered / Cancel actions; selected card uses `is-selected`.
+
+## 2026-09-28 — 12-hour time display
+
+- Shared `lib/datetime.ts` (`formatDateTime` / `formatTime`) always uses `hour12: true`.
+- Wired across admin, POS, and superadmin surfaces that previously used bare `toLocaleString()`.
+
+## 2026-09-28 — POS seat chips match table capacity
+
+- Seat pick was hardcoded A–D; now uses `Order.table_capacity` from the linked table (2 seats → A, B).
+- Takeaway (no table): only **No seat**. Already-used seats still appear if capacity was reduced.
+
+## 2026-09-28 — POS line quantity +/-
+
+- Add sheet already sets qty when adding; ticket lines now have **Less / More** via `POST /orders/lines/<id>/quantity/`.
+- Unbilled only; stock re-checked excluding the current line reservation.

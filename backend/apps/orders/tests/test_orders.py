@@ -125,6 +125,20 @@ class OrdersTests(TestCase):
         self.assertEqual(order.status, Order.Status.BILLED)
         self.assertEqual(table.status, Table.Status.FREE)
 
+    def test_set_line_quantity(self):
+        from apps.orders.services import set_line_quantity
+
+        order = create_order(tenant=self.tenant, table_label="Q1")
+        line = add_order_line(
+            tenant=self.tenant,
+            order=order,
+            menu_item=self.biryani,
+            quantity=Decimal("1"),
+        )
+        set_line_quantity(tenant=self.tenant, line=line, quantity=Decimal("3"))
+        line.refresh_from_db()
+        self.assertEqual(line.quantity, Decimal("3"))
+
     def test_void_line_with_reason(self):
         from django.contrib.auth import get_user_model
         from rest_framework.authtoken.models import Token

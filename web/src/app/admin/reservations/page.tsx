@@ -11,6 +11,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatTime } from "@/lib/datetime";
 import type { TableRow } from "@/lib/admin/types";
 
 type Reservation = {
@@ -46,6 +47,7 @@ function formatWhen(iso: string) {
       weekday: "short",
       hour: "numeric",
       minute: "2-digit",
+      hour12: true,
     });
   } catch {
     return iso;
@@ -53,14 +55,7 @@ function formatWhen(iso: string) {
 }
 
 function formatHold(iso: string) {
-  try {
-    return new Date(iso).toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+  return formatTime(iso, iso);
 }
 
 export default function ReservationsPage() {

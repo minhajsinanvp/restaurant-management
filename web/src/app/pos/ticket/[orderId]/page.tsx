@@ -207,7 +207,24 @@ export default function TicketPage() {
     !(order.lines || []).some((l) => lineHasInvoice(l));
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
-  const seatOptions = ["", "A", "B", "C", "D"];
+  const seatOptions = useMemo(() => {
+    const capacity = Math.max(0, Math.min(Number(order?.table_capacity) || 0, 26));
+    const letters = Array.from({ length: capacity }, (_, i) =>
+      String.fromCharCode(65 + i),
+    );
+    // Keep seats already used on lines if capacity was lowered later.
+    for (const line of order?.lines ?? []) {
+      const s = (line.seat || "").trim();
+      if (s && !letters.includes(s)) letters.push(s);
+    }
+    return ["", ...letters];
+  }, [order?.table_capacity, order?.lines]);
+
+  useEffect(() => {
+    if (seatPick && !seatOptions.includes(seatPick)) {
+      setSeatPick("");
+    }
+  }, [seatOptions, seatPick]);
 
   function resetAddSheet() {
     setPickItem(null);
@@ -288,6 +305,40 @@ export default function TicketPage() {
       resetAddSheet();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Add failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeLineQty(lineId: string, nextQty: number) {
+    if (!order) return;
+    const qty = Math.max(1, Math.min(99, Math.floor(nextQty)));
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await mutateOrQueue<Order>({
+        path: `/orders/lines/${lineId}/quantity/`,
+        method: "POST",
+        body: { quantity: String(qty) },
+        kind: "order.set_line_quantity",
+      });
+      if ("queued" in result && result.queued) {
+        setNote("Offline — qty change queued. Syncs when online.");
+        setOrder((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            lines: prev.lines.map((l) =>
+              l.id === lineId ? { ...l, quantity: String(qty) } : l,
+            ),
+          };
+        });
+        return;
+      }
+      setOrder(result.data);
+      setNote(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Qty update failed");
     } finally {
       setBusy(false);
     }
@@ -821,7 +872,7 @@ export default function TicketPage() {
           <section className="panel">
             <h2>Menu</h2>
             <p className="muted">
-              Tap Add → set qty per size. Optional seat for split bill.
+              Tap Add → set qty. Change qty on ticket lines with Less / More.
             </p>
             <div className="pay-methods" role="group" aria-label="Seat for new items">
               {seatOptions.map((s) => (
@@ -868,6 +919,8 @@ export default function TicketPage() {
                 // Show for any unbilled active line — open invoice on other lines OK
                 const canVoid =
                   !voided && !onBill && !cancelled && !fullyBilled;
+                const canChangeQty = canVoid && !invoiceOpen;
+                const qtyNum = Math.max(1, Math.round(Number(line.quantity)) || 1);
                 return (
                   <li
                     key={line.id}
@@ -892,7 +945,7 @@ export default function TicketPage() {
                         </span>
                       )}
                       <span>
-                        {line.quantity}× {line.name_snapshot}
+                        {line.name_snapshot}
                         <span className="muted">
                           {" "}
                           · {line.status}
@@ -912,6 +965,35 @@ export default function TicketPage() {
                         flexShrink: 0,
                       }}
                     >
+                      {canChangeQty ? (
+                        <div
+                          className="qty-row qty-row--inline qty-row--ticket"
+                          role="group"
+                          aria-label={`${line.name_snapshot} quantity`}
+                        >
+                          <button
+                            type="button"
+                            className="qty-step"
+                            disabled={busy || qtyNum <= 1}
+                            onClick={() => void changeLineQty(line.id, qtyNum - 1)}
+                          >
+                            Less
+                          </button>
+                          <span className="qty-value" aria-live="polite">
+                            {qtyNum}
+                          </span>
+                          <button
+                            type="button"
+                            className="qty-step"
+                            disabled={busy || qtyNum >= 99}
+                            onClick={() => void changeLineQty(line.id, qtyNum + 1)}
+                          >
+                            More
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="muted">{line.quantity}×</span>
+                      )}
                       {canVoid ? (
                         <button
                           type="button"

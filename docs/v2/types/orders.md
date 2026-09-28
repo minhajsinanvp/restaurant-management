@@ -18,6 +18,7 @@ Order {
   status: OrderStatus
   table_id: UUID | null       # apps.tables.Table
   table_label: string         # snapshot from table.code (or free text)
+  table_capacity: int | null  # from table.capacity (API); null takeaway — seat chips A..N
   client_uuid: UUID | null    # offline idempotency
   notes: string
   invoice_id: UUID | null     # set when billed
@@ -69,6 +70,7 @@ OrderLine {
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)
 - `POST /api/v1/orders/lines/<id>/void/` — `{ reason }` (see `void-line.md`)
 - `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`
+- `POST /api/v1/orders/lines/<id>/quantity/` — `{ quantity }` (unbilled active lines; stock-checked)
 - `GET /api/v1/orders/kds/` — kitchen queue
 - `POST /api/v1/orders/<id>/bill/` — optional `{ line_ids?, seat?, client_uuid? }` (offline idempotent; see `split-bill.md`, `offline.md`)
 

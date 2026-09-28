@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.orders.models import Order, OrderLine
@@ -27,6 +29,7 @@ class OrderLineSerializer(serializers.ModelSerializer):
 
 class OrderSerializer(serializers.ModelSerializer):
     lines = OrderLineSerializer(many=True, read_only=True)
+    table_capacity = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -36,6 +39,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "table",
             "table_label",
+            "table_capacity",
             "client_uuid",
             "notes",
             "invoice",
@@ -44,6 +48,12 @@ class OrderSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+    def get_table_capacity(self, obj: Order) -> int | None:
+        table = getattr(obj, "table", None)
+        if table is None:
+            return None
+        return int(table.capacity)
 
 
 class OrderCreateSerializer(serializers.Serializer):
@@ -69,6 +79,12 @@ class LineStatusSerializer(serializers.Serializer):
 
 class LineSeatSerializer(serializers.Serializer):
     seat = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class LineQuantitySerializer(serializers.Serializer):
+    quantity = serializers.DecimalField(
+        max_digits=12, decimal_places=3, min_value=Decimal("0.001")
+    )
 
 
 class LineVoidSerializer(serializers.Serializer):

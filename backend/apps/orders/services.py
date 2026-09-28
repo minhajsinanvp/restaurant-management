@@ -288,6 +288,36 @@ def set_line_seat(*, tenant: Tenant, line: OrderLine, seat: str) -> OrderLine:
 
 
 @transaction.atomic
+def set_line_quantity(
+    *, tenant: Tenant, line: OrderLine, quantity: Decimal
+) -> OrderLine:
+    """Change qty on an unbilled active line (POS +/-)."""
+    if line.tenant_id != tenant.id:
+        raise ValueError("Line tenant mismatch")
+    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+        raise ValueError("Order is closed")
+    if line.status == OrderLine.Status.VOID:
+        raise ValueError("Cannot change qty on a voided line")
+    if line.invoice_id:
+        raise ValueError("Cannot change qty on a billed line")
+    qty = Decimal(str(quantity))
+    if qty <= 0:
+        raise ValueError("quantity must be > 0")
+    if qty == line.quantity:
+        return line
+
+    assert_menu_qty_available(
+        tenant=tenant,
+        menu_item=line.menu_item,
+        quantity=qty,
+        exclude_order_line_ids={line.id},
+    )
+    line.quantity = qty
+    line.save(update_fields=["quantity", "updated_at"])
+    return line
+
+
+@transaction.atomic
 def create_invoice_from_order(
     *,
     tenant: Tenant,

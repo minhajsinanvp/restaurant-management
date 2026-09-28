@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
+import { formatDateTime } from "@/lib/datetime";
 import { staffLabel } from "@/lib/staffLabel";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
 
@@ -348,17 +349,10 @@ export default function SuperadminPrinterPage() {
 }
 
 function format12h(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTime(iso, iso, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    second: "2-digit",
+  });
 }

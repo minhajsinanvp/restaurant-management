@@ -38,7 +38,7 @@ POST /api/v1/orders/lines/<id>/seat/
 
 ## POS
 
-- Optional seat chips when adding / on line
+- Optional seat chips when adding — **A…N from table capacity** (2 seats → A, B only; takeaway → No seat only)
 - Select unbilled lines (or Bill seat X) → Open bill → pay → close
 - Remaining unbilled lines stay on ticket; can bill again
 

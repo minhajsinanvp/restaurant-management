@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/pos/api";
+import { formatDateTime } from "@/lib/datetime";
 import { usePosSession } from "@/lib/pos/usePosSession";
 
 type Receipt = {
@@ -143,7 +144,7 @@ export default function ReceiptPage() {
             {receipt.order_number ? <div>Order {receipt.order_number}</div> : null}
             {receipt.table_label ? <div>Table {receipt.table_label}</div> : null}
             {receipt.closed_at ? (
-              <div>{new Date(receipt.closed_at).toLocaleString()}</div>
+              <div>{formatDateTime(receipt.closed_at)}</div>
             ) : null}
             <div>Status {receipt.status}</div>
           </div>

@@ -11,6 +11,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatDateTime } from "@/lib/datetime";
 
 type ReceiveLineDraft = {
   key: string;
@@ -80,14 +81,6 @@ function newLine(item?: StockItem | null): ReceiveLineDraft {
   };
 }
 
-function formatWhen(iso: string) {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
-
 export default function ReceivePage() {
   const router = useRouter();
   const session = useAdminSession();
@@ -99,6 +92,7 @@ export default function ReceivePage() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [detail, setDetail] = useState<ReceiveRow | null>(null);
 
   const [purchaseOrderId, setPurchaseOrderId] = useState("");
   const [supplierId, setSupplierId] = useState("");
@@ -236,11 +230,27 @@ export default function ReceivePage() {
   }
 
   function openAdd() {
+    setDetail(null);
     setFormOpen(true);
   }
 
   function closeForm() {
     setFormOpen(false);
+  }
+
+  async function openDetail(row: ReceiveRow) {
+    setFormOpen(false);
+    setDetail(row);
+    try {
+      const fresh = await api<ReceiveRow>(`/inventory/receives/${row.id}/`);
+      setDetail(fresh);
+    } catch {
+      /* keep list snapshot */
+    }
+  }
+
+  function closeDetail() {
+    setDetail(null);
   }
 
   const lineItemOptions = selectedPo
@@ -497,7 +507,21 @@ export default function ReceivePage() {
         ) : (
           <div className="admin-card-grid admin-doc-card-grid" role="list" aria-label="Recent receives">
             {rows.map((r) => (
-              <article key={r.id} className="admin-entity-card admin-doc-card" data-status="active" role="listitem">
+              <article
+                key={r.id}
+                className={`admin-entity-card admin-doc-card is-clickable${detail?.id === r.id ? " is-selected" : ""}`}
+                data-status="active"
+                role="button"
+                tabIndex={0}
+                aria-label={`Open ${r.number}`}
+                onClick={() => void openDetail(r)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void openDetail(r);
+                  }
+                }}
+              >
                 <div className="admin-entity-card-top">
                   <span className="admin-entity-card-icon" aria-hidden="true">
                     <AdminIcon name="receive" />
@@ -512,7 +536,7 @@ export default function ReceivePage() {
                     {r.supplier_name || "No supplier"}
                   </span>
                   <span className="admin-entity-card-meta">
-                    {formatWhen(r.received_at)}
+                    {formatDateTime(r.received_at)}
                     {r.purchase_order_number ? ` · ${r.purchase_order_number}` : ""}
                     {r.reference ? ` · ${r.reference}` : ""}
                   </span>
@@ -529,11 +553,82 @@ export default function ReceivePage() {
                     {r.lines.length > 3 ? <li>+{r.lines.length - 3} more</li> : null}
                   </ul>
                 </div>
+                <div className="admin-entity-card-actions">
+                  <span className="admin-entity-card-note">View details</span>
+                </div>
               </article>
             ))}
           </div>
         )}
       </section>
+
+      <AdminDrawer
+        open={Boolean(detail)}
+        title={detail ? detail.number : "Receive"}
+        onClose={closeDetail}
+        wide
+      >
+        {detail ? (
+          <div className="admin-detail-block">
+            <div className="admin-detail-status">
+              <span className="admin-status" data-status="active">Received</span>
+              <span className="muted">
+                {detail.line_count} line{detail.line_count === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="admin-detail-grid">
+              <div className="admin-detail-field">
+                <span>Supplier</span>
+                <strong>{detail.supplier_name || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Branch</span>
+                <strong>{detail.branch_name || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Received</span>
+                <strong>{formatDateTime(detail.received_at)}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Purchase order</span>
+                <strong>{detail.purchase_order_number || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Reference</span>
+                <strong>{detail.reference || "—"}</strong>
+              </div>
+              <div className="admin-detail-field">
+                <span>Estimated total</span>
+                <strong>
+                  {detail.estimated_total !== "0.00" ? `₹${detail.estimated_total}` : "—"}
+                </strong>
+              </div>
+              {detail.notes ? (
+                <div className="admin-detail-field admin-detail-field--full">
+                  <span>Notes</span>
+                  <strong>{detail.notes}</strong>
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <h3 style={{ margin: "0 0 0.55rem", fontSize: "0.92rem" }}>Lines</h3>
+              <ul className="admin-detail-lines">
+                {detail.lines.map((l) => (
+                  <li key={l.id}>
+                    <span>
+                      <strong>{l.stock_item_name}</strong>
+                      <span className="muted">
+                        {l.stock_item_sku} · +{l.qty} {l.stock_item_unit}
+                      </span>
+                    </span>
+                    <strong>{l.unit_cost != null ? `₹${l.unit_cost}` : "—"}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : null}
+      </AdminDrawer>
     </AdminShell>
   );
 }

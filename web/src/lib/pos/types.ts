@@ -38,6 +38,8 @@ export type Order = {
   status: string;
   table: string | null;
   table_label: string;
+  /** Table seat count when dine-in; null for takeaway. */
+  table_capacity?: number | null;
   invoice: string | null;
   lines: OrderLine[];
 };

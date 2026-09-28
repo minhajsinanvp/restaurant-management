@@ -180,20 +180,48 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <header className="admin-header">
         <div className="admin-topbar">
           <Link href="/admin" className="admin-brand" aria-label="MeelMate admin home">
-            <Image src={brand.logoSrc} alt="" width={38} height={38} />
-            <strong>{brand.name}</strong><span className="admin-brand-tag">ADMIN</span>
+            <span className="admin-brand-mark" aria-hidden="true">
+              <Image src={brand.logoSrc} alt="" width={40} height={40} />
+            </span>
+            <span className="admin-brand-copy">
+              <strong>{brand.name}</strong>
+              <span className="admin-brand-tag">Admin</span>
+            </span>
           </Link>
-          <div className="admin-workspace"><AdminIcon name="restaurant" /><span>{session.ready ? session.slug || "Restaurant workspace" : "Loading workspace…"}</span></div>
+          <div className="admin-workspace" title={session.ready ? session.slug || "Restaurant workspace" : "Loading workspace…"}>
+            <span className="admin-workspace-icon" aria-hidden="true">
+              <AdminIcon name="restaurant" />
+            </span>
+            <span className="admin-workspace-copy">
+              <small>Workspace</small>
+              <span>{session.ready ? session.slug || "Restaurant workspace" : "Loading…"}</span>
+            </span>
+          </div>
           <div className="admin-utilities">
             <PrintAgentBadge />
             <Link href="/admin/account" className="admin-profile" aria-label="Your account">
               <span className="admin-avatar">{session.ready ? staffLabel(session.user).slice(0, 1).toUpperCase() : "•"}</span>
-              <span className="admin-profile-name">{session.ready ? staffLabel(session.user) : "…"}<small>My account</small></span>
+              <span className="admin-profile-name">
+                {session.ready ? staffLabel(session.user) : "…"}
+                <small>My account</small>
+              </span>
             </Link>
-            <button type="button" className="admin-signout" onClick={() => void logout()} aria-label="Sign out" title="Sign out"><AdminIcon name="logout" /></button>
+            <button type="button" className="admin-signout" onClick={() => void logout()} aria-label="Sign out" title="Sign out">
+              <AdminIcon name="logout" />
+            </button>
           </div>
-          <button ref={toggleRef} type="button" className="admin-nav-toggle" aria-label={navOpen ? "Close navigation" : "Open navigation"} title={navOpen ? "Close navigation" : "Open navigation"} aria-expanded={navOpen} aria-controls="admin-navigation" onClick={() => setNavOpen((open) => !open)}>
-            <AdminIcon name={navOpen ? "close" : "bars"} /><span>{navOpen ? "Close" : "Menu"}</span>
+          <button
+            ref={toggleRef}
+            type="button"
+            className="admin-nav-toggle"
+            aria-label={navOpen ? "Close navigation" : "Open navigation"}
+            title={navOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={navOpen}
+            aria-controls="admin-navigation"
+            onClick={() => setNavOpen((open) => !open)}
+          >
+            <AdminIcon name={navOpen ? "close" : "bars"} />
+            <span>{navOpen ? "Close" : "Menu"}</span>
           </button>
         </div>
         <div
@@ -254,9 +282,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <LowStockBanner />
       <main id="admin-content" className="main" tabIndex={-1}>
         <header className="admin-page-heading">
-          <p className="admin-page-kicker">{activeGroup.label}</p>
-          <h1>{activePage.label}</h1>
-          <p>{pageDescriptions[activePage.href]}</p>
+          <span className="admin-page-heading-icon" aria-hidden="true">
+            <AdminIcon name={activePage.icon} />
+          </span>
+          <div className="admin-page-heading-copy">
+            <p className="admin-page-kicker">{activeGroup.label}</p>
+            <h1>{activePage.label}</h1>
+            <p>{pageDescriptions[activePage.href]}</p>
+          </div>
         </header>
         <div className={`admin-page-content admin-page-${activePage.href.split("/").pop() || "overview"}`}>{children}</div>
       </main>

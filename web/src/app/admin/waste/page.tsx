@@ -11,6 +11,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatDateTime } from "@/lib/datetime";
 
 const CATEGORIES = [
   { value: "expired", label: "Expired" },
@@ -47,14 +48,6 @@ function todayLocal() {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-
-function formatWhen(iso: string) {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
 }
 
 export default function WastePage() {
@@ -241,7 +234,7 @@ export default function WastePage() {
                       {" "}
                       · {r.qty} {r.stock_item_unit} · {r.category || "—"} ·{" "}
                       {r.currency_code} {r.estimated_cost}
-                      {r.notes ? ` · ${r.notes}` : ""} · {formatWhen(r.created_at)}
+                      {r.notes ? ` · ${r.notes}` : ""} · {formatDateTime(r.created_at)}
                     </span>
                   </span>
                 </li>

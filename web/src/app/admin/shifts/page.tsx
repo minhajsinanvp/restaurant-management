@@ -7,6 +7,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { formatDateTime } from "@/lib/datetime";
 
 type StaffShift = {
   id: string;
@@ -19,14 +20,6 @@ type StaffShift = {
   duration_seconds: number | null;
   source: string;
 };
-
-function formatWhen(iso: string) {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
 
 function formatDuration(sec: number | null) {
   if (sec == null) return "—";
@@ -93,7 +86,7 @@ export default function ShiftsPage() {
                   <strong>{s.user_username || s.user_email}</strong>
                   <span className="muted">
                     {" "}
-                    · {s.user_role} · since {formatWhen(s.clocked_in_at)}
+                    · {s.user_role} · since {formatDateTime(s.clocked_in_at)}
                   </span>
                 </span>
                 <span className="muted">open</span>
@@ -119,9 +112,9 @@ export default function ShiftsPage() {
                   <strong>{s.user_username || s.user_email}</strong>
                   <span className="muted">
                     {" "}
-                    · {formatWhen(s.clocked_in_at)}
+                    · {formatDateTime(s.clocked_in_at)}
                     {s.clocked_out_at
-                      ? ` → ${formatWhen(s.clocked_out_at)}`
+                      ? ` → ${formatDateTime(s.clocked_out_at)}`
                       : ""}
                   </span>
                 </span>
