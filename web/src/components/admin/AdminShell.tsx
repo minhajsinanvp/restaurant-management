@@ -14,15 +14,62 @@ import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
 import { AdminIcon, type AdminIconName } from "./AdminIcon";
 
-type NavGroup = { label: string; icon: AdminIconName; links: { label: string; href: string }[] };
+type NavLink = { label: string; href: string; icon: AdminIconName };
+type NavGroup = { label: string; icon: AdminIconName; links: NavLink[] };
 const navGroups: NavGroup[] = [
-  { label: "Overview", icon: "overview", links: [{ label: "Setup", href: "/admin" }] },
-  { label: "Restaurant", icon: "restaurant", links: [{ label: "Tables", href: "/admin/tables" }, { label: "Reservations", href: "/admin/reservations" }, { label: "Branches", href: "/admin/branches" }] },
-  { label: "Menu", icon: "menu", links: [{ label: "Menu management", href: "/admin/menu" }] },
-  { label: "Inventory", icon: "inventory", links: [{ label: "Stock", href: "/admin/inventory" }, { label: "Receive stock", href: "/admin/receive" }, { label: "Suppliers", href: "/admin/suppliers" }, { label: "Purchase orders", href: "/admin/purchase-orders" }, { label: "Transfers", href: "/admin/transfer" }, { label: "Waste", href: "/admin/waste" }] },
-  { label: "Team", icon: "team", links: [{ label: "Staff", href: "/admin/staff" }, { label: "Shifts", href: "/admin/shifts" }] },
-  { label: "Reports", icon: "reports", links: [{ label: "Reports", href: "/admin/reports" }] },
-  { label: "Settings", icon: "settings", links: [{ label: "Tax", href: "/admin/tax" }, { label: "Account", href: "/admin/account" }, { label: "Printer", href: "/admin/printer" }] },
+  {
+    label: "Overview",
+    icon: "overview",
+    links: [{ label: "Setup", href: "/admin", icon: "overview" }],
+  },
+  {
+    label: "Restaurant",
+    icon: "restaurant",
+    links: [
+      { label: "Tables", href: "/admin/tables", icon: "restaurant" },
+      { label: "Reservations", href: "/admin/reservations", icon: "calendar" },
+      { label: "Branches", href: "/admin/branches", icon: "link" },
+    ],
+  },
+  {
+    label: "Menu",
+    icon: "menu",
+    links: [{ label: "Menu management", href: "/admin/menu", icon: "menu" }],
+  },
+  {
+    label: "Inventory",
+    icon: "inventory",
+    links: [
+      { label: "Stock", href: "/admin/inventory", icon: "inventory" },
+      { label: "Receive stock", href: "/admin/receive", icon: "receive" },
+      { label: "Suppliers", href: "/admin/suppliers", icon: "team" },
+      { label: "Purchase orders", href: "/admin/purchase-orders", icon: "download" },
+      { label: "Transfers", href: "/admin/transfer", icon: "transfer" },
+      { label: "Waste", href: "/admin/waste", icon: "trash" },
+    ],
+  },
+  {
+    label: "Team",
+    icon: "team",
+    links: [
+      { label: "Staff", href: "/admin/staff", icon: "team" },
+      { label: "Shifts", href: "/admin/shifts", icon: "calendar" },
+    ],
+  },
+  {
+    label: "Reports",
+    icon: "reports",
+    links: [{ label: "Reports", href: "/admin/reports", icon: "reports" }],
+  },
+  {
+    label: "Settings",
+    icon: "settings",
+    links: [
+      { label: "Tax", href: "/admin/tax", icon: "settings" },
+      { label: "Account", href: "/admin/account", icon: "lock" },
+      { label: "Printer", href: "/admin/printer", icon: "power" },
+    ],
+  },
 ];
 
 const pageDescriptions: Record<string, string> = {
@@ -109,27 +156,34 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <div id="admin-navigation" className={`admin-navigation${navOpen ? " is-open" : ""}`}>
           <nav className="admin-primary-nav" aria-label="Main navigation">
             {navGroups.map((group) => (
-              <div className="admin-nav-group" key={group.label}>
-                <Link href={group.links[0].href} className={`admin-nav-link${activeGroup === group ? " is-active" : ""}`} aria-current={activeGroup === group ? "true" : undefined}>
-                  <AdminIcon name={group.icon} /><span>{group.label}</span>
-                </Link>
+              <section className={`admin-nav-group${activeGroup === group ? " is-current" : ""}`} key={group.label} aria-labelledby={`admin-nav-${group.label.toLowerCase()}`}>
+                <h2 className="admin-nav-heading" id={`admin-nav-${group.label.toLowerCase()}`}>
+                  <span className="admin-nav-heading-icon"><AdminIcon name={group.icon} /></span>
+                  <span>{group.label}</span>
+                </h2>
                 <div className="admin-group-links">
-                  {group.links.map((link) => <Link key={link.href} href={link.href} className={matchesRoute(pathname, link.href) ? "is-active" : ""} aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}>{link.label}</Link>)}
+                  {group.links.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      className={`admin-nav-link${matchesRoute(pathname, link.href) ? " is-active" : ""}`}
+                      aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}
+                    >
+                      <span className="admin-nav-icon"><AdminIcon name={link.icon} /></span>
+                      <span className="admin-nav-label">{link.label}</span>
+                    </Link>
+                  ))}
                 </div>
-              </div>
+              </section>
             ))}
-          </nav>
-          <nav className="admin-secondary-nav" aria-label={`${activeGroup.label} navigation`}>
-            <span className="admin-section-label">{activeGroup.label}</span>
-            {activeGroup.links.map((link) => <Link key={link.href} href={link.href} className={matchesRoute(pathname, link.href) ? "is-active" : ""} aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}>{link.label}</Link>)}
           </nav>
         </div>
       </header>
       <LowStockBanner />
       <main id="admin-content" className="main" tabIndex={-1}>
         <header className="admin-page-heading">
-          <div className="admin-breadcrumb">Workspace <span>/</span> {activeGroup.label}</div>
-          <div className="admin-page-title"><span className="admin-page-symbol"><AdminIcon name={activeGroup.icon} /></span><h1>{activePage.label}</h1></div>
+          <p className="admin-page-kicker">{activeGroup.label}</p>
+          <h1>{activePage.label}</h1>
           <p>{pageDescriptions[activePage.href]}</p>
         </header>
         <div className={`admin-page-content admin-page-${activePage.href.split("/").pop() || "overview"}`}>{children}</div>
