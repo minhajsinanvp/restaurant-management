@@ -28,6 +28,10 @@ class CatalogApiTests(TestCase):
         names = {c["name"] for c in res.data["data"]}
         self.assertIn("Starters", names)
         self.assertIn("Mains", names)
+        # Kerala seed attaches bundled category images by default
+        starters = next(c for c in res.data["data"] if c["name"] == "Starters")
+        self.assertIsNotNone(starters["image_url"])
+        self.assertIn("/media/", starters["image_url"])
 
     def test_list_items_with_variants(self):
         res = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
@@ -153,3 +157,57 @@ class CatalogApiTests(TestCase):
         self.assertEqual(again.status_code, 201)
         self.assertTrue(again.data["data"]["is_active"])
         self.assertEqual(again.data["data"]["price"], "130.00")
+
+    def test_category_image_upload_and_clear(self):
+        from io import BytesIO
+
+        from django.contrib.auth import get_user_model
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from rest_framework.authtoken.models import Token
+
+        from apps.catalog.models import Category
+
+        User = get_user_model()
+        owner = User.objects.get(email="owner@cafe.test")
+        token = Token.objects.create(user=owner)
+        auth = {
+            "HTTP_X_TENANT_SLUG": "cafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
+        cat = Category.objects.for_tenant(self.tenant).get(slug="starters")
+
+        listed = self.client.get(
+            "/api/v1/catalog/categories/", HTTP_X_TENANT_SLUG="cafe"
+        )
+        row = next(c for c in listed.data["data"] if c["id"] == str(cat.id))
+        # Kerala seed may already attach a default image
+        self.assertIn("image_url", row)
+
+        buf = BytesIO()
+        Image.new("RGB", (8, 8), (220, 80, 40)).save(buf, format="PNG")
+        upload = SimpleUploadedFile(
+            "starters.png", buf.getvalue(), content_type="image/png"
+        )
+        uploaded = self.client.post(
+            f"/api/v1/catalog/categories/{cat.id}/image/",
+            {"image": upload},
+            format="multipart",
+            **auth,
+        )
+        self.assertEqual(uploaded.status_code, 200, uploaded.data)
+        self.assertTrue(uploaded.data["ok"])
+        self.assertIsNotNone(uploaded.data["data"]["image_url"])
+        self.assertIn("/media/", uploaded.data["data"]["image_url"])
+
+        cat.refresh_from_db()
+        self.assertTrue(cat.image)
+
+        cleared = self.client.delete(
+            f"/api/v1/catalog/categories/{cat.id}/image/",
+            **auth,
+        )
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIsNone(cleared.data["data"]["image_url"])
+        cat.refresh_from_db()
+        self.assertFalse(cat.image)

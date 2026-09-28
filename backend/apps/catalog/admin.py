@@ -10,9 +10,13 @@ class MenuItemVariantInline(admin.TabularInline):
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug", "tenant", "sort_order", "is_active")
+    list_display = ("name", "slug", "tenant", "sort_order", "is_active", "has_image")
     list_filter = ("is_active",)
     search_fields = ("name", "slug")
+
+    @admin.display(boolean=True, description="Image")
+    def has_image(self, obj: Category) -> bool:
+        return bool(obj.image)
 
 
 @admin.register(MenuItem)

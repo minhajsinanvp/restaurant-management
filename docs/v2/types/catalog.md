@@ -14,10 +14,16 @@ Category {
   slug: string              # unique per tenant
   sort_order: int           # lower = first
   is_active: bool
+  image_url: string | null  # absolute URL when set; optional decorative art
   created_at: datetime
   updated_at: datetime
 }
 ```
+
+Category image is **optional**. Guest menu may show it as a category tile; admin/POS never require it.
+Storage: local `MEDIA_ROOT` for now (`catalog/<tenant_id>/categories/<id>.<ext>`).
+Allowed uploads: JPEG / PNG / WebP / GIF, max 2 MiB.
+Default Kerala / sample seed attaches bundled PNGs from `apps/core/seed_assets/categories/` when a category has no image yet (idempotent).
 
 ## MenuItem
 
@@ -66,6 +72,8 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `POST /api/v1/catalog/categories/` — create (auth + tenant)
 - `PATCH /api/v1/catalog/categories/<id>/` — update name / sort_order / is_active
 - `DELETE /api/v1/catalog/categories/<id>/` — soft-deactivate (`is_active=false`)
+- `POST /api/v1/catalog/categories/<id>/image/` — multipart field `image` (auth); replaces prior file
+- `DELETE /api/v1/catalog/categories/<id>/image/` — clear image (auth)
 - `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional
 - `POST /api/v1/catalog/items/` — create (auth + tenant)
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
@@ -84,5 +92,6 @@ Inactive variants omitted from item list payloads. Re-adding same name reactivat
 
 ## Out of this slice
 
-- Kitchen station routing, images, modifiers/addons tree
+- Kitchen station routing, **menu item** images, modifiers/addons tree
+- Object storage (S3) for media — filesystem OK for local/staging
 - Hard delete / purge inactive

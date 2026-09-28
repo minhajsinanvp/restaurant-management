@@ -39,7 +39,10 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Trial provision seeds **Kerala cafe pack** (tables, menu, stock, cashier/kitchen/waiter)
 - CLI: `manage.py seed_kerala_shop --slug <shop>` · Superadmin **Load Kerala demo**
 - Admin edit/delete: PATCH + soft DELETE (`is_active=false`) on categories and items
+- Category optional image: `POST/DELETE .../categories/<id>/image/` (multipart); `image_url` on list
+- Kerala/sample seed attaches bundled category PNGs from `apps/core/seed_assets/categories/`
 - Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
+- Media: `MEDIA_ROOT` / `MEDIA_URL=/media/` (local FileSystemStorage; served when DEBUG)
 
 ## Inventory
 

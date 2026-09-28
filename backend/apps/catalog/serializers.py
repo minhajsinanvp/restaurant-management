@@ -6,6 +6,8 @@ from apps.catalog.models import Category, MenuItem, MenuItemVariant
 
 
 class CategorySerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
     class Meta:
         model = Category
         fields = (
@@ -14,10 +16,20 @@ class CategorySerializer(serializers.ModelSerializer):
             "slug",
             "sort_order",
             "is_active",
+            "image_url",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "slug", "created_at", "updated_at")
+        read_only_fields = ("id", "slug", "image_url", "created_at", "updated_at")
+
+    def get_image_url(self, obj: Category) -> str | None:
+        if not obj.image:
+            return None
+        request = self.context.get("request")
+        url = obj.image.url
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url
 
 
 class CategoryCreateSerializer(serializers.Serializer):
@@ -29,6 +41,10 @@ class CategoryUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=128, required=False)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+
+
+class CategoryImageUploadSerializer(serializers.Serializer):
+    image = serializers.ImageField()
 
 
 class MenuItemVariantSerializer(serializers.ModelSerializer):

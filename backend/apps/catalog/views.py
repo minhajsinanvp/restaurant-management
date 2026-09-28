@@ -9,6 +9,7 @@ from apps.catalog import selectors
 from apps.catalog.models import Category
 from apps.catalog.serializers import (
     CategoryCreateSerializer,
+    CategoryImageUploadSerializer,
     CategorySerializer,
     CategoryUpdateSerializer,
     MenuItemCreateSerializer,
@@ -20,16 +21,22 @@ from apps.catalog.serializers import (
 )
 from apps.catalog.services import (
     add_variant,
+    clear_category_image,
     create_category,
     create_menu_item,
     deactivate_category,
     deactivate_menu_item,
     deactivate_variant,
+    set_category_image,
     update_category,
     update_menu_item,
     update_variant,
 )
 from apps.core.exceptions import envelope, error_envelope
+
+
+def _category_data(cat, request):
+    return CategorySerializer(cat, context={"request": request}).data
 
 
 def _require_tenant(request):
@@ -70,7 +77,12 @@ def categories(request):
     if request.method == "GET":
         qs = selectors.list_categories(tenant)
         return Response(
-            envelope(data=CategorySerializer(qs, many=True).data, request_id=rid)
+            envelope(
+                data=CategorySerializer(
+                    qs, many=True, context={"request": request}
+                ).data,
+                request_id=rid,
+            )
         )
 
     auth_err = _require_auth(request, rid)
@@ -81,7 +93,7 @@ def categories(request):
     ser.is_valid(raise_exception=True)
     cat = create_category(tenant=tenant, **ser.validated_data)
     return Response(
-        envelope(data=CategorySerializer(cat).data, request_id=rid),
+        envelope(data=_category_data(cat, request), request_id=rid),
         status=status.HTTP_201_CREATED,
     )
 
@@ -106,7 +118,7 @@ def category_detail(request, category_id):
 
     if request.method == "DELETE":
         cat = deactivate_category(tenant=tenant, category=cat)
-        return Response(envelope(data=CategorySerializer(cat).data, request_id=rid))
+        return Response(envelope(data=_category_data(cat, request), request_id=rid))
 
     ser = CategoryUpdateSerializer(data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
@@ -122,7 +134,49 @@ def category_detail(request, category_id):
             error_envelope(code="catalog_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
-    return Response(envelope(data=CategorySerializer(cat).data, request_id=rid))
+    return Response(envelope(data=_category_data(cat, request), request_id=rid))
+
+
+@api_view(["POST", "DELETE"])
+@permission_classes([AllowAny])
+def category_image(request, category_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    cat = selectors.get_category(tenant, category_id)
+    if cat is None:
+        return Response(
+            error_envelope(code="not_found", message="Category not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "DELETE":
+        try:
+            cat = clear_category_image(tenant=tenant, category=cat)
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(envelope(data=_category_data(cat, request), request_id=rid))
+
+    ser = CategoryImageUploadSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        cat = set_category_image(
+            tenant=tenant, category=cat, image=ser.validated_data["image"]
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=_category_data(cat, request), request_id=rid))
 
 
 @api_view(["GET", "POST"])

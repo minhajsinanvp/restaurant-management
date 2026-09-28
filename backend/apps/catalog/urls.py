@@ -9,6 +9,11 @@ urlpatterns = [
         views.category_detail,
         name="catalog-category-detail",
     ),
+    path(
+        "categories/<uuid:category_id>/image/",
+        views.category_image,
+        name="catalog-category-image",
+    ),
     path("items/", views.menu_items, name="catalog-items"),
     path("items/<uuid:item_id>/", views.menu_item_detail, name="catalog-item-detail"),
     path(

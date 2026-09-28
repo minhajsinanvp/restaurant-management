@@ -7,7 +7,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
-import { api, ApiError } from "@/lib/admin/api";
+import { api, apiUpload, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
 
@@ -62,6 +62,9 @@ export default function MenuPage() {
 
   const [catName, setCatName] = useState("");
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catImageFile, setCatImageFile] = useState<File | null>(null);
+  const [catImagePreview, setCatImagePreview] = useState<string | null>(null);
+  const [catClearImage, setCatClearImage] = useState(false);
 
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
@@ -133,6 +136,20 @@ export default function MenuPage() {
   function resetCatForm() {
     setEditingCatId(null);
     setCatName("");
+    setCatImageFile(null);
+    setCatImagePreview(null);
+    setCatClearImage(false);
+  }
+
+  function onCatImagePick(file: File | null) {
+    setCatClearImage(false);
+    setCatImageFile(file);
+    if (!file) {
+      setCatImagePreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setCatImagePreview(url);
   }
 
   async function saveCategory(e: FormEvent) {
@@ -140,17 +157,28 @@ export default function MenuPage() {
     setBusy(true);
     setError(null);
     try {
+      let categoryId = editingCatId;
       if (editingCatId) {
         await api(`/catalog/categories/${editingCatId}/`, {
           method: "PATCH",
           body: { name: catName.trim() },
         });
       } else {
-        await api("/catalog/categories/", {
+        const created = await api<Category>("/catalog/categories/", {
           method: "POST",
           body: { name: catName.trim(), sort_order: categories.length },
         });
+        categoryId = created.id;
       }
+
+      if (categoryId && catClearImage && !catImageFile) {
+        await api(`/catalog/categories/${categoryId}/image/`, { method: "DELETE" });
+      } else if (categoryId && catImageFile) {
+        const formData = new FormData();
+        formData.append("image", catImageFile);
+        await apiUpload(`/catalog/categories/${categoryId}/image/`, { formData });
+      }
+
       resetCatForm();
       await load();
     } catch (err) {
@@ -181,6 +209,9 @@ export default function MenuPage() {
     setMenuTab("categories");
     setEditingCatId(cat.id);
     setCatName(cat.name);
+    setCatImageFile(null);
+    setCatImagePreview(cat.image_url || null);
+    setCatClearImage(false);
     document.getElementById("cat")?.focus({ preventScroll: true });
   }
 
@@ -372,6 +403,16 @@ export default function MenuPage() {
                   flexWrap: "wrap",
                 }}
               >
+                {c.image_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={c.image_url}
+                    alt=""
+                    className="admin-category-thumb"
+                  />
+                ) : (
+                  <span className="admin-category-thumb admin-category-thumb-empty" aria-hidden="true" />
+                )}
                 <strong>{c.name}</strong>
                 <span className="muted">· {c.slug}</span>
                 <AdminAction
@@ -404,6 +445,43 @@ export default function MenuPage() {
                 onChange={(e) => setCatName(e.target.value)}
                 required
               />
+            </div>
+            <div className="field">
+              <label htmlFor="cat-image">Image (optional)</label>
+              {catImagePreview ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={catImagePreview}
+                  alt=""
+                  className="admin-category-preview"
+                />
+              ) : null}
+              <input
+                id="cat-image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={busy}
+                onChange={(e) => onCatImagePick(e.target.files?.[0] ?? null)}
+              />
+              <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
+                JPEG, PNG, WebP or GIF · max 2 MB. Shown on guest menu categories.
+              </p>
+              {catImagePreview || catClearImage ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setCatImageFile(null);
+                    setCatImagePreview(null);
+                    setCatClearImage(Boolean(editingCatId));
+                    const input = document.getElementById("cat-image") as HTMLInputElement | null;
+                    if (input) input.value = "";
+                  }}
+                  icon="close"
+                  label={catClearImage ? "Image will be removed on save" : "Remove image"}
+                />
+              ) : null}
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <AdminAction

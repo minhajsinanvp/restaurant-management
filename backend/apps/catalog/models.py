@@ -6,11 +6,24 @@ from django.db import models
 from apps.core.models import TenantAwareModel
 
 
+def category_image_upload_to(instance: "Category", filename: str) -> str:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
+    if ext not in ("jpg", "jpeg", "png", "webp", "gif"):
+        ext = "jpg"
+    return f"catalog/{instance.tenant_id}/categories/{instance.id}.{ext}"
+
+
 class Category(TenantAwareModel):
     name = models.CharField(max_length=128)
     slug = models.SlugField(max_length=128)
     sort_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    image = models.ImageField(
+        upload_to=category_image_upload_to,
+        blank=True,
+        null=True,
+        max_length=512,
+    )
 
     class Meta:
         ordering = ["sort_order", "name"]

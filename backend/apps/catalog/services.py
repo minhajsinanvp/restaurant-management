@@ -98,6 +98,43 @@ def deactivate_category(*, tenant: Tenant, category: Category) -> Category:
     return update_category(tenant=tenant, category=category, is_active=False)
 
 
+CATEGORY_IMAGE_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB
+CATEGORY_IMAGE_CONTENT_TYPES = frozenset(
+    {
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+    }
+)
+
+
+def set_category_image(*, tenant: Tenant, category: Category, image) -> Category:
+    if category.tenant_id != tenant.id:
+        raise ValueError("Category belongs to another tenant")
+    content_type = getattr(image, "content_type", "") or ""
+    if content_type not in CATEGORY_IMAGE_CONTENT_TYPES:
+        raise ValueError("Image must be JPEG, PNG, WebP, or GIF")
+    size = getattr(image, "size", None)
+    if size is not None and size > CATEGORY_IMAGE_MAX_BYTES:
+        raise ValueError("Image must be 2 MB or smaller")
+    if category.image:
+        category.image.delete(save=False)
+    category.image = image
+    category.save(update_fields=["image", "updated_at"])
+    return category
+
+
+def clear_category_image(*, tenant: Tenant, category: Category) -> Category:
+    if category.tenant_id != tenant.id:
+        raise ValueError("Category belongs to another tenant")
+    if category.image:
+        category.image.delete(save=False)
+        category.image = None
+        category.save(update_fields=["image", "updated_at"])
+    return category
+
+
 def update_menu_item(
     *,
     tenant: Tenant,
@@ -233,8 +270,12 @@ def deactivate_variant(*, tenant: Tenant, variant: MenuItemVariant) -> MenuItemV
 
 def seed_sample_menu(tenant: Tenant) -> Category:
     """Small demo menu for trial onboarding."""
+    from apps.core.category_seed_images import ensure_category_seed_image
+
     starters = create_category(tenant=tenant, name="Starters", sort_order=1)
     mains = create_category(tenant=tenant, name="Mains", sort_order=2)
+    ensure_category_seed_image(starters)
+    ensure_category_seed_image(mains)
     create_menu_item(
         tenant=tenant,
         category=starters,

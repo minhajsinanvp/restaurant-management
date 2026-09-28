@@ -548,8 +548,10 @@
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.
 - POS floor New takeaway + strip; ticket at `/ticket/[orderId]`.
 
-## 2026-09-28 — Stock item edit / soft-delete
+## 2026-09-28 — Category image upload
 
-- `PATCH/DELETE /inventory/items/<id>/` — update name, unit, reorder_level, cost_per_unit; DELETE sets `is_active=false`.
-- Qty changes stay on Adjust (not via PATCH).
-- Admin Inventory: Edit / Remove on stock table; unit stays a dropdown.
+- Optional `Category.image` (ImageField); API exposes `image_url`.
+- `POST/DELETE /catalog/categories/<id>/image/` — multipart `image`; JPEG/PNG/WebP/GIF ≤2MB.
+- Local `MEDIA_ROOT` + `/media/` when DEBUG. Admin Menu: optional file on category form.
+- Kerala seed attaches bundled PNGs (`apps/core/seed_assets/categories/`) when image empty.
+- Types: `docs/v2/types/catalog.md`. Item images still out of slice.

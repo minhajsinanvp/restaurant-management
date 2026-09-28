@@ -331,8 +331,29 @@
 }
 .admin-shell .admin-workbench .admin-menu-categories, .admin-shell .admin-workbench .admin-menu-items { border-top: 0; }
 .admin-menu-categories ul > li { padding: .75rem 0; border-bottom: 1px solid var(--line); }
-.admin-menu-categories ul > li strong { flex: 1 1 100%; font-size: .85rem; }
+.admin-menu-categories ul > li strong { flex: 1 1 auto; font-size: .85rem; }
 .admin-menu-categories ul > li .muted { flex: 1; }
+.admin-category-thumb {
+  width: 2.25rem;
+  height: 2.25rem;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: 0 0 auto;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.admin-category-thumb-empty {
+  display: inline-block;
+  border: 1px dashed color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.admin-category-preview {
+  display: block;
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  border-radius: 8px;
+  margin: 0 0 .55rem;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
 .admin-menu-variants form { max-width: 520px; }
 .admin-shell .admin-settings-section { display: grid; grid-template-columns: minmax(240px, .7fr) minmax(280px, 1fr); gap: .5rem 3rem; }
 .admin-settings-section > h2, .admin-settings-section > p { grid-column: 1; }

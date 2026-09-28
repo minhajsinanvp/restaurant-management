@@ -8,6 +8,7 @@ from django.utils.text import slugify
 from apps.catalog.models import Category, MenuItem
 from apps.catalog.services import add_variant, create_category, create_menu_item
 from apps.core.branch_services import ensure_default_branch
+from apps.core.category_seed_images import ensure_category_seed_image
 from apps.core.models import Tenant, User
 from apps.core.tax_services import seed_tax_profiles
 from apps.inventory.models import StockItem, Supplier
@@ -21,9 +22,12 @@ DEMO_STAFF_PASSWORD = "pass12345"
 def _category(tenant: Tenant, name: str, sort_order: int) -> Category:
     slug = slugify(name)
     obj = Category.objects.filter(tenant=tenant, slug=slug).first()
-    if obj:
-        return obj
-    return create_category(tenant=tenant, name=name, slug=slug, sort_order=sort_order)
+    if obj is None:
+        obj = create_category(
+            tenant=tenant, name=name, slug=slug, sort_order=sort_order
+        )
+    ensure_category_seed_image(obj)
+    return obj
 
 
 def _item(

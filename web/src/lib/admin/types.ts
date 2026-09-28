@@ -15,6 +15,7 @@ export type Category = {
   slug: string;
   sort_order: number;
   is_active: boolean;
+  image_url?: string | null;
 };
 
 export type MenuItem = {
