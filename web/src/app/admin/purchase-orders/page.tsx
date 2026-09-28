@@ -46,12 +46,29 @@ type PurchaseOrder = {
   created_at: string;
 };
 
-function newLine(stockId = ""): LineDraft {
+function suggestReorderQty(item: StockItem) {
+  const onHand = Number.parseFloat(item.qty_on_hand) || 0;
+  const reorder = Number.parseFloat(item.reorder_level) || 0;
+  const deficit = reorder - onHand;
+  if (deficit > 0) return String(deficit);
+  return "";
+}
+
+function defaultsForItem(item: StockItem | undefined): Pick<LineDraft, "qty_ordered" | "unit_cost"> {
+  if (!item) return { qty_ordered: "", unit_cost: "" };
+  return {
+    qty_ordered: suggestReorderQty(item),
+    unit_cost: item.cost_per_unit ?? "",
+  };
+}
+
+function newLine(item?: StockItem | null): LineDraft {
+  const defaults = defaultsForItem(item || undefined);
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    stock_item_id: stockId,
-    qty_ordered: "",
-    unit_cost: "",
+    stock_item_id: item?.id || "",
+    qty_ordered: defaults.qty_ordered,
+    unit_cost: defaults.unit_cost,
   };
 }
 
@@ -81,6 +98,12 @@ export default function PurchaseOrdersPage() {
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<LineDraft[]>([newLine()]);
 
+  const itemsById = useMemo(() => {
+    const map = new Map<string, StockItem>();
+    for (const item of items) map.set(item.id, item);
+    return map;
+  }, [items]);
+
   const openRows = useMemo(
     () => rows.filter((r) => r.status === "ordered" || r.status === "partial"),
     [rows],
@@ -101,7 +124,7 @@ export default function PurchaseOrdersPage() {
       setSupplierId((prev) => prev || vendorList[0]?.id || "");
       setLines((prev) => {
         if (prev.length === 1 && !prev[0].stock_item_id && stock[0]) {
-          return [{ ...prev[0], stock_item_id: stock[0].id }];
+          return [newLine(stock[0])];
         }
         return prev;
       });
@@ -172,7 +195,7 @@ export default function PurchaseOrdersPage() {
       setExpectedAt("");
       setReference("");
       setNotes("");
-      setLines([newLine(items[0]?.id || "")]);
+      setLines([newLine(items[0] || null)]);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Create failed");
@@ -285,7 +308,9 @@ export default function PurchaseOrdersPage() {
           </div>
 
           <h3 style={{ marginTop: "1rem" }}>Lines</h3>
-          {lines.map((line) => (
+          {lines.map((line) => {
+            const selected = itemsById.get(line.stock_item_id);
+            return (
             <div
               key={line.key}
               className="grid-2"
@@ -295,17 +320,30 @@ export default function PurchaseOrdersPage() {
                 <label>Stock item</label>
                 <select
                   value={line.stock_item_id}
-                  onChange={(e) =>
-                    updateLine(line.key, { stock_item_id: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const item = itemsById.get(e.target.value);
+                    updateLine(line.key, {
+                      stock_item_id: e.target.value,
+                      ...defaultsForItem(item),
+                    });
+                  }}
                   disabled={busy}
                 >
                   {items.map((i) => (
                     <option key={i.id} value={i.id}>
-                      {i.name} ({i.sku}) · {i.unit}
+                      {i.name} ({i.sku}) · {i.qty_on_hand}/{i.reorder_level} {i.unit}
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="field">
+                <label>Unit</label>
+                <input
+                  value={selected?.unit || ""}
+                  readOnly
+                  disabled
+                  aria-label="Unit (from stock item)"
+                />
               </div>
               <div className="field">
                 <label>Qty ordered</label>
@@ -315,18 +353,20 @@ export default function PurchaseOrdersPage() {
                     updateLine(line.key, { qty_ordered: e.target.value })
                   }
                   inputMode="decimal"
+                  placeholder={selected ? `e.g. to reach ${selected.reorder_level}` : undefined}
                   disabled={busy}
                   required
                 />
               </div>
               <div className="field">
-                <label>Unit cost (optional)</label>
+                <label>Unit cost</label>
                 <input
                   value={line.unit_cost}
                   onChange={(e) =>
                     updateLine(line.key, { unit_cost: e.target.value })
                   }
                   inputMode="decimal"
+                  placeholder={selected?.cost_per_unit ? undefined : "optional"}
                   disabled={busy}
                 />
               </div>
@@ -345,13 +385,14 @@ export default function PurchaseOrdersPage() {
                 ) : null}
               </div>
             </div>
-          ))}
+            );
+          })}
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
             <AdminAction
               type="button"
               className="btn btn-ghost"
               disabled={busy}
-              onClick={() => setLines((prev) => [...prev, newLine(items[0]?.id || "")])}
+              onClick={() => setLines((prev) => [...prev, newLine(items[0] || null)])}
               icon="plus"
               label="Add line"
             />

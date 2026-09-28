@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -123,78 +124,73 @@ export default function TablesPage() {
           <h2>Floor plan</h2>
           <p className="muted">Floor seats for POS. Blocked tables cannot open tickets.</p>
           {error ? <div className="error">{error}</div> : null}
-          <div className="admin-table-region">
-            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-            <div className="admin-table-scroll" role="region" aria-label="Restaurant tables" tabIndex={0}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Code</th>
-                    <th>Name</th>
-                    <th>Seats</th>
-                    <th>Status</th>
-                    <th className="admin-actions-heading">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((t) => (
-                    <tr key={t.id}>
-                      <td>
-                        <strong>{t.code}</strong>
-                      </td>
-                      <td>{t.display_name}</td>
-                      <td>{t.capacity}</td>
-                      <td><span className="admin-status" data-status={t.status}>{t.status}</span></td>
-                      <td>
-                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                          <AdminAction
-                            type="button"
-                            className="btn btn-ghost"
-                            disabled={busy}
-                            onClick={() => startEdit(t)}
-                            icon="edit"
-                            label={`Edit · ${t.code}`}
-                          />
-                          {t.status === "blocked" ? (
-                            <AdminAction
-                              type="button"
-                              className="btn btn-primary"
-                              disabled={busy}
-                              onClick={() => void setStatus(t.id, "free")}
-                              icon="unlock"
-                              label={`Unblock · ${t.code}`}
-                            />
-                          ) : t.status === "free" || t.status === "reserved" ? (
-                            <AdminAction
-                              type="button"
-                              className="btn btn-ghost"
-                              disabled={busy}
-                              onClick={() => void setStatus(t.id, "blocked")}
-                              icon="block"
-                              label={`Block · ${t.code}`}
-                            />
-                          ) : null}
-                          {t.status !== "occupied" ? (
-                            <AdminAction
-                              type="button"
-                              className="btn btn-danger"
-                              disabled={busy}
-                              onClick={() => void removeTable(t)}
-                              icon="trash"
-                              label={`Remove · ${t.code}`}
-                            />
-                          ) : (
-                            <span className="muted">open ticket</span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {rows.length === 0 ? <tr><td colSpan={5} className="admin-empty">No tables yet. Add your first table to set up the floor.</td></tr> : null}
-                </tbody>
-              </table>
+          {rows.length === 0 ? (
+            <p className="admin-empty">No tables yet. Add your first table to set up the floor.</p>
+          ) : (
+            <div className="admin-floor-grid" role="list" aria-label="Restaurant tables">
+              {rows.map((t) => (
+                <article
+                  key={t.id}
+                  className={`admin-floor-card${editingId === t.id ? " is-editing" : ""}`}
+                  data-status={t.status}
+                  role="listitem"
+                >
+                  <div className="admin-floor-card-top">
+                    <span className="admin-floor-card-icon" aria-hidden="true">
+                      <AdminIcon name="restaurant" />
+                    </span>
+                    <span className="admin-status" data-status={t.status}>{t.status}</span>
+                  </div>
+                  <div className="admin-floor-card-body">
+                    <strong className="admin-floor-card-code">{t.code}</strong>
+                    <span className="admin-floor-card-name">{t.display_name}</span>
+                    <span className="admin-floor-card-meta">{t.capacity} seats</span>
+                  </div>
+                  <div className="admin-floor-card-actions">
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy}
+                      onClick={() => startEdit(t)}
+                      icon="edit"
+                      label={`Edit · ${t.code}`}
+                    />
+                    {t.status === "blocked" ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={() => void setStatus(t.id, "free")}
+                        icon="unlock"
+                        label={`Unblock · ${t.code}`}
+                      />
+                    ) : t.status === "free" || t.status === "reserved" ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void setStatus(t.id, "blocked")}
+                        icon="block"
+                        label={`Block · ${t.code}`}
+                      />
+                    ) : null}
+                    {t.status !== "occupied" ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={busy}
+                        onClick={() => void removeTable(t)}
+                        icon="trash"
+                        label={`Remove · ${t.code}`}
+                      />
+                    ) : (
+                      <span className="admin-floor-card-note">Open ticket</span>
+                    )}
+                  </div>
+                </article>
+              ))}
             </div>
-          </div>
+          )}
         </section>
         <section className="panel">
           <h2>{editingId ? "Edit table" : "Add table"}</h2>

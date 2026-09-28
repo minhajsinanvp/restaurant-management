@@ -32,6 +32,14 @@ def list_stock_items(
     return qs
 
 
+def get_stock_item(
+    tenant: Tenant, item_id: UUID | str, *, branch: Branch | None = None
+) -> StockItem:
+    qs = StockItem.objects.for_tenant(tenant)
+    qs = scope_to_branch(qs, branch)
+    return qs.get(pk=item_id)
+
+
 def list_low_stock(tenant: Tenant, *, branch: Branch | None = None):
     qs = (
         StockItem.objects.for_tenant(tenant)

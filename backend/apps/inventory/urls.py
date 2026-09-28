@@ -4,6 +4,7 @@ from apps.inventory import views
 
 urlpatterns = [
     path("items/", views.stock_items, name="inventory-items"),
+    path("items/<uuid:item_id>/", views.stock_item_detail, name="inventory-item-detail"),
     path("items/<uuid:item_id>/adjust/", views.adjust_stock, name="inventory-adjust"),
     path("low-stock/", views.low_stock, name="inventory-low-stock"),
     path(

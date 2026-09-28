@@ -547,3 +547,9 @@
 
 - Null `table` + default label `Takeaway`; list via `?no_table=1&active=1`.
 - POS floor New takeaway + strip; ticket at `/ticket/[orderId]`.
+
+## 2026-09-28 — Stock item edit / soft-delete
+
+- `PATCH/DELETE /inventory/items/<id>/` — update name, unit, reorder_level, cost_per_unit; DELETE sets `is_active=false`.
+- Qty changes stay on Adjust (not via PATCH).
+- Admin Inventory: Edit / Remove on stock table; unit stays a dropdown.

@@ -103,6 +103,18 @@ class StockItemCreateSerializer(serializers.Serializer):
     currency_code = serializers.CharField(required=False, max_length=3)
 
 
+class StockItemUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=255, required=False)
+    unit = serializers.CharField(max_length=16, required=False)
+    reorder_level = serializers.DecimalField(
+        max_digits=14, decimal_places=3, required=False
+    )
+    cost_per_unit = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True
+    )
+    is_active = serializers.BooleanField(required=False)
+
+
 class StockAdjustSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=StockMovement.Kind.choices)
     qty_delta = serializers.DecimalField(max_digits=14, decimal_places=3)

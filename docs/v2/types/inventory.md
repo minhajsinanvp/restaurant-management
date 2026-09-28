@@ -63,6 +63,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 ## API (this slice)
 
 - `GET/POST /api/v1/inventory/items/`
+- `GET/PATCH/DELETE /api/v1/inventory/items/<id>/` — update name/unit/reorder/cost; DELETE soft-deactivates (`is_active=false`)
 - `POST /api/v1/inventory/items/<id>/adjust/` — body `{ kind, qty_delta, reason }`
 - `GET/POST /api/v1/inventory/receives/` — multi-line purchase receive (`stock-receive.md`)
 - `GET /api/v1/inventory/receives/<id>/`

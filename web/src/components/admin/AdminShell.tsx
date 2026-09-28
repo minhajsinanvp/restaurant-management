@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "@/lib/admin/api";
@@ -92,8 +92,16 @@ const pageDescriptions: Record<string, string> = {
   "/admin/printer": "Monitor your printers and manage the print queue.",
 };
 
+/** Survives AdminShell remounts (each page wraps its own shell). */
+let persistedNavScrollTop = 0;
+
 function matchesRoute(pathname: string, href: string) {
   return pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)) || (href === "/admin" && pathname === "/admin/");
+}
+
+function restoreNavScroll(nav: HTMLElement | null) {
+  if (!nav) return;
+  nav.scrollTop = persistedNavScrollTop;
 }
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -102,6 +110,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const navRef = useRef<HTMLDivElement>(null);
   const activeGroup = navGroups.find((group) => group.links.some((link) => matchesRoute(pathname, link.href))) || navGroups[0];
   const activePage = activeGroup.links.find((link) => matchesRoute(pathname, link.href)) || activeGroup.links[0];
 
@@ -109,12 +118,25 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setNavOpen(false);
   }, [pathname]);
 
+  // Restore before paint, then again after focus/layout so the clicked link
+  // is not scrolled to the bottom of the sidebar on remount.
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    restoreNavScroll(nav);
+    const frame = window.requestAnimationFrame(() => restoreNavScroll(nav));
+    const timer = window.setTimeout(() => restoreNavScroll(nav), 50);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [pathname]);
+
   useEffect(() => {
     if (!navOpen) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setNavOpen(false);
-        toggleRef.current?.focus();
+        toggleRef.current?.focus({ preventScroll: true });
       }
     }
     window.addEventListener("keydown", onKey);
@@ -129,6 +151,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     }
     clearSession();
     router.replace("/admin/login");
+  }
+
+  function rememberNavScroll() {
+    if (navRef.current) persistedNavScrollTop = navRef.current.scrollTop;
   }
 
   return (
@@ -153,7 +179,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <AdminIcon name={navOpen ? "close" : "bars"} /><span>{navOpen ? "Close" : "Menu"}</span>
           </button>
         </div>
-        <div id="admin-navigation" className={`admin-navigation${navOpen ? " is-open" : ""}`}>
+        <div
+          id="admin-navigation"
+          ref={navRef}
+          className={`admin-navigation${navOpen ? " is-open" : ""}`}
+          onScroll={rememberNavScroll}
+        >
           <nav className="admin-primary-nav" aria-label="Main navigation">
             {navGroups.map((group) => (
               <section className={`admin-nav-group${activeGroup === group ? " is-current" : ""}`} key={group.label} aria-labelledby={`admin-nav-${group.label.toLowerCase()}`}>
@@ -168,6 +199,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       href={link.href}
                       className={`admin-nav-link${matchesRoute(pathname, link.href) ? " is-active" : ""}`}
                       aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}
+                      onMouseDown={(e) => {
+                        // Keep click navigation, skip focus scroll that parks the link at the bottom.
+                        e.preventDefault();
+                        rememberNavScroll();
+                      }}
+                      onClick={rememberNavScroll}
                     >
                       <span className="admin-nav-icon"><AdminIcon name={link.icon} /></span>
                       <span className="admin-nav-label">{link.label}</span>

@@ -580,6 +580,41 @@ def create_stock_item(
     )
 
 
+def update_stock_item(item: StockItem, **fields) -> StockItem:
+    if "name" in fields and fields["name"] is not None:
+        name = str(fields["name"]).strip()
+        if not name:
+            raise ValueError("Stock item name required")
+        item.name = name[:255]
+    if "unit" in fields and fields["unit"] is not None:
+        unit = str(fields["unit"]).strip()
+        if not unit:
+            raise ValueError("Unit required")
+        item.unit = unit[:16]
+    if "reorder_level" in fields and fields["reorder_level"] is not None:
+        item.reorder_level = Decimal(str(fields["reorder_level"]))
+        if item.reorder_level < 0:
+            raise ValueError("reorder_level must be ≥ 0")
+    if "cost_per_unit" in fields:
+        cost = fields["cost_per_unit"]
+        if cost is None or cost == "":
+            item.cost_per_unit = None
+        else:
+            item.cost_per_unit = Decimal(str(cost))
+            if item.cost_per_unit < 0:
+                raise ValueError("cost_per_unit must be ≥ 0")
+    if "is_active" in fields and fields["is_active"] is not None:
+        item.is_active = bool(fields["is_active"])
+    item.save()
+    return item
+
+
+def deactivate_stock_item(item: StockItem) -> StockItem:
+    item.is_active = False
+    item.save(update_fields=["is_active", "updated_at"])
+    return item
+
+
 @transaction.atomic
 def apply_stock_movement(
     *,

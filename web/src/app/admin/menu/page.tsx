@@ -1,13 +1,52 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
+
+const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "Large"];
+const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
+
+function loadStoredVariantNames(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(VARIANT_NAMES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((n): n is string => typeof n === "string" && n.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredVariantNames(names: string[]) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(VARIANT_NAMES_KEY, JSON.stringify(names));
+}
+
+function mergeVariantNames(...groups: string[][]) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const group of groups) {
+    for (const raw of group) {
+      const name = raw.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+  }
+  return out;
+}
 
 export default function MenuPage() {
   const router = useRouter();
@@ -31,6 +70,22 @@ export default function MenuPage() {
   const [variantName, setVariantName] = useState("");
   const [variantPrice, setVariantPrice] = useState("");
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [customVariantNames, setCustomVariantNames] = useState<string[]>([]);
+  const [newVariantLabel, setNewVariantLabel] = useState("");
+
+  useEffect(() => {
+    setCustomVariantNames(loadStoredVariantNames());
+  }, []);
+
+  const usedVariantNames = useMemo(
+    () => items.flatMap((item) => item.variants.map((v) => v.name)),
+    [items],
+  );
+
+  const variantNameOptions = useMemo(
+    () => mergeVariantNames(DEFAULT_VARIANT_NAMES, customVariantNames, usedVariantNames),
+    [customVariantNames, usedVariantNames],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -121,7 +176,7 @@ export default function MenuPage() {
   function startEditCategory(cat: Category) {
     setEditingCatId(cat.id);
     setCatName(cat.name);
-    document.getElementById("cat")?.focus();
+    document.getElementById("cat")?.focus({ preventScroll: true });
   }
 
   async function saveItem(e: FormEvent) {
@@ -165,7 +220,7 @@ export default function MenuPage() {
     setItemPrice(item.base_price);
     setItemCategory(item.category);
     setItemTaxProfile(item.tax_profile_id || "");
-    document.getElementById("iname")?.focus();
+    document.getElementById("iname")?.focus({ preventScroll: true });
   }
 
   async function deactivateItem(item: MenuItem) {
@@ -193,14 +248,49 @@ export default function MenuPage() {
     setVariantPrice("");
   }
 
+  function rememberVariantName(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setCustomVariantNames((prev) => {
+      const next = mergeVariantNames(prev, [trimmed]);
+      saveStoredVariantNames(next);
+      return next;
+    });
+  }
+
+  function addVariantLabel(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = newVariantLabel.trim();
+    if (!trimmed) return;
+    rememberVariantName(trimmed);
+    setVariantName(trimmed);
+    setNewVariantLabel("");
+  }
+
+  function removeVariantLabel(name: string) {
+    setCustomVariantNames((prev) => {
+      const next = prev.filter((n) => n.toLowerCase() !== name.toLowerCase());
+      saveStoredVariantNames(next);
+      return next;
+    });
+    if (variantName.toLowerCase() === name.toLowerCase()) setVariantName("");
+  }
+
   const variantItem = items.find((i) => i.id === variantItemId) || null;
+
+  const availableVariantNames = useMemo(() => {
+    if (!variantItem || editingVariantId) return variantNameOptions;
+    const used = new Set(variantItem.variants.map((v) => v.name.toLowerCase()));
+    return variantNameOptions.filter((n) => !used.has(n.toLowerCase()));
+  }, [editingVariantId, variantItem, variantNameOptions]);
 
   async function saveVariant(e: FormEvent) {
     e.preventDefault();
-    if (!variantItemId) return;
+    if (!variantItemId || !variantName.trim()) return;
     setBusy(true);
     setError(null);
     try {
+      rememberVariantName(variantName);
       if (editingVariantId) {
         await api(`/catalog/variants/${editingVariantId}/`, {
           method: "PATCH",
@@ -229,7 +319,7 @@ export default function MenuPage() {
     setEditingVariantId(v.id);
     setVariantName(v.name);
     setVariantPrice(v.price);
-    document.getElementById("vname")?.focus();
+    document.getElementById("vname")?.focus({ preventScroll: true });
   }
 
   async function deactivateVariant(v: MenuItemVariant) {
@@ -321,69 +411,70 @@ export default function MenuPage() {
         </section>
         <section className="panel admin-menu-items">
           <h2>Menu items</h2>
-          <div className="admin-table-region">
-            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-            <div className="admin-table-scroll" role="region" aria-label="Menu items" tabIndex={0}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Category</th>
-                    <th>Price</th>
-                    <th>Tax</th>
-                    <th className="admin-actions-heading">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.name}</td>
-                      <td>{item.category_name}</td>
-                      <td>
-                        {item.variants.length > 0
-                          ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
-                          : `₹${item.base_price}`}
-                      </td>
-                      <td className="muted">{item.tax_rate ?? "—"}%</td>
-                      <td>
-                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                          <AdminAction
-                            type="button"
-                            className="btn btn-ghost"
-                            disabled={busy}
-                            onClick={() => {
-                              setVariantItemId(item.id);
-                              resetVariantForm();
-                              document.getElementById("vitem")?.focus();
-                            }}
-                            icon="variants"
-                            label={`Variants · ${item.name}`}
-                          />
-                          <AdminAction
-                            type="button"
-                            className="btn btn-ghost"
-                            disabled={busy}
-                            onClick={() => startEditItem(item)}
-                            icon="edit"
-                            label={`Edit · ${item.name}`}
-                          />
-                          <AdminAction
-                            type="button"
-                            className="btn btn-danger"
-                            disabled={busy}
-                            onClick={() => void deactivateItem(item)}
-                            icon="trash"
-                            label={`Remove · ${item.name}`}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {items.length === 0 ? <tr><td colSpan={5} className="admin-empty">Your menu starts here. Add a category, then your first item.</td></tr> : null}
-                </tbody>
-              </table>
+          {items.length === 0 ? (
+            <p className="admin-empty">Your menu starts here. Add a category, then your first item.</p>
+          ) : (
+            <div className="admin-card-grid admin-menu-card-grid" role="list" aria-label="Menu items">
+              {items.map((item) => {
+                const priceLabel =
+                  item.variants.length > 0
+                    ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
+                    : `₹${item.base_price}`;
+                return (
+                  <article
+                    key={item.id}
+                    className={`admin-entity-card${editingItemId === item.id ? " is-editing" : ""}${variantItemId === item.id ? " is-selected" : ""}`}
+                    role="listitem"
+                  >
+                    <div className="admin-entity-card-top">
+                      <span className="admin-entity-card-icon" aria-hidden="true">
+                        <AdminIcon name="menu" />
+                      </span>
+                      <span className="admin-status" data-status={item.variants.length > 0 ? "reserved" : "active"}>
+                        {item.variants.length > 0 ? `${item.variants.length} variants` : "base price"}
+                      </span>
+                    </div>
+                    <div className="admin-entity-card-body">
+                      <strong className="admin-entity-card-title">{item.name}</strong>
+                      <span className="admin-entity-card-subtitle">{item.category_name}</span>
+                      <span className="admin-entity-card-meta">{priceLabel}</span>
+                      <span className="admin-entity-card-meta">Tax {item.tax_rate ?? "—"}%</span>
+                    </div>
+                    <div className="admin-entity-card-actions">
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => {
+                          setVariantItemId(item.id);
+                          resetVariantForm();
+                          document.getElementById("vitem")?.focus({ preventScroll: true });
+                        }}
+                        icon="variants"
+                        label={`Variants · ${item.name}`}
+                      />
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => startEditItem(item)}
+                        icon="edit"
+                        label={`Edit · ${item.name}`}
+                      />
+                      <AdminAction
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={busy}
+                        onClick={() => void deactivateItem(item)}
+                        icon="trash"
+                        label={`Remove · ${item.name}`}
+                      />
+                    </div>
+                  </article>
+                );
+              })}
             </div>
-          </div>
+          )}
         </section>
         <section className="panel admin-menu-editor">
           <h2>{editingItemId ? "Edit menu item" : "Add menu item"}</h2>
@@ -462,8 +553,55 @@ export default function MenuPage() {
         <section className="panel admin-menu-variants">
           <h2>Variants</h2>
           <p className="muted">
-            Half / Full etc. POS uses variant price when present; else base price.
+            Add names once (Half / Full), then pick them from the dropdown for each dish.
           </p>
+
+          <div className="admin-variant-library">
+            <h3 className="admin-variant-library-title">Variant names</h3>
+            <ul className="admin-variant-name-list">
+              {variantNameOptions.map((name) => {
+                const isCustom = customVariantNames.some((n) => n.toLowerCase() === name.toLowerCase());
+                const isDefault = DEFAULT_VARIANT_NAMES.some((n) => n.toLowerCase() === name.toLowerCase());
+                return (
+                  <li key={name}>
+                    <strong>{name}</strong>
+                    {isCustom && !isDefault ? (
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => removeVariantLabel(name)}
+                        icon="trash"
+                        label={`Remove name · ${name}`}
+                      />
+                    ) : (
+                      <span className="muted">{isDefault ? "built-in" : "in use"}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <form onSubmit={addVariantLabel} className="admin-variant-name-form">
+              <div className="field">
+                <label htmlFor="vlabel">New variant name</label>
+                <input
+                  id="vlabel"
+                  value={newVariantLabel}
+                  onChange={(e) => setNewVariantLabel(e.target.value)}
+                  placeholder="Family pack"
+                  required
+                />
+              </div>
+              <AdminAction
+                className="btn btn-secondary"
+                type="submit"
+                disabled={busy || !newVariantLabel.trim()}
+                icon="plus"
+                label="Add name"
+              />
+            </form>
+          </div>
+
           <div className="field">
             <label htmlFor="vitem">Menu item</label>
             <select
@@ -535,15 +673,24 @@ export default function MenuPage() {
           <form onSubmit={saveVariant}>
             <div className="field">
               <label htmlFor="vname">
-                {editingVariantId ? "Edit variant" : "New variant"}
+                {editingVariantId ? "Edit variant" : "Variant"}
               </label>
-              <input
+              <select
                 id="vname"
                 value={variantName}
                 onChange={(e) => setVariantName(e.target.value)}
-                placeholder="Half"
                 required
-              />
+              >
+                <option value="">Select variant</option>
+                {editingVariantId && variantName && !availableVariantNames.some((n) => n.toLowerCase() === variantName.toLowerCase()) ? (
+                  <option value={variantName}>{variantName}</option>
+                ) : null}
+                {(editingVariantId ? variantNameOptions : availableVariantNames).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="field">
               <label htmlFor="vprice">Price (₹)</label>
@@ -559,7 +706,7 @@ export default function MenuPage() {
               <AdminAction
                 className="btn btn-primary"
                 type="submit"
-                disabled={busy || !variantItemId}
+                disabled={busy || !variantItemId || !variantName}
                 icon={editingVariantId ? "save" : "plus"}
                 label={editingVariantId ? "Save variant" : "Add variant"}
               />

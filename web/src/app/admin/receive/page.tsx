@@ -68,12 +68,12 @@ type OpenPo = {
   lines: PoLine[];
 };
 
-function newLine(stockId = ""): ReceiveLineDraft {
+function newLine(item?: StockItem | null): ReceiveLineDraft {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    stock_item_id: stockId,
+    stock_item_id: item?.id || "",
     qty: "",
-    unit_cost: "",
+    unit_cost: item?.cost_per_unit ?? "",
   };
 }
 
@@ -119,7 +119,7 @@ export default function ReceivePage() {
       setRows(receives);
       setLines((prev) => {
         if (prev.length === 1 && !prev[0].stock_item_id && stock[0]) {
-          return [{ ...prev[0], stock_item_id: stock[0].id }];
+          return [newLine(stock[0])];
         }
         return prev;
       });
@@ -153,7 +153,7 @@ export default function ReceivePage() {
       (l) => parseFloat(l.qty_remaining) > 0,
     );
     if (remaining.length === 0) {
-      setLines([newLine(items[0]?.id || "")]);
+      setLines([newLine(items[0] || null)]);
       return;
     }
     setLines(
@@ -221,7 +221,7 @@ export default function ReceivePage() {
       setSupplier("");
       setReference("");
       setNotes("");
-      setLines([newLine(items[0]?.id || "")]);
+      setLines([newLine(items[0] || null)]);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Receive failed");
@@ -234,10 +234,14 @@ export default function ReceivePage() {
     ? selectedPo.lines.map((l) => ({
       id: l.stock_item_id,
       label: `${l.stock_item_name} (${l.stock_item_sku}) · left ${l.qty_remaining} ${l.stock_item_unit}`,
+      unit: l.stock_item_unit,
+      unit_cost: l.unit_cost,
     }))
     : items.map((i) => ({
       id: i.id,
       label: `${i.name} (${i.sku}) · ${i.qty_on_hand} ${i.unit}`,
+      unit: i.unit,
+      unit_cost: i.cost_per_unit,
     }));
 
   return (
@@ -328,12 +332,14 @@ export default function ReceivePage() {
           </div>
 
           <h3 style={{ marginTop: "1rem" }}>Lines</h3>
-          {lines.map((line, idx) => (
+          {lines.map((line, idx) => {
+            const selected = lineItemOptions.find((i) => i.id === line.stock_item_id);
+            return (
             <div
               key={line.key}
               style={{
                 display: "grid",
-                gridTemplateColumns: "2fr 1fr 1fr auto",
+                gridTemplateColumns: "2fr 0.7fr 1fr 1fr auto",
                 gap: "0.5rem",
                 alignItems: "end",
                 marginBottom: "0.5rem",
@@ -344,9 +350,14 @@ export default function ReceivePage() {
                 <select
                   value={line.stock_item_id}
                   disabled={busy || lineItemOptions.length === 0}
-                  onChange={(e) =>
-                    updateLine(line.key, { stock_item_id: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const hit = lineItemOptions.find((i) => i.id === id);
+                    updateLine(line.key, {
+                      stock_item_id: id,
+                      unit_cost: hit?.unit_cost ?? "",
+                    });
+                  }}
                   required
                 >
                   {lineItemOptions.length === 0 ? (
@@ -359,6 +370,15 @@ export default function ReceivePage() {
                     ))
                   )}
                 </select>
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                {idx === 0 ? <label>Unit</label> : null}
+                <input
+                  value={selected?.unit || ""}
+                  readOnly
+                  disabled
+                  aria-label="Unit (from stock item)"
+                />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 {idx === 0 ? <label>Qty</label> : null}
@@ -397,18 +417,25 @@ export default function ReceivePage() {
                 label="Remove"
               />
             </div>
-          ))}
+            );
+          })}
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <AdminAction
               type="button"
               className="btn btn-secondary"
               disabled={busy || lineItemOptions.length === 0}
-              onClick={() =>
+              onClick={() => {
+                const first = lineItemOptions[0];
+                const stock = items.find((i) => i.id === first?.id) || null;
                 setLines((prev) => [
                   ...prev,
-                  newLine(lineItemOptions[0]?.id || ""),
-                ])
-              }
+                  {
+                    ...newLine(stock),
+                    stock_item_id: first?.id || "",
+                    unit_cost: first?.unit_cost ?? stock?.cost_per_unit ?? "",
+                  },
+                ]);
+              }}
               icon="plus"
               label="Add line"
             />

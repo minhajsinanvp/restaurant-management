@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setBranchId } from "@/lib/admin/session";
@@ -156,67 +157,77 @@ export default function BranchesPage() {
         <section className="panel">
           <h2>Locations ({rows.length})</h2>
           {rows.length === 0 ? (
-            <p className="muted">No branches</p>
+            <p className="admin-empty">No branches yet. Add your first location.</p>
           ) : (
-            <ul className="lines">
-              {rows.map((b) => (
-                <li key={b.id}>
-                  <span>
-                    <strong>{b.name}</strong>
-                    <span className="muted">
-                      {" "}
-                      · {b.code}
-                      {b.is_default ? " · default" : ""}
-                      {!b.is_active ? " · inactive" : ""}
-                      {activeId === b.id ? " · working" : ""}
-                      {b.address ? ` · ${b.address}` : ""}
-                    </span>
-                  </span>
-                  <span style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                    {b.is_active ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busy}
-                        onClick={() => selectWorking(b.id)}
-                        icon="check"
-                        label={`Use · ${b.name}`}
-                      />
-                    ) : null}
-                    {!b.is_default && b.is_active ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={busy}
-                        onClick={() => void makeDefault(b.id)}
-                        icon="star"
-                        label={`Set default · ${b.name}`}
-                      />
-                    ) : null}
-                    {b.is_active && !b.is_default ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy}
-                        onClick={() => void setActive(b.id, false)}
-                        icon="power"
-                        label={`Deactivate · ${b.name}`}
-                      />
-                    ) : null}
-                    {!b.is_active ? (
-                      <AdminAction
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy}
-                        onClick={() => void setActive(b.id, true)}
-                        icon="power"
-                        label={`Activate · ${b.name}`}
-                      />
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div className="admin-card-grid" role="list" aria-label="Branches">
+              {rows.map((b) => {
+                const status = !b.is_active ? "off" : activeId === b.id ? "working" : b.is_default ? "default" : "active";
+                return (
+                  <article
+                    key={b.id}
+                    className={`admin-entity-card${activeId === b.id ? " is-selected" : ""}`}
+                    data-status={status}
+                    role="listitem"
+                  >
+                    <div className="admin-entity-card-top">
+                      <span className="admin-entity-card-icon" aria-hidden="true">
+                        <AdminIcon name="link" />
+                      </span>
+                      <span className="admin-status" data-status={!b.is_active ? "off" : activeId === b.id ? "occupied" : "active"}>
+                        {!b.is_active ? "inactive" : activeId === b.id ? "working" : b.is_default ? "default" : "active"}
+                      </span>
+                    </div>
+                    <div className="admin-entity-card-body">
+                      <strong className="admin-entity-card-title">{b.name}</strong>
+                      <span className="admin-entity-card-subtitle">{b.code}</span>
+                      {b.address ? <span className="admin-entity-card-meta">{b.address}</span> : null}
+                    </div>
+                    <div className="admin-entity-card-actions">
+                      {b.is_active ? (
+                        <AdminAction
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busy}
+                          onClick={() => selectWorking(b.id)}
+                          icon="check"
+                          label={`Use · ${b.name}`}
+                        />
+                      ) : null}
+                      {!b.is_default && b.is_active ? (
+                        <AdminAction
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          onClick={() => void makeDefault(b.id)}
+                          icon="star"
+                          label={`Set default · ${b.name}`}
+                        />
+                      ) : null}
+                      {b.is_active && !b.is_default ? (
+                        <AdminAction
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => void setActive(b.id, false)}
+                          icon="power"
+                          label={`Deactivate · ${b.name}`}
+                        />
+                      ) : null}
+                      {!b.is_active ? (
+                        <AdminAction
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => void setActive(b.id, true)}
+                          icon="power"
+                          label={`Activate · ${b.name}`}
+                        />
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           )}
         </section>
         <section className="panel">

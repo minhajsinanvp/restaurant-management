@@ -15,6 +15,7 @@
   inset: 76px auto 0 0;
   width: var(--sidebar-width);
   overflow-y: auto;
+  overflow-anchor: none;
   background: #16362b;
   color: #e5ede4;
   scrollbar-width: thin;
@@ -319,6 +320,242 @@
 .admin-skip-link { position: fixed; top: -100px; left: 1rem; z-index: 100; background: #fff; color: #193e31; padding: .75rem 1rem; border-radius: 6px; }
 .admin-skip-link:focus { top: 1rem; }
 
+/* Entity cards — Tables, Staff, … */
+.admin-card-grid,
+.admin-floor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: .9rem;
+  margin-top: .35rem;
+}
+
+.admin-entity-card,
+.admin-floor-card {
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+  min-height: 188px;
+  padding: 1rem;
+  border-radius: 14px;
+  background: #f6f8f2;
+  border: 1px solid #e2e8db;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+
+.admin-entity-card:hover,
+.admin-floor-card:hover {
+  border-color: #c7d5c2;
+  background: #f2f6ec;
+}
+
+.admin-entity-card.is-editing,
+.admin-entity-card.is-selected,
+.admin-floor-card.is-editing {
+  border-color: #cf8054;
+  background: #fffaf6;
+  box-shadow: inset 0 0 0 1px #cf805455;
+}
+
+.admin-entity-card[data-status="occupied"],
+.admin-floor-card[data-status="occupied"] {
+  background: #fbefd9;
+  border-color: #ead3a4;
+}
+
+.admin-entity-card[data-status="blocked"],
+.admin-entity-card[data-status="off"],
+.admin-floor-card[data-status="blocked"] {
+  background: #f8ece7;
+  border-color: #e5cfc6;
+}
+
+.admin-entity-card[data-status="reserved"],
+.admin-floor-card[data-status="reserved"] {
+  background: #eef4ea;
+  border-color: #d3e0cd;
+}
+
+.admin-entity-card-top,
+.admin-floor-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.admin-entity-card-icon,
+.admin-floor-card-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: #fff;
+  color: #356345;
+  border: 1px solid #dde5d6;
+  font-size: .95rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.admin-entity-card-icon svg,
+.admin-floor-card-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.admin-entity-card-body,
+.admin-floor-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: .28rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-entity-card-title,
+.admin-floor-card-code {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -.04em;
+  color: #1d3d30;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.admin-entity-card-subtitle,
+.admin-floor-card-name {
+  color: #526557;
+  font-size: .88rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.admin-entity-card-subtitle {
+  text-transform: capitalize;
+}
+
+.admin-entity-card-meta,
+.admin-floor-card-meta {
+  color: #7a8b7e;
+  font-size: .78rem;
+  margin-top: .15rem;
+}
+
+.admin-entity-card-actions,
+.admin-floor-card-actions {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+  padding-top: .15rem;
+  border-top: 1px solid #e3e9dc;
+}
+
+.admin-entity-card[data-status="occupied"] .admin-entity-card-actions,
+.admin-entity-card[data-status="blocked"] .admin-entity-card-actions,
+.admin-entity-card[data-status="off"] .admin-entity-card-actions,
+.admin-floor-card[data-status="occupied"] .admin-floor-card-actions,
+.admin-floor-card[data-status="blocked"] .admin-floor-card-actions {
+  border-top-color: #e8d9c8;
+}
+
+.admin-entity-card-note,
+.admin-floor-card-note {
+  color: #926325;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.admin-entity-card[data-status="working"] {
+  background: #fbefd9;
+  border-color: #ead3a4;
+}
+
+.admin-entity-card[data-status="working"] .admin-entity-card-actions {
+  border-top-color: #e8d9c8;
+}
+
+.admin-menu-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.admin-menu-card-grid .admin-entity-card {
+  min-height: 210px;
+}
+
+.admin-menu-card-grid .admin-entity-card-meta {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.admin-variant-library {
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+  border-radius: 10px;
+  background: #f5f7f1;
+  border: 1px solid #e3e8dd;
+}
+
+.admin-variant-library-title {
+  margin: 0 0 .75rem;
+  font-size: .85rem;
+  font-weight: 600;
+  color: #3d5646;
+}
+
+.admin-variant-name-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+}
+
+.admin-variant-name-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: 40px;
+  padding: .35rem .55rem;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #e3e8dd;
+  font-size: .85rem;
+}
+
+.admin-variant-name-form {
+  display: flex;
+  align-items: flex-end;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+
+.admin-variant-name-form .field {
+  flex: 1 1 160px;
+  margin-bottom: 0;
+}
+
+.admin-reservation-grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  margin-bottom: 1.25rem;
+}
+
+.admin-reservation-grid .admin-entity-card {
+  min-height: 200px;
+}
+
+.admin-workbench .panel > h3 {
+  margin: 1.1rem 0 .75rem;
+  font-size: .95rem;
+  font-weight: 600;
+  color: #3d5646;
+}
+
 @media (max-width: 1200px) {
   .admin-workbench { --sidebar-width: 248px; }
   .admin-split { grid-template-columns: minmax(0, 1fr) 280px; gap: 1.25rem; }
@@ -379,6 +616,10 @@
   .admin-table-hint { display: block; font-size: .7rem; color: #6c7c71; margin-bottom: .65rem; }
   .admin-shell .admin-action { width: 44px; height: 44px; }
   .admin-shell .admin-action-labeled { width: auto; }
+  .admin-floor-grid,
+  .admin-card-grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: .7rem; }
+  .admin-floor-card,
+  .admin-entity-card { min-height: 176px; padding: .85rem; }
   .admin-workbench .lines > li { flex-wrap: wrap; }
   .admin-workbench .lines > li > span:first-child { flex: 1 1 180px; }
   .admin-workbench .admin-utilities { gap: .5rem; }

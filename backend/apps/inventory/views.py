@@ -25,6 +25,7 @@ from apps.inventory.serializers import (
     StockAdjustSerializer,
     StockItemCreateSerializer,
     StockItemSerializer,
+    StockItemUpdateSerializer,
     StockMovementSerializer,
     StockReceiveCreateSerializer,
     StockReceiveSerializer,
@@ -44,10 +45,12 @@ from apps.inventory.services import (
     create_stock_receive,
     create_stock_transfer,
     create_supplier,
+    deactivate_stock_item,
     link_recipe_component,
     log_waste,
     mark_purchase_order_ordered,
     notify_low_stock_stub,
+    update_stock_item,
     update_supplier,
 )
 
@@ -128,6 +131,63 @@ def stock_items(request):
     return Response(
         envelope(data=StockItemSerializer(item).data, request_id=rid),
         status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET", "PATCH", "DELETE"])
+@permission_classes([AllowAny])
+def stock_item_detail(request, item_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    try:
+        item = selectors.get_stock_item(
+            tenant, item_id, branch=getattr(request, "branch", None)
+        )
+    except StockItem.DoesNotExist:
+        return Response(
+            error_envelope(
+                code="not_found", message="Stock item not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    if request.method == "GET":
+        return Response(
+            envelope(data=StockItemSerializer(item).data, request_id=rid)
+        )
+
+    if not request.user or not request.user.is_authenticated:
+        return Response(
+            error_envelope(
+                code="auth_required",
+                message="Authentication required",
+                request_id=rid,
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    if request.method == "DELETE":
+        item = deactivate_stock_item(item)
+        return Response(
+            envelope(data=StockItemSerializer(item).data, request_id=rid)
+        )
+
+    ser = StockItemUpdateSerializer(data=request.data, partial=True)
+    ser.is_valid(raise_exception=True)
+    try:
+        item = update_stock_item(item, **ser.validated_data)
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data=StockItemSerializer(item).data, request_id=rid)
     )
 
 

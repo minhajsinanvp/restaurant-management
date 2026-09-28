@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -38,7 +39,22 @@ function toLocalInputValue(d: Date) {
 
 function formatWhen(iso: string) {
   try {
-    return new Date(iso).toLocaleString();
+    return new Date(iso).toLocaleString(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function formatHold(iso: string) {
+  try {
+    return new Date(iso).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
   } catch {
     return iso;
   }
@@ -189,25 +205,39 @@ export default function ReservationsPage() {
 
           <h3>Booked ({booked.length})</h3>
           {booked.length === 0 ? (
-            <p className="muted">No open bookings this day</p>
+            <p className="admin-empty">No open bookings this day</p>
           ) : (
-            <ul className="lines">
+            <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Booked reservations">
               {booked.map((r) => (
-                <li key={r.id}>
-                  <span>
-                    <strong>{r.guest_name}</strong>
-                    <span className="muted">
-                      {" "}
-                      · {r.party_size}p · {formatWhen(r.starts_at)}
-                      {r.hold_until
-                        ? ` · hold until ${formatWhen(r.hold_until)}`
-                        : ""}
-                      {r.table_code ? ` · ${r.table_code}` : " · no table"}
-                      {r.capacity_warning ? " · over capacity" : ""}
-                      {r.notes ? ` · ${r.notes}` : ""}
+                <article
+                  key={r.id}
+                  className="admin-entity-card"
+                  data-status={r.capacity_warning ? "occupied" : "reserved"}
+                  role="listitem"
+                >
+                  <div className="admin-entity-card-top">
+                    <span className="admin-entity-card-icon" aria-hidden="true">
+                      <AdminIcon name="calendar" />
                     </span>
-                  </span>
-                  <span style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    <span className="admin-status" data-status="reserved">
+                      booked
+                    </span>
+                  </div>
+                  <div className="admin-entity-card-body">
+                    <strong className="admin-entity-card-title">{r.guest_name}</strong>
+                    <span className="admin-entity-card-subtitle">
+                      {r.party_size} guests · {formatWhen(r.starts_at)}
+                    </span>
+                    <span className="admin-entity-card-meta">
+                      {r.table_code ? `Table ${r.table_code}` : "No table assigned"}
+                      {r.hold_until ? ` · hold until ${formatHold(r.hold_until)}` : ""}
+                    </span>
+                    {r.capacity_warning ? (
+                      <span className="admin-entity-card-note">Over capacity</span>
+                    ) : null}
+                    {r.notes ? <span className="admin-entity-card-meta">{r.notes}</span> : null}
+                  </div>
+                  <div className="admin-entity-card-actions">
                     <AdminAction
                       type="button"
                       className="btn btn-primary"
@@ -232,29 +262,45 @@ export default function ReservationsPage() {
                       icon="block"
                       label={`No-show · ${r.guest_name}`}
                     />
-                  </span>
-                </li>
+                  </div>
+                </article>
               ))}
-            </ul>
+            </div>
           )}
 
           {done.length > 0 ? (
             <>
               <h3>Done ({done.length})</h3>
-              <ul className="lines">
+              <div className="admin-card-grid admin-reservation-grid" role="list" aria-label="Completed reservations">
                 {done.map((r) => (
-                  <li key={r.id}>
-                    <span>
-                      <strong>{r.guest_name}</strong>
-                      <span className="muted">
-                        {" "}
-                        · {r.status} · {formatWhen(r.starts_at)}
-                        {r.table_code ? ` · ${r.table_code}` : ""}
+                  <article
+                    key={r.id}
+                    className="admin-entity-card"
+                    data-status={r.status === "cancelled" || r.status === "no_show" ? "off" : "active"}
+                    role="listitem"
+                  >
+                    <div className="admin-entity-card-top">
+                      <span className="admin-entity-card-icon" aria-hidden="true">
+                        {r.guest_name.slice(0, 1).toUpperCase()}
                       </span>
-                    </span>
-                  </li>
+                      <span
+                        className="admin-status"
+                        data-status={r.status === "seated" ? "occupied" : r.status === "cancelled" || r.status === "no_show" ? "off" : "active"}
+                      >
+                        {r.status.replace("_", " ")}
+                      </span>
+                    </div>
+                    <div className="admin-entity-card-body">
+                      <strong className="admin-entity-card-title">{r.guest_name}</strong>
+                      <span className="admin-entity-card-subtitle">{formatWhen(r.starts_at)}</span>
+                      <span className="admin-entity-card-meta">
+                        {r.party_size} guests
+                        {r.table_code ? ` · Table ${r.table_code}` : ""}
+                      </span>
+                    </div>
+                  </article>
                 ))}
-              </ul>
+              </div>
             </>
           ) : null}
         </section>

@@ -36,6 +36,8 @@ export default function InventoryPage() {
   const [unit, setUnit] = useState("pcs");
   const [qty, setQty] = useState("0");
   const [reorder, setReorder] = useState("0");
+  const [cost, setCost] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [adjItem, setAdjItem] = useState("");
   const [adjKind, setAdjKind] = useState<"receive" | "adjust" | "waste">("receive");
@@ -89,26 +91,75 @@ export default function InventoryPage() {
     void load();
   }, [load, router, session.ready, session.token]);
 
-  async function createItem(e: FormEvent) {
+  function resetItemForm() {
+    setEditingId(null);
+    setName("");
+    setUnit("pcs");
+    setQty("0");
+    setReorder("0");
+    setCost("");
+  }
+
+  function startEditItem(item: StockItem) {
+    setEditingId(item.id);
+    setName(item.name);
+    setUnit(item.unit);
+    setQty(item.qty_on_hand);
+    setReorder(item.reorder_level);
+    setCost(item.cost_per_unit ?? "");
+    document.getElementById("sname")?.focus({ preventScroll: true });
+  }
+
+  async function saveItem(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api("/inventory/items/", {
-        method: "POST",
-        body: {
-          name: name.trim(),
-          unit,
-          qty_on_hand: qty || "0",
-          reorder_level: reorder || "0",
-        },
-      });
-      setName("");
-      setQty("0");
-      setReorder("0");
+      if (editingId) {
+        await api(`/inventory/items/${editingId}/`, {
+          method: "PATCH",
+          body: {
+            name: name.trim(),
+            unit,
+            reorder_level: reorder || "0",
+            cost_per_unit: cost.trim() === "" ? null : cost,
+          },
+        });
+      } else {
+        await api("/inventory/items/", {
+          method: "POST",
+          body: {
+            name: name.trim(),
+            unit,
+            qty_on_hand: qty || "0",
+            reorder_level: reorder || "0",
+            cost_per_unit: cost.trim() === "" ? null : cost,
+          },
+        });
+      }
+      resetItemForm();
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Create failed");
+      setError(err instanceof ApiError ? err.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeItem(item: StockItem) {
+    if (!window.confirm(`Remove “${item.name}” from inventory? (soft delete)`)) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/inventory/items/${item.id}/`, { method: "DELETE" });
+      if (editingId === item.id) resetItemForm();
+      if (adjItem === item.id) setAdjItem("");
+      if (recStock === item.id) setRecStock("");
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Remove failed");
     } finally {
       setBusy(false);
     }
@@ -225,8 +276,8 @@ export default function InventoryPage() {
 
       <div className="grid-2">
         <section className="panel">
-          <h2>Add stock item</h2>
-          <form onSubmit={createItem}>
+          <h2>{editingId ? "Edit stock item" : "Add stock item"}</h2>
+          <form onSubmit={saveItem}>
             <div className="field">
               <label htmlFor="sname">Name</label>
               <input
@@ -238,23 +289,29 @@ export default function InventoryPage() {
             </div>
             <div className="field">
               <label htmlFor="sunit">Unit</label>
-              <select id="sunit" value={unit} onChange={(e) => setUnit(e.target.value)}>
-                {UNITS.map((u) => (
+              <select id="sunit" value={unit} onChange={(e) => setUnit(e.target.value)} required>
+                {[...UNITS, ...(UNITS.includes(unit) ? [] : [unit])].filter(Boolean).map((u) => (
                   <option key={u} value={u}>
                     {u}
                   </option>
                 ))}
               </select>
             </div>
-            <div className="field">
-              <label htmlFor="sqty">Opening qty</label>
-              <input
-                id="sqty"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-                inputMode="decimal"
-              />
-            </div>
+            {editingId ? (
+              <p className="muted" style={{ marginTop: 0 }}>
+                On hand: {qty} {unit}. Change qty with <strong>Adjust qty</strong>.
+              </p>
+            ) : (
+              <div className="field">
+                <label htmlFor="sqty">Opening qty</label>
+                <input
+                  id="sqty"
+                  value={qty}
+                  onChange={(e) => setQty(e.target.value)}
+                  inputMode="decimal"
+                />
+              </div>
+            )}
             <div className="field">
               <label htmlFor="sreorder">Reorder level</label>
               <input
@@ -264,13 +321,35 @@ export default function InventoryPage() {
                 inputMode="decimal"
               />
             </div>
-            <AdminAction
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy}
-              icon="plus"
-              label="Create stock"
-            />
+            <div className="field">
+              <label htmlFor="scost">Unit cost (optional)</label>
+              <input
+                id="scost"
+                value={cost}
+                onChange={(e) => setCost(e.target.value)}
+                inputMode="decimal"
+                placeholder="e.g. 200.00"
+              />
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
+                className="btn btn-primary"
+                type="submit"
+                disabled={busy}
+                icon={editingId ? "save" : "plus"}
+                label={editingId ? "Save item" : "Create stock"}
+              />
+              {editingId ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={resetItemForm}
+                  icon="close"
+                  label="Cancel"
+                />
+              ) : null}
+            </div>
           </form>
         </section>
 
@@ -351,6 +430,7 @@ export default function InventoryPage() {
                   <th>On hand</th>
                   <th>Reorder</th>
                   <th>Status</th>
+                  <th className="admin-actions-heading">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -365,11 +445,31 @@ export default function InventoryPage() {
                       {s.reorder_level} {s.unit}
                     </td>
                     <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.35rem" }}>
+                        <AdminAction
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          onClick={() => startEditItem(s)}
+                          icon="edit"
+                          label={`Edit · ${s.name}`}
+                        />
+                        <AdminAction
+                          type="button"
+                          className="btn btn-danger"
+                          disabled={busy}
+                          onClick={() => void removeItem(s)}
+                          icon="trash"
+                          label={`Remove · ${s.name}`}
+                        />
+                      </div>
+                    </td>
                   </tr>
                 ))}
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="muted">
+                    <td colSpan={6} className="muted">
                       No stock items yet
                     </td>
                   </tr>

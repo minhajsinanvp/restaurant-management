@@ -142,60 +142,69 @@ export default function StaffPage() {
               {note}
             </div>
           ) : null}
-          <div className="admin-table-region">
-            <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-            <div className="admin-table-scroll" role="region" aria-label="Staff directory" tabIndex={0}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Username</th>
-                    <th>Role</th>
-                    <th>Status</th>
-                    <th className="admin-actions-heading">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((u) => (
-                    <tr key={u.id}>
-                      <td>{staffLabel(u)}</td>
-                      <td>{u.role}</td>
-                      <td><span className="admin-status" data-status={u.is_active ? "active" : "off"}>{u.is_active ? "active" : "off"}</span></td>
-                      <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                        {u.role === "owner" ? (
-                          <span className="muted">—</span>
-                        ) : (
-                          <>
-                            <AdminAction
-                              type="button"
-                              className="btn btn-primary"
-                              disabled={busy}
-                              onClick={() => void toggleActive(u)}
-                              icon="power"
-                              label={`${u.is_active ? "Deactivate" : "Activate"} · ${staffLabel(u)}`}
-                            />
-                            <AdminAction
-                              type="button"
-                              className="btn btn-secondary"
-                              disabled={busy}
-                              onClick={() => {
-                                setResetUser(u);
-                                setResetPassword("");
-                                setNote(null);
-                                setError(null);
-                              }}
-                              icon="key"
-                              label={`Set password · ${staffLabel(u)}`}
-                            />
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {rows.length === 0 ? <tr><td colSpan={4} className="admin-empty">Your team will appear here. Add a staff login to get started.</td></tr> : null}
-                </tbody>
-              </table>
+          {rows.length === 0 ? (
+            <p className="admin-empty">Your team will appear here. Add a staff login to get started.</p>
+          ) : (
+            <div className="admin-card-grid" role="list" aria-label="Staff directory">
+              {rows.map((u) => {
+                const label = staffLabel(u);
+                const status = u.is_active ? "active" : "off";
+                return (
+                  <article
+                    key={u.id}
+                    className={`admin-entity-card${resetUser?.id === u.id ? " is-selected" : ""}`}
+                    data-status={status}
+                    role="listitem"
+                  >
+                    <div className="admin-entity-card-top">
+                      <span className="admin-entity-card-icon" aria-hidden="true">
+                        {label.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="admin-status" data-status={status}>
+                        {u.is_active ? "active" : "off"}
+                      </span>
+                    </div>
+                    <div className="admin-entity-card-body">
+                      <strong className="admin-entity-card-title">{label}</strong>
+                      <span className="admin-entity-card-subtitle">{u.role}</span>
+                      {u.role === "owner" ? (
+                        <span className="admin-entity-card-meta">Shop owner</span>
+                      ) : null}
+                    </div>
+                    <div className="admin-entity-card-actions">
+                      {u.role === "owner" ? (
+                        <span className="admin-entity-card-note">Protected</span>
+                      ) : (
+                        <>
+                          <AdminAction
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={busy}
+                            onClick={() => void toggleActive(u)}
+                            icon="power"
+                            label={`${u.is_active ? "Deactivate" : "Activate"} · ${label}`}
+                          />
+                          <AdminAction
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setResetUser(u);
+                              setResetPassword("");
+                              setNote(null);
+                              setError(null);
+                            }}
+                            icon="key"
+                            label={`Set password · ${label}`}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
-          </div>
+          )}
 
           {resetUser ? (
             <form onSubmit={onResetPassword} style={{ marginTop: "1.25rem" }}>
