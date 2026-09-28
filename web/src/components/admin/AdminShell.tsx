@@ -104,11 +104,14 @@ function restoreNavScroll(nav: HTMLElement | null) {
   nav.scrollTop = persistedNavScrollTop;
 }
 
+type NavTip = { label: string; x: number; y: number };
+
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const session = useAdminSession();
   const pathname = usePathname();
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
+  const [navTip, setNavTip] = useState<NavTip | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
   const activeGroup = navGroups.find((group) => group.links.some((link) => matchesRoute(pathname, link.href))) || navGroups[0];
@@ -116,6 +119,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setNavOpen(false);
+    setNavTip(null);
   }, [pathname]);
 
   // Restore before paint, then again after focus/layout so the clicked link
@@ -157,6 +161,19 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     if (navRef.current) persistedNavScrollTop = navRef.current.scrollTop;
   }
 
+  function showNavTip(label: string, el: HTMLElement) {
+    const rect = el.getBoundingClientRect();
+    setNavTip({
+      label,
+      x: Math.round(rect.right + 10),
+      y: Math.round(rect.top + rect.height / 2),
+    });
+  }
+
+  function hideNavTip() {
+    setNavTip(null);
+  }
+
   return (
     <div className="app-shell admin-workbench">
       <a className="admin-skip-link" href="#admin-content">Skip to content</a>
@@ -183,7 +200,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           id="admin-navigation"
           ref={navRef}
           className={`admin-navigation${navOpen ? " is-open" : ""}`}
-          onScroll={rememberNavScroll}
+          onScroll={() => {
+            rememberNavScroll();
+            hideNavTip();
+          }}
         >
           <nav className="admin-primary-nav" aria-label="Main navigation">
             {navGroups.map((group) => (
@@ -199,10 +219,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       href={link.href}
                       className={`admin-nav-link${matchesRoute(pathname, link.href) ? " is-active" : ""}`}
                       aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}
+                      aria-label={link.label}
+                      onMouseEnter={(e) => showNavTip(link.label, e.currentTarget)}
+                      onMouseLeave={hideNavTip}
+                      onFocus={(e) => showNavTip(link.label, e.currentTarget)}
+                      onBlur={hideNavTip}
                       onMouseDown={(e) => {
                         // Keep click navigation, skip focus scroll that parks the link at the bottom.
                         e.preventDefault();
                         rememberNavScroll();
+                        hideNavTip();
                       }}
                       onClick={rememberNavScroll}
                     >
@@ -216,6 +242,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
       </header>
+      {navTip ? (
+        <div
+          className="admin-nav-flyout"
+          role="tooltip"
+          style={{ left: navTip.x, top: navTip.y }}
+        >
+          {navTip.label}
+        </div>
+      ) : null}
       <LowStockBanner />
       <main id="admin-content" className="main" tabIndex={-1}>
         <header className="admin-page-heading">

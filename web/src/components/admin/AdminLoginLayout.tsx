@@ -3,40 +3,228 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { brand } from "@/lib/admin/brand";
-import { AdminIcon } from "./AdminIcon";
+import { AdminIcon, type AdminIconName } from "./AdminIcon";
 
-export function AdminLoginLayout({ children, operations = false }: { children: ReactNode; operations?: boolean }) {
+export type LoginProduct = "admin" | "ops" | "pos" | "kds";
+
+type ProductCopy = {
+  brandSub: string;
+  topNote: string;
+  formAria: string;
+  security: string;
+  eyebrow: string;
+  headline: ReactNode;
+  blurb: ReactNode;
+  illustrationTitle: string;
+  floorLabel: string;
+  noteTitle: string;
+  noteSub: string;
+  features: { icon: AdminIconName; label: string }[];
+  footer: string;
+};
+
+const COPY: Record<LoginProduct, ProductCopy> = {
+  admin: {
+    brandSub: "RESTAURANT MANAGEMENT",
+    topNote: "YOUR RESTAURANT WORKSPACE",
+    formAria: "Restaurant admin sign in",
+    security: "Your restaurant. Your workspace.",
+    eyebrow: "MADE FOR HOSPITALITY",
+    headline: (
+      <>
+        Good service starts <br />behind the <em>scenes.</em>
+      </>
+    ),
+    blurb: (
+      <>
+        Your menu, your team, your entire restaurant.
+        <br className="desktop-break" /> A little more connected. A lot more in
+        control.
+      </>
+    ),
+    illustrationTitle: "Your restaurant, connected",
+    floorLabel: "Dining room",
+    noteTitle: "Ready for service",
+    noteSub: "From the kitchen to the front of house",
+    features: [
+      { icon: "menu", label: "Menu & tables" },
+      { icon: "inventory", label: "Stock & supplies" },
+      { icon: "team", label: "Your team" },
+    ],
+    footer: "Less busywork. More hospitality.",
+  },
+  ops: {
+    brandSub: "RESTAURANT MANAGEMENT",
+    topNote: "MEELMATE OPERATIONS",
+    formAria: "Superadmin sign in",
+    security: "Staff access to MeelMate operations",
+    eyebrow: "MADE FOR HOSPITALITY",
+    headline: (
+      <>
+        Good service starts <br />behind the <em>scenes.</em>
+      </>
+    ),
+    blurb: (
+      <>
+        Your menu, your team, your entire restaurant.
+        <br className="desktop-break" /> A little more connected. A lot more in
+        control.
+      </>
+    ),
+    illustrationTitle: "Your restaurant, connected",
+    floorLabel: "Dining room",
+    noteTitle: "Ready for service",
+    noteSub: "From the kitchen to the front of house",
+    features: [
+      { icon: "menu", label: "Menu & tables" },
+      { icon: "inventory", label: "Stock & supplies" },
+      { icon: "team", label: "Your team" },
+    ],
+    footer: "Less busywork. More hospitality.",
+  },
+  pos: {
+    brandSub: "POINT OF SALE",
+    topNote: "FLOOR & TICKETS",
+    formAria: "POS sign in",
+    security: "Staff POS access for your restaurant",
+    eyebrow: "FRONT OF HOUSE",
+    headline: (
+      <>
+        Fast tickets from <br />the <em>floor.</em>
+      </>
+    ),
+    blurb: (
+      <>
+        Tables, takeaway, and bills in one place.
+        <br className="desktop-break" /> Built for cashiers and wait staff.
+      </>
+    ),
+    illustrationTitle: "Your floor, live",
+    floorLabel: "Dining room",
+    noteTitle: "Ready to take orders",
+    noteSub: "Seat guests · fire kitchen · close bills",
+    features: [
+      { icon: "restaurant", label: "Tables & seats" },
+      { icon: "menu", label: "Menu & tickets" },
+      { icon: "reports", label: "Pay & close" },
+    ],
+    footer: "Less waiting. More serving.",
+  },
+  kds: {
+    brandSub: "KITCHEN DISPLAY",
+    topNote: "KITCHEN BOARD",
+    formAria: "KDS sign in",
+    security: "Kitchen staff access for your restaurant",
+    eyebrow: "BACK OF HOUSE",
+    headline: (
+      <>
+        Keep the line <br />moving <em>smoothly.</em>
+      </>
+    ),
+    blurb: (
+      <>
+        See tickets as they fire. Bump when ready.
+        <br className="desktop-break" /> Built for the pass.
+      </>
+    ),
+    illustrationTitle: "Kitchen tickets, live",
+    floorLabel: "Expo board",
+    noteTitle: "Ready for the pass",
+    noteSub: "Preparing → ready → served",
+    features: [
+      { icon: "menu", label: "Live tickets" },
+      { icon: "check", label: "Bump ready" },
+      { icon: "team", label: "Kitchen crew" },
+    ],
+    footer: "Less noise. More flow.",
+  },
+};
+
+export function AdminLoginLayout({
+  children,
+  operations = false,
+  product,
+}: {
+  children: ReactNode;
+  operations?: boolean;
+  product?: LoginProduct;
+}) {
+  const kind: LoginProduct = product ?? (operations ? "ops" : "admin");
+  const copy = COPY[kind];
+
   return (
     <main className="admin-login">
       <section className="login-story" aria-label="MeelMate restaurant management">
         <Link href="/" className="login-brand">
           <Image src={brand.logoSrc} alt="" width={44} height={44} priority />
-          <span>{brand.name}<small>RESTAURANT MANAGEMENT</small></span>
+          <span>
+            {brand.name}
+            <small>{copy.brandSub}</small>
+          </span>
         </Link>
         <div className="login-story-content">
-          <span className="login-eyebrow"><span /> MADE FOR HOSPITALITY</span>
-          <h1>Good service starts <br />behind the <em>scenes.</em></h1>
-          <p>Your menu, your team, your entire restaurant.<br className="desktop-break" /> A little more connected. A lot more in control.</p>
+          <span className="login-eyebrow">
+            <span /> {copy.eyebrow}
+          </span>
+          <h1>{copy.headline}</h1>
+          <p>{copy.blurb}</p>
           <div className="restaurant-illustration" aria-hidden="true">
-            <div className="illustration-heading"><span><AdminIcon name="restaurant" /> Your restaurant, connected</span><span className="illustration-dots">•••</span></div>
+            <div className="illustration-heading">
+              <span>
+                <AdminIcon name="restaurant" /> {copy.illustrationTitle}
+              </span>
+              <span className="illustration-dots">•••</span>
+            </div>
             <div className="illustration-body">
-              <div className="illustration-sidebar"><AdminIcon name="overview" /><AdminIcon name="restaurant" /><AdminIcon name="menu" /><AdminIcon name="reports" /></div>
+              <div className="illustration-sidebar">
+                <AdminIcon name="overview" />
+                <AdminIcon name="restaurant" />
+                <AdminIcon name="menu" />
+                <AdminIcon name="reports" />
+              </div>
               <div className="floor-preview">
-                <div className="floor-preview-heading"><span>Dining room</span><small>FLOOR PLAN</small></div>
-                <div className="floor-tables">{[1, 2, 3, 4, 5, 6].map((table) => <div key={table} className={`floor-table table-${table}`}><span>0{table}</span></div>)}</div>
-                <div className="floor-legend"><span /> Everything in its place</div>
+                <div className="floor-preview-heading">
+                  <span>{copy.floorLabel}</span>
+                  <small>FLOOR PLAN</small>
+                </div>
+                <div className="floor-tables">
+                  {[1, 2, 3, 4, 5, 6].map((table) => (
+                    <div key={table} className={`floor-table table-${table}`}>
+                      <span>0{table}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="floor-legend">
+                  <span /> Everything in its place
+                </div>
               </div>
             </div>
-            <div className="illustration-note"><span><AdminIcon name="check" /></span><div>Ready for service<small>From the kitchen to the front of house</small></div></div>
+            <div className="illustration-note">
+              <span>
+                <AdminIcon name="check" />
+              </span>
+              <div>
+                {copy.noteTitle}
+                <small>{copy.noteSub}</small>
+              </div>
+            </div>
           </div>
-          <div className="login-features"><span><AdminIcon name="menu" /> Menu & tables</span><span><AdminIcon name="inventory" /> Stock & supplies</span><span><AdminIcon name="team" /> Your team</span></div>
+          <div className="login-features">
+            {copy.features.map((f) => (
+              <span key={f.label}>
+                <AdminIcon name={f.icon} /> {f.label}
+              </span>
+            ))}
+          </div>
         </div>
-        <p className="login-story-footer">Less busywork. More hospitality.</p>
+        <p className="login-story-footer">{copy.footer}</p>
       </section>
-      <section className="login-form-side" aria-label={operations ? "Superadmin sign in" : "Restaurant admin sign in"}>
-        <div className="login-top-note">{operations ? "MEELMATE OPERATIONS" : "YOUR RESTAURANT WORKSPACE"}</div>
+      <section className="login-form-side" aria-label={copy.formAria}>
+        <div className="login-top-note">{copy.topNote}</div>
         <div className="login-form-content">{children}</div>
-        <p className="login-security"><AdminIcon name="lock" width={14} height={14} /> {operations ? "Staff access to MeelMate operations" : "Your restaurant. Your workspace."}</p>
+        <p className="login-security">
+          <AdminIcon name="lock" width={14} height={14} /> {copy.security}
+        </p>
       </section>
     </main>
   );

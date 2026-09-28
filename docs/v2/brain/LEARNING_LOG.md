@@ -571,3 +571,8 @@
 
 - Ticket **Add** opens sheet with qty. Multi-size items: **qty per variant** (Half=4, Full=0) — each size independent; Add posts one line per size with qty &gt; 0.
 - Plain / single-size items: one shared qty stepper + chips.
+
+## 2026-09-28 — Shared login theme
+
+- POS + KDS login use the same green split-panel shell as Admin/Superadmin (`AdminLoginLayout` + `styles/login-shell.css`).
+- Product copy differs (POS floor / KDS board); fonts match admin (Fraunces + IBM Plex).

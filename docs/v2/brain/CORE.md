@@ -102,6 +102,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Routes under `/pos` (login · floor · ticket)
 - Auth: `POST /api/v1/auth/login/` → DRF Token; `POST /auth/password/` self-serve change
 - Screens: login · floor · ticket (add with qty / seat / send-kitchen / split bill / split pay / close)
+- Login UI shares Admin green split-panel theme (`AdminLoginLayout` / `login-shell.css`)
 - Ticket route: `/pos/ticket/[orderId]`; legacy `/pos/table/...` redirects
 - Takeaway: floor **New takeaway** + active no-table strip (`docs/v2/types/takeaway.md`)
 - Variant + quantity sheet on ticket Add — multi-size: **qty per variant**; plain items: shared qty chips

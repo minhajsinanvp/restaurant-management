@@ -31,6 +31,12 @@
   font-family: var(--font-body), system-ui, sans-serif;
 }
 
+/* Login uses Admin green shell — don't keep the dark POS chrome underneath */
+.pos-shell:has(.admin-login) {
+  background: #fbfbf7;
+  color: #243c35;
+}
+
 a {
   color: inherit;
   text-decoration: none;

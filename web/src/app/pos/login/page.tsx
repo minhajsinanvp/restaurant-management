@@ -1,12 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
+import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import { getSession, setBranchId, setSession, type PosUser } from "@/lib/pos/session";
 import { useHostShopGate } from "@/lib/useHostShopGate";
 import {
@@ -26,6 +26,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
@@ -94,60 +95,70 @@ export default function LoginPage() {
 
   if (gate.status === "checking") {
     return (
-      <div className="login-stage">
-        <div className="panel login-card muted">Checking shop…</div>
-      </div>
+      <AdminLoginLayout product="pos">
+        <div className="admin-login-form">
+          <p className="login-intro muted">Checking shop…</p>
+        </div>
+      </AdminLoginLayout>
     );
   }
 
   if (gate.status === "missing") {
     return (
-      <div className="login-stage">
-        <div className="panel login-card">
-          <div className="logo-row" style={{ marginBottom: "1rem" }}>
-            <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
-            <div>
-              <h1>{brand.name}</h1>
-            </div>
-          </div>
-          <ShopEnquiryForm requestedSlug={gate.slug} sourcePath="/pos/login" />
-        </div>
-      </div>
+      <AdminLoginLayout product="pos">
+        <ShopEnquiryForm
+          requestedSlug={gate.slug}
+          sourcePath="/pos/login"
+          variant="admin"
+        />
+      </AdminLoginLayout>
     );
   }
 
   if (gate.status === "error") {
     return (
-      <div className="login-stage">
-        <div className="panel login-card">
-          <div className="error">{gate.message}</div>
+      <AdminLoginLayout product="pos">
+        <div className="admin-login-form">
+          <span className="login-form-kicker">SHOP CHECK</span>
+          <h2>Could not verify this shop.</h2>
+          <p className="login-intro">{gate.message}</p>
+          <div className="error" role="alert">
+            Refresh the page, or contact MeelMate support.
+          </div>
         </div>
-      </div>
+      </AdminLoginLayout>
     );
   }
 
   return (
-    <div className="login-stage">
-      <form className="panel login-card" onSubmit={onSubmit}>
-        <div className="logo-row">
-          <Image src={brand.logoSrc} alt={brand.name} width={48} height={48} priority />
-          <div>
-            <h1>{brand.name}</h1>
-            <p className="muted" style={{ margin: 0 }}>
-              Staff POS · floor & tickets
-              {hideShopCode && slug ? ` · ${slug}` : ""}
-            </p>
-          </div>
+    <AdminLoginLayout product="pos">
+      <form className="admin-login-form" onSubmit={onSubmit} aria-busy={busy}>
+        <div className="login-form-icon">
+          <AdminIcon name="restaurant" width={24} height={24} />
         </div>
-        {error ? <div className="error">{error}</div> : null}
+        <span className="login-form-kicker">STAFF POS</span>
+        <h2>Welcome back.</h2>
+        <p className="login-intro">Sign in to open the floor and take orders.</p>
+        {hideShopCode && slug ? (
+          <div className="login-shop">
+            <AdminIcon name="restaurant" /> {slug}
+          </div>
+        ) : null}
+        {error ? (
+          <div className="error" role="alert">
+            {error}
+          </div>
+        ) : null}
         {!hideShopCode ? (
           <div className="field">
-            <label htmlFor="slug">Shop Code</label>
+            <label htmlFor="slug">Shop code</label>
             <input
               id="slug"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
-              placeholder="your-shop-code"
+              placeholder="e.g. your-restaurant"
+              autoCapitalize="none"
+              spellCheck={false}
               autoComplete="organization"
               required
             />
@@ -161,26 +172,40 @@ export default function LoginPage() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="cashier"
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="username"
             required
           />
         </div>
         <div className="field">
           <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter your password"
-            autoComplete="current-password"
-            required
-          />
+          <div className="password-input">
+            <input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword(!showPassword)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+            >
+              <AdminIcon name="eye" />
+            </button>
+          </div>
         </div>
-        <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
+        <button className="btn login-submit" type="submit" disabled={busy}>
           {busy ? "Signing in…" : "Open floor"}
+          <AdminIcon name="arrow" />
         </button>
       </form>
-    </div>
+    </AdminLoginLayout>
   );
 }
