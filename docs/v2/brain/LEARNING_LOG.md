@@ -616,5 +616,5 @@
 
 ## 2026-09-28 — POS line quantity +/-
 
-- Add sheet already sets qty when adding; ticket lines now have **Less / More** via `POST /orders/lines/<id>/quantity/`.
+- Add sheet already sets qty when adding; ticket lines now have **− / +** via `POST /orders/lines/<id>/quantity/`.
 - Unbilled only; stock re-checked excluding the current line reservation.

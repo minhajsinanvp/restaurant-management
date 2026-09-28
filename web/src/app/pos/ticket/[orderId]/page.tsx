@@ -872,7 +872,7 @@ export default function TicketPage() {
           <section className="panel">
             <h2>Menu</h2>
             <p className="muted">
-              Tap Add → set qty. Change qty on ticket lines with Less / More.
+              Tap Add → set qty. Change qty on ticket lines with − / +.
             </p>
             <div className="pay-methods" role="group" aria-label="Seat for new items">
               {seatOptions.map((s) => (
@@ -930,25 +930,24 @@ export default function TicketPage() {
                         : undefined
                     }
                   >
-                    <span style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                      {selectable ? (
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(line.id)}
-                          disabled={busy || invoiceOpen}
-                          onChange={() => toggleLine(line.id)}
-                          aria-label={`Select ${line.name_snapshot}`}
-                        />
-                      ) : (
-                        <span className="muted" style={{ width: "1rem" }}>
-                          {onBill ? "·" : ""}
-                        </span>
-                      )}
-                      <span>
-                        {line.name_snapshot}
-                        <span className="muted">
-                          {" "}
-                          · {line.status}
+                    <span className="ticket-line-main">
+                      <span className="ticket-line-check">
+                        {selectable ? (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(line.id)}
+                            disabled={busy || invoiceOpen}
+                            onChange={() => toggleLine(line.id)}
+                            aria-label={`Select ${line.name_snapshot}`}
+                          />
+                        ) : (
+                          <span className="muted">{onBill ? "·" : ""}</span>
+                        )}
+                      </span>
+                      <span className="ticket-line-copy" title={line.name_snapshot}>
+                        <span className="ticket-line-name">{line.name_snapshot}</span>
+                        <span className="ticket-line-meta">
+                          {line.status}
                           {line.seat ? ` · seat ${line.seat}` : ""}
                           {onBill ? " · on bill" : ""}
                           {voided && line.void_reason
@@ -957,14 +956,7 @@ export default function TicketPage() {
                         </span>
                       </span>
                     </span>
-                    <span
-                      style={{
-                        display: "flex",
-                        gap: "0.45rem",
-                        alignItems: "center",
-                        flexShrink: 0,
-                      }}
-                    >
+                    <span className="ticket-line-actions">
                       {canChangeQty ? (
                         <div
                           className="qty-row qty-row--inline qty-row--ticket"
@@ -975,9 +967,10 @@ export default function TicketPage() {
                             type="button"
                             className="qty-step"
                             disabled={busy || qtyNum <= 1}
+                            aria-label="Decrease quantity"
                             onClick={() => void changeLineQty(line.id, qtyNum - 1)}
                           >
-                            Less
+                            −
                           </button>
                           <span className="qty-value" aria-live="polite">
                             {qtyNum}
@@ -986,13 +979,16 @@ export default function TicketPage() {
                             type="button"
                             className="qty-step"
                             disabled={busy || qtyNum >= 99}
+                            aria-label="Increase quantity"
                             onClick={() => void changeLineQty(line.id, qtyNum + 1)}
                           >
-                            More
+                            +
                           </button>
                         </div>
                       ) : (
-                        <span className="muted">{line.quantity}×</span>
+                        <span className="ticket-line-qty-fallback">
+                          {line.quantity}×
+                        </span>
                       )}
                       {canVoid ? (
                         <button
@@ -1020,8 +1016,10 @@ export default function TicketPage() {
                             <line x1="14" y1="11" x2="14" y2="17" />
                           </svg>
                         </button>
-                      ) : null}
-                      <strong>
+                      ) : (
+                        <span className="ticket-line-void-spacer" aria-hidden />
+                      )}
+                      <strong className="ticket-line-price">
                         ₹{(Number(line.quantity) * Number(line.unit_price)).toFixed(2)}
                       </strong>
                     </span>
@@ -1418,9 +1416,10 @@ export default function TicketPage() {
                           type="button"
                           className="qty-step"
                           disabled={busy || qty <= 0}
+                          aria-label={`Decrease ${v.name} quantity`}
                           onClick={() => setVariantQty(v.id, qty - 1)}
                         >
-                          Less
+                          −
                         </button>
                         <span className="qty-value" aria-live="polite">
                           {qty}
@@ -1429,9 +1428,10 @@ export default function TicketPage() {
                           type="button"
                           className="qty-step"
                           disabled={busy || qty >= 99}
+                          aria-label={`Increase ${v.name} quantity`}
                           onClick={() => setVariantQty(v.id, qty + 1)}
                         >
-                          More
+                          +
                         </button>
                       </div>
                     </div>
@@ -1454,11 +1454,12 @@ export default function TicketPage() {
                     type="button"
                     className="qty-step"
                     disabled={busy || (pickQtys._ ?? 1) <= 1}
+                    aria-label="Decrease quantity"
                     onClick={() =>
                       setVariantQty("_", Math.max(1, (pickQtys._ ?? 1) - 1))
                     }
                   >
-                    Less
+                    −
                   </button>
                   <span className="qty-value" aria-live="polite">
                     {pickQtys._ ?? 1}
@@ -1467,11 +1468,12 @@ export default function TicketPage() {
                     type="button"
                     className="qty-step"
                     disabled={busy || (pickQtys._ ?? 1) >= 99}
+                    aria-label="Increase quantity"
                     onClick={() =>
                       setVariantQty("_", Math.min(99, (pickQtys._ ?? 1) + 1))
                     }
                   >
-                    More
+                    +
                   </button>
                 </div>
                 <div className="qty-chips" role="group" aria-label="Quick quantity">
