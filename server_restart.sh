@@ -24,7 +24,14 @@ fi
 
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet caddy 2>/dev/null; then
   echo "==> reload caddy"
-  systemctl reload caddy
+  # CI runs as meelmate — needs: meelmate ALL=(root) NOPASSWD: /usr/bin/systemctl reload caddy
+  if sudo -n systemctl reload caddy 2>/dev/null; then
+    :
+  elif systemctl reload caddy 2>/dev/null; then
+    :
+  else
+    echo "==> warn: caddy reload skipped (need sudo NOPASSWD for systemctl reload caddy)"
+  fi
 else
   echo "==> skip caddy (not running here)"
 fi

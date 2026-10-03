@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Merge workflow: foundation OK, staging user-only
+
+- Agent may land work on `v2/foundation` (push OK).
+- Staging: provide GitLab MR link only; user merges. Never agent-merge `staging`.
+- Create MR: https://gitlab.com/minhajsinan/meelmate/-/merge_requests/new?merge_request%5Bsource_branch%5D=v2/foundation&merge_request%5Btarget_branch%5D=staging
+- As of this note: `staging` already includes latest `v2/foundation` (`1dd2416`); nothing pending.
+
 ## 2026-10-03 — GitLab CI: foundation MR + staging deploy
 
 - `.gitlab-ci.yml`: push `v2/foundation` → `open_mr_to_staging` (needs `GITLAB_TOKEN`); merge `staging` → `deploy_staging` on droplet shell runner tag `meelmate`.

@@ -110,19 +110,28 @@ In GitLab → **Runners**, the runner should show **online** with tag `meelmate`
 
 ### D — Permissions so deploy can touch Docker + code
 
-Live app path: **`/home/meelmate/code`** (branch `staging`).
+Live app path: **`/home/meelmate/code`** (branch `staging`). Linux user **`meelmate`** must exist (home may already be there as a folder).
 
 ```bash
-usermod -aG docker gitlab-runner
+# Create user if missing, own the tree, docker + git + SSH (deploy key)
+id meelmate >/dev/null 2>&1 || useradd -d /home/meelmate -s /bin/bash meelmate
+chown -R meelmate:meelmate /home/meelmate
+usermod -aG docker meelmate
+sudo -u meelmate git config --global user.email "ci@meelmate.local"
+sudo -u meelmate git config --global user.name "MeelMate CI"
+git config --system --add safe.directory /home/meelmate/code
 
-# Preferred: run jobs as the meelmate user
-# edit /etc/gitlab-runner/config.toml → under [[runners]]:
-#   user = "meelmate"
-systemctl restart gitlab-runner
+# Runner service must use --user meelmate (config.toml user= is ignored if systemd forces gitlab-runner)
+gitlab-runner uninstall
+gitlab-runner install --user=meelmate --working-directory=/home/meelmate
+systemctl daemon-reload
+systemctl enable --now gitlab-runner
 
-# Or: share group access
-# usermod -aG meelmate,docker gitlab-runner
-# chmod -R g+rwX /home/meelmate/code
+# SSH: copy root's gitlab_meelmate key into ~meelmate/.ssh (origin is git@gitlab.com:…)
+# Caddy reload from CI:
+echo 'meelmate ALL=(root) NOPASSWD: /usr/bin/systemctl reload caddy' > /etc/sudoers.d/meelmate-caddy
+chmod 440 /etc/sudoers.d/meelmate-caddy
+visudo -cf /etc/sudoers.d/meelmate-caddy
 ```
 
 Check git remote + secrets (never commit these):
