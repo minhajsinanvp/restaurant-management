@@ -1,5 +1,15 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Shop view: clickable URL + Details/Modules tabs
+
+- Superadmin shop detail: shop URL is a clickable link (toolbar + details + share Link row).
+- Actions stay in the top toolbar; **Shop details** / **Modules** are `AdminTabs` to avoid long scroll stacks.
+
+## 2026-10-03 — Owner password from shop code (not random soup)
+
+- `generate_owner_password(seed=slug)` → alternating letter case from shop code/username + `@` + 4 digits (`codesap-cafe` → `CoDeSaPcAfE@4827`).
+- Used on create + owner-password reset when password omitted.
+
 ## 2026-10-03 — Shop detail edit + client share (WhatsApp)
 
 - `PATCH /ops/tenants/<id>/` edits name, slug/subdomain, status, owner username, optional owner email, trial days.

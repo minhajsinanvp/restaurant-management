@@ -121,10 +121,16 @@ export function formatShopShareMessage(creds: ShopShareCreds): string {
   if (creds.email) {
     lines.push(`Email: ${creds.email}`);
   }
-  lines.push(
-    "",
-    "Open the link and sign in with the username and password above.",
-  );
+  lines.push("");
+  if (creds.password) {
+    lines.push(
+      "Open the link and sign in with the username and password above.",
+    );
+  } else {
+    lines.push(
+      "Password not included yet — generate/reset owner password in Superadmin, then copy again.",
+    );
+  }
   return lines.join("\n");
 }
 

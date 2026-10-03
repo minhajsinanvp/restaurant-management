@@ -49,7 +49,9 @@ Create body:
 
 `owner_email` is optional (blank OK). Login uses username + password.
 
-If `password` omitted, server generates one. Response includes plaintext **once**:
+If `password` omitted, server generates a shop-based password:
+`alternatingCaseFromSlug@` + 4 digits (e.g. `codesap-cafe` → `CoDeSaPcAfE@4827`).
+Not a random 12-char soup. Response includes plaintext **once**:
 
 ```
 {

@@ -321,9 +321,31 @@ def ensure_platform_tenant() -> Tenant:
     return tenant
 
 
-def generate_owner_password() -> str:
-    import secrets
-    import string
+def generate_owner_password(*, seed: str = "") -> str:
+    """
+    Client-friendly password from shop code / username — not a random soup.
 
-    alphabet = string.ascii_letters + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(12))
+    Pattern: alternating letter case from seed + '@' + 4 digits
+    e.g. codesap-cafe → CoDeSaPcAfE@4827
+    """
+    import re
+    import secrets
+
+    raw = (seed or "shop").strip().lower()
+    letters = "".join(re.findall(r"[a-z0-9]+", raw))
+    if not letters:
+        letters = "shop"
+    # Cap letters that would look odd as digits-only seeds.
+    if not any(c.isalpha() for c in letters):
+        letters = f"shop{letters}"
+    chars: list[str] = []
+    letter_i = 0
+    for ch in letters:
+        if ch.isalpha():
+            chars.append(ch.upper() if letter_i % 2 == 0 else ch.lower())
+            letter_i += 1
+        else:
+            chars.append(ch)
+    base = "".join(chars)
+    digits = "".join(str(secrets.randbelow(10)) for _ in range(4))
+    return f"{base}@{digits}"

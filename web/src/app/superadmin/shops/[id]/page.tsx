@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { OpsShell } from "@/components/admin/OpsShell";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
@@ -38,17 +39,30 @@ const SHOP_STATUSES = ["trial", "active", "expired", "suspended"] as const;
 function CredRow({
   label,
   value,
+  href,
   onCopied,
 }: {
   label: string;
   value: string;
+  href?: string;
   onCopied: (label: string) => void;
 }) {
   return (
     <div className="cred-row">
       <dt>{label}</dt>
       <dd>
-        <code>{value}</code>
+        {href ? (
+          <a
+            className="cred-link"
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <code>{value}</code>
+          </a>
+        ) : (
+          <code>{value}</code>
+        )}
         <AdminAction
           type="button"
           className="btn btn-ghost"
@@ -64,6 +78,8 @@ function CredRow({
     </div>
   );
 }
+
+type ShopViewTab = "details" | "modules";
 
 export default function OpsShopDetailPage() {
   const params = useParams<{ id: string }>();
@@ -85,6 +101,7 @@ export default function OpsShopDetailPage() {
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [viewTab, setViewTab] = useState<ShopViewTab>("details");
 
   function applyShop(row: OpsShop) {
     setShop(row);
@@ -226,12 +243,9 @@ export default function OpsShopDetailPage() {
     }
   }
 
-  async function resetPassword() {
-    if (!shop) return;
-    const next = window.prompt(
-      `New password for ${shop.owner_username || shop.slug} (blank = generate)`,
-    );
-    if (next === null) return;
+  /** Issue a new owner password. Blank custom → server generates. */
+  async function issueOwnerPassword(custom?: string): Promise<OpsCreatedLogin | null> {
+    if (!shop) return null;
     setBusy(true);
     setError(null);
     try {
@@ -240,15 +254,68 @@ export default function OpsShopDetailPage() {
         {
           method: "POST",
           ...opsApi,
-          body: next.trim() ? { password: next.trim() } : {},
+          body: custom?.trim() ? { password: custom.trim() } : {},
         },
       );
       setCreatedLogin(data.login);
+      return data.login;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Reset failed");
+      return null;
     } finally {
       setBusy(false);
     }
+  }
+
+  async function resetPassword() {
+    if (!shop) return;
+    const next = window.prompt(
+      `New password for ${shop.owner_username || shop.slug} (blank = generate)`,
+    );
+    if (next === null) return;
+    await issueOwnerPassword(next);
+  }
+
+  /** Password is only known once after create/reset — mint one before share. */
+  async function ensureShareLogin(): Promise<OpsCreatedLogin | null> {
+    if (createdLogin?.password) return createdLogin;
+    if (
+      !window.confirm(
+        "No password on this screen yet (passwords are only shown once).\n\nGenerate a new owner password now so the share message includes it?",
+      )
+    ) {
+      return null;
+    }
+    return issueOwnerPassword();
+  }
+
+  async function copyShareAll() {
+    const login = await ensureShareLogin();
+    if (!shop || !login?.password) return;
+    const message = formatShopShareMessage({
+      shopName: shop.name,
+      shopCode: shop.slug,
+      username: login.username || shop.owner_username || shop.slug,
+      password: login.password,
+      email: shop.owner_email || login.email || null,
+      ...shopHost(shop.slug, shop),
+    });
+    const ok = await copyText(message);
+    if (ok) flashCopied("login message");
+  }
+
+  async function sendWhatsApp() {
+    const login = await ensureShareLogin();
+    if (!shop || !login?.password) return;
+    const message = formatShopShareMessage({
+      shopName: shop.name,
+      shopCode: shop.slug,
+      username: login.username || shop.owner_username || shop.slug,
+      password: login.password,
+      email: shop.owner_email || login.email || null,
+      ...shopHost(shop.slug, shop),
+    });
+    window.open(whatsappShareUrl(message), "_blank", "noopener,noreferrer");
   }
 
   async function openShopPreview(surface: OpsPreviewSurface) {
@@ -351,26 +418,45 @@ export default function OpsShopDetailPage() {
 
   return (
     <OpsShell>
-      <AdminAction
-        type="button"
-        className="btn btn-ghost"
-        icon="back"
-        label="All shops"
-        showLabel
-        onClick={() => router.push("/superadmin/shops")}
-      />
       {error ? <div className="error">{error}</div> : null}
       {copyNote ? <p className="muted">{copyNote}</p> : null}
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
+      <section className="panel ops-shop-toolbar">
         <div className="admin-panel-head">
-          <h2>{shop.name}</h2>
+          <div className="ops-shop-toolbar-title">
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              icon="back"
+              label="All shops"
+              showLabel
+              onClick={() => router.push("/superadmin/shops")}
+            />
+            <div>
+              <h2>{shop.name}</h2>
+              <p className="muted ops-shop-toolbar-meta">
+                <a
+                  className="cred-link"
+                  href={host.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {host.url}
+                </a>
+                {" · "}
+                <code>{shop.slug}</code> · {presetLabel(shop.preset)}
+                {shop.days_left != null ? ` · ${shop.days_left}d left` : ""}
+                {" · "}
+                {shop.status}
+              </p>
+            </div>
+          </div>
           <div className="admin-panel-actions">
             <AdminAction
               type="button"
               className="btn btn-primary"
               icon="restaurant"
-              label="Preview as admin"
+              label="Preview admin"
               showLabel
               disabled={busy}
               onClick={() => void openShopPreview("admin")}
@@ -379,7 +465,7 @@ export default function OpsShopDetailPage() {
               type="button"
               className="btn btn-secondary"
               icon="menu"
-              label="Preview POS"
+              label="POS"
               showLabel
               disabled={busy}
               onClick={() => void openShopPreview("pos")}
@@ -388,7 +474,7 @@ export default function OpsShopDetailPage() {
               type="button"
               className="btn btn-secondary"
               icon="overview"
-              label="Preview KDS"
+              label="KDS"
               showLabel
               disabled={busy}
               onClick={() => void openShopPreview("kds")}
@@ -399,12 +485,12 @@ export default function OpsShopDetailPage() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              Manual login page
+              Login page
             </a>
             <AdminActionLink
               href="/superadmin/printer"
               icon="power"
-              label="Printer tokens"
+              label="Printer"
               showLabel
               className="btn btn-ghost"
             />
@@ -412,7 +498,7 @@ export default function OpsShopDetailPage() {
               type="button"
               className="btn btn-ghost"
               icon="key"
-              label="Reset owner password"
+              label="Password"
               showLabel
               disabled={busy}
               onClick={() => void resetPassword()}
@@ -421,7 +507,7 @@ export default function OpsShopDetailPage() {
               type="button"
               className="btn btn-ghost"
               icon="download"
-              label="Load Kerala demo"
+              label="Load demo"
               showLabel
               disabled={busy}
               onClick={() => void loadDemo()}
@@ -430,253 +516,298 @@ export default function OpsShopDetailPage() {
               type="button"
               className="btn btn-ghost"
               icon="trash"
-              label="Clear Kerala demo"
+              label="Clear demo"
               showLabel
               disabled={busy}
               onClick={() => void clearDemo()}
             />
           </div>
-          <p className="muted">
-            <code>{shop.slug}</code> · {presetLabel(shop.preset)}
-            {shop.days_left != null ? ` · ${shop.days_left}d trial left` : ""}
-            {" · "}
-            Preview opens in a new tab as a real staff user (no password).
-          </p>
         </div>
       </section>
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <div className="admin-panel-head">
-          <h2>Shop details</h2>
-          <AdminAction
-            type="button"
-            className="btn btn-primary"
-            icon="save"
-            label={busy ? "Saving…" : "Save details"}
-            showLabel
-            disabled={busy}
-            onClick={() => void saveShopDetails()}
-          />
-          <p className="muted">
-            Edit name, shop code / subdomain, owner username, optional email, and
-            status. Shop code and username are usually the same for easy client
-            sharing.
-          </p>
-        </div>
-        <div className="form-row">
-          <div className="field">
-            <label htmlFor="edit-shop-name">Shop name</label>
-            <input
-              id="edit-shop-name"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="edit-shop-slug">Shop code / subdomain</label>
-            <input
-              id="edit-shop-slug"
-              value={editSlug}
-              onChange={(e) => {
-                const next = e.target.value;
-                setEditSlug(next);
-                if (
-                  !editUsername ||
-                  editUsername === shop.slug ||
-                  editUsername === editSlug
-                ) {
-                  setEditUsername(next.toLowerCase());
-                }
-              }}
-              autoComplete="off"
-              required
-            />
-          </div>
-        </div>
-        <div className="form-row">
-          <div className="field">
-            <label htmlFor="edit-shop-url">Shop URL</label>
-            <input id="edit-shop-url" value={host.url} readOnly />
-          </div>
-          <div className="field">
-            <label htmlFor="edit-shop-status">Status</label>
-            <select
-              id="edit-shop-status"
-              value={editStatus}
-              onChange={(e) => setEditStatus(e.target.value)}
-            >
-              {SHOP_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="form-row">
-          <div className="field">
-            <label htmlFor="edit-owner-username">Owner username</label>
-            <input
-              id="edit-owner-username"
-              value={editUsername}
-              onChange={(e) => setEditUsername(e.target.value)}
-              autoComplete="off"
-              required
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="edit-owner-email">Owner email (optional)</label>
-            <input
-              id="edit-owner-email"
-              type="email"
-              value={editEmail}
-              onChange={(e) => setEditEmail(e.target.value)}
-              placeholder="Not required — leave blank"
-              autoComplete="off"
-            />
-          </div>
-        </div>
-        {shop.trial_ends_at ? (
-          <p className="muted" style={{ margin: 0 }}>
-            Trial ends {formatDateTime(shop.trial_ends_at)}
-          </p>
-        ) : null}
-      </section>
+      <AdminTabs
+        label="Shop sections"
+        value={viewTab}
+        onChange={setViewTab}
+        tabs={[
+          { id: "details", label: "Shop details" },
+          { id: "modules", label: "Modules" },
+        ]}
+      />
 
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <div className="admin-panel-head">
-          <h2>Share login with client</h2>
-          <div className="admin-panel-actions">
+      {viewTab === "details" ? (
+        <>
+          <section className="panel">
+            <div className="admin-panel-head">
+              <h2>Shop details</h2>
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="save"
+                label={busy ? "Saving…" : "Save details"}
+                showLabel
+                disabled={busy}
+                onClick={() => void saveShopDetails()}
+              />
+              <p className="muted">
+                Edit name, shop code / subdomain, owner username, optional email,
+                and status.
+              </p>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="edit-shop-name">Shop name</label>
+                <input
+                  id="edit-shop-name"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-shop-slug">Shop code / subdomain</label>
+                <input
+                  id="edit-shop-slug"
+                  value={editSlug}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setEditSlug(next);
+                    if (
+                      !editUsername ||
+                      editUsername === shop.slug ||
+                      editUsername === editSlug
+                    ) {
+                      setEditUsername(next.toLowerCase());
+                    }
+                  }}
+                  autoComplete="off"
+                  required
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="edit-shop-url">Shop URL</label>
+                <div className="ops-shop-url-field">
+                  <a
+                    id="edit-shop-url"
+                    className="cred-link ops-shop-url-link"
+                    href={host.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {host.url}
+                  </a>
+                  <AdminAction
+                    type="button"
+                    className="btn btn-ghost"
+                    icon="copy"
+                    label="Copy shop URL"
+                    onClick={() => {
+                      void copyText(host.url).then((ok) => {
+                        if (ok) flashCopied("Shop URL");
+                      });
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="edit-shop-status">Status</label>
+                <select
+                  id="edit-shop-status"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value)}
+                >
+                  {SHOP_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="edit-owner-username">Owner username</label>
+                <input
+                  id="edit-owner-username"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  autoComplete="off"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-owner-email">Owner email (optional)</label>
+                <input
+                  id="edit-owner-email"
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="Not required — leave blank"
+                  autoComplete="off"
+                />
+              </div>
+            </div>
+            {shop.trial_ends_at ? (
+              <p className="muted" style={{ margin: 0 }}>
+                Trial ends {formatDateTime(shop.trial_ends_at)}
+              </p>
+            ) : null}
+          </section>
+
+          <section className="panel" style={{ marginTop: "1rem" }}>
+            <div className="admin-panel-head">
+              <h2>Share login with client</h2>
+              <div className="admin-panel-actions">
+                <AdminAction
+                  type="button"
+                  className="btn btn-primary"
+                  icon="copy"
+                  label="Copy all"
+                  showLabel
+                  disabled={busy}
+                  onClick={() => void copyShareAll()}
+                />
+                <AdminAction
+                  type="button"
+                  className="btn btn-secondary"
+                  icon="mail"
+                  label="Send WhatsApp"
+                  showLabel
+                  disabled={busy}
+                  onClick={() => void sendWhatsApp()}
+                />
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  icon="key"
+                  label={
+                    sharePassword ? "Reset password again" : "Generate password"
+                  }
+                  showLabel
+                  disabled={busy}
+                  onClick={() => void resetPassword()}
+                />
+              </div>
+              <p className="muted">
+                Passwords only appear after create or generate/reset. Copy all /
+                WhatsApp will offer to generate one if missing.
+              </p>
+            </div>
+            {!sharePassword ? (
+              <div className="error" style={{ marginBottom: "0.75rem" }}>
+                Password missing. Click <strong>Generate password</strong> so the
+                client handoff includes it.
+              </div>
+            ) : null}
+            <dl className="cred-list">
+              <CredRow
+                label="Link"
+                value={loginUrl}
+                href={loginUrl}
+                onCopied={flashCopied}
+              />
+              <CredRow
+                label="Shop code"
+                value={shop.slug}
+                onCopied={flashCopied}
+              />
+              <CredRow
+                label="Username"
+                value={shareUsername}
+                onCopied={flashCopied}
+              />
+              {sharePassword ? (
+                <CredRow
+                  label="Password"
+                  value={sharePassword}
+                  onCopied={flashCopied}
+                />
+              ) : (
+                <div className="cred-row">
+                  <dt>Password</dt>
+                  <dd>
+                    <code className="muted">
+                      not on screen — generate to include
+                    </code>
+                    <AdminAction
+                      type="button"
+                      className="btn btn-primary"
+                      icon="key"
+                      label="Generate password"
+                      showLabel
+                      disabled={busy}
+                      onClick={() => void issueOwnerPassword()}
+                    />
+                  </dd>
+                </div>
+              )}
+              {shop.owner_email ? (
+                <CredRow
+                  label="Email"
+                  value={shop.owner_email}
+                  onCopied={flashCopied}
+                />
+              ) : null}
+            </dl>
+            <pre className="cred-share-preview">{shareMessage}</pre>
+          </section>
+        </>
+      ) : (
+        <section className="panel">
+          <div className="admin-panel-head">
+            <h2>Modules & trial</h2>
             <AdminAction
               type="button"
               className="btn btn-primary"
-              icon="copy"
-              label="Copy all"
-              showLabel
-              onClick={() => {
-                void copyText(shareMessage).then((ok) => {
-                  if (ok) flashCopied("login message");
-                });
-              }}
-            />
-            <a
-              className="btn btn-secondary admin-action admin-action-labeled"
-              href={whatsappShareUrl(shareMessage)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Send WhatsApp
-            </a>
-            <AdminAction
-              type="button"
-              className="btn btn-ghost"
-              icon="key"
-              label={sharePassword ? "Reset password again" : "Generate password"}
+              icon="save"
+              label={busy ? "Saving…" : "Save modules"}
               showLabel
               disabled={busy}
-              onClick={() => void resetPassword()}
+              onClick={() => void saveModulesAndTrial()}
+            />
+            <p className="muted">
+              Toggle modules for this shop. Save applies features and trial
+              length.
+            </p>
+          </div>
+          <div className="field" style={{ maxWidth: "12rem" }}>
+            <label htmlFor="edit-trial-days">Trial days (from now)</label>
+            <input
+              id="edit-trial-days"
+              type="number"
+              min={1}
+              max={365}
+              value={trialDays}
+              onChange={(e) => setTrialDays(e.target.value)}
             />
           </div>
-          <p className="muted">
-            Copy one line or the full block. WhatsApp opens with link, shop code,
-            username, and password ready to send.
-            {!sharePassword
-              ? " Generate or reset a password first to include it."
-              : " Password is shown once — copy it, do not retype."}
-          </p>
-        </div>
-        <dl className="cred-list">
-          <CredRow
-            label="Link"
-            value={loginUrl}
-            onCopied={flashCopied}
+          <PlanModulesPanel
+            enabled={modules}
+            onChange={setModules}
+            idPrefix="shop-mod"
           />
-          <CredRow
-            label="Shop code"
-            value={shop.slug}
-            onCopied={flashCopied}
-          />
-          <CredRow
-            label="Username"
-            value={shareUsername}
-            onCopied={flashCopied}
-          />
-          {sharePassword ? (
-            <CredRow
-              label="Password"
-              value={sharePassword}
-              onCopied={flashCopied}
-            />
+          {seedNote ? (
+            <p className="muted" style={{ marginTop: "1rem" }}>
+              Demo loaded: {seedNote.categories ?? "—"} categories,{" "}
+              {seedNote.menu_items} menu items
+              {seedNote.menu_variants != null
+                ? ` (${seedNote.menu_variants} portion prices)`
+                : ""}
+              , {seedNote.stock_items ?? seedNote.stock_added} stock,{" "}
+              {seedNote.tables_added} tables.
+            </p>
           ) : null}
-          {shop.owner_email ? (
-            <CredRow
-              label="Email"
-              value={shop.owner_email}
-              onCopied={flashCopied}
-            />
+          {clearedNote ? (
+            <p className="muted" style={{ marginTop: "1rem" }}>
+              Demo cleared: {clearedNote.categories} categories,{" "}
+              {clearedNote.menu_items} menu items, {clearedNote.staff} demo
+              staff.
+            </p>
           ) : null}
-        </dl>
-        <pre className="cred-share-preview">{shareMessage}</pre>
-      </section>
-
-      <section className="panel" style={{ marginTop: "1rem" }}>
-        <div className="admin-panel-head">
-          <h2>Modules & trial</h2>
-          <AdminAction
-            type="button"
-            className="btn btn-primary"
-            icon="save"
-            label={busy ? "Saving…" : "Save modules"}
-            showLabel
-            disabled={busy}
-            onClick={() => void saveModulesAndTrial()}
-          />
-          <p className="muted">
-            Toggle modules on or off for this shop. Save applies features and trial
-            length.
-          </p>
-        </div>
-        <div className="field" style={{ maxWidth: "12rem" }}>
-          <label htmlFor="edit-trial-days">Trial days (from now)</label>
-          <input
-            id="edit-trial-days"
-            type="number"
-            min={1}
-            max={365}
-            value={trialDays}
-            onChange={(e) => setTrialDays(e.target.value)}
-          />
-        </div>
-        <PlanModulesPanel
-          enabled={modules}
-          onChange={setModules}
-          idPrefix="shop-mod"
-        />
-      </section>
-
-      {seedNote ? (
-        <section className="panel" style={{ marginTop: "1rem" }}>
-          <p className="muted" style={{ margin: 0 }}>
-            Demo loaded: {seedNote.categories ?? "—"} categories,{" "}
-            {seedNote.menu_items} menu items
-            {seedNote.menu_variants != null
-              ? ` (${seedNote.menu_variants} portion prices)`
-              : ""}
-            , {seedNote.stock_items ?? seedNote.stock_added} stock,{" "}
-            {seedNote.tables_added} tables.
-          </p>
         </section>
-      ) : null}
-
-      {clearedNote ? (
-        <section className="panel" style={{ marginTop: "1rem" }}>
-          <p className="muted" style={{ margin: 0 }}>
-            Demo cleared: {clearedNote.categories} categories,{" "}
-            {clearedNote.menu_items} menu items, {clearedNote.staff} demo staff.
-          </p>
-        </section>
-      ) : null}
+      )}
     </OpsShell>
   );
 }

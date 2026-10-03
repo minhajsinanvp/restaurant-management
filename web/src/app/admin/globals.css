@@ -457,6 +457,64 @@ button {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.cred-link {
+  color: #1b5e45;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  word-break: break-all;
+}
+
+.cred-link:hover {
+  color: #0f3d2c;
+}
+
+.cred-link code {
+  color: inherit;
+}
+
+.ops-shop-toolbar {
+  margin-bottom: 1rem;
+}
+
+.ops-shop-toolbar .admin-panel-head {
+  align-items: flex-start;
+}
+
+.ops-shop-toolbar-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.ops-shop-toolbar-title h2 {
+  margin: 0.15rem 0 0.25rem;
+}
+
+.ops-shop-toolbar-meta {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.ops-shop-url-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--line, #dfe5dc);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ops-shop-url-link {
+  flex: 1 1 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9rem;
+}
 /* Restaurant workspace: forest, warm ivory, and terracotta. */
 .admin-shell {
   --ink: #243c35;

@@ -204,7 +204,9 @@ def ops_tenants(request):
     owner_username = (
         request.data.get("owner_username") or request.data.get("username") or ""
     ).strip()
-    password = (request.data.get("password") or "").strip() or generate_owner_password()
+    password = (request.data.get("password") or "").strip() or generate_owner_password(
+        seed=slug or owner_username
+    )
     if not name or not slug or not owner_username:
         return Response(
             error_envelope(
@@ -510,11 +512,13 @@ def ops_owner_password(request, tenant_id):
     tenant, err = _get_cafe_tenant(tenant_id, rid)
     if err:
         return err
-    password = (request.data.get("password") or "").strip() or generate_owner_password()
     owner = (
         User.objects.filter(tenant=tenant, role=User.Role.OWNER)
         .order_by("date_joined")
         .first()
+    )
+    password = (request.data.get("password") or "").strip() or generate_owner_password(
+        seed=tenant.slug or (owner.login_name if owner else "")
     )
     if owner is None:
         return Response(

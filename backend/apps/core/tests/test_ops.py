@@ -7,7 +7,11 @@ from rest_framework.test import APIClient
 
 from apps.core.models import Plan, PlanFeature, Tenant, User
 from apps.core.plan_modules import PRESETS, apply_toggle, resolve_features
-from apps.core.services import ensure_platform_tenant, provision_trial_tenant
+from apps.core.services import (
+    ensure_platform_tenant,
+    generate_owner_password,
+    provision_trial_tenant,
+)
 
 
 class OpsAdminTests(TestCase):
@@ -345,6 +349,15 @@ class OpsAdminTests(TestCase):
         self.assertEqual(data["login"]["username"], "noemail")
         self.assertEqual(data["login"]["email"], "")
         self.assertFalse(data["tenant"]["owner_email"])
+        # Pattern: NoEmAiL@#### from shop code
+        self.assertRegex(data["login"]["password"], r"^NoEmAiL@\d{4}$")
+
+    def test_generate_owner_password_from_shop_code(self):
+        pwd = generate_owner_password(seed="codesap-cafe")
+        self.assertRegex(pwd, r"^CoDeSaPcAfE@\d{4}$")
+        again = generate_owner_password(seed="codesap-cafe")
+        self.assertTrue(again.startswith("CoDeSaPcAfE@"))
+        self.assertEqual(len(again.split("@")[1]), 4)
 
     def test_patch_clears_optional_owner_email(self):
         token = self._ops_token()
