@@ -31,7 +31,10 @@ const adminNavGroups: NavGroup[] = [
   {
     label: "Overview",
     icon: "overview",
-    links: [{ label: "Setup", href: "/admin", icon: "overview" }],
+    links: [
+      { label: "Dashboard", href: "/admin/dashboard", icon: "overview" },
+      { label: "Setup", href: "/admin", icon: "check" },
+    ],
   },
   {
     label: "Restaurant",
@@ -110,7 +113,8 @@ const opsNavGroups: NavGroup[] = [
 ];
 
 const adminPageDescriptions: Record<string, string> = {
-  "/admin": "Everything you need to get your restaurant ready for service.",
+  "/admin": "Activation checklist — finish setup, then open the shop dashboard.",
+  "/admin/dashboard": "Sales, payments, floor, top items, and recent bills for this shop.",
   "/admin/tables": "Organize your floor, manage seating, and keep tables ready for guests.",
   "/admin/reservations": "Plan arrivals and manage your daily guest list.",
   "/admin/branches": "Manage your locations and choose the outlet you’re working in.",
@@ -228,7 +232,7 @@ export function AdminShell({
         matchesRoute(mode, pathname, link.href),
       ) ||
       activeGroup?.links[0] || {
-        label: "Setup",
+        label: "Dashboard",
         href: homeHref,
         icon: "overview" as AdminIconName,
       };

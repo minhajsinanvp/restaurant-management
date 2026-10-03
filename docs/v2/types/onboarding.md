@@ -58,9 +58,11 @@ OnboardingStatus {
 
 ## UI (Admin)
 
-- Home `/` — checklist + trial days left + links; **Dismiss** / **Show setup again**
-- Nav **Setup** → `/`
-- When all required done and not dismissed: still show success strip until dismiss
+- `/admin` — setup checklist while incomplete (+ **Skip to dashboard**)
+- `/admin/dashboard` — separate shop dashboard (KPI cards, top items, recent bills, low stock, quick links)
+- After `all_required_done` or dismiss, `/admin` redirects to `/admin/dashboard`
+- Nav: **Dashboard** → `/admin/dashboard` · **Setup** → `/admin`
+- Dashboard data: `GET /reporting/day/` (today + 7-day) · `GET /billing/invoices/?status=closed` (recent)
 
 ## Out of this slice
 

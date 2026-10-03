@@ -796,6 +796,129 @@
 .admin-workbench .stat-grid { gap: 1.5rem; }
 .admin-workbench .stat-value { font-family: var(--font-body), system-ui, sans-serif; font-size: 1.75rem; font-weight: 600; letter-spacing: -.04em; }
 .admin-workbench .stat-label { opacity: 1; color: #6c7c71; }
+
+/* Shop dashboard — KPI cards + recent lists */
+.shop-dashboard .dash-toolbar { margin-bottom: 1rem; }
+
+.dash-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: .85rem;
+  margin: 0 0 1.15rem;
+}
+
+.dash-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  min-height: 132px;
+  padding: 1rem 1.05rem;
+  border-radius: 14px;
+  background: #f6f8f2;
+  border: 1px solid #e2e8db;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dash-metric-card.is-link:hover {
+  border-color: #c7d5c2;
+  background: #f0f5ea;
+}
+
+.dash-metric-card.tone-sales {
+  background: #eef6ef;
+  border-color: #cfe0d1;
+}
+
+.dash-metric-card.tone-warn {
+  background: #fbefd9;
+  border-color: #ead3a4;
+}
+
+.dash-metric-card.tone-ok {
+  background: #eaf4f0;
+  border-color: #c5ddd2;
+}
+
+.dash-metric-top {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.dash-metric-icon {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 9px;
+  background: #fff;
+  color: #235b45;
+  border: 1px solid #e2e8db;
+}
+
+.dash-metric-icon svg { width: 16px; height: 16px; }
+
+.dash-metric-label {
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #6c7c71;
+}
+
+.dash-metric-value {
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -.03em;
+  line-height: 1.15;
+  color: #1d3d30;
+}
+
+.dash-metric-hint {
+  font-size: .78rem;
+  color: #6c7c71;
+  line-height: 1.35;
+}
+
+.dash-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dash-item-grid {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.dash-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .55rem;
+}
+
+.dash-recent-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: baseline;
+  padding: .7rem .85rem;
+  border-radius: 10px;
+  background: #f6f8f2;
+  border: 1px solid #e2e8db;
+}
+
+.dash-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+@media (max-width: 900px) {
+  .dash-panels { grid-template-columns: 1fr; }
+}
 .admin-status { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .55rem; border-radius: 5px; background: #eef2e9; color: #4a674c; font-size: .71rem; text-transform: capitalize; white-space: nowrap; }
 .admin-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .admin-status[data-status="occupied"], .admin-status[data-status="low"], .admin-status[data-status="reserved"] { background: #fbefd9; color: #926325; }

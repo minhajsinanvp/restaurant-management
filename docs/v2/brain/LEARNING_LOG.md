@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Separate shop dashboard (`/admin/dashboard`)
+
+- Dedicated card dashboard: sales today, 7-day sales, tax, tips, cash/UPI/card, open orders, tables, low stock, shifts, voids.
+- Panels: top items (cards) + recent closed bills + low-stock watch + quick links.
+- `/admin` = setup checklist; redirects to dashboard when setup done/dismissed.
+- Nav: Dashboard → `/admin/dashboard`, Setup → `/admin`. Component: `ShopDashboard.tsx`.
+
 ## 2026-10-03 — Shop view: clickable URL + Details/Modules tabs
 
 - Superadmin shop detail: shop URL is a clickable link (toolbar + details + share Link row).

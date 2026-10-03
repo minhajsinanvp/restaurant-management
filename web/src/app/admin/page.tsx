@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ShopDashboard } from "@/components/admin/ShopDashboard";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
@@ -32,7 +32,7 @@ type OnboardingStatus = {
   steps: OnboardingStep[];
 };
 
-export default function SetupHomePage() {
+export default function AdminHomePage() {
   const router = useRouter();
   const session = useAdminSession();
   const tenantFeatures = useTenantFeatures(session.ready && !!session.token);
@@ -41,13 +41,15 @@ export default function SetupHomePage() {
   const [busy, setBusy] = useState(false);
   const tablesEnabled = tenantFeatures.has("tables.floor");
   const posEnabled = tenantFeatures.has(APP_MODULE.pos);
-  const kdsEnabled = tenantFeatures.has(APP_MODULE.kds);
 
   const load = useCallback(async () => {
     try {
       const data = await api<OnboardingStatus>("/onboarding/");
       setStatus(data);
       setError(null);
+      if (data.all_required_done || data.dismissed) {
+        router.replace("/admin/dashboard");
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/admin/login");
@@ -69,11 +71,11 @@ export default function SetupHomePage() {
   async function dismiss() {
     setBusy(true);
     try {
-      const data = await api<OnboardingStatus>("/onboarding/dismiss/", {
+      await api<OnboardingStatus>("/onboarding/dismiss/", {
         method: "POST",
         body: {},
       });
-      setStatus(data);
+      router.replace("/admin/dashboard");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Dismiss failed");
     } finally {
@@ -81,49 +83,38 @@ export default function SetupHomePage() {
     }
   }
 
-  async function restore() {
-    setBusy(true);
-    try {
-      const data = await api<OnboardingStatus>("/onboarding/restore/", {
-        method: "POST",
-        body: {},
-      });
-      setStatus(data);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Restore failed");
-    } finally {
-      setBusy(false);
-    }
+  // While redirecting after setup, avoid flashing checklist.
+  if (status && (status.all_required_done || status.dismissed)) {
+    return (
+      <AdminShell>
+        <ShopDashboard
+          trial={{
+            trial_status: status.trial_status,
+            days_left: status.days_left,
+          }}
+        />
+      </AdminShell>
+    );
   }
 
   return (
     <AdminShell>
-
-      <p className="muted">
-        Get your shop ready for the first sale. Steps update automatically as you
-        work.
-      </p>
       {error ? <div className="error">{error}</div> : null}
 
       {!status ? (
         <p className="muted">Loading…</p>
       ) : (
         <>
+          <p className="muted">
+            Finish setup to unlock the shop dashboard with sales, floor, and
+            recent bills.
+          </p>
+
           <section className="panel" style={{ marginTop: "1rem" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: "1rem",
-                flexWrap: "wrap",
-                alignItems: "baseline",
-              }}
-            >
+            <div className="admin-panel-head">
               <div>
                 <h2 style={{ margin: 0 }}>
-                  {status.all_required_done
-                    ? "Shop is ready"
-                    : `Checklist · ${status.completed_required}/${status.total_required}`}
+                  Setup · {status.completed_required}/{status.total_required}
                 </h2>
                 <p className="muted" style={{ margin: "0.35rem 0 0" }}>
                   Status: {status.trial_status}
@@ -132,32 +123,23 @@ export default function SetupHomePage() {
                     : ""}
                 </p>
               </div>
-              <div style={{ display: "flex", gap: "0.5rem" }}>
-                {status.dismissed ? (
-                  <AdminAction
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={busy}
-                    onClick={() => void restore()}
-                    icon="refresh"
-                    label="Show setup again"
-                  />
-                ) : (
-                  <AdminAction
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busy}
-                    onClick={() => void dismiss()}
-                    icon="close"
-                    label="Dismiss"
-                  />
-                )}
+              <div className="admin-panel-actions">
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy}
+                  onClick={() => void dismiss()}
+                  icon="reports"
+                  label="Skip to dashboard"
+                  showLabel
+                />
                 {tablesEnabled ? (
                   <AdminActionLink
                     href="/admin/tables"
                     className="btn btn-primary"
                     icon="arrow"
                     label="Go to tables"
+                    showLabel
                   />
                 ) : (
                   <AdminActionLink
@@ -165,18 +147,16 @@ export default function SetupHomePage() {
                     className="btn btn-primary"
                     icon="arrow"
                     label="Go to menu"
+                    showLabel
                   />
                 )}
               </div>
             </div>
           </section>
 
-          {status.show || status.dismissed ? (
+          {status.show ? (
             <section className="panel" style={{ marginTop: "1rem" }}>
               <h2>Steps</h2>
-              {!status.show && status.dismissed ? (
-                <p className="muted">Checklist hidden — restore to see progress.</p>
-              ) : null}
               <ul className="lines" style={{ marginTop: "0.75rem" }}>
                 {status.steps.map((step) => (
                   <li
@@ -185,7 +165,6 @@ export default function SetupHomePage() {
                       flexDirection: "column",
                       alignItems: "stretch",
                       gap: "0.25rem",
-                      opacity: status.show ? 1 : 0.55,
                     }}
                   >
                     <div
@@ -205,7 +184,11 @@ export default function SetupHomePage() {
                         ) : null}
                       </span>
                       {step.href ? (
-                        <AdminActionLink href={`/admin${step.href}`} icon="arrow" label={`${step.done ? "Open" : "Set up"} ${step.title}`} />
+                        <AdminActionLink
+                          href={`/admin${step.href}`}
+                          icon="arrow"
+                          label={`${step.done ? "Open" : "Set up"} ${step.title}`}
+                        />
                       ) : posEnabled ? (
                         <span className="muted" style={{ fontSize: "0.9rem" }}>
                           Use POS (/pos)
@@ -224,18 +207,6 @@ export default function SetupHomePage() {
               </ul>
             </section>
           ) : null}
-
-          <section className="panel" style={{ marginTop: "1rem" }}>
-            <h2>Quick links</h2>
-            <p className="muted" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-              <Link href="/admin/menu">Menu</Link>
-              <Link href="/admin/staff">Staff</Link>
-              <Link href="/admin/inventory">Inventory</Link>
-              <Link href="/admin/reports">Reports</Link>
-              {posEnabled ? <Link href="/pos/login">POS</Link> : null}
-              {kdsEnabled ? <Link href="/kds/login">KDS</Link> : null}
-            </p>
-          </section>
         </>
       )}
     </AdminShell>

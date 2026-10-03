@@ -8,6 +8,11 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
+import {
+  formatMoney,
+  reportPeriodLabel,
+  type DayReport,
+} from "@/lib/admin/dayReport";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
 type BranchOpt = {
@@ -16,37 +21,6 @@ type BranchOpt = {
   name: string;
   is_default: boolean;
 };
-
-type DayReport = {
-  date: string;
-  date_from: string;
-  date_to: string;
-  timezone: string;
-  currency_code: string;
-  branch: { id: string; code: string; name: string } | null;
-  branch_scope: "all" | "branch";
-  closed_invoices: number;
-  sales_total: string;
-  tax_total: string;
-  subtotal: string;
-  payments_by_method: { cash: string; upi: string; card: string };
-  payments_total: string;
-  tips_total: string;
-  voids_count: number;
-  voids_qty: string;
-  shifts_started: number;
-  shifts_open_now: number;
-  shift_hours: string;
-  open_orders: number;
-  occupied_tables: number;
-  low_stock_count: number;
-  low_stock_sample: string[];
-  top_items: { name: string; quantity: string; revenue: string }[];
-};
-
-function money(code: string, amount: string) {
-  return `${code === "INR" ? "₹" : code + " "}${amount}`;
-}
 
 function csvEscape(value: string | number): string {
   const s = String(value);
@@ -125,17 +99,6 @@ function shiftIsoDate(iso: string, deltaDays: number): string {
 
 function monthStart(iso: string): string {
   return `${iso.slice(0, 7)}-01`;
-}
-
-function periodLabel(report: DayReport): string {
-  const days =
-    report.date_from === report.date_to
-      ? report.date_from
-      : `${report.date_from} → ${report.date_to}`;
-  if (report.branch_scope === "branch" && report.branch) {
-    return `${days} · ${report.branch.name}`;
-  }
-  return `${days} · all shops`;
 }
 
 export default function ReportsPage() {
@@ -343,7 +306,7 @@ export default function ReportsPage() {
             <section className="panel">
               <h2>Sales</h2>
               <p className="muted">
-                {periodLabel(report)} · {report.timezone}
+                {reportPeriodLabel(report)} · {report.timezone}
               </p>
               <div className="stat-grid">
                 <div>
@@ -353,19 +316,19 @@ export default function ReportsPage() {
                 <div>
                   <div className="stat-label">Sales total</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.sales_total)}
+                    {formatMoney(report.currency_code, report.sales_total)}
                   </div>
                 </div>
                 <div>
                   <div className="stat-label">Tax</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.tax_total)}
+                    {formatMoney(report.currency_code, report.tax_total)}
                   </div>
                 </div>
                 <div>
                   <div className="stat-label">Subtotal</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.subtotal)}
+                    {formatMoney(report.currency_code, report.subtotal)}
                   </div>
                 </div>
               </div>
@@ -377,31 +340,31 @@ export default function ReportsPage() {
                 <div>
                   <div className="stat-label">Cash</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.payments_by_method.cash)}
+                    {formatMoney(report.currency_code, report.payments_by_method.cash)}
                   </div>
                 </div>
                 <div>
                   <div className="stat-label">UPI</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.payments_by_method.upi)}
+                    {formatMoney(report.currency_code, report.payments_by_method.upi)}
                   </div>
                 </div>
                 <div>
                   <div className="stat-label">Card</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.payments_by_method.card)}
+                    {formatMoney(report.currency_code, report.payments_by_method.card)}
                   </div>
                 </div>
                 <div>
                   <div className="stat-label">Tips</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.tips_total)}
+                    {formatMoney(report.currency_code, report.tips_total)}
                   </div>
                 </div>
                 <div>
                   <div className="stat-label">Payments total</div>
                   <div className="stat-value">
-                    {money(report.currency_code, report.payments_total)}
+                    {formatMoney(report.currency_code, report.payments_total)}
                   </div>
                 </div>
               </div>
@@ -476,7 +439,7 @@ export default function ReportsPage() {
                         <tr key={row.name}>
                           <td>{row.name}</td>
                           <td>{row.quantity}</td>
-                          <td>{money(report.currency_code, row.revenue)}</td>
+                          <td>{formatMoney(report.currency_code, row.revenue)}</td>
                         </tr>
                       ))}
                     </tbody>
