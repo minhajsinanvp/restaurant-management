@@ -126,7 +126,14 @@ ufw --force enable
 
 ---
 
-## Deploy via GitLab `staging` (preferred)
+## Deploy via GitLab CI (preferred)
+
+See **[CI_CD.md](./CI_CD.md)**:
+
+1. Push `v2/foundation` → CI opens MR → `staging` (you merge)
+2. Merge to `staging` → droplet runner pulls `/home/meelmate/code` and restarts api+web
+
+## Deploy via GitLab `staging` (manual pull)
 
 Mac → push → GitLab → droplet `git pull`. No rsync of whole tree.
 

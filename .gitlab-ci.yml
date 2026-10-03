@@ -1,0 +1,63 @@
+# MeelMate — GitLab CI
+#
+# Flow:
+#   1) push to v2/foundation  → open/update MR into staging (you merge manually)
+#   2) merge to staging       → deploy on droplet (/home/meelmate/code)
+#
+# Setup: docs/v2/deploy/CI_CD.md
+
+stages:
+  - mr
+  - deploy
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "v2/foundation"
+    - if: $CI_COMMIT_BRANCH == "staging"
+    - when: never
+
+# ---------------------------------------------------------------------------
+# Push to v2/foundation → ensure an open MR targeting staging
+# CI/CD variable: GITLAB_TOKEN = Project Access Token (api scope, masked)
+# ---------------------------------------------------------------------------
+open_mr_to_staging:
+  stage: mr
+  image: python:3.13-alpine
+  rules:
+    - if: $CI_COMMIT_BRANCH == "v2/foundation"
+  script:
+    - python3 scripts/ci/open_mr_to_staging.py
+
+# ---------------------------------------------------------------------------
+# staging → pull + rebuild on droplet
+# Shell runner ON meelmate with tag: meelmate
+# ---------------------------------------------------------------------------
+deploy_staging:
+  stage: deploy
+  tags:
+    - meelmate
+  rules:
+    - if: $CI_COMMIT_BRANCH == "staging"
+  variables:
+    GIT_STRATEGY: none
+    DEPLOY_DIR: /home/meelmate/code
+  script:
+    - |
+      set -euo pipefail
+      cd "${DEPLOY_DIR}"
+      echo "==> sync origin/staging @ ${CI_COMMIT_SHA:-unknown}"
+      git fetch --prune origin
+      git checkout staging
+      git reset --hard origin/staging
+      chmod +x server_restart.sh backend_restart.sh frontend_restart.sh scripts/ci/*.sh 2>/dev/null || true
+      export NEXT_PUBLIC_API_BASE=https://api.meelmate.in/api/v1
+      export NEXT_PUBLIC_TENANT_BASE_DOMAIN=meelmate.in
+      export SKIP_PULL=1
+      ./server_restart.sh
+      curl -sS -o /dev/null -w "health HTTP %{http_code}\n" -I http://127.0.0.1:8000/health/ || true
+      echo "==> deployed $(git rev-parse --short HEAD)"
+  environment:
+    name: staging
+    url: https://meelmate.in

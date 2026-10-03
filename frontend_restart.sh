@@ -11,6 +11,10 @@ if [[ -z "${NEXT_PUBLIC_API_BASE:-}" ]]; then
   fi
 fi
 
-echo "==> frontend: rebuild + start web (API ${NEXT_PUBLIC_API_BASE})"
+if [[ -z "${NEXT_PUBLIC_TENANT_BASE_DOMAIN:-}" ]] && [[ -f /home/meelmate/code/docker-compose.yml ]]; then
+  export NEXT_PUBLIC_TENANT_BASE_DOMAIN=meelmate.in
+fi
+
+echo "==> frontend: rebuild + start web (API ${NEXT_PUBLIC_API_BASE}; tenant ${NEXT_PUBLIC_TENANT_BASE_DOMAIN:-unset})"
 docker compose up -d --build web
 docker compose ps web

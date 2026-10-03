@@ -1,5 +1,12 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — GitLab CI: foundation MR + staging deploy
+
+- `.gitlab-ci.yml`: push `v2/foundation` → `open_mr_to_staging` (needs `GITLAB_TOKEN`); merge `staging` → `deploy_staging` on droplet shell runner tag `meelmate`.
+- Scripts: `scripts/ci/open_mr_to_staging.sh`, `scripts/ci/deploy_staging.sh`. Docs: `docs/v2/deploy/CI_CD.md`.
+- Live path on server: `/home/meelmate/code` on branch `staging`.
+- **Runner setup deferred** (slow SSH) — full checklist in `CI_CD.md`. Token = `glrt-…` from Settings → CI/CD → Runners → New project runner.
+
 ## 2026-10-03 — Hub landing = enquiry + shop admin login
 
 - `meelmate.in` `/` no longer shows POS/KDS/Admin/Superadmin launcher cards.
