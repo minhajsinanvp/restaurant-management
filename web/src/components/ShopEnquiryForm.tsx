@@ -181,7 +181,6 @@ export function ShopEnquiryForm({
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           rows={3}
-          style={{ width: "100%", resize: "vertical" }}
         />
       </div>
       <button

@@ -1193,12 +1193,25 @@ button {
   width: 100%;
 }
 
-.admin-login-form input::placeholder {
+.admin-login-form .field textarea {
+  padding: .85rem .95rem;
+  min-height: 6.5rem;
+  background: #fff;
+  border-color: #dbe1d3;
+  font-size: .81rem;
+  width: 100%;
+  resize: vertical;
+}
+
+.admin-login-form input::placeholder,
+.admin-login-form textarea::placeholder {
   color: #8b9486;
 }
 
-.admin-login-form input:focus {
+.admin-login-form input:focus,
+.admin-login-form textarea:focus {
   border-color: #6c8a5c;
+  outline: none;
 }
 
 .password-input {
