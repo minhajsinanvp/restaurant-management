@@ -9,11 +9,13 @@ PROJECT_ID="${CI_PROJECT_ID:?CI_PROJECT_ID required}"
 SOURCE="${CI_COMMIT_BRANCH:-v2/foundation}"
 TARGET="staging"
 TOKEN="${GITLAB_TOKEN:-}"
+ASSIGNEE="${GITLAB_MR_ASSIGNEE:-minhajsinanvp}"
 
 if [ -z "$TOKEN" ]; then
   echo "ERROR: set CI/CD variable GITLAB_TOKEN (Project Access Token, api scope)."
   echo "Until then, open an MR manually:"
-  echo "  git push -o merge_request.create -o merge_request.target=staging"
+  echo "  git push -o merge_request.create -o merge_request.target=staging \\"
+  echo "    -o merge_request.assign=${ASSIGNEE}"
   exit 1
 fi
 
@@ -35,8 +37,23 @@ if [ -n "$IID" ]; then
   exit 0
 fi
 
+ASSIGNEE_ID="$(
+  curl -sS --header "PRIVATE-TOKEN: ${TOKEN}" \
+    --get "${API}/users" \
+    --data-urlencode "username=${ASSIGNEE}" \
+    | sed -n 's/.*"id":\([0-9]*\).*/\1/p' | head -n1
+)"
+
 TITLE="Release: ${SOURCE} → ${TARGET}"
-DESC="Auto-opened by CI after push to \\\`${SOURCE}\\\`.\\n\\nMerge **manually** when ready — that triggers the staging deploy pipeline."
+DESC="Auto-opened by CI after push to \\\`${SOURCE}\\\`.\\n\\nMerge **manually** when ready — that triggers the staging deploy pipeline.\\n\\nAssignee: \\\`${ASSIGNEE}\\\`."
+
+ASSIGNEE_JSON=""
+if [ -n "$ASSIGNEE_ID" ]; then
+  ASSIGNEE_JSON=", \"assignee_ids\": [${ASSIGNEE_ID}]"
+  echo "==> Will assign MR to ${ASSIGNEE} (id ${ASSIGNEE_ID})"
+else
+  echo "WARN: could not resolve assignee ${ASSIGNEE}; MR will be unassigned"
+fi
 
 echo "==> Creating MR ${SOURCE} → ${TARGET}"
 RESP="$(
@@ -49,6 +66,7 @@ RESP="$(
       \"title\": \"${TITLE}\",
       \"description\": \"${DESC}\",
       \"remove_source_branch\": false
+      ${ASSIGNEE_JSON}
     }" \
     "${API}/projects/${PROJECT_ID}/merge_requests"
 )"

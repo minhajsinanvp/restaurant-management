@@ -57,8 +57,11 @@ Without `GITLAB_TOKEN`, open an MR manually:
 git push origin HEAD:v2/foundation \
   -o merge_request.create \
   -o merge_request.target=staging \
-  -o merge_request.title="Release: v2/foundation → staging"
+  -o merge_request.title="Release: v2/foundation → staging" \
+  -o merge_request.assign=minhajsinanvp
 ```
+
+CI `open_mr_to_staging` assigns **`minhajsinanvp`** by default (`GITLAB_MR_ASSIGNEE`, email `minhajsinanvp@gmail.com`) so you get the merge notification.
 
 ### B — Where to get the **runner token** (GitLab UI)
 
