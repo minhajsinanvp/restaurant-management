@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Superadmin workbench = shop admin shell
+
+- `OpsShell` = `AdminShell mode="ops"` (same DOM/CSS: sidebar, topbar, page heading, entity cards, drawers, empty states).
+- Routes: `/superadmin` overview, `/superadmin/shops`, `/shops/new`, `/shops/[id]` detail, `/enquiries`, `/printer`.
+- Nav groups: Overview · Shops · Leads · Hardware (not cafe admin modules).
+
 ## 2026-10-03 — Superadmin login + plan modules + custom trial days
 
 - Superadmin login matches shop admin: `AdminLoginLayout` `storyMode="simple"`.

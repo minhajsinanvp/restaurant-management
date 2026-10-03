@@ -1,45 +1,30 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminDrawer } from "@/components/admin/AdminDrawer";
+import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
-import { brand } from "@/lib/admin/brand";
-import { clearOpsSession } from "@/lib/admin/ops-session";
 import { formatDateTime } from "@/lib/datetime";
-import { staffLabel } from "@/lib/staffLabel";
-import { useOpsSession } from "@/lib/admin/useOpsSession";
-
-type ShopRow = {
-  id: string;
-  slug: string;
-  name: string;
-  status: string;
-  print_agent_token?: string | null;
-  print_agent_confirmed?: boolean;
-  print_agent_confirmed_at?: string | null;
-};
+import { opsApi, type OpsShop } from "@/lib/admin/opsShops";
 
 type TokenAction = "create" | "rotate" | "confirm" | "republish";
 
 export default function SuperadminPrinterPage() {
   const router = useRouter();
-  const session = useOpsSession();
-  const [shops, setShops] = useState<ShopRow[]>([]);
+  const [shops, setShops] = useState<OpsShop[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [republishShop, setRepublishShop] = useState<ShopRow | null>(null);
+  const [republishShop, setRepublishShop] = useState<OpsShop | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const rows = await api<ShopRow[]>("/ops/tenants/", {
-        sessionKind: "ops",
-        slug: null,
-      });
+      const rows = await api<OpsShop[]>("/ops/tenants/", opsApi);
       setShops(rows);
       setError(null);
     } catch (err) {
@@ -48,25 +33,19 @@ export default function SuperadminPrinterPage() {
   }, []);
 
   useEffect(() => {
-    if (!session.ready) return;
-    if (!session.token) {
-      router.replace("/superadmin/login");
-      return;
-    }
     void load();
-  }, [session.ready, session.token, router, load]);
+  }, [load]);
 
-  async function runAction(shop: ShopRow, action: TokenAction) {
+  async function runAction(shop: OpsShop, action: TokenAction) {
     setBusyId(shop.id);
     try {
       const data = await api<{
         print_agent_token: string;
         print_agent_confirmed: boolean;
-        tenant: ShopRow;
+        tenant: OpsShop;
       }>(`/ops/tenants/${shop.id}/print-agent-token/`, {
         method: "POST",
-        sessionKind: "ops",
-        slug: null,
+        ...opsApi,
         body: { action },
       });
       const token = data.print_agent_token;
@@ -92,7 +71,7 @@ export default function SuperadminPrinterPage() {
     }
   }
 
-  async function copyToken(shop: ShopRow) {
+  async function copyToken(shop: OpsShop) {
     const token = revealed[shop.id] || shop.print_agent_token;
     if (!token) {
       await runAction(shop, "create");
@@ -108,243 +87,181 @@ export default function SuperadminPrinterPage() {
     }
   }
 
-  function logout() {
-    clearOpsSession();
-    router.replace("/superadmin/login");
-  }
-
-  if (!session.ready || !session.token) {
-    return <div className="login-stage muted">Loading…</div>;
-  }
-
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>MeelMate ops</strong>
-            <span>{staffLabel(session.user)}</span>
-          </div>
-        </div>
-        <nav className="nav">
-          <Link href="/superadmin">Shops</Link>
-          <Link href="/superadmin/printer" className="is-active">
-            Printer
-          </Link>
-          <button type="button" className="btn btn-ghost" onClick={logout}>
-            Sign out
-          </button>
-        </nav>
-      </header>
-
-      <main className="main">
-        <section className="panel">
-          <h1>Printer tokens</h1>
+    <OpsShell>
+      <section className="panel">
+        <div className="admin-panel-head">
+          <h2>Print agent tokens</h2>
           <p className="muted">
             Create token → put in Mac <code>config.yaml</code> → build app →{" "}
-            <strong>Confirm</strong>. After confirm, token is read-only. To change
-            it later: <strong>Republish</strong> (cafe must get a new build).
+            <strong>Confirm</strong>. After confirm, token is read-only until{" "}
+            <strong>Republish</strong>.
           </p>
-          {error ? <div className="error">{error}</div> : null}
+        </div>
+        {error ? <div className="error">{error}</div> : null}
 
-          {shops.length === 0 ? (
-            <p className="muted">No shops yet. Create one under Shops first.</p>
-          ) : (
-            <table className="table" style={{ marginTop: "1rem" }}>
-              <thead>
-                <tr>
-                  <th>Shop</th>
-                  <th>Status</th>
-                  <th>Token</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {shops.map((shop) => {
-                  const token = revealed[shop.id] || shop.print_agent_token || "";
-                  const confirmed = Boolean(shop.print_agent_confirmed);
-                  const busy = busyId === shop.id;
-                  return (
-                    <tr key={shop.id}>
-                      <td>
-                        <strong>{shop.name}</strong>
-                        <div className="muted">
-                          <code>{shop.slug}</code>
-                        </div>
-                      </td>
-                      <td>
-                        {confirmed ? (
-                          <span>
-                            Confirmed
-                            {shop.print_agent_confirmed_at ? (
-                              <div className="muted" style={{ fontSize: "0.85rem" }}>
-                                {format12h(shop.print_agent_confirmed_at)}
-                              </div>
-                            ) : null}
-                          </span>
-                        ) : (
-                          <span className="muted">Draft</span>
-                        )}
-                      </td>
-                      <td style={{ maxWidth: "22rem" }}>
-                        {token ? (
-                          <code
-                            style={{
-                              fontSize: "0.8rem",
-                              wordBreak: "break-all",
-                            }}
-                          >
-                            {token}
-                          </code>
-                        ) : (
-                          <span className="muted">Not created</span>
-                        )}
-                      </td>
-                      <td>
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: "0.35rem",
+        {shops.length === 0 ? (
+          <AdminEmptyState
+            icon="power"
+            title="No shops yet"
+            description="Create a shop first, then manage its print-agent token here."
+            actionLabel="New shop"
+            onAction={() => router.push("/superadmin/shops/new")}
+          />
+        ) : (
+          <div className="admin-card-grid" role="list" aria-label="Printer tokens">
+            {shops.map((shop) => {
+              const token = revealed[shop.id] || shop.print_agent_token || "";
+              const confirmed = Boolean(shop.print_agent_confirmed);
+              const busy = busyId === shop.id;
+              return (
+                <article key={shop.id} className="admin-entity-card" role="listitem">
+                  <div className="admin-entity-card-top">
+                    <span className="admin-entity-card-icon" aria-hidden="true">
+                      {shop.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span
+                      className="admin-status"
+                      data-status={confirmed ? "active" : "off"}
+                    >
+                      {confirmed ? "confirmed" : "draft"}
+                    </span>
+                  </div>
+                  <div className="admin-entity-card-body">
+                    <strong className="admin-entity-card-title">{shop.name}</strong>
+                    <span className="admin-entity-card-subtitle">{shop.slug}</span>
+                    {token ? (
+                      <span
+                        className="admin-entity-card-meta"
+                        style={{ wordBreak: "break-all" }}
+                      >
+                        {token}
+                      </span>
+                    ) : (
+                      <span className="admin-entity-card-meta">Not created</span>
+                    )}
+                    {confirmed && shop.print_agent_confirmed_at ? (
+                      <span className="admin-entity-card-meta">
+                        {format12h(shop.print_agent_confirmed_at)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="admin-entity-card-actions">
+                    {!confirmed ? (
+                      <>
+                        <AdminAction
+                          type="button"
+                          className="btn btn-primary"
+                          icon="plus"
+                          label={token ? "Show token" : "Create token"}
+                          disabled={busy}
+                          onClick={() => void runAction(shop, "create")}
+                        />
+                        <AdminAction
+                          type="button"
+                          className="btn btn-ghost"
+                          icon="download"
+                          label={copiedId === shop.id ? "Copied" : "Copy"}
+                          disabled={busy || !token}
+                          onClick={() => void copyToken(shop)}
+                        />
+                        <AdminAction
+                          type="button"
+                          className="btn btn-ghost"
+                          icon="refresh"
+                          label="Rotate"
+                          disabled={busy || !token}
+                          onClick={() => void runAction(shop, "rotate")}
+                        />
+                        <AdminAction
+                          type="button"
+                          className="btn btn-secondary"
+                          icon="check"
+                          label="Confirm"
+                          disabled={busy || !token}
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                `Confirm print token for ${shop.slug}?\n\nOnly confirm after you put this token in config.yaml and built the Mac app.`,
+                              )
+                            ) {
+                              return;
+                            }
+                            void runAction(shop, "confirm");
                           }}
-                        >
-                          {!confirmed ? (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-primary"
-                                disabled={busy}
-                                onClick={() => void runAction(shop, "create")}
-                              >
-                                {busy ? "…" : token ? "Show token" : "Create token"}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={busy || !token}
-                                onClick={() => void copyToken(shop)}
-                              >
-                                {copiedId === shop.id ? "Copied" : "Copy"}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={busy || !token}
-                                onClick={() => void runAction(shop, "rotate")}
-                              >
-                                Rotate
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-primary"
-                                disabled={busy || !token}
-                                onClick={() => {
-                                  if (
-                                    !window.confirm(
-                                      `Confirm print token for ${shop.slug}?\n\nOnly confirm after you put this token in config.yaml and built the Mac app. Rotate will be locked until Republish.`,
-                                    )
-                                  ) {
-                                    return;
-                                  }
-                                  void runAction(shop, "confirm");
-                                }}
-                              >
-                                Confirm
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={busy || !token}
-                                onClick={() => void copyToken(shop)}
-                              >
-                                {copiedId === shop.id ? "Copied" : "Copy (read-only)"}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={busy}
-                                onClick={() => setRepublishShop(shop)}
-                              >
-                                Republish…
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </section>
-      </main>
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <AdminAction
+                          type="button"
+                          className="btn btn-ghost"
+                          icon="download"
+                          label={
+                            copiedId === shop.id ? "Copied" : "Copy (read-only)"
+                          }
+                          disabled={busy || !token}
+                          onClick={() => void copyToken(shop)}
+                        />
+                        <AdminAction
+                          type="button"
+                          className="btn btn-secondary"
+                          icon="unlock"
+                          label="Republish…"
+                          disabled={busy}
+                          onClick={() => setRepublishShop(shop)}
+                        />
+                      </>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
-      {republishShop ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 50,
-            padding: "1rem",
-          }}
-          onClick={() => setRepublishShop(null)}
-        >
-          <div
-            className="panel"
-            style={{ maxWidth: "28rem", width: "100%", margin: 0 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 style={{ marginTop: 0 }}>Republish print token?</h2>
+      <AdminDrawer
+        open={Boolean(republishShop)}
+        title="Republish print token?"
+        onClose={() => setRepublishShop(null)}
+      >
+        {republishShop ? (
+          <>
             <p>
               <strong>{republishShop.name}</strong> (
-              <code>{republishShop.slug}</code>) already has a{" "}
-              <strong>built MeelMate Print.app</strong> using the current token.
+              <code>{republishShop.slug}</code>) already has a built MeelMate
+              Print.app using the current token.
             </p>
             <p className="muted">
-              Do <strong>not</strong> republish unless you are sure. After
-              republish you can rotate the token — then you must rebuild and
-              reinstall the cafe Mac app. The old app will stop printing until
-              you do.
+              After republish you can rotate — then rebuild and reinstall the cafe
+              Mac app.
             </p>
-            <div
-              style={{
-                display: "flex",
-                gap: "0.5rem",
-                justifyContent: "flex-end",
-                flexWrap: "wrap",
-              }}
-            >
-              <button
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <AdminAction
                 type="button"
                 className="btn btn-ghost"
+                icon="close"
+                label="Cancel — keep current"
+                showLabel
                 onClick={() => setRepublishShop(null)}
-              >
-                Cancel — keep current
-              </button>
-              <button
+              />
+              <AdminAction
                 type="button"
                 className="btn btn-primary"
+                icon="unlock"
+                label={
+                  busyId === republishShop.id ? "…" : "Unlock for republish"
+                }
+                showLabel
                 disabled={busyId === republishShop.id}
                 onClick={() => void runAction(republishShop, "republish")}
-              >
-                {busyId === republishShop.id ? "…" : "Unlock for republish"}
-              </button>
+              />
             </div>
-          </div>
-        </div>
-      ) : null}
-    </div>
+          </>
+        ) : null}
+      </AdminDrawer>
+    </OpsShell>
   );
 }
 

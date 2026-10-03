@@ -10,10 +10,11 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 
 import "../admin/globals.css";
+import "../admin/workspace.css";
 
 export const metadata: Metadata = {
   title: `${brand.name} Superadmin`,
-  description: "Create trial shops",
+  description: "MeelMate platform operations",
 };
 
 export default function SuperadminLayout({

@@ -7,16 +7,21 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
+import { clearOpsSession } from "@/lib/admin/ops-session";
 import { clearSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useOpsSession } from "@/lib/admin/useOpsSession";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
 import { AdminIcon, type AdminIconName } from "./AdminIcon";
 
+export type AdminShellMode = "admin" | "ops";
+
 type NavLink = { label: string; href: string; icon: AdminIconName };
 type NavGroup = { label: string; icon: AdminIconName; links: NavLink[] };
-const navGroups: NavGroup[] = [
+
+const adminNavGroups: NavGroup[] = [
   {
     label: "Overview",
     icon: "overview",
@@ -72,7 +77,33 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-const pageDescriptions: Record<string, string> = {
+const opsNavGroups: NavGroup[] = [
+  {
+    label: "Overview",
+    icon: "overview",
+    links: [{ label: "Overview", href: "/superadmin", icon: "overview" }],
+  },
+  {
+    label: "Shops",
+    icon: "restaurant",
+    links: [
+      { label: "All shops", href: "/superadmin/shops", icon: "restaurant" },
+      { label: "New shop", href: "/superadmin/shops/new", icon: "plus" },
+    ],
+  },
+  {
+    label: "Leads",
+    icon: "team",
+    links: [{ label: "Enquiries", href: "/superadmin/enquiries", icon: "team" }],
+  },
+  {
+    label: "Hardware",
+    icon: "power",
+    links: [{ label: "Printer", href: "/superadmin/printer", icon: "power" }],
+  },
+];
+
+const adminPageDescriptions: Record<string, string> = {
   "/admin": "Everything you need to get your restaurant ready for service.",
   "/admin/tables": "Organize your floor, manage seating, and keep tables ready for guests.",
   "/admin/reservations": "Plan arrivals and manage your daily guest list.",
@@ -92,11 +123,40 @@ const pageDescriptions: Record<string, string> = {
   "/admin/printer": "Monitor your printers and manage the print queue.",
 };
 
+const opsPageDescriptions: Record<string, string> = {
+  "/superadmin": "Platform ops at a glance — shops, trials, and open enquiries.",
+  "/superadmin/shops": "Every cafe on MeelMate. Open a shop to manage modules and trial.",
+  "/superadmin/shops/new": "Provision a trial shop with plan modules and custom trial days.",
+  "/superadmin/enquiries": "Requests from cafe subdomains that are not provisioned yet.",
+  "/superadmin/printer": "Create and confirm print-agent tokens for cafe Mac apps.",
+};
+
 /** Survives AdminShell remounts (each page wraps its own shell). */
 let persistedNavScrollTop = 0;
 
-function matchesRoute(pathname: string, href: string) {
-  return pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)) || (href === "/admin" && pathname === "/admin/");
+function isOpsShopDetail(pathname: string) {
+  return (
+    pathname.startsWith("/superadmin/shops/") &&
+    pathname !== "/superadmin/shops/new" &&
+    pathname !== "/superadmin/shops"
+  );
+}
+
+function matchesRoute(mode: AdminShellMode, pathname: string, href: string) {
+  if (mode === "ops") {
+    if (href === "/superadmin") {
+      return pathname === "/superadmin" || pathname === "/superadmin/";
+    }
+    if (href === "/superadmin/shops") {
+      return pathname === "/superadmin/shops" || isOpsShopDetail(pathname);
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
+  return (
+    pathname === href ||
+    (href !== "/admin" && pathname.startsWith(`${href}/`)) ||
+    (href === "/admin" && pathname === "/admin/")
+  );
 }
 
 function restoreNavScroll(nav: HTMLElement | null) {
@@ -106,24 +166,66 @@ function restoreNavScroll(nav: HTMLElement | null) {
 
 type NavTip = { label: string; x: number; y: number };
 
-export function AdminShell({ children }: { children: React.ReactNode }) {
-  const session = useAdminSession();
+export function AdminShell({
+  children,
+  mode = "admin",
+}: {
+  children: React.ReactNode;
+  mode?: AdminShellMode;
+}) {
+  const isOps = mode === "ops";
+  const adminSession = useAdminSession();
+  const opsSession = useOpsSession();
+  const sessionReady = isOps ? opsSession.ready : adminSession.ready;
+  const sessionToken = isOps ? opsSession.token : adminSession.token;
+  const sessionUser = isOps ? opsSession.user : adminSession.user;
+  const workspaceLabel = isOps
+    ? "Platform ops"
+    : adminSession.ready
+      ? adminSession.slug || "Restaurant workspace"
+      : "Loading…";
+
   const pathname = usePathname();
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
   const [navTip, setNavTip] = useState<NavTip | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
-  const activeGroup = navGroups.find((group) => group.links.some((link) => matchesRoute(pathname, link.href))) || navGroups[0];
-  const activePage = activeGroup.links.find((link) => matchesRoute(pathname, link.href)) || activeGroup.links[0];
+
+  const navGroups = isOps ? opsNavGroups : adminNavGroups;
+  const pageDescriptions = isOps ? opsPageDescriptions : adminPageDescriptions;
+  const homeHref = isOps ? "/superadmin" : "/admin";
+  const loginHref = isOps ? "/superadmin/login" : "/admin/login";
+  const brandTag = isOps ? "Superadmin" : "Admin";
+  const contentId = isOps ? "ops-content" : "admin-content";
+  const navId = isOps ? "ops-navigation" : "admin-navigation";
+  const navAria = isOps ? "Superadmin navigation" : "Main navigation";
+
+  const shopDetail = isOps && isOpsShopDetail(pathname);
+  const activeGroup =
+    navGroups.find((group) =>
+      group.links.some((link) => matchesRoute(mode, pathname, link.href)),
+    ) || navGroups[0];
+  const activePage = shopDetail
+    ? { label: "Shop", href: pathname, icon: "restaurant" as AdminIconName }
+    : activeGroup.links.find((link) => matchesRoute(mode, pathname, link.href)) ||
+      activeGroup.links[0];
+  const description = shopDetail
+    ? "Modules, trial length, demo data, and owner access for this shop."
+    : pageDescriptions[activePage.href] ||
+      pageDescriptions[homeHref] ||
+      "";
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    if (!sessionToken) router.replace(loginHref);
+  }, [sessionReady, sessionToken, router, loginHref]);
 
   useEffect(() => {
     setNavOpen(false);
     setNavTip(null);
   }, [pathname]);
 
-  // Restore before paint, then again after focus/layout so the clicked link
-  // is not scrolled to the bottom of the sidebar on remount.
   useLayoutEffect(() => {
     const nav = navRef.current;
     restoreNavScroll(nav);
@@ -148,13 +250,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }, [navOpen]);
 
   async function logout() {
+    if (isOps) {
+      clearOpsSession();
+      router.replace(loginHref);
+      return;
+    }
     try {
       await api("/auth/logout/", { method: "POST" });
     } catch {
       /* ignore */
     }
     clearSession();
-    router.replace("/admin/login");
+    router.replace(loginHref);
   }
 
   function rememberNavScroll() {
@@ -174,39 +281,65 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     setNavTip(null);
   }
 
+  if (!sessionReady || !sessionToken) {
+    return <div className="login-stage muted">Loading…</div>;
+  }
+
+  const pageSlug = shopDetail
+    ? "shop"
+    : activePage.href.split("/").filter(Boolean).pop() || "overview";
+
   return (
     <div className="app-shell admin-workbench">
-      <a className="admin-skip-link" href="#admin-content">Skip to content</a>
+      <a className="admin-skip-link" href={`#${contentId}`}>
+        Skip to content
+      </a>
       <header className="admin-header">
         <div className="admin-topbar">
-          <Link href="/admin" className="admin-brand" aria-label="MeelMate admin home">
+          <Link
+            href={homeHref}
+            className="admin-brand"
+            aria-label={`MeelMate ${brandTag.toLowerCase()} home`}
+          >
             <span className="admin-brand-mark" aria-hidden="true">
               <Image src={brand.logoSrc} alt="" width={40} height={40} />
             </span>
             <span className="admin-brand-copy">
               <strong>{brand.name}</strong>
-              <span className="admin-brand-tag">Admin</span>
+              <span className="admin-brand-tag">{brandTag}</span>
             </span>
           </Link>
-          <div className="admin-workspace" title={session.ready ? session.slug || "Restaurant workspace" : "Loading workspace…"}>
+          <div className="admin-workspace" title={workspaceLabel}>
             <span className="admin-workspace-icon" aria-hidden="true">
-              <AdminIcon name="restaurant" />
+              <AdminIcon name={isOps ? "settings" : "restaurant"} />
             </span>
             <span className="admin-workspace-copy">
               <small>Workspace</small>
-              <span>{session.ready ? session.slug || "Restaurant workspace" : "Loading…"}</span>
+              <span>{workspaceLabel}</span>
             </span>
           </div>
           <div className="admin-utilities">
-            <PrintAgentBadge />
-            <Link href="/admin/account" className="admin-profile" aria-label="Your account">
-              <span className="admin-avatar">{session.ready ? staffLabel(session.user).slice(0, 1).toUpperCase() : "•"}</span>
+            {!isOps ? <PrintAgentBadge /> : null}
+            <Link
+              href={isOps ? homeHref : "/admin/account"}
+              className="admin-profile"
+              aria-label={isOps ? "Ops account" : "Your account"}
+            >
+              <span className="admin-avatar">
+                {staffLabel(sessionUser).slice(0, 1).toUpperCase() || "•"}
+              </span>
               <span className="admin-profile-name">
-                {session.ready ? staffLabel(session.user) : "…"}
-                <small>My account</small>
+                {staffLabel(sessionUser) || "…"}
+                <small>{isOps ? "Ops" : "My account"}</small>
               </span>
             </Link>
-            <button type="button" className="admin-signout" onClick={() => void logout()} aria-label="Sign out" title="Sign out">
+            <button
+              type="button"
+              className="admin-signout"
+              onClick={() => void logout()}
+              aria-label="Sign out"
+              title="Sign out"
+            >
               <AdminIcon name="logout" />
             </button>
           </div>
@@ -217,7 +350,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             aria-label={navOpen ? "Close navigation" : "Open navigation"}
             title={navOpen ? "Close navigation" : "Open navigation"}
             aria-expanded={navOpen}
-            aria-controls="admin-navigation"
+            aria-controls={navId}
             onClick={() => setNavOpen((open) => !open)}
           >
             <AdminIcon name={navOpen ? "close" : "bars"} />
@@ -225,7 +358,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
         <div
-          id="admin-navigation"
+          id={navId}
           ref={navRef}
           className={`admin-navigation${navOpen ? " is-open" : ""}`}
           onScroll={() => {
@@ -233,11 +366,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             hideNavTip();
           }}
         >
-          <nav className="admin-primary-nav" aria-label="Main navigation">
+          <nav className="admin-primary-nav" aria-label={navAria}>
             {navGroups.map((group) => (
-              <section className={`admin-nav-group${activeGroup === group ? " is-current" : ""}`} key={group.label} aria-labelledby={`admin-nav-${group.label.toLowerCase()}`}>
-                <h2 className="admin-nav-heading" id={`admin-nav-${group.label.toLowerCase()}`}>
-                  <span className="admin-nav-heading-icon"><AdminIcon name={group.icon} /></span>
+              <section
+                className={`admin-nav-group${activeGroup === group ? " is-current" : ""}`}
+                key={group.label}
+                aria-labelledby={`${mode}-nav-${group.label.toLowerCase()}`}
+              >
+                <h2
+                  className="admin-nav-heading"
+                  id={`${mode}-nav-${group.label.toLowerCase()}`}
+                >
+                  <span className="admin-nav-heading-icon">
+                    <AdminIcon name={group.icon} />
+                  </span>
                   <span>{group.label}</span>
                 </h2>
                 <div className="admin-group-links">
@@ -245,22 +387,25 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     <Link
                       key={link.href}
                       href={link.href}
-                      className={`admin-nav-link${matchesRoute(pathname, link.href) ? " is-active" : ""}`}
-                      aria-current={matchesRoute(pathname, link.href) ? "page" : undefined}
+                      className={`admin-nav-link${matchesRoute(mode, pathname, link.href) ? " is-active" : ""}`}
+                      aria-current={
+                        matchesRoute(mode, pathname, link.href) ? "page" : undefined
+                      }
                       aria-label={link.label}
                       onMouseEnter={(e) => showNavTip(link.label, e.currentTarget)}
                       onMouseLeave={hideNavTip}
                       onFocus={(e) => showNavTip(link.label, e.currentTarget)}
                       onBlur={hideNavTip}
                       onMouseDown={(e) => {
-                        // Keep click navigation, skip focus scroll that parks the link at the bottom.
                         e.preventDefault();
                         rememberNavScroll();
                         hideNavTip();
                       }}
                       onClick={rememberNavScroll}
                     >
-                      <span className="admin-nav-icon"><AdminIcon name={link.icon} /></span>
+                      <span className="admin-nav-icon">
+                        <AdminIcon name={link.icon} />
+                      </span>
                       <span className="admin-nav-label">{link.label}</span>
                     </Link>
                   ))}
@@ -279,8 +424,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           {navTip.label}
         </div>
       ) : null}
-      <LowStockBanner />
-      <main id="admin-content" className="main" tabIndex={-1}>
+      {!isOps ? <LowStockBanner /> : null}
+      <main id={contentId} className="main" tabIndex={-1}>
         <header className="admin-page-heading">
           <span className="admin-page-heading-icon" aria-hidden="true">
             <AdminIcon name={activePage.icon} />
@@ -288,10 +433,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <div className="admin-page-heading-copy">
             <p className="admin-page-kicker">{activeGroup.label}</p>
             <h1>{activePage.label}</h1>
-            <p>{pageDescriptions[activePage.href]}</p>
+            <p>{description}</p>
           </div>
         </header>
-        <div className={`admin-page-content admin-page-${activePage.href.split("/").pop() || "overview"}`}>{children}</div>
+        <div className={`admin-page-content admin-page-${pageSlug}`}>{children}</div>
       </main>
     </div>
   );

@@ -1,0 +1,224 @@
+"use client";
+
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+
+import { AdminAction } from "@/components/admin/AdminAction";
+import { OpsShell } from "@/components/admin/OpsShell";
+import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
+import { api, ApiError } from "@/lib/admin/api";
+import {
+  DEFAULT_TRIAL_DAYS,
+  PRESETS,
+  inferPreset,
+  type ModuleKey,
+} from "@/lib/admin/planModules";
+import {
+  opsApi,
+  shopHost,
+  stashCreatedLogin,
+  type OpsCreated,
+} from "@/lib/admin/opsShops";
+
+function NewShopForm() {
+  const router = useRouter();
+  const search = useSearchParams();
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [ownerUsername, setOwnerUsername] = useState("owner");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
+  const [modules, setModules] = useState<Set<ModuleKey>>(
+    () => new Set(PRESETS.small),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const n = search.get("name");
+    const s = search.get("slug");
+    const e = search.get("email");
+    if (n) setName(n);
+    if (s) setSlug(s);
+    if (e) setOwnerEmail(e);
+  }, [search]);
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const days = Number.parseInt(trialDays, 10);
+      if (!Number.isFinite(days) || days < 1 || days > 365) {
+        throw new ApiError(
+          400,
+          "validation_error",
+          "Trial days must be between 1 and 365",
+        );
+      }
+      const body: Record<string, unknown> = {
+        name: name.trim(),
+        slug: slug.trim().toLowerCase(),
+        owner_username: ownerUsername.trim().toLowerCase(),
+        owner_email: ownerEmail.trim().toLowerCase(),
+        preset: inferPreset(modules),
+        features: [...modules],
+        trial_days: days,
+      };
+      if (password.trim()) body.password = password.trim();
+      const data = await api<OpsCreated>("/ops/tenants/", {
+        method: "POST",
+        ...opsApi,
+        body,
+      });
+      stashCreatedLogin(data.login);
+      router.replace(`/superadmin/shops/${data.tenant.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const previewHost = shopHost(slug.trim().toLowerCase() || "harbor");
+
+  return (
+    <section className="panel">
+      <div className="admin-panel-head">
+        <h2>Provision trial shop</h2>
+        <p className="muted">
+          Default {DEFAULT_TRIAL_DAYS}-day trial (customizable) plus Kerala demo.
+          Staff demo password <code>pass12345</code>.
+        </p>
+      </div>
+      {error ? <div className="error">{error}</div> : null}
+      <form id="ops-new-shop" onSubmit={onCreate}>
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="shop-name">Shop name</label>
+            <input
+              id="shop-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Harbor Cafe"
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="shop-slug">Shop code</label>
+            <input
+              id="shop-slug"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="harbor"
+              autoComplete="off"
+            />
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="shop-subdomain">Subdomain</label>
+            <input id="shop-subdomain" value={previewHost.subdomain} readOnly />
+          </div>
+          <div className="field">
+            <label htmlFor="shop-domain">Domain</label>
+            <input id="shop-domain" value={previewHost.domain} readOnly />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="shop-url">Shop URL</label>
+          <input id="shop-url" value={previewHost.url} readOnly />
+        </div>
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="owner-username">Owner username</label>
+            <input
+              id="owner-username"
+              type="text"
+              value={ownerUsername}
+              onChange={(e) => setOwnerUsername(e.target.value)}
+              placeholder="owner"
+              autoComplete="off"
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="owner-email">Owner email</label>
+            <input
+              id="owner-email"
+              type="email"
+              value={ownerEmail}
+              onChange={(e) => setOwnerEmail(e.target.value)}
+              placeholder="owner@harbor.test"
+              required
+            />
+          </div>
+        </div>
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="owner-pass">Owner password (optional)</label>
+            <input
+              id="owner-pass"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Leave blank to generate"
+              autoComplete="new-password"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="trial-days">Trial days</label>
+            <input
+              id="trial-days"
+              type="number"
+              min={1}
+              max={365}
+              value={trialDays}
+              onChange={(e) => setTrialDays(e.target.value)}
+              placeholder={String(DEFAULT_TRIAL_DAYS)}
+              required
+            />
+          </div>
+        </div>
+        <div className="field">
+          <label>Plan modules</label>
+          <PlanModulesPanel
+            enabled={modules}
+            onChange={setModules}
+            lockSmallRequired
+            idPrefix="create-mod"
+          />
+        </div>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <AdminAction
+            className="btn btn-primary"
+            type="submit"
+            disabled={busy}
+            icon="plus"
+            label={busy ? "Creating…" : "Create trial shop"}
+            showLabel
+          />
+          <AdminAction
+            className="btn btn-ghost"
+            type="button"
+            disabled={busy}
+            icon="back"
+            label="Cancel"
+            showLabel
+            onClick={() => router.push("/superadmin/shops")}
+          />
+        </div>
+      </form>
+    </section>
+  );
+}
+
+export default function OpsNewShopPage() {
+  return (
+    <OpsShell>
+      <Suspense fallback={<p className="muted">Loading…</p>}>
+        <NewShopForm />
+      </Suspense>
+    </OpsShell>
+  );
+}
