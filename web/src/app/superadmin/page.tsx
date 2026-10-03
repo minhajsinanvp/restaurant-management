@@ -532,11 +532,11 @@ export default function OpsHomePage() {
                     <td>
                       <strong>{row.contact_name}</strong>
                       <br />
-                      <span className="muted">{row.email}</span>
-                      {row.phone ? (
+                      <span className="muted">{row.phone}</span>
+                      {row.email ? (
                         <>
                           <br />
-                          <span className="muted">{row.phone}</span>
+                          <span className="muted">{row.email}</span>
                         </>
                       ) : null}
                     </td>

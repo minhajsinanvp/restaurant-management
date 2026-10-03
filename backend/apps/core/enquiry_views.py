@@ -82,7 +82,7 @@ def public_enquiry_create(request):
             ("requested_slug", requested),
             ("business_name", business_name),
             ("contact_name", contact_name),
-            ("email", email),
+            ("phone", phone),
         )
         if not v
     ]

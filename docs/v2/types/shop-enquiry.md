@@ -13,8 +13,8 @@ ShopEnquiry {
   requested_slug: string     # subdomain they hit (or requested)
   business_name: string
   contact_name: string
-  email: string
-  phone: string              # optional
+  phone: string
+  email: string              # optional
   message: string            # optional
   source_path: string        # e.g. /admin/login
   status: EnquiryStatus
@@ -38,8 +38,8 @@ Platform-scoped (no `tenant_id`). Not tied to a shop until ops converts.
     requested_slug: string,
     business_name: string,
     contact_name: string,
-    email: string,
-    phone?: string,
+    phone: string,
+    email?: string,
     message?: string,
     source_path?: string
   }

@@ -84,7 +84,7 @@ class ShopEnquiryTests(TestCase):
                 "requested_slug": "taken",
                 "business_name": "Taken",
                 "contact_name": "X",
-                "email": "x@taken.test",
+                "phone": "9876543210",
             },
             format="json",
         )

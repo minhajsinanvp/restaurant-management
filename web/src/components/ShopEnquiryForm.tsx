@@ -45,8 +45,8 @@ export function ShopEnquiryForm({
         requested_slug: slugValue,
         business_name: businessName.trim(),
         contact_name: contactName.trim(),
-        email: email.trim(),
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
+        email: email.trim() || undefined,
         message: message.trim() || undefined,
         source_path: sourcePath,
       });
@@ -154,24 +154,24 @@ export function ShopEnquiryForm({
         />
       </div>
       <div className="field">
-        <label htmlFor="enq-email">Email</label>
-        <input
-          id="enq-email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          autoComplete="email"
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="enq-phone">Phone (optional)</label>
+        <label htmlFor="enq-phone">Phone number</label>
         <input
           id="enq-phone"
           type="tel"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
+          required
           autoComplete="tel"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="enq-email">Email (optional)</label>
+        <input
+          id="enq-email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="email"
         />
       </div>
       <div className="field">

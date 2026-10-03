@@ -38,6 +38,12 @@
 - Ticket `/pos/ticket/[orderId]`: category rail + search + 3-col tap tiles + sticky check (replaces flat Add list).
 - Loads `/catalog/categories/` for rail order/images; item `image_url` on tiles when present.
 
+## 2026-10-03 — Enquiry: phone required, email optional
+
+- Form order: name → phone (required) → email (optional) → message.
+- API requires `phone`; `email` optional. Model: `email` blank, `phone` required.
+- Migration: `0013_shopenquiry_phone_required_email_optional`.
+
 ## 2026-09-28 — Unknown subdomain → shop enquiry
 
 - Cafe host with no matching `Tenant` shows enquiry form (not login) on admin/POS/KDS.

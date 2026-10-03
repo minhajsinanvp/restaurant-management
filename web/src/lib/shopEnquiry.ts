@@ -14,8 +14,8 @@ export type EnquiryPayload = {
   requested_slug: string;
   business_name: string;
   contact_name: string;
-  email: string;
-  phone?: string;
+  phone: string;
+  email?: string;
   message?: string;
   source_path?: string;
 };

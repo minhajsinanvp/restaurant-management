@@ -294,8 +294,8 @@ class ShopEnquiry(models.Model):
     requested_slug = models.SlugField(max_length=64, db_index=True)
     business_name = models.CharField(max_length=255)
     contact_name = models.CharField(max_length=255)
-    email = models.EmailField()
-    phone = models.CharField(max_length=32, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=32)
     message = models.TextField(blank=True, default="")
     source_path = models.CharField(max_length=128, blank=True, default="")
     status = models.CharField(
@@ -309,4 +309,4 @@ class ShopEnquiry(models.Model):
         verbose_name_plural = "shop enquiries"
 
     def __str__(self) -> str:
-        return f"{self.requested_slug}:{self.email}"
+        return f"{self.requested_slug}:{self.phone or self.email}"
