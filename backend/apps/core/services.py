@@ -325,12 +325,14 @@ def generate_owner_password(*, seed: str = "") -> str:
     """
     Client-friendly password from shop code / username — not a random soup.
 
-    Pattern: alternating letter case from seed + '@' + 4 digits
-    e.g. codesap-cafe → CoDeSaPcAfE@4827
+    Pattern: alternating letter case from seed, with 2–3 specials woven in,
+    then 4 digits (no lone trailing @####).
+    e.g. codesap-cafe → Co@De#Sa$PcAfE4827
     """
     import re
     import secrets
 
+    specials_pool = ("@", "#", "!", "$", "%", "*", "&")
     raw = (seed or "shop").strip().lower()
     letters = "".join(re.findall(r"[a-z0-9]+", raw))
     if not letters:
@@ -346,6 +348,18 @@ def generate_owner_password(*, seed: str = "") -> str:
             letter_i += 1
         else:
             chars.append(ch)
-    base = "".join(chars)
+
+    # Weave 2–3 distinct specials at alternating spots (not only at the end).
+    symbol_count = 3 if len(chars) >= 6 else 2
+    picked = list(secrets.SystemRandom().sample(specials_pool, symbol_count))
+    # Spread inserts through the word: after ~1/4, 1/2, 3/4 of letters.
+    insert_at: list[int] = []
+    for i in range(symbol_count):
+        slot = max(1, min(len(chars), round((i + 1) * len(chars) / (symbol_count + 1))))
+        insert_at.append(slot)
+    # Apply from the end so earlier indexes stay valid.
+    for pos, sym in sorted(zip(insert_at, picked), key=lambda x: x[0], reverse=True):
+        chars.insert(pos, sym)
+
     digits = "".join(str(secrets.randbelow(10)) for _ in range(4))
-    return f"{base}@{digits}"
+    return f"{''.join(chars)}{digits}"

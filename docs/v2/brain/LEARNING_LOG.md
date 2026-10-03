@@ -7,7 +7,7 @@
 
 ## 2026-10-03 — Owner password from shop code (not random soup)
 
-- `generate_owner_password(seed=slug)` → alternating letter case from shop code/username + `@` + 4 digits (`codesap-cafe` → `CoDeSaPcAfE@4827`).
+- `generate_owner_password(seed=slug)` → alternating case from shop code + 2–3 woven specials + 4 digits (`codesap-cafe` → `Co@De#Sa$PcAfE4827`).
 - Used on create + owner-password reset when password omitted.
 
 ## 2026-10-03 — Shop detail edit + client share (WhatsApp)

@@ -50,8 +50,9 @@ Create body:
 `owner_email` is optional (blank OK). Login uses username + password.
 
 If `password` omitted, server generates a shop-based password:
-`alternatingCaseFromSlug@` + 4 digits (e.g. `codesap-cafe` → `CoDeSaPcAfE@4827`).
-Not a random 12-char soup. Response includes plaintext **once**:
+alternating case from slug, with **2–3 specials woven in** (`@ # ! $ % * &`),
+then 4 digits (e.g. `codesap-cafe` → `Co@De#Sa$PcAfE4827`).
+Not a random soup and not a guessable `Slug@1234`. Response includes plaintext **once**:
 
 ```
 {

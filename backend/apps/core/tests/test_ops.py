@@ -349,15 +349,27 @@ class OpsAdminTests(TestCase):
         self.assertEqual(data["login"]["username"], "noemail")
         self.assertEqual(data["login"]["email"], "")
         self.assertFalse(data["tenant"]["owner_email"])
-        # Pattern: NoEmAiL@#### from shop code
-        self.assertRegex(data["login"]["password"], r"^NoEmAiL@\d{4}$")
+        # Alternating case from shop code + 2–3 specials + 4 digits
+        pwd = data["login"]["password"]
+        letters_only = "".join(c for c in pwd if c.isalnum())
+        self.assertTrue(letters_only.startswith("NoEmAiL"))
+        self.assertGreaterEqual(sum(1 for c in pwd if c in "@#!$%*&"), 2)
+        self.assertTrue(pwd[-4:].isdigit())
 
     def test_generate_owner_password_from_shop_code(self):
         pwd = generate_owner_password(seed="codesap-cafe")
-        self.assertRegex(pwd, r"^CoDeSaPcAfE@\d{4}$")
+        # Alternating base letters still present (symbols woven between).
+        letters_only = "".join(c for c in pwd if c.isalnum())
+        self.assertTrue(letters_only.startswith("CoDeSaPcAfE"))
+        self.assertTrue(pwd[-4:].isdigit())
+        symbols = [c for c in pwd if c in "@#!$%*&"]
+        self.assertGreaterEqual(len(symbols), 2)
+        self.assertLessEqual(len(symbols), 3)
+        # Not the old guessable trailing @#### form.
+        self.assertNotRegex(pwd, r"^CoDeSaPcAfE@\d{4}$")
         again = generate_owner_password(seed="codesap-cafe")
-        self.assertTrue(again.startswith("CoDeSaPcAfE@"))
-        self.assertEqual(len(again.split("@")[1]), 4)
+        again_letters = "".join(c for c in again if c.isalnum())
+        self.assertTrue(again_letters.startswith("CoDeSaPcAfE"))
 
     def test_patch_clears_optional_owner_email(self):
         token = self._ops_token()
