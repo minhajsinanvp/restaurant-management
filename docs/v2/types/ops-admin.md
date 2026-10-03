@@ -44,8 +44,10 @@ Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`,
 Create body:
 
 ```
-{ slug, name, owner_username, owner_email, password? }
+{ slug, name, owner_username, owner_email?, password? }
 ```
+
+`owner_email` is optional (blank OK). Login uses username + password.
 
 If `password` omitted, server generates one. Response includes plaintext **once**:
 
@@ -59,7 +61,13 @@ If `password` omitted, server generates one. Response includes plaintext **once*
 
 List row: tenant fields + `owner_username` + `owner_email` + `days_left` + `subdomain` + `domain` + `url`.
 
+`PATCH /ops/tenants/<id>/` accepts any subset of:
+`name`, `slug|subdomain|shop_code`, `status`, `owner_username`, `owner_email` (blank clears), `trial_days`.
+Slug rename rewrites staff Django usernames (`{slug}__{login_name}`) and dedicated `shop_<slug>` plan code.
+
 `shop_code` is the login slug. `subdomain` is the host label (`{subdomain}.{domain}`). They match today but are returned as separate fields.
+
+Shop detail UI: editable details, per-line copy, copy-all handoff block, WhatsApp share (link + shop code + username + password).
 
 ## Owner trial login
 

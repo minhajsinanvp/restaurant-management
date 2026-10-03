@@ -1,5 +1,13 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Shop detail edit + client share (WhatsApp)
+
+- `PATCH /ops/tenants/<id>/` edits name, slug/subdomain, status, owner username, optional owner email, trial days.
+- Owner email is optional on create and edit (blank clears). Username required; often matches shop code.
+- Slug rename rewrites `{slug}__{login_name}` Django usernames + `shop_<slug>` plan code.
+- Shop detail: editable details panel; share panel with per-line copy, copy-all, WhatsApp template (link + shop code + username + password).
+- Docs: `docs/v2/types/ops-admin.md`.
+
 ## 2026-10-03 — Ops shop preview (login as cafe user)
 
 - Superadmin shop detail: **Preview as admin / POS / KDS** → `POST /ops/tenants/<id>/preview/`.
@@ -190,7 +198,7 @@
 
 ## 2026-09-19 — Owner login is username too
 
-- Superadmin create shop: `owner_username` + `owner_email` (both required).
+- Superadmin create shop: `owner_username` required; `owner_email` optional.
 - Owner signs in with username; email still works and is stored.
 
 ## 2026-09-19 — Staff login is username

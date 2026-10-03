@@ -413,7 +413,8 @@ button {
   margin: 0 0 1rem;
 }
 
-.cred-list div {
+.cred-list div,
+.cred-list .cred-row {
   display: grid;
   gap: 0.15rem;
 }
@@ -427,10 +428,34 @@ button {
 
 .cred-list dd {
   margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
 }
 
 .cred-list code {
   font-size: 0.95rem;
+  word-break: break-all;
+}
+
+.cred-list .cred-row .admin-action {
+  min-height: 2rem;
+  padding: 0.2rem 0.45rem;
+}
+
+.cred-share-preview {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--line, #dfe5dc);
+  background: #f3f6f1;
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 /* Restaurant workspace: forest, warm ivory, and terracotta. */
 .admin-shell {

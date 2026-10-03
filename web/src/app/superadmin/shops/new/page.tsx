@@ -25,8 +25,9 @@ function NewShopForm() {
   const search = useSearchParams();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
-  const [ownerUsername, setOwnerUsername] = useState("owner");
+  const [ownerUsername, setOwnerUsername] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
+  const [usernameTouched, setUsernameTouched] = useState(false);
   const [password, setPassword] = useState("");
   const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
   const [modules, setModules] = useState<Set<ModuleKey>>(
@@ -40,9 +41,12 @@ function NewShopForm() {
     const s = search.get("slug");
     const e = search.get("email");
     if (n) setName(n);
-    if (s) setSlug(s);
+    if (s) {
+      setSlug(s);
+      if (!usernameTouched) setOwnerUsername(s.toLowerCase());
+    }
     if (e) setOwnerEmail(e);
-  }, [search]);
+  }, [search, usernameTouched]);
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -57,15 +61,17 @@ function NewShopForm() {
           "Trial days must be between 1 and 365",
         );
       }
+      const code = slug.trim().toLowerCase();
       const body: Record<string, unknown> = {
         name: name.trim(),
-        slug: slug.trim().toLowerCase(),
-        owner_username: ownerUsername.trim().toLowerCase(),
-        owner_email: ownerEmail.trim().toLowerCase(),
+        slug: code,
+        owner_username: (ownerUsername.trim() || code).toLowerCase(),
         preset: inferPreset(modules),
         features: [...modules],
         trial_days: days,
       };
+      const email = ownerEmail.trim().toLowerCase();
+      if (email) body.owner_email = email;
       if (password.trim()) body.password = password.trim();
       const data = await api<OpsCreated>("/ops/tenants/", {
         method: "POST",
@@ -106,11 +112,17 @@ function NewShopForm() {
             />
           </div>
           <div className="field">
-            <label htmlFor="shop-slug">Shop code</label>
+            <label htmlFor="shop-slug">Shop code / subdomain</label>
             <input
               id="shop-slug"
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSlug(next);
+                if (!usernameTouched) {
+                  setOwnerUsername(next.trim().toLowerCase());
+                }
+              }}
               placeholder="harbor"
               autoComplete="off"
             />
@@ -118,17 +130,13 @@ function NewShopForm() {
         </div>
         <div className="form-row">
           <div className="field">
-            <label htmlFor="shop-subdomain">Subdomain</label>
-            <input id="shop-subdomain" value={previewHost.subdomain} readOnly />
-          </div>
-          <div className="field">
             <label htmlFor="shop-domain">Domain</label>
             <input id="shop-domain" value={previewHost.domain} readOnly />
           </div>
-        </div>
-        <div className="field">
-          <label htmlFor="shop-url">Shop URL</label>
-          <input id="shop-url" value={previewHost.url} readOnly />
+          <div className="field">
+            <label htmlFor="shop-url">Shop URL</label>
+            <input id="shop-url" value={previewHost.url} readOnly />
+          </div>
         </div>
         <div className="form-row">
           <div className="field">
@@ -137,21 +145,23 @@ function NewShopForm() {
               id="owner-username"
               type="text"
               value={ownerUsername}
-              onChange={(e) => setOwnerUsername(e.target.value)}
-              placeholder="owner"
+              onChange={(e) => {
+                setUsernameTouched(true);
+                setOwnerUsername(e.target.value);
+              }}
+              placeholder={slug.trim().toLowerCase() || "harbor"}
               autoComplete="off"
               required
             />
           </div>
           <div className="field">
-            <label htmlFor="owner-email">Owner email</label>
+            <label htmlFor="owner-email">Owner email (optional)</label>
             <input
               id="owner-email"
               type="email"
               value={ownerEmail}
               onChange={(e) => setOwnerEmail(e.target.value)}
-              placeholder="owner@harbor.test"
-              required
+              placeholder="Not required — leave blank"
             />
           </div>
         </div>

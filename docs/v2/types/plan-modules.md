@@ -43,7 +43,7 @@ Each cafe gets its own `Plan` (`shop_<slug>`). Edits never affect other shops. T
 - `GET /ops/modules/` — catalog + presets
 - `POST /ops/tenants/` — `preset`, optional `features[]`, optional `trial_days`
 - `GET|PATCH /ops/tenants/<id>/features/`
-- `PATCH /ops/tenants/<id>/` — `trial_days`
+- `PATCH /ops/tenants/<id>/` — `name`, `slug|subdomain|shop_code`, `status`, `owner_username`, `owner_email?`, `trial_days`
 
 ## UI gating (web)
 

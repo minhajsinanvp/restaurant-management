@@ -290,6 +290,80 @@ class OpsAdminTests(TestCase):
             (tenant.trial_ends_at - timezone.now()).days, 44
         )
 
+    def test_patch_shop_details_and_slug(self):
+        token = self._ops_token()
+        tenant = provision_trial_tenant(
+            slug="oldcafe",
+            name="Old Cafe",
+            owner_email="owner@oldcafe.test",
+            owner_username="owner",
+            password="pass12345",
+        )
+        owner = User.objects.get(tenant=tenant, role=User.Role.OWNER)
+        self.assertEqual(owner.username, "oldcafe__owner")
+        res = self.client.patch(
+            f"/api/v1/ops/tenants/{tenant.id}/",
+            {
+                "name": "Harbor Cafe",
+                "slug": "harbor",
+                "owner_username": "harbor",
+                "owner_email": "owner@harbor.test",
+                "status": "active",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.data["data"]
+        self.assertEqual(data["name"], "Harbor Cafe")
+        self.assertEqual(data["slug"], "harbor")
+        self.assertEqual(data["subdomain"], "harbor")
+        self.assertEqual(data["owner_username"], "harbor")
+        self.assertEqual(data["owner_email"], "owner@harbor.test")
+        self.assertEqual(data["status"], "active")
+        tenant.refresh_from_db()
+        owner.refresh_from_db()
+        self.assertEqual(tenant.slug, "harbor")
+        self.assertEqual(owner.login_name, "harbor")
+        self.assertEqual(owner.username, "harbor__harbor")
+        self.assertEqual(tenant.plan.code, "shop_harbor")
+
+    def test_create_shop_without_owner_email(self):
+        token = self._ops_token()
+        res = self.client.post(
+            "/api/v1/ops/tenants/",
+            {
+                "name": "No Email Cafe",
+                "slug": "noemail",
+                "owner_username": "noemail",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 201)
+        data = res.data["data"]
+        self.assertEqual(data["login"]["username"], "noemail")
+        self.assertEqual(data["login"]["email"], "")
+        self.assertFalse(data["tenant"]["owner_email"])
+
+    def test_patch_clears_optional_owner_email(self):
+        token = self._ops_token()
+        tenant = provision_trial_tenant(
+            slug="clearemail",
+            name="Clear Email",
+            owner_email="keep@test.com",
+            owner_username="clearemail",
+            password="pass12345",
+        )
+        res = self.client.patch(
+            f"/api/v1/ops/tenants/{tenant.id}/",
+            {"owner_email": ""},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.data["data"]["owner_email"])
+
     def test_fork_shared_pro_trial_on_feature_edit(self):
         token = self._ops_token()
         shared, _ = Plan.objects.get_or_create(

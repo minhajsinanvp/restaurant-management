@@ -27,7 +27,7 @@ export type OpsShop = {
 export type OpsCreatedLogin = {
   shop_code: string;
   username?: string;
-  email: string;
+  email?: string | null;
   password: string;
 } & Partial<ShopHost>;
 
@@ -87,6 +87,63 @@ export function shopHost(
   const domain = extras?.domain || tenantBaseDomain() || "meelmate.in";
   const url = extras?.url || `https://${subdomain}.${domain}`;
   return { subdomain, domain, url };
+}
+
+/** Client handoff block — easy copy/paste + WhatsApp. */
+export type ShopShareCreds = {
+  shopName?: string;
+  shopCode: string;
+  username: string;
+  password?: string | null;
+  email?: string | null;
+} & Partial<ShopHost>;
+
+export function shopLoginUrl(slug: string, extras?: Partial<ShopHost>): string {
+  const host = shopHost(slug, extras);
+  return `${host.url}/admin/login`;
+}
+
+export function formatShopShareMessage(creds: ShopShareCreds): string {
+  const host = shopHost(creds.shopCode, creds);
+  const loginUrl = shopLoginUrl(creds.shopCode, creds);
+  const lines = [
+    creds.shopName
+      ? `Your MeelMate shop "${creds.shopName}" is ready.`
+      : "Your MeelMate shop is ready.",
+    "",
+    `Link: ${loginUrl}`,
+    `Shop code: ${host.subdomain}`,
+    `Username: ${creds.username}`,
+  ];
+  if (creds.password) {
+    lines.push(`Password: ${creds.password}`);
+  }
+  if (creds.email) {
+    lines.push(`Email: ${creds.email}`);
+  }
+  lines.push(
+    "",
+    "Open the link and sign in with the username and password above.",
+  );
+  return lines.join("\n");
+}
+
+export function whatsappShareUrl(text: string, phone?: string): string {
+  const digits = (phone || "").replace(/\D/g, "");
+  const base = digits ? `https://wa.me/${digits}` : "https://wa.me/";
+  return `${base}?text=${encodeURIComponent(text)}`;
+}
+
+export async function copyText(value: string): Promise<boolean> {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function stashCreatedLogin(login: OpsCreatedLogin) {

@@ -110,12 +110,134 @@ def set_tenant_trial_days(tenant: Tenant, trial_days: int) -> Tenant:
     return tenant
 
 
+def _rewrite_user_usernames_for_slug(tenant: Tenant, *, new_slug: str) -> None:
+    """Django USERNAME_FIELD is `{slug}__{login_name}` — keep in sync on rename."""
+    for user in User.objects.filter(tenant=tenant).select_for_update():
+        user.username = f"{new_slug}__{user.login_name}"
+        user.save(update_fields=["username"])
+
+
+def rename_tenant_slug(tenant: Tenant, new_slug: str) -> Tenant:
+    """Change shop code / subdomain and rewrite staff Django usernames + plan code."""
+    from django.utils.text import slugify
+    from apps.core.tenant_host import is_reserved_slug
+
+    slug = slugify((new_slug or "").strip())
+    if not slug:
+        raise ValueError("Shop code required")
+    if is_reserved_slug(slug):
+        raise ValueError(f"Shop code '{slug}' is reserved")
+    if slug == tenant.slug:
+        return tenant
+    if Tenant.objects.filter(slug=slug).exclude(id=tenant.id).exists():
+        raise ValueError(f"Shop code '{slug}' already exists")
+
+    old_slug = tenant.slug
+    old_plan_code = _plan_code_for_slug(old_slug)
+    new_plan_code = _plan_code_for_slug(slug)
+
+    with transaction.atomic():
+        _rewrite_user_usernames_for_slug(tenant, new_slug=slug)
+        tenant.slug = slug
+        tenant.save(update_fields=["slug"])
+        plan = tenant.plan
+        if (
+            plan is not None
+            and plan.code == old_plan_code
+            and not Plan.objects.filter(code=new_plan_code).exclude(id=plan.id).exists()
+        ):
+            plan.code = new_plan_code
+            plan.name = f"{tenant.name} plan"
+            plan.save(update_fields=["code", "name"])
+    tenant.refresh_from_db()
+    return tenant
+
+
+def update_ops_tenant(
+    tenant: Tenant,
+    *,
+    name: str | None = None,
+    slug: str | None = None,
+    status: str | None = None,
+    owner_username: str | None = None,
+    owner_email: str | None = None,
+    trial_days: int | None = None,
+) -> Tenant:
+    """Ops PATCH fields for a cafe shop (name, slug/subdomain, status, owner, trial)."""
+    valid_statuses = {c.value for c in Tenant.Status}
+
+    with transaction.atomic():
+        tenant = Tenant.objects.select_for_update().get(id=tenant.id)
+
+        if name is not None:
+            cleaned = name.strip()
+            if not cleaned:
+                raise ValueError("Shop name required")
+            tenant.name = cleaned
+            tenant.save(update_fields=["name"])
+            if tenant.plan_id and tenant.plan.code == _plan_code_for_slug(tenant.slug):
+                tenant.plan.name = f"{cleaned} plan"
+                tenant.plan.save(update_fields=["name"])
+
+        if slug is not None:
+            tenant = rename_tenant_slug(tenant, slug)
+
+        if status is not None:
+            next_status = status.strip().lower()
+            if next_status not in valid_statuses:
+                raise ValueError(
+                    f"status must be one of {sorted(valid_statuses)}"
+                )
+            tenant.status = next_status
+            tenant.save(update_fields=["status"])
+
+        if trial_days is not None:
+            set_tenant_trial_days(tenant, trial_days)
+
+        owner = (
+            User.objects.filter(tenant=tenant, role=User.Role.OWNER)
+            .order_by("date_joined")
+            .select_for_update()
+            .first()
+        )
+        if owner_username is not None:
+            if owner is None:
+                raise ValueError("Owner not found")
+            login_name = normalize_login_name(owner_username)
+            if (
+                User.objects.filter(tenant=tenant, login_name=login_name)
+                .exclude(id=owner.id)
+                .exists()
+            ):
+                raise ValueError(f"Username '{login_name}' already exists in this shop")
+            owner.login_name = login_name
+            owner.username = f"{tenant.slug}__{login_name}"
+            owner.save(update_fields=["login_name", "username"])
+
+        if owner_email is not None:
+            if owner is None:
+                raise ValueError("Owner not found")
+            # Blank clears email — owner login uses username, email is optional.
+            email = (owner_email or "").strip().lower()
+            if email and (
+                User.objects.filter(tenant=tenant, email=email)
+                .exclude(id=owner.id)
+                .exists()
+            ):
+                raise ValueError("Owner email already used in this shop")
+            owner.email = email
+            owner.save(update_fields=["email"])
+
+    tenant.refresh_from_db()
+    return tenant
+
+
 def provision_trial_tenant(
     *,
     slug: str,
     name: str,
-    owner_email: str,
     password: str,
+    owner_email: str = "",
     owner_username: str = "",
     preset: str = PRESET_SMALL,
     features: set[str] | None = None,
@@ -126,6 +248,14 @@ def provision_trial_tenant(
 
     if is_reserved_slug(slug):
         raise ValueError(f"Shop code '{slug}' is reserved")
+
+    email = (owner_email or "").strip().lower()
+    if owner_username:
+        login_name = normalize_login_name(owner_username)
+    elif email:
+        login_name = login_name_from_email(email)
+    else:
+        raise ValueError("owner_username required when owner_email is blank")
 
     days = parse_trial_days(trial_days)
     if features is None:
@@ -148,13 +278,8 @@ def provision_trial_tenant(
         from apps.printjobs.tokens import ensure_print_agent_token
 
         ensure_print_agent_token(tenant)
-        login_name = (
-            normalize_login_name(owner_username)
-            if owner_username
-            else login_name_from_email(owner_email)
-        )
         User.objects.create_user(
-            email=owner_email,
+            email=email,
             password=password,
             tenant=tenant,
             role=User.Role.OWNER,

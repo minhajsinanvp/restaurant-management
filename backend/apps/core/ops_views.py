@@ -30,8 +30,8 @@ from apps.core.services import (
     list_tenant_feature_keys,
     provision_trial_tenant,
     set_tenant_features,
-    set_tenant_trial_days,
     tenant_features_payload,
+    update_ops_tenant,
 )
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
 
@@ -83,7 +83,7 @@ def _shop_payload(tenant: Tenant) -> dict:
 
     data = TenantSerializer(tenant).data
     owner = _owner(tenant)
-    data["owner_email"] = owner.email if owner else None
+    data["owner_email"] = (owner.email or None) if owner else None
     data["owner_username"] = owner.login_name if owner else None
     data["days_left"] = _days_left(tenant.trial_ends_at)
     features = list_tenant_feature_keys(tenant)
@@ -201,13 +201,15 @@ def ops_tenants(request):
     name = (request.data.get("name") or "").strip()
     slug = slugify((request.data.get("slug") or "").strip() or name)
     owner_email = (request.data.get("owner_email") or "").strip().lower()
-    owner_username = (request.data.get("owner_username") or request.data.get("username") or "").strip()
+    owner_username = (
+        request.data.get("owner_username") or request.data.get("username") or ""
+    ).strip()
     password = (request.data.get("password") or "").strip() or generate_owner_password()
-    if not name or not slug or not owner_email or not owner_username:
+    if not name or not slug or not owner_username:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="name, slug, owner_username, and owner_email required",
+                message="name, slug, and owner_username required (owner_email optional)",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
@@ -301,22 +303,62 @@ def ops_modules(request):
 @api_view(["PATCH"])
 @permission_classes([IsAuthenticated, IsPlatformSuperuser])
 def ops_tenant_detail(request, tenant_id):
+    """
+    Update editable shop fields.
+
+    Body (any subset):
+      name, slug|subdomain|shop_code, status, owner_username, owner_email, trial_days
+    """
     rid = getattr(request, "request_id", None)
     tenant, err = _get_cafe_tenant(tenant_id, rid)
     if err:
         return err
     data = request.data or {}
+    slug = data.get("slug")
+    if slug is None:
+        slug = data.get("subdomain")
+    if slug is None:
+        slug = data.get("shop_code")
+    kwargs: dict = {}
+    if "name" in data:
+        kwargs["name"] = data.get("name")
+    if slug is not None:
+        kwargs["slug"] = slug
+    if "status" in data:
+        kwargs["status"] = data.get("status")
+    if "owner_username" in data or "username" in data:
+        kwargs["owner_username"] = data.get("owner_username") or data.get("username")
+    if "owner_email" in data:
+        kwargs["owner_email"] = data.get("owner_email")
+    if "trial_days" in data:
+        kwargs["trial_days"] = data.get("trial_days")
+    if not kwargs:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=(
+                    "Provide name, slug/subdomain/shop_code, status, "
+                    "owner_username, owner_email, and/or trial_days"
+                ),
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     try:
-        if "trial_days" in data:
-            set_tenant_trial_days(tenant, data.get("trial_days"))
-        if "name" in data and (data.get("name") or "").strip():
-            tenant.name = (data.get("name") or "").strip()
-            tenant.save(update_fields=["name"])
-        tenant.refresh_from_db()
+        tenant = update_ops_tenant(tenant, **kwargs)
     except ValueError as exc:
         return Response(
             error_envelope(code="validation_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
+        )
+    except IntegrityError:
+        return Response(
+            error_envelope(
+                code="conflict",
+                message="Could not update shop (duplicate)",
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
         )
     return Response(envelope(data=_shop_payload(tenant), request_id=rid))
 

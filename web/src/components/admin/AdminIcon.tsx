@@ -34,6 +34,7 @@ const paths = {
   transfer: "M3 7h18 m-4-4 4 4-4 4 M21 17H3 m4-4-4 4 4 4",
   receive: "M12 3v11 m-4-4 4 4 4-4 M5 10H3v11h18V10h-2 M3 16h5l2 2h4l2-2h5",
   key: "M14 5a5 5 0 1 1-2 8l-8 8H1v-3l3-3h3l3-3a5 5 0 0 1 4-7Z M17 7h.01",
+  copy: "M8 8h11v13H8z M5 16H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v1",
   warning: "m12 3 10 18H2Z M12 9v5 M12 17h.01",
   back: "M19 12H5 m6-6-6 6 6 6",
 } as const;
