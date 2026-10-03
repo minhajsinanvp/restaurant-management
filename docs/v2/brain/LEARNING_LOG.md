@@ -1,5 +1,20 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Ops shop preview (login as cafe user)
+
+- Superadmin shop detail: **Preview as admin / POS / KDS** → `POST /ops/tenants/<id>/preview/`.
+- Returns that shop user’s auth token; redirects via tenant handoff (or local session).
+- Role pick: admin→owner/manager; POS→cashier/waiter/owner; KDS→kitchen/owner.
+- Docs: `docs/v2/types/ops-shop-preview.md`. Does not reset passwords.
+
+## 2026-10-03 — Plan modules gate shop UI + POS/KDS login
+
+- Disabling a module in Superadmin now hides matching shop surfaces (not only PlanFeature rows).
+- Admin nav + print badge filtered via `/tenant/me/` features; gated deep links → `/admin`.
+- POS needs `billing.pos`; KDS needs `orders.kds` — host login uses `GET /public/shops/<slug>/` `features`; apex checks after login.
+- Onboarding drops tables / first-sale steps when those modules are off.
+- Mapping: `docs/v2/types/plan-modules.md` · helpers `web/src/lib/planGates.ts`.
+
 ## 2026-10-03 — Shop view = standard layout (no modules offcanvas)
 
 - `/superadmin/shops/[id]`: shop actions in top `admin-panel-head` / `admin-panel-actions` (open admin, printer, reset password, load/clear demo).

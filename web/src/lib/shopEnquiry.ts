@@ -8,6 +8,8 @@ export type ShopResolve = {
   exists: boolean;
   slug: string;
   name: string | null;
+  /** Enabled PlanFeature keys when the shop exists. */
+  features?: string[];
 };
 
 export type EnquiryPayload = {

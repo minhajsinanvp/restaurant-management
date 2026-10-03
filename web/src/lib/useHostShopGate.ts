@@ -8,7 +8,12 @@ import { tenantSlugFromHost } from "@/lib/tenantHost";
 export type HostShopGate =
   | { status: "idle" }
   | { status: "checking"; slug: string }
-  | { status: "exists"; slug: string; name: string | null }
+  | {
+      status: "exists";
+      slug: string;
+      name: string | null;
+      features: string[];
+    }
   | { status: "missing"; slug: string }
   | { status: "error"; slug: string; message: string };
 
@@ -28,7 +33,12 @@ export function useHostShopGate(): HostShopGate {
       .then((data) => {
         if (cancelled) return;
         if (data.exists) {
-          setGate({ status: "exists", slug: data.slug, name: data.name });
+          setGate({
+            status: "exists",
+            slug: data.slug,
+            name: data.name,
+            features: data.features || [],
+          });
         } else {
           setGate({ status: "missing", slug: data.slug || slug });
         }

@@ -1,0 +1,60 @@
+import {
+  MODULE_CATALOG,
+  type ModuleKey,
+} from "@/lib/admin/planModules";
+
+/** App entry modules — whole POS / KDS surfaces. */
+export const APP_MODULE = {
+  pos: "billing.pos",
+  kds: "orders.kds",
+} as const satisfies Record<string, ModuleKey>;
+
+/** Admin routes that require a PlanFeature. Ungated routes stay visible. */
+export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
+  "/admin/tables": "tables.floor",
+  "/admin/reservations": "tables.floor",
+  "/admin/branches": "tenant.branches",
+  "/admin/transfer": "tenant.branches",
+  "/admin/printer": "hardware.print",
+};
+
+export function hasPlanFeature(
+  features: Iterable<string> | null | undefined,
+  key: ModuleKey,
+): boolean {
+  if (!features) return false;
+  for (const f of features) {
+    if (f === key) return true;
+  }
+  return false;
+}
+
+export function moduleLabel(key: ModuleKey): string {
+  return MODULE_CATALOG.find((m) => m.key === key)?.label ?? key;
+}
+
+export function featureForAdminPath(pathname: string): ModuleKey | null {
+  const entries = Object.entries(ADMIN_ROUTE_FEATURES).sort(
+    (a, b) => b[0].length - a[0].length,
+  );
+  for (const [prefix, key] of entries) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return key;
+    }
+  }
+  return null;
+}
+
+export function filterAdminNavGroups<
+  T extends { links: { href: string }[] },
+>(groups: T[], features: Iterable<string>): T[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      links: group.links.filter((link) => {
+        const required = featureForAdminPath(link.href);
+        return !required || hasPlanFeature(features, required);
+      }),
+    }))
+    .filter((group) => group.links.length > 0);
+}

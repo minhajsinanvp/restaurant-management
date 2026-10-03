@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import ShopEnquiry, Tenant
 from apps.core.permissions import IsPlatformSuperuser
+from apps.core.selectors import list_enabled_features
 from apps.core.services import PLATFORM_SLUGS
 from apps.core.tenant_host import is_reserved_slug
 
@@ -43,7 +44,12 @@ def public_shop_resolve(request, slug: str):
     if not clean or is_reserved_slug(clean) or clean in PLATFORM_SLUGS:
         return Response(
             envelope(
-                data={"exists": False, "slug": clean or slug, "name": None},
+                data={
+                    "exists": False,
+                    "slug": clean or slug,
+                    "name": None,
+                    "features": [],
+                },
                 request_id=rid,
             )
         )
@@ -51,13 +57,23 @@ def public_shop_resolve(request, slug: str):
     if not tenant:
         return Response(
             envelope(
-                data={"exists": False, "slug": clean, "name": None},
+                data={
+                    "exists": False,
+                    "slug": clean,
+                    "name": None,
+                    "features": [],
+                },
                 request_id=rid,
             )
         )
     return Response(
         envelope(
-            data={"exists": True, "slug": tenant.slug, "name": tenant.name},
+            data={
+                "exists": True,
+                "slug": tenant.slug,
+                "name": tenant.name,
+                "features": list_enabled_features(tenant),
+            },
             request_id=rid,
         )
     )

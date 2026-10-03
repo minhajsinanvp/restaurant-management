@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
@@ -55,6 +57,26 @@ export default function FloorPage() {
     }[]
   >([]);
   const session = usePosSession();
+  const [moduleDenied, setModuleDenied] = useState(false);
+
+  useEffect(() => {
+    if (!session.ready || !session.token) return;
+    let cancelled = false;
+    void api<{ features?: string[] }>("/tenant/me/")
+      .then((me) => {
+        if (cancelled) return;
+        if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
+          clearSession();
+          setModuleDenied(true);
+        }
+      })
+      .catch(() => {
+        /* keep floor; API errors handled elsewhere */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.ready, session.token]);
 
   const refreshPending = useCallback(async () => {
     const ids = await listPendingTableIds();
@@ -154,10 +176,11 @@ export default function FloorPage() {
       router.replace("/pos/login");
       return;
     }
+    if (moduleDenied) return;
     void load();
     const t = window.setInterval(() => void load(), 8000);
     return () => window.clearInterval(t);
-  }, [load, router, session.ready, session.token]);
+  }, [load, moduleDenied, router, session.ready, session.token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -318,6 +341,12 @@ export default function FloorPage() {
   function displayStatus(row: FloorRow): string {
     if (pendingIds.has(row.table.id)) return "pending";
     return row.table.status;
+  }
+
+  if (moduleDenied) {
+    return (
+      <PlanModuleUnavailable product="pos" feature={APP_MODULE.pos} />
+    );
   }
 
   return (

@@ -11,6 +11,12 @@ import { clearOpsSession } from "@/lib/admin/ops-session";
 import { clearSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
+import {
+  featureForAdminPath,
+  filterAdminNavGroups,
+  hasPlanFeature,
+} from "@/lib/planGates";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
@@ -191,8 +197,16 @@ export function AdminShell({
   const [navTip, setNavTip] = useState<NavTip | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
+  const tenantFeatures = useTenantFeatures(
+    !isOps && sessionReady && !!sessionToken,
+  );
 
-  const navGroups = isOps ? opsNavGroups : adminNavGroups;
+  const featureList = tenantFeatures.features;
+  const navGroups = isOps
+    ? opsNavGroups
+    : featureList == null
+      ? adminNavGroups
+      : filterAdminNavGroups(adminNavGroups, featureList);
   const pageDescriptions = isOps ? opsPageDescriptions : adminPageDescriptions;
   const homeHref = isOps ? "/superadmin" : "/admin";
   const loginHref = isOps ? "/superadmin/login" : "/admin/login";
@@ -200,6 +214,8 @@ export function AdminShell({
   const contentId = isOps ? "ops-content" : "admin-content";
   const navId = isOps ? "ops-navigation" : "admin-navigation";
   const navAria = isOps ? "Superadmin navigation" : "Main navigation";
+  const printEnabled =
+    isOps || featureList == null || hasPlanFeature(featureList, "hardware.print");
 
   const shopDetail = isOps && isOpsShopDetail(pathname);
   const activeGroup =
@@ -208,8 +224,14 @@ export function AdminShell({
     ) || navGroups[0];
   const activePage = shopDetail
     ? { label: "Shop", href: pathname, icon: "restaurant" as AdminIconName }
-    : activeGroup.links.find((link) => matchesRoute(mode, pathname, link.href)) ||
-      activeGroup.links[0];
+    : activeGroup?.links.find((link) =>
+        matchesRoute(mode, pathname, link.href),
+      ) ||
+      activeGroup?.links[0] || {
+        label: "Setup",
+        href: homeHref,
+        icon: "overview" as AdminIconName,
+      };
   const description = shopDetail
     ? "Modules, trial length, demo data, and owner access for this shop."
     : pageDescriptions[activePage.href] ||
@@ -220,6 +242,14 @@ export function AdminShell({
     if (!sessionReady) return;
     if (!sessionToken) router.replace(loginHref);
   }, [sessionReady, sessionToken, router, loginHref]);
+
+  useEffect(() => {
+    if (isOps || !tenantFeatures.ready || featureList == null) return;
+    const required = featureForAdminPath(pathname);
+    if (required && !hasPlanFeature(featureList, required)) {
+      router.replace("/admin");
+    }
+  }, [featureList, isOps, pathname, router, tenantFeatures.ready]);
 
   useEffect(() => {
     setNavOpen(false);
@@ -281,7 +311,7 @@ export function AdminShell({
     setNavTip(null);
   }
 
-  if (!sessionReady || !sessionToken) {
+  if (!sessionReady || !sessionToken || (!isOps && !tenantFeatures.ready)) {
     return <div className="login-stage muted">Loading…</div>;
   }
 
@@ -319,7 +349,7 @@ export function AdminShell({
             </span>
           </div>
           <div className="admin-utilities">
-            {!isOps ? <PrintAgentBadge /> : null}
+            {!isOps && printEnabled ? <PrintAgentBadge /> : null}
             <Link
               href={isOps ? homeHref : "/admin/account"}
               className="admin-profile"

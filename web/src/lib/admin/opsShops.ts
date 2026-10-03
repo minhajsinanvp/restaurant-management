@@ -110,3 +110,20 @@ export const opsApi = {
   sessionKind: "ops" as const,
   slug: null as null,
 };
+
+export type OpsPreviewSurface = "admin" | "pos" | "kds";
+
+export type OpsPreviewSession = {
+  surface: OpsPreviewSurface;
+  path: string;
+  slug: string;
+  token: string;
+  user: {
+    id: string;
+    username?: string;
+    email: string;
+    role: string;
+  };
+  as_role: string;
+  as_username: string;
+} & Partial<ShopHost>;

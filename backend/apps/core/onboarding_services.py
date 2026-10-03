@@ -7,6 +7,7 @@ from typing import Any
 from django.utils import timezone
 
 from apps.core.models import Tenant, User
+from apps.core.selectors import list_enabled_features
 
 
 def _days_left(trial_ends_at: datetime | None) -> int | None:
@@ -40,6 +41,7 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
         .exists()
     )
 
+    features = set(list_enabled_features(tenant))
     steps = [
         {
             "key": "add_tables",
@@ -82,6 +84,10 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
             "hint": "Open POS, take an order, pay and close the bill",
         },
     ]
+    if "tables.floor" not in features:
+        steps = [s for s in steps if s["key"] != "add_tables"]
+    if "billing.pos" not in features:
+        steps = [s for s in steps if s["key"] != "first_sale"]
 
     required = [s for s in steps if not s["optional"]]
     completed_required = sum(1 for s in required if s["done"])

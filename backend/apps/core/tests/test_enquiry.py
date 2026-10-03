@@ -35,6 +35,8 @@ class ShopEnquiryTests(TestCase):
         self.assertEqual(found.status_code, 200)
         self.assertTrue(found.data["data"]["exists"])
         self.assertEqual(found.data["data"]["name"], "Harbor Cafe")
+        self.assertIn("billing.pos", found.data["data"]["features"])
+        self.assertIn("orders.kds", found.data["data"]["features"])
 
     def test_submit_enquiry_and_ops_list(self):
         res = self.client.post(

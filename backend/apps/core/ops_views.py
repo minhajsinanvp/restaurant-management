@@ -360,6 +360,107 @@ def ops_tenant_features(request, tenant_id):
     )
 
 
+# Ops shop preview — surface → preferred staff roles (first match wins).
+_PREVIEW_SURFACES: dict[str, dict] = {
+    "admin": {
+        "path": "/admin/login",
+        "roles": (User.Role.OWNER, User.Role.MANAGER),
+    },
+    "pos": {
+        "path": "/pos/login",
+        "roles": (
+            User.Role.CASHIER,
+            User.Role.WAITER,
+            User.Role.OWNER,
+            User.Role.MANAGER,
+        ),
+    },
+    "kds": {
+        "path": "/kds/login",
+        "roles": (User.Role.KITCHEN, User.Role.OWNER, User.Role.MANAGER),
+    },
+}
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_shop_preview(request, tenant_id):
+    """
+    Issue a real shop-user token so ops can open admin / POS / KDS as that cafe.
+
+    Body: { surface: "admin"|"pos"|"kds", role?: UserRole }
+    """
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+
+    data = request.data if isinstance(request.data, dict) else {}
+    surface = (data.get("surface") or "admin").strip().lower()
+    if surface not in _PREVIEW_SURFACES:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message="surface must be admin, pos, or kds",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    role_raw = (data.get("role") or "").strip().lower()
+    valid_roles = {c.value for c in User.Role}
+    if role_raw and role_raw not in valid_roles:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=f"role must be one of {sorted(valid_roles)}",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    qs = User.objects.filter(tenant=tenant, is_active=True)
+    user = None
+    if role_raw:
+        user = qs.filter(role=role_raw).order_by("date_joined").first()
+    else:
+        for role in _PREVIEW_SURFACES[surface]["roles"]:
+            user = qs.filter(role=role).order_by("date_joined").first()
+            if user is not None:
+                break
+
+    if user is None:
+        return Response(
+            error_envelope(
+                code="not_found",
+                message=(
+                    "No matching shop user for this preview. "
+                    "Load Kerala demo or create staff first."
+                ),
+                request_id=rid,
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    token, _ = Token.objects.get_or_create(user=user)
+    cfg = _PREVIEW_SURFACES[surface]
+    return Response(
+        envelope(
+            data={
+                "surface": surface,
+                "path": cfg["path"],
+                "slug": tenant.slug,
+                "token": token.key,
+                "user": UserSerializer(user).data,
+                "as_role": user.role,
+                "as_username": user.login_name,
+                **_shop_host(tenant.slug),
+            },
+            request_id=rid,
+        )
+    )
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsPlatformSuperuser])
 def ops_owner_password(request, tenant_id):

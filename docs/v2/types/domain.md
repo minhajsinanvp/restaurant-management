@@ -56,7 +56,8 @@ PlanFeature {
 Cafe shops use a **dedicated** Plan (`shop_<slug>`) so ops can enable/disable modules per tenant.
 Presets, dependency cascade, and trial days: see `docs/v2/types/plan-modules.md`.
 Ops: `GET /ops/modules/`, `POST /ops/tenants/` (`preset`, `features[]`, `trial_days`),
-`GET|PATCH /ops/tenants/<id>/features/`, `PATCH /ops/tenants/<id>/` (`trial_days`).
+`GET|PATCH /ops/tenants/<id>/features/`, `PATCH /ops/tenants/<id>/` (`trial_days`),
+`POST /ops/tenants/<id>/preview/` (open as shop user — see `ops-shop-preview.md`).
 
 ## User
 

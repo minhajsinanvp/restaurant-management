@@ -44,3 +44,21 @@ Each cafe gets its own `Plan` (`shop_<slug>`). Edits never affect other shops. T
 - `POST /ops/tenants/` — `preset`, optional `features[]`, optional `trial_days`
 - `GET|PATCH /ops/tenants/<id>/features/`
 - `PATCH /ops/tenants/<id>/` — `trial_days`
+
+## UI gating (web)
+
+Disabled modules must not appear in shop surfaces. Source: enabled keys from
+`GET /tenant/me/` (authenticated) or `GET /public/shops/<slug>/` → `features`
+(public, for login gates).
+
+| Key | Hidden when off |
+|-----|-----------------|
+| `billing.pos` | Entire POS (`/pos/*` login + floor) |
+| `orders.kds` | Entire KDS (`/kds/*` login + board) |
+| `tables.floor` | Admin Tables, Reservations |
+| `tenant.branches` | Admin Branches, Transfers |
+| `hardware.print` | Admin Printer + topbar print badge |
+| `hr.biometric` | (no cafe UI yet) |
+
+Shop admin nav filters in `AdminShell`; deep links to a gated path redirect to
+`/admin`. Onboarding omits steps that need a disabled module.

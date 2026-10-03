@@ -5,9 +5,18 @@ import { FormEvent, useEffect, useState } from "react";
 
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
+import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
+import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
-import { getSession, setBranchId, setSession, type PosUser } from "@/lib/pos/session";
+import {
+  clearSession,
+  getSession,
+  setBranchId,
+  setSession,
+  type PosUser,
+} from "@/lib/pos/session";
+import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
 import {
   consumeSessionHandoff,
@@ -21,6 +30,7 @@ type LoginData = { token: string; user: PosUser };
 export default function LoginPage() {
   const router = useRouter();
   const gate = useHostShopGate();
+  const moduleGate = useHostAppModuleGate(APP_MODULE.pos);
   const [slug, setSlug] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -36,6 +46,8 @@ export default function LoginPage() {
       setHideShopCode(true);
     }
 
+    if (moduleGate.status === "denied") return;
+
     const handoff = consumeSessionHandoff();
     if (handoff) {
       setSession(handoff.slug, handoff.token, handoff.user as PosUser);
@@ -45,7 +57,7 @@ export default function LoginPage() {
     }
 
     if (getSession().token) router.replace("/pos/floor");
-  }, [router]);
+  }, [router, moduleGate.status]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -62,10 +74,18 @@ export default function LoginPage() {
       setSession(shop, data.token, data.user);
       let branchId: string | null = null;
       try {
-        const me = await api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
+        const me = await api<{
+          current_branch?: { id: string } | null;
+          features?: string[];
+        }>("/tenant/me/", {
           slug: shop,
           token: data.token,
         });
+        if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
+          clearSession();
+          setError("Billing / POS is not enabled for this shop.");
+          return;
+        }
         if (me.current_branch?.id) {
           branchId = me.current_branch.id;
           setBranchId(branchId);
@@ -93,7 +113,13 @@ export default function LoginPage() {
     }
   }
 
-  if (gate.status === "checking") {
+  if (moduleGate.status === "denied") {
+    return (
+      <PlanModuleUnavailable product="pos" feature={moduleGate.feature} />
+    );
+  }
+
+  if (gate.status === "checking" || moduleGate.status === "checking") {
     return (
       <AdminLoginLayout product="pos">
         <div className="admin-login-form">

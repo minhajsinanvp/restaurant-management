@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
+import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { staffLabel } from "@/lib/staffLabel";
 import { clearSession } from "@/lib/kds/session";
 import { useKdsSession } from "@/lib/kds/useKdsSession";
@@ -30,6 +32,7 @@ export default function BoardPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyLine, setBusyLine] = useState<string | null>(null);
+  const [moduleDenied, setModuleDenied] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -46,15 +49,35 @@ export default function BoardPage() {
   }, [router]);
 
   useEffect(() => {
+    if (!session.ready || !session.token) return;
+    let cancelled = false;
+    void api<{ features?: string[] }>("/tenant/me/")
+      .then((me) => {
+        if (cancelled) return;
+        if (!hasPlanFeature(me.features, APP_MODULE.kds)) {
+          clearSession();
+          setModuleDenied(true);
+        }
+      })
+      .catch(() => {
+        /* board load still runs */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.ready, session.token]);
+
+  useEffect(() => {
     if (!session.ready) return;
     if (!session.token) {
       router.replace("/kds/login");
       return;
     }
+    if (moduleDenied) return;
     void load();
     const t = window.setInterval(() => void load(), 4000);
     return () => window.clearInterval(t);
-  }, [load, router, session.ready, session.token]);
+  }, [load, moduleDenied, router, session.ready, session.token]);
 
   async function bump(line: OrderLine) {
     const status = nextStatus(line.status);
@@ -82,6 +105,12 @@ export default function BoardPage() {
     }
     clearSession();
     router.replace("/kds/login");
+  }
+
+  if (moduleDenied) {
+    return (
+      <PlanModuleUnavailable product="kds" feature={APP_MODULE.kds} />
+    );
   }
 
   return (

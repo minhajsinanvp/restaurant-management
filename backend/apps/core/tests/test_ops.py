@@ -323,6 +323,55 @@ class OpsAdminTests(TestCase):
         self.assertEqual(tenant.plan.code, "shop_legacy")
         self.assertEqual(set(res.data["data"]["features"]), set(PRESETS["big"]))
 
+    def test_shop_preview_as_owner_admin(self):
+        token = self._ops_token()
+        tenant = provision_trial_tenant(
+            slug="peekcafe",
+            name="Peek Cafe",
+            owner_email="owner@peek.test",
+            owner_username="owner",
+            password="pass12345",
+        )
+        res = self.client.post(
+            f"/api/v1/ops/tenants/{tenant.id}/preview/",
+            {"surface": "admin"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.data["data"]
+        self.assertEqual(data["surface"], "admin")
+        self.assertEqual(data["slug"], "peekcafe")
+        self.assertEqual(data["path"], "/admin/login")
+        self.assertEqual(data["as_role"], "owner")
+        self.assertEqual(data["as_username"], "owner")
+        self.assertTrue(data["token"])
+
+        me = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_AUTHORIZATION=f"Token {data['token']}",
+            HTTP_X_TENANT_SLUG="peekcafe",
+        )
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.data["data"]["user"]["role"], "owner")
+
+    def test_shop_preview_requires_ops(self):
+        tenant = provision_trial_tenant(
+            slug="nope",
+            name="Nope",
+            owner_email="o@nope.test",
+            password="pass12345",
+        )
+        owner = User.objects.get(tenant=tenant, role=User.Role.OWNER)
+        owner_token = Token.objects.create(user=owner).key
+        res = self.client.post(
+            f"/api/v1/ops/tenants/{tenant.id}/preview/",
+            {"surface": "pos"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {owner_token}",
+        )
+        self.assertEqual(res.status_code, 403)
+
 
 class PlanModulesUnitTests(TestCase):
     def test_disable_parent_drops_dependents(self):

@@ -1,0 +1,47 @@
+# Ops shop preview — MeelMate ERP V2
+
+Superadmin can open a cafe as a real shop user (admin / POS / KDS) without
+knowing the password. Used to verify modules, layout, and staff workflows.
+
+## API
+
+`POST /ops/tenants/<id>/preview/` — platform superuser only.
+
+```
+Body {
+  surface: "admin" | "pos" | "kds"   # default admin
+  role?: UserRole                   # optional pin to a staff role
+}
+
+PreviewSession {
+  surface: string
+  path: string            # /admin/login | /pos/login | /kds/login
+  slug: string
+  token: string           # auth token for the chosen shop user
+  user: StaffUser
+  as_role: UserRole
+  as_username: string
+  subdomain / domain / url
+}
+```
+
+### Role pick (when `role` omitted)
+
+| Surface | Prefer first match |
+|---------|--------------------|
+| admin | owner → manager |
+| pos | cashier → waiter → owner → manager |
+| kds | kitchen → owner → manager |
+
+If no matching active user: `404` — load Kerala demo or create staff.
+
+## UI
+
+Shop detail (`/superadmin/shops/[id]`): **Preview admin / POS / KDS** issues the
+session and redirects (cafe subdomain handoff, or same-origin local).
+
+## Notes
+
+- Token is the shop user’s normal DRF token (not a separate impersonation type).
+- Does not change the owner password.
+- Module gates still apply (e.g. POS preview fails closed if `billing.pos` off).

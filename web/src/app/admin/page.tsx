@@ -8,6 +8,8 @@ import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
+import { APP_MODULE } from "@/lib/planGates";
 
 type OnboardingStep = {
   key: string;
@@ -33,9 +35,13 @@ type OnboardingStatus = {
 export default function SetupHomePage() {
   const router = useRouter();
   const session = useAdminSession();
+  const tenantFeatures = useTenantFeatures(session.ready && !!session.token);
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const tablesEnabled = tenantFeatures.has("tables.floor");
+  const posEnabled = tenantFeatures.has(APP_MODULE.pos);
+  const kdsEnabled = tenantFeatures.has(APP_MODULE.kds);
 
   const load = useCallback(async () => {
     try {
@@ -146,7 +152,21 @@ export default function SetupHomePage() {
                     label="Dismiss"
                   />
                 )}
-                <AdminActionLink href="/admin/tables" className="btn btn-primary" icon="arrow" label="Go to tables" />
+                {tablesEnabled ? (
+                  <AdminActionLink
+                    href="/admin/tables"
+                    className="btn btn-primary"
+                    icon="arrow"
+                    label="Go to tables"
+                  />
+                ) : (
+                  <AdminActionLink
+                    href="/admin/menu"
+                    className="btn btn-primary"
+                    icon="arrow"
+                    label="Go to menu"
+                  />
+                )}
               </div>
             </div>
           </section>
@@ -186,9 +206,13 @@ export default function SetupHomePage() {
                       </span>
                       {step.href ? (
                         <AdminActionLink href={`/admin${step.href}`} icon="arrow" label={`${step.done ? "Open" : "Set up"} ${step.title}`} />
-                      ) : (
+                      ) : posEnabled ? (
                         <span className="muted" style={{ fontSize: "0.9rem" }}>
                           Use POS (/pos)
+                        </span>
+                      ) : (
+                        <span className="muted" style={{ fontSize: "0.9rem" }}>
+                          POS not on this plan
                         </span>
                       )}
                     </div>
@@ -208,6 +232,8 @@ export default function SetupHomePage() {
               <Link href="/admin/staff">Staff</Link>
               <Link href="/admin/inventory">Inventory</Link>
               <Link href="/admin/reports">Reports</Link>
+              {posEnabled ? <Link href="/pos/login">POS</Link> : null}
+              {kdsEnabled ? <Link href="/kds/login">KDS</Link> : null}
             </p>
           </section>
         </>

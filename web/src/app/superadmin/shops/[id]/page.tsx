@@ -13,14 +13,19 @@ import {
   presetLabel,
   type ModuleKey,
 } from "@/lib/admin/planModules";
+import { setSession as setAdminSession } from "@/lib/admin/session";
 import { formatDateTime } from "@/lib/datetime";
-import { tenantOrigin } from "@/lib/tenantHost";
+import { setSession as setKdsSession } from "@/lib/kds/session";
+import { setSession as setPosSession } from "@/lib/pos/session";
+import { redirectToTenantApp, tenantOrigin } from "@/lib/tenantHost";
 import {
   consumeCreatedLogin,
   opsApi,
   shopHost,
   type OpsCreated,
   type OpsCreatedLogin,
+  type OpsPreviewSession,
+  type OpsPreviewSurface,
   type OpsShop,
 } from "@/lib/admin/opsShops";
 
@@ -169,6 +174,47 @@ export default function OpsShopDetailPage() {
     }
   }
 
+  async function openShopPreview(surface: OpsPreviewSurface) {
+    if (!shop) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await api<OpsPreviewSession>(
+        `/ops/tenants/${shop.id}/preview/`,
+        {
+          method: "POST",
+          ...opsApi,
+          body: { surface },
+        },
+      );
+      const handoff = {
+        slug: data.slug,
+        token: data.token,
+        user: data.user,
+      };
+      if (redirectToTenantApp(data.slug, data.path, handoff)) {
+        return;
+      }
+      if (surface === "admin") {
+        setAdminSession(data.slug, data.token, data.user);
+        window.location.assign("/admin");
+        return;
+      }
+      if (surface === "pos") {
+        setPosSession(data.slug, data.token, data.user);
+        window.location.assign("/pos/floor");
+        return;
+      }
+      setKdsSession(data.slug, data.token, data.user);
+      window.location.assign("/kds/board");
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not open shop preview",
+      );
+      setBusy(false);
+    }
+  }
+
   if (!shop && !error) {
     return (
       <OpsShell>
@@ -218,11 +264,38 @@ export default function OpsShopDetailPage() {
         <div className="admin-panel-head">
           <h2>{shop.name}</h2>
           <div className="admin-panel-actions">
+            <AdminAction
+              type="button"
+              className="btn btn-primary"
+              icon="restaurant"
+              label="Preview as admin"
+              showLabel
+              disabled={busy}
+              onClick={() => void openShopPreview("admin")}
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-secondary"
+              icon="menu"
+              label="Preview POS"
+              showLabel
+              disabled={busy}
+              onClick={() => void openShopPreview("pos")}
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-secondary"
+              icon="overview"
+              label="Preview KDS"
+              showLabel
+              disabled={busy}
+              onClick={() => void openShopPreview("kds")}
+            />
             <a
-              className="btn btn-primary admin-action admin-action-labeled"
+              className="btn btn-ghost admin-action admin-action-labeled"
               href={ownerLoginHref}
             >
-              Open shop admin
+              Manual login page
             </a>
             <AdminActionLink
               href="/superadmin/printer"
@@ -233,7 +306,7 @@ export default function OpsShopDetailPage() {
             />
             <AdminAction
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-ghost"
               icon="key"
               label="Reset owner password"
               showLabel
@@ -262,6 +335,8 @@ export default function OpsShopDetailPage() {
           <p className="muted">
             <code>{shop.slug}</code> · {presetLabel(shop.preset)}
             {shop.days_left != null ? ` · ${shop.days_left}d trial left` : ""}
+            {" · "}
+            Preview opens the shop as a real staff user (no password).
           </p>
         </div>
 
