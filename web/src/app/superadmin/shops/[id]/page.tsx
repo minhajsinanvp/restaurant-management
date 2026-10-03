@@ -176,6 +176,8 @@ export default function OpsShopDetailPage() {
 
   async function openShopPreview(surface: OpsPreviewSurface) {
     if (!shop) return;
+    // Open immediately so popup blockers allow the preview tab.
+    const tab = window.open("about:blank", "_blank");
     setBusy(true);
     setError(null);
     try {
@@ -192,25 +194,36 @@ export default function OpsShopDetailPage() {
         token: data.token,
         user: data.user,
       };
-      if (redirectToTenantApp(data.slug, data.path, handoff)) {
+      if (
+        redirectToTenantApp(data.slug, data.path, handoff, {
+          newTab: true,
+          target: tab,
+        })
+      ) {
         return;
       }
+      let localPath = "/kds/board";
       if (surface === "admin") {
         setAdminSession(data.slug, data.token, data.user);
-        window.location.assign("/admin");
-        return;
-      }
-      if (surface === "pos") {
+        localPath = "/admin";
+      } else if (surface === "pos") {
         setPosSession(data.slug, data.token, data.user);
-        window.location.assign("/pos/floor");
-        return;
+        localPath = "/pos/floor";
+      } else {
+        setKdsSession(data.slug, data.token, data.user);
       }
-      setKdsSession(data.slug, data.token, data.user);
-      window.location.assign("/kds/board");
+      const href = `${window.location.origin}${localPath}`;
+      if (tab && !tab.closed) {
+        tab.location.href = href;
+      } else {
+        window.open(href, "_blank", "noopener,noreferrer");
+      }
     } catch (err) {
+      if (tab && !tab.closed) tab.close();
       setError(
         err instanceof ApiError ? err.message : "Could not open shop preview",
       );
+    } finally {
       setBusy(false);
     }
   }
@@ -294,6 +307,8 @@ export default function OpsShopDetailPage() {
             <a
               className="btn btn-ghost admin-action admin-action-labeled"
               href={ownerLoginHref}
+              target="_blank"
+              rel="noopener noreferrer"
             >
               Manual login page
             </a>
@@ -336,7 +351,7 @@ export default function OpsShopDetailPage() {
             <code>{shop.slug}</code> · {presetLabel(shop.preset)}
             {shop.days_left != null ? ` · ${shop.days_left}d trial left` : ""}
             {" · "}
-            Preview opens the shop as a real staff user (no password).
+            Preview opens in a new tab as a real staff user (no password).
           </p>
         </div>
 

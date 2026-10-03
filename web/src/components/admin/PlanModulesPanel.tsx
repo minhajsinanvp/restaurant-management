@@ -45,7 +45,7 @@ export function PlanModulesPanel({
 
   return (
     <div className="plan-modules-panel">
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+      <div className="plan-modules-presets">
         <AdminAction
           type="button"
           className={`btn ${preset === "small" ? "btn-primary" : "btn-ghost"}`}
@@ -63,42 +63,55 @@ export function PlanModulesPanel({
           onClick={() => setPreset("big")}
         />
         {preset === "custom" ? (
-          <span className="muted" style={{ alignSelf: "center" }}>
-            Custom modules
+          <span className="admin-status" data-status="occupied">
+            Custom
           </span>
         ) : null}
       </div>
-      <p className="muted" style={{ marginTop: "0.5rem" }}>
+      <p className="plan-modules-hint muted">
         Small includes billing + simple KOT. Disable a module to turn off connected
-        ones automatically. You can still enable extras for any shop.
+        ones automatically.
       </p>
-      <ul
-        className="plan-module-list"
-        style={{ listStyle: "none", padding: 0, margin: "0.75rem 0 0" }}
-      >
+      <ul className="lines plan-module-list" aria-label="Plan modules">
         {MODULE_CATALOG.map((mod) => {
           const checked = selected.has(mod.key);
-          const locked = lockSmallRequired && mod.requiredInSmall;
+          const locked = Boolean(lockSmallRequired && mod.requiredInSmall && checked);
+          const inputId = `${idPrefix}-${mod.key.replace(/\./g, "-")}`;
           return (
-            <li key={mod.key} style={{ marginBottom: "0.35rem" }}>
-              <label
-                htmlFor={`${idPrefix}-${mod.key}`}
-                style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}
-              >
-                <input
-                  id={`${idPrefix}-${mod.key}`}
-                  type="checkbox"
-                  checked={checked}
-                  disabled={locked && checked}
-                  onChange={(e) => toggle(mod.key, e.target.checked)}
-                />
-                <span>
-                  {mod.label} <code className="muted">{mod.key}</code>
-                  {mod.requiredInSmall ? (
-                    <span className="muted"> · required for small</span>
-                  ) : null}
+            <li key={mod.key} className="plan-module-row">
+              <div className="plan-module-copy">
+                <strong className="plan-module-title">{mod.label}</strong>
+                <span className="muted plan-module-meta">
+                  <code>{mod.key}</code>
+                  {mod.dependsOn.length
+                    ? ` · needs ${mod.dependsOn.join(", ")}`
+                    : null}
+                  {mod.requiredInSmall ? " · required for small" : null}
                 </span>
-              </label>
+              </div>
+              <div className="plan-module-aside">
+                <span
+                  className="admin-status"
+                  data-status={checked ? "active" : "off"}
+                >
+                  {checked ? "On" : "Off"}
+                </span>
+                <label className="plan-module-switch" htmlFor={inputId}>
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    role="switch"
+                    checked={checked}
+                    disabled={locked}
+                    aria-checked={checked}
+                    aria-label={`${mod.label} ${checked ? "enabled" : "disabled"}`}
+                    onChange={(e) => toggle(mod.key, e.target.checked)}
+                  />
+                  <span className="plan-module-switch-track" aria-hidden="true">
+                    <span className="plan-module-switch-thumb" />
+                  </span>
+                </label>
+              </div>
             </li>
           );
         })}

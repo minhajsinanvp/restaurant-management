@@ -38,7 +38,8 @@ If no matching active user: `404` — load Kerala demo or create staff.
 ## UI
 
 Shop detail (`/superadmin/shops/[id]`): **Preview admin / POS / KDS** issues the
-session and redirects (cafe subdomain handoff, or same-origin local).
+session and opens it in a **new tab** (cafe subdomain handoff, or same-origin
+local). Superadmin stays on the shop detail page.
 
 ## Notes
 

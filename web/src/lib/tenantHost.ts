@@ -113,10 +113,20 @@ export function redirectToTenantApp(
   slug: string,
   path: string,
   handoff: SessionHandoff,
+  opts?: { newTab?: boolean; target?: Window | null },
 ): boolean {
   const origin = tenantOrigin(slug);
   if (!origin) return false;
   const url = `${origin}${path}#${encodeSessionHandoff(handoff)}`;
+  if (opts?.newTab || opts?.target) {
+    const tab = opts.target && !opts.target.closed ? opts.target : null;
+    if (tab) {
+      tab.location.href = url;
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+    return true;
+  }
   window.location.assign(url);
   return true;
 }
