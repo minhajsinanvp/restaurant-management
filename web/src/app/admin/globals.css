@@ -740,6 +740,34 @@ button {
   margin-left: auto;
 }
 
+.admin-surface-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid #cf663e;
+  background: #fff7f2;
+  color: #9a4424;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-surface-switch:hover {
+  background: #ffefe6;
+  border-color: #b85530;
+  color: #7d3518;
+}
+
+.admin-surface-switch svg {
+  width: 17px;
+  height: 17px;
+}
+
 .admin-utilities .print-agent-badge {
   margin: 0;
   font-size: .72rem;

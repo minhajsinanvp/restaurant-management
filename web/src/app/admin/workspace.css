@@ -849,15 +849,15 @@
 .dash-metric-icon {
   display: grid;
   place-items: center;
-  width: 1.85rem;
-  height: 1.85rem;
+  width: 2rem;
+  height: 2rem;
   border-radius: 9px;
   background: #fff;
   color: #235b45;
   border: 1px solid #e2e8db;
 }
 
-.dash-metric-icon svg { width: 16px; height: 16px; }
+.dash-metric-icon svg { width: 17px; height: 17px; }
 
 .dash-metric-label {
   font-size: .72rem;

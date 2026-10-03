@@ -497,7 +497,7 @@ export default function OpsShopDetailPage() {
             <AdminAction
               type="button"
               className="btn btn-ghost"
-              icon="key"
+              icon="resetPassword"
               label="Password"
               showLabel
               disabled={busy}
@@ -681,7 +681,7 @@ export default function OpsShopDetailPage() {
                 <AdminAction
                   type="button"
                   className="btn btn-ghost"
-                  icon="key"
+                  icon="resetPassword"
                   label={
                     sharePassword ? "Reset password again" : "Generate password"
                   }
@@ -734,7 +734,7 @@ export default function OpsShopDetailPage() {
                     <AdminAction
                       type="button"
                       className="btn btn-primary"
-                      icon="key"
+                      icon="resetPassword"
                       label="Generate password"
                       showLabel
                       disabled={busy}

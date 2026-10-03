@@ -24,6 +24,10 @@ import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
 import { formatTime } from "@/lib/datetime";
+import {
+  canUseAdminSurface,
+  openAdminFromPos,
+} from "@/lib/surfaceHandoff";
 
 type BranchRow = {
   id: string;
@@ -407,6 +411,25 @@ export default function FloorPage() {
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             Refresh
           </button>
+          {session.ready && canUseAdminSurface(session.user?.role) ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                const s = getSession();
+                if (!s.slug || !s.token || !s.user) return;
+                openAdminFromPos({
+                  slug: s.slug,
+                  token: s.token,
+                  user: s.user,
+                  branchId: s.branchId,
+                });
+              }}
+              title="Open Admin in a new tab"
+            >
+              Admin
+            </button>
+          ) : null}
           <Link className="btn btn-ghost" href="/pos/account">
             Account
           </Link>

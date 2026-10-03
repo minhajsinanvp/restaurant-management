@@ -8,15 +8,17 @@ import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
-import { clearSession } from "@/lib/admin/session";
+import { clearSession, getSession as getAdminSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 import {
+  APP_MODULE,
   featureForAdminPath,
   filterAdminNavGroups,
   hasPlanFeature,
 } from "@/lib/planGates";
+import { openPosFromAdmin } from "@/lib/surfaceHandoff";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
@@ -220,6 +222,8 @@ export function AdminShell({
   const navAria = isOps ? "Superadmin navigation" : "Main navigation";
   const printEnabled =
     isOps || featureList == null || hasPlanFeature(featureList, "hardware.print");
+  const posEnabled =
+    !isOps && (featureList == null || hasPlanFeature(featureList, APP_MODULE.pos));
 
   const shopDetail = isOps && isOpsShopDetail(pathname);
   const activeGroup =
@@ -353,6 +357,27 @@ export function AdminShell({
             </span>
           </div>
           <div className="admin-utilities">
+            {posEnabled ? (
+              <button
+                type="button"
+                className="admin-surface-switch"
+                onClick={() => {
+                  const s = getAdminSession();
+                  if (!s.slug || !s.token || !s.user) return;
+                  openPosFromAdmin({
+                    slug: s.slug,
+                    token: s.token,
+                    user: s.user,
+                    branchId: s.branchId,
+                  });
+                }}
+                aria-label="Open POS in a new tab"
+                title="Open POS in a new tab"
+              >
+                <AdminIcon name="menu" />
+                <span>POS</span>
+              </button>
+            ) : null}
             {!isOps && printEnabled ? <PrintAgentBadge /> : null}
             <Link
               href={isOps ? homeHref : "/admin/account"}

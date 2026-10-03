@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Admin ↔ POS header switch (same token)
+
+- Admin topbar **POS** opens POS floor in a new tab (handoff / shared local session). Shown when `billing.pos` on.
+- POS floor/account **Admin** (owner/manager only) opens `/admin/dashboard` in a new tab.
+- Helper: `web/src/lib/surfaceHandoff.ts`.
+
 ## 2026-10-03 — Separate shop dashboard (`/admin/dashboard`)
 
 - Dedicated card dashboard: sales today, 7-day sales, tax, tips, cash/UPI/card, open orders, tables, low stock, shifts, voids.

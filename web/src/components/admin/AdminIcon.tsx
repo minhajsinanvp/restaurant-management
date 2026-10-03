@@ -1,5 +1,6 @@
 import type { SVGProps } from "react";
 
+/** Single path `d`, or several for clearer compound icons. */
 const paths = {
   overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   restaurant: "M4 3v6a3 3 0 0 0 6 0V3 M7 3v18 M20 21V3c-4 2-5 6-5 10h5",
@@ -37,14 +38,64 @@ const paths = {
   copy: "M8 8h11v13H8z M5 16H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v1",
   warning: "m12 3 10 18H2Z M12 9v5 M12 17h.01",
   back: "M19 12H5 m6-6-6 6 6 6",
+  /** Stacked banknotes */
+  cash: [
+    "M4 9h14a2 2 0 0 1 2 2v7H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",
+    "M7 9V7.5A1.5 1.5 0 0 1 8.5 6H20a2 2 0 0 1 2 2v7.5",
+    "M11 14.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+  ],
+  /** Phone + scan marks — UPI / QR pay */
+  upi: [
+    "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16A1.5 1.5 0 0 1 16 21.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5Z",
+    "M10 6.5h4",
+    "M9.5 10h2.5v2.5H9.5Z",
+    "M14 10h.5",
+    "M14 12.5h.5",
+    "M9.5 15h.5",
+    "M12 15h2.5v.5",
+    "M12 18.5h.01",
+  ],
+  /** Payment card */
+  card: [
+    "M3 7h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z",
+    "M3 10.5h18",
+    "M6.5 15.5h4",
+    "M14.5 15.5h3.5",
+  ],
+  /** Lock + refresh arc — reset password */
+  resetPassword: [
+    "M8 11h8v9H8Z",
+    "M10 11V8.5a2 2 0 0 1 4 0V11",
+    "M12 15.5v1.5",
+    "M18.5 4.5a4 4 0 0 1 2.5 3.5",
+    "M21 4.5v3h-3",
+  ],
 } as const;
 
 export type AdminIconName = keyof typeof paths;
 
-export function AdminIcon({ name, ...props }: SVGProps<SVGSVGElement> & { name: AdminIconName }) {
+export function AdminIcon({
+  name,
+  ...props
+}: SVGProps<SVGSVGElement> & { name: AdminIconName }) {
+  const def = paths[name];
+  const parts = (Array.isArray(def) ? def : [def]) as string[];
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
-      <path d={paths[name]} />
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {parts.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   );
 }

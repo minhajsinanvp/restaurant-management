@@ -12,6 +12,10 @@ import { formatDateTime } from "@/lib/datetime";
 import { staffLabel } from "@/lib/staffLabel";
 import { getSession, setSession } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
+import {
+  canUseAdminSurface,
+  openAdminFromPos,
+} from "@/lib/surfaceHandoff";
 
 type PasswordResult = {
   token: string;
@@ -150,9 +154,30 @@ export default function AccountPage() {
             </span>
           </div>
         </div>
-        <Link className="btn btn-ghost" href="/pos/floor">
-          Back to floor
-        </Link>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          {session.ready && canUseAdminSurface(session.user?.role) ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                const s = getSession();
+                if (!s.slug || !s.token || !s.user) return;
+                openAdminFromPos({
+                  slug: s.slug,
+                  token: s.token,
+                  user: s.user,
+                  branchId: s.branchId,
+                });
+              }}
+              title="Open Admin in a new tab"
+            >
+              Admin
+            </button>
+          ) : null}
+          <Link className="btn btn-ghost" href="/pos/floor">
+            Back to floor
+          </Link>
+        </div>
       </header>
       <main className="main" style={{ display: "grid", gap: "1rem" }}>
         <section className="panel" style={{ maxWidth: 420 }}>
