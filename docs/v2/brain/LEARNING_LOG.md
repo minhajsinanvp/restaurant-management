@@ -669,3 +669,9 @@
 
 - Add sheet already sets qty when adding; ticket lines now have **− / +** via `POST /orders/lines/<id>/quantity/`.
 - Unbilled only; stock re-checked excluding the current line reservation.
+
+## 2026-10-03 — Cafe subdomain `/` → admin login
+
+- `{slug}.meelmate.in/` redirects to `/admin/login` (`web/src/middleware.ts` + HubLanding fallback).
+- Apex `meelmate.in/` stays the enquiry hub. Missing shops still show enquiry via login `useHostShopGate`.
+- `tenantBaseDomain` accepts hostname so middleware can resolve slug without `window`.

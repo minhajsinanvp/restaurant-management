@@ -22,11 +22,13 @@ const RESERVED = new Set([
   "meelmate",
 ]);
 
-export function tenantBaseDomain(): string | null {
+export function tenantBaseDomain(hostname?: string): string | null {
   const fromEnv = process.env.NEXT_PUBLIC_TENANT_BASE_DOMAIN?.trim().replace(/^\./, "");
   if (fromEnv) return fromEnv.toLowerCase();
-  if (typeof window === "undefined") return null;
-  const host = window.location.hostname.toLowerCase();
+  const host = (hostname ?? (typeof window !== "undefined" ? window.location.hostname : ""))
+    .split(":")[0]
+    .toLowerCase();
+  if (!host) return null;
   if (host === "meelmate.in" || host.endsWith(".meelmate.in")) return "meelmate.in";
   return null;
 }
@@ -36,7 +38,7 @@ export function tenantSlugFromHost(hostname?: string): string | null {
   const host = (hostname ?? (typeof window !== "undefined" ? window.location.hostname : ""))
     .split(":")[0]
     .toLowerCase();
-  const base = tenantBaseDomain();
+  const base = tenantBaseDomain(host);
   if (!host || !base) return null;
   if (host === base || host === `www.${base}`) return null;
   const suffix = `.${base}`;
