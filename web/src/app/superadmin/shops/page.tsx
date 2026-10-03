@@ -103,7 +103,8 @@ export default function OpsShopsPage() {
                     <AdminActionLink
                       href={`/superadmin/shops/${shop.id}`}
                       icon="arrow"
-                      label={`View ${shop.name}`}
+                      label="Detail"
+                      showLabel
                       className="btn btn-primary"
                       onClick={(e) => e.stopPropagation()}
                     />

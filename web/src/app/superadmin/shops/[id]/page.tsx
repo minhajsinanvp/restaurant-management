@@ -4,7 +4,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
-import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { OpsShell } from "@/components/admin/OpsShell";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
@@ -32,7 +31,6 @@ export default function OpsShopDetailPage() {
   const [shop, setShop] = useState<OpsShop | null>(null);
   const [modules, setModules] = useState<Set<ModuleKey>>(new Set());
   const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
-  const [modulesOpen, setModulesOpen] = useState(false);
   const [createdLogin, setCreatedLogin] = useState<OpsCreatedLogin | null>(null);
   const [seedNote, setSeedNote] = useState<OpsCreated["seed"] | null>(null);
   const [clearedNote, setClearedNote] = useState<OpsCreated["cleared"] | null>(
@@ -94,7 +92,6 @@ export default function OpsShopDetailPage() {
       setTrialDays(
         String(updated.days_left ?? updated.trial_days ?? DEFAULT_TRIAL_DAYS),
       );
-      setModulesOpen(false);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save");
     } finally {
@@ -220,15 +217,48 @@ export default function OpsShopDetailPage() {
       <section className="panel" style={{ marginTop: "1rem" }}>
         <div className="admin-panel-head">
           <h2>{shop.name}</h2>
-          <AdminAction
-            type="button"
-            className="btn btn-primary"
-            icon="settings"
-            label="Modules & trial"
-            showLabel
-            disabled={busy}
-            onClick={() => setModulesOpen(true)}
-          />
+          <div className="admin-panel-actions">
+            <a
+              className="btn btn-primary admin-action admin-action-labeled"
+              href={ownerLoginHref}
+            >
+              Open shop admin
+            </a>
+            <AdminActionLink
+              href="/superadmin/printer"
+              icon="power"
+              label="Printer tokens"
+              showLabel
+              className="btn btn-ghost"
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-secondary"
+              icon="key"
+              label="Reset owner password"
+              showLabel
+              disabled={busy}
+              onClick={() => void resetPassword()}
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              icon="download"
+              label="Load Kerala demo"
+              showLabel
+              disabled={busy}
+              onClick={() => void loadDemo()}
+            />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              icon="trash"
+              label="Clear Kerala demo"
+              showLabel
+              disabled={busy}
+              onClick={() => void clearDemo()}
+            />
+          </div>
           <p className="muted">
             <code>{shop.slug}</code> · {presetLabel(shop.preset)}
             {shop.days_left != null ? ` · ${shop.days_left}d trial left` : ""}
@@ -296,53 +326,41 @@ export default function OpsShopDetailPage() {
             </div>
           </article>
         </div>
+      </section>
 
-        <div
-          style={{
-            marginTop: "1.25rem",
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "0.5rem",
-          }}
-        >
-          <a className="btn btn-primary admin-action admin-action-labeled" href={ownerLoginHref}>
-            Open shop admin
-          </a>
-          <AdminActionLink
-            href="/superadmin/printer"
-            icon="power"
-            label="Printer tokens"
-            showLabel
-            className="btn btn-ghost"
-          />
+      <section className="panel" style={{ marginTop: "1rem" }}>
+        <div className="admin-panel-head">
+          <h2>Modules & trial</h2>
           <AdminAction
             type="button"
-            className="btn btn-secondary"
-            icon="key"
-            label="Reset owner password"
+            className="btn btn-primary"
+            icon="save"
+            label={busy ? "Saving…" : "Save modules"}
             showLabel
             disabled={busy}
-            onClick={() => void resetPassword()}
+            onClick={() => void saveModulesAndTrial()}
           />
-          <AdminAction
-            type="button"
-            className="btn btn-ghost"
-            icon="download"
-            label="Load Kerala demo"
-            showLabel
-            disabled={busy}
-            onClick={() => void loadDemo()}
-          />
-          <AdminAction
-            type="button"
-            className="btn btn-ghost"
-            icon="trash"
-            label="Clear Kerala demo"
-            showLabel
-            disabled={busy}
-            onClick={() => void clearDemo()}
+          <p className="muted">
+            Toggle modules on or off for this shop. Save applies features and trial
+            length.
+          </p>
+        </div>
+        <div className="field" style={{ maxWidth: "12rem" }}>
+          <label htmlFor="edit-trial-days">Trial days (from now)</label>
+          <input
+            id="edit-trial-days"
+            type="number"
+            min={1}
+            max={365}
+            value={trialDays}
+            onChange={(e) => setTrialDays(e.target.value)}
           />
         </div>
+        <PlanModulesPanel
+          enabled={modules}
+          onChange={setModules}
+          idPrefix="shop-mod"
+        />
       </section>
 
       {createdLogin ? (
@@ -410,50 +428,6 @@ export default function OpsShopDetailPage() {
           </p>
         </section>
       ) : null}
-
-      <AdminDrawer
-        open={modulesOpen}
-        title="Modules & trial"
-        onClose={() => setModulesOpen(false)}
-        wide
-      >
-        <div className="field">
-          <label htmlFor="edit-trial-days">Trial days (from now)</label>
-          <input
-            id="edit-trial-days"
-            type="number"
-            min={1}
-            max={365}
-            value={trialDays}
-            onChange={(e) => setTrialDays(e.target.value)}
-          />
-        </div>
-        <PlanModulesPanel
-          enabled={modules}
-          onChange={setModules}
-          idPrefix="shop-mod"
-        />
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
-          <AdminAction
-            type="button"
-            className="btn btn-primary"
-            icon="save"
-            label={busy ? "Saving…" : "Save"}
-            showLabel
-            disabled={busy}
-            onClick={() => void saveModulesAndTrial()}
-          />
-          <AdminAction
-            type="button"
-            className="btn btn-ghost"
-            icon="close"
-            label="Cancel"
-            showLabel
-            disabled={busy}
-            onClick={() => setModulesOpen(false)}
-          />
-        </div>
-      </AdminDrawer>
     </OpsShell>
   );
 }

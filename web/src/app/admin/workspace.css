@@ -715,6 +715,15 @@
   margin: 0.15rem 0 0;
 }
 
+.admin-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
 /* Offcanvas add/edit form — overlays list, does not steal layout columns */
 .admin-drawer-root {
   position: fixed;

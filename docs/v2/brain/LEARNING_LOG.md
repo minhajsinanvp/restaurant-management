@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Shop view = standard layout (no modules offcanvas)
+
+- `/superadmin/shops/[id]`: shop actions in top `admin-panel-head` / `admin-panel-actions` (open admin, printer, reset password, load/clear demo).
+- Modules & trial are a second panel below with inline checklist toggles + Save — not `AdminDrawer`.
+- Shop directory cards use labeled **Detail** action (same pattern as other list modules).
+
 ## 2026-10-03 — Superadmin workbench = shop admin shell
 
 - `OpsShell` = `AdminShell mode="ops"` (same DOM/CSS: sidebar, topbar, page heading, entity cards, drawers, empty states).
