@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from apps.core.models import User
+from apps.core.models import Plan, PlanFeature, Tenant, User
+from apps.core.plan_modules import PRESETS, apply_toggle, resolve_features
 from apps.core.services import ensure_platform_tenant, provision_trial_tenant
 
 
@@ -18,6 +20,9 @@ class OpsAdminTests(TestCase):
             tenant=self.platform,
             login_name="meelmate",
         )
+
+    def _ops_token(self) -> str:
+        return Token.objects.create(user=self.ops).key
 
     def test_ops_login_no_slug(self):
         res = self.client.post(
@@ -171,3 +176,165 @@ class OpsAdminTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"]["code"], "validation_error")
         self.assertIn("reserved", res.data["error"]["message"].lower())
+
+    def test_create_small_and_big_presets(self):
+        token = self._ops_token()
+        small = self.client.post(
+            "/api/v1/ops/tenants/",
+            {
+                "name": "Small Cafe",
+                "slug": "smallcafe",
+                "owner_username": "owner",
+                "owner_email": "owner@small.test",
+                "preset": "small",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(small.status_code, 201)
+        self.assertEqual(small.data["data"]["tenant"]["preset"], "small")
+        self.assertEqual(
+            set(small.data["data"]["tenant"]["features"]),
+            set(PRESETS["small"]),
+        )
+        self.assertEqual(small.data["data"]["tenant"]["days_left"], 14)
+
+        big = self.client.post(
+            "/api/v1/ops/tenants/",
+            {
+                "name": "Big Cafe",
+                "slug": "bigcafe",
+                "owner_username": "owner",
+                "owner_email": "owner@big.test",
+                "preset": "big",
+                "trial_days": 30,
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(big.status_code, 201)
+        self.assertEqual(big.data["data"]["tenant"]["preset"], "big")
+        self.assertEqual(
+            set(big.data["data"]["tenant"]["features"]),
+            set(PRESETS["big"]),
+        )
+        self.assertEqual(big.data["data"]["tenant"]["days_left"], 30)
+        # Per-tenant plans — toggles do not share
+        self.assertNotEqual(
+            Tenant.objects.get(slug="smallcafe").plan_id,
+            Tenant.objects.get(slug="bigcafe").plan_id,
+        )
+
+    def test_feature_cascade_and_isolation(self):
+        token = self._ops_token()
+        a = provision_trial_tenant(
+            slug="shopa",
+            name="Shop A",
+            owner_email="a@test.com",
+            password="pass12345",
+            preset="big",
+        )
+        b = provision_trial_tenant(
+            slug="shopb",
+            name="Shop B",
+            owner_email="b@test.com",
+            password="pass12345",
+            preset="big",
+        )
+        res = self.client.patch(
+            f"/api/v1/ops/tenants/{a.id}/features/",
+            {"features": ["billing.pos"]},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(set(res.data["data"]["features"]), {"billing.pos"})
+        self.assertFalse(a.has_feature("orders.kds"))
+        self.assertFalse(a.has_feature("tables.floor"))
+        # sibling still has big set
+        self.assertTrue(b.has_feature("orders.kds"))
+        self.assertTrue(b.has_feature("tables.floor"))
+
+        enable_tables = self.client.patch(
+            f"/api/v1/ops/tenants/{a.id}/features/",
+            {"features": ["tables.floor"]},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(enable_tables.status_code, 200)
+        # parents auto-enabled
+        self.assertEqual(
+            set(enable_tables.data["data"]["features"]),
+            {"billing.pos", "orders.kds", "tables.floor"},
+        )
+
+    def test_patch_trial_days(self):
+        token = self._ops_token()
+        tenant = provision_trial_tenant(
+            slug="trialshop",
+            name="Trial Shop",
+            owner_email="t@test.com",
+            password="pass12345",
+            trial_days=14,
+        )
+        res = self.client.patch(
+            f"/api/v1/ops/tenants/{tenant.id}/",
+            {"trial_days": 45},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["days_left"], 45)
+        tenant.refresh_from_db()
+        self.assertGreaterEqual(
+            (tenant.trial_ends_at - timezone.now()).days, 44
+        )
+
+    def test_fork_shared_pro_trial_on_feature_edit(self):
+        token = self._ops_token()
+        shared, _ = Plan.objects.get_or_create(
+            code="pro_trial", defaults={"name": "Pro Trial"}
+        )
+        PlanFeature.objects.update_or_create(
+            plan=shared,
+            feature_key="billing.pos",
+            defaults={"enabled": True},
+        )
+        PlanFeature.objects.update_or_create(
+            plan=shared,
+            feature_key="orders.kds",
+            defaults={"enabled": True},
+        )
+        tenant = Tenant.objects.create(
+            slug="legacy",
+            name="Legacy",
+            status=Tenant.Status.TRIAL,
+            plan=shared,
+            trial_ends_at=timezone.now(),
+        )
+        res = self.client.patch(
+            f"/api/v1/ops/tenants/{tenant.id}/features/",
+            {"preset": "big"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 200)
+        tenant.refresh_from_db()
+        self.assertEqual(tenant.plan.code, "shop_legacy")
+        self.assertEqual(set(res.data["data"]["features"]), set(PRESETS["big"]))
+
+
+class PlanModulesUnitTests(TestCase):
+    def test_disable_parent_drops_dependents(self):
+        selected = apply_toggle(PRESETS["big"], "billing.pos", False)
+        # Independent modules stay; dependents of billing are removed.
+        self.assertEqual(selected, {"tenant.branches", "hr.biometric"})
+        self.assertNotIn("orders.kds", selected)
+        self.assertNotIn("tables.floor", selected)
+        self.assertNotIn("hardware.print", selected)
+
+    def test_enable_child_pulls_parents(self):
+        selected = resolve_features(["tables.floor"])
+        self.assertEqual(
+            selected, {"billing.pos", "orders.kds", "tables.floor"}
+        )

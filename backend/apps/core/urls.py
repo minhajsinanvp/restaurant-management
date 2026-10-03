@@ -18,7 +18,18 @@ urlpatterns = [
     path("auth/me/", auth_views.me, name="auth-me"),
     path("auth/password/", auth_views.change_password, name="auth-password"),
     path("ops/login/", ops_views.ops_login, name="ops-login"),
+    path("ops/modules/", ops_views.ops_modules, name="ops-modules"),
     path("ops/tenants/", ops_views.ops_tenants, name="ops-tenants"),
+    path(
+        "ops/tenants/<uuid:tenant_id>/",
+        ops_views.ops_tenant_detail,
+        name="ops-tenant-detail",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/features/",
+        ops_views.ops_tenant_features,
+        name="ops-tenant-features",
+    ),
     path(
         "ops/tenants/<uuid:tenant_id>/owner-password/",
         ops_views.ops_owner_password,

@@ -16,12 +16,22 @@ from apps.core.demo_seed import clear_kerala_cafe, seed_kerala_cafe
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Tenant, User
 from apps.core.permissions import IsPlatformSuperuser
+from apps.core.plan_modules import (
+    DEFAULT_TRIAL_DAYS,
+    catalog_payload,
+    parse_features_payload,
+    parse_trial_days,
+    presets_payload,
+)
 from apps.core.serializers import TenantSerializer, UserSerializer
 from apps.core.services import (
-    PLATFORM_SLUG,
     PLATFORM_SLUGS,
     generate_owner_password,
+    list_tenant_feature_keys,
     provision_trial_tenant,
+    set_tenant_features,
+    set_tenant_trial_days,
+    tenant_features_payload,
 )
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
 
@@ -69,12 +79,21 @@ def _login_payload(
 
 def _shop_payload(tenant: Tenant) -> dict:
     from apps.printjobs.tokens import ensure_print_agent_token
+    from apps.core.plan_modules import infer_preset
 
     data = TenantSerializer(tenant).data
     owner = _owner(tenant)
     data["owner_email"] = owner.email if owner else None
     data["owner_username"] = owner.login_name if owner else None
     data["days_left"] = _days_left(tenant.trial_ends_at)
+    features = list_tenant_feature_keys(tenant)
+    data["features"] = features
+    data["preset"] = infer_preset(features)
+    if tenant.trial_ends_at:
+        remaining = max(0, (tenant.trial_ends_at - timezone.now()).days)
+        data["trial_days"] = remaining
+    else:
+        data["trial_days"] = None
     data["print_agent_token"] = ensure_print_agent_token(tenant)
     data["print_agent_confirmed"] = bool(tenant.print_agent_confirmed_at)
     data["print_agent_confirmed_at"] = (
@@ -84,6 +103,28 @@ def _shop_payload(tenant: Tenant) -> dict:
     )
     data.update(_shop_host(tenant.slug))
     return data
+
+
+def _get_cafe_tenant(tenant_id, rid):
+    try:
+        tenant = Tenant.objects.select_related("plan").get(id=tenant_id)
+    except Tenant.DoesNotExist:
+        return None, Response(
+            error_envelope(
+                code="not_found", message="Shop not found", request_id=rid
+            ),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    if tenant.slug in PLATFORM_SLUGS:
+        return None, Response(
+            error_envelope(
+                code="forbidden",
+                message="Cannot manage platform tenant this way",
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return tenant, None
 
 
 @api_view(["POST"])
@@ -190,12 +231,17 @@ def ops_tenants(request):
             status=status.HTTP_409_CONFLICT,
         )
     try:
+        preset, features = parse_features_payload(request.data)
+        trial_days = parse_trial_days(request.data.get("trial_days"))
         tenant = provision_trial_tenant(
             slug=slug,
             name=name,
             owner_email=owner_email,
             owner_username=owner_username,
             password=password,
+            preset=preset,
+            features=features,
+            trial_days=trial_days,
         )
         seed = seed_kerala_cafe(tenant)
     except IntegrityError:
@@ -236,28 +282,91 @@ def ops_tenants(request):
     )
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_modules(request):
+    rid = getattr(request, "request_id", None)
+    return Response(
+        envelope(
+            data={
+                "catalog": catalog_payload(),
+                "presets": presets_payload(),
+                "default_trial_days": DEFAULT_TRIAL_DAYS,
+            },
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_tenant_detail(request, tenant_id):
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    data = request.data or {}
+    try:
+        if "trial_days" in data:
+            set_tenant_trial_days(tenant, data.get("trial_days"))
+        if "name" in data and (data.get("name") or "").strip():
+            tenant.name = (data.get("name") or "").strip()
+            tenant.save(update_fields=["name"])
+        tenant.refresh_from_db()
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=_shop_payload(tenant), request_id=rid))
+
+
+@api_view(["GET", "PUT", "PATCH"])
+@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+def ops_tenant_features(request, tenant_id):
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "GET":
+        return Response(
+            envelope(data=tenant_features_payload(tenant), request_id=rid)
+        )
+    body = dict(request.data or {})
+    try:
+        if (
+            "features" not in body
+            and "enabled" not in body
+            and not body.get("preset")
+        ):
+            raise ValueError("features, enabled, or preset required")
+        _preset, features = parse_features_payload(
+            body,
+            default_preset=body.get("preset") or "small",
+            base_features=list_tenant_feature_keys(tenant),
+        )
+        payload = set_tenant_features(tenant, features)
+        tenant.refresh_from_db()
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(
+            data={**payload, "tenant": _shop_payload(tenant)},
+            request_id=rid,
+        )
+    )
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsPlatformSuperuser])
 def ops_owner_password(request, tenant_id):
     rid = getattr(request, "request_id", None)
-    try:
-        tenant = Tenant.objects.get(id=tenant_id)
-    except Tenant.DoesNotExist:
-        return Response(
-            error_envelope(
-                code="not_found", message="Shop not found", request_id=rid
-            ),
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    if tenant.slug in PLATFORM_SLUGS:
-        return Response(
-            error_envelope(
-                code="forbidden",
-                message="Cannot reset platform tenant this way",
-                request_id=rid,
-            ),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
     password = (request.data.get("password") or "").strip() or generate_owner_password()
     owner = (
         User.objects.filter(tenant=tenant, role=User.Role.OWNER)

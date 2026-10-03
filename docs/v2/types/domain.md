@@ -41,7 +41,7 @@ Branches (multi-location): see `docs/v2/types/branches.md`. Ops rows carry optio
 ```
 Plan {
   id: UUID
-  code: string             # "basic" | "standard" | "enterprise" | "pro_trial"
+  code: string             # per-shop "shop_<slug>"; also "enterprise" (platform), legacy "pro_trial"
   name: string
   is_active: bool
 }
@@ -52,6 +52,11 @@ PlanFeature {
   enabled: bool
 }
 ```
+
+Cafe shops use a **dedicated** Plan (`shop_<slug>`) so ops can enable/disable modules per tenant.
+Presets, dependency cascade, and trial days: see `docs/v2/types/plan-modules.md`.
+Ops: `GET /ops/modules/`, `POST /ops/tenants/` (`preset`, `features[]`, `trial_days`),
+`GET|PATCH /ops/tenants/<id>/features/`, `PATCH /ops/tenants/<id>/` (`trial_days`).
 
 ## User
 

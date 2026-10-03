@@ -5,9 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { brand } from "@/lib/admin/brand";
 import { clearOpsSession } from "@/lib/admin/ops-session";
+import {
+  DEFAULT_TRIAL_DAYS,
+  PRESETS,
+  inferPreset,
+  presetLabel,
+  type ModuleKey,
+} from "@/lib/admin/planModules";
 import { formatDateTime } from "@/lib/datetime";
 import { staffLabel } from "@/lib/staffLabel";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
@@ -37,9 +45,12 @@ type ShopRow = {
   owner_email: string | null;
   owner_username: string | null;
   days_left: number | null;
+  trial_days?: number | null;
   trial_ends_at: string | null;
   created_at: string;
   print_agent_token?: string | null;
+  features?: string[];
+  preset?: string;
 } & Partial<ShopHost>;
 
 type Created = {
@@ -105,6 +116,13 @@ export default function OpsHomePage() {
   const [ownerUsername, setOwnerUsername] = useState("owner");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
+  const [modules, setModules] = useState<Set<ModuleKey>>(
+    () => new Set(PRESETS.small),
+  );
+  const [editShop, setEditShop] = useState<ShopRow | null>(null);
+  const [editModules, setEditModules] = useState<Set<ModuleKey>>(new Set());
+  const [editTrialDays, setEditTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
   const [created, setCreated] = useState<Created | null>(null);
 
   const load = useCallback(async () => {
@@ -160,11 +178,18 @@ export default function OpsHomePage() {
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, string> = {
+      const days = Number.parseInt(trialDays, 10);
+      if (!Number.isFinite(days) || days < 1 || days > 365) {
+        throw new ApiError(400, "validation_error", "Trial days must be between 1 and 365");
+      }
+      const body: Record<string, unknown> = {
         name: name.trim(),
         slug: slug.trim().toLowerCase(),
         owner_username: ownerUsername.trim().toLowerCase(),
         owner_email: ownerEmail.trim().toLowerCase(),
+        preset: inferPreset(modules),
+        features: [...modules],
+        trial_days: days,
       };
       if (password.trim()) body.password = password.trim();
       const data = await api<Created>("/ops/tenants/", {
@@ -179,9 +204,48 @@ export default function OpsHomePage() {
       setOwnerUsername("owner");
       setOwnerEmail("");
       setPassword("");
+      setTrialDays(String(DEFAULT_TRIAL_DAYS));
+      setModules(new Set(PRESETS.small));
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Create failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openModulesEditor(shop: ShopRow) {
+    const keys = (shop.features || []) as ModuleKey[];
+    setEditShop(shop);
+    setEditModules(new Set(keys.length ? keys : PRESETS.small));
+    setEditTrialDays(String(shop.days_left ?? shop.trial_days ?? DEFAULT_TRIAL_DAYS));
+  }
+
+  async function saveShopModules() {
+    if (!editShop) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const days = Number.parseInt(editTrialDays, 10);
+      if (!Number.isFinite(days) || days < 1 || days > 365) {
+        throw new ApiError(400, "validation_error", "Trial days must be between 1 and 365");
+      }
+      await api(`/ops/tenants/${editShop.id}/features/`, {
+        method: "PATCH",
+        sessionKind: "ops",
+        slug: null,
+        body: { features: [...editModules] },
+      });
+      await api(`/ops/tenants/${editShop.id}/`, {
+        method: "PATCH",
+        sessionKind: "ops",
+        slug: null,
+        body: { trial_days: days },
+      });
+      setEditShop(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update shop");
     } finally {
       setBusy(false);
     }
@@ -324,10 +388,10 @@ export default function OpsHomePage() {
         <section className="panel">
           <h1>New trial shop</h1>
           <p className="muted">
-            14-day trial plus Kerala demo: categories, menu with sample prices/portions
-            and images, inventory recipes, tables, stock, and cashier / kitchen / waiter.
+            Default {DEFAULT_TRIAL_DAYS}-day trial (customizable below) plus Kerala demo:
+            categories, menu, tables, stock, and cashier / kitchen / waiter.
             Use Clear Kerala demo to wipe the pack without deleting the shop.
-            (password <code>pass12345</code>) so POS is not empty.
+            Staff password <code>pass12345</code>.
           </p>
           {error ? <div className="error">{error}</div> : null}
           <form onSubmit={onCreate}>
@@ -392,14 +456,38 @@ export default function OpsHomePage() {
                 />
               </div>
             </div>
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="owner-pass">Owner password (optional)</label>
+                <input
+                  id="owner-pass"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Leave blank to generate"
+                  autoComplete="new-password"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="trial-days">Trial days</label>
+                <input
+                  id="trial-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={trialDays}
+                  onChange={(e) => setTrialDays(e.target.value)}
+                  placeholder={String(DEFAULT_TRIAL_DAYS)}
+                  required
+                />
+              </div>
+            </div>
             <div className="field">
-              <label htmlFor="owner-pass">Owner password (optional)</label>
-              <input
-                id="owner-pass"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Leave blank to generate"
-                autoComplete="new-password"
+              <label>Plan modules</label>
+              <PlanModulesPanel
+                enabled={modules}
+                onChange={setModules}
+                lockSmallRequired
+                idPrefix="create-mod"
               />
             </div>
             <button className="btn btn-primary" type="submit" disabled={busy}>
@@ -407,6 +495,49 @@ export default function OpsHomePage() {
             </button>
           </form>
         </section>
+
+        {editShop ? (
+          <section className="panel" style={{ marginTop: "1rem" }}>
+            <h2>
+              Modules &amp; trial — {editShop.name}{" "}
+              <code>{editShop.slug}</code>
+            </h2>
+            <div className="field">
+              <label htmlFor="edit-trial-days">Trial days (from now)</label>
+              <input
+                id="edit-trial-days"
+                type="number"
+                min={1}
+                max={365}
+                value={editTrialDays}
+                onChange={(e) => setEditTrialDays(e.target.value)}
+              />
+            </div>
+            <PlanModulesPanel
+              enabled={editModules}
+              onChange={setEditModules}
+              idPrefix="edit-mod"
+            />
+            <div style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => void saveShopModules()}
+              >
+                {busy ? "Saving…" : "Save modules & trial"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() => setEditShop(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        ) : null}
 
         {created ? (
           <section className="panel" style={{ marginTop: "1rem" }}>
@@ -589,6 +720,7 @@ export default function OpsHomePage() {
                   <th>URL</th>
                   <th>Name</th>
                   <th>Status</th>
+                  <th>Plan</th>
                   <th>Owner</th>
                   <th>Trial</th>
                   <th></th>
@@ -616,6 +748,14 @@ export default function OpsHomePage() {
                     <td>{shop.name}</td>
                     <td>{shop.status}</td>
                     <td>
+                      {presetLabel(shop.preset)}
+                      {shop.features?.length ? (
+                        <div className="muted" style={{ fontSize: "0.85em" }}>
+                          {shop.features.length} modules
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>
                       <strong>{shop.owner_username || "—"}</strong>
                       {shop.owner_email ? (
                         <span className="muted"> · {shop.owner_email}</span>
@@ -625,6 +765,14 @@ export default function OpsHomePage() {
                       {shop.days_left != null ? `${shop.days_left}d left` : "—"}
                     </td>
                     <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => openModulesEditor(shop)}
+                      >
+                        Modules
+                      </button>{" "}
                       <button
                         type="button"
                         className="btn btn-ghost"

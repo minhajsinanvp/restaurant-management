@@ -25,8 +25,10 @@ class TenantFeatureTests(TestCase):
             owner_email="owner@demo.test",
             password="pass12345",
         )
-        PlanFeature.objects.create(
-            plan=self.tenant.plan, feature_key="billing.pos", enabled=True
+        PlanFeature.objects.update_or_create(
+            plan=self.tenant.plan,
+            feature_key="billing.pos",
+            defaults={"enabled": True},
         )
         self.user = User.objects.get(email="owner@demo.test")
 

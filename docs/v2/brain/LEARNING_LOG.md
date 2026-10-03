@@ -1,5 +1,15 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Superadmin login + plan modules + custom trial days
+
+- Superadmin login matches shop admin: `AdminLoginLayout` `storyMode="simple"`.
+- Each cafe gets its own Plan (`shop_<slug>`); shared `pro_trial` is forked on first feature edit.
+- Module catalog + cascade in `backend/apps/core/plan_modules.py` / `docs/v2/types/plan-modules.md`.
+- Presets: **small** = `billing.pos` + `orders.kds`; **big** = small + tables, branches, print, biometric.
+- Disable parent → dependents off; enable child → parents on.
+- Trial default 14 days; ops `trial_days` (1–365) on create and `PATCH /ops/tenants/<id>/`.
+- Superadmin UI: Small/Big buttons, module checklist, trial field; per-shop Modules editor.
+
 ## 2026-10-03 — Merge workflow: foundation OK, staging user-only
 
 - Agent may land work on `v2/foundation` (push OK).

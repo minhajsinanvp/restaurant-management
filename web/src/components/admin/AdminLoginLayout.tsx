@@ -83,33 +83,33 @@ const COPY: Record<LoginProduct, ProductCopy> = {
     footer: "Less busywork. More hospitality.",
   },
   ops: {
-    brandSub: "RESTAURANT MANAGEMENT",
-    topNote: "MEELMATE OPERATIONS",
+    brandSub: "PLATFORM OPERATIONS",
+    topNote: "MEELMATE SUPERADMIN",
     formAria: "Superadmin sign in",
     security: "Staff access to MeelMate operations",
-    eyebrow: "MADE FOR HOSPITALITY",
+    eyebrow: "FOR MEELMATE OPS",
     headline: (
       <>
-        Good service starts <br />behind the <em>scenes.</em>
+        Shops, trials, and <br />
+        <em>modules</em> in one place.
       </>
     ),
     blurb: (
       <>
-        Your menu, your team, your entire restaurant.
-        <br className="desktop-break" /> A little more connected. A lot more in
-        control.
+        Create shops, set plan modules, and manage trials.
+        <br className="desktop-break" /> Built for the MeelMate ops team.
       </>
     ),
-    illustrationTitle: "Your restaurant, connected",
-    floorLabel: "Dining room",
-    noteTitle: "Ready for service",
-    noteSub: "From the kitchen to the front of house",
+    illustrationTitle: "Every shop, connected",
+    floorLabel: "Tenant map",
+    noteTitle: "Ready for ops",
+    noteSub: "Provision · modules · trials",
     features: [
-      { icon: "menu", label: "Menu & tables" },
-      { icon: "inventory", label: "Stock & supplies" },
-      { icon: "team", label: "Your team" },
+      { icon: "restaurant", label: "Shops & trials" },
+      { icon: "settings", label: "Plan modules" },
+      { icon: "reports", label: "Ops overview" },
     ],
-    footer: "Less busywork. More hospitality.",
+    footer: "Less busywork. More shops live.",
   },
   pos: {
     brandSub: "POINT OF SALE",

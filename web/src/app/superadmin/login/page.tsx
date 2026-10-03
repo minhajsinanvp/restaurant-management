@@ -45,11 +45,11 @@ export default function OpsLoginPage() {
   }
 
   return (
-    <AdminLoginLayout operations>
+    <AdminLoginLayout operations storyMode="simple">
       <form className="admin-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div className="login-form-icon"><AdminIcon name="settings" width={24} height={24} /></div>
         <span className="login-form-kicker">SUPERADMIN</span>
-        <h2>A great service starts here.</h2>
+        <h2>Welcome back.</h2>
         <p className="login-intro">Sign in to manage shops and MeelMate operations.</p>
         {error ? <div className="error" role="alert">{error}</div> : null}
         <div className="field">
@@ -82,7 +82,7 @@ export default function OpsLoginPage() {
           </div>
         </div>
         <button className="btn login-submit" type="submit" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in to operations"}<AdminIcon name="arrow" />
+          {busy ? "Signing in…" : "Sign in to superadmin"}<AdminIcon name="arrow" />
         </button>
         <p className="login-switch">
           Shop owner? <Link href="/admin/login">Admin sign in</Link>
