@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { brand } from "@/lib/admin/brand";
 import { AdminIcon, type AdminIconName } from "./AdminIcon";
 
-export type LoginProduct = "admin" | "ops" | "pos" | "kds";
+export type LoginProduct = "admin" | "ops" | "pos" | "kds" | "hub";
 
 type ProductCopy = {
   brandSub: string;
@@ -24,6 +24,35 @@ type ProductCopy = {
 };
 
 const COPY: Record<LoginProduct, ProductCopy> = {
+  hub: {
+    brandSub: "RESTAURANT MANAGEMENT",
+    topNote: "WELCOME TO MEELMATE",
+    formAria: "Request a shop or sign in",
+    security: "We only use this to set up your restaurant.",
+    eyebrow: "FOR CAFES & RESTAURANTS",
+    headline: (
+      <>
+        Run your shop <br />with <em>MeelMate.</em>
+      </>
+    ),
+    blurb: (
+      <>
+        Billing, kitchen, and admin in one place.
+        <br className="desktop-break" /> Request a shop below — or sign in if you
+        already have one.
+      </>
+    ),
+    illustrationTitle: "Your restaurant, connected",
+    floorLabel: "Dining room",
+    noteTitle: "Ready for service",
+    noteSub: "From the kitchen to the front of house",
+    features: [
+      { icon: "menu", label: "Menu & tables" },
+      { icon: "inventory", label: "Stock & supplies" },
+      { icon: "team", label: "Your team" },
+    ],
+    footer: "Less busywork. More hospitality.",
+  },
   admin: {
     brandSub: "RESTAURANT MANAGEMENT",
     topNote: "YOUR RESTAURANT WORKSPACE",
@@ -144,13 +173,17 @@ export function AdminLoginLayout({
   children,
   operations = false,
   product,
+  storyMode = "full",
 }: {
   children: ReactNode;
   operations?: boolean;
   product?: LoginProduct;
+  /** full = illustration + feature chips; simple = brand + headline only (no cards) */
+  storyMode?: "full" | "simple";
 }) {
   const kind: LoginProduct = product ?? (operations ? "ops" : "admin");
   const copy = COPY[kind];
+  const showCards = storyMode === "full";
 
   return (
     <main className="admin-login">
@@ -168,54 +201,58 @@ export function AdminLoginLayout({
           </span>
           <h1>{copy.headline}</h1>
           <p>{copy.blurb}</p>
-          <div className="restaurant-illustration" aria-hidden="true">
-            <div className="illustration-heading">
-              <span>
-                <AdminIcon name="restaurant" /> {copy.illustrationTitle}
-              </span>
-              <span className="illustration-dots">•••</span>
-            </div>
-            <div className="illustration-body">
-              <div className="illustration-sidebar">
-                <AdminIcon name="overview" />
-                <AdminIcon name="restaurant" />
-                <AdminIcon name="menu" />
-                <AdminIcon name="reports" />
-              </div>
-              <div className="floor-preview">
-                <div className="floor-preview-heading">
-                  <span>{copy.floorLabel}</span>
-                  <small>FLOOR PLAN</small>
+          {showCards ? (
+            <>
+              <div className="restaurant-illustration" aria-hidden="true">
+                <div className="illustration-heading">
+                  <span>
+                    <AdminIcon name="restaurant" /> {copy.illustrationTitle}
+                  </span>
+                  <span className="illustration-dots">•••</span>
                 </div>
-                <div className="floor-tables">
-                  {[1, 2, 3, 4, 5, 6].map((table) => (
-                    <div key={table} className={`floor-table table-${table}`}>
-                      <span>0{table}</span>
+                <div className="illustration-body">
+                  <div className="illustration-sidebar">
+                    <AdminIcon name="overview" />
+                    <AdminIcon name="restaurant" />
+                    <AdminIcon name="menu" />
+                    <AdminIcon name="reports" />
+                  </div>
+                  <div className="floor-preview">
+                    <div className="floor-preview-heading">
+                      <span>{copy.floorLabel}</span>
+                      <small>FLOOR PLAN</small>
                     </div>
-                  ))}
+                    <div className="floor-tables">
+                      {[1, 2, 3, 4, 5, 6].map((table) => (
+                        <div key={table} className={`floor-table table-${table}`}>
+                          <span>0{table}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="floor-legend">
+                      <span /> Everything in its place
+                    </div>
+                  </div>
                 </div>
-                <div className="floor-legend">
-                  <span /> Everything in its place
+                <div className="illustration-note">
+                  <span>
+                    <AdminIcon name="check" />
+                  </span>
+                  <div>
+                    {copy.noteTitle}
+                    <small>{copy.noteSub}</small>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="illustration-note">
-              <span>
-                <AdminIcon name="check" />
-              </span>
-              <div>
-                {copy.noteTitle}
-                <small>{copy.noteSub}</small>
+              <div className="login-features">
+                {copy.features.map((f) => (
+                  <span key={f.label}>
+                    <AdminIcon name={f.icon} /> {f.label}
+                  </span>
+                ))}
               </div>
-            </div>
-          </div>
-          <div className="login-features">
-            {copy.features.map((f) => (
-              <span key={f.label}>
-                <AdminIcon name={f.icon} /> {f.label}
-              </span>
-            ))}
-          </div>
+            </>
+          ) : null}
         </div>
         <p className="login-story-footer">{copy.footer}</p>
       </section>

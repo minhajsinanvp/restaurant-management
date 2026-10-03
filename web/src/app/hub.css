@@ -5,5 +5,15 @@ body {
 }
 
 body {
-  font-family: system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+.admin-login .login-submit[href] {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-decoration: none;
+  box-sizing: border-box;
 }

@@ -7,12 +7,12 @@ UI: **one** Next.js container `web` → `:3000`
 
 | Who | Path / host |
 |-----|-------------|
-| Hub | `https://meelmate.in/` |
+| Hub | `https://meelmate.in/` — enquiry form + link to shop admin login |
+| Public shop admin login | `https://meelmate.in/admin/login` (shop code + credentials) |
 | Public POS login (shop code) | `https://meelmate.in/pos/login` |
 | Public KDS login (shop code) | `https://meelmate.in/kds/login` |
-| Public admin login (shop code) | `https://meelmate.in/admin/login` |
 | Cafe POS / KDS / admin | `https://{slug}.meelmate.in/pos` · `/kds` · `/admin` |
-| MeelMate staff | `https://meelmate.in/superadmin/login` |
+| MeelMate staff | `https://meelmate.in/superadmin/login` (not linked from hub) |
 | API | `https://api.meelmate.in` |
 
 On a cafe host (`{slug}.meelmate.in`), login is username + password only (slug from Host).  

@@ -1,5 +1,26 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-03 — Hub landing = enquiry + shop admin login
+
+- `meelmate.in` `/` no longer shows POS/KDS/Admin/Superadmin launcher cards.
+- Hub: enquiry form (desired shop code) + “Already have a shop?” → `/admin/login`.
+- Admin login: shop code + credentials only; removed Superadmin promo link; story panel without illustration/feature cards (`storyMode="simple"`).
+- Superadmin remains at `/superadmin/login` for MeelMate staff (not advertised on hub).
+
+## 2026-10-03 — MCP brain-meelmate wired
+
+- Global Cursor MCP `brain-meelmate` → `~/.cursor/project-brain/brain-meelmate.jsonl` (same `@modelcontextprotocol/server-memory` pattern as brain-dopa).
+- Seeded entities: Project, Architecture, Tiers, Core, Learning Log, Access, FileBrain.
+- Agents use `user-brain-meelmate` (`search_nodes` / `open_nodes` / `add_observations`); file mirror remains `docs/v2/brain/` when MCP offline.
+- Rule: `.cursor/rules/mcp-brain-v2.mdc` + requestable `~/.cursor/rules/meelmate-brain.mdc`.
+
+## 2026-10-03 — Brain refresh from live repo
+
+- Corrected Architecture: **installed** apps vs later (`notifications`/`subscriptions`/`hr`/`biometric` not installed; waste under inventory; `reporting` has no models).
+- PROJECT.md frontend path fixed to `web/` (was stale `pos/`).
+- New MCP entities: Docker, Web, API, PlanFeatures, PrintAgent, Deploy, SoftwareFirst — so agents pull targeted facts instead of whole docs.
+- Noted deploy doc lag: `TEST_DROPLET.md` still says `git pull origin staging` while V2 work is on `v2/foundation`.
+
 ## 2026-09-29 — Web fonts self-hosted for Docker builds
 
 - Replaced `next/font/google` with `@fontsource/*` in POS/KDS/Admin/Superadmin layouts.

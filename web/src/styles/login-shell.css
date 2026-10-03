@@ -524,6 +524,21 @@
   text-decoration: underline;
 }
 
+.login-switch button.login-text-btn {
+  border: 0;
+  background: transparent;
+  color: #365e40;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  margin-left: .2rem;
+}
+
+.login-switch button.login-text-btn:hover {
+  text-decoration: underline;
+}
+
 .login-security {
   display: flex;
   align-items: center;

@@ -101,7 +101,7 @@ export default function LoginPage() {
 
   if (gate.status === "checking") {
     return (
-      <AdminLoginLayout>
+      <AdminLoginLayout storyMode="simple">
         <div className="admin-login-form">
           <p className="login-intro muted">Checking shop…</p>
         </div>
@@ -111,7 +111,7 @@ export default function LoginPage() {
 
   if (gate.status === "missing") {
     return (
-      <AdminLoginLayout>
+      <AdminLoginLayout storyMode="simple">
         <ShopEnquiryForm
           requestedSlug={gate.slug}
           sourcePath="/admin/login"
@@ -123,7 +123,7 @@ export default function LoginPage() {
 
   if (gate.status === "error") {
     return (
-      <AdminLoginLayout>
+      <AdminLoginLayout storyMode="simple">
         <div className="admin-login-form">
           <span className="login-form-kicker">SHOP CHECK</span>
           <h2>Could not verify this shop.</h2>
@@ -137,12 +137,12 @@ export default function LoginPage() {
   }
 
   return (
-    <AdminLoginLayout>
+    <AdminLoginLayout storyMode="simple">
       <form className="admin-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div className="login-form-icon"><AdminIcon name="restaurant" width={24} height={24} /></div>
         <span className="login-form-kicker">RESTAURANT ADMIN</span>
         <h2>Welcome back.</h2>
-        <p className="login-intro">Sign in to keep your restaurant running smoothly.</p>
+        <p className="login-intro">Sign in with your shop code and admin account.</p>
         {hideShopCode && slug ? <div className="login-shop"><AdminIcon name="restaurant" /> {slug}</div> : null}
         {error ? <div className="error" role="alert">{error}</div> : null}
         {!hideShopCode ? (
@@ -194,10 +194,11 @@ export default function LoginPage() {
         </button>
         {!hideShopCode ? (
           <p className="login-switch">
-            MeelMate staff? <Link href="/superadmin/login">Superadmin sign in <span aria-hidden="true">↗</span></Link>
+            New shop? <Link href="/">Request access</Link>
           </p>
         ) : null}
       </form>
     </AdminLoginLayout>
   );
 }
+

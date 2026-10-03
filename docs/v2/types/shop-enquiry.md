@@ -53,15 +53,20 @@ Platform-scoped (no `tenant_id`). Not tied to a shop until ops converts.
 
 ## Client behaviour
 
-On cafe host (`tenantSlugFromHost()` set):
+**Apex hub (`meelmate.in` / `/`):**
+
+1. Show shop **enquiry** form (visitor picks desired `requested_slug`)
+2. “Already have a shop?” → `/admin/login` (shop code + admin username/password)
+3. Do **not** show POS / KDS / Admin / Superadmin launcher cards
+
+**Cafe host (`tenantSlugFromHost()` set):**
 
 1. Call `GET /public/shops/<slug>/`
-2. If `exists` → normal login
+2. If `exists` → normal login for that app
 3. If not → enquiry form (prefill `requested_slug`); do not show password login
-
-Apex hub logins (shop code field) unchanged.
 
 ## UI
 
-- Admin / POS / KDS login routes on unknown host
-- Superadmin `/superadmin` — “New shop enquiries” panel + status updates
+- Hub `/` — enquiry + shop-admin login link
+- Admin / POS / KDS login routes on unknown host — enquiry
+- Superadmin `/superadmin` — “New shop enquiries” panel + status updates (not linked from hub)

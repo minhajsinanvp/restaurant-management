@@ -9,7 +9,7 @@ Product is **MeelMate** (same brand/logos as v1). Architecture is V2 scratch reb
 
 ## Before wide exploration
 
-Read file brain first (MCP Brain may be offline):
+Prefer MCP `user-brain-meelmate` (`search_nodes` / `open_nodes`) to pull a few entities instead of re-reading the whole tree. If MCP is offline, read file brain:
 
 - `docs/v2/brain/PROJECT.md`
 - `docs/v2/brain/ARCHITECTURE.md`
@@ -19,22 +19,25 @@ Read file brain first (MCP Brain may be offline):
 - `docs/v2/types/domain.md`
 - `docs/v2/types/api-envelope.md`
 
-When `user-brain-codesap` is available, use entities:
+## MCP entities (`user-brain-meelmate`)
 
-- **MeelMate ERP V2 Project**
-- **MeelMate ERP V2 Architecture**
-- **MeelMate ERP V2 Tiers**
-- **MeelMate ERP V2 Core**
-- **MeelMate ERP V2 Learning Log**
+- **MeelMate ERP V2 Project** · **Architecture** · **Tiers** · **Core** · **Learning Log**
+- **MeelMate_Access** — SSH/git + droplet domains
+- **MeelMate_FileBrain** — file mirror paths + workflow
+- **MeelMate_Docker** · **MeelMate_Web** · **MeelMate_API**
+- **MeelMate_PlanFeatures** · **MeelMate_PrintAgent**
+- **MeelMate_Deploy** · **MeelMate_SoftwareFirst**
 
-Update both file mirror and MCP via `add_observations` when durable facts change.
+Search tip: `MeelMate_API`, `PlanFeature`, `print-agent`, `Docker`, `Deploy` — prefer these over dumping `LEARNING_LOG.md`.
+
+Update both file mirror and MCP via `add_observations` when durable facts change. Tag with `[CODE_FACT]`, `[DECISION]`, or `[WORKAROUND]`.
 
 ## Workflow
 
 1. Explain concept
 2. Update types under `docs/v2/types/`
 3. Build smallest code slice
-4. Append `LEARNING_LOG.md`
+4. Append `LEARNING_LOG.md` + MCP `add_observations`
 
 ## Do not
 

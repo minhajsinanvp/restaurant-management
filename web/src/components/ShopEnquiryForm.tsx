@@ -5,13 +5,22 @@ import { FormEvent, useState } from "react";
 import { submitEnquiry } from "@/lib/shopEnquiry";
 
 type Props = {
-  requestedSlug: string;
+  /** Prefill / fixed slug (cafe host). Hub may leave empty when allowSlugEdit. */
+  requestedSlug?: string;
   sourcePath: string;
-  /** admin uses branded form classes; pos/kds use simpler panel fields */
-  variant?: "admin" | "panel";
+  /** admin/hub use branded form classes; pos/kds use simpler panel fields */
+  variant?: "admin" | "panel" | "hub";
+  /** Hub landing: visitor picks desired shop code */
+  allowSlugEdit?: boolean;
 };
 
-export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }: Props) {
+export function ShopEnquiryForm({
+  requestedSlug = "",
+  sourcePath,
+  variant = "panel",
+  allowSlugEdit = false,
+}: Props) {
+  const [slug, setSlug] = useState(requestedSlug);
   const [businessName, setBusinessName] = useState("");
   const [contactName, setContactName] = useState("");
   const [email, setEmail] = useState("");
@@ -21,13 +30,19 @@ export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
+  const branded = variant === "admin" || variant === "hub";
+  const slugValue = (allowSlugEdit ? slug : requestedSlug).trim().toLowerCase();
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
+      if (!slugValue) {
+        throw new Error("Choose a shop code");
+      }
       await submitEnquiry({
-        requested_slug: requestedSlug,
+        requested_slug: slugValue,
         business_name: businessName.trim(),
         contact_name: contactName.trim(),
         email: email.trim(),
@@ -45,13 +60,13 @@ export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }
 
   if (done) {
     return (
-      <div className={variant === "admin" ? "admin-login-form" : undefined}>
-        {variant === "admin" ? (
+      <div className={branded ? "admin-login-form" : undefined}>
+        {branded ? (
           <>
             <span className="login-form-kicker">ENQUIRY SENT</span>
             <h2>Thanks — we got it.</h2>
             <p className="login-intro">
-              Our team will reach out about <strong>{requestedSlug}</strong>.meelmate.in
+              Our team will reach out about <strong>{slugValue}</strong>.meelmate.in
               shortly.
             </p>
           </>
@@ -59,7 +74,7 @@ export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }
           <>
             <h1>Enquiry sent</h1>
             <p className="muted">
-              We will contact you about <code>{requestedSlug}</code> soon.
+              We will contact you about <code>{slugValue}</code> soon.
             </p>
           </>
         )}
@@ -67,11 +82,20 @@ export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }
     );
   }
 
-  const formClass = variant === "admin" ? "admin-login-form" : undefined;
+  const formClass = branded ? "admin-login-form" : undefined;
 
   return (
     <form className={formClass} onSubmit={onSubmit} aria-busy={busy}>
-      {variant === "admin" ? (
+      {variant === "hub" ? (
+        <>
+          <span className="login-form-kicker">GET STARTED</span>
+          <h2>Request your shop.</h2>
+          <p className="login-intro">
+            Tell us about your restaurant. We will set up your MeelMate workspace
+            and reply soon.
+          </p>
+        </>
+      ) : variant === "admin" ? (
         <>
           <span className="login-form-kicker">NEW SHOP</span>
           <h2>This shop is not live yet.</h2>
@@ -92,6 +116,21 @@ export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }
       {error ? (
         <div className="error" role="alert">
           {error}
+        </div>
+      ) : null}
+      {allowSlugEdit ? (
+        <div className="field">
+          <label htmlFor="enq-slug">Desired shop code</label>
+          <input
+            id="enq-slug"
+            value={slug}
+            onChange={(e) => setSlug(e.target.value)}
+            placeholder="e.g. mycafe"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoComplete="organization"
+            required
+          />
         </div>
       ) : null}
       <div className="field">
@@ -146,12 +185,12 @@ export function ShopEnquiryForm({ requestedSlug, sourcePath, variant = "panel" }
         />
       </div>
       <button
-        className={variant === "admin" ? "btn login-submit" : "btn btn-primary"}
+        className={branded ? "btn login-submit" : "btn btn-primary"}
         type="submit"
         disabled={busy}
         style={variant === "panel" ? { width: "100%" } : undefined}
       >
-        {busy ? "Sending…" : "Submit enquiry"}
+        {busy ? "Sending…" : variant === "hub" ? "Send request" : "Submit enquiry"}
       </button>
     </form>
   );

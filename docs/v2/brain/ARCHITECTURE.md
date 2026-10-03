@@ -4,22 +4,27 @@
 
 One Django project. Apps have clean boundaries. No cross-app model imports for domain coupling — use domain events instead.
 
-## App layout (target)
+## App layout
+
+### Installed now (`INSTALLED_APPS`)
 
 ```
 backend/
   config/           # settings, urls, celery
   apps/
-    core/           # tenant, users, auth, RBAC, base API
+    core/           # tenant, users, auth, staff, shifts, tax, branches, ops, enquiry
     audit/          # cross-cutting audit log
-    notifications/  # SMS/WhatsApp/email (later)
     sync/           # offline-sync engine skeleton
-    subscriptions/  # SaaS plan/trial (later)
     catalog/ inventory/ billing/ orders/ tables/
-    hr/ biometric/ waste/ reporting/
-pos/ admin/ kds/  # legacy packages — UI lives in web/
+    reporting/      # day-report aggregator (no models.py)
+    printjobs/      # PrintJob queue + PrintAgent auth
 web/                # Next.js: /pos /kds /admin /superadmin (:3000, Docker `web`)
+pos/ admin/ kds/    # legacy packages — do not extend; UI is web/
 ```
+
+### Later (not installed yet)
+
+`notifications/` · `subscriptions/` · `hr/` · `biometric/` — waste lives under `inventory/`, not a separate app.
 
 ## Module template (every app)
 
