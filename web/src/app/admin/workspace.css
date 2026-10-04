@@ -927,6 +927,85 @@
 .admin-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .admin-status[data-status="occupied"], .admin-status[data-status="low"], .admin-status[data-status="reserved"] { background: #fbefd9; color: #926325; }
 .admin-status[data-status="blocked"], .admin-status[data-status="off"] { background: #f6e9e4; color: #a0523f; }
+
+.enquiry-card-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: .65rem;
+}
+
+.enquiry-status-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .3rem;
+  padding: .25rem;
+  border-radius: 10px;
+  background: #eef2e9;
+  border: 1px solid #dfe6d7;
+}
+
+.enquiry-status-option {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #5d6f61;
+  border-radius: 7px;
+  min-height: 34px;
+  padding: .35rem .3rem;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  line-height: 1.15;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+
+.enquiry-status-option:hover:not(:disabled) {
+  background: #ffffffb8;
+  color: #1f3d30;
+}
+
+.enquiry-status-option:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.enquiry-status-option.is-selected {
+  background: #fff;
+  border-color: #c9d5c4;
+  box-shadow: 0 1px 2px #16362b12;
+  color: #1f3d30;
+}
+
+.enquiry-status-option.is-selected[data-status="active"] {
+  background: #e7f0e4;
+  border-color: #bcd0b8;
+  color: #2f5a3d;
+}
+
+.enquiry-status-option.is-selected[data-status="occupied"] {
+  background: #fbefd9;
+  border-color: #e4cfa0;
+  color: #926325;
+}
+
+.enquiry-status-option.is-selected[data-status="off"] {
+  background: #f6e9e4;
+  border-color: #e3c4ba;
+  color: #a0523f;
+}
+
+.enquiry-card-actions .admin-action-labeled {
+  justify-content: center;
+  width: 100%;
+}
+
+@media (max-width: 420px) {
+  .enquiry-status-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .admin-panel-head {
   display: flex;
   align-items: flex-start;

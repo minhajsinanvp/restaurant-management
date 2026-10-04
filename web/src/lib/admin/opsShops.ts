@@ -77,6 +77,16 @@ export const ENQUIRY_STATUSES: OpsEnquiry["status"][] = [
   "closed",
 ];
 
+export const ENQUIRY_STATUS_META: Record<
+  OpsEnquiry["status"],
+  { label: string; tone: string }
+> = {
+  new: { label: "New", tone: "active" },
+  contacted: { label: "Contacted", tone: "occupied" },
+  converted: { label: "Converted", tone: "active" },
+  closed: { label: "Closed", tone: "off" },
+};
+
 const CREATED_LOGIN_KEY = "meelmate.ops.createdLogin";
 
 export function shopHost(

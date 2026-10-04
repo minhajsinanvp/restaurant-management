@@ -10,6 +10,7 @@ import { api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
 import {
   ENQUIRY_STATUSES,
+  ENQUIRY_STATUS_META,
   opsApi,
   type OpsEnquiry,
 } from "@/lib/admin/opsShops";
@@ -18,7 +19,7 @@ export default function OpsEnquiriesPage() {
   const router = useRouter();
   const [enquiries, setEnquiries] = useState<OpsEnquiry[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -38,7 +39,8 @@ export default function OpsEnquiriesPage() {
     row: OpsEnquiry,
     status: OpsEnquiry["status"],
   ) {
-    setBusy(true);
+    if (row.status === status || savingId) return;
+    setSavingId(row.id);
     setError(null);
     try {
       const updated = await api<OpsEnquiry>(`/ops/enquiries/${row.id}/`, {
@@ -52,7 +54,7 @@ export default function OpsEnquiriesPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not update enquiry");
     } finally {
-      setBusy(false);
+      setSavingId(null);
     }
   }
 
@@ -74,73 +76,81 @@ export default function OpsEnquiriesPage() {
           />
         ) : (
           <div className="admin-card-grid" role="list" aria-label="Enquiries">
-            {enquiries.map((row) => (
-              <article key={row.id} className="admin-entity-card" role="listitem">
-                <div className="admin-entity-card-top">
-                  <span className="admin-entity-card-icon" aria-hidden="true">
-                    {(row.business_name || "E").slice(0, 1).toUpperCase()}
-                  </span>
-                  <span
-                    className="admin-status"
-                    data-status={row.status === "new" ? "active" : "off"}
-                  >
-                    {row.status}
-                  </span>
-                </div>
-                <div className="admin-entity-card-body">
-                  <strong className="admin-entity-card-title">
-                    {row.business_name}
-                  </strong>
-                  <span className="admin-entity-card-subtitle">
-                    {row.requested_slug}
-                  </span>
-                  <span className="admin-entity-card-meta">
-                    {row.contact_name}
-                    {row.phone ? ` · ${row.phone}` : ""}
-                  </span>
-                  {row.email ? (
-                    <span className="admin-entity-card-meta">{row.email}</span>
-                  ) : null}
-                  {row.message ? (
-                    <span className="admin-entity-card-meta">{row.message}</span>
-                  ) : null}
-                  <span className="admin-entity-card-meta">
-                    {formatDateTime(row.created_at)}
-                  </span>
-                </div>
-                <div className="admin-entity-card-actions">
-                  <select
-                    value={row.status}
-                    disabled={busy}
-                    aria-label={`Status for ${row.business_name}`}
-                    onChange={(e) =>
-                      setEnquiryStatus(
-                        row,
-                        e.target.value as OpsEnquiry["status"],
-                      )
-                    }
-                  >
-                    {ENQUIRY_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                  <AdminAction
-                    type="button"
-                    className="btn btn-primary"
-                    icon="plus"
-                    label={`Prefill create · ${row.business_name}`}
-                    disabled={busy}
-                    onClick={() =>
-                      router.push(
-                        `/superadmin/shops/new?name=${encodeURIComponent(row.business_name)}&slug=${encodeURIComponent(row.requested_slug)}&email=${encodeURIComponent(row.email || "")}`,
-                      )
-                    }
-                  />
-                </div>
-              </article>
-            ))}
+            {enquiries.map((row) => {
+              const meta = ENQUIRY_STATUS_META[row.status];
+              const rowBusy = savingId === row.id;
+              return (
+                <article key={row.id} className="admin-entity-card" role="listitem">
+                  <div className="admin-entity-card-top">
+                    <span className="admin-entity-card-icon" aria-hidden="true">
+                      {(row.business_name || "E").slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="admin-status" data-status={meta.tone}>
+                      {meta.label}
+                    </span>
+                  </div>
+                  <div className="admin-entity-card-body">
+                    <strong className="admin-entity-card-title">
+                      {row.business_name}
+                    </strong>
+                    <span className="admin-entity-card-subtitle">
+                      {row.requested_slug}
+                    </span>
+                    <span className="admin-entity-card-meta">
+                      {row.contact_name}
+                      {row.phone ? ` · ${row.phone}` : ""}
+                    </span>
+                    {row.email ? (
+                      <span className="admin-entity-card-meta">{row.email}</span>
+                    ) : null}
+                    {row.message ? (
+                      <span className="admin-entity-card-meta">{row.message}</span>
+                    ) : null}
+                    <span className="admin-entity-card-meta">
+                      {formatDateTime(row.created_at)}
+                    </span>
+                  </div>
+                  <div className="admin-entity-card-actions enquiry-card-actions">
+                    <div
+                      className="enquiry-status-picker"
+                      role="group"
+                      aria-label={`Status for ${row.business_name}`}
+                    >
+                      {ENQUIRY_STATUSES.map((status) => {
+                        const option = ENQUIRY_STATUS_META[status];
+                        const selected = row.status === status;
+                        return (
+                          <button
+                            key={status}
+                            type="button"
+                            className={`enquiry-status-option${selected ? " is-selected" : ""}`}
+                            data-status={option.tone}
+                            aria-pressed={selected}
+                            disabled={rowBusy || Boolean(savingId)}
+                            onClick={() => void setEnquiryStatus(row, status)}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <AdminAction
+                      type="button"
+                      className="btn btn-primary"
+                      icon="plus"
+                      label="Create shop"
+                      showLabel
+                      disabled={Boolean(savingId)}
+                      onClick={() =>
+                        router.push(
+                          `/superadmin/shops/new?name=${encodeURIComponent(row.business_name)}&slug=${encodeURIComponent(row.requested_slug)}&email=${encodeURIComponent(row.email || "")}`,
+                        )
+                      }
+                    />
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
