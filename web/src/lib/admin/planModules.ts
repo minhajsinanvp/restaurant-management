@@ -2,6 +2,7 @@ export type ModuleKey =
   | "billing.pos"
   | "orders.kds"
   | "tables.floor"
+  | "inventory.stock"
   | "hardware.print"
   | "tenant.branches"
   | "hr.biometric";
@@ -21,6 +22,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: "billing.pos", label: "Billing / POS", dependsOn: [], requiredInSmall: true },
   { key: "orders.kds", label: "Simple KOT", dependsOn: ["billing.pos"], requiredInSmall: true },
   { key: "tables.floor", label: "Tables / floor", dependsOn: ["orders.kds"], requiredInSmall: false },
+  { key: "inventory.stock", label: "Stock / inventory", dependsOn: [], requiredInSmall: false },
   { key: "hardware.print", label: "Print agent", dependsOn: ["billing.pos"], requiredInSmall: false },
   { key: "tenant.branches", label: "Multi-branch", dependsOn: [], requiredInSmall: false },
   { key: "hr.biometric", label: "Biometric HR", dependsOn: [], requiredInSmall: false },
@@ -32,6 +34,7 @@ export const PRESETS: Record<"small" | "big", ModuleKey[]> = {
     "billing.pos",
     "orders.kds",
     "tables.floor",
+    "inventory.stock",
     "tenant.branches",
     "hardware.print",
     "hr.biometric",
@@ -42,6 +45,7 @@ const DEPENDENTS: Record<ModuleKey, ModuleKey[]> = {
   "billing.pos": ["orders.kds", "hardware.print"],
   "orders.kds": ["tables.floor"],
   "tables.floor": [],
+  "inventory.stock": [],
   "hardware.print": [],
   "tenant.branches": [],
   "hr.biometric": [],

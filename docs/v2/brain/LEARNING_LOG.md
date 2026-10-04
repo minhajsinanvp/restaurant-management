@@ -1,5 +1,13 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-04 — Admin sidebar wider + inventory plan gate
+
+- Restored labeled admin left nav (`--sidebar-width: 268px`; 240px ≤1200px) — not the 72px icon rail.
+- New PlanFeature `inventory.stock`: Stock / Receive / Suppliers / PO / Transfer / Waste + low-stock banner/dashboard bits.
+- Presets: **small** = billing + KOT (menu always on, no inventory); **big** = all modules incl. inventory; **custom** = any toggle set — shop admin/nav only shows enabled modules.
+- Catalog: `backend/apps/core/plan_modules.py` · `web/src/lib/admin/planModules.ts` · gates `web/src/lib/planGates.ts`.
+- Existing big shops need `inventory.stock` enabled (re-save Big or toggle) before inventory menus return.
+
 ## 2026-10-04 — AdminDrawer focus steal on typing
 
 - Bug: typing in drawer inputs (e.g. Add stock item → "beef") moved focus to Close.
@@ -76,7 +84,7 @@
 - Superadmin login matches shop admin: `AdminLoginLayout` `storyMode="simple"`.
 - Each cafe gets its own Plan (`shop_<slug>`); shared `pro_trial` is forked on first feature edit.
 - Module catalog + cascade in `backend/apps/core/plan_modules.py` / `docs/v2/types/plan-modules.md`.
-- Presets: **small** = `billing.pos` + `orders.kds`; **big** = small + tables, branches, print, biometric.
+- Presets: **small** = `billing.pos` + `orders.kds`; **big** = small + tables, inventory, branches, print, biometric.
 - Disable parent → dependents off; enable child → parents on.
 - Trial default 14 days; ops `trial_days` (1–365) on create and `PATCH /ops/tenants/<id>/`.
 - Superadmin UI: Small/Big buttons, module checklist, trial field; per-shop Modules editor.

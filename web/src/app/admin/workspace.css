@@ -1,7 +1,6 @@
 /* Shared admin workspace. Login and operations retain their own layouts. */
 .admin-workbench {
-  /* Trial: compact icon rail — bump back to ~268px if labels return */
-  --sidebar-width: 72px;
+  --sidebar-width: 268px;
   background: #fff;
 }
 
@@ -28,60 +27,89 @@
 .admin-workbench .admin-primary-nav {
   display: flex;
   flex-direction: column;
-  gap: .55rem;
-  padding: .75rem .55rem 1.75rem;
+  gap: 1.15rem;
+  padding: 1rem .85rem 2.25rem;
   border: 0;
 }
 
 .admin-workbench .admin-nav-group {
   display: flex;
   flex-direction: column;
-  gap: .35rem;
-  padding: .35rem 0;
-  border-radius: 0;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid #ffffff14;
-}
-
-.admin-workbench .admin-nav-group:last-child {
-  border-bottom: 0;
+  gap: .45rem;
+  padding: .85rem .7rem .75rem;
+  border-radius: 16px;
+  background: #1d4335;
+  border: 1px solid #ffffff12;
 }
 
 .admin-workbench .admin-nav-group.is-current {
-  background: transparent;
-  border-color: #ffffff14;
-  box-shadow: none;
+  background: #234c3c;
+  border-color: #3f6b56;
+  box-shadow: inset 0 0 0 1px #ffffff0d;
 }
 
 .admin-workbench .admin-nav-heading {
-  display: none;
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 0 0 .15rem;
+  padding: 0 .2rem;
+  color: #9eb5a7;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.admin-workbench .admin-nav-heading-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #ffffff10;
+  color: #c5d6cb;
+}
+
+.admin-workbench .admin-nav-heading svg {
+  width: 13px;
+  height: 13px;
+}
+
+.admin-workbench .admin-nav-group.is-current .admin-nav-heading {
+  color: #e3a077;
+}
+
+.admin-workbench .admin-nav-group.is-current .admin-nav-heading-icon {
+  background: #e3a07726;
+  color: #f0b894;
 }
 
 .admin-group-links {
   display: flex;
   flex-direction: column;
-  gap: .3rem;
+  gap: .35rem;
   margin: 0;
   padding: 0;
   border: 0;
-  align-items: center;
+  align-items: stretch;
 }
 
 .admin-workbench .admin-nav-link {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   color: #d7e3db;
-  gap: 0;
-  width: 48px;
-  min-height: 48px;
-  padding: 0;
-  font-size: 0;
+  gap: .8rem;
+  width: auto;
+  min-height: 52px;
+  padding: .7rem .75rem;
+  font-size: .9rem;
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: -.01em;
   border-radius: 12px;
-  background: transparent;
+  background: #ffffff08;
   border: 1px solid transparent;
 }
 
@@ -89,8 +117,8 @@
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 11px;
   background: #ffffff14;
   color: #e8f0ea;
@@ -102,20 +130,22 @@
 }
 
 .admin-workbench .admin-nav-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+  position: static;
+  width: auto;
+  height: auto;
   padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
   border: 0;
+  min-width: 0;
+  line-height: 1.25;
 }
 
 .admin-workbench .admin-nav-link:hover {
-  background: transparent;
-  border-color: transparent;
+  background: #ffffff14;
+  border-color: #ffffff18;
   color: #fff;
 }
 
@@ -125,10 +155,10 @@
 }
 
 .admin-workbench .admin-nav-link.is-active {
-  background: transparent;
-  border-color: transparent;
+  background: #2f5744;
+  border-color: #4a7a62;
   color: #fff;
-  box-shadow: none;
+  box-shadow: inset 3px 0 0 #e3a077;
 }
 
 .admin-workbench .admin-nav-link.is-active .admin-nav-icon {
@@ -141,35 +171,9 @@
   display: none;
 }
 
+/* Labels are visible on desktop — flyout tip unused */
 .admin-nav-flyout {
-  position: fixed;
-  z-index: 90;
-  transform: translateY(-50%);
-  padding: .42rem .7rem;
-  border-radius: 8px;
-  background: #1a2f26;
-  color: #f3f7f1;
-  border: 1px solid #ffffff1f;
-  box-shadow: 0 10px 28px #0a1a1430;
-  font-size: .78rem;
-  font-weight: 600;
-  letter-spacing: -.01em;
-  line-height: 1.2;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.admin-nav-flyout::before {
-  content: "";
-  position: absolute;
-  left: -5px;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  background: #1a2f26;
-  border-left: 1px solid #ffffff1f;
-  border-bottom: 1px solid #ffffff1f;
-  transform: translateY(-50%) rotate(45deg);
+  display: none;
 }
 
 .admin-workbench .admin-secondary-nav {
@@ -1534,7 +1538,7 @@
 }
 
 @media (max-width: 1200px) {
-  .admin-workbench { --sidebar-width: 72px; }
+  .admin-workbench { --sidebar-width: 240px; }
   .admin-split { grid-template-columns: minmax(0, 1fr) 280px; gap: 1.25rem; }
   .admin-menu-workspace { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
   .admin-workbench .admin-workspace { display: none; }

@@ -88,6 +88,8 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
         steps = [s for s in steps if s["key"] != "add_tables"]
     if "billing.pos" not in features:
         steps = [s for s in steps if s["key"] != "first_sale"]
+    if "inventory.stock" not in features:
+        steps = [s for s in steps if s["key"] != "add_stock"]
 
     required = [s for s in steps if not s["optional"]]
     completed_required = sum(1 for s in required if s["done"])

@@ -9,11 +9,14 @@ Ops-controlled feature keys per shop via `Plan` / `PlanFeature`. Never hardcode 
 | `billing.pos` | Billing / POS | — | yes |
 | `orders.kds` | Simple KOT | `billing.pos` | yes |
 | `tables.floor` | Tables / floor | `orders.kds` | — |
+| `inventory.stock` | Stock / inventory | — | — |
 | `hardware.print` | Print agent | `billing.pos` | — |
 | `tenant.branches` | Multi-branch | — | — |
 | `hr.biometric` | Biometric HR | — | — |
 
 Source of truth in code: `backend/apps/core/plan_modules.py`.
+
+Menu management (categories, items, variants) is always available in shop admin — not a separate PlanFeature.
 
 ## Cascade
 
@@ -25,8 +28,8 @@ Source of truth in code: `backend/apps/core/plan_modules.py`.
 
 | Preset | Modules |
 |--------|---------|
-| `small` (default) | `billing.pos`, `orders.kds` |
-| `big` | small + `tables.floor`, `tenant.branches`, `hardware.print`, `hr.biometric` |
+| `small` (default) | `billing.pos`, `orders.kds` — menu + billing + KOT; **no** stock/inventory |
+| `big` | small + `tables.floor`, `inventory.stock`, `tenant.branches`, `hardware.print`, `hr.biometric` |
 | `custom` | any set after toggles (inferred when not equal to small/big) |
 
 ## Per-tenant plan
@@ -56,7 +59,8 @@ Disabled modules must not appear in shop surfaces. Source: enabled keys from
 | `billing.pos` | Entire POS (`/pos/*` login + floor) |
 | `orders.kds` | Entire KDS (`/kds/*` login + board) |
 | `tables.floor` | Admin Tables, Reservations |
-| `tenant.branches` | Admin Branches, Transfers |
+| `inventory.stock` | Admin Stock, Receive, Suppliers, Purchase orders, Transfers, Waste + low-stock banner |
+| `tenant.branches` | Admin Branches |
 | `hardware.print` | Admin Printer + topbar print badge |
 | `hr.biometric` | (no cafe UI yet) |
 

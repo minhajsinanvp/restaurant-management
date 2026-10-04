@@ -222,6 +222,9 @@ export function AdminShell({
   const navAria = isOps ? "Superadmin navigation" : "Main navigation";
   const printEnabled =
     isOps || featureList == null || hasPlanFeature(featureList, "hardware.print");
+  const inventoryEnabled =
+    !isOps &&
+    (featureList == null || hasPlanFeature(featureList, "inventory.stock"));
   const posEnabled =
     !isOps && (featureList == null || hasPlanFeature(featureList, APP_MODULE.pos));
 
@@ -483,7 +486,7 @@ export function AdminShell({
           {navTip.label}
         </div>
       ) : null}
-      {!isOps ? <LowStockBanner /> : null}
+      {inventoryEnabled ? <LowStockBanner /> : null}
       <main id={contentId} className="main" tabIndex={-1}>
         <header className="admin-page-heading">
           <span className="admin-page-heading-icon" aria-hidden="true">

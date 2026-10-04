@@ -43,6 +43,10 @@ MODULES: tuple[ModuleDef, ...] = (
         depends_on=("orders.kds",),
     ),
     ModuleDef(
+        key="inventory.stock",
+        label="Stock / inventory",
+    ),
+    ModuleDef(
         key="hardware.print",
         label="Print agent",
         depends_on=("billing.pos",),
@@ -67,6 +71,7 @@ PRESETS: dict[str, frozenset[str]] = {
             "billing.pos",
             "orders.kds",
             "tables.floor",
+            "inventory.stock",
             "tenant.branches",
             "hardware.print",
             "hr.biometric",

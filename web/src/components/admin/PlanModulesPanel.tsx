@@ -69,8 +69,8 @@ export function PlanModulesPanel({
         ) : null}
       </div>
       <p className="plan-modules-hint muted">
-        Small includes billing + simple KOT. Disable a module to turn off connected
-        ones automatically.
+        Small = billing, KOT, and menu (no stock). Big = all modules. Custom =
+        toggle any set; shop admin only shows enabled menus.
       </p>
       <ul className="lines plan-module-list" aria-label="Plan modules">
         {MODULE_CATALOG.map((mod) => {

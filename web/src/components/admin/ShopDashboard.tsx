@@ -86,6 +86,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tablesEnabled = tenantFeatures.has("tables.floor");
+  const inventoryEnabled = tenantFeatures.has("inventory.stock");
   const posEnabled = tenantFeatures.has(APP_MODULE.pos);
   const kdsEnabled = tenantFeatures.has(APP_MODULE.kds);
 
@@ -270,18 +271,20 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                 href="/admin/tables"
               />
             ) : null}
-            <MetricCard
-              icon="inventory"
-              label="Low stock"
-              value={String(today.low_stock_count)}
-              hint={
-                today.low_stock_sample?.length
-                  ? today.low_stock_sample.slice(0, 2).join(" · ")
-                  : "All ok"
-              }
-              tone={today.low_stock_count > 0 ? "warn" : "default"}
-              href="/admin/inventory"
-            />
+            {inventoryEnabled ? (
+              <MetricCard
+                icon="inventory"
+                label="Low stock"
+                value={String(today.low_stock_count)}
+                hint={
+                  today.low_stock_sample?.length
+                    ? today.low_stock_sample.slice(0, 2).join(" · ")
+                    : "All ok"
+                }
+                tone={today.low_stock_count > 0 ? "warn" : "default"}
+                href="/admin/inventory"
+              />
+            ) : null}
             <MetricCard
               icon="team"
               label="Shifts open"
@@ -384,7 +387,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
             </section>
           </div>
 
-          {today.low_stock_count > 0 ? (
+          {inventoryEnabled && today.low_stock_count > 0 ? (
             <section className="panel" style={{ marginTop: "1rem" }}>
               <div className="admin-panel-head">
                 <h2>Low stock watch</h2>
@@ -422,13 +425,15 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                 label="Staff"
                 showLabel
               />
-              <AdminActionLink
-                href="/admin/inventory"
-                className="btn btn-ghost"
-                icon="inventory"
-                label="Inventory"
-                showLabel
-              />
+              {inventoryEnabled ? (
+                <AdminActionLink
+                  href="/admin/inventory"
+                  className="btn btn-ghost"
+                  icon="inventory"
+                  label="Inventory"
+                  showLabel
+                />
+              ) : null}
               {tablesEnabled ? (
                 <AdminActionLink
                   href="/admin/tables"

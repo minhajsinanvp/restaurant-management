@@ -13,8 +13,13 @@ export const APP_MODULE = {
 export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   "/admin/tables": "tables.floor",
   "/admin/reservations": "tables.floor",
+  "/admin/inventory": "inventory.stock",
+  "/admin/receive": "inventory.stock",
+  "/admin/suppliers": "inventory.stock",
+  "/admin/purchase-orders": "inventory.stock",
+  "/admin/waste": "inventory.stock",
+  "/admin/transfer": "inventory.stock",
   "/admin/branches": "tenant.branches",
-  "/admin/transfer": "tenant.branches",
   "/admin/printer": "hardware.print",
 };
 

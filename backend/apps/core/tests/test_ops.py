@@ -476,7 +476,9 @@ class PlanModulesUnitTests(TestCase):
     def test_disable_parent_drops_dependents(self):
         selected = apply_toggle(PRESETS["big"], "billing.pos", False)
         # Independent modules stay; dependents of billing are removed.
-        self.assertEqual(selected, {"tenant.branches", "hr.biometric"})
+        self.assertEqual(
+            selected, {"inventory.stock", "tenant.branches", "hr.biometric"}
+        )
         self.assertNotIn("orders.kds", selected)
         self.assertNotIn("tables.floor", selected)
         self.assertNotIn("hardware.print", selected)
