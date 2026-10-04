@@ -38,6 +38,10 @@ const paths = {
   copy: "M8 8h11v13H8z M5 16H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v1",
   warning: "m12 3 10 18H2Z M12 9v5 M12 17h.01",
   back: "M19 12H5 m6-6-6 6 6 6",
+  /** Collapse sidebar to icon rail */
+  sidebarCollapse: "M4 4h16v16H4z M10 4v16 M14 9l-3 3 3 3",
+  /** Expand sidebar to labeled nav */
+  sidebarExpand: "M4 4h16v16H4z M10 4v16 M13 9l3 3-3 3",
   /** Stacked banknotes */
   cash: [
     "M4 9h14a2 2 0 0 1 2 2v7H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",

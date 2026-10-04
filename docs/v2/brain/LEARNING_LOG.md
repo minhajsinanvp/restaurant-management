@@ -1,5 +1,11 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-04 — Admin sidebar collapse (both modes)
+
+- [DECISION] Keep **both** sidebar modes: expanded labeled nav (268px) and compact icon rail (72px).
+- Toggle at bottom of sidebar; preference in `localStorage` key `meelmate.admin.sidebarCollapsed`.
+- Collapsed shows hover flyout labels; mobile overlay menu ignores collapse (always labeled grid).
+
 ## 2026-10-04 — Admin sidebar wider + inventory plan gate
 
 - Restored labeled admin left nav (`--sidebar-width: 268px`; 240px ≤1200px) — not the 72px icon rail.

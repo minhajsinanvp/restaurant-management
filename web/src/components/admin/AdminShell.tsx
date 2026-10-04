@@ -146,6 +146,17 @@ const opsPageDescriptions: Record<string, string> = {
 /** Survives AdminShell remounts (each page wraps its own shell). */
 let persistedNavScrollTop = 0;
 
+const SIDEBAR_COLLAPSED_KEY = "meelmate.admin.sidebarCollapsed";
+
+function readSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function isOpsShopDetail(pathname: string) {
   return (
     pathname.startsWith("/superadmin/shops/") &&
@@ -200,6 +211,7 @@ export function AdminShell({
   const pathname = usePathname();
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
   const [navTip, setNavTip] = useState<NavTip | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
@@ -262,10 +274,18 @@ export function AdminShell({
     }
   }, [featureList, isOps, pathname, router, tenantFeatures.ready]);
 
+  useLayoutEffect(() => {
+    setNavCollapsed(readSidebarCollapsed());
+  }, []);
+
   useEffect(() => {
     setNavOpen(false);
     setNavTip(null);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!navCollapsed) setNavTip(null);
+  }, [navCollapsed]);
 
   useLayoutEffect(() => {
     const nav = navRef.current;
@@ -276,7 +296,7 @@ export function AdminShell({
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [pathname]);
+  }, [pathname, navCollapsed]);
 
   useEffect(() => {
     if (!navOpen) return;
@@ -310,6 +330,7 @@ export function AdminShell({
   }
 
   function showNavTip(label: string, el: HTMLElement) {
+    if (!navCollapsed) return;
     const rect = el.getBoundingClientRect();
     setNavTip({
       label,
@@ -322,6 +343,19 @@ export function AdminShell({
     setNavTip(null);
   }
 
+  function toggleNavCollapsed() {
+    setNavCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore quota / private mode */
+      }
+      return next;
+    });
+    setNavTip(null);
+  }
+
   if (!sessionReady || !sessionToken || (!isOps && !tenantFeatures.ready)) {
     return <div className="login-stage muted">Loading…</div>;
   }
@@ -331,7 +365,9 @@ export function AdminShell({
     : activePage.href.split("/").filter(Boolean).pop() || "overview";
 
   return (
-    <div className="app-shell admin-workbench">
+    <div
+      className={`app-shell admin-workbench${navCollapsed ? " is-nav-collapsed" : ""}`}
+    >
       <a className="admin-skip-link" href={`#${contentId}`}>
         Skip to content
       </a>
@@ -475,6 +511,25 @@ export function AdminShell({
               </section>
             ))}
           </nav>
+          <div className="admin-nav-footer">
+            <button
+              type="button"
+              className="admin-sidebar-collapse"
+              aria-label={navCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={navCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-pressed={navCollapsed}
+              onClick={toggleNavCollapsed}
+            >
+              <span className="admin-nav-icon" aria-hidden="true">
+                <AdminIcon
+                  name={navCollapsed ? "sidebarExpand" : "sidebarCollapse"}
+                />
+              </span>
+              <span className="admin-sidebar-collapse-label">
+                {navCollapsed ? "Expand" : "Collapse"}
+              </span>
+            </button>
+          </div>
         </div>
       </header>
       {navTip ? (
