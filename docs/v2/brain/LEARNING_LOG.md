@@ -20,6 +20,11 @@
 - Cause: `AdminDrawer` `useEffect` depended on `onClose`; unstable parent handlers re-ran the effect each keystroke and focused the first focusable (header Close).
 - Fix: effect depends only on `open`; `onClose` via ref for Escape; auto-focus prefers input/select/textarea over buttons.
 
+## 2026-10-04 — React Native POS Phase 5 pricing
+
+- Mobile ticket open-bill panel: discount + service charge via `POST .../pricing/`.
+- Runbook: `meelmate-app/docs/PHASE5.md`.
+
 ## 2026-10-04 — React Native POS Phase 4 receipt
 
 - After pay+close → Receipt (`GET /billing/invoices/<id>/receipt/`) with share + back to floor.

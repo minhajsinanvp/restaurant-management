@@ -67,6 +67,7 @@ Omit a side to leave it; send `type: "none"` to clear.
 - Open bill panel: discount (% or ₹) + reason, service charge (% or ₹)
 - Apply → refresh totals / amount due
 - Receipt shows discount + service when non-zero
+- Mobile (`meelmate-app`): same controls on ticket pay panel (Phase 5)
 
 ## Out of this slice
 

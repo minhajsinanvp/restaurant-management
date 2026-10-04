@@ -61,13 +61,17 @@ Also send `X-Request-ID` and `X-Branch-Id` when branch is known.
 6. **Receipt** — after pay+close → `GET /billing/invoices/<id>/receipt/`  
    - Share plain-text slip; back to floor  
 
+### Phase 5 — pricing
+
+7. **Discount / service charge** — on open bill via `POST /billing/invoices/<id>/pricing/`  
+
 ## Build
 
 - Main: `npm run android:main` in `meelmate-app`  
 - Shop: `SHOP_CODE=<slug> npm run android:shop`  
 
-Runbooks: `meelmate-app/docs/PHASE1.md` … `PHASE4.md`.
+Runbooks: `meelmate-app/docs/PHASE1.md` … `PHASE5.md`.
 
 ## Out of this slice
 
-Offline queue, discount/SC pricing UI, split-seat bill picker, thermal print-agent, iOS flavor schemes.
+Offline queue, split-seat bill picker, thermal print-agent, iOS flavor schemes.
