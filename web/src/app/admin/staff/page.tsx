@@ -41,11 +41,19 @@ export default function StaffPage() {
   const [role, setRole] = useState("waiter");
   const [resetUser, setResetUser] = useState<StaffUser | null>(null);
   const [resetPassword, setResetPassword] = useState("");
+  const [waitersCanBill, setWaitersCanBill] = useState(true);
+  const [settingsBusy, setSettingsBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const data = await api<StaffUser[]>("/staff/");
+      const [data, prefs] = await Promise.all([
+        api<StaffUser[]>("/staff/"),
+        api<{ waiters_can_bill: boolean }>("/tenant/settings/").catch(() => ({
+          waiters_can_bill: true,
+        })),
+      ]);
       setRows(data);
+      setWaitersCanBill(Boolean(prefs.waiters_can_bill));
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -55,6 +63,29 @@ export default function StaffPage() {
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
   }, [router]);
+
+  async function toggleWaitersCanBill() {
+    const next = !waitersCanBill;
+    setSettingsBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const prefs = await api<{ waiters_can_bill: boolean }>("/tenant/settings/", {
+        method: "PATCH",
+        body: { waiters_can_bill: next },
+      });
+      setWaitersCanBill(Boolean(prefs.waiters_can_bill));
+      setNote(
+        prefs.waiters_can_bill
+          ? "Waiters can create and close bills."
+          : "Waiters can no longer create or close bills.",
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save setting");
+    } finally {
+      setSettingsBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!session.ready) return;
@@ -145,6 +176,38 @@ export default function StaffPage() {
 
   return (
     <AdminShell>
+      <section className="panel" style={{ marginBottom: "1rem" }}>
+        <div className="admin-panel-head">
+          <h2>POS permissions</h2>
+          <p className="muted">
+            Control whether waiters can open bills and take payment. Default is on.
+          </p>
+        </div>
+        <label
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "0.75rem",
+            cursor: settingsBusy ? "wait" : "pointer",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={waitersCanBill}
+            disabled={settingsBusy || busy}
+            onChange={() => void toggleWaitersCanBill()}
+            style={{ marginTop: "0.25rem" }}
+          />
+          <span>
+            <strong>Waiters can create bills</strong>
+            <br />
+            <span className="muted">
+              When off, waiters can still take orders and send to kitchen, but
+              billing is for cashier / manager / owner only.
+            </span>
+          </span>
+        </label>
+      </section>
       <section className="panel">
           <div className="admin-panel-head">
             <h2>Team directory</h2>

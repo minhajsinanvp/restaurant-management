@@ -6,6 +6,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.catalog.models import MenuItem, MenuItemVariant
+from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
 from apps.orders import selectors
 from apps.orders.serializers import (
@@ -408,6 +409,9 @@ def bill_order(request, order_id):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     order = selectors.get_order(tenant, order_id)
     if order is None:

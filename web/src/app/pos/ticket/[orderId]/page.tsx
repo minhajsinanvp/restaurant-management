@@ -63,6 +63,7 @@ export default function TicketPage() {
   const [discReason, setDiscReason] = useState("");
   const [scType, setScType] = useState<"none" | "percent" | "fixed">("none");
   const [scValue, setScValue] = useState("");
+  const [waitersCanBill, setWaitersCanBill] = useState(true);
   const session = usePosSession();
 
   function syncPricingForm(inv: Invoice) {
@@ -85,13 +86,17 @@ export default function TicketPage() {
   const load = useCallback(async () => {
     if (!orderId) return;
     try {
-      const [o, items, cats] = await Promise.all([
+      const [o, items, cats, me] = await Promise.all([
         api<Order>(`/orders/${orderId}/`),
         api<MenuItem[]>("/catalog/items/"),
         api<CatalogCategory[]>("/catalog/categories/").catch(
           () => [] as CatalogCategory[],
         ),
+        api<{ waiters_can_bill?: boolean }>("/tenant/me/").catch(() => ({
+          waiters_can_bill: true,
+        })),
       ]);
+      setWaitersCanBill(me.waiters_can_bill !== false);
       setOrder(o);
       setMenu(items.filter((i) => i));
       setCategories(
@@ -211,13 +216,22 @@ export default function TicketPage() {
     !!order && !cancelled && !fullyBilled && pendingCount > 0;
   const canAdd = !!order && !cancelled && !fullyBilled;
   // New bill only when no open invoice (finish pay first)
+  const roleCanBill =
+    session.user?.role !== "waiter" || waitersCanBill;
   const canBillSelection =
     !!order &&
     !cancelled &&
     !invoiceOpen &&
     unbilledLines.length > 0 &&
-    selectedIds.size > 0;
-  const canPay = !!invoice && invoiceOpen && !cancelled;
+    selectedIds.size > 0 &&
+    roleCanBill;
+  const canBillAll =
+    !!order &&
+    !cancelled &&
+    !invoiceOpen &&
+    unbilledLines.length > 0 &&
+    roleCanBill;
+  const canPay = !!invoice && invoiceOpen && !cancelled && roleCanBill;
   const canCancel =
     !!order &&
     !cancelled &&
@@ -1412,7 +1426,13 @@ export default function TicketPage() {
               >
                 {sendLabel}
               </button>
-              {!invoiceOpen && unbilledLines.length > 0 ? (
+              {!invoiceOpen && unbilledLines.length > 0 && !roleCanBill ? (
+                <p className="muted" style={{ marginTop: "0.75rem" }}>
+                  Waiters cannot create bills in this shop. Ask a cashier or
+                  manager.
+                </p>
+              ) : null}
+              {!invoiceOpen && unbilledLines.length > 0 && roleCanBill ? (
                 <>
                   <button
                     type="button"
@@ -1425,7 +1445,7 @@ export default function TicketPage() {
                   <button
                     type="button"
                     className="btn btn-secondary"
-                    disabled={busy || unbilledLines.length === 0}
+                    disabled={busy || !canBillAll}
                     onClick={() => void openBillAll()}
                   >
                     Bill all unbilled

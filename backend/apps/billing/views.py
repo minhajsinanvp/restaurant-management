@@ -23,6 +23,7 @@ from apps.billing.services import (
 )
 from apps.billing.receipt import build_receipt
 from apps.catalog.models import MenuItem, MenuItemVariant
+from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
 
 
@@ -71,6 +72,9 @@ def invoices(request):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     ser = InvoiceCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
@@ -165,6 +169,9 @@ def add_payment(request, invoice_id):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     inv = selectors.get_invoice(tenant, invoice_id)
     if inv is None:
@@ -197,6 +204,9 @@ def set_pricing(request, invoice_id):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     inv = selectors.get_invoice(tenant, invoice_id)
     if inv is None:
@@ -229,6 +239,9 @@ def close(request, invoice_id):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     inv = selectors.get_invoice(tenant, invoice_id)
     if inv is None:
@@ -259,6 +272,9 @@ def discard(request, invoice_id):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     inv = selectors.get_invoice(tenant, invoice_id)
     if inv is None:

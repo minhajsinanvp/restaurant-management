@@ -27,44 +27,42 @@ Android application IDs:
 
 ```
 GET  /api/v1/public/shops/<slug>/
-  → { exists, slug, name }
-
-POST /api/v1/auth/login/
-  headers: X-Tenant-Slug
-  body: { username | email, password }
-  → { token, user }
-
-GET  /api/v1/tenant/me/
-  → features must include billing.pos; optional current_branch.id
-
+POST /api/v1/auth/login/          # + X-Tenant-Slug
+GET  /api/v1/tenant/me/           # gate billing.pos
 POST /api/v1/auth/logout/
 ```
 
 Also send `X-Request-ID` and `X-Branch-Id` when branch is known.
 
-## Screens (Phase 1)
+## Screens
 
-1. **Shop code** — main build only; validates via public shops API
-2. **Login** — username + password; white-label shows baked shop chip
+### Phase 1 — login
 
-## Screens (Phase 2 — floor)
+1. **Shop code** — hub build only  
+2. **Login** — username + password  
 
-3. **Floor** — `GET /tables/floor/`; tap free → `POST /orders/` with `table_id`; occupied opens ticket
-4. **Takeaway** — `POST /orders/` with `table_label`; list `GET /orders/?no_table=1&active=1`
-5. **Ticket stub** — loads `GET /orders/<id>/` (menu/pay later)
-6. **Account** — session summary + logout; optional change shop (hub build)
+### Phase 2 — floor
 
-Also on floor: branch picker, clock in/out (`/shifts/*`), today’s reservations, 8s poll.
+3. **Floor** — `GET /tables/floor/`; open/create orders; takeaway; shifts; branches  
+4. **Account** — logout  
+
+### Phase 3 — ticket
+
+5. **Ticket** — `GET /orders/<id>/` + catalog  
+   - `POST .../lines/` add (variant + qty + seat)  
+   - `POST .../lines/<id>/quantity/` · `.../void/`  
+   - `POST .../send-kitchen/`  
+   - `POST .../bill/` → `GET /billing/invoices/<id>/`  
+   - `POST .../payments/` + `.../close/`  
+   - `POST .../cancel/`  
 
 ## Build
 
-- Main: `npm run android:main` in `meelmate-app`
-- Shop: `SHOP_CODE=<slug> npm run android:shop`
+- Main: `npm run android:main` in `meelmate-app`  
+- Shop: `SHOP_CODE=<slug> npm run android:shop`  
 
-Env keys: `API_BASE_URL`, `SHOP_CODE`, `APP_DISPLAY_NAME`, `APP_ID`.
-
-Runbooks: `meelmate-app/docs/PHASE1.md`, `PHASE2.md`.
+Runbooks: `meelmate-app/docs/PHASE1.md`, `PHASE2.md`, `PHASE3.md`.
 
 ## Out of this slice
 
-Ticket menu/pay, offline, print agent, iOS flavor schemes.
+Offline queue, receipt UI, discount/SC pricing UI, split-seat bill picker, print agent, iOS flavor schemes.

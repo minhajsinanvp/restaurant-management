@@ -72,6 +72,7 @@ urlpatterns = [
         name="public-enquiry-create",
     ),
     path("tenant/me/", views.me_tenant, name="tenant-me"),
+    path("tenant/settings/", views.tenant_settings, name="tenant-settings"),
     path("onboarding/", onboarding_views.onboarding_status, name="onboarding-status"),
     path(
         "onboarding/dismiss/",

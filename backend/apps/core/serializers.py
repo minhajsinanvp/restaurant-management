@@ -34,6 +34,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "print_bill_on_close",
             "print_kot_on_send",
             "print_job_timeout_seconds",
+            "waiters_can_bill",
             "trial_ends_at",
             "created_at",
         )

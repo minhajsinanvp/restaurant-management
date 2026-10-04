@@ -20,11 +20,21 @@
 - Cause: `AdminDrawer` `useEffect` depended on `onClose`; unstable parent handlers re-ran the effect each keystroke and focused the first focusable (header Close).
 - Fix: effect depends only on `open`; `onClose` via ref for Escape; auto-focus prefers input/select/textarea over buttons.
 
+## 2026-10-04 — Waiters can create bills (shop setting)
+
+- `Tenant.waiters_can_bill` default **True**. Admin → Staff toggle; `GET/PATCH /tenant/settings/`.
+- Enforced on order bill + invoice pay/close/pricing/discard (`403 bill_forbidden` for waiters when off).
+- Types: `docs/v2/types/pos-permissions.md`. Web + mobile POS hide bill/pay for blocked waiters.
+
+## 2026-10-04 — React Native POS Phase 3 ticket (meelmate-app)
+
+- Full ticket: catalog add (+ variant qty / seat), line qty/void, send kitchen, bill all, pay cash|upi|card + close, cancel.
+- Online-first; no offline queue / receipt / discount UI yet. Runbook: `meelmate-app/docs/PHASE3.md`.
+
 ## 2026-10-04 — React Native POS Phase 2 floor (meelmate-app)
 
 - After login: Floor screen — tables grid, takeaway, reservations, branch picker, clock in/out, poll.
-- Tap table/takeaway opens Ticket stub (`GET /orders/<id>/`); full ticket menu/pay is next.
-- Runbook: `meelmate-app/docs/PHASE2.md`.
+- Tap table/takeaway opens Ticket. Runbook: `meelmate-app/docs/PHASE2.md`.
 
 ## 2026-10-04 — React Native POS Phase 1 (meelmate-app)
 

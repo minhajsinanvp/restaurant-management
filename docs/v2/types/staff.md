@@ -42,7 +42,13 @@ Login uses shop code + **username** + password. Email still works if set. Django
 
 Admin `/staff` — list + create form + activate toggle + reset password
 
+## POS billing permission
+
+Shop setting `Tenant.waiters_can_bill` (default **true**). See `pos-permissions.md`.
+Toggle in Admin → Staff → POS permissions.
+
 ## Out of this slice
 
 - Password reset email, PIN login, biometric link, invite links
 - Self-serve change-password lives in `auth.md` (`POST /auth/password/`)
+- Per-user bill permission (only role-level waiter toggle for now)
