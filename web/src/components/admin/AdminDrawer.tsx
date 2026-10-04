@@ -16,6 +16,8 @@ type AdminDrawerProps = {
 export function AdminDrawer({ open, title, onClose, children, wide = false }: AdminDrawerProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -24,21 +26,24 @@ export function AdminDrawer({ open, title, onClose, children, wide = false }: Ad
     document.body.style.overflow = "hidden";
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
 
     const root = panelRef.current;
-    const focusable = root?.querySelector<HTMLElement>(
-      "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])",
-    );
+    // Prefer a form field; header Close is first in DOM and must not steal typing focus.
+    const focusable =
+      root?.querySelector<HTMLElement>(
+        "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])",
+      ) ?? root?.querySelector<HTMLElement>("button:not([disabled])");
     focusable?.focus();
 
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+    // Only when the drawer opens — not on every parent re-render / onClose identity change.
+  }, [open]);
 
   if (!open) return null;
 

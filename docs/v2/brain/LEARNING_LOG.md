@@ -1,5 +1,18 @@
 # MeelMate ERP V2 Learning Log
 
+## 2026-10-04 — AdminDrawer focus steal on typing
+
+- Bug: typing in drawer inputs (e.g. Add stock item → "beef") moved focus to Close.
+- Cause: `AdminDrawer` `useEffect` depended on `onClose`; unstable parent handlers re-ran the effect each keystroke and focused the first focusable (header Close).
+- Fix: effect depends only on `open`; `onClose` via ref for Escape; auto-focus prefers input/select/textarea over buttons.
+
+## 2026-10-04 — React Native POS Phase 1 (meelmate-app)
+
+- Sibling bare RN app (no Expo) in `meelmate-app/`: shop resolve + staff login + session stub.
+- Main build: Android flavor `hub`, enter shop code (`in.meelmate.pos`). White-label: flavor `shop`, bake `SHOP_CODE` → `in.meelmate.pos.<slug>` (flavor cannot be named `main` — clashes with `src/main`).
+- Same API as web POS: `GET /public/shops/<slug>/`, `POST /auth/login/` + `X-Tenant-Slug`, gate `billing.pos` via `/tenant/me/`.
+- Types: `docs/v2/types/pos-mobile.md`. Runbook: `meelmate-app/docs/PHASE1.md`.
+
 ## 2026-10-03 — Admin ↔ POS header switch (same token)
 
 - Admin topbar **POS** opens POS floor in a new tab (handoff / shared local session). Shown when `billing.pos` on.
