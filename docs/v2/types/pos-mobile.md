@@ -46,7 +46,15 @@ Also send `X-Request-ID` and `X-Branch-Id` when branch is known.
 
 1. **Shop code** — main build only; validates via public shops API
 2. **Login** — username + password; white-label shows baked shop chip
-3. **Home stub** — signed-in summary + logout (floor/ticket later)
+
+## Screens (Phase 2 — floor)
+
+3. **Floor** — `GET /tables/floor/`; tap free → `POST /orders/` with `table_id`; occupied opens ticket
+4. **Takeaway** — `POST /orders/` with `table_label`; list `GET /orders/?no_table=1&active=1`
+5. **Ticket stub** — loads `GET /orders/<id>/` (menu/pay later)
+6. **Account** — session summary + logout; optional change shop (hub build)
+
+Also on floor: branch picker, clock in/out (`/shifts/*`), today’s reservations, 8s poll.
 
 ## Build
 
@@ -55,6 +63,8 @@ Also send `X-Request-ID` and `X-Branch-Id` when branch is known.
 
 Env keys: `API_BASE_URL`, `SHOP_CODE`, `APP_DISPLAY_NAME`, `APP_ID`.
 
+Runbooks: `meelmate-app/docs/PHASE1.md`, `PHASE2.md`.
+
 ## Out of this slice
 
-Floor, ticket, pay, offline, print agent, iOS flavor schemes.
+Ticket menu/pay, offline, print agent, iOS flavor schemes.

@@ -14,6 +14,12 @@
 - Cause: `AdminDrawer` `useEffect` depended on `onClose`; unstable parent handlers re-ran the effect each keystroke and focused the first focusable (header Close).
 - Fix: effect depends only on `open`; `onClose` via ref for Escape; auto-focus prefers input/select/textarea over buttons.
 
+## 2026-10-04 — React Native POS Phase 2 floor (meelmate-app)
+
+- After login: Floor screen — tables grid, takeaway, reservations, branch picker, clock in/out, poll.
+- Tap table/takeaway opens Ticket stub (`GET /orders/<id>/`); full ticket menu/pay is next.
+- Runbook: `meelmate-app/docs/PHASE2.md`.
+
 ## 2026-10-04 — React Native POS Phase 1 (meelmate-app)
 
 - Sibling bare RN app (no Expo) in `meelmate-app/`: shop resolve + staff login + session stub.
