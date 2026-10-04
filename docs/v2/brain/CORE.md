@@ -109,7 +109,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Ticket lines: **− / +** qty on unbilled lines (`POST .../lines/<id>/quantity/`)
 - Demo seed: `manage.py bootstrap_pos_demo` → democafe / owner@democafe.test / pass12345
 - Slice 2: cash|upi|card pay, cancel ticket, fire-new pending lines
-- **Mobile:** sibling `meelmate-app/` — bare React Native (no Expo); Phases 1–3: login, floor/takeaway, ticket (menu/kitchen/bill/pay) (`docs/v2/types/pos-mobile.md`)
+- **Mobile:** sibling `meelmate-app/` — bare React Native (no Expo); Phases 1–4: login, floor, ticket, receipt (`docs/v2/types/pos-mobile.md`)
 - Shop setting `waiters_can_bill` (default on) — Admin → Staff; see `pos-permissions.md`
 
 ## Shop admin

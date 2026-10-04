@@ -42,6 +42,7 @@ Receipt {
 
 - POS `/receipt/[invoiceId]` — monospace slip layout + **Print** (`window.print`) + Back to floor
 - After bill+close → navigate here (not auto-jump to floor)
+- Mobile (`meelmate-app`): Receipt screen after pay+close + **Share** (plain text) + Back to floor
 
 ## Later (hardware)
 
