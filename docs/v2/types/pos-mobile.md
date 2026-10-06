@@ -65,13 +65,20 @@ Also send `X-Request-ID` and `X-Branch-Id` when branch is known.
 
 7. **Discount / service charge** — on open bill via `POST /billing/invoices/<id>/pricing/`  
 
+### Phase 6 — split bill
+
+8. **Split bill** — checkbox lines / Bill seat chips / Bill all  
+   - `POST /orders/<id>/bill/` with `{ line_ids? }` or `{ seat? }`  
+   - `POST /billing/invoices/<id>/discard/` for unpaid open bill  
+   - Pay+close one slice → bill remaining on same ticket  
+
 ## Build
 
 - Main: `npm run android:main` in `meelmate-app`  
 - Shop: `SHOP_CODE=<slug> npm run android:shop`  
 
-Runbooks: `meelmate-app/docs/PHASE1.md` … `PHASE5.md`.
+Runbooks: `meelmate-app/docs/PHASE1.md` … `PHASE6.md`.
 
 ## Out of this slice
 
-Offline queue, split-seat bill picker, thermal print-agent, iOS flavor schemes.
+Offline queue, thermal print-agent, iOS flavor schemes.

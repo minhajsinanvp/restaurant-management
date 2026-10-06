@@ -796,3 +796,9 @@
 - `{slug}.meelmate.in/` redirects to `/admin/login` (`web/src/middleware.ts` + HubLanding fallback).
 - Apex `meelmate.in/` stays the enquiry hub. Missing shops still show enquiry via login `useHostShopGate`.
 - `tenantBaseDomain` accepts hostname so middleware can resolve slug without `window`.
+
+## 2026-10-04 — POS mobile Phase 6 split bill
+
+- [CODE_FACT] `meelmate-app` TicketScreen: select unbilled lines → Bill selected (`line_ids`); Bill seat chips; Bill all; Discard unpaid bill.
+- After pay/close with remaining unbilled lines, stay on ticket and bill the next slice (same API as web `split-bill.md`).
+- Docs: `meelmate-app/docs/PHASE6.md`, `docs/v2/types/pos-mobile.md` Phase 6.
