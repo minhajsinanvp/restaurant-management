@@ -63,7 +63,7 @@ export function ShopEnquiryForm({
       <div className={branded ? "admin-login-form" : undefined}>
         {branded ? (
           <>
-            <span className="login-form-kicker">ENQUIRY SENT</span>
+            <span className="login-form-kicker">Sent</span>
             <h2>Thanks — we got it.</h2>
             <p className="login-intro">
               Our team will reach out about <strong>{slugValue}</strong>.meelmate.in
@@ -88,8 +88,8 @@ export function ShopEnquiryForm({
     <form className={formClass} onSubmit={onSubmit} aria-busy={busy}>
       {variant === "hub" ? (
         <>
-          <span className="login-form-kicker">GET STARTED</span>
-          <h2>Request your shop.</h2>
+          <span className="login-form-kicker">New shop</span>
+          <h2>Request your shop</h2>
           <p className="login-intro">
             Tell us about your restaurant. We will set up your MeelMate workspace
             and reply soon.
