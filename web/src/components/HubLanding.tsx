@@ -71,16 +71,16 @@ export function HubLanding() {
         <nav className="mm-nav" aria-label="Main navigation">
           <a href="#modules">What’s inside</a>
           <a href="#workflow">How it works</a>
-          <Link href="/admin/login">Shop login</Link>
-          <a className="mm-button mm-button-primary" href="#enquiry">Request a shop</a>
+          <Link className="mm-attn" href="/admin/login">Shop login</Link>
+          <a className="mm-button mm-button-primary mm-attn" href="#enquiry">Request a shop</a>
         </nav>
         <details className="mm-mobile-nav">
           <summary>Menu</summary>
           <nav aria-label="Mobile navigation">
             <a href="#modules">What’s inside</a>
             <a href="#workflow">How it works</a>
-            <Link href="/admin/login">Shop login</Link>
-            <a href="#enquiry">Request a shop</a>
+            <Link className="mm-attn" href="/admin/login">Shop login</Link>
+            <a className="mm-attn" href="#enquiry">Request a shop</a>
           </nav>
         </details>
         </div>
@@ -89,13 +89,17 @@ export function HubLanding() {
       <main>
         <section className="mm-hero mm-container" aria-labelledby="hero-title">
           <div className="mm-hero-copy">
-            <h1 id="hero-title">Billing, kitchen, and stock in one shop.</h1>
+            <h1 id="hero-title">
+              <span className="mm-hero-line">Billing, kitchen,</span>
+              <span className="mm-hero-line">and stock</span>
+              <span className="mm-hero-line mm-hero-hit">in one shop.</span>
+            </h1>
             <p>
               MeelMate is the workspace for a café or restaurant. Orders, the kitchen
               board, the menu, tables, staff shifts, and reports stay together.
             </p>
             <div className="mm-hero-actions">
-              <a className="mm-button mm-button-primary" href="#enquiry">Request a shop</a>
+              <a className="mm-button mm-button-primary mm-attn" href="#enquiry">Request a shop</a>
               <a className="mm-button mm-button-secondary" href="#modules">What’s inside</a>
             </div>
           </div>
@@ -103,8 +107,8 @@ export function HubLanding() {
           <figure className="mm-hero-art">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/brand/landing/admin.jpg"
-              alt="Shop admin dashboard with today’s sales and recent bills"
+              src="/brand/landing/admin.jpg?v=4"
+              alt="Shop admin dashboard with the sidebar menu, sales cards, and recent bills"
               width={1600}
               height={1018}
             />
