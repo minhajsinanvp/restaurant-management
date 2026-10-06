@@ -22,21 +22,21 @@ const steps = [
     title: "Take the order",
     description: "Tap the items on a phone or tablet. The order stays with the table or the takeaway.",
     image: "/brand/landing/pos.jpg",
-    alt: "POS floor with tables marked free, occupied, or reserved",
+    alt: "POS order screen with the menu and the table ticket",
   },
   {
     number: "2",
     title: "Kitchen sees it",
     description: "The same order shows on the kitchen tablet until the plate is ready.",
     image: "/brand/landing/kds.jpg",
-    alt: "Kitchen display with orders to mark ready or served",
+    alt: "Kitchen tickets with items to mark ready or served",
   },
   {
     number: "3",
     title: "Bill and close",
     description: "Finish the bill, then check reports, stock, and the shift.",
     image: "/brand/landing/bill.jpg",
-    alt: "Bill for a table with the total and take payment",
+    alt: "Bill with cash, UPI, and card payment",
   },
 ];
 
@@ -152,10 +152,12 @@ export function HubLanding() {
           <ol className="mm-steps">
             {steps.map((step) => (
               <li key={step.number}>
+                <div className="mm-step-title">
+                  <span>{step.number}</span>
+                  <h3>{step.title}</h3>
+                </div>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={step.image} alt={step.alt} width={1600} height={1018} />
-                <span>{step.number}</span>
-                <h3>{step.title}</h3>
+                <img src={`${step.image}?v=3`} alt={step.alt} width={1600} height={1000} />
                 <p>{step.description}</p>
               </li>
             ))}

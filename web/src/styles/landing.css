@@ -226,24 +226,31 @@
 
 .mm-landing .mm-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: 1fr;
+  gap: 2.4rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .mm-landing .mm-steps li { min-width: 0; }
-.mm-landing .mm-steps img { margin-bottom: 0.85rem; }
+.mm-landing .mm-steps img { margin: 0.75rem 0 0.7rem; }
+.mm-landing .mm-step-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  margin: 0;
+}
 .mm-landing .mm-steps span {
   font-family: var(--mm-display);
-  font-size: 2rem;
+  font-size: 1.55rem;
   font-weight: 700;
   line-height: 1;
   color: var(--mm-stamp);
+  flex: 0 0 auto;
 }
 .mm-landing .mm-steps h3 {
-  margin: 0.7rem 0 0.4rem;
-  font-size: 1.55rem;
+  margin: 0;
+  font-size: 1.45rem;
 }
 .mm-landing .mm-steps p {
   max-width: 28ch;
@@ -409,7 +416,7 @@
   .mm-landing .mm-note > .mm-container { grid-template-columns: 1fr; }
   .mm-landing .mm-module-grid { grid-template-columns: 1fr; }
   .mm-landing .mm-module-card:nth-child(even) { padding-left: 0; }
-  .mm-landing .mm-steps { grid-template-columns: 1fr; }
+  .mm-landing .mm-steps { gap: 2rem; }
   .mm-landing .mm-enquiry > .mm-container { grid-template-columns: 1fr; }
 }
 
