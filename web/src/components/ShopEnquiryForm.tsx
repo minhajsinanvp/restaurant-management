@@ -125,7 +125,7 @@ export function ShopEnquiryForm({
             id="enq-slug"
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
-            placeholder="e.g. mycafe"
+            placeholder="e.g. democafe"
             autoCapitalize="none"
             spellCheck={false}
             autoComplete="organization"
@@ -139,6 +139,7 @@ export function ShopEnquiryForm({
           id="enq-business"
           value={businessName}
           onChange={(e) => setBusinessName(e.target.value)}
+          placeholder="e.g. Demo Cafe"
           required
           autoComplete="organization"
         />
@@ -149,6 +150,7 @@ export function ShopEnquiryForm({
           id="enq-contact"
           value={contactName}
           onChange={(e) => setContactName(e.target.value)}
+          placeholder="e.g. Meera Nair"
           required
           autoComplete="name"
         />
@@ -160,6 +162,7 @@ export function ShopEnquiryForm({
           type="tel"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
+          placeholder="e.g. 98470 12345"
           required
           autoComplete="tel"
         />
@@ -171,6 +174,7 @@ export function ShopEnquiryForm({
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          placeholder="e.g. hello@democafe.in"
           autoComplete="email"
         />
       </div>
@@ -180,6 +184,7 @@ export function ShopEnquiryForm({
           id="enq-message"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
+          placeholder="e.g. Lunch and dinner, one counter and a kitchen tablet"
           rows={3}
         />
       </div>

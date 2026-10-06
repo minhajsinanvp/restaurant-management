@@ -320,6 +320,11 @@
   font-size: 1rem;
 }
 .mm-landing .mm-enquiry-card .field textarea { min-height: 88px; resize: vertical; }
+.mm-landing .mm-enquiry-card .field input::placeholder,
+.mm-landing .mm-enquiry-card .field textarea::placeholder {
+  color: #5f7368;
+  opacity: 1;
+}
 .mm-landing .mm-enquiry-card .field input:focus,
 .mm-landing .mm-enquiry-card .field textarea:focus {
   border-color: var(--mm-maroon);
