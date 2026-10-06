@@ -122,12 +122,14 @@
 }
 .mm-landing .mm-hero-art { margin: 0; }
 .mm-landing .mm-hero-art img,
-.mm-landing .mm-steps img,
-.mm-landing .mm-note img {
+.mm-landing .mm-steps img {
   display: block;
   width: 100%;
   height: auto;
-  background: var(--mm-bill);
+  background: #12140f;
+  border: 1px solid var(--mm-line);
+  border-radius: 10px;
+  box-shadow: 0 18px 40px rgba(23, 67, 48, 0.14);
 }
 .mm-landing .mm-hero h1 {
   margin: 0 0 1.1rem;
@@ -206,7 +208,7 @@
   list-style: none;
 }
 .mm-landing .mm-steps li { min-width: 0; }
-.mm-landing .mm-steps img { margin-bottom: 0.85rem; aspect-ratio: 1; object-fit: cover; }
+.mm-landing .mm-steps img { margin-bottom: 0.85rem; }
 .mm-landing .mm-steps span {
   font-family: var(--mm-display);
   font-size: 2rem;
@@ -230,10 +232,8 @@
   background: var(--mm-bill);
 }
 .mm-landing .mm-note > .mm-container {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: clamp(1.5rem, 4vw, 3rem);
-  align-items: center;
+  display: block;
+  max-width: 40rem;
 }
 .mm-landing .mm-note h2 {
   margin: 0 0 0.55rem;

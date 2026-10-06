@@ -21,22 +21,22 @@ const steps = [
     number: "1",
     title: "Take the order",
     description: "Tap the items on a phone or tablet. The order stays with the table or the takeaway.",
-    image: "/brand/landing/order.jpg",
-    alt: "A hand holding a phone beside a dosa, with a simple order screen",
+    image: "/brand/landing/pos.jpg",
+    alt: "POS floor with tables marked free, occupied, or reserved",
   },
   {
     number: "2",
     title: "Kitchen sees it",
     description: "The same order shows on the kitchen tablet until the plate is ready.",
-    image: "/brand/landing/kitchen.jpg",
-    alt: "A cook plating rice and fish curry beside a tablet showing the order",
+    image: "/brand/landing/kds.jpg",
+    alt: "Kitchen display with orders to mark ready or served",
   },
   {
     number: "3",
     title: "Bill and close",
     description: "Finish the bill, then check reports, stock, and the shift.",
     image: "/brand/landing/bill.jpg",
-    alt: "A waiter handing the bill to a guest",
+    alt: "Bill for a table with the total and take payment",
   },
 ];
 
@@ -103,10 +103,10 @@ export function HubLanding() {
           <figure className="mm-hero-art">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/brand/landing/counter.jpg"
-              alt="A waiter taking an order on a tablet at a table with Kerala meals"
-              width={1200}
-              height={900}
+              src="/brand/landing/admin.jpg"
+              alt="Shop admin dashboard with today’s sales and recent bills"
+              width={1600}
+              height={1018}
             />
           </figure>
         </section>
@@ -149,7 +149,7 @@ export function HubLanding() {
             {steps.map((step) => (
               <li key={step.number}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={step.image} alt={step.alt} width={800} height={800} />
+                <img src={step.image} alt={step.alt} width={1600} height={1018} />
                 <span>{step.number}</span>
                 <h3>{step.title}</h3>
                 <p>{step.description}</p>
@@ -167,13 +167,6 @@ export function HubLanding() {
                 your team already carries. Orders, shifts, and stock stay in one place.
               </p>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/brand/landing/stock.jpg"
-              alt="A person checking jars in the stockroom, with the dining room through the door"
-              width={1200}
-              height={900}
-            />
           </div>
         </section>
 
