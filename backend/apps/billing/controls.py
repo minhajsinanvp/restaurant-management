@@ -34,23 +34,67 @@ def _actor(request):
     return user if user is not None and user.is_authenticated else None
 
 
+def discount_needs_approval(before: dict, after: dict) -> bool:
+    """
+    Approval follows the *configured* discount, not the amount it computes to today
+    (discounts.md):
+
+    * switching to a different non-``none`` discount type (none→fixed, fixed→percent …), or
+    * raising ``discount_value`` within the same type
+
+    needs ``Approval.DISCOUNT`` for the new configured value. Removing or lowering a
+    discount, or changing only the reason, is free. A fixed discount is approved for its
+    full value even when it exceeds the current bill; a percent approval approves the
+    percentage (its amount grows with the bill by design).
+    """
+    new_type = after.get("discount_type") or "none"
+    if new_type == Invoice.ChargeType.NONE:
+        return False
+    old_type = before.get("discount_type") or "none"
+    if new_type != old_type:
+        return True
+    return Decimal(after.get("discount_value") or "0") > Decimal(before.get("discount_value") or "0")
+
+
 def guard_and_audit_pricing(request, invoice: Invoice, before: dict) -> None:
     """
     Call inside the same transaction as ``set_invoice_pricing``.
 
-    A discount that is added or increased (by computed amount) needs a reason and
-    ``Approval.DISCOUNT`` — raising here rolls the change back. Removing/reducing a
-    discount or removing service charge needs no approval. Every change is audited.
+    A discount that is added, switched to another type or whose configured value goes up
+    needs a reason and ``Approval.DISCOUNT`` bound to this invoice and covering the new
+    ``discount_value`` (unit ``percent`` for percent discounts, ``money`` for fixed) —
+    raising here rolls the change back. Every change is audited; approved changes record
+    ``approved_discount`` {type, value, approved_by}.
     """
     after = pricing_snapshot(invoice)
     if after == before:
         return
     approver = None
-    if Decimal(after["discount_amount"] or "0") > Decimal(before["discount_amount"] or "0"):
+    if discount_needs_approval(before, after):
         if not (invoice.discount_reason or "").strip():
             raise ValidationError({"discount_reason": ["A reason is required for a discount."]})
-        approver = consume_manager_approval(request, Approval.DISCOUNT)
+        is_percent = invoice.discount_type == Invoice.ChargeType.PERCENT
+        approver = consume_manager_approval(
+            request,
+            Approval.DISCOUNT,
+            object_id=invoice.id,
+            amount=invoice.discount_value,
+            amount_unit="percent" if is_percent else "money",
+        )
     changed = [f for f in _PRICING_FIELDS if before.get(f) != after.get(f)]
+    payload = {
+        "number": invoice.number,
+        "changed": changed,
+        "before": {f: before[f] for f in changed},
+        "after": {f: after[f] for f in changed},
+        "approved_by": str(approver.id) if approver else "",
+    }
+    if approver is not None:
+        payload["approved_discount"] = {
+            "type": invoice.discount_type,
+            "value": str(invoice.discount_value),
+            "approved_by": str(approver.id),
+        }
     record_audit(
         action="invoice.pricing",
         tenant=invoice.tenant,
@@ -58,14 +102,68 @@ def guard_and_audit_pricing(request, invoice: Invoice, before: dict) -> None:
         object_type="Invoice",
         object_id=str(invoice.id),
         request_id=getattr(request, "request_id", "") or "",
-        payload={
-            "number": invoice.number,
-            "changed": changed,
-            "before": {f: before[f] for f in changed},
-            "after": {f: after[f] for f in changed},
-            "approved_by": str(approver.id) if approver else "",
-        },
+        payload=payload,
     )
+
+
+RECEIPT_ORIGINAL_ACTION = "invoice.receipt_original"
+
+
+def receipt_original_issued(invoice: Invoice) -> bool:
+    """
+    Read-only: has the clean ORIGINAL of this bill already been issued? (no migration)
+
+    Open bills are pre-bills (never). For a CLOSED bill: ``reprint_count > 0``; or a BILL
+    print job for it with status ``printed`` (the agent printed the original); or an
+    earlier ``POST …/receipt/print/`` claimed it (audit marker ``invoice.receipt_original``).
+    """
+    if invoice.status != Invoice.Status.CLOSED:
+        return False
+    if invoice.reprint_count > 0:
+        return True
+    from apps.audit.models import AuditLog
+    from apps.printjobs.models import PrintJob
+
+    if PrintJob.objects.filter(
+        tenant_id=invoice.tenant_id,
+        invoice_id=invoice.id,
+        kind=PrintJob.Kind.BILL,
+        status=PrintJob.Status.PRINTED,
+    ).exists():
+        return True
+    return AuditLog.objects.filter(
+        tenant_id=invoice.tenant_id,
+        action=RECEIPT_ORIGINAL_ACTION,
+        object_type="Invoice",
+        object_id=str(invoice.id),
+    ).exists()
+
+
+def claim_receipt_original(request, invoice: Invoice) -> bool:
+    """
+    Claim the ORIGINAL for a browser print. Returns ``True`` when this call claimed it,
+    ``False`` when it was already issued (caller must treat the copy as DUPLICATE).
+    Serialised by a row lock on the invoice so two devices cannot both claim. Open bills
+    are never claimed (returns ``False``; they print as pre-bills).
+    """
+    if invoice.status != Invoice.Status.CLOSED:
+        return False
+    from django.db import transaction
+
+    with transaction.atomic():
+        locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
+        if receipt_original_issued(locked):
+            return False
+        record_audit(
+            action=RECEIPT_ORIGINAL_ACTION,
+            tenant=invoice.tenant,
+            actor=_actor(request),
+            object_type="Invoice",
+            object_id=str(invoice.id),
+            request_id=getattr(request, "request_id", "") or "",
+            payload={"number": invoice.number},
+        )
+    return True
 
 
 def audit_payment(request, invoice: Invoice, payment: Payment | None) -> None:

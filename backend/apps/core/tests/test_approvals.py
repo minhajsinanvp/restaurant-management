@@ -64,3 +64,79 @@ class ManagerApprovalTests(TestCase):
         )
         with self.assertRaises(ValueError):
             set_manager_pin(user=mgr, pin="4321")
+
+
+class ApprovalBindingTests(TestCase):
+    """Tokens bound to a target object and an approved ceiling (manager-approval.md)."""
+
+    setUp = ManagerApprovalTests.setUp
+
+    def _bound(self, action=Approval.REFUND, **binding):
+        res = self.client.post(
+            "/api/v1/auth/manager-approval/",
+            {"pin": "4321", "action": action, **binding},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()["data"]
+
+    def _consume_bound(self, token, action=Approval.REFUND, **kw):
+        req = APIRequestFactory().post("/x", HTTP_X_MANAGER_APPROVAL=token)
+        req.user = self.cashier
+        req.tenant = self.tenant
+        return consume_manager_approval(req, action, **kw)
+
+    def test_response_echoes_binding(self):
+        data = self._bound(object_type="Invoice", object_id="bill-a", amount="50")
+        self.assertEqual(data["object_id"], "bill-a")
+        self.assertEqual(data["amount"], "50")
+        self.assertEqual(data["amount_unit"], "money")
+
+    def test_token_for_object_a_rejected_on_b_and_not_burned(self):
+        token = self._bound(object_type="Invoice", object_id="bill-a")["approval_token"]
+        with self.assertRaises(ManagerApprovalRequired):
+            self._consume_bound(token, object_id="bill-b")
+        self.assertEqual(self._consume_bound(token, object_id="bill-a"), self.owner)
+
+    def test_unbound_token_rejected_where_binding_required(self):
+        token = self._bound()["approval_token"]
+        with self.assertRaises(ManagerApprovalRequired):
+            self._consume_bound(token, object_id="bill-a")
+
+    def test_amount_ceiling(self):
+        token = self._bound(object_id="bill-a", amount="50.00")["approval_token"]
+        with self.assertRaises(ManagerApprovalRequired):
+            self._consume_bound(token, object_id="bill-a", amount="5000")
+        self.assertEqual(self._consume_bound(token, object_id="bill-a", amount="49.50"), self.owner)
+
+    def test_amount_unit_must_match(self):
+        token = self._bound(
+            action=Approval.DISCOUNT, object_id="bill-a", amount="10", amount_unit="money"
+        )["approval_token"]
+        with self.assertRaises(ManagerApprovalRequired):
+            self._consume_bound(
+                token, action=Approval.DISCOUNT, object_id="bill-a", amount="10",
+                amount_unit="percent",
+            )
+
+    def test_token_without_amount_rejected_when_amount_required(self):
+        token = self._bound(object_id="bill-a")["approval_token"]
+        with self.assertRaises(ManagerApprovalRequired):
+            self._consume_bound(token, object_id="bill-a", amount="1")
+
+    def test_bad_amount_or_unit_400(self):
+        for body in ({"amount": "abc"}, {"amount": "-1"}, {"amount": "5", "amount_unit": "kg"}):
+            res = self.client.post(
+                "/api/v1/auth/manager-approval/",
+                {"pin": "4321", "action": Approval.REFUND, **body},
+                format="json",
+            )
+            self.assertEqual(res.status_code, 400, body)
+
+    def test_manager_self_approves_any_binding(self):
+        req = APIRequestFactory().post("/x")
+        req.user = self.owner
+        req.tenant = self.tenant
+        self.assertEqual(
+            consume_manager_approval(req, Approval.REFUND, object_id="x", amount="9999"), self.owner
+        )

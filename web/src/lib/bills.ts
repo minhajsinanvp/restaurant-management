@@ -115,6 +115,7 @@ export type CreditNoteReceipt = {
   supplier: {
     legal_name?: string;
     trade_name?: string;
+    branch_name?: string;
     gstin?: string;
     fssai_license?: string;
     state_code?: string;
@@ -127,6 +128,9 @@ export type CreditNoteReceipt = {
     pincode?: string;
   };
   buyer: { name?: string; gstin?: string; phone?: string; address?: string; place_of_supply_state?: string };
+  /** Original invoice's frozen place of supply (null for non-INR shops). */
+  place_of_supply?: { state_code: string; state_name: string } | null;
+  inter_state?: boolean;
   reason_label: string;
   reason_note: string;
   refund_method: RefundMethod;
@@ -209,6 +213,28 @@ export function getBill(api: ApiFn, id: string): Promise<Bill> {
 
 export function getInvoiceCredit(api: ApiFn, id: string): Promise<InvoiceCredit> {
   return api<InvoiceCredit>(`/billing/invoices/${id}/credit-notes/`);
+}
+
+const JUST_REPRINTED_KEY = "meelmate.bill.just-reprinted";
+
+/** Bills → receipt hand-off: the receipt page may print this reprint once, no 2nd PIN. */
+export function markJustReprinted(id: string): void {
+  try {
+    window.sessionStorage.setItem(JUST_REPRINTED_KEY, id);
+  } catch {
+    /* convenience only: without it the receipt page asks to reprint again */
+  }
+}
+
+/** True (once) when `id` was just reprinted from bill history in this tab. */
+export function consumeJustReprinted(id: string): boolean {
+  try {
+    if (window.sessionStorage.getItem(JUST_REPRINTED_KEY) !== id) return false;
+    window.sessionStorage.removeItem(JUST_REPRINTED_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function reprintBill(api: ApiFn, id: string, headers: Record<string, string>) {

@@ -221,11 +221,21 @@ def cancel_order(
             "name_snapshot", "quantity", "status"
         )
     )
+    fired_lines = list(  # kitchen already has these → CANCEL KOT (print-jobs.md)
+        order.lines.filter(
+            status__in=[OrderLine.Status.PREPARING, OrderLine.Status.READY, OrderLine.Status.SERVED]
+        )
+    )
     order.status = Order.Status.CANCELLED
     order.save(update_fields=["status", "updated_at"])
     # Free soft-reserved stock: void active lines so they no longer reserve
     order.lines.exclude(status=OrderLine.Status.VOID).update(
         status=OrderLine.Status.VOID, void_reason=reason or "Order cancelled"
+    )
+    from apps.printjobs.services import enqueue_cancel_kot_if_fired
+
+    enqueue_cancel_kot_if_fired(
+        tenant=tenant, order=order, lines=fired_lines, reason=reason or "Order cancelled"
     )
     release_table_if_idle(tenant=tenant, table=order.table)
 
@@ -259,8 +269,10 @@ def set_line_status(
 ) -> OrderLine:
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
-    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
-        raise ValueError("Order is closed for kitchen updates")
+    # A billed (paid) order stays on the KDS until its lines are served — pay-first
+    # cafés close the bill before the food is ready (kds.md).
+    if line.order.status == Order.Status.CANCELLED:
+        raise ValueError("Order is cancelled")
     if status == OrderLine.Status.VOID:
         raise ValueError("Use void endpoint with a reason")
     if status not in OrderLine.Status.values:
@@ -300,6 +312,15 @@ def void_order_line(
     line.void_reason = reason[:255]
     line.save(update_fields=["status", "void_reason", "updated_at"])
     _refresh_order_status_from_lines(line.order)
+    from apps.printjobs.services import enqueue_cancel_kot_if_fired
+
+    enqueue_cancel_kot_if_fired(
+        tenant=tenant,
+        order=line.order,
+        lines=[line],
+        was_status={line.id: was_status},
+        reason=line.void_reason,
+    )
 
     from apps.audit.services import record_audit
 
@@ -337,12 +358,30 @@ def set_line_seat(*, tenant: Tenant, line: OrderLine, seat: str) -> OrderLine:
 
 
 @transaction.atomic
+def line_qty_change_needs_approval(line: OrderLine, quantity: Decimal) -> bool:
+    """
+    Lowering qty on a line already fired to the kitchen is a partial void: it needs
+    ``Approval.VOID_LINE`` + a reason (manager-approval.md). Increases and pending-line
+    changes are free.
+    """
+    return Decimal(str(quantity)) < line.quantity and line_needs_void_approval(line)
+
+
+@transaction.atomic
 def set_line_quantity(
-    *, tenant: Tenant, line: OrderLine, quantity: Decimal
+    *,
+    tenant: Tenant,
+    line: OrderLine,
+    quantity: Decimal,
+    reason: str = "",
+    actor=None,
+    approved_by=None,
+    request_id: str = "",
 ) -> OrderLine:
-    """Change qty on an unbilled active line (POS +/-)."""
+    """Change qty on an unbilled active line (POS +/-). Fired-line decreases: see above."""
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
+    line = OrderLine.objects.select_for_update().select_related("order").get(pk=line.pk)
     if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
         raise ValueError("Order is closed")
     if line.status == OrderLine.Status.VOID:
@@ -355,14 +394,45 @@ def set_line_quantity(
     if qty == line.quantity:
         return line
 
+    needs_approval = line_qty_change_needs_approval(line, qty)
+    reason = (reason or "").strip()
+    if needs_approval:
+        if len(reason) < 3:
+            raise ValueError("reason required (min 3 characters) to reduce a fired line")
+        if approved_by is None:
+            raise ValueError("Manager approval required to reduce a fired line")
+
     assert_menu_qty_available(
         tenant=tenant,
         menu_item=line.menu_item,
         quantity=qty,
         exclude_order_line_ids={line.id},
     )
+    before_qty = line.quantity
     line.quantity = qty
     line.save(update_fields=["quantity", "updated_at"])
+
+    if needs_approval:
+        from apps.audit.services import record_audit
+
+        record_audit(
+            action="order.line.quantity_decrease",
+            tenant=tenant,
+            actor=actor,
+            object_type="OrderLine",
+            object_id=str(line.id),
+            request_id=request_id or "",
+            payload={
+                "order_id": str(line.order_id),
+                "name": line.name_snapshot,
+                "before_quantity": str(before_qty),
+                "after_quantity": str(qty),
+                "voided_quantity": str(before_qty - qty),
+                "reason": reason[:255],
+                "status": line.status,
+                "approved_by": str(approved_by.id),
+            },
+        )
     return line
 
 
@@ -377,9 +447,15 @@ def create_invoice_from_order(
     filter_by_seat: bool = False,
     client_uuid: UUID | None = None,
 ) -> Order:
-    """Create invoice from unbilled lines. Partial bill when line_ids/seat given."""
+    """Create invoice from unbilled lines. Partial bill when line_ids/seat given.
+
+    The order row is locked (``select_for_update``) and every check — status,
+    ``client_uuid`` replay, unbilled lines — runs inside the lock, so two concurrent
+    bill calls can never put the same lines on two invoices.
+    """
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
+    order = Order.objects.select_for_update().get(pk=order.pk, tenant=tenant)
     if order.status == Order.Status.CANCELLED:
         raise ValueError("Cannot bill cancelled order")
     if order.status == Order.Status.BILLED:
@@ -409,7 +485,11 @@ def create_invoice_from_order(
     if filter_by_seat:
         qs = qs.filter(seat=(seat or "").strip()[:32])
 
-    lines = list(qs.select_related("menu_item", "menu_item__tax_profile", "variant"))
+    lines = list(
+        qs.select_related("menu_item", "menu_item__tax_profile", "variant").order_by(
+            "created_at", "id"
+        )
+    )
     if not lines:
         raise ValueError("No billable lines for selection")
 

@@ -24,6 +24,11 @@ KdsApp {
    - Bump line: `POST /api/v1/orders/lines/<id>/status/` `{ status }`
    - Flow: `preparing` → `ready` → `served`
    - Hide `void` / ignore already `served` on board (optional show served dimmed)
+   - **Tickets stay until served.** The queue returns every non-cancelled order that has a fired line
+     (`preparing` / `ready`), **regardless of bill status** — plus `in_kitchen`/`ready` orders. A pay-first
+     café's ticket (bill closed → order `billed`) stays on the board until each line is bumped to `served`
+     or voided. The board labels a billed order "paid".
+   - Line bumps are allowed on `billed` orders; only `cancelled` orders refuse (`400 order_error`).
 3. **Account** — self-serve change password (`/auth/password/`)
 
 ## Session

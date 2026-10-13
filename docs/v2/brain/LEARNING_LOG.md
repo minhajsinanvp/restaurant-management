@@ -847,3 +847,16 @@
 - [CODE_FACT] QR encoder is in-house `web/src/lib/qr.ts` (no dependency).
 - [WORKAROUND] Web container is a production image — UI changes need `docker compose up -d --build web`.
 - Open: print-agent ESC/POS layout still old; KDS hides tickets once bill closes; discard-needs-PIN friction.
+
+## 2026-10-14 — Review fixes round (agents F, G, H)
+
+- [DECISION] Place of supply for restaurant service = the outlet (IGST Act §12(4)); buyer GSTIN never switches to IGST; only an explicit `place_of_supply_state` override does.
+- [DECISION] Approval tokens are bound to object (+ amount/unit for refund & discount); mismatched token is not consumed; refund approval checked after the credit-note total is computed, inside the transaction.
+- [DECISION] Discount approval covers the configured value (fixed or percent); percent approval approves the percentage.
+- [DECISION] Lowering qty on a fired line = void → `void_line` PIN + reason (online-only path).
+- [DECISION] `GET …/receipt/` is read-only; `POST …/receipt/print/` claims the original once; later prints go via `/reprint/` (DUPLICATE). A `printed` agent BILL job counts as original issued.
+- [DECISION] Discard needs no PIN (audited); KDS shows lines until served even after the bill closes.
+- [CODE_FACT] Numbers stay ≤ 16 chars: widen counter past 9999, shorten prefix (drop dash, then trim series). Branch series chosen under a tenant-row lock. Legacy pre-numbered bills renumbered at close unless kind/series/FY already match (`invoice.renumbered` audit).
+- [CODE_FACT] `create_invoice_from_order` locks the order row (concurrent bill calls → one invoice).
+- [CODE_FACT] Print agent 0.3.0: layout built once → ESC/POS or text preview (`--preview`); 58mm=32 cols, 80mm=48; native `GS ( k` QR; job kinds `credit_note`, `z_report`; KOT payload `kot_type new|addon|cancel`.
+- [WORKAROUND] Handoff redeem keeps one in-flight promise and replaces any stored session (StrictMode double effect showed the old user).

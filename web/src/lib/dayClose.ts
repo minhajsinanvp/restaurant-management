@@ -111,6 +111,8 @@ export type ZReportSummary = {
   number: number;
   business_date: string;
   branch: { id: string; code: string; name: string };
+  /** Shop currency frozen with the Z report — format money with it. */
+  currency_code: string;
   created_at: string;
   summary: {
     net_sales: string;

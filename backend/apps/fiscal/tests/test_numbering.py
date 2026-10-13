@@ -46,6 +46,57 @@ class NumberingTests(FiscalFixture, TestCase):
         self.assertEqual(longest, "KOCH-CN2627-9999")
         self.assertLessEqual(len(longest), 16)
 
+    def test_every_series_fits_16_chars_at_any_width(self):
+        """Rule 46(b): ≤ 16 chars for every kind × series, including the 10000th+ number."""
+        for kind in (DocKind.INVOICE, DocKind.BILL_OF_SUPPLY, DocKind.CREDIT_NOTE):
+            for series in ("", "K", "KO", "KOC", "KOCH", "KOC1"):
+                for value in (1, 9999, 10000, 99999, 100000, 999999, 1000000):
+                    number = format_number(
+                        doc_kind=kind, series=series, financial_year="2627", value=value
+                    )
+                    self.assertLessEqual(len(number), 16, number)
+                    self.assertTrue(number.endswith(f"2627-{value:04d}"), number)
+        # 10000th branch credit note: drop the series dash, never the counter.
+        self.assertEqual(
+            format_number(
+                doc_kind=DocKind.CREDIT_NOTE, series="KOCH", financial_year="2627", value=10000
+            ),
+            "KOCHCN2627-10000",
+        )
+        self.assertEqual(
+            format_number(
+                doc_kind=DocKind.BILL_OF_SUPPLY, series="KOCH", financial_year="2627", value=100000
+            ),
+            "KOCBS2627-100000",
+        )
+        # Tax invoices keep the normal form far longer.
+        self.assertEqual(
+            format_number(doc_kind=DocKind.INVOICE, series="KOCH", financial_year="2627", value=10000),
+            "KOCH-2627-10000",
+        )
+
+    def test_counter_continues_past_9999_on_branch_credit_notes(self):
+        PlanFeature.objects.update_or_create(
+            plan=self.tenant.plan, feature_key="tenant.branches", defaults={"enabled": True}
+        )
+        self.tenant.gstin = "32AAAAA0000A1Z5"
+        self.tenant.save(update_fields=["gstin"])
+        kochi = create_branch(tenant=self.tenant, code="kochi", name="Kochi")
+        kochi.gstin = "32BBBBB1111B1Z5"
+        kochi.save(update_fields=["gstin"])
+        with transaction.atomic():
+            first = next_document_number(
+                tenant=self.tenant, doc_kind=DocKind.CREDIT_NOTE, branch=kochi
+            )
+            DocumentSequence.objects.filter(pk__isnull=False, series="KOCH").update(next_value=9999)
+            a = next_document_number(tenant=self.tenant, doc_kind=DocKind.CREDIT_NOTE, branch=kochi)
+            b = next_document_number(tenant=self.tenant, doc_kind=DocKind.CREDIT_NOTE, branch=kochi)
+        self.assertEqual(first.number, f"KOCH-CN{self.fy}-0001")
+        self.assertEqual(a.number, f"KOCH-CN{self.fy}-9999")
+        self.assertEqual(b.number, f"KOCHCN{self.fy}-10000")
+        self.assertEqual(len(b.number), 16)
+        self.assertEqual(b.series, "KOCH")
+
     def test_requires_transaction(self):
         from types import SimpleNamespace
         from unittest import mock
@@ -85,6 +136,36 @@ class NumberingTests(FiscalFixture, TestCase):
         close_invoice(tenant=self.tenant, invoice=legacy)
         legacy.refresh_from_db()
         self.assertEqual(legacy.number, f"{self.fy}-0041")
+
+    def test_legacy_number_from_earlier_fy_is_renumbered_at_close(self):
+        from apps.audit.models import AuditLog
+
+        legacy = self.open_bill()
+        Invoice.objects.filter(pk=legacy.pk).update(number="2425-0007")
+        legacy.refresh_from_db()
+        record_payment(tenant=self.tenant, invoice=legacy, method="cash", amount=legacy.total)
+        close_invoice(tenant=self.tenant, invoice=legacy)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.number, f"{self.fy}-0001")
+        self.assertEqual(legacy.financial_year, self.fy)
+        self.assertIn("Legacy ref 2425-0007", legacy.notes)
+        log = AuditLog.objects.get(action="invoice.renumbered", object_id=str(legacy.pk))
+        self.assertEqual(log.payload["old_number"], "2425-0007")
+        self.assertEqual(log.payload["new_number"], legacy.number)
+
+    def test_legacy_number_of_wrong_kind_is_renumbered(self):
+        legacy = self.open_bill()
+        # Numbered as a tax invoice, but the shop is now composition → bill of supply.
+        Invoice.objects.filter(pk=legacy.pk).update(number=f"{self.fy}-0003")
+        self.tenant.tax_regime = "composition"
+        self.tenant.save(update_fields=["tax_regime"])
+        from apps.billing.services import recalculate_invoice
+
+        legacy = recalculate_invoice(Invoice.objects.get(pk=legacy.pk))
+        record_payment(tenant=self.tenant, invoice=legacy, method="cash", amount=legacy.total)
+        close_invoice(tenant=self.tenant, invoice=legacy)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.number, f"BS{self.fy}-0001")
 
     def test_branch_with_own_gstin_gets_own_series(self):
         PlanFeature.objects.update_or_create(
@@ -190,6 +271,39 @@ class ConcurrentNumberingTests(FiscalFixture, TransactionTestCase):
 
         results = self._run_parallel([allocate for _ in range(4)])
         self.assertEqual(sorted(results), [1, 2, 3, 4], msg=repr(results))
+
+    def test_two_branches_first_series_at_once_get_distinct_prefixes(self):
+        """Branch codes sharing 4 chars must not end up on one counter when both open their
+        series concurrently."""
+        PlanFeature.objects.update_or_create(
+            plan=self.tenant.plan, feature_key="tenant.branches", defaults={"enabled": True}
+        )
+        self.tenant.gstin = "32AAAAA0000A1Z5"
+        self.tenant.save(update_fields=["gstin"])
+        branches = []
+        for code, gstin in (("kochi", "32BBBBB1111B1Z5"), ("kochuveli", "32CCCCC2222C1Z5")):
+            b = create_branch(tenant=self.tenant, code=code, name=code.title())
+            b.gstin = gstin
+            b.save(update_fields=["gstin"])
+            branches.append(b)
+
+        def allocate(branch):
+            def run():
+                with transaction.atomic():
+                    return next_document_number(
+                        tenant=self.tenant, doc_kind=DocKind.INVOICE, branch=branch
+                    ).number
+            return run
+
+        results = self._run_parallel([allocate(b) for b in branches])
+        for r in results:
+            self.assertIsInstance(r, str, msg=repr(r))
+        self.assertEqual(
+            sorted(results), sorted([f"KOCH-{self.fy}-0001", f"KOC1-{self.fy}-0001"]), msg=results
+        )
+        rows = DocumentSequence.objects.filter(tenant=self.tenant).exclude(series="")
+        self.assertEqual({(r.branch_id, r.series) for r in rows}.__len__(), 2)
+        self.assertEqual(len({r.series for r in rows}), 2)
 
     def test_same_bill_closed_twice_at_once_deducts_stock_once(self):
         inv = self.open_bill(qty="2")

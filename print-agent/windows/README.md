@@ -28,7 +28,10 @@ py -3 -m venv .venv
 |------|------|
 | `cafe\*.bat` | Test Print / Install & Start / Stop / Uninstall |
 | `config.example.yaml` | Template |
-| `requirements.txt` | Same deps as Mac |
+| `requirements.txt` | Same deps as Mac + `tzdata` (Windows has no IANA zones) |
 | `build.ps1` | PyInstaller onedir (run after copying source) |
+
+Paper width / QR: set `paper: 58|80` and `print_qr` in `config.yaml` (see macOS README).
+Preview without a printer: `meelmate-print.exe --preview payload.json --width 80`.
 
 Do not build Windows from this Mac — build on Windows.

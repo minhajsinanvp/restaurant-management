@@ -13,6 +13,23 @@ Feature key: `billing.pos` · Code: `backend/apps/billing/receipt.py`
 ## API
 `GET /api/v1/billing/invoices/<id>/receipt/`. Needs the tenant header and auth. Returns 404 for another shop's bill.
 
+`GET` is **read-only** (safe for previews in bill history / admin): it never claims the original.
+
+`POST /api/v1/billing/invoices/<id>/receipt/print/` (body `{}`; any role that can read bills) is the
+browser **Print** of a bill. Same payload, plus `meta.claimed`:
+- Closed bill, original not yet issued → atomically claims it (row lock on the invoice + audit
+  marker `invoice.receipt_original`), `meta.claimed = true`, `is_duplicate = false`.
+- Closed bill, original already issued → `meta.claimed = false`, `is_duplicate = true`. The client
+  must then print via `POST …/reprint/` (PIN for non-managers, `reprint_count += 1`).
+- Open bill → pre-bill payload, nothing claimed (`meta.claimed = false`, `is_duplicate = false`).
+
+**Original already issued** (drives `is_duplicate` on both endpoints) = `reprint_count > 0`, or a
+`bill` print job for the invoice with status `printed` (the print agent printed the original — the
+job payload built at close has `is_duplicate: false`), or an earlier `receipt/print/` claim.
+A `pending` agent job does not count (shops without an agent still get the job), so if the agent
+prints later two originals can exist — known gap. Print-agent renderers: keep printing the payload
+as given; a reprint job's payload already carries `is_duplicate: true`.
+
 ```
 Receipt {
   shop_name, shop_code, currency_code
@@ -20,7 +37,7 @@ Receipt {
   document_title: "TAX INVOICE" | "BILL OF SUPPLY" | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR)
   is_provisional: bool            # status == open
   invoice_number, series, financial_year, status
-  is_duplicate: bool              # reprint_count > 0 → print a "DUPLICATE" banner
+  is_duplicate: bool              # original already issued (see above) → print a "DUPLICATE" banner
   reprint_count: int
   closed_at, issued_at: ISO datetime | null
   issued_at_local: "14-10-2026 07:45 PM"   # tenant timezone
@@ -61,4 +78,9 @@ Receipt {
 - Money uses `Intl.NumberFormat('en-IN', { style: 'currency', currency })`. No hardcoded symbol.
 
 ## Print agent
-`PrintJob(kind=BILL).payload` is this same dict (built at close). The agent still reads only the legacy keys. Printing supplier/GST/FSSAI lines on thermal paper is a follow-up for `print-agent/`.
+`PrintJob(kind=BILL).payload` is this same dict (built at close / reprint). Agent ≥ 0.3.0
+(`print-agent/macos/meelmate_print/render.py`) prints every block above on 58 mm (32 cols) or
+80 mm (48 cols): banner, supplier, title, number (never an `OPEN-…` ref), POS, buyer, lines
+(SAC once when uniform), per-rate CGST/SGST or IGST table, round off, double-height GRAND
+TOTAL, words, payments, UPI QR (native ESC/POS `GS ( k`, with the VPA as text fallback),
+legend, reverse charge, FSSAI, footer. Payloads without the new keys print the legacy layout.

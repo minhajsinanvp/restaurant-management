@@ -118,10 +118,10 @@ export default function DayClosePage() {
                       </td>
                       <td>{formatBusinessDate(r.business_date)}</td>
                       <td>{r.branch.name}</td>
-                      <td>{money(r.summary.net_sales)} · {r.summary.bills} bills</td>
+                      <td>{money(r.summary.net_sales, r.currency_code)} · {r.summary.bills} bills</td>
                       <td style={{ color: Number(r.summary.variance) !== 0 ? "#b3261e" : undefined }}>
                         {Number(r.summary.variance) > 0 ? "+" : ""}
-                        {money(r.summary.variance)}
+                        {money(r.summary.variance, r.currency_code)}
                         {r.summary.force_closed ? " · forced" : ""}
                       </td>
                       <td>

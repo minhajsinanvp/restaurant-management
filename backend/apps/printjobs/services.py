@@ -76,20 +76,74 @@ def enqueue_bill_if_enabled(*, tenant: Tenant, invoice: Invoice) -> PrintJob | N
     )
 
 
+def _local_time(tenant: Tenant, dt: datetime | None, fmt: str) -> str:
+    if dt is None:
+        return ""
+    from zoneinfo import ZoneInfo
+
+    try:
+        tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
+    except Exception:
+        tz = ZoneInfo("Asia/Kolkata")
+    return dt.astimezone(tz).strftime(fmt)
+
+
+def _qty(value) -> str:
+    """'1.000' -> '1', '0.500' -> '0.5' (display only)."""
+    d = Decimal(value).normalize()
+    return f"{d:f}"
+
+
+KOT_NEW = "new"
+KOT_ADDON = "addon"
+KOT_CANCEL = "cancel"
+_FIRED = (OrderLine.Status.PREPARING, OrderLine.Status.READY, OrderLine.Status.SERVED)
+
+
 def enqueue_kot_if_enabled(
-    *, tenant: Tenant, order: Order, lines: list[OrderLine]
+    *,
+    tenant: Tenant,
+    order: Order,
+    lines: list[OrderLine],
+    kot_type: str | None = None,
+    reason: str = "",
 ) -> PrintJob | None:
+    """KOT slip. ``kot_type`` None = auto: ``addon`` when this order already went to
+    the kitchen (earlier fired lines or an earlier KOT), else ``new``. ``cancel`` is
+    sent when fired lines are voided (lines print struck with a negative qty)."""
     if not getattr(tenant, "print_kot_on_send", True):
         return None
+    if not lines:
+        return None
+    prior_kots = PrintJob.objects.for_tenant(tenant).filter(order=order, kind=PrintJob.Kind.KOT)
+    if kot_type is None:
+        ids = [line.id for line in lines]
+        fired_before = (
+            order.lines.exclude(id__in=ids).filter(status__in=_FIRED).exists()
+            or any(
+                (job.payload or {}).get("kot_type") != KOT_CANCEL
+                for job in prior_kots.only("payload")
+            )
+        )
+        kot_type = KOT_ADDON if fired_before else KOT_NEW
+    cancelled = kot_type == KOT_CANCEL
+    now = timezone.now()
     payload = {
         "order_number": order.number,
         "table_label": order.table_label or "Takeaway",
+        "kot_type": kot_type,
+        "is_addon": kot_type == KOT_ADDON,
+        "kot_seq": prior_kots.count() + 1,
+        "sent_at": now,
+        "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
+        "reason": (reason or "")[:120] if cancelled else "",
         "lines": [
             {
                 "name": line.name_snapshot,
-                "quantity": str(line.quantity),
+                "quantity": _qty(line.quantity),
                 "seat": getattr(line, "seat", "") or "",
                 "kitchen_note": (line.kitchen_note or "")[:40],
+                "cancelled": cancelled,
             }
             for line in lines
         ],
@@ -99,6 +153,68 @@ def enqueue_kot_if_enabled(
         kind=PrintJob.Kind.KOT,
         payload=payload,
         order=order,
+    )
+
+
+def enqueue_cancel_kot_if_fired(
+    *, tenant: Tenant, order: Order, lines: list[OrderLine], was_status: dict | None = None,
+    reason: str = "",
+) -> PrintJob | None:
+    """CANCEL KOT for lines the kitchen already received (``was_status``: id -> old status)."""
+    was_status = was_status or {}
+    fired = [ln for ln in lines if was_status.get(ln.id, ln.status) in _FIRED]
+    if not fired:
+        return None
+    return enqueue_kot_if_enabled(
+        tenant=tenant, order=order, lines=fired, kot_type=KOT_CANCEL, reason=reason
+    )
+
+
+def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:
+    """Credit note slip on the bill printer (same switch as bills)."""
+    if not getattr(tenant, "print_bill_on_close", True):
+        return None
+    from apps.fiscal.receipt import build_credit_note_receipt
+
+    payload = build_credit_note_receipt(note)
+    payload.setdefault("timezone", tenant.timezone or "Asia/Kolkata")
+    payload.setdefault(
+        "issued_at_local", _local_time(tenant, note.issued_at, "%d-%m-%Y %I:%M %p")
+    )
+    payload.setdefault("shop_name", tenant.name)
+    return enqueue_print_job(
+        tenant=tenant,
+        kind=PrintJob.Kind.CREDIT_NOTE,
+        payload=payload,
+        invoice=note.invoice,
+    )
+
+
+def enqueue_z_report_if_enabled(*, tenant: Tenant, z_report) -> PrintJob | None:
+    """Z report slip at day close (payload = the immutable ``ZReport.snapshot``)."""
+    if not getattr(tenant, "print_bill_on_close", True):
+        return None
+    payload = dict(z_report.snapshot or {})
+    session = payload.get("session") or {}
+    close = payload.get("close") or {}
+    fmt = "%d-%m-%Y %I:%M %p"
+
+    def _loc(iso):
+        if not iso:
+            return ""
+        return _local_time(tenant, datetime.fromisoformat(str(iso)), fmt)
+
+    # Printer-ready local times (agent need not ship tz data).
+    payload["local_times"] = {
+        "opened_at": _loc(session.get("opened_at")),
+        "period_end": _loc(session.get("period_end")),
+        "closed_at": _loc(close.get("closed_at")),
+        "generated_at": _loc(payload.get("generated_at")),
+    }
+    return enqueue_print_job(
+        tenant=tenant,
+        kind=PrintJob.Kind.Z_REPORT,
+        payload=payload,
     )
 
 

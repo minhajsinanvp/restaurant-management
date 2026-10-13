@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from decimal import Decimal
 
+from apps.core import gst
 from apps.fiscal.models import CreditNote
 
 
@@ -21,8 +22,52 @@ def _user_name(user) -> str:
     return getattr(user, "login_name", "") or getattr(user, "email", "") or ""
 
 
+def _supplier_block(note: CreditNote) -> dict:
+    """Same supplier block shape as the invoice receipt (billing/receipt.py), from the
+    snapshot frozen on the note (= the original invoice's ``supplier_snapshot``)."""
+    snap = dict(note.supplier_snapshot or {})
+    invoice_snap = dict(getattr(note.invoice, "supplier_snapshot", None) or {})
+    tenant = note.tenant
+
+    def pick(key: str, default=""):
+        if snap.get(key) not in (None, ""):
+            return snap[key]
+        if invoice_snap.get(key) not in (None, ""):
+            return invoice_snap[key]
+        return default
+
+    address_lines = list(pick("address_lines", []) or [])
+    if not address_lines:  # fallback snapshot shape (address_line1/2, city, pincode)
+        city_pin = " ".join(p for p in (snap.get("city") or "", snap.get("pincode") or "") if p)
+        address_lines = [
+            p for p in (snap.get("address_line1"), snap.get("address_line2"), city_pin) if p
+        ]
+    state_code = pick("state_code") or ""
+    return {
+        "legal_name": pick("legal_name") or tenant.legal_name or tenant.name,
+        "trade_name": pick("trade_name") or tenant.name,
+        "branch_name": pick("branch_name") or "",
+        "gstin": pick("gstin") or "",
+        "fssai_license": pick("fssai_license") or "",
+        "address_lines": address_lines,
+        "state_code": state_code,
+        "state_name": pick("state_name") or gst.state_name(state_code),
+        "phone": pick("phone") or getattr(tenant, "phone", "") or "",
+        "tax_regime": pick("tax_regime") or "regular",
+    }
+
+
 def build_credit_note_receipt(note: CreditNote) -> dict:
     lines = list(note.lines.all())
+    supplier = _supplier_block(note)
+    buyer = dict(note.buyer_snapshot or {})
+    # Place of supply as frozen on the original invoice at close (blank → outlet state).
+    pos_code = (
+        buyer.get("place_of_supply_state")
+        or getattr(note.invoice, "place_of_supply_state", "")
+        or supplier["state_code"]
+    )
+    gst_mode = (note.currency_code or "INR").upper() == "INR"
     # Tax reversal grouped by combined GST rate (CGST+SGST or IGST).
     summary: "OrderedDict[str, dict]" = OrderedDict()
     for ln in lines:
@@ -56,8 +101,20 @@ def build_credit_note_receipt(note: CreditNote) -> dict:
         "original_invoice_date": (
             note.original_invoice_date.isoformat() if note.original_invoice_date else None
         ),
-        "supplier": note.supplier_snapshot or {},
-        "buyer": note.buyer_snapshot or {},
+        "supplier": supplier,
+        "buyer": buyer,
+        "place_of_supply": (
+            {"state_code": pos_code, "state_name": gst.state_name(pos_code)}
+            if gst_mode and pos_code
+            else None
+        ),
+        "inter_state": bool(
+            gst_mode
+            and (
+                note.igst_total
+                or (pos_code and supplier["state_code"] and pos_code != supplier["state_code"])
+            )
+        ),
         "mode": note.mode,
         "reason_code": note.reason_code,
         "reason_label": CreditNote.Reason(note.reason_code).label,

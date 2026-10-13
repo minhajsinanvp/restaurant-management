@@ -62,6 +62,18 @@ export function RefundSheet({
     }, 0);
   }, [mode, amount, qty, credit]);
 
+  /**
+   * Max refund the manager approves. Full/amount refunds are exact; an item refund is an
+   * estimate until the server splits discount/round-off, so allow ₹1 of headroom (never
+   * more than what is left to credit).
+   */
+  function approvedCeiling(): string {
+    const left = Number(credit.remaining_total) || 0;
+    if (mode === "full") return left.toFixed(2);
+    if (mode === "amount") return (Number(amount) || 0).toFixed(2);
+    return Math.min(left, Math.ceil(estimate) + 1).toFixed(2);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -98,7 +110,13 @@ export function RefundSheet({
       const note = await withManagerApproval(
         "refund",
         (headers) => createCreditNote(api, bill.id, body, headers),
-        { description: `Refund on ${bill.number}: ${formatAmount(estimate, cur)}` },
+        {
+          // Token is bound to this bill and covers at most `approvedCeiling`.
+          objectType: "Invoice",
+          objectId: bill.id,
+          amount: approvedCeiling(),
+          description: `Refund on ${bill.number}: ${mode === "lines" ? "≈ " : ""}${formatAmount(estimate, cur)}`,
+        },
       );
       onDone(note.id);
     } catch (err) {

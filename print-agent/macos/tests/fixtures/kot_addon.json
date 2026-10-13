@@ -1,0 +1,22 @@
+{
+ "kind": "kot",
+ "payload": {
+  "lines": [
+   {
+    "name": "Beef fry",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "kitchen_note": ""
+   }
+  ],
+  "reason": "",
+  "kot_seq": 2,
+  "sent_at": "2026-10-13T20:06:33.988201+00:00",
+  "is_addon": true,
+  "kot_type": "addon",
+  "table_label": "T3",
+  "order_number": "ORD-0077",
+  "sent_at_local": "01:36 AM"
+ }
+}

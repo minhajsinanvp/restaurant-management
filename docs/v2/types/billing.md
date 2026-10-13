@@ -26,7 +26,7 @@ Invoice {
   total: Decimal              # taxable + tax + round_off (rupee-rounded grand total)
   document_type: "tax_invoice" | "bill_of_supply"   # bill_of_supply when the shop is in composition
   buyer_name / buyer_gstin / buyer_address / buyer_phone: string   # B2B (optional)
-  place_of_supply_state: string   # GST state code; blank = supplier state; frozen at close
+  place_of_supply_state: string   # GST state code; blank = outlet (supplier) state; explicit override only when the service is performed in another state; frozen at close
   supplier_snapshot: object   # resolve_supplier() frozen at close (shop-profile.md)
   reprint_count: int
   notes: string
@@ -80,7 +80,7 @@ All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pric
 5. `taxable_value = line_subtotal − discount share + service share`.
 6. Tax per line:
    - **Intra-state:** `CGST = SGST = round(taxable × rate/2 %)`.
-   - **Inter-state:** used when the place of supply differs from the supplier state. `IGST = round(taxable × rate %)`.
+   - **Inter-state:** used when the place of supply (explicit override only — never the buyer GSTIN) differs from the supplier state. `IGST = round(taxable × rate %)`.
    - **Non-INR shop:** one tax = `round(taxable × rate %)`, with no GST split and no round-off.
    - **Composition:** all tax is 0, and `document_type = bill_of_supply`.
 7. Invoice `tax_amount` is the sum of the line amounts, so the per-rate summary reconciles exactly.
@@ -102,8 +102,9 @@ All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pric
 `POST /api/v1/billing/invoices/<id>/buyer/`. Needs `Cap.BILLING_WRITE` and is an open bill only.
 - Body (all optional, blank clears): `{ buyer_name, buyer_gstin, buyer_address, buyer_phone, place_of_supply_state }`.
 - `buyer_gstin` is validated: format, state and check digit.
-- When `buyer_gstin` is sent without `place_of_supply_state`, the place of supply becomes the GSTIN's state. Clearing the GSTIN resets it to the supplier state.
-- Tax is recalculated. A buyer from another state switches the bill to IGST.
+- **Place of supply = the outlet (IGST Act §12(4)).** Restaurant/food service is supplied where it is performed, so the buyer's GSTIN state never changes the place of supply — a Karnataka GSTIN on a Kerala bill still pays CGST + SGST.
+- `place_of_supply_state` is an explicit override only for service **performed in another state** (e.g. outdoor catering). Only then does the bill switch to IGST. Sending it blank clears the override (back to the outlet's state). Sending only `buyer_gstin` leaves it unchanged.
+- Tax is recalculated.
 - Errors:
   - 400 `validation_error` with `details {field: message}`.
   - 400 `billing_error` if the new total falls below the amount already paid.
@@ -159,7 +160,7 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
   - `invoice_void` for a void bill.
   - The response carries `details.invoice_status`.
 - **Close is idempotent.** Closing an already-closed bill returns 200 and does nothing, so offline replays are safe. Closing a void bill returns 409 `invoice_void`.
-- **Discard** needs `Approval.DISCARD_INVOICE`. Owners and managers are auto-approved. Anyone else sends `X-Manager-Approval`, or gets 403 `manager_approval_required`. An optional `{reason}` can be sent. Audited as `invoice.discard`.
+- **Discard** needs only `Cap.BILLING_WRITE` — no manager PIN. Fiscal numbers are assigned at close, so voiding an OPEN unpaid bill never leaves a gap in the series. An optional `{reason}` can be sent. Always audited as `invoice.discard` (actor, reason, provisional number, total).
 
 ## Bill history
 

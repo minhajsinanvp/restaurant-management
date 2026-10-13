@@ -231,11 +231,48 @@ class GstBillTests(TestCase):
         self.assertIsNone(data["lines"][0]["tax_rate"])
         self.assertIn("not eligible to collect tax", data["legend"])
 
-    def test_buyer_inter_state_switches_to_igst(self):
+    def test_other_state_buyer_gstin_keeps_cgst_sgst(self):
+        """IGST Act §12(4): restaurant service is supplied at the outlet."""
         inv = self._bill((self.biryani, "1", D("5")))
         res = self.client.post(
             f"/api/v1/billing/invoices/{inv.id}/buyer/",
             {"buyer_name": "Acme Ltd", "buyer_gstin": KA_GSTIN.lower(), "buyer_address": "Bengaluru"},
+            format="json", **self.h,
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["data"]["place_of_supply_state"], "")
+        self.assertEqual(res.data["data"]["buyer_gstin"], KA_GSTIN)
+        self.assertEqual(res.data["data"]["igst_amount"], "0.00")
+        ln = inv.lines.get()
+        self.assertEqual(ln.igst_amount, D("0.00"))
+        self.assertEqual(ln.cgst_amount + ln.sgst_amount, D("11.00"))
+        data = self._receipt(inv)
+        self.assertFalse(data["inter_state"])
+        self.assertEqual(data["buyer"]["gstin"], KA_GSTIN)
+        self.assertEqual(data["place_of_supply"]["state_code"], "32")
+        # Clearing an explicit override goes back to the outlet's state.
+        res = self.client.post(
+            f"/api/v1/billing/invoices/{inv.id}/buyer/",
+            {"place_of_supply_state": "29"}, format="json", **self.h,
+        )
+        self.assertEqual(res.data["data"]["igst_amount"], "11.00")
+        res = self.client.post(
+            f"/api/v1/billing/invoices/{inv.id}/buyer/",
+            {"place_of_supply_state": ""}, format="json", **self.h,
+        )
+        self.assertEqual(res.data["data"]["igst_amount"], "0.00")
+
+    def test_explicit_place_of_supply_switches_to_igst(self):
+        """Service performed in another state (e.g. outdoor catering) → IGST."""
+        inv = self._bill((self.biryani, "1", D("5")))
+        res = self.client.post(
+            f"/api/v1/billing/invoices/{inv.id}/buyer/",
+            {
+                "buyer_name": "Acme Ltd",
+                "buyer_gstin": KA_GSTIN.lower(),
+                "buyer_address": "Bengaluru",
+                "place_of_supply_state": "29",
+            },
             format="json", **self.h,
         )
         self.assertEqual(res.status_code, 200, res.data)
@@ -299,7 +336,7 @@ class GstBillTests(TestCase):
         self.assertEqual(after["document_title"], "TAX INVOICE")
         self.assertEqual(after["footer"], before["footer"])
         self.assertIsNone(after["upi_qr"])  # closed bill → no pay QR
-        self.assertFalse(after["is_duplicate"])
+        self.assertFalse(after["is_duplicate"])  # viewing never claims the original
 
     def test_duplicate_flag_from_reprint_count(self):
         inv = self._bill((self.biryani, "1", D("5")))

@@ -20,7 +20,7 @@ import {
 } from "@/lib/pos/session";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
-import { createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
+import { applyHandoffSession, createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
   isTenantHost,
   redirectToTenantApp,
@@ -56,10 +56,16 @@ export default function LoginPage() {
     // One-time handoff code (#mmcode=): strip from URL, redeem, role-check, then store.
     void redeemHandoffArrival("pos").then((handoff) => {
       if (handoff.status === "ok") {
-        const s = handoff.session;
-        setSession(s.slug, s.token, s.user as PosUser);
-        if (s.branchId) setBranchId(s.branchId);
-        router.replace("/pos/floor");
+        // Replaces any stored session for another user (e.g. owner → manager).
+        applyHandoffSession(
+          handoff.session,
+          {
+            clear: clearSession,
+            set: (slug, token, user) => setSession(slug, token, user as PosUser),
+            setBranchId,
+          },
+          "/pos/floor",
+        );
         return;
       }
       if (handoff.status === "error") {

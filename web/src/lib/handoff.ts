@@ -119,15 +119,56 @@ export type HandoffArrivalResult =
   | { status: "ok"; session: RedeemedHandoff }
   | { status: "error"; message: string };
 
+/** The in-flight redemption for this page load (see `redeemHandoffArrival`). */
+let pendingArrival: Promise<HandoffArrivalResult> | null = null;
+
 /**
  * Login-page arrival: strip any handoff fragment from the URL, redeem the code
  * and enforce the surface's role rule. Never trusts anything but the server reply.
+ *
+ * Safe to call more than once while a redemption is in flight (React StrictMode,
+ * or an effect that re-runs when a gate resolves): later calls get the SAME
+ * promise, not `{status: "none"}`. Otherwise the second run would see "no code",
+ * find the previously stored session (e.g. the owner's) and redirect with it,
+ * and the handed-off user's session would land under an already-mounted shell
+ * still showing the old user.
  */
-export async function redeemHandoffArrival(
-  surface: StaffSurface,
-): Promise<HandoffArrivalResult> {
+export function redeemHandoffArrival(surface: StaffSurface): Promise<HandoffArrivalResult> {
   const arrival = takeHandoffCode();
-  if (!arrival) return { status: "none" };
+  if (!arrival) return pendingArrival ?? Promise.resolve({ status: "none" });
+  const run = redeemArrival(surface, arrival);
+  pendingArrival = run;
+  void run.finally(() => {
+    if (pendingArrival === run) pendingArrival = null;
+  });
+  return run;
+}
+
+/**
+ * Store a redeemed handoff session, REPLACING whatever session this surface had
+ * (another user's token, user and branch are cleared first), then hard-navigate so
+ * every mounted shell/header re-reads the new user.
+ */
+export function applyHandoffSession(
+  session: RedeemedHandoff,
+  store: {
+    clear: () => void;
+    set: (slug: string, token: string, user: HandoffUser) => void;
+    setBranchId?: (branchId: string | null) => void;
+  },
+  nextPath: string,
+  navigate: (path: string) => void = (path) => window.location.replace(path),
+): void {
+  store.clear();
+  store.set(session.slug, session.token, session.user);
+  store.setBranchId?.(session.branchId);
+  navigate(nextPath);
+}
+
+async function redeemArrival(
+  surface: StaffSurface,
+  arrival: { code: string; slug: string | null },
+): Promise<HandoffArrivalResult> {
   const binding = takeHandoffBinding();
   const slug = tenantSlugFromHost() || arrival.slug;
   if (!slug || !binding) return { status: "error", message: HANDOFF_EXPIRED_MESSAGE };

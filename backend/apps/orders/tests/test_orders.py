@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
 from apps.billing.models import Invoice
@@ -344,3 +344,105 @@ class CancelOrderAtomicityTests(TestCase):
         order.refresh_from_db()
         self.assertNotEqual(order.status, Order.Status.CANCELLED)
         self.assertEqual(order.lines.filter(status=OrderLine.Status.VOID).count(), 0)
+
+
+class KdsKeepsTicketsUntilServedTests(TestCase):
+    """Pay-first café: the bill closes before the food is ready; the ticket must stay."""
+
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="kdspaid", name="KDS Paid", owner_email="o@kdspaid.test", password="pass12345"
+        )
+        self.item = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+
+    def _queue_numbers(self):
+        from apps.orders.selectors import kds_queue
+
+        return [o.number for o in kds_queue(self.tenant)]
+
+    def test_billed_order_stays_until_lines_served(self):
+        from apps.billing.services import close_invoice, record_payment
+
+        order = create_order(tenant=self.tenant, table_label="Counter")
+        a = add_order_line(tenant=self.tenant, order=order, menu_item=self.item, quantity=Decimal("1"))
+        b = add_order_line(tenant=self.tenant, order=order, menu_item=self.item, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        order = create_invoice_from_order(tenant=self.tenant, order=order)
+        inv = Invoice.objects.get(pk=order.invoice_id)
+        record_payment(tenant=self.tenant, invoice=inv, method="cash", amount=inv.total)
+        close_invoice(tenant=self.tenant, invoice=inv)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.BILLED)
+        self.assertEqual(self._queue_numbers(), [order.number])
+
+        a.refresh_from_db()
+        set_line_status(tenant=self.tenant, line=a, status=OrderLine.Status.READY)
+        set_line_status(tenant=self.tenant, line=a, status=OrderLine.Status.SERVED)
+        self.assertEqual(self._queue_numbers(), [order.number])  # b still preparing
+        b.refresh_from_db()
+        set_line_status(tenant=self.tenant, line=b, status=OrderLine.Status.SERVED)
+        self.assertEqual(self._queue_numbers(), [])
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.BILLED)  # bumps never reopen the order
+
+    def test_cancelled_and_unfired_orders_not_on_board(self):
+        fired = create_order(tenant=self.tenant, table_label="T1")
+        add_order_line(tenant=self.tenant, order=fired, menu_item=self.item, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=fired)
+        draft = create_order(tenant=self.tenant, table_label="T2")
+        add_order_line(tenant=self.tenant, order=draft, menu_item=self.item, quantity=Decimal("1"))
+        self.assertEqual(self._queue_numbers(), [fired.number])
+        cancel_order(tenant=self.tenant, order=fired, reason="guest left")
+        self.assertEqual(self._queue_numbers(), [])
+        line = fired.lines.first()
+        with self.assertRaises(ValueError):
+            set_line_status(tenant=self.tenant, line=line, status=OrderLine.Status.READY)
+
+
+class ConcurrentOrderBillingTests(TransactionTestCase):
+    """Two bill calls at once (no client_uuid) must not put the same lines on two invoices."""
+
+    def setUp(self):
+        self.tenant = provision_trial_tenant(
+            slug="billrace", name="Bill Race", owner_email="o@billrace.test", password="pass12345"
+        )
+        self.item = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+
+    def test_parallel_bill_calls_bill_each_line_once(self):
+        import threading
+
+        from django.db import connection
+
+        order = create_order(tenant=self.tenant, table_label="T9")
+        for _ in range(3):
+            add_order_line(tenant=self.tenant, order=order, menu_item=self.item, quantity=Decimal("1"))
+
+        n = 3
+        barrier = threading.Barrier(n)
+        results: list = [None] * n
+
+        def runner(i):
+            try:
+                barrier.wait(timeout=10)
+                results[i] = create_invoice_from_order(tenant=self.tenant, order=order)
+            except Exception as exc:  # asserted below
+                results[i] = exc
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=runner, args=(i,)) for i in range(n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+
+        ok = [r for r in results if isinstance(r, Order)]
+        errors = [r for r in results if isinstance(r, Exception)]
+        self.assertEqual(len(ok), 1, msg=repr(results))
+        self.assertTrue(all(isinstance(e, ValueError) for e in errors), msg=repr(errors))
+        invoices = Invoice.objects.for_tenant(self.tenant)
+        self.assertEqual(invoices.count(), 1)
+        self.assertEqual(invoices.get().lines.count(), 3)
+        self.assertEqual(
+            OrderLine.objects.filter(order=order).values("invoice_id").distinct().count(), 1
+        )

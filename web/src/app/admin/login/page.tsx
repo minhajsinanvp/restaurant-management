@@ -15,9 +15,9 @@ import {
 import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
-import { getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
+import { clearSession, getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
 import { useHostShopGate } from "@/lib/useHostShopGate";
-import { createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
+import { applyHandoffSession, createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
   isTenantHost,
   redirectToTenantApp,
@@ -50,10 +50,16 @@ export default function LoginPage() {
     // One-time handoff code (#mmcode=): strip from URL, redeem, role-check, then store.
     void redeemHandoffArrival("admin").then((handoff) => {
       if (handoff.status === "ok") {
-        const s = handoff.session;
-        setSession(s.slug, s.token, s.user as AdminUser);
-        if (s.branchId) setBranchId(s.branchId);
-        router.replace("/admin");
+        // Replaces any stored session for another user (e.g. owner → manager).
+        applyHandoffSession(
+          handoff.session,
+          {
+            clear: clearSession,
+            set: (slug, token, user) => setSession(slug, token, user as AdminUser),
+            setBranchId,
+          },
+          "/admin",
+        );
         return;
       }
       if (handoff.status === "error") {

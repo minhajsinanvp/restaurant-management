@@ -70,7 +70,7 @@ Roles: `owner`, `manager`, `cashier`, `waiter`, `kitchen`, `staff`.
 | billing.read | ✓ | ✓ | ✓ | ✓ | | | invoice detail/receipt, credit-note receipt |
 | billing.history | ✓ | ✓ | ✓ | | | | bill history `GET /billing/invoices/`, credit-note list/detail (credit-notes.md) |
 | billing.refund | ✓ | ✓ | ✓ | | | | issue a credit note / refund (+ `Approval.REFUND` for cashier) |
-| billing.write | ✓ | ✓ | ✓ | ✓* | | | invoice create, add line, payments, pricing (discount / service charge), close, discard (+ `Approval.DISCARD_INVOICE`), reprint (+ `Approval.REPRINT`), `orders/<id>/bill/` |
+| billing.write | ✓ | ✓ | ✓ | ✓* | | | invoice create, add line, payments, pricing (discount / service charge), close, discard (no PIN — audited), reprint (+ `Approval.REPRINT`), `orders/<id>/bill/` |
 
 \* waiter only while `Tenant.waiters_can_bill` is true (below).
 

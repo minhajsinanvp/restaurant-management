@@ -7,7 +7,7 @@ Feature key: `hardware.print` (agent/device APIs). Enqueue from billing/orders e
 ## PrintJob
 
 ```
-PrintJobKind = "bill" | "kot"
+PrintJobKind = "bill" | "kot" | "credit_note" | "z_report"
 PrintJobStatus = "pending" | "printing" | "printed" | "failed" | "cancelled"
 
 PrintJob {
@@ -15,7 +15,7 @@ PrintJob {
   tenant_id: UUID
   kind: PrintJobKind
   status: PrintJobStatus
-  payload: object              # receipt-shaped (bill) or kot lines (kot)
+  payload: object              # see per-kind payloads below
   invoice_id: UUID | null
   order_id: UUID | null
   client_uuid: UUID | null     # idempotency
@@ -47,10 +47,35 @@ Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
 ```
 {
   order_number: string
-  table_label: string
-  lines: Array<{ name, quantity, seat?, kitchen_note? }>  # kitchen_note max 40 chars
+  table_label: string                 # "Takeaway" when no table
+  kot_type: "new" | "addon" | "cancel"  # addon = order already went to the kitchen
+  is_addon: bool                      # kot_type == "addon"
+  kot_seq: int                        # 1, 2, 3 … per order (all KOTs incl. cancel)
+  sent_at: ISO datetime, sent_at_local: "07:45 PM"   # tenant TZ
+  reason: string                      # cancel only (void / cancel reason)
+  lines: Array<{ name, quantity ("2", normalised), seat, kitchen_note (max 40), cancelled: bool }>
 }
 ```
+
+- `send_to_kitchen` → `new` for the first send, `addon` when earlier lines were fired
+  (or an earlier non-cancel KOT exists).
+- Voiding a fired line (`preparing|ready|served`) → `cancel` KOT with that line.
+  Cancelling an order → one `cancel` KOT with its fired lines. Pending lines never print.
+- All gated by `Tenant.print_kot_on_send`. Older payloads (no `kot_type`) print as a plain KOT.
+- Not yet: reduced quantity on a fired line (partial void) does not print a cancel KOT.
+
+### CREDIT_NOTE payload
+
+`fiscal.receipt.build_credit_note_receipt(note)` (credit-notes.md) plus
+`issued_at_local`, `timezone`, `shop_name`. Enqueued when a note is issued (not on
+idempotent replay) and on `POST credit-notes/<id>/reprint/` (`is_duplicate: true`).
+Gated by `Tenant.print_bill_on_close`. `invoice_id` = the original bill.
+
+### Z_REPORT payload
+
+The immutable `ZReport.snapshot` (day-close.md) plus
+`local_times { opened_at, period_end, closed_at, generated_at }` (tenant TZ, printer-ready).
+Enqueued by `POST cashdesk/sessions/current/close/`. Gated by `Tenant.print_bill_on_close`.
 
 ## PrintAgent (presence / heartbeat)
 
@@ -100,8 +125,14 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
 
 ## Triggers
 
-- Invoice close → BILL if `print_bill_on_close`
-- Send kitchen → KOT if `print_kot_on_send`
+- Invoice close / reprint → BILL if `print_bill_on_close`
+- Credit note issue / reprint → CREDIT_NOTE if `print_bill_on_close`
+- Day close (Z) → Z_REPORT if `print_bill_on_close`
+- Send kitchen → KOT (`new`/`addon`) if `print_kot_on_send`
+- Void fired line / cancel order → KOT `cancel` if `print_kot_on_send`
+
+Agents older than 0.3.0 print "Unknown job kind" for `credit_note` / `z_report`; update the
+cafe agent before relying on them.
 
 ## Agent
 

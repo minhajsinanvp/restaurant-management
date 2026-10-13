@@ -90,6 +90,33 @@ class CashdeskTests(TestCase):
             Decimal("500.00") + cash_bill.total + Decimal("100") - Decimal("30.50"),
         )
 
+    def test_cash_refunds_subtract_from_expected_cash(self):
+        """Credit notes (apps.fiscal) refunded in cash reduce expected cash; UPI ones don't."""
+        from apps.fiscal.services import create_credit_note
+
+        self._open()
+        a = self._bill("cash")
+        b = self._bill("cash")
+        create_credit_note(
+            tenant=self.tenant, invoice=a, mode="full", reason_code="quality",
+            refund_method="cash", created_by=self.owner, approved_by=self.owner,
+        )
+        create_credit_note(
+            tenant=self.tenant, invoice=b, mode="full", reason_code="quality",
+            refund_method="upi", created_by=self.owner, approved_by=self.owner,
+        )
+        session = CashSession.objects.get(tenant=self.tenant, status="open")
+        cash = services.expected_cash(session)
+        self.assertEqual(Decimal(cash["cash_refunds"]), a.total)
+        self.assertEqual(
+            Decimal(cash["expected_cash"]), Decimal("500.00") + a.total + b.total - a.total
+        )
+        report = self.boss.get(f"{BASE}/sessions/current/x-report/").json()["data"]
+        self.assertEqual(report["currency_code"], "INR")
+        self.assertEqual(Decimal(report["refunds"]["cash"]["amount"]), a.total)
+        self.assertEqual(Decimal(report["refunds"]["upi"]["amount"]), b.total)
+        self.assertEqual(Decimal(report["cash"]["cash_refunds"]), a.total)
+
     def test_second_open_refused_and_reason_required(self):
         self._open()
         res = self.cash.post(f"{BASE}/sessions/open/", {"opening_float": "0"}, format="json")
@@ -128,10 +155,29 @@ class CashdeskTests(TestCase):
         self.assertNotIn("500", res.json()["error"]["message"])  # still blind
         self.assertTrue(CashSession.objects.filter(tenant=self.tenant, status="open").exists())
 
-        tok = self.cash.post("/api/v1/auth/manager-approval/", {"pin": "2468", "action": "cash_variance"},
-                             format="json").json()["data"]["approval_token"]
+        session_id = CashSession.objects.get(tenant=self.tenant, status="open").id
+
+        def token(object_id):
+            return self.cash.post(
+                "/api/v1/auth/manager-approval/",
+                {"pin": "2468", "action": "cash_variance", "object_type": "CashSession",
+                 "object_id": str(object_id)},
+                format="json",
+            ).json()["data"]["approval_token"]
+
+        # Unbound token and a token for another session are rejected (session stays open).
+        unbound = self.cash.post("/api/v1/auth/manager-approval/", {"pin": "2468", "action": "cash_variance"},
+                                 format="json").json()["data"]["approval_token"]
+        import uuid
+
+        for bad in (unbound, token(uuid.uuid4())):
+            res = self.cash.post(f"{BASE}/sessions/current/close/", {"counted_cash": "100"}, format="json",
+                                 HTTP_X_MANAGER_APPROVAL=bad)
+            self.assertEqual(res.status_code, 403, res.content)
+            self.assertTrue(CashSession.objects.filter(pk=session_id, status="open").exists())
+
         res = self.cash.post(f"{BASE}/sessions/current/close/", {"counted_cash": "100"}, format="json",
-                             HTTP_X_MANAGER_APPROVAL=tok)
+                             HTTP_X_MANAGER_APPROVAL=token(session_id))
         self.assertEqual(res.status_code, 201, res.content)
         session = CashSession.objects.get(tenant=self.tenant)
         self.assertEqual(session.variance, Decimal("-400.00"))
@@ -200,6 +246,9 @@ class CashdeskTests(TestCase):
         self.assertEqual(self.cash.get(f"{BASE}/z-reports/").status_code, 403)
         listing = self.boss.get(f"{BASE}/z-reports/").json()
         self.assertEqual(listing["meta"]["total"], 1)
+        self.assertEqual(listing["data"][0]["currency_code"], "INR")
+        self.assertEqual(z["currency_code"], "INR")
+        self.assertEqual(z["snapshot"]["currency_code"], "INR")
 
         other = provision_trial_tenant(
             slug="othertill", name="Other", owner_email="o@other.test", password="Owner-pass-123"

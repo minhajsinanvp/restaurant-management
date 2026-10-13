@@ -79,11 +79,21 @@ class CashSessionSerializer(serializers.ModelSerializer):
 
 class ZReportListSerializer(serializers.ModelSerializer):
     branch = serializers.SerializerMethodField()
+    currency_code = serializers.SerializerMethodField()
     summary = serializers.SerializerMethodField()
 
     class Meta:
         model = ZReport
-        fields = ("id", "number", "business_date", "branch", "created_at", "summary")
+        fields = ("id", "number", "business_date", "branch", "currency_code", "created_at", "summary")
+
+    def get_currency_code(self, obj) -> str:
+        """Frozen in the snapshot; falls back to the session's currency for old rows."""
+        snap = obj.snapshot or {}
+        code = snap.get("currency_code")
+        if not code:
+            session = getattr(obj, "session", None)
+            code = getattr(session, "currency_code", "") or "INR"
+        return code
 
     def get_branch(self, obj) -> dict:
         return {"id": str(obj.branch_id), "code": obj.branch.code, "name": obj.branch.name}

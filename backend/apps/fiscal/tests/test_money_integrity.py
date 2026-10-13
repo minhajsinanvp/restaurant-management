@@ -104,34 +104,40 @@ class ImmutabilityTests(FiscalFixture, TestCase):
             close_invoice(tenant=self.tenant, invoice=Invoice.objects.get(pk=void.pk))
 
 
-class DiscardApprovalTests(FiscalFixture, TestCase):
+class DiscardNoPinTests(FiscalFixture, TestCase):
+    """Fiscal numbers are assigned at close, so discarding an OPEN unpaid bill leaves no gap
+    — no manager PIN, but the reason is kept and the discard is always audited."""
+
     def setUp(self):
         self.make_shop()
 
-    def test_cashier_needs_manager_approval(self):
+    def test_cashier_discards_without_pin_and_is_audited(self):
         inv = self.open_bill()
         c = self.client_for(self.cashier)
         url = f"/api/v1/billing/invoices/{inv.id}/discard/"
         res = c.post(url, {"reason": "guest left"}, format="json")
-        self.assertEqual(res.status_code, 403)
-        self.assertEqual(res.data["error"]["code"], "manager_approval_required")
-        inv.refresh_from_db()
-        self.assertEqual(inv.status, Invoice.Status.OPEN)
-
-        token = self.approval(Approval.DISCARD_INVOICE, self.cashier)
-        res = c.post(url, {"reason": "guest left"}, format="json", HTTP_X_MANAGER_APPROVAL=token)
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["data"]["status"], "void")
+        self.assertTrue(res.data["data"]["number"].startswith("OPEN-"))  # never numbered
         log = AuditLog.objects.get(tenant=self.tenant, action="invoice.discard")
-        self.assertEqual(log.payload["approved_by"], str(self.owner.id))
+        self.assertEqual(log.actor, self.cashier)
         self.assertEqual(log.payload["reason"], "guest left")
+        self.assertNotIn("approved_by", log.payload)
 
-    def test_manager_discards_without_pin(self):
+    def test_reason_optional_and_paid_bill_refused(self):
         inv = self.open_bill()
         res = self.client_for(self.owner).post(
             f"/api/v1/billing/invoices/{inv.id}/discard/", {}, format="json"
         )
         self.assertEqual(res.status_code, 200, res.data)
+        paid = self.open_bill()
+        record_payment(tenant=self.tenant, invoice=paid, method="cash", amount=Decimal("1.00"))
+        res = self.client_for(self.cashier).post(
+            f"/api/v1/billing/invoices/{paid.id}/discard/", {}, format="json"
+        )
+        self.assertEqual(res.status_code, 400)
+        paid.refresh_from_db()
+        self.assertEqual(paid.status, Invoice.Status.OPEN)
 
 
 class BillHistoryTests(FiscalFixture, TestCase):

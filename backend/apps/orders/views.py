@@ -28,6 +28,7 @@ from apps.orders.services import (
     create_order,
     send_to_kitchen,
     set_line_quantity,
+    line_qty_change_needs_approval,
     set_line_seat,
     set_line_status,
     void_order_line,
@@ -265,7 +266,7 @@ def cancel(request, order_id):
     ser.is_valid(raise_exception=True)
     approver = None
     if order_needs_cancel_approval(order):
-        approver = consume_manager_approval(request, Approval.CANCEL_ORDER)
+        approver = consume_manager_approval(request, Approval.CANCEL_ORDER, object_id=order.id)
     try:
         cancel_order(
             tenant=tenant,
@@ -336,7 +337,7 @@ def line_void(request, line_id):
     # Manager PIN once the line has been fired to the kitchen (manager-approval.md).
     approver = None
     if line_needs_void_approval(line):
-        approver = consume_manager_approval(request, Approval.VOID_LINE)
+        approver = consume_manager_approval(request, Approval.VOID_LINE, object_id=line.id)
     try:
         void_order_line(
             tenant=tenant,
@@ -406,11 +407,31 @@ def line_quantity(request, line_id):
         )
     ser = LineQuantitySerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    quantity = ser.validated_data["quantity"]
+    reason = (ser.validated_data.get("reason") or "").strip()
+    # Lowering a fired line = partial void → reason + manager PIN (manager-approval.md).
+    approver = None
+    if line_qty_change_needs_approval(line, quantity):
+        if len(reason) < 3:
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message="A reason is required to reduce an item already sent to the kitchen.",
+                    request_id=rid,
+                    details={"reason": ["min 3 characters"]},
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        approver = consume_manager_approval(request, Approval.VOID_LINE, object_id=line.id)
     try:
         set_line_quantity(
             tenant=tenant,
             line=line,
-            quantity=ser.validated_data["quantity"],
+            quantity=quantity,
+            reason=reason,
+            actor=request.user,
+            approved_by=approver,
+            request_id=rid or "",
         )
     except ValueError as exc:
         return Response(

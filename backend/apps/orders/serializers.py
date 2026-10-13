@@ -85,6 +85,8 @@ class LineQuantitySerializer(serializers.Serializer):
     quantity = serializers.DecimalField(
         max_digits=12, decimal_places=3, min_value=Decimal("0.001")
     )
+    # Required (≥3 chars) only when lowering a line already sent to the kitchen.
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=255)
 
 
 class LineVoidSerializer(serializers.Serializer):

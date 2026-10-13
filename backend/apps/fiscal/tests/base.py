@@ -58,9 +58,14 @@ class FiscalFixture:
         )
         return client
 
-    def approval(self, action: str, requested_by) -> str:
+    def approval(self, action: str, requested_by, **binding) -> str:
+        """``binding``: object_type / object_id / amount / amount_unit (manager-approval.md)."""
         return issue_approval(
-            tenant=self.tenant, approver=self.owner, action=action, requested_by=requested_by
+            tenant=self.tenant,
+            approver=self.owner,
+            action=action,
+            requested_by=requested_by,
+            **binding,
         )
 
     def open_bill(self, qty: str = "2", **kwargs) -> Invoice:

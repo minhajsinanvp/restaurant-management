@@ -233,6 +233,42 @@ button {
   font-weight: 700;
 }
 
+/* Discount reason presets (DISCOUNT_REASONS) + free text below. */
+.disc-reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.3rem 0 0.4rem;
+}
+
+.disc-reason-chip {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.disc-reason-chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.disc-reason-chip:focus-visible {
+  outline: 3px solid #3d9a84;
+  outline-offset: 2px;
+}
+
+.disc-reason-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .pricing-row {
   display: flex;
   flex-wrap: wrap;

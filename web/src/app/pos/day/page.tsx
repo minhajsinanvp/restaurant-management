@@ -166,7 +166,11 @@ export default function PosDayPage() {
       const z = await withManagerApproval(
         "cash_variance",
         (headers) => api<ZReport>("/cashdesk/sessions/current/close/", { method: "POST", body, headers }),
-        { description: "Cash count differs from expected by more than the allowed limit." },
+        {
+          objectType: "CashSession",
+          objectId: current?.id,
+          description: "Cash count differs from expected by more than the allowed limit.",
+        },
       );
       setZReport(z);
       setStep("done");
@@ -242,14 +246,14 @@ export default function PosDayPage() {
           <section className="panel" style={{ maxWidth: 460 }}>
             <h1>Day closed · Z #{zReport.number}</h1>
             <p>
-              Expected {money(zReport.summary.expected_cash, currency)} · Counted{" "}
-              {money(zReport.summary.counted_cash, currency)}
+              Expected {money(zReport.summary.expected_cash, zReport.currency_code || currency)} · Counted{" "}
+              {money(zReport.summary.counted_cash, zReport.currency_code || currency)}
             </p>
             <p
               className={`dc-variance ${Number(zReport.summary.variance) < 0 ? "is-short" : Number(zReport.summary.variance) > 0 ? "is-over" : ""}`}
             >
               Variance {Number(zReport.summary.variance) > 0 ? "+" : ""}
-              {money(zReport.summary.variance, currency)}
+              {money(zReport.summary.variance, zReport.currency_code || currency)}
             </p>
             <div className="dc-print-root">
               <DayReportView report={{ ...zReport.snapshot, number: zReport.number }} />

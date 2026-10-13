@@ -53,8 +53,12 @@ CreditNote {
 Receipt {
   document_title: "CREDIT NOTE", id, credit_note_number, issued_at, is_duplicate, reprint_count,
   currency_code, original_invoice_id, original_invoice_number, original_invoice_date,
-  supplier {legal_name, trade_name?, gstin, fssai_license, state_code, address…}   # invoice.supplier_snapshot
+  supplier {legal_name, trade_name, branch_name, gstin, fssai_license, address_lines[], state_code,
+            state_name, phone, tax_regime}   # same block as the invoice receipt; from the note's frozen
+                                             # supplier_snapshot (= invoice.supplier_snapshot)
   buyer {name, gstin, address, phone, place_of_supply_state},
+  place_of_supply {state_code, state_name} | null,   # invoice's frozen PoS (blank → outlet state); null for non-INR
+  inter_state: bool,                                  # IGST reversed / PoS ≠ supplier state
   mode, reason_code, reason_label, reason_note, refund_method, refund_method_label, restock,
   lines[{name, hsn_sac_code, quantity, unit_price, taxable_value, cgst_rate, sgst_rate, igst_rate,
          cgst_amount, sgst_amount, igst_amount, line_total, value_only}],
@@ -76,3 +80,4 @@ Day close (expected cash) should subtract `refunds_by_method.cash`.
 ## UI
 - Admin `/admin/bills` and POS `/pos/bills`: bill history → open a bill → Refund.
 - Print view: `/pos/credit-note/<id>` (58/80 mm).
+- Thermal: issuing or reprinting a note enqueues `PrintJob(kind=credit_note)` (print-jobs.md).

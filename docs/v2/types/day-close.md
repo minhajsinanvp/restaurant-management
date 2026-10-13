@@ -21,7 +21,7 @@ App: `backend/apps/cashdesk` · Base: `/api/v1/cashdesk/` · UI: POS **Day** (`/
 `opening_float + cash payments + cash tips + pay-ins − pay-outs − cash refunds`
 - Window: [`opened_at`, `closed_at` or now].
 - Covers payments on this branch's non-void bills.
-- Cash refunds = `fiscal.CreditNote` with `refund_method=cash`, counted only when `apps.fiscal` is installed (zero otherwise).
+- Cash refunds = `fiscal.CreditNote` with `refund_method=cash` issued in the window on this branch (`issued_at`), counted only when `apps.fiscal` is installed (zero otherwise). `fiscal` is installed, so refunds do subtract; covered by `test_cash_refunds_subtract_from_expected_cash` (UPI/card refunds appear under `refunds` but don't touch expected cash).
 
 ## Endpoints
 Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_READ`. All use the request branch (`X-Branch-Id`, else the default branch).
@@ -33,17 +33,21 @@ Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_RE
 | POST | `sessions/current/movements/` | `{ kind: pay_in\|pay_out, amount, reason }` → 201 |
 | GET | `sessions/current/x-report/` | Live report (no lock). For non-managers, `cash.expected_cash = null` and `cash_hidden: true`. |
 | POST | `sessions/current/close/` | `{ counted_cash, denominations?, notes?, force?, force_reason? }` → 201 ZReport (see below) |
-| GET | `z-reports/?from=&to=&branch=&page=&page_size=` | List with `summary`. `meta: {page, page_size, total}`. |
-| GET | `z-reports/<id>/` | ZReport with `snapshot` |
+| GET | `z-reports/?from=&to=&branch=&page=&page_size=` | List rows `{id, number, business_date, branch, currency_code, created_at, summary}`. `meta: {page, page_size, total}`. |
+| GET | `z-reports/<id>/` | ZReport (same fields) with `snapshot` |
+
+`currency_code` is in every X/Z payload (`snapshot.currency_code`, frozen from the session) and on each Z list row
+(from the snapshot, falling back to the session) — clients format money with it, never a hardcoded ₹.
 
 ### Close rules (in order)
 1. **Open bills block**: 409 `open_bills` with `error.details.open_bills = [{id, number, total, created_at}]`. A manager may resend with `force: true` and `force_reason` (≥3 chars).
    - A cashier sending `force` → 403 `role_forbidden`.
 2. **Blind count**: the client sends `counted_cash` without seeing expected.
 3. **Variance**: if `|variance| > CASHDESK_VARIANCE_THRESHOLD` (default 100.00), approval `cash_variance` is needed.
-   - A cashier gets 403 `manager_approval_required` (message never reveals expected). They retry with `X-Manager-Approval`.
+   - A cashier gets 403 `manager_approval_required` (message never reveals expected). They retry with `X-Manager-Approval` — the token must be bound to this session (`object_type: "CashSession"`, `object_id` = session id); unbound or other-session tokens → 403.
    - Owners/managers self-approve.
 4. Writes the Z report and audit `cashdesk.session.close` (variance, approver, force info).
+5. Enqueues `PrintJob(kind=z_report)` (snapshot + `local_times`) for the print agent (print-jobs.md).
 
 ## Report body (X and Z `snapshot`)
 ```

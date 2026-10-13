@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.2.0"
+AGENT_VERSION = "0.3.0"
 
 
 @dataclass
@@ -48,6 +48,11 @@ class AgentConfig:
     usb: UsbConfig
     bluetooth: BluetoothConfig
     network: NetworkConfig
+    # Paper: 58 (32 cols, default) or 80 (48 cols, Font A). ``cols`` overrides.
+    paper_mm: int = 58
+    cols: int = 32
+    # Native ESC/POS QR (GS ( k) for UPI on open bills. Off for printers without QR.
+    print_qr: bool = True
 
 
 def _as_int(value: Any) -> int:
@@ -56,11 +61,19 @@ def _as_int(value: Any) -> int:
     return int(value)
 
 
+def _paper_mm(value: Any) -> int:
+    text = str(value or "58").lower().replace("mm", "").strip()
+    return 80 if text.startswith(("7", "8")) else 58
+
+
 def load_config(path: str | Path) -> AgentConfig:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     usb_raw = raw.get("usb") or {}
     bt_raw = raw.get("bluetooth") or {}
     net_raw = raw.get("network") or {}
+    from meelmate_print.render import paper_cols
+
+    paper_mm = _paper_mm(raw.get("paper"))
     return AgentConfig(
         api_base=(raw.get("api_base") or "http://127.0.0.1:8000/api/v1").rstrip("/"),
         tenant_slug=str(raw.get("tenant_slug") or "").strip(),
@@ -88,4 +101,7 @@ def load_config(path: str | Path) -> AgentConfig:
             port=int(net_raw.get("port") or 9100),
             timeout=float(net_raw.get("timeout") or 5.0),
         ),
+        paper_mm=paper_mm,
+        cols=paper_cols(paper_mm, raw.get("cols")),
+        print_qr=bool(raw.get("print_qr", True)),
     )

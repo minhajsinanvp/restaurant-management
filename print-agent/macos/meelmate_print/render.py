@@ -1,234 +1,943 @@
-"""Map PrintJob payload → ESC/POS bytes (58mm Font A ≈ 32 cols)."""
+"""Map PrintJob payload -> ESC/POS bytes (or a plain-text preview).
+
+Contracts: docs/v2/types/receipt.md (bill), credit-notes.md (credit note),
+day-close.md (Z / X report), print-jobs.md (KOT + job kinds).
+
+Rules:
+- Print only server values. Never compute tax or totals here.
+- 58 mm paper = 32 columns, 80 mm = 48 columns (Font A). Every printed line fits.
+- Older payloads without the GST keys still print (legacy layout per field).
+- Text is ASCII only for now. Malayalam / other scripts need raster printing (follow-up).
+
+Layout is built once as a small list of ops (``Doc``) and then written either to
+ESC/POS bytes (``to_escpos``) or to a plain-text preview (``to_text``).
+"""
 from __future__ import annotations
 
+import textwrap
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
-# 58mm ESC/POS Font A — keep ≤32 so left/right columns stay aligned
-COLS = 32
+COLS_58 = 32
+COLS_80 = 48
+COLS = COLS_58  # legacy name (58 mm Font A)
 
+# --- ESC/POS commands -------------------------------------------------------
+ESC_INIT = b"\x1b\x40"
+ESC_BOLD_ON = b"\x1b\x45\x01"
+ESC_BOLD_OFF = b"\x1b\x45\x00"
+ESC_ALIGN = {"l": b"\x1b\x61\x00", "c": b"\x1b\x61\x01", "r": b"\x1b\x61\x02"}
+GS_SIZE = {"n": b"\x1d\x21\x00", "tall": b"\x1d\x21\x01", "big": b"\x1d\x21\x11"}
+ESC_SPACING_DEFAULT = b"\x1b\x32"
+GS_CUT_FULL = b"\x1d\x56\x00"
+
+_TRANSLIT = {
+    "—": "-", "–": "-", "‒": "-", "‐": "-", "−": "-",
+    "‘": "'", "’": "'", "“": '"', "”": '"',
+    "•": "*", "·": "-", "…": "...", " ": " ",
+    "₹": "Rs.", "×": "x", "№": "No.",
+}
+
+
+def paper_cols(paper: Any = 58, cols: Any = None) -> int:
+    """Columns for the configured paper (58 -> 32, 80 -> 48). ``cols`` overrides."""
+    if cols:
+        try:
+            n = int(cols)
+            if 16 <= n <= 64:
+                return n
+        except (TypeError, ValueError):
+            pass
+    text = str(paper or "58").lower().replace("mm", "").strip()
+    return COLS_80 if text.startswith("8") or text.startswith("7") else COLS_58
+
+
+# --- value helpers ----------------------------------------------------------
 
 def _txt(value: Any) -> str:
     if value is None:
         return ""
-    return str(value)
+    out = []
+    for ch in str(value):
+        if ch in _TRANSLIT:
+            out.append(_TRANSLIT[ch])
+        elif ch == "\n" or ch == "\t":
+            out.append(" ")
+        elif 32 <= ord(ch) < 127:
+            out.append(ch)
+        else:
+            out.append("?")
+    return "".join(out).strip()
+
+
+def _dec(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
 
 
 def _money(value: Any) -> str:
-    s = _txt(value) or "0"
+    """Display a server money string. Formats only (2 dp); never computes."""
+    d = _dec(value)
+    if d is None:
+        return _txt(value) or "0.00"
+    return f"{d.quantize(Decimal('0.01')):f}"
+
+
+def _nonzero(value: Any) -> bool:
+    d = _dec(value)
+    return d is not None and d != 0
+
+
+def _qty(value: Any, default: str = "1") -> str:
+    """'1.000' -> '1' (display only)."""
+    d = _dec(value)
+    if d is None:
+        return _txt(value) or default
+    return f"{d.normalize():f}"
+
+
+def _rate(value: Any) -> str:
+    d = _dec(value)
+    if d is None:
+        return _txt(value)
+    text = f"{d.normalize():f}"
+    return text
+
+
+def _local_dt(iso: Any, tz_name: str = "") -> str:
+    """ISO datetime -> '14-10-2026 07:45 PM' in tz (falls back to raw text)."""
+    raw = _txt(iso)
+    if not raw:
+        return ""
     try:
-        return f"{float(s):.2f}"
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        return s
+        return raw[:16].replace("T", " ")
+    if dt.tzinfo is not None and tz_name:
+        try:
+            from zoneinfo import ZoneInfo
+
+            dt = dt.astimezone(ZoneInfo(tz_name))
+        except Exception:  # tzdata missing (Windows) -> print as sent
+            pass
+    return dt.strftime("%d-%m-%Y %I:%M %p")
 
 
-def _line(text: str, width: int = COLS) -> bytes:
-    """One normal-size line (truncate to width)."""
-    return (text[:width] + "\n").encode("ascii", errors="replace")
+def _local_date(iso: Any) -> str:
+    raw = _txt(iso)
+    if not raw:
+        return ""
+    try:
+        return datetime.fromisoformat(raw[:10]).strftime("%d-%m-%Y")
+    except ValueError:
+        return raw[:10]
 
 
-def _blank(n: int = 1) -> bytes:
-    return b"\n" * n
+def _wrap(text: str, width: int) -> list[str]:
+    text = _txt(text)
+    if not text:
+        return []
+    return textwrap.wrap(text, width=max(1, width), break_long_words=True,
+                         break_on_hyphens=False) or [""]
 
 
-def _align_left() -> bytes:
-    return b"\x1b\x61\x00"
+def _state(name: Any, code: Any) -> str:
+    name, code = _txt(name), _txt(code)
+    if name and code:
+        return f"{name} ({code})"
+    return name or code
 
 
-def _align_center() -> bytes:
-    return b"\x1b\x61\x01"
+# --- document model ---------------------------------------------------------
+
+class Doc:
+    """Ordered print ops. Every text op is pre-wrapped to fit ``cols``."""
+
+    def __init__(self, cols: int = COLS_58):
+        self.cols = cols
+        self.ops: list[tuple] = []
+
+    def width(self, size: str = "n") -> int:
+        return self.cols // 2 if size == "big" else self.cols
+
+    def text(self, value: Any, align: str = "l", bold: bool = False, size: str = "n") -> None:
+        for line in _wrap(_txt(value), self.width(size)):
+            self.ops.append(("text", line, align, bold, size))
+
+    def line(self, value: str, bold: bool = False, size: str = "n") -> None:
+        """Pre-formatted line (already fits); truncated as a safety net."""
+        self.ops.append(("text", value[: self.width(size)], "l", bold, size))
+
+    def row(self, left: Any, right: Any, bold: bool = False, size: str = "n") -> None:
+        """Label left, value right. Long labels wrap; value sits on the first line."""
+        w = self.width(size)
+        left, right = _txt(left), _txt(right)
+        if not right:
+            self.text(left, bold=bold, size=size)
+            return
+        if len(right) >= w - 1:
+            self.text(left, bold=bold, size=size)
+            self.line(right.rjust(w), bold=bold, size=size)
+            return
+        parts = _wrap(left, w - len(right) - 1) or [""]
+        self.line(parts[0].ljust(w - len(right)) + right, bold=bold, size=size)
+        for rest in parts[1:]:
+            self.line("  " + rest, bold=bold, size=size)
+
+    def columns(self, cells: list[tuple[Any, int, str]], bold: bool = False) -> None:
+        """Fixed columns: [(text, width, 'l'|'r')]. Widths must sum to cols."""
+        out = []
+        for value, width, align in cells:
+            value = _txt(value)[:width]
+            out.append(value.rjust(width) if align == "r" else value.ljust(width))
+        self.line("".join(out), bold=bold)
+
+    def rule(self, ch: str = "-") -> None:
+        self.ops.append(("text", ch * self.cols, "l", False, "n"))
+
+    def blank(self, n: int = 1) -> None:
+        self.ops.append(("feed", n))
+
+    def banner(self, value: str) -> None:
+        self.text(value, align="c", bold=True, size="tall")
+
+    def qr(self, data: str, module: int = 5) -> None:
+        self.ops.append(("qr", data, module))
+
+    def spacing(self, n: int | None) -> None:
+        self.ops.append(("spacing", n))
+
+    def cut(self, feed: int = 2) -> None:
+        self.blank(feed)
+        self.ops.append(("cut",))
 
 
-def _size_normal() -> bytes:
-    return b"\x1d\x21\x00"
-
-
-def _size_tall() -> bytes:
-    """2× height, 1× width — keeps columns parallel on 58mm."""
-    return b"\x1d\x21\x01"
-
-
-def _size_big() -> bytes:
-    """2× width and height — use sparingly; always feed after."""
-    return b"\x1d\x21\x11"
-
-
-def _center(text: str) -> bytes:
-    return _align_center() + _line(text) + _align_left()
-
-
-def _header_tall(text: str) -> bytes:
-    """Tall centered title with extra feed so the next line does not overlap."""
+def escpos_qr(data: str, module: int = 5, ecc: str = "M") -> bytes:
+    """Native QR (GS ( k): model 2, module size, error level, store, print."""
+    payload = data.encode("ascii", errors="replace")
+    ecc_byte = {"L": 48, "M": 49, "Q": 50, "H": 51}.get(ecc, 49)
+    n = len(payload) + 3
+    pl, ph = n & 0xFF, (n >> 8) & 0xFF
+    module = max(1, min(int(module), 16))
     return (
-        _align_center()
-        + _size_tall()
-        + _line(text)
-        + _size_normal()
-        + _blank(1)  # clear second half of double-height cell
-        + _align_left()
+        b"\x1d\x28\x6b\x04\x00\x31\x41\x32\x00"  # fn 165: model 2
+        + b"\x1d\x28\x6b\x03\x00\x31\x43" + bytes([module])  # fn 167: module size
+        + b"\x1d\x28\x6b\x03\x00\x31\x45" + bytes([ecc_byte])  # fn 169: error level
+        + b"\x1d\x28\x6b" + bytes([pl, ph]) + b"\x31\x50\x30" + payload  # fn 180: store
+        + b"\x1d\x28\x6b\x03\x00\x31\x51\x30"  # fn 181: print
     )
 
 
-def _line_spacing(n: int = 22) -> bytes:
-    """ESC 3 n — tighter than default (~30) to save paper on 58mm."""
-    return bytes([0x1B, 0x33, max(16, min(n, 60))])
+def to_escpos(doc: Doc) -> bytes:
+    out = bytearray(ESC_INIT)
+    spacing: int | None = None
+    for op in doc.ops:
+        kind = op[0]
+        if kind == "text":
+            _, line, align, bold, size = op
+            if size != "n" and spacing is not None:
+                out += ESC_SPACING_DEFAULT  # tight spacing would clip double height
+            out += ESC_ALIGN[align]
+            if bold:
+                out += ESC_BOLD_ON
+            if size != "n":
+                out += GS_SIZE[size]
+            out += line.encode("ascii", errors="replace") + b"\n"
+            if size != "n":
+                out += GS_SIZE["n"]
+                if spacing is not None:
+                    out += bytes([0x1B, 0x33, spacing])
+            if bold:
+                out += ESC_BOLD_OFF
+            if align != "l":
+                out += ESC_ALIGN["l"]
+        elif kind == "feed":
+            out += b"\n" * op[1]
+        elif kind == "qr":
+            out += ESC_ALIGN["c"] + escpos_qr(op[1], op[2]) + b"\n" + ESC_ALIGN["l"]
+        elif kind == "spacing":
+            spacing = None if op[1] is None else max(16, min(int(op[1]), 60))
+            out += ESC_SPACING_DEFAULT if spacing is None else bytes([0x1B, 0x33, spacing])
+        elif kind == "cut":
+            out += GS_CUT_FULL
+    return bytes(out)
 
 
-def _line_spacing_default() -> bytes:
-    return b"\x1b\x32"
+def to_text(doc: Doc) -> str:
+    """Plain-text preview: same wrapping/columns as paper. Tall/big lines are marked."""
+    lines: list[str] = []
+    for op in doc.ops:
+        kind = op[0]
+        if kind == "text":
+            _, line, align, _bold, size = op
+            w = doc.width(size)
+            if size == "big":
+                line = " ".join(line)  # double width: each char takes two cells
+                w = doc.cols
+            if align == "c":
+                line = line.center(w).rstrip()
+            elif align == "r":
+                line = line.rjust(w)
+            lines.append(line.rstrip())
+        elif kind == "feed":
+            lines.extend([""] * op[1])
+        elif kind == "qr":
+            box = doc.cols // 2
+            lines.append(("+" + "-" * (box - 2) + "+").center(doc.cols).rstrip())
+            lines.append(("|" + "UPI QR".center(box - 2) + "|").center(doc.cols).rstrip())
+            lines.append(("+" + "-" * (box - 2) + "+").center(doc.cols).rstrip())
+        elif kind == "cut":
+            lines.append("~" * doc.cols)
+    return "\n".join(lines) + "\n"
 
 
-def _rule() -> bytes:
-    return _line("-" * COLS)
+# --- shared blocks ----------------------------------------------------------
+
+def _supplier_block(d: Doc, supplier: dict, shop_name: str = "") -> None:
+    trade = _txt(supplier.get("trade_name")) or _txt(shop_name)
+    legal = _txt(supplier.get("legal_name"))
+    if trade:
+        d.text(trade, align="c", bold=True, size="tall")
+    if legal and legal.lower() != trade.lower():
+        d.text(legal, align="c")
+    branch = _txt(supplier.get("branch_name"))
+    if branch and branch.lower() not in (trade.lower(), legal.lower()):
+        d.text(branch, align="c")
+    addr = supplier.get("address_lines")
+    if isinstance(addr, list):
+        for a in addr:
+            d.text(a, align="c")
+    elif supplier.get("address"):
+        d.text(supplier.get("address"), align="c")
+    state = _txt(supplier.get("state_name"))
+    code = _txt(supplier.get("state_code"))
+    if state or code:
+        d.text(f"State: {state}" + (f", Code: {code}" if code else ""), align="c")
+    if supplier.get("phone"):
+        d.text(f"Ph: {_txt(supplier.get('phone'))}", align="c")
+    if supplier.get("gstin"):
+        d.text(f"GSTIN: {_txt(supplier.get('gstin'))}", align="c", bold=True)
 
 
-def _row(left: str, right: str, left_width: int = 20) -> bytes:
-    """Left + right justified on one line (monospace)."""
-    right_width = COLS - left_width
-    left = left[:left_width]
-    right = right[:right_width]
-    if len(left) > left_width - 1 and right:
-        # Name too long: wrap name, amount on next line
-        return _line(left) + _line(right.rjust(COLS))
-    return _line(left.ljust(left_width) + right.rjust(right_width))
+def _buyer_block(d: Doc, buyer: Any, pos_text: str = "") -> None:
+    if not isinstance(buyer, dict) or not any(
+        buyer.get(k) for k in ("name", "gstin", "address", "phone")
+    ):
+        return
+    d.text("Bill to:", bold=True)
+    if buyer.get("name"):
+        d.text(buyer["name"])
+    if buyer.get("gstin"):
+        d.text(f"GSTIN: {_txt(buyer['gstin'])}")
+    if buyer.get("address"):
+        d.text(buyer["address"])
+    if buyer.get("phone"):
+        d.text(f"Ph: {_txt(buyer['phone'])}")
+    if pos_text:
+        d.text(f"State: {pos_text}")
 
 
-def render_job(job: dict[str, Any]) -> bytes:
-    kind = (job.get("kind") or "").lower()
-    payload = job.get("payload") or {}
-    if kind == "bill":
-        return render_bill(payload)
-    if kind == "kot":
-        return render_kot(payload)
-    return (
-        b"\x1b\x40"
-        + _line(f"Unknown job kind: {kind}")
-        + _blank(3)
-        + b"\x1d\x56\x00"
-    )
+def _tax_cols(d: Doc) -> list[int]:
+    # Tax | Rate | Taxable | Amount
+    return [5, 6, 10, 11] if d.cols < 40 else [8, 8, 16, 16]
 
 
-def render_bill(p: dict[str, Any]) -> bytes:
-    out = bytearray(b"\x1b\x40")  # init
-    out += _center(_txt(p.get("shop_name") or "MeelMate"))
-    code = _txt(p.get("shop_code") or "")
-    if code:
-        out += _center(code)
-    out += _rule()
-    inv = _txt(p.get("invoice_number"))
-    if inv:
-        out += _line(f"Bill: {inv}")
+def _tax_header(d: Doc) -> None:
+    w = _tax_cols(d)
+    d.columns([("Tax", w[0], "l"), ("Rate", w[1], "r"), ("Taxable", w[2], "r"),
+               ("Amount", w[3], "r")], bold=True)
+
+
+def _tax_row(d: Doc, tax: str, rate: Any, taxable: Any, amount: Any) -> None:
+    w = _tax_cols(d)
+    rate_s = f"{_rate(rate)}%" if _txt(rate) != "" else ""
+    d.columns([(tax, w[0], "l"), (rate_s, w[1], "r"), (_money(taxable), w[2], "r"),
+               (_money(amount), w[3], "r")])
+
+
+# --- BILL -------------------------------------------------------------------
+
+def _item_lines(d: Doc, lines: list[dict]) -> None:
+    sacs = [_txt(ln.get("hsn_sac_code")) for ln in lines]
+    uniform_sac = sacs[0] if sacs and sacs[0] and len(set(sacs)) == 1 else ""
+    rates = [ln.get("tax_rate") for ln in lines if ln.get("tax_rate") not in (None, "")]
+    uniform_rate = len({_rate(r) for r in rates}) <= 1 and len(rates) in (0, len(lines))
+    if uniform_sac:
+        d.text(f"SAC {uniform_sac} (all items)")
+    wide = d.cols >= 40
+
+    if wide:
+        d.columns([("Item", 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
+                  bold=True)
+    else:
+        d.row("Item", "Amount", bold=True)
+    d.rule()
+
+    for ln in lines:
+        name = _txt(ln.get("name")) or "Item"
+        qty = _qty(ln.get("quantity"))
+        has_new = "amount" in ln
+        amount = _money(ln.get("amount") if has_new else ln.get("line_total"))
+        rate = ln.get("unit_price")
+        extras = []
+        sac = _txt(ln.get("hsn_sac_code"))
+        if sac and not uniform_sac:
+            extras.append(f"SAC {sac}")
+        if not uniform_rate and ln.get("tax_rate") not in (None, ""):
+            extras.append(f"GST {_rate(ln.get('tax_rate'))}%")
+        extra = "  ".join(extras)
+
+        if wide:
+            parts = _wrap(name, 21) or [name]
+            d.columns([(parts[0], 22, "l"), (qty, 5, "r"),
+                       (_money(rate) if rate is not None else "", 10, "r"), (amount, 11, "r")])
+            for rest in parts[1:]:
+                d.line("  " + rest)
+            if extra:
+                d.line("  " + extra)
+            continue
+
+        if rate is None and not has_new:
+            # very old payload: "2 x Name ...... total"
+            d.row(f"{qty} x {name}", amount)
+            continue
+        d.row(name, amount)
+        detail = f"  {qty} x {_money(rate)}" if rate is not None else f"  Qty {qty}"
+        if extra and len(detail) + 2 + len(extra) <= d.cols:
+            d.line(f"{detail}  {extra}")
+        else:
+            d.line(detail)
+            if extra:
+                d.line("  " + extra)
+
+
+def _bill_tax_section(d: Doc, p: dict) -> None:
+    summary = p.get("tax_summary")
+    if not isinstance(summary, list):
+        # legacy payload (before per-rate GST)
+        if p.get("tax_split_halves"):
+            d.row(f"CGST {_rate(p.get('cgst_rate_percent'))}%".replace(" %", ""),
+                  _money(p.get("cgst_amount")))
+            d.row(f"SGST {_rate(p.get('sgst_rate_percent'))}%".replace(" %", ""),
+                  _money(p.get("sgst_amount")))
+        elif _nonzero(p.get("tax_amount")):
+            d.row("Tax", _money(p.get("tax_amount")))
+        return
+    if not summary:
+        return  # Bill of Supply: no tax
+    d.rule()
+    _tax_header(d)
+    for row in summary:
+        if _nonzero(row.get("igst_amount")) or (p.get("inter_state") and not _nonzero(row.get("cgst_amount"))):
+            _tax_row(d, "IGST", row.get("igst_rate") or row.get("rate"),
+                     row.get("taxable_value"), row.get("igst_amount"))
+        else:
+            _tax_row(d, "CGST", row.get("cgst_rate"), row.get("taxable_value"), row.get("cgst_amount"))
+            _tax_row(d, "SGST", row.get("sgst_rate"), row.get("taxable_value"), row.get("sgst_amount"))
+    d.rule()
+    d.row("Total GST", _money(p.get("tax_amount")), bold=True)
+
+
+def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    d = Doc(cols)
+    status = _txt(p.get("status")).lower()
+    if status == "void":
+        d.banner("*** VOID ***")
+        d.text("Cancelled - not valid for payment", align="c")
+    if p.get("is_duplicate"):
+        d.banner("** DUPLICATE **")
+        n = p.get("reprint_count")
+        if n:
+            d.text(f"Reprint {n}", align="c")
+    if status == "void" or p.get("is_duplicate"):
+        d.blank()
+
+    supplier = p.get("supplier")
+    if isinstance(supplier, dict) and supplier:
+        _supplier_block(d, supplier, p.get("shop_name") or "")
+    else:
+        d.text(p.get("shop_name") or "MeelMate", align="c", bold=True)
+        if p.get("shop_code"):
+            d.text(p.get("shop_code"), align="c")
+    d.rule()
+
+    title = _txt(p.get("document_title"))
+    if title:
+        d.text(title, align="c", bold=True)
+
+    number = _txt(p.get("invoice_number"))
+    provisional = bool(p.get("is_provisional")) or number.upper().startswith("OPEN-")
+    if number and not provisional:
+        doc_type = p.get("document_type")
+        label = "Bill No" if doc_type == "bill_of_supply" else ("Invoice No" if doc_type else "Bill")
+        d.row(f"{label}:", number)
+    when = _txt(p.get("issued_at_local")) or _local_dt(p.get("closed_at"), _txt(p.get("timezone")))
+    if when:
+        d.row("Date:", when)
     table = _txt(p.get("table_label"))
     order = _txt(p.get("order_number"))
-    meta_parts = []
-    if table:
-        meta_parts.append(table)
-    if order:
-        meta_parts.append(f"#{order}")
-    if meta_parts:
-        out += _line("  ".join(meta_parts))
-    if p.get("closed_at"):
-        out += _line(_txt(p.get("closed_at"))[:19])
-    out += _rule()
+    if table or order:
+        d.row(f"Table: {table}" if table else "", f"Order #{order}" if order else "")
+    pos = p.get("place_of_supply")
+    pos_text = _state(pos.get("state_name"), pos.get("state_code")) if isinstance(pos, dict) else ""
+    if pos_text:
+        d.text(f"Place of supply: {pos_text}")
+    buyer = p.get("buyer")
+    if isinstance(buyer, dict) and any(buyer.get(k) for k in ("name", "gstin", "address", "phone")):
+        d.rule()
+        _buyer_block(d, buyer)
+    d.rule()
 
-    for row in p.get("lines") or []:
-        name = _txt(row.get("name"))
-        qty = _txt(row.get("quantity"))
-        total = _money(row.get("line_total"))
-        out += _row(f"{qty} x {name}", total)
+    lines = [ln for ln in (p.get("lines") or []) if isinstance(ln, dict)]
+    _item_lines(d, lines)
+    d.rule()
 
-    out += _rule()
-    disc = _money(p.get("discount_amount"))
-    if float(disc or 0) > 0:
-        out += _row("Discount", f"-{disc}")
-    svc = _money(p.get("service_charge_amount"))
-    if float(svc or 0) > 0:
-        out += _row("Service", svc)
-    out += _row("Subtotal", _money(p.get("subtotal")))
-    if p.get("tax_split_halves"):
-        out += _row("CGST", _money(p.get("cgst_amount")))
-        out += _row("SGST", _money(p.get("sgst_amount")))
+    # --- money (server values only) ---
+    d.row("Subtotal", _money(p.get("subtotal")))
+    if _nonzero(p.get("discount_amount")):
+        reason = _txt(p.get("discount_reason"))
+        d.row(f"Discount ({reason})" if reason else "Discount", f"-{_money(p.get('discount_amount'))}")
+    sc = p.get("service_charge")
+    if isinstance(sc, dict):
+        if sc.get("applied") and _nonzero(sc.get("amount")):
+            d.row(sc.get("label") or "Service charge (voluntary)", _money(sc.get("amount")))
+    elif _nonzero(p.get("service_charge_amount")):
+        d.row("Service charge (voluntary)", _money(p.get("service_charge_amount")))
+    if p.get("taxable_value") is not None and p.get("document_type") != "bill_of_supply":
+        d.row("Taxable value", _money(p.get("taxable_value")))
+    _bill_tax_section(d, p)
+    if _nonzero(p.get("round_off")):
+        ro = _dec(p.get("round_off"))
+        d.row("Round off", ("+" if ro and ro > 0 else "") + _money(p.get("round_off")))
+    d.row("GRAND TOTAL", _money(p.get("grand_total") or p.get("total")), bold=True, size="tall")
+    words = _txt(p.get("amount_in_words"))
+    if words:
+        d.text(words)
+
+    payments = [x for x in (p.get("payments") or []) if isinstance(x, dict)]
+    if payments:
+        d.rule()
+        for pay in payments:
+            d.row(f"Paid - {_txt(pay.get('method')).upper() or 'PAY'}", _money(pay.get("amount")))
+            if pay.get("reference"):
+                d.line(f"  Ref: {_txt(pay.get('reference'))}")
+    if _nonzero(p.get("amount_due")):
+        if payments and p.get("amount_paid") is not None:
+            d.row("Amount paid", _money(p.get("amount_paid")))
+        d.row("Balance due", _money(p.get("amount_due")), bold=True)
+
+    upi = p.get("upi_qr")
+    if isinstance(upi, dict) and upi.get("uri"):
+        d.rule()
+        d.text("Scan to pay with any UPI app", align="c", bold=True)
+        if qr:
+            d.qr(str(upi["uri"]), module=5 if cols < 40 else 6)
+        d.text(f"UPI ID: {_txt(upi.get('vpa'))}", align="c")
+        if upi.get("amount"):
+            d.text(f"Amount: {_money(upi.get('amount'))}", align="c")
+        d.text("No QR? Pay to the UPI ID above.", align="c")
+
+    legal = []
+    if p.get("legend"):
+        legal.append(("text", p.get("legend")))
+    if "reverse_charge" in p:
+        legal.append(("text", f"Reverse charge: {'Yes' if p.get('reverse_charge') else 'No'}"))
+    if p.get("fssai_line"):
+        legal.append(("text", p.get("fssai_line")))
+    if legal:
+        d.rule()
+        for _, value in legal:
+            d.text(value, align="c")
+    d.rule()
+    d.text(p.get("footer") or "Thank you", align="c")
+    d.cut()
+    return d
+
+
+# --- CREDIT NOTE ------------------------------------------------------------
+
+def build_credit_note(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    d = Doc(cols)
+    if p.get("is_duplicate"):
+        d.banner("** DUPLICATE **")
+        if p.get("reprint_count"):
+            d.text(f"Reprint {p.get('reprint_count')}", align="c")
+        d.blank()
+    supplier = p.get("supplier") if isinstance(p.get("supplier"), dict) else {}
+    _supplier_block(d, supplier, p.get("shop_name") or "")
+    d.rule()
+    d.text(p.get("document_title") or "CREDIT NOTE", align="c", bold=True, size="tall")
+    d.row("Credit note No:", p.get("credit_note_number"))
+    when = _txt(p.get("issued_at_local")) or _local_dt(p.get("issued_at"), _txt(p.get("timezone")))
+    if when:
+        d.row("Date:", when)
+    if p.get("original_invoice_number"):
+        d.row("Against invoice:", p.get("original_invoice_number"))
+    if p.get("original_invoice_date"):
+        d.row("Invoice date:", _local_date(p.get("original_invoice_date")))
+    buyer = p.get("buyer") if isinstance(p.get("buyer"), dict) else {}
+    pos_code = _txt(buyer.get("place_of_supply_state"))
+    if any(buyer.get(k) for k in ("name", "gstin", "address", "phone")):
+        d.rule()
+        _buyer_block(d, buyer)
+    pos = p.get("place_of_supply")
+    if isinstance(pos, dict) and (pos.get("state_name") or pos.get("state_code")):
+        d.text(f"Place of supply: {_state(pos.get('state_name'), pos.get('state_code'))}")
+    elif pos_code:
+        d.text(f"Place of supply: state {pos_code}")
+    d.rule()
+    reason = _txt(p.get("reason_label") or p.get("reason_code"))
+    if p.get("reason_note"):
+        reason = f"{reason} - {_txt(p.get('reason_note'))}" if reason else _txt(p.get("reason_note"))
+    if reason:
+        d.text(f"Reason: {reason}")
+    if p.get("refund_method_label") or p.get("refund_method"):
+        d.text(f"Refund: {_txt(p.get('refund_method_label') or p.get('refund_method'))}")
+    if p.get("restock"):
+        d.text("Items returned to stock")
+    d.rule()
+
+    wide = d.cols >= 40
+    if wide:
+        d.columns([("Item", 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Taxable", 11, "r")],
+                  bold=True)
     else:
-        out += _row("Tax", _money(p.get("tax_amount")))
-    out += b"\x1b\x45\x01"  # bold
-    out += _row("TOTAL", _money(p.get("total")))
-    out += b"\x1b\x45\x00"
+        d.row("Item", "Taxable", bold=True)
+    d.rule()
+    for ln in p.get("lines") or []:
+        if not isinstance(ln, dict):
+            continue
+        name = _txt(ln.get("name")) or "Item"
+        sac = _txt(ln.get("hsn_sac_code"))
+        value_only = bool(ln.get("value_only"))
+        qty = "-" if value_only else _qty(ln.get("quantity"), "")
+        if wide:
+            parts = _wrap(name, 21) or [name]
+            d.columns([(parts[0], 22, "l"), (qty, 5, "r"),
+                       ("" if value_only else _money(ln.get("unit_price")), 10, "r"),
+                       (_money(ln.get("taxable_value")), 11, "r")])
+            for rest in parts[1:]:
+                d.line("  " + rest)
+        else:
+            d.row(name, _money(ln.get("taxable_value")))
+            if not value_only:
+                d.line(f"  {qty} x {_money(ln.get('unit_price'))}")
+        notes = []
+        if sac:
+            notes.append(f"SAC {sac}")
+        if value_only:
+            notes.append("value only")
+        if notes:
+            d.line("  " + "  ".join(notes))
+    d.rule()
 
-    for pay in p.get("payments") or []:
-        method = _txt(pay.get("method")).upper() or "PAY"
-        out += _row(method, _money(pay.get("amount")))
+    d.row("Taxable value", _money(p.get("taxable_total")))
+    summary = [r for r in (p.get("tax_summary") or []) if isinstance(r, dict)]
+    # Split rates as the server stored them on the lines, keyed by combined rate.
+    split: dict[str, tuple[str, str]] = {}
+    for ln in p.get("lines") or []:
+        if isinstance(ln, dict):
+            parts = [_dec(ln.get(k)) or Decimal("0") for k in ("cgst_rate", "sgst_rate", "igst_rate")]
+            split.setdefault(_rate(sum(parts)), (_txt(ln.get("cgst_rate")), _txt(ln.get("sgst_rate"))))
+    if summary and _nonzero(p.get("tax_total")):
+        _tax_header(d)
+        for row in summary:
+            rate = row.get("rate_percent")
+            if _nonzero(row.get("igst_amount")):
+                _tax_row(d, "IGST", rate, row.get("taxable_value"), row.get("igst_amount"))
+            else:
+                cg, sg = split.get(_rate(rate), ("", ""))
+                _tax_row(d, "CGST", cg, row.get("taxable_value"), row.get("cgst_amount"))
+                _tax_row(d, "SGST", sg, row.get("taxable_value"), row.get("sgst_amount"))
+                if not cg:
+                    d.line(f"  (GST {_rate(rate)}%)")
+        d.row("Total GST", _money(p.get("tax_total")), bold=True)
+    if _nonzero(p.get("round_off")):
+        d.row("Round off", _money(p.get("round_off")))
+    d.row("CREDIT TOTAL", _money(p.get("total")), bold=True, size="tall")
+    d.rule()
+    if p.get("created_by"):
+        d.text(f"Issued by: {_txt(p.get('created_by'))}")
+    if p.get("approved_by"):
+        d.text(f"Approved by: {_txt(p.get('approved_by'))}")
+    d.blank()
+    d.text("Customer signature: ____________", align="l")
+    d.cut()
+    return d
 
-    out += _rule()
-    out += _center(_txt(p.get("footer") or "Thank you"))
-    out += _blank(2)
-    out += b"\x1d\x56\x00"  # full cut
-    return bytes(out)
+
+# --- Z / X REPORT -----------------------------------------------------------
+
+_METHOD_ORDER = ("cash", "upi", "card")
 
 
-def render_kot(p: dict[str, Any]) -> bytes:
-    """KOT: Kot No # one line; tall table; item+qty; note on next line only if set."""
-    out = bytearray(b"\x1b\x40")
-    out += _line_spacing(20)
-    out += _align_left()
+def build_z_report(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    d = Doc(cols)
+    tz = _txt(p.get("timezone"))
+    local = p.get("local_times") if isinstance(p.get("local_times"), dict) else {}
+
+    def when(key: str, iso: Any) -> str:
+        return _txt(local.get(key)) or _local_dt(iso, tz)
+
+    kind = _txt(p.get("kind")).lower() or "z"
+    number = p.get("number")
+    title = "Z REPORT" if kind == "z" else "X REPORT (not closed)"
+    if kind == "z" and number:
+        title = f"Z REPORT #{number}"
+    shop = p.get("shop") if isinstance(p.get("shop"), dict) else {}
+    branch = p.get("branch") if isinstance(p.get("branch"), dict) else {}
+    session = p.get("session") if isinstance(p.get("session"), dict) else {}
+    d.text(shop.get("name") or "MeelMate", align="c", bold=True)
+    if branch.get("name"):
+        d.text(f"{_txt(branch.get('name'))}" + (f" ({_txt(branch.get('code'))})" if branch.get("code") else ""),
+               align="c")
+    d.banner(title)
+    d.rule()
+    if session.get("business_date"):
+        d.row("Business date:", _local_date(session.get("business_date")))
+    if session.get("terminal_label"):
+        d.row("Terminal:", session.get("terminal_label"))
+    d.row("Opened:", when("opened_at", session.get("opened_at")))
+    if session.get("opened_by"):
+        d.row("Opened by:", session.get("opened_by"))
+    close = p.get("close") if isinstance(p.get("close"), dict) else {}
+    if close:
+        d.row("Closed:", when("closed_at", close.get("closed_at")))
+        if close.get("closed_by"):
+            d.row("Closed by:", close.get("closed_by"))
+    else:
+        d.row("Up to:", when("period_end", session.get("period_end") or p.get("generated_at")))
+
+    sales = p.get("sales") if isinstance(p.get("sales"), dict) else {}
+    d.rule()
+    d.text("SALES", bold=True)
+    d.row("Bills", _txt(sales.get("bills")) or "0")
+    d.row("Subtotal", _money(sales.get("subtotal")))
+    disc_label = "Discounts"
+    if sales.get("discounted_bills"):
+        disc_label = f"Discounts ({_txt(sales.get('discounted_bills'))} bills)"
+    d.row(disc_label, _money(sales.get("discount_total")))
+    d.row("Service charge", _money(sales.get("service_charge_total")))
+    d.row("Tax", _money(sales.get("tax_total")))
+    d.row("Round off", _money(sales.get("round_off_total")))
+    d.row("NET SALES", _money(sales.get("net_sales")), bold=True)
+
+    tax_rows = [r for r in (sales.get("tax_by_rate") or []) if isinstance(r, dict)]
+    if tax_rows:
+        d.rule()
+        d.text("GST BY RATE", bold=True)
+        for r in tax_rows:
+            d.row(f"GST {_rate(r.get('rate'))}% taxable", _money(r.get("taxable")))
+            has_igst = _nonzero(r.get("igst"))
+            if not has_igst or _nonzero(r.get("cgst")) or _nonzero(r.get("sgst")):
+                d.row("  CGST", _money(r.get("cgst")))
+                d.row("  SGST", _money(r.get("sgst")))
+            if has_igst:
+                d.row("  IGST", _money(r.get("igst")))
+            d.row("  Tax", _money(r.get("tax")))
+
+    payments = p.get("payments") if isinstance(p.get("payments"), dict) else {}
+    d.rule()
+    d.text("PAYMENTS", bold=True)
+    for m in list(_METHOD_ORDER) + [k for k in payments if k not in _METHOD_ORDER]:
+        v = payments.get(m)
+        if not isinstance(v, dict):
+            continue
+        d.row(f"{m.upper()} ({_txt(v.get('count')) or 0})", _money(v.get("amount")))
+        if _nonzero(v.get("tips")):
+            d.row("  tips", _money(v.get("tips")))
+    d.row("Total", _money(p.get("payments_total")), bold=True)
+
+    refunds = p.get("refunds") if isinstance(p.get("refunds"), dict) else {}
+    if _nonzero(p.get("refunds_total")) or any(
+        isinstance(v, dict) and v.get("count") for v in refunds.values()
+    ):
+        d.rule()
+        d.text("REFUNDS (CREDIT NOTES)", bold=True)
+        for m, v in refunds.items():
+            if isinstance(v, dict) and (v.get("count") or _nonzero(v.get("amount"))):
+                d.row(f"{m.upper()} ({_txt(v.get('count')) or 0})", _money(v.get("amount")))
+        d.row("Total", _money(p.get("refunds_total")), bold=True)
+
+    voids = p.get("voids") if isinstance(p.get("voids"), dict) else {}
+    if voids:
+        d.rule()
+        d.text("VOIDS", bold=True)
+        d.row("Lines", _txt(voids.get("lines")) or "0")
+        d.row("Quantity", _txt(voids.get("quantity")) or "0")
+        d.row("Value", _money(voids.get("value")))
+        d.row("Cancelled orders", _txt(voids.get("cancelled_orders")) or "0")
+
+    cash = p.get("cash") if isinstance(p.get("cash"), dict) else {}
+    d.rule()
+    d.text("CASH DRAWER", bold=True)
+    d.row("Opening float", _money(cash.get("opening_float")))
+    d.row("Cash sales", _money(cash.get("cash_sales")))
+    if _nonzero(cash.get("cash_tips")):
+        d.row("Cash tips", _money(cash.get("cash_tips")))
+    d.row("Pay-ins", _money(cash.get("pay_ins")))
+    d.row("Pay-outs", f"-{_money(cash.get('pay_outs'))}")
+    d.row("Cash refunds", f"-{_money(cash.get('cash_refunds'))}")
+    expected = close.get("expected_cash") if close else cash.get("expected_cash")
+    if expected is not None:
+        d.row("Expected cash", _money(expected), bold=True)
+    elif p.get("cash_hidden"):
+        d.row("Expected cash", "hidden")
+    if close:
+        d.row("Counted cash", _money(close.get("counted_cash")), bold=True)
+        d.row("Variance", _money(close.get("variance")), bold=True)
+        if close.get("variance_approved_by"):
+            d.row("Variance approved", close.get("variance_approved_by"))
+        denoms = close.get("denominations")
+        if isinstance(denoms, dict) and denoms:
+            d.text("Denominations:")
+            for note, count in denoms.items():
+                d.line(f"  {_txt(note)} x {_txt(count)}"[: d.cols])
+
+    moves = [m for m in (p.get("cash_movements") or []) if isinstance(m, dict)]
+    if moves:
+        d.rule()
+        d.text("PAY-IN / PAY-OUT", bold=True)
+        for m in moves:
+            sign = "-" if m.get("kind") == "pay_out" else "+"
+            d.row(f"{sign} {_txt(m.get('reason'))}", _money(m.get("amount")))
+
+    d.rule()
+    d.row("Open bills", _txt(p.get("open_bills_count")) or "0")
+    if p.get("open_orders_count") is not None:
+        d.row("Open orders", _txt(p.get("open_orders_count")))
+    if close.get("force_closed"):
+        d.text("FORCE CLOSED", bold=True)
+        if close.get("force_close_reason"):
+            d.text(f"Reason: {_txt(close.get('force_close_reason'))}")
+        if close.get("force_approved_by"):
+            d.text(f"By: {_txt(close.get('force_approved_by'))}")
+    if close.get("notes"):
+        d.text(f"Notes: {_txt(close.get('notes'))}")
+    d.text(f"Printed: {when('generated_at', p.get('generated_at'))}")
+    d.blank()
+    d.text("Manager signature: ____________")
+    d.cut()
+    return d
+
+
+# --- KOT --------------------------------------------------------------------
+
+def build_kot(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    """KOT: banner (ADD-ON / CANCEL), order + KOT no, tall table, items + qty, notes."""
+    d = Doc(cols)
+    d.spacing(20)
+    kot_type = _txt(p.get("kot_type")).lower()
+    if kot_type == "cancel":
+        d.banner("*** CANCEL KOT ***")
+    elif kot_type == "addon" or p.get("is_addon"):
+        d.banner("** ADD-ON **")
 
     order = _txt(p.get("order_number"))
-    table = _txt(p.get("table_label") or "Takeaway")
-    lines = list(p.get("lines") or [])
+    seq = _txt(p.get("kot_seq"))
+    left = f"Kot No {order}" if order else "Kot No"
+    if seq and seq != "1":
+        left = f"{left}-{seq}"
+    d.row(left, _txt(p.get("sent_at_local")))
 
-    if order:
-        out += _line(f"Kot No {order}")
-    else:
-        out += _line("Kot No")
+    table = _txt(p.get("table_label")) or "Takeaway"
+    label = "TAKEAWAY" if table.lower() == "takeaway" else f"Table {table}"
+    d.text(label, align="c", size="tall")
+    if p.get("order_type") and _txt(p.get("order_type")).lower() not in ("dine_in", "dine-in"):
+        d.text(_txt(p.get("order_type")).replace("_", " ").upper(), align="c")
 
-    out += (
-        _align_center()
-        + _size_tall()
-        + _line(f"Table {table}")
-        + _size_normal()
-        + _blank(1)
-        + _align_left()
-    )
+    name_w = d.cols - 6
+    d.rule()
+    d.row("# Item", "Qty", bold=True)
+    d.rule()
 
-    out += _rule()
-    out += _row("# Item", "Qty", left_width=26)
-    out += _rule()
-
-    total_qty = 0.0
-    for i, row in enumerate(lines, 1):
-        qty_raw = _txt(row.get("quantity")) or "1"
-        try:
-            total_qty += float(qty_raw)
-        except ValueError:
-            total_qty += 1.0
+    total_qty = Decimal("0")
+    for i, row in enumerate([r for r in (p.get("lines") or []) if isinstance(r, dict)], 1):
+        qty_raw = _qty(row.get("quantity"))
+        total_qty += _dec(qty_raw) or Decimal("1")
         name = _txt(row.get("name"))
         seat = _txt(row.get("seat"))
-        note = _txt(row.get("kitchen_note")).strip()
         if seat:
             name = f"{name} [{seat}]"
-        left = f"{i} {name}"
-        if len(left) <= 26:
-            out += _row(left, qty_raw, left_width=26)
-        else:
-            out += _row(left[:26], qty_raw, left_width=26)
-            rest = left[26:]
-            while rest:
-                out += _line(("  " + rest)[:COLS])
-                rest = rest[COLS - 2 :]
-        # Best for kitchen: note on its own line under that item only (skip if empty)
-        # Cap length so one order note cannot flood the slip (≈1 thermal line)
+        cancelled = bool(row.get("cancelled")) or kot_type == "cancel"
+        prefix = "X " if cancelled and kot_type != "cancel" else ""
+        parts = _wrap(f"{i} {prefix}{name}", name_w) or [f"{i}"]
+        qty_s = f"-{qty_raw}" if cancelled else qty_raw
+        d.line(parts[0].ljust(d.cols - len(qty_s)) + qty_s, bold=True)
+        for rest in parts[1:]:
+            d.line("  " + rest)
+        note = _txt(row.get("kitchen_note"))[:40]
         if note:
-            note = note[:40]
-            out += _line(f"  > {note}")
+            for chunk in _wrap(f"> {note}", d.cols - 2):
+                d.line("  " + chunk)
+        if row.get("cancelled") and kot_type != "cancel":
+            d.line("  ** CANCELLED **")
 
-    out += _rule()
-    qty_label = (
-        str(int(total_qty))
-        if total_qty == int(total_qty)
-        else f"{total_qty:g}"
-    )
-    out += b"\x1b\x45\x01"
-    out += _row("Total Qty", qty_label, left_width=26)
-    out += b"\x1b\x45\x00"
-    out += _line_spacing_default()
-    out += _blank(2)
-    out += b"\x1d\x56\x00"
-    return bytes(out)
+    d.rule()
+    qty_label = f"{total_qty.normalize():f}" if total_qty else "0"
+    d.row("Cancelled Qty" if kot_type == "cancel" else "Total Qty", qty_label, bold=True)
+    if p.get("reason"):
+        d.text(f"Reason: {_txt(p.get('reason'))}")
+    if p.get("staff_name"):
+        d.text(f"By: {_txt(p.get('staff_name'))}")
+    d.spacing(None)
+    d.cut()
+    return d
+
+
+# --- dispatch ---------------------------------------------------------------
+
+BUILDERS = {
+    "bill": build_bill,
+    "kot": build_kot,
+    "credit_note": build_credit_note,
+    "z_report": build_z_report,
+}
+
+
+def build_job(job: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> Doc:
+    kind = (job.get("kind") or "").lower()
+    payload = job.get("payload") or {}
+    builder = BUILDERS.get(kind)
+    if builder is None:
+        # Server may send a kind this agent build does not know yet.
+        if payload.get("document_title") == "CREDIT NOTE":
+            builder = build_credit_note
+        elif payload.get("kind") in ("z", "x") and "sales" in payload:
+            builder = build_z_report
+    if builder is None:
+        d = Doc(cols)
+        d.text(f"Unknown job kind: {kind}")
+        d.text("Update MeelMate Print.")
+        d.cut(3)
+        return d
+    return builder(payload, cols=cols, qr=qr)
+
+
+def render_job(job: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> bytes:
+    return to_escpos(build_job(job, cols=cols, qr=qr))
+
+
+def preview_job(job: dict[str, Any], cols: int = COLS_58) -> str:
+    return to_text(build_job(job, cols=cols, qr=True))
+
+
+def render_bill(p: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> bytes:
+    return to_escpos(build_bill(p, cols=cols, qr=qr))
+
+
+def render_kot(p: dict[str, Any], cols: int = COLS_58) -> bytes:
+    return to_escpos(build_kot(p, cols=cols))
+
+
+def render_credit_note(p: dict[str, Any], cols: int = COLS_58) -> bytes:
+    return to_escpos(build_credit_note(p, cols=cols))
+
+
+def render_z_report(p: dict[str, Any], cols: int = COLS_58) -> bytes:
+    return to_escpos(build_z_report(p, cols=cols))

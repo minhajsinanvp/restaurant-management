@@ -11,7 +11,12 @@ import { BillSummary } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { displayBillNumber, formatCurrency, isProvisionalNumber } from "@/lib/receipt";
-import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
+import {
+  CANCEL_REASONS,
+  DISCOUNT_REASONS,
+  ReasonSheet,
+  VOID_REASONS,
+} from "@/components/pos/ReasonSheet";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
@@ -81,6 +86,10 @@ export default function TicketPage() {
   );
   const [voidReason, setVoidReason] = useState("");
   const [cancelSheetOpen, setCancelSheetOpen] = useState(false);
+  /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
+  const [qtyCut, setQtyCut] = useState<
+    { id: string; name: string; from: number; to: number } | null
+  >(null);
   /** In-app confirm for leaving with an open bill (replaces window.confirm). */
   const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "discard">(null);
   const [discType, setDiscType] = useState<"none" | "percent" | "fixed">("none");
@@ -374,6 +383,13 @@ export default function TicketPage() {
   async function changeLineQty(lineId: string, nextQty: number) {
     if (!order) return;
     const qty = Math.max(1, Math.min(99, Math.floor(nextQty)));
+    const line = order.lines.find((l) => l.id === lineId);
+    if (line && line.status !== "pending" && qty < Number(line.quantity)) {
+      // Fired line: server needs a reason + manager PIN (void_line) — ask first.
+      setError(null);
+      setQtyCut({ id: lineId, name: line.name_snapshot, from: Number(line.quantity), to: qty });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -399,6 +415,38 @@ export default function TicketPage() {
       setOrder(result.data);
       setNote(null);
     } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Qty update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmQtyCut(reason: string) {
+    if (!qtyCut) return;
+    const target = qtyCut;
+    setBusy(true);
+    setError(null);
+    try {
+      // Online only: a queued replay could not carry the manager approval.
+      const o = await withManagerApproval(
+        "void_line",
+        (headers) =>
+          api<Order>(`/orders/lines/${target.id}/quantity/`, {
+            method: "POST",
+            body: { quantity: String(target.to), reason },
+            headers,
+          }),
+        {
+          objectType: "OrderLine",
+          objectId: target.id,
+          description: `Reduce ${target.name} ${target.from} → ${target.to} · ${reason}`,
+        },
+      );
+      setOrder(o);
+      setQtyCut(null);
+      setNote(`Reduced ${target.name} to ${target.to}`);
+    } catch (err) {
+      if (isApprovalCancelled(err)) return;
       setError(err instanceof ApiError ? err.message : "Qty update failed");
     } finally {
       setBusy(false);
@@ -484,7 +532,7 @@ export default function TicketPage() {
         "cancel_order",
         (headers) =>
           api<Order>(`/orders/${order.id}/cancel/`, { method: "POST", body: { reason }, headers }),
-        { description: `Cancel ${order.number} · ${reason}` },
+        { objectType: "Order", objectId: order.id, description: `Cancel ${order.number} · ${reason}` },
       );
       setCancelSheetOpen(false);
       setNote("Order cancelled");
@@ -526,7 +574,14 @@ export default function TicketPage() {
         "discount",
         (headers) =>
           api<Invoice>(`/billing/invoices/${invoice.id}/pricing/`, { method: "POST", body, headers }),
-        { description: `Discount on ${isProvisionalNumber(invoice.number) ? "open bill" : invoice.number}${discReason.trim() ? ` · ${discReason.trim()}` : ""}` },
+        {
+          // Token covers this bill and the configured value (discounts.md).
+          objectType: "Invoice",
+          objectId: invoice.id,
+          amount: discType !== "none" ? discValue.trim() || "0" : undefined,
+          amountUnit: discType === "percent" ? "percent" : "money",
+          description: `Discount ${discType === "percent" ? `${discValue.trim()}%` : discType === "fixed" ? formatCurrency(discValue.trim() || "0", invoice.currency_code || currency) : ""} on ${isProvisionalNumber(invoice.number) ? "open bill" : invoice.number}${discReason.trim() ? ` · ${discReason.trim()}` : ""}`,
+        },
       );
       setInvoice(inv);
       setPayAmount(inv.amount_due ?? inv.total);
@@ -856,7 +911,11 @@ export default function TicketPage() {
         "void_line",
         (headers) =>
           api<Order>(`/orders/lines/${voidTarget.id}/void/`, { method: "POST", body: { reason }, headers }),
-        { description: `Void ${voidTarget.name} · ${reason}` },
+        {
+          objectType: "OrderLine",
+          objectId: voidTarget.id,
+          description: `Void ${voidTarget.name} · ${reason}`,
+        },
       );
       setOrder(o);
       setSelectedIds((prev) => {
@@ -888,17 +947,9 @@ export default function TicketPage() {
     setError(null);
     try {
       const invoiceId = invoice.id;
-      // Cashier/waiter: server asks for a manager PIN (discard_invoice).
-      await withManagerApproval(
-        "discard_invoice",
-        (headers) =>
-          api(`/billing/invoices/${invoiceId}/discard/`, {
-            method: "POST",
-            body: {},
-            headers,
-          }),
-        { description: "Discard the open bill and send items back to unbilled." },
-      );
+      // No manager PIN: an open bill has no fiscal number yet (assigned at close), so
+      // discarding it leaves no gap. The server audits every discard.
+      await api(`/billing/invoices/${invoiceId}/discard/`, { method: "POST", body: {} });
       await load();
       setNote("Open bill discarded — pick seats/items again.");
       return true;
@@ -1330,11 +1381,25 @@ export default function TicketPage() {
                 {discType !== "none" ? (
                   <div className="field" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
                     <label htmlFor="disc-reason">Reason</label>
+                    <div className="disc-reason-chips" role="group" aria-label="Preset discount reasons">
+                      {DISCOUNT_REASONS.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          className="disc-reason-chip"
+                          aria-pressed={discReason === r}
+                          disabled={busy}
+                          onClick={() => setDiscReason(r)}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
                     <input
                       id="disc-reason"
                       value={discReason}
                       disabled={busy}
-                      placeholder="Loyalty, staff, VIP…"
+                      placeholder="Or type a reason"
                       onChange={(e) => setDiscReason(e.target.value)}
                     />
                   </div>
@@ -1765,6 +1830,21 @@ export default function TicketPage() {
             ? "This bill already has a payment. It stays open — come back to this table to finish."
             : "Items go back to unbilled so you can change seats or items and bill again."}
         </ConfirmSheet>
+      ) : null}
+      {qtyCut ? (
+        <ReasonSheet
+          title={`Reduce ${qtyCut.name} to ${qtyCut.to}?`}
+          reasons={VOID_REASONS}
+          confirmLabel="Reduce"
+          danger
+          busy={busy}
+          error={error}
+          onConfirm={(reason) => void confirmQtyCut(reason)}
+          onCancel={() => setQtyCut(null)}
+        >
+          Already sent to the kitchen — {qtyCut.from - qtyCut.to} will be voided. A manager
+          PIN may be needed.
+        </ReasonSheet>
       ) : null}
       {cancelSheetOpen && order ? (
         <ReasonSheet

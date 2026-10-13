@@ -351,12 +351,11 @@ def discard(request, invoice_id):
     if locked:
         return locked
     from apps.audit.services import audit_request
-    from apps.core.approvals import Approval, consume_manager_approval
 
     reason = str(request.data.get("reason") or "").strip()[:255]
-    # Approval + discard + audit commit together (403 leaves the bill untouched).
+    # No manager PIN: the fiscal number is assigned at close, so voiding an OPEN unpaid
+    # bill never leaves a gap in the series (invoice-numbering.md). Always audited.
     with transaction.atomic():
-        approver = consume_manager_approval(request, Approval.DISCARD_INVOICE)
         try:
             discarded = discard_open_invoice(tenant=tenant, invoice=inv)
         except InvoiceNotOpen as exc:
@@ -374,7 +373,6 @@ def discard(request, invoice_id):
             before={"status": "open"},
             after={"status": discarded.status},
             payload={"number": discarded.number, "total": str(discarded.total), "reason": reason},
-            approver=approver,
         )
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
@@ -404,9 +402,52 @@ def receipt(request, invoice_id):
             error_envelope(code="billing_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    # Read-only: says DUPLICATE once the original was issued (printed by the agent,
+    # claimed via POST …/receipt/print/, or reprinted). Viewing never claims it.
+    from apps.billing.controls import receipt_original_issued
+
+    if receipt_original_issued(inv):
+        data["is_duplicate"] = True
 
     payload = data  # build_receipt already returns JSON-safe strings
     return Response(envelope(data=payload, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(read=Cap.BILLING_READ, write=Cap.BILLING_READ)])
+def receipt_print(request, invoice_id):
+    """
+    Browser print of a bill (receipt.md). Closed bill: atomically claims the ORIGINAL
+    (``meta.claimed = true``); if it was already issued the payload says DUPLICATE and
+    ``meta.claimed = false`` — the client must then use ``POST …/reprint/``. Open bill:
+    pre-bill payload, nothing claimed.
+    """
+    from apps.billing.controls import claim_receipt_original
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        data = build_receipt(tenant=tenant, invoice=inv)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    claimed = claim_receipt_original(request, inv)
+    if inv.status == inv.Status.CLOSED and not claimed:
+        data["is_duplicate"] = True
+    return Response(envelope(data=data, request_id=rid, meta={"claimed": claimed}))
 
 
 @api_view(["POST"])

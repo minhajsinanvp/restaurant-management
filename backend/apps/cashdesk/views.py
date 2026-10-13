@@ -178,7 +178,10 @@ def close(request):
         )
     variance_approver = None
     if services.variance_needs_approval(variance):
-        variance_approver = consume_manager_approval(request, Approval.CASH_VARIANCE)
+        # Token must be bound to this cash session (manager-approval.md).
+        variance_approver = consume_manager_approval(
+            request, Approval.CASH_VARIANCE, object_id=str(session.id)
+        )
 
     try:
         z = services.close_session(
@@ -216,6 +219,9 @@ def close(request):
             "force_close_reason": close_info.get("force_close_reason"),
         },
     )
+    from apps.printjobs.services import enqueue_z_report_if_enabled
+
+    enqueue_z_report_if_enabled(tenant=tenant, z_report=z)  # print agent slip
     return Response(envelope(data=ZReportSerializer(z).data, request_id=rid), status=status.HTTP_201_CREATED)
 
 
@@ -225,7 +231,7 @@ def z_reports(request):
     tenant, _, rid = _ctx(request)
     if tenant is None:
         return _err("tenant_required", "X-Tenant-Slug header required", rid)
-    qs = ZReport.objects.for_tenant(tenant).select_related("branch")
+    qs = ZReport.objects.for_tenant(tenant).select_related("branch", "session")
     q = request.query_params
     branch = (q.get("branch") or "").strip()
     if branch and branch != "all":
@@ -262,7 +268,7 @@ def z_report_detail(request, report_id):
     tenant, _, rid = _ctx(request)
     if tenant is None:
         return _err("tenant_required", "X-Tenant-Slug header required", rid)
-    z = ZReport.objects.for_tenant(tenant).select_related("branch").filter(pk=report_id).first()
+    z = ZReport.objects.for_tenant(tenant).select_related("branch", "session").filter(pk=report_id).first()
     if z is None:
         return _err("not_found", "Z report not found", rid, status.HTTP_404_NOT_FOUND)
     return Response(envelope(data=ZReportSerializer(z).data, request_id=rid))

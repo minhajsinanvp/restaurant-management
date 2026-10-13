@@ -11,7 +11,14 @@ voids/cancellations must not leave holes. Section 34 credit notes use their own 
 - Why: POS opens many bills that are later discarded (back to floor, re-split seats) and offline
   `client_uuid` bills are created on replay; numbering at create would either burn numbers or fill the
   series with VOID rows. The invoice date (`closed_at`) and FY then always match the number.
-- Legacy bills that already hold a `2627-0001` style number keep it when they close.
+- **Legacy pre-numbered OPEN bills** (numbered at create by the old code) — `fiscal.numbering.assign_invoice_number`:
+  - kept only if the number already belongs to the exact series the bill closes into (same kind, branch
+    series and FY as the close date) — re-using it leaves no hole;
+  - otherwise (opened in an earlier FY, kind changed e.g. now a bill of supply, branch series differs)
+    re-numbered through the sequence so the number's FY always matches the invoice date. The old number is
+    appended to `Invoice.notes` (`Legacy ref <old> renumbered <new> at close`) and audited as
+    `invoice.renumbered {old_number, new_number}`. The old number's FY may be left with a hole — unavoidable
+    for a number the old code handed out before close-time numbering existed.
 
 ## Formats
 | Kind | Shop series | Branch with own GSTIN |
@@ -21,13 +28,21 @@ voids/cancellations must not leave holes. Section 34 credit notes use their own 
 | Credit note (`credit_note`) | `CN2627-0001` | `KOCH-CN2627-0001` |
 
 - FY label `YYyy` from the date in the **shop timezone**, India FY 1 Apr → 31 Mar. Resets every FY.
-- 4-digit sequence; widens past 9999 (only then can a branch credit note exceed 16 chars).
+- 4-digit sequence; widens only past 9999. **Always ≤ 16 chars (Rule 46)**: when a widened number would not
+  fit (only branch series + BS/CN from 10000), `format_number` shortens the *prefix*, never the counter,
+  deterministically: (1) drop the dash after the branch series → `KOCHCN2627-10000`; (2) truncate the
+  branch series from the right → `KOCCN2627-100000`. Raises if nothing fits. Seeding (`_max_issued_value`)
+  recognises the shortened forms. Theoretical clash: two branch series sharing their first 3 chars would
+  both truncate the same way only beyond 99,999 BS/CN in one FY — the tenant-unique number constraint
+  would then fail the close loudly rather than duplicate.
 - Kind comes from `Invoice.document_type` at close (`bill_of_supply` → BS series).
 
 ## Series per branch
 A branch has its own series only when it is **not the default branch** and `branch.gstin` is set and
 differs from `tenant.gstin`. Prefix = first 4 letters/digits of `branch.code` (upper-case); collisions
-with another branch fall back to `KOC1`, `KOC2`, … The prefix is stored on `DocumentSequence.series`
+with another branch fall back to `KOC1`, `KOC2`, … Once chosen the prefix is fixed (oldest sequence row of
+the branch). Choosing a **new** prefix locks the tenant row (`select_for_update`) and re-checks, so two
+branches opening their first series at once can't pick the same prefix and share a counter. The prefix is stored on `DocumentSequence.series`
 and copied to `Invoice.series` / `CreditNote.series`. Everything else uses the shop series (`series=""`).
 
 ## Concurrency

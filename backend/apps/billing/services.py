@@ -402,21 +402,13 @@ def close_invoice(
     from apps.billing.legal import freeze_at_close
 
     freeze_at_close(invoice)  # supplier snapshot + place of supply + HSN/SAC
-    number_fields: list[str] = []
-    from apps.fiscal.numbering import (
-        invoice_doc_kind,
-        is_provisional_number,
-        next_document_number,
-    )
+    from apps.fiscal.numbering import assign_invoice_number
 
-    if is_provisional_number(invoice.number):
-        doc = next_document_number(
-            tenant=tenant, doc_kind=invoice_doc_kind(invoice), branch=invoice.branch
-        )
-        invoice.number = doc.number
-        invoice.series = doc.series
-        invoice.financial_year = doc.financial_year
-        number_fields = ["number", "series", "financial_year"]
+    # Provisional → next number; legacy pre-numbered bills are kept only if they fit the
+    # closing FY/series, else re-numbered (invoice-numbering.md § Legacy).
+    number_fields = assign_invoice_number(
+        tenant=tenant, invoice=invoice, request_id=request_id
+    )
     invoice.status = Invoice.Status.CLOSED
     invoice.closed_at = timezone.now()
     invoice.save(update_fields=["status", "closed_at", *number_fields, "updated_at"])

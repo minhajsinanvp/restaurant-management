@@ -113,6 +113,14 @@ export default function BoardPage() {
     );
   }
 
+  // Tickets stay until every line is served/voided — even after the bill is paid (kds.md).
+  const visibleOrders = orders
+    .map((order) => ({
+      order,
+      lines: order.lines.filter((l) => l.status !== "void" && l.status !== "served"),
+    }))
+    .filter((t) => t.lines.length > 0);
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -140,14 +148,10 @@ export default function BoardPage() {
       <main className="main">
         {error ? <div className="error">{error}</div> : null}
         <div className="board">
-          {orders.length === 0 ? (
+          {visibleOrders.length === 0 ? (
             <div className="empty">No tickets in kitchen. Waiting for fire…</div>
           ) : (
-            orders.map((order) => {
-              const lines = order.lines.filter(
-                (l) => l.status !== "void" && l.status !== "served",
-              );
-              if (lines.length === 0) return null;
+            visibleOrders.map(({ order, lines }) => {
               return (
                 <article key={order.id} className="ticket">
                   <div className="ticket-head">
@@ -155,7 +159,8 @@ export default function BoardPage() {
                     <span className="table">{order.table_label || "—"}</span>
                   </div>
                   <div className="muted" style={{ fontSize: "0.8rem" }}>
-                    {order.status.replace("_", " ")}
+                    {/* A pay-first bill can close before the food is ready; keep the ticket. */}
+                    {order.status === "billed" ? "paid" : order.status.replace("_", " ")}
                   </div>
                   {lines.map((line) => {
                     const nxt = nextStatus(line.status);

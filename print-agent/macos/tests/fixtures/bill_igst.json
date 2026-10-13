@@ -1,0 +1,120 @@
+{
+ "kind": "bill",
+ "payload": {
+  "shop_name": "Demo Cafe",
+  "shop_code": "democafe",
+  "currency_code": "INR",
+  "document_type": "tax_invoice",
+  "document_title": "TAX INVOICE",
+  "is_provisional": false,
+  "invoice_number": "2627-0046",
+  "series": "",
+  "financial_year": "2627",
+  "status": "closed",
+  "is_duplicate": false,
+  "reprint_count": 0,
+  "closed_at": "2026-10-13T20:06:33.382932+00:00",
+  "issued_at": "2026-10-13T20:06:33.382932+00:00",
+  "issued_at_local": "14-10-2026 01:36 AM",
+  "timezone": "Asia/Kolkata",
+  "table_label": "",
+  "order_number": null,
+  "supplier": {
+   "legal_name": "Demo Cafe Foods LLP",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "gstin": "32ABCDE1234F1Z9",
+   "fssai_license": "11223344556677",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "state_code": "32",
+   "state_name": "Kerala",
+   "phone": "0484 2345678",
+   "tax_regime": "regular"
+  },
+  "buyer": null,
+  "place_of_supply": {
+   "state_code": "29",
+   "state_name": "Karnataka"
+  },
+  "inter_state": true,
+  "reverse_charge": false,
+  "lines": [
+   {
+    "name": "Chicken Biryani",
+    "hsn_sac_code": "996331",
+    "quantity": "2",
+    "unit_price": "220.00",
+    "amount": "440.00",
+    "taxable_value": "440.00",
+    "tax_rate": "5",
+    "line_total": "462.00"
+   },
+   {
+    "name": "Chicken roast",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "210.00",
+    "amount": "210.00",
+    "taxable_value": "210.00",
+    "tax_rate": "5",
+    "line_total": "220.50"
+   }
+  ],
+  "subtotal": "650.00",
+  "discount_amount": "0.00",
+  "discount_reason": "",
+  "service_charge": {
+   "applied": false,
+   "label": "Service charge (voluntary)",
+   "type": "none",
+   "value": "0.00",
+   "amount": "0.00"
+  },
+  "service_charge_amount": "0.00",
+  "taxable_value": "650.00",
+  "tax_summary": [
+   {
+    "rate": "5",
+    "taxable_value": "650.00",
+    "cgst_rate": "0",
+    "cgst_amount": "0.00",
+    "sgst_rate": "0",
+    "sgst_amount": "0.00",
+    "igst_rate": "5",
+    "igst_amount": "32.50",
+    "tax_amount": "32.50"
+   }
+  ],
+  "cgst_total": "0.00",
+  "sgst_total": "0.00",
+  "igst_total": "32.50",
+  "tax_amount": "32.50",
+  "round_off": "0.50",
+  "total": "683.00",
+  "grand_total": "683.00",
+  "amount_in_words": "Rupees Six Hundred Eighty Three Only",
+  "amount_paid": "683.00",
+  "amount_due": "0.00",
+  "payments": [
+   {
+    "method": "card",
+    "amount": "683.00",
+    "reference": ""
+   }
+  ],
+  "gst_total": "32.50",
+  "gst_rate_percent": "5.00",
+  "tax_split_halves": false,
+  "cgst_rate_percent": null,
+  "sgst_rate_percent": null,
+  "cgst_amount": null,
+  "sgst_amount": null,
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "legend": "",
+  "footer": "Thank you \u2014 visit again",
+  "upi_qr": null
+ }
+}

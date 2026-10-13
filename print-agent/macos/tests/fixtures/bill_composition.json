@@ -1,0 +1,108 @@
+{
+ "kind": "bill",
+ "payload": {
+  "shop_name": "Demo Cafe",
+  "shop_code": "democafe",
+  "currency_code": "INR",
+  "document_type": "bill_of_supply",
+  "document_title": "BILL OF SUPPLY",
+  "is_provisional": false,
+  "invoice_number": "BS2627-0001",
+  "series": "",
+  "financial_year": "2627",
+  "status": "closed",
+  "is_duplicate": false,
+  "reprint_count": 0,
+  "closed_at": "2026-10-13T20:02:55.450947+00:00",
+  "issued_at": "2026-10-13T20:02:55.450947+00:00",
+  "issued_at_local": "14-10-2026 01:32 AM",
+  "timezone": "Asia/Kolkata",
+  "table_label": "",
+  "order_number": null,
+  "supplier": {
+   "legal_name": "Demo Cafe Foods LLP",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "gstin": "32ABCDE1234F1Z9",
+   "fssai_license": "11223344556677",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "state_code": "32",
+   "state_name": "Kerala",
+   "phone": "0484 2345678",
+   "tax_regime": "composition"
+  },
+  "buyer": null,
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "inter_state": false,
+  "reverse_charge": false,
+  "lines": [
+   {
+    "name": "Ada pradhaman",
+    "hsn_sac_code": "996331",
+    "quantity": "2",
+    "unit_price": "80.00",
+    "amount": "160.00",
+    "taxable_value": "160.00",
+    "tax_rate": null,
+    "line_total": "160.00"
+   },
+   {
+    "name": "Beef fry",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "240.00",
+    "amount": "240.00",
+    "taxable_value": "240.00",
+    "tax_rate": null,
+    "line_total": "240.00"
+   }
+  ],
+  "subtotal": "400.00",
+  "discount_amount": "0.00",
+  "discount_reason": "",
+  "service_charge": {
+   "applied": false,
+   "label": "Service charge (voluntary)",
+   "type": "none",
+   "value": "0.00",
+   "amount": "0.00"
+  },
+  "service_charge_amount": "0.00",
+  "taxable_value": "400.00",
+  "tax_summary": [],
+  "cgst_total": "0.00",
+  "sgst_total": "0.00",
+  "igst_total": "0.00",
+  "tax_amount": "0.00",
+  "round_off": "0.00",
+  "total": "400.00",
+  "grand_total": "400.00",
+  "amount_in_words": "Rupees Four Hundred Only",
+  "amount_paid": "400.00",
+  "amount_due": "0.00",
+  "payments": [
+   {
+    "method": "cash",
+    "amount": "400.00",
+    "reference": ""
+   }
+  ],
+  "gst_total": "0.00",
+  "gst_rate_percent": "0.00",
+  "tax_split_halves": false,
+  "cgst_rate_percent": null,
+  "sgst_rate_percent": null,
+  "cgst_amount": null,
+  "sgst_amount": null,
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "legend": "Composition taxable person, not eligible to collect tax on supplies",
+  "footer": "Thank you \u2014 visit again",
+  "upi_qr": null
+ }
+}

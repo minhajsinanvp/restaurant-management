@@ -74,6 +74,12 @@ Client flow (`web/src/lib/handoff.ts`, `tenantHost.ts`, `surfaceHandoff.ts`):
    **before** any network call, redeems, checks `canUseSurface`, and only then stores the session.
 3. Any failure → "Link expired, please sign in." on the login form. A legacy `#mmhandoff=` fragment is
    stripped and ignored.
+4. **A handoff replaces the surface's existing session.** `applyHandoffSession` clears the stored
+   slug/token/user/branch first (so an owner's session on this browser is fully replaced by the handed-off
+   manager's, branch included), then hard-navigates (`location.replace`) so every shell/header re-reads the
+   user. `redeemHandoffArrival` returns the same in-flight promise to repeat calls (StrictMode, or the POS/KDS
+   effect re-running when the module gate resolves) — previously the second call saw "no code", found the old
+   stored session and redirected with it, leaving the header showing the previous user.
 
 ## Out of this slice
 

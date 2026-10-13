@@ -2,3 +2,5 @@ pyusb>=1.2.1
 requests>=2.31.0
 PyYAML>=6.0.1
 pyserial>=3.5
+# IANA zones for Z-report times when the server sends no local_times (Windows has none)
+tzdata>=2024.1

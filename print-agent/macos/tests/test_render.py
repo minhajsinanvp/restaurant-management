@@ -1,0 +1,313 @@
+"""Renderer tests — run from print-agent/macos:
+
+    python -m unittest discover -s tests -v
+
+Fixtures in tests/fixtures/ are real payloads from the democafe dev shop
+(billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue).
+"""
+from __future__ import annotations
+
+import copy
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from meelmate_print import preview as preview_mod  # noqa: E402
+from meelmate_print.render import (  # noqa: E402
+    COLS_58,
+    COLS_80,
+    Doc,
+    build_job,
+    escpos_qr,
+    paper_cols,
+    render_job,
+    to_text,
+)
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+QR_STORE = b"\x1d\x28\x6b"
+
+
+def job(name: str) -> dict:
+    return json.loads((FIX / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def text(j: dict, cols: int = COLS_58) -> str:
+    return to_text(build_job(j, cols=cols))
+
+
+def assert_fits(tc: unittest.TestCase, doc: Doc) -> None:
+    for op in doc.ops:
+        if op[0] == "text":
+            limit = doc.cols // 2 if op[4] == "big" else doc.cols
+            tc.assertLessEqual(len(op[1]), limit, f"too wide for {doc.cols}: {op[1]!r}")
+            op[1].encode("ascii")  # printable ASCII only
+
+
+ALL = [
+    "bill_gst", "bill_igst", "bill_composition", "bill_duplicate", "bill_prebill",
+    "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel",
+]
+
+
+class WidthAndBytesTests(unittest.TestCase):
+    def test_every_fixture_fits_58_and_80(self):
+        for name in ALL:
+            for cols in (COLS_58, COLS_80):
+                with self.subTest(name=name, cols=cols):
+                    doc = build_job(job(name), cols=cols)
+                    assert_fits(self, doc)
+                    for line in to_text(doc).splitlines():
+                        self.assertLessEqual(len(line), cols, line)
+
+    def test_escpos_frame(self):
+        for name in ALL:
+            with self.subTest(name=name):
+                data = render_job(job(name), cols=COLS_58)
+                self.assertTrue(data.startswith(b"\x1b\x40"))
+                self.assertTrue(data.endswith(b"\x1d\x56\x00"))
+
+    def test_paper_cols(self):
+        self.assertEqual(paper_cols(58), 32)
+        self.assertEqual(paper_cols("80mm"), 48)
+        self.assertEqual(paper_cols("80", cols=42), 42)
+        self.assertEqual(paper_cols(None), 32)
+
+
+class BillTests(unittest.TestCase):
+    def test_regular_gst_bill(self):
+        t = text(job("bill_gst"))
+        lines = t.splitlines()
+        for needle in (
+            "Demo Cafe Foods LLP", "GSTIN: 32ABCDE1234F1Z9", "State: Kerala, Code: 32",
+            "TAX INVOICE", "Invoice No:", "2627-0045", "Place of supply: Kerala (32)",
+            "Bill to:", "GSTIN: 32AAACA1234A1Z5", "SAC 996331 (all items)",
+            "Discount (Regular guest)", "Service charge (voluntary)", "Taxable value",
+            "Total GST", "Round off", "GRAND TOTAL", "Rupees Nine Hundred Thirteen",
+            "Paid - CASH", "Reverse charge: No", "FSSAI Lic. No. 11223344556677",
+        ):
+            self.assertIn(needle, t)
+        self.assertTrue(any(l.startswith("CGST   2.5%") and l.endswith("21.74") for l in lines))
+        self.assertTrue(any(l.startswith("SGST   2.5%") for l in lines))
+        self.assertNotIn("IGST", t)
+        self.assertTrue(any(l.startswith("GRAND TOTAL") and l.endswith("913.00") for l in lines))
+        self.assertIn("  2 x 80.00", lines)
+        self.assertNotIn("DUPLICATE", t)
+
+    def test_grand_total_is_double_height_bold(self):
+        doc = build_job(job("bill_gst"))
+        ops = [op for op in doc.ops if op[0] == "text" and op[1].startswith("GRAND TOTAL")]
+        self.assertEqual(ops[0][3:], (True, "tall"))
+        self.assertIn(b"\x1d\x21\x01GRAND TOTAL", render_job(job("bill_gst")).replace(b"\x1b\x45\x01", b""))
+
+    def test_80mm_columns(self):
+        lines = text(job("bill_gst"), COLS_80).splitlines()
+        self.assertIn("Item                    Qty      Rate     Amount", lines)
+        self.assertTrue(any(l.startswith("Beef fry") and l.endswith("3    240.00     720.00") for l in lines))
+
+    def test_igst_bill(self):
+        t = text(job("bill_igst"))
+        self.assertIn("Place of supply: Karnataka (29)", t)
+        self.assertTrue(any(l.startswith("IGST     5%") for l in t.splitlines()))
+        self.assertNotIn("CGST", t)
+        self.assertNotIn("SGST", t)
+
+    def test_composition_bill_of_supply(self):
+        t = text(job("bill_composition"))
+        self.assertIn("BILL OF SUPPLY", t)
+        self.assertIn("Bill No:", t)
+        self.assertIn("Composition taxable person", t)
+        self.assertNotIn("GST ", t.replace("GSTIN", ""))
+        self.assertNotIn("Taxable value", t)
+
+    def test_duplicate_banner(self):
+        t = text(job("bill_duplicate"))
+        self.assertEqual(t.splitlines()[0].strip(), "** DUPLICATE **")
+        self.assertIn(b"DUPLICATE", render_job(job("bill_duplicate")))
+
+    def test_void_banner(self):
+        j = job("bill_gst")
+        j["payload"]["status"] = "void"
+        self.assertEqual(text(j).splitlines()[0].strip(), "*** VOID ***")
+
+    def test_prebill_never_prints_provisional_number(self):
+        j = job("bill_prebill")
+        self.assertTrue(j["payload"]["invoice_number"].startswith("OPEN-"))
+        t = text(j)
+        self.assertIn("PRE-BILL (NOT A TAX INVOICE)", t)
+        self.assertNotIn("OPEN-", t)
+        self.assertNotIn("Invoice No", t)
+        self.assertIn("Balance due", t)
+        # Even if is_provisional is missing, an OPEN- ref is not an invoice number.
+        j["payload"].pop("is_provisional")
+        self.assertNotIn("OPEN-", text(j))
+
+    def test_upi_qr_native_command(self):
+        j = job("bill_prebill")
+        uri = j["payload"]["upi_qr"]["uri"].encode()
+        data = render_job(j)
+        self.assertIn(b"\x1d\x28\x6b\x04\x00\x31\x41\x32\x00", data)  # model 2
+        self.assertIn(b"\x31\x50\x30" + uri, data)  # store
+        self.assertIn(b"\x1d\x28\x6b\x03\x00\x31\x51\x30", data)  # print
+        n = len(uri) + 3
+        self.assertIn(QR_STORE + bytes([n & 0xFF, n >> 8]) + b"\x31\x50\x30", data)
+        self.assertIn(b"UPI ID: democafe@okaxis", data)  # text fallback
+        no_qr = render_job(j, qr=False)
+        self.assertNotIn(QR_STORE, no_qr)
+        self.assertIn(b"UPI ID: democafe@okaxis", no_qr)
+
+    def test_closed_bill_has_no_qr(self):
+        self.assertNotIn(QR_STORE, render_job(job("bill_gst")))
+
+    def test_escpos_qr_length_bytes(self):
+        data = escpos_qr("x" * 300, module=6)
+        self.assertIn(QR_STORE + bytes([303 & 0xFF, 303 >> 8]) + b"\x31\x50\x30", data)
+        self.assertIn(b"\x31\x43\x06", data)
+
+    def test_mixed_sac_and_rates_print_per_line(self):
+        j = job("bill_gst")
+        j["payload"]["lines"][1]["hsn_sac_code"] = "210690"
+        j["payload"]["lines"][1]["tax_rate"] = "18"
+        t = text(j)
+        self.assertNotIn("(all items)", t)
+        self.assertIn("SAC 210690", t)
+        self.assertIn("GST 18%", t)
+
+    def test_long_names_wrap(self):
+        j = job("bill_gst")
+        j["payload"]["lines"][0]["name"] = "Special Kerala Sadya with Payasam and Extra Papadam"
+        for cols in (COLS_58, COLS_80):
+            doc = build_job(j, cols=cols)
+            assert_fits(self, doc)
+            self.assertIn("Papadam", to_text(doc))
+
+    def test_unicode_is_safe(self):
+        j = job("bill_gst")
+        j["payload"]["lines"][0]["name"] = "പായസം Payasam"
+        j["payload"]["footer"] = "Thank you — visit again ₹"
+        t = text(j)
+        self.assertIn("Thank you - visit again Rs.", t)
+        self.assertIn("? Payasam", t)
+        render_job(j)  # no encoding error
+
+    def test_legacy_payload_still_prints(self):
+        legacy = {
+            "kind": "bill",
+            "payload": {
+                "shop_name": "Old Cafe", "shop_code": "oldcafe", "invoice_number": "INV-0001",
+                "table_label": "T1", "order_number": "12", "closed_at": "2026-09-01T10:00:00+00:00",
+                "lines": [{"name": "Tea", "quantity": "2.000", "line_total": "42.00"}],
+                "subtotal": "40.00", "discount_amount": "0.00", "service_charge_amount": "0.00",
+                "tax_split_halves": True, "cgst_rate_percent": "2.50", "sgst_rate_percent": "2.50",
+                "cgst_amount": "1.00", "sgst_amount": "1.00", "tax_amount": "2.00",
+                "total": "42.00", "payments": [{"method": "cash", "amount": "42.00"}],
+                "footer": "Thanks",
+            },
+        }
+        t = text(legacy)
+        for needle in ("Old Cafe", "oldcafe", "Bill:", "INV-0001", "Table: T1", "Order #12",
+                       "2 x Tea", "CGST 2.5%", "SGST 2.5%", "GRAND TOTAL", "42.00", "Thanks"):
+            self.assertIn(needle, t)
+        self.assertNotIn("Reverse charge", t)  # key absent -> not printed
+        assert_fits(self, build_job(legacy))
+
+
+class CreditNoteAndZTests(unittest.TestCase):
+    def test_credit_note(self):
+        t = text(job("credit_note"))
+        for needle in ("CREDIT NOTE", "CN2627-0002", "Against invoice:", "2627-0045",
+                       "Reason: Quality complaint - Cold", "Refund: Cash", "CREDIT TOTAL",
+                       "GSTIN: 32ABCDE1234F1Z9", "Approved by: owner"):
+            self.assertIn(needle, t)
+        self.assertTrue(any(l.startswith("CGST   2.5%") for l in t.splitlines()))
+
+    def test_credit_note_place_of_supply_dict(self):
+        j = job("credit_note")
+        j["payload"]["place_of_supply"] = {"state_code": "29", "state_name": "Karnataka"}
+        self.assertIn("Place of supply: Karnataka (29)", text(j))
+
+    def test_credit_note_duplicate(self):
+        j = job("credit_note")
+        j["payload"]["is_duplicate"] = True
+        j["payload"]["reprint_count"] = 2
+        self.assertEqual(text(j).splitlines()[0].strip(), "** DUPLICATE **")
+
+    def test_z_report(self):
+        t = text(job("z_report"))
+        for needle in ("Z REPORT #3", "Business date:", "NET SALES", "GST BY RATE", "PAYMENTS",
+                       "REFUNDS (CREDIT NOTES)", "Expected cash", "Counted cash", "Variance",
+                       "500 x 4", "Milk and vegetables", "FORCE CLOSED", "Manager signature"):
+            self.assertIn(needle, t)
+
+    def test_unknown_kind_guess_from_payload(self):
+        j = job("credit_note")
+        j["kind"] = "something_new"
+        self.assertIn("CREDIT NOTE", text(j))
+        self.assertIn("Unknown job kind", text({"kind": "label", "payload": {}}))
+
+
+class KotTests(unittest.TestCase):
+    def test_new_kot(self):
+        t = text(job("kot_new"))
+        self.assertIn("Kot No ORD-0077", t)
+        self.assertIn("Table T3", t)
+        self.assertIn("Ada pradhaman [A]", t)
+        self.assertIn("> Less spicy", t)
+        self.assertNotIn("ADD-ON", t)
+        self.assertTrue(any(l.startswith("Total Qty") and l.endswith("3") for l in t.splitlines()))
+
+    def test_addon_kot(self):
+        t = text(job("kot_addon"))
+        self.assertEqual(t.splitlines()[0].strip(), "** ADD-ON **")
+        self.assertIn("Kot No ORD-0077-2", t)
+
+    def test_cancel_kot(self):
+        t = text(job("kot_cancel"))
+        self.assertEqual(t.splitlines()[0].strip(), "*** CANCEL KOT ***")
+        self.assertTrue(any(l.startswith("1 Beef fry") and l.endswith("-1") for l in t.splitlines()))
+        self.assertIn("Reason: Guest changed mind", t)
+
+    def test_legacy_kot_and_tall_table_resets_spacing(self):
+        legacy = {"kind": "kot", "payload": {"order_number": "9", "table_label": "Takeaway",
+                                             "lines": [{"name": "Tea", "quantity": "1.000"}]}}
+        t = text(legacy)
+        self.assertIn("TAKEAWAY", t)
+        self.assertTrue(any(l.startswith("1 Tea") and l.endswith(" 1") for l in t.splitlines()))
+        data = render_job(legacy)
+        self.assertIn(b"\x1b\x32\x1b\x61\x01\x1d\x21\x01TAKEAWAY", data)
+
+    def test_line_cancelled_flag_in_mixed_kot(self):
+        j = job("kot_new")
+        j["payload"]["lines"][1]["cancelled"] = True
+        t = text(j)
+        self.assertIn("2 X Banana chips", t)
+        self.assertIn("** CANCELLED **", t)
+
+
+class PreviewCliTests(unittest.TestCase):
+    def test_cli_preview(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            preview_mod.main([str(FIX / "bill_igst.json"), "--width", "80"])
+        out = buf.getvalue()
+        self.assertIn("IGST", out)
+        self.assertEqual(max(len(l) for l in out.splitlines()), COLS_80)
+
+    def test_bare_payload_and_envelope(self):
+        payload = copy.deepcopy(job("z_report")["payload"])
+        tmp = FIX.parent / "_tmp_payload.json"
+        try:
+            tmp.write_text(json.dumps({"data": payload}), encoding="utf-8")
+            self.assertEqual(preview_mod.load_job(tmp)["kind"], "z_report")
+            self.assertIn("Z REPORT #3", preview_mod.preview(tmp, width=58))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

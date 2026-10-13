@@ -12,7 +12,25 @@ type BuyerForm = {
   buyer_gstin: string;
   buyer_address: string;
   buyer_phone: string;
+  /** "" = the restaurant's own state (normal). Set only when the service is performed elsewhere. */
+  place_of_supply_state: string;
 };
+
+type TextField = Exclude<keyof BuyerForm, "place_of_supply_state">;
+
+/** GST state codes (mirror of backend/apps/core/gst.py GST_STATES). */
+const GST_STATES: [string, string][] = [
+  ["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"],
+  ["05", "Uttarakhand"], ["06", "Haryana"], ["07", "Delhi"], ["08", "Rajasthan"],
+  ["09", "Uttar Pradesh"], ["10", "Bihar"], ["11", "Sikkim"], ["12", "Arunachal Pradesh"],
+  ["13", "Nagaland"], ["14", "Manipur"], ["15", "Mizoram"], ["16", "Tripura"],
+  ["17", "Meghalaya"], ["18", "Assam"], ["19", "West Bengal"], ["20", "Jharkhand"],
+  ["21", "Odisha"], ["22", "Chhattisgarh"], ["23", "Madhya Pradesh"], ["24", "Gujarat"],
+  ["26", "Dadra and Nagar Haveli and Daman and Diu"], ["27", "Maharashtra"], ["29", "Karnataka"],
+  ["30", "Goa"], ["31", "Lakshadweep"], ["32", "Kerala"], ["33", "Tamil Nadu"],
+  ["34", "Puducherry"], ["35", "Andaman and Nicobar Islands"], ["36", "Telangana"],
+  ["37", "Andhra Pradesh"], ["38", "Ladakh"], ["97", "Other Territory"],
+];
 
 function fromInvoice(inv: Invoice): BuyerForm {
   return {
@@ -20,13 +38,15 @@ function fromInvoice(inv: Invoice): BuyerForm {
     buyer_gstin: inv.buyer_gstin || "",
     buyer_address: inv.buyer_address || "",
     buyer_phone: inv.buyer_phone || "",
+    place_of_supply_state: inv.place_of_supply_state || "",
   };
 }
 
 /**
  * Optional "Customer / GST details" for a B2B bill (billing.md § Buyer details).
  * Renders its own trigger button; the sheet calls POST /billing/invoices/<id>/buyer/.
- * A buyer GSTIN from another state switches the bill to IGST on the server.
+ * Place of supply is the restaurant's state (IGST Act §12(4)) — a buyer GSTIN from another
+ * state does NOT change it. IGST only when "service performed in another state" is set.
  */
 export function BuyerDetailsButton({
   invoice,
@@ -82,6 +102,7 @@ function BuyerDetailsSheet({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [advanced, setAdvanced] = useState(() => !!invoice.place_of_supply_state);
   useDialog(formRef, onClose, { initialFocus: firstRef, canClose: !busy });
 
   async function save(body: BuyerForm) {
@@ -119,7 +140,7 @@ function BuyerDetailsSheet({
   }
 
   const input = (
-    k: keyof BuyerForm,
+    k: TextField,
     label: string,
     extra: { inputMode?: "tel"; maxLength?: number; placeholder?: string } = {},
   ) => (
@@ -148,7 +169,13 @@ function BuyerDetailsSheet({
     </div>
   );
 
-  const hasSaved = !!(invoice.buyer_name || invoice.buyer_gstin || invoice.buyer_phone || invoice.buyer_address);
+  const hasSaved = !!(
+    invoice.buyer_name ||
+    invoice.buyer_gstin ||
+    invoice.buyer_phone ||
+    invoice.buyer_address ||
+    invoice.place_of_supply_state
+  );
 
   return (
     <div className="variant-sheet-backdrop" role="presentation" onClick={() => !busy && onClose()}>
@@ -167,12 +194,54 @@ function BuyerDetailsSheet({
         </h2>
         <p className="muted" style={{ marginTop: 0 }}>
           Optional. Add the customer&apos;s GSTIN for a business (B2B) bill — it prints on the
-          tax invoice. A GSTIN from another state charges IGST instead of CGST + SGST.
+          tax invoice. Place of supply is this restaurant&apos;s state, so CGST + SGST apply even when
+          the customer&apos;s GSTIN is from another state.
         </p>
         {input("buyer_name", "Name / business name")}
         {input("buyer_gstin", "GSTIN", { maxLength: 15, placeholder: "e.g. 29AAACM1234K1ZJ" })}
         {input("buyer_address", "Address")}
         {input("buyer_phone", "Phone", { inputMode: "tel", maxLength: 32 })}
+        <details
+          open={advanced}
+          onToggle={(e) => setAdvanced((e.currentTarget as HTMLDetailsElement).open)}
+          style={{ marginBottom: "0.6rem" }}
+        >
+          <summary style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>
+            Advanced: service performed in another state
+          </summary>
+          <div className="field" style={{ marginTop: "0.4rem" }}>
+            <label htmlFor="buyer-place_of_supply_state">Place of supply</label>
+            <select
+              id="buyer-place_of_supply_state"
+              value={form.place_of_supply_state}
+              onChange={(e) => {
+                const v = e.target.value;
+                setForm((f) => ({ ...f, place_of_supply_state: v }));
+                setErrors((er) => ({ ...er, place_of_supply_state: "" }));
+              }}
+              disabled={busy}
+              aria-invalid={!!errors.place_of_supply_state}
+              aria-describedby="buyer-pos-help"
+              style={{ minHeight: 44, width: "100%" }}
+            >
+              <option value="">This restaurant&apos;s state (normal)</option>
+              {GST_STATES.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {code} · {name}
+                </option>
+              ))}
+            </select>
+            <p id="buyer-pos-help" className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
+              Only for food served outside this state — e.g. outdoor catering at an event in another
+              state. A different state charges IGST. Leave as normal for dine-in, takeaway and delivery.
+            </p>
+            {errors.place_of_supply_state ? (
+              <p role="alert" style={{ color: "#b42318", margin: "0.25rem 0 0", fontSize: "0.82rem" }}>
+                {errors.place_of_supply_state}
+              </p>
+            ) : null}
+          </div>
+        </details>
         {error ? (
           <div className="error" role="alert">
             {error}
@@ -186,7 +255,13 @@ function BuyerDetailsSheet({
               style={{ minHeight: 44 }}
               disabled={busy}
               onClick={() =>
-                void save({ buyer_name: "", buyer_gstin: "", buyer_address: "", buyer_phone: "" })
+                void save({
+                  buyer_name: "",
+                  buyer_gstin: "",
+                  buyer_address: "",
+                  buyer_phone: "",
+                  place_of_supply_state: "",
+                })
               }
             >
               Remove details

@@ -19,6 +19,11 @@ export type ManagerApprovalResult = {
   action: string;
   approver: { id: string; name: string };
   expires_in: number;
+  /** Echo of the binding the token carries (manager-approval.md). */
+  object_type?: string;
+  object_id?: string;
+  amount?: string | null;
+  amount_unit?: "money" | "percent" | null;
 };
 
 const ACTION_LABELS: Record<string, string> = {

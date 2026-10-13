@@ -25,6 +25,7 @@ from apps.core.approvals import (
     Approval,
     find_approver,
     issue_approval,
+    parse_approval_amount,
     set_manager_pin,
 )
 from apps.core.handoff import (
@@ -167,9 +168,27 @@ def manager_approval(request):
             error_envelope(code="invalid_pin", message="Incorrect manager PIN", request_id=rid),
             status=status.HTTP_403_FORBIDDEN,
         )
-    token = issue_approval(
-        tenant=request.tenant, approver=approver, action=action, requested_by=request.user
-    )
+    # Optional binding (manager-approval.md): target object + approved ceiling.
+    object_type = str(request.data.get("object_type") or "").strip()[:64]
+    object_id = str(request.data.get("object_id") or "").strip()[:64]
+    amount_unit = str(request.data.get("amount_unit") or "money").strip()
+    try:
+        amount = parse_approval_amount(request.data.get("amount"))
+        token = issue_approval(
+            tenant=request.tenant,
+            approver=approver,
+            action=action,
+            requested_by=request.user,
+            object_type=object_type,
+            object_id=object_id,
+            amount=amount,
+            amount_unit=amount_unit,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     record_audit(
         action="manager_approval.issued",
         tenant=request.tenant,
@@ -177,13 +196,24 @@ def manager_approval(request):
         object_type="user",
         object_id=str(request.user.id),
         request_id=rid or "",
-        payload={"approved_action": action, "requested_by": str(request.user.id)},
+        payload={
+            "approved_action": action,
+            "requested_by": str(request.user.id),
+            "object_type": object_type,
+            "object_id": object_id,
+            "amount": str(amount) if amount is not None else "",
+            "amount_unit": amount_unit if amount is not None else "",
+        },
     )
     return Response(
         envelope(
             data={
                 "approval_token": token,
                 "action": action,
+                "object_type": object_type,
+                "object_id": object_id,
+                "amount": str(amount) if amount is not None else None,
+                "amount_unit": amount_unit if amount is not None else None,
                 "approver": {"id": str(approver.id), "name": approver.login_name},
                 "expires_in": APPROVAL_TTL_SECONDS,
             },

@@ -1,0 +1,184 @@
+{
+ "kind": "z_report",
+ "payload": {
+  "kind": "z",
+  "generated_at": "2026-10-13T20:06:33.598475+00:00",
+  "timezone": "Asia/Kolkata",
+  "currency_code": "INR",
+  "shop": {
+   "name": "Demo Cafe",
+   "slug": "democafe"
+  },
+  "branch": {
+   "id": "a4668e5a-b27e-4d9f-be3f-deef4da5948f",
+   "code": "main",
+   "name": "Demo Cafe"
+  },
+  "session": {
+   "id": "ec87285a-4168-4934-8585-07569d47cce0",
+   "business_date": "2026-10-13",
+   "terminal_label": "",
+   "opened_at": "2026-10-13T20:06:32.810118+00:00",
+   "opened_by": "owner",
+   "period_end": "2026-10-13T20:06:33.588286+00:00"
+  },
+  "sales": {
+   "bills": 2,
+   "subtotal": "1570.00",
+   "discount_total": "92.00",
+   "discounted_bills": 1,
+   "service_charge_total": "41.40",
+   "tax_total": "75.98",
+   "round_off_total": "0.62",
+   "net_sales": "1596.00",
+   "tax_by_rate": [
+    {
+     "rate": "5.00",
+     "taxable": "1519.40",
+     "cgst": "21.74",
+     "sgst": "21.74",
+     "igst": "32.50",
+     "tax": "75.98"
+    }
+   ]
+  },
+  "payments": {
+   "cash": {
+    "amount": "456.00",
+    "tips": "0.00",
+    "count": 1
+   },
+   "upi": {
+    "amount": "457.00",
+    "tips": "0.00",
+    "count": 1
+   },
+   "card": {
+    "amount": "683.00",
+    "tips": "0.00",
+    "count": 1
+   }
+  },
+  "payments_total": "1596.00",
+  "refunds": {
+   "cash": {
+    "amount": "79.38",
+    "count": 1
+   },
+   "upi": {
+    "amount": "0.00",
+    "count": 0
+   },
+   "card": {
+    "amount": "0.00",
+    "count": 0
+   }
+  },
+  "refunds_total": "79.38",
+  "voids": {
+   "lines": 0,
+   "quantity": "0",
+   "value": "0.00",
+   "cancelled_orders": 0
+  },
+  "cash": {
+   "opening_float": "2000.00",
+   "cash_sales": "456.00",
+   "cash_tips": "0.00",
+   "pay_ins": "0.00",
+   "pay_outs": "150.00",
+   "cash_refunds": "79.38",
+   "expected_cash": "2226.62"
+  },
+  "cash_movements": [
+   {
+    "kind": "pay_out",
+    "amount": "150.00",
+    "reason": "Milk and vegetables",
+    "by": "owner",
+    "at": "2026-10-13T20:06:33.583343+00:00"
+   }
+  ],
+  "open_bills_count": 9,
+  "open_bills": [
+   {
+    "id": "5d05e3cd-52b2-4c5b-81e1-3ed61e597dc7",
+    "number": "2627-0003",
+    "total": "336.00",
+    "created_at": "2026-09-08T09:18:10.256144+00:00"
+   },
+   {
+    "id": "29df4d0c-22a8-48fb-9000-f74f7ae8090c",
+    "number": "2627-0004",
+    "total": "336.00",
+    "created_at": "2026-09-08T09:19:30.814242+00:00"
+   },
+   {
+    "id": "0a5ca0a6-4a0d-4803-96c5-3e0da0a6905e",
+    "number": "2627-0006",
+    "total": "378.00",
+    "created_at": "2026-09-08T09:20:50.731620+00:00"
+   },
+   {
+    "id": "81167789-fd90-47c1-9c4d-17b399885a29",
+    "number": "2627-0008",
+    "total": "756.00",
+    "created_at": "2026-09-08T10:07:59.730180+00:00"
+   },
+   {
+    "id": "1f999698-1fec-4e42-92f4-73a0cb635252",
+    "number": "2627-0009",
+    "total": "1218.00",
+    "created_at": "2026-09-08T10:09:39.869560+00:00"
+   },
+   {
+    "id": "5663a121-0969-4317-ba46-27861d2c96a5",
+    "number": "OPEN-5663A1210969",
+    "total": "913.00",
+    "created_at": "2026-10-13T18:56:05.185764+00:00"
+   },
+   {
+    "id": "7efd06e1-504d-4c98-bc1f-6efbc2396e8e",
+    "number": "OPEN-7EFD06E1504D",
+    "total": "53.00",
+    "created_at": "2026-10-13T19:18:35.959039+00:00"
+   },
+   {
+    "id": "d34e8c16-c887-4387-9348-d603f9e46247",
+    "number": "OPEN-D34E8C16C887",
+    "total": "53.00",
+    "created_at": "2026-10-13T19:18:59.365198+00:00"
+   },
+   {
+    "id": "667485f9-1286-4c8a-bb3e-f72785f62087",
+    "number": "OPEN-667485F91286",
+    "total": "231.00",
+    "created_at": "2026-10-13T20:06:33.398698+00:00"
+   }
+  ],
+  "open_orders_count": 6,
+  "close": {
+   "closed_at": "2026-10-13T20:06:33.588286+00:00",
+   "closed_by": "owner",
+   "counted_cash": "2500.00",
+   "denominations": {
+    "500": 4,
+    "100": 5
+   },
+   "expected_cash": "2226.62",
+   "variance": "273.38",
+   "variance_approved_by": "owner",
+   "force_closed": true,
+   "force_close_reason": "Demo close",
+   "force_approved_by": "owner",
+   "notes": ""
+  },
+  "number": 3,
+  "local_times": {
+   "opened_at": "14-10-2026 01:36 AM",
+   "period_end": "14-10-2026 01:36 AM",
+   "closed_at": "14-10-2026 01:36 AM",
+   "generated_at": "14-10-2026 01:36 AM"
+  }
+ }
+}

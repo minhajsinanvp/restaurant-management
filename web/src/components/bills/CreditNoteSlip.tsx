@@ -130,6 +130,7 @@ export function CreditNoteSlip({
                 {s.state_code ? ` (${s.state_code})` : ""}
               </div>
             ) : null}
+            {s.phone ? <div>Ph: {s.phone}</div> : null}
             {s.gstin ? <div>GSTIN {s.gstin}</div> : null}
             {s.fssai_license ? <div>FSSAI {s.fssai_license}</div> : null}
             <h1 className="cn-title">{data.document_title}</h1>
@@ -152,6 +153,14 @@ export function CreditNoteSlip({
               <div className="cn-row">
                 <span>Invoice date</span>
                 <span>{formatDateTime(data.original_invoice_date)}</span>
+              </div>
+            ) : null}
+            {data.place_of_supply ? (
+              <div className="cn-row">
+                <span>Place of supply</span>
+                <span>
+                  {data.place_of_supply.state_name} ({data.place_of_supply.state_code})
+                </span>
               </div>
             ) : null}
             {b.name ? (

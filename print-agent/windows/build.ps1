@@ -32,6 +32,7 @@ Remove-Item -Recurse -Force build, dist\meelmate-print -ErrorAction SilentlyCont
   --paths . `
   --hidden-import usb.backend.libusb1 `
   --hidden-import serial `
+  --collect-data tzdata `
   .\run_agent.py
 
 Copy-Item config.example.yaml dist\meelmate-print\config.example.yaml

@@ -1,0 +1,87 @@
+{
+ "kind": "credit_note",
+ "payload": {
+  "document_title": "CREDIT NOTE",
+  "id": "c2feed86-e5f1-49d3-b398-9266ec10f5b8",
+  "credit_note_number": "CN2627-0002",
+  "issued_at": "2026-10-13T20:06:33.576350+00:00",
+  "is_duplicate": false,
+  "reprint_count": 0,
+  "currency_code": "INR",
+  "original_invoice_id": "e77ed472-5887-4a9b-af61-0aa12d61ee68",
+  "original_invoice_number": "2627-0045",
+  "original_invoice_date": "2026-10-13T20:06:33.124522+00:00",
+  "supplier": {
+   "legal_name": "Demo Cafe Foods LLP",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "gstin": "32ABCDE1234F1Z9",
+   "fssai_license": "11223344556677",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "state_code": "32",
+   "state_name": "Kerala",
+   "phone": "0484 2345678",
+   "tax_regime": "regular"
+  },
+  "buyer": {
+   "name": "Acme Software Pvt Ltd",
+   "gstin": "32AAACA1234A1Z5",
+   "address": "4th Floor, Infopark Phase 2, Kakkanad, Kochi 682042",
+   "phone": "9847000000",
+   "place_of_supply_state": "32"
+  },
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "inter_state": false,
+  "mode": "lines",
+  "reason_code": "quality",
+  "reason_label": "Quality complaint",
+  "reason_note": "Cold food",
+  "refund_method": "cash",
+  "refund_method_label": "Cash",
+  "restock": false,
+  "lines": [
+   {
+    "name": "Ada pradhaman",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "80.00",
+    "taxable_value": "75.60",
+    "cgst_rate": "2.5",
+    "sgst_rate": "2.5",
+    "igst_rate": "0",
+    "cgst_amount": "1.89",
+    "sgst_amount": "1.89",
+    "igst_amount": "0.00",
+    "line_total": "79.38",
+    "value_only": false
+   }
+  ],
+  "tax_summary": [
+   {
+    "rate_percent": "5",
+    "taxable_value": "75.60",
+    "cgst_amount": "1.89",
+    "sgst_amount": "1.89",
+    "igst_amount": "0.00"
+   }
+  ],
+  "taxable_total": "75.60",
+  "cgst_total": "1.89",
+  "sgst_total": "1.89",
+  "igst_total": "0.00",
+  "tax_total": "3.78",
+  "round_off": "0.00",
+  "total": "79.38",
+  "created_by": "owner",
+  "approved_by": "owner",
+  "timezone": "Asia/Kolkata",
+  "issued_at_local": "14-10-2026 01:36 AM",
+  "shop_name": "Demo Cafe"
+ }
+}

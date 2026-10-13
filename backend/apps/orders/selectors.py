@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from django.db.models import Exists, OuterRef, Q
+
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
@@ -41,10 +43,21 @@ def get_order(tenant: Tenant, order_id: UUID) -> Order | None:
 
 
 def kds_queue(tenant: Tenant, *, branch: Branch | None = None):
-    """Orders still in kitchen pipeline with pending/preparing lines."""
+    """Kitchen tickets: every non-cancelled order that still has a fired line
+    (``preparing`` / ``ready``) — **regardless of bill status**, so a pay-first café's
+    ticket stays on the board after the bill closes until each line is bumped to
+    ``served`` (or voided). In-kitchen/ready orders are included as before (kds.md)."""
+    fired = OrderLine.objects.filter(
+        order_id=OuterRef("pk"),
+        status__in=[OrderLine.Status.PREPARING, OrderLine.Status.READY],
+    )
     qs = (
         Order.objects.for_tenant(tenant)
-        .filter(status__in=[Order.Status.IN_KITCHEN, Order.Status.READY])
+        .exclude(status=Order.Status.CANCELLED)
+        .filter(
+            Q(status__in=[Order.Status.IN_KITCHEN, Order.Status.READY]) | Q(Exists(fired))
+        )
+        .select_related("table")
         .prefetch_related("lines")
         .order_by("created_at")
     )

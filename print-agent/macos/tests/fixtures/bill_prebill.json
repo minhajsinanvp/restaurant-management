@@ -1,0 +1,119 @@
+{
+ "kind": "bill",
+ "payload": {
+  "shop_name": "Demo Cafe",
+  "shop_code": "democafe",
+  "currency_code": "INR",
+  "document_type": "tax_invoice",
+  "document_title": "PRE-BILL (NOT A TAX INVOICE)",
+  "is_provisional": true,
+  "invoice_number": "OPEN-667485F91286",
+  "series": "",
+  "financial_year": "",
+  "status": "open",
+  "is_duplicate": false,
+  "reprint_count": 0,
+  "closed_at": null,
+  "issued_at": "2026-10-13T20:06:33.398698+00:00",
+  "issued_at_local": "14-10-2026 01:36 AM",
+  "timezone": "Asia/Kolkata",
+  "table_label": "",
+  "order_number": null,
+  "supplier": {
+   "legal_name": "Demo Cafe Foods LLP",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "gstin": "32ABCDE1234F1Z9",
+   "fssai_license": "11223344556677",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "state_code": "32",
+   "state_name": "Kerala",
+   "phone": "0484 2345678",
+   "tax_regime": "regular"
+  },
+  "buyer": null,
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "inter_state": false,
+  "reverse_charge": false,
+  "lines": [
+   {
+    "name": "Ada pradhaman",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "80.00",
+    "amount": "80.00",
+    "taxable_value": "80.00",
+    "tax_rate": "5",
+    "line_total": "84.00"
+   },
+   {
+    "name": "Dosa",
+    "hsn_sac_code": "996331",
+    "quantity": "2",
+    "unit_price": "70.00",
+    "amount": "140.00",
+    "taxable_value": "140.00",
+    "tax_rate": "5",
+    "line_total": "147.00"
+   }
+  ],
+  "subtotal": "220.00",
+  "discount_amount": "0.00",
+  "discount_reason": "",
+  "service_charge": {
+   "applied": false,
+   "label": "Service charge (voluntary)",
+   "type": "none",
+   "value": "0.00",
+   "amount": "0.00"
+  },
+  "service_charge_amount": "0.00",
+  "taxable_value": "220.00",
+  "tax_summary": [
+   {
+    "rate": "5",
+    "taxable_value": "220.00",
+    "cgst_rate": "2.5",
+    "cgst_amount": "5.50",
+    "sgst_rate": "2.5",
+    "sgst_amount": "5.50",
+    "igst_rate": "0",
+    "igst_amount": "0.00",
+    "tax_amount": "11.00"
+   }
+  ],
+  "cgst_total": "5.50",
+  "sgst_total": "5.50",
+  "igst_total": "0.00",
+  "tax_amount": "11.00",
+  "round_off": "0.00",
+  "total": "231.00",
+  "grand_total": "231.00",
+  "amount_in_words": "Rupees Two Hundred Thirty One Only",
+  "amount_paid": "0.00",
+  "amount_due": "231.00",
+  "payments": [],
+  "gst_total": "11.00",
+  "gst_rate_percent": "5.00",
+  "tax_split_halves": true,
+  "cgst_rate_percent": "2.50",
+  "sgst_rate_percent": "2.50",
+  "cgst_amount": "5.50",
+  "sgst_amount": "5.50",
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "legend": "",
+  "footer": "Thank you \u2014 visit again",
+  "upi_qr": {
+   "uri": "upi://pay?pa=democafe@okaxis&pn=Demo%20Cafe&am=231.00&cu=INR&tn=OPEN-667485F91286",
+   "vpa": "democafe@okaxis",
+   "payee_name": "Demo Cafe",
+   "amount": "231.00"
+  }
+ }
+}

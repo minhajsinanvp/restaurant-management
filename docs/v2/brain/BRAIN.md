@@ -95,8 +95,9 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [x] BE+FE: Day close. Opening float, blind cash count, variance, X-report / Z-report, business date ≠ calendar date.
 - [ ] FE: IST/tenant-TZ date helpers (fix the UTC "today" bug). `Intl.NumberFormat` with `currency_code` instead of a hardcoded ₹.
 - [x] FE: Static UPI QR on the bill (`upi://pay?pa=&am=&tr=`).
-- [ ] Print agent: ESC/POS thermal render (`print-agent/`) still prints the OLD bill layout. Add legal header, GST table, round-off, FSSAI, composition legend, DUPLICATE, UPI QR. **Blocks the pilot if bills are printed through the agent.**
-- [ ] Product decisions pending: KDS drops a ticket once its bill closes (bad for pay-first service); discard of an open bill needs a manager PIN (likely remove now that numbering happens at close).
+- [x] Print agent: ESC/POS thermal render of the GST bill, credit notes, Z reports, ADD-ON/CANCEL KOTs (agent 0.3.0; `print-agent.md`). Roll out 0.3.0 to cafés before relying on credit-note/Z printing.
+- [x] Product decisions (2026-10-14): KDS keeps tickets until lines are served regardless of bill status; discarding an open bill needs no PIN (audited) since numbers are assigned at close.
+- [ ] Follow-ups: forward-only KDS bumps; admin tabs listen for `storage` events after handoff; a pending agent BILL job doesn't block a web original; offline-queued qty decrease on a fired line → 403 on sync (outbox UI); mobile app must send approval binding fields; printer page labels for credit-note/Z jobs.
 
 ### Phase 2: Reliability & ops (pilot weeks 1–4)
 - [ ] FE: PWA (manifest, icons, service worker caching the POS shell + menu). Test install on an Android tablet.
@@ -110,7 +111,7 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [ ] BE: Celery worker + beat. Trial expiry, suspended-tenant block, low-stock/notification jobs.
 - [ ] FE: `error.tsx` / `not-found.tsx`, friendly network errors (remove the "docker compose" text and the 127.0.0.1 fallback).
 - [ ] FE: POS ergonomics. 48px targets, in-app confirm dialogs, keyboard shortcuts, phone breakpoint, KDS sound alert.
-- [ ] Print: station routing (kitchen/bar), KOT ADD-ON / CANCEL slips, cash drawer kick.
+- [ ] Print: station routing (kitchen/bar), ~~KOT ADD-ON / CANCEL slips~~, cash drawer kick, Malayalam raster, notarised Mac app.
 
 ### Phase 3: Growth features (within 3 months)
 - [ ] Marketing site: SEO (OG, sitemap, robots, favicon, `next/image`). **Privacy, Terms (with DPA), Refund, Contact, Pricing, About pages** (needed for Razorpay).

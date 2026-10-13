@@ -13,6 +13,8 @@ class PrintJob(TenantAwareModel):
     class Kind(models.TextChoices):
         BILL = "bill", "Bill"
         KOT = "kot", "KOT"
+        CREDIT_NOTE = "credit_note", "Credit note"
+        Z_REPORT = "z_report", "Z report"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

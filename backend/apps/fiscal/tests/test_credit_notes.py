@@ -129,7 +129,10 @@ class CreditNoteApiTests(FiscalFixture, TestCase):
         self.assertEqual(res.data["error"]["code"], "manager_approval_required")
         self.assertFalse(CreditNote.objects.exists())
 
-        token = self.approval(Approval.REFUND, self.cashier)
+        token = self.approval(
+            Approval.REFUND, self.cashier, object_type="Invoice", object_id=str(self.inv.id),
+            amount=Decimal("231.00"),
+        )
         res = c.post(
             self.url, {**self.body, "idempotency_key": "cn-1"}, format="json",
             HTTP_X_MANAGER_APPROVAL=token,
@@ -176,6 +179,15 @@ class CreditNoteApiTests(FiscalFixture, TestCase):
         self.assertEqual(rec["total"], "231.00")
         self.assertEqual(rec["tax_summary"][0]["rate_percent"], "5")
         self.assertEqual(rec["reason_label"], "Quality complaint")
+        # Same supplier block as the invoice (incl. phone) + place of supply.
+        self.inv.refresh_from_db()
+        snap = self.inv.supplier_snapshot
+        for key in ("legal_name", "gstin", "phone", "state_code", "address_lines"):
+            self.assertIn(key, rec["supplier"])
+        self.assertEqual(rec["supplier"]["phone"], snap.get("phone") or self.tenant.phone or "")
+        pos = self.inv.place_of_supply_state or rec["supplier"]["state_code"]
+        self.assertEqual((rec["place_of_supply"] or {}).get("state_code"), pos or None)
+        self.assertFalse(rec["inter_state"])
 
         day = c.get("/api/v1/reporting/day/").data["data"]
         self.assertEqual(day["credit_notes_total"], "231.00")
@@ -220,7 +232,9 @@ class ReprintTests(FiscalFixture, TestCase):
         jobs_before = PrintJob.objects.filter(invoice=self.inv).count()
         res = c.post(
             self.url, {}, format="json",
-            HTTP_X_MANAGER_APPROVAL=self.approval(Approval.REPRINT, self.cashier),
+            HTTP_X_MANAGER_APPROVAL=self.approval(
+                Approval.REPRINT, self.cashier, object_type="Invoice", object_id=str(self.inv.id)
+            ),
         )
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual(res.data["meta"]["reprint_count"], 1)
@@ -238,3 +252,29 @@ class ReprintTests(FiscalFixture, TestCase):
             f"/api/v1/billing/invoices/{open_inv.id}/reprint/", {}, format="json"
         )
         self.assertEqual(res.status_code, 409)
+
+
+class CreditNoteSupplierBlockTests(FiscalFixture, TestCase):
+    """The credit note carries the invoice's supplier block (phone) and place of supply."""
+
+    slug = "cnsupplier"
+
+    def test_receipt_has_phone_and_place_of_supply(self):
+        from apps.fiscal.receipt import build_credit_note_receipt
+
+        self.make_shop()
+        self.tenant.state_code = "32"
+        self.tenant.phone = "+91 98470 12345"
+        self.tenant.save(update_fields=["state_code", "phone"])
+        inv = self.closed_bill()
+        note = create_credit_note(
+            tenant=self.tenant, invoice=inv, mode="full", reason_code="returned",
+            refund_method="none",
+        )
+        self.tenant.phone = "000"  # later profile edits never change the printed note
+        self.tenant.save(update_fields=["phone"])
+        rec = build_credit_note_receipt(note)
+        self.assertEqual(rec["supplier"]["phone"], "+91 98470 12345")
+        self.assertEqual(rec["supplier"]["state_name"], "Kerala")
+        self.assertEqual(rec["place_of_supply"], {"state_code": "32", "state_name": "Kerala"})
+        self.assertFalse(rec["inter_state"])

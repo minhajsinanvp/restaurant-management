@@ -157,7 +157,15 @@ def test_page_label(transport: str) -> str:
     return "USB TEST OK"
 
 
-def process_one(api: PrintApi, transport, job: dict, device_label: str) -> None:
+def process_one(
+    api: PrintApi,
+    transport,
+    job: dict,
+    device_label: str,
+    *,
+    cols: int = 32,
+    print_qr: bool = True,
+) -> None:
     job_id = str(job["id"])
     kind = job.get("kind")
 
@@ -178,7 +186,7 @@ def process_one(api: PrintApi, transport, job: dict, device_label: str) -> None:
         print(f"  ack printing failed: {exc}")
 
     try:
-        payload = render_job(job)
+        payload = render_job(job, cols=cols, qr=print_qr)
         n = transport.write(payload)
         mode = getattr(transport, "mode", "") or "transport"
         print(f"  wrote {n} bytes via {mode}")
@@ -211,7 +219,7 @@ def run_loop(config_path: Path, transport_override: str | None = None) -> None:
     tenant_label = cfg.tenant_slug or "(from token)"
     print(
         f"MeelMate print agent v{AGENT_VERSION} · tenant={tenant_label} "
-        f"agent_id={cfg.agent_id} transport={cfg.transport} "
+        f"agent_id={cfg.agent_id} transport={cfg.transport} paper={cfg.paper_mm}mm/{cfg.cols}col "
         f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s",
         flush=True,
     )
@@ -242,7 +250,9 @@ def run_loop(config_path: Path, transport_override: str | None = None) -> None:
                 continue
 
             for job in jobs:
-                process_one(api, transport, job, cfg.device_label)
+                process_one(
+                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr
+                )
             time.sleep(0.3)
     except KeyboardInterrupt:
         print("\nstopped")
@@ -274,8 +284,28 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Print local test page (no API) then exit",
     )
+    parser.add_argument(
+        "--preview",
+        metavar="JSON",
+        default=None,
+        help="Print a plain-text preview of a job/payload JSON (no printer) then exit",
+    )
+    parser.add_argument(
+        "--width",
+        default=None,
+        help="Paper for --preview: 58 (32 cols) or 80 (48 cols); default from config",
+    )
     args = parser.parse_args(argv)
     config_path = Path(args.config)
+
+    if args.preview:
+        from meelmate_print.preview import preview
+
+        width = args.width
+        if width is None and config_path.exists():
+            width = str(load_config(config_path).paper_mm)
+        sys.stdout.write(preview(args.preview, width=width or 58))
+        return
 
     if args.test_page:
         if config_path.exists():
@@ -345,7 +375,9 @@ def main(argv: list[str] | None = None) -> None:
                 print("no pending jobs")
                 return
             for job in jobs:
-                process_one(api, transport, job, cfg.device_label)
+                process_one(
+                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr
+                )
         finally:
             transport.close()
         return

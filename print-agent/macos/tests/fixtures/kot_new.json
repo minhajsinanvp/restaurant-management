@@ -1,0 +1,29 @@
+{
+ "kind": "kot",
+ "payload": {
+  "lines": [
+   {
+    "name": "Ada pradhaman",
+    "seat": "A",
+    "quantity": "2",
+    "cancelled": false,
+    "kitchen_note": "Less spicy"
+   },
+   {
+    "name": "Banana chips",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "kitchen_note": ""
+   }
+  ],
+  "reason": "",
+  "kot_seq": 1,
+  "sent_at": "2026-10-13T20:06:33.838630+00:00",
+  "is_addon": false,
+  "kot_type": "new",
+  "table_label": "T3",
+  "order_number": "ORD-0077",
+  "sent_at_local": "01:36 AM"
+ }
+}

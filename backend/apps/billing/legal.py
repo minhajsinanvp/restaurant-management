@@ -45,6 +45,8 @@ def is_gst_currency(currency_code: str | None) -> bool:
 
 
 def effective_place_of_supply(invoice: Invoice, supplier: dict | None = None) -> str:
+    """Explicit override (service performed in another state) else the outlet's state.
+    Never derived from the buyer's GSTIN — IGST Act §12(4)."""
     if invoice.place_of_supply_state:
         return invoice.place_of_supply_state
     supplier = supplier if supplier is not None else invoice_supplier(invoice)
@@ -178,10 +180,12 @@ class BuyerValidationError(ValueError):
 
 @transaction.atomic
 def set_buyer_details(*, tenant: Tenant, invoice: Invoice, data: dict) -> Invoice:
-    """Set B2B buyer details on an OPEN invoice and re-run tax (IGST if inter-state).
+    """Set B2B buyer details on an OPEN invoice and re-run tax.
 
-    Blank buyer GSTIN = unregistered (B2C). When a GSTIN is given and no place of
-    supply is sent, the place of supply defaults to the GSTIN's state.
+    Blank buyer GSTIN = unregistered (B2C). The place of supply stays the outlet's
+    state (IGST Act §12(4)) whatever the buyer's GSTIN; IGST applies only when an
+    explicit ``place_of_supply_state`` override names another state (service
+    performed there). Sending it blank clears the override.
     """
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
@@ -220,11 +224,10 @@ def set_buyer_details(*, tenant: Tenant, invoice: Invoice, data: dict) -> Invoic
     if errors:
         raise BuyerValidationError(errors)
 
-    if "place_of_supply_state" not in cleaned and "buyer_gstin" in cleaned:
-        # GSTIN given → its state; GSTIN cleared → back to the default (supplier state).
-        cleaned["place_of_supply_state"] = (cleaned["buyer_gstin"] or "")[:2]
-    elif cleaned.get("buyer_gstin") and not cleaned.get("place_of_supply_state"):
-        cleaned["place_of_supply_state"] = cleaned["buyer_gstin"][:2]
+    # IGST Act §12(4): restaurant / catering services are supplied where they are
+    # performed. The buyer's GSTIN state never changes the place of supply; only an
+    # explicit ``place_of_supply_state`` (service performed in another state, e.g.
+    # outdoor catering) does.
 
     for key, value in cleaned.items():
         setattr(invoice, key, value)

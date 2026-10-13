@@ -99,7 +99,8 @@ def invoice_credit_notes(request, invoice_id):
             )
 
     with transaction.atomic():
-        approver = consume_manager_approval(request, Approval.REFUND)
+        # Approval is checked after the note is computed so the token's approved amount
+        # can be compared to the real total; a 403 here rolls the note back.
         try:
             note = create_credit_note(
                 tenant=tenant,
@@ -112,7 +113,7 @@ def invoice_credit_notes(request, invoice_id):
                 amount=data.get("amount"),
                 restock=data.get("restock", False),
                 created_by=request.user,
-                approved_by=approver,
+                approved_by=None,
                 idempotency_key=key,
                 request_id=rid or "",
             )
@@ -124,6 +125,11 @@ def invoice_credit_notes(request, invoice_id):
             return _bad_request(rid, exc, code="billing_error")
         replayed = bool(getattr(note, "replayed", False))
         if not replayed:
+            approver = consume_manager_approval(
+                request, Approval.REFUND, object_id=inv.id, amount=note.total
+            )
+            type(note).objects.filter(pk=note.pk).update(approved_by=approver)
+            note.approved_by = approver
             audit_request(
                 request,
                 action="invoice.refund",
@@ -143,6 +149,10 @@ def invoice_credit_notes(request, invoice_id):
                 },
             )
     note = selectors.get_credit_note(tenant, note.id)
+    if not replayed:
+        from apps.printjobs.services import enqueue_credit_note_if_enabled
+
+        enqueue_credit_note_if_enabled(tenant=tenant, note=note)  # print agent slip
     return Response(
         envelope(data=CreditNoteSerializer(note).data, request_id=rid, meta={"replayed": replayed}),
         status=status.HTTP_200_OK if replayed else status.HTTP_201_CREATED,
@@ -199,7 +209,7 @@ def invoice_reprint(request, invoice_id):
         return conflict_response(InvoiceNotClosed("Only a closed bill can be reprinted."), rid)
     print_job_id = None
     with transaction.atomic():
-        approver = consume_manager_approval(request, Approval.REPRINT)
+        approver = consume_manager_approval(request, Approval.REPRINT, object_id=inv.id)
         try:
             inv = mark_invoice_reprinted(tenant=tenant, invoice=inv)
         except InvoiceNotClosed as exc:
@@ -238,7 +248,7 @@ def credit_note_reprint(request, note_id):
     if note is None:
         return _not_found(rid, "Credit note")
     with transaction.atomic():
-        approver = consume_manager_approval(request, Approval.REPRINT)
+        approver = consume_manager_approval(request, Approval.REPRINT, object_id=note.id)
         note = mark_credit_note_reprinted(tenant=tenant, note=note)
         audit_request(
             request,
@@ -252,4 +262,7 @@ def credit_note_reprint(request, note_id):
             },
         )
     note = selectors.get_credit_note(tenant, note.id)
+    from apps.printjobs.services import enqueue_credit_note_if_enabled
+
+    enqueue_credit_note_if_enabled(tenant=tenant, note=note)  # DUPLICATE slip
     return Response(envelope(data=build_credit_note_receipt(note), request_id=rid))

@@ -1,0 +1,140 @@
+{
+ "kind": "bill",
+ "payload": {
+  "shop_name": "Demo Cafe",
+  "shop_code": "democafe",
+  "currency_code": "INR",
+  "document_type": "tax_invoice",
+  "document_title": "TAX INVOICE",
+  "is_provisional": false,
+  "invoice_number": "2627-0045",
+  "series": "",
+  "financial_year": "2627",
+  "status": "closed",
+  "is_duplicate": true,
+  "reprint_count": 1,
+  "closed_at": "2026-10-13T20:06:33.124522+00:00",
+  "issued_at": "2026-10-13T20:06:33.124522+00:00",
+  "issued_at_local": "14-10-2026 01:36 AM",
+  "timezone": "Asia/Kolkata",
+  "table_label": "",
+  "order_number": null,
+  "supplier": {
+   "legal_name": "Demo Cafe Foods LLP",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "gstin": "32ABCDE1234F1Z9",
+   "fssai_license": "11223344556677",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "state_code": "32",
+   "state_name": "Kerala",
+   "phone": "0484 2345678",
+   "tax_regime": "regular"
+  },
+  "buyer": {
+   "name": "Acme Software Pvt Ltd",
+   "gstin": "32AAACA1234A1Z5",
+   "address": "4th Floor, Infopark Phase 2, Kakkanad, Kochi 682042",
+   "phone": "9847000000"
+  },
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "inter_state": false,
+  "reverse_charge": false,
+  "lines": [
+   {
+    "name": "Ada pradhaman",
+    "hsn_sac_code": "996331",
+    "quantity": "2",
+    "unit_price": "80.00",
+    "amount": "160.00",
+    "taxable_value": "151.20",
+    "tax_rate": "5",
+    "line_total": "158.76"
+   },
+   {
+    "name": "Banana chips",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "40.00",
+    "amount": "40.00",
+    "taxable_value": "37.80",
+    "tax_rate": "5",
+    "line_total": "39.70"
+   },
+   {
+    "name": "Beef fry",
+    "hsn_sac_code": "996331",
+    "quantity": "3",
+    "unit_price": "240.00",
+    "amount": "720.00",
+    "taxable_value": "680.40",
+    "tax_rate": "5",
+    "line_total": "714.42"
+   }
+  ],
+  "subtotal": "920.00",
+  "discount_amount": "92.00",
+  "discount_reason": "Regular guest",
+  "service_charge": {
+   "applied": true,
+   "label": "Service charge (voluntary)",
+   "type": "percent",
+   "value": "5.00",
+   "amount": "41.40"
+  },
+  "service_charge_amount": "41.40",
+  "taxable_value": "869.40",
+  "tax_summary": [
+   {
+    "rate": "5",
+    "taxable_value": "869.40",
+    "cgst_rate": "2.5",
+    "cgst_amount": "21.74",
+    "sgst_rate": "2.5",
+    "sgst_amount": "21.74",
+    "igst_rate": "0",
+    "igst_amount": "0.00",
+    "tax_amount": "43.48"
+   }
+  ],
+  "cgst_total": "21.74",
+  "sgst_total": "21.74",
+  "igst_total": "0.00",
+  "tax_amount": "43.48",
+  "round_off": "0.12",
+  "total": "913.00",
+  "grand_total": "913.00",
+  "amount_in_words": "Rupees Nine Hundred Thirteen Only",
+  "amount_paid": "913.00",
+  "amount_due": "0.00",
+  "payments": [
+   {
+    "method": "cash",
+    "amount": "456.00",
+    "reference": ""
+   },
+   {
+    "method": "upi",
+    "amount": "457.00",
+    "reference": "UPI1234567"
+   }
+  ],
+  "gst_total": "43.48",
+  "gst_rate_percent": "5.00",
+  "tax_split_halves": true,
+  "cgst_rate_percent": "2.50",
+  "sgst_rate_percent": "2.50",
+  "cgst_amount": "21.74",
+  "sgst_amount": "21.74",
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "legend": "",
+  "footer": "Thank you \u2014 visit again",
+  "upi_qr": null
+ }
+}

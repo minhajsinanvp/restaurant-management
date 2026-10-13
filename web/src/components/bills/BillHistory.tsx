@@ -13,6 +13,7 @@ import {
   getBill,
   getInvoiceCredit,
   listBills,
+  markJustReprinted,
   reprintBill,
   type ApiFn,
   type Bill,
@@ -134,11 +135,16 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
     try {
       const id = selected.id;
       await withManagerApproval("reprint", (headers) => reprintBill(api, id, headers), {
+        objectType: "Invoice",
+        objectId: id,
         description: `Reprint ${selected.number} (prints as DUPLICATE)`,
       });
       setNote("Reprint sent — the copy is marked DUPLICATE.");
       // Same tab: a window.open after the PIN pad is not a user gesture (popup blockers).
-      if (surface === "pos") router.push(`/pos/receipt/${id}`);
+      if (surface === "pos") {
+        markJustReprinted(id);
+        router.push(`/pos/receipt/${id}`);
+      }
     } catch (err) {
       if (!isApprovalCancelled(err)) setError(errText(err, "Reprint failed"));
     } finally {

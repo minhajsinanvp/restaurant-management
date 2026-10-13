@@ -13,7 +13,7 @@ import { clearSession, getSession, setSession, type KdsUser } from "@/lib/kds/se
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
-import { createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
+import { applyHandoffSession, createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
   isTenantHost,
   redirectToTenantApp,
@@ -49,9 +49,15 @@ export default function LoginPage() {
     // One-time handoff code (#mmcode=): strip from URL, redeem, role-check, then store.
     void redeemHandoffArrival("kds").then((handoff) => {
       if (handoff.status === "ok") {
-        const s = handoff.session;
-        setSession(s.slug, s.token, s.user as KdsUser);
-        router.replace("/kds/board");
+        // Replaces any stored session for another user.
+        applyHandoffSession(
+          handoff.session,
+          {
+            clear: clearSession,
+            set: (slug, token, user) => setSession(slug, token, user as KdsUser),
+          },
+          "/kds/board",
+        );
         return;
       }
       if (handoff.status === "error") {

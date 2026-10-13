@@ -6,8 +6,11 @@
  *   import { withManagerApproval, isApprovalCancelled } from "@/lib/managerApproval";
  *
  *   try {
- *     const order = await withManagerApproval("void_line", (headers) =>
- *       api<Order>(`/orders/lines/${id}/void/`, { method: "POST", body: { reason }, headers }),
+ *     const order = await withManagerApproval(
+ *       "void_line",
+ *       (headers) =>
+ *         api<Order>(`/orders/lines/${id}/void/`, { method: "POST", body: { reason }, headers }),
+ *       { objectType: "OrderLine", objectId: id, description: "Void 2 × Masala Dosa" },
  *     );
  *   } catch (e) {
  *     if (isApprovalCancelled(e)) return;   // user closed the PIN pad — not an error
@@ -18,9 +21,16 @@
  *   1. `call({})` runs the request as-is. Owners/managers are auto-approved server-side,
  *      so for them it simply succeeds.
  *   2. If the server answers 403 `manager_approval_required`, the PIN keypad opens.
- *      The manager types their PIN → `POST /auth/manager-approval/ { pin, action }`.
+ *      The manager types their PIN → `POST /auth/manager-approval/ { pin, action,
+ *      object_type?, object_id?, amount?, amount_unit? }`.
  *   3. `call({ "X-Manager-Approval": token })` is retried ONCE. Tokens are single-use,
- *      expire in 120 s and are bound to shop + requesting user + action.
+ *      expire in 120 s and are bound to shop + requesting user + action (+ the target
+ *      object and approved ceiling you pass in `opts`).
+ *
+ * Binding is REQUIRED server-side for refund, reprint, discard_invoice, discount,
+ * void_line and cancel_order: pass `objectId` (the invoice / order / line id) — and
+ * `amount` for refund (money) and discount (`amountUnit: "percent"` for % discounts).
+ * A token for bill A is rejected on bill B; a ₹50 refund token is rejected for ₹5000.
  *
  * Pass every header you get to your api client's `headers` option (both `lib/pos/api.ts`
  * and `lib/admin/api.ts` accept it). The client used for the PIN exchange is chosen from
@@ -40,6 +50,7 @@ import {
 } from "@/components/pos/ManagerPinDialog";
 import { api as adminApi } from "./admin/api";
 import { ApiError, isManagerApprovalRequired } from "./apiCore";
+import { approvalRequestBody } from "./approvalBinding";
 import { api as posApi } from "./pos/api";
 
 export type ApprovalAction =
@@ -63,7 +74,22 @@ export type ManagerApprovalOptions = {
   title?: string;
   /** Short line under the heading, e.g. "Void 2 × Masala Dosa". */
   description?: string;
+  /** Target the token is bound to, e.g. "Invoice" / "Order" / "OrderLine". */
+  objectType?: string;
+  /** Id of that target (required by the server for bound actions). */
+  objectId?: string;
+  /** Max amount approved (refund total, discount value, |cash variance|). */
+  amount?: string | number;
+  /** Unit of `amount`: "money" (default) or "percent" (percent discounts). */
+  amountUnit?: "money" | "percent";
 };
+
+export type ApprovalBinding = Pick<
+  ManagerApprovalOptions,
+  "objectType" | "objectId" | "amount" | "amountUnit"
+>;
+
+export { approvalRequestBody };
 
 export const APPROVAL_HEADER = "X-Manager-Approval";
 export const APPROVAL_CANCELLED = "manager_approval_cancelled";
@@ -88,11 +114,12 @@ export function requestManagerApproval(
   action: ApprovalAction | string,
   pin: string,
   client: "pos" | "admin" = pickClient(),
+  binding?: ApprovalBinding,
 ): Promise<ManagerApprovalResult> {
   const fn = client === "admin" ? adminApi : posApi;
   return fn<ManagerApprovalResult>("/auth/manager-approval/", {
     method: "POST",
-    body: { pin, action },
+    body: approvalRequestBody(action, pin, binding),
   });
 }
 
@@ -132,7 +159,7 @@ export function promptManagerApproval(
         action,
         title: opts?.title,
         description: opts?.description,
-        requestApproval: (pin: string) => requestManagerApproval(action, pin, client),
+        requestApproval: (pin: string) => requestManagerApproval(action, pin, client, opts),
         onApproved: (result: ManagerApprovalResult) => {
           cleanup();
           resolve(result);
