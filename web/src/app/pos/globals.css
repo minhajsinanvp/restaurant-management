@@ -177,6 +177,18 @@ button {
   border: 1px solid rgba(243, 236, 218, 0.25);
 }
 
+/* Ghost buttons on light paper surfaces (panels, sheets) — the default is for the dark shell. */
+.panel .btn-ghost,
+.variant-sheet .btn-ghost {
+  color: var(--ink);
+  border-color: rgba(18, 20, 15, 0.3);
+}
+
+.panel .btn-ghost:hover:not(:disabled),
+.variant-sheet .btn-ghost:hover:not(:disabled) {
+  background: rgba(18, 20, 15, 0.06);
+}
+
 .btn-danger {
   background: transparent;
   color: var(--chili-deep);

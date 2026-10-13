@@ -16,6 +16,7 @@ DEFAULT_RATES = {
     "ops_login": "10/min",
     "enquiry": "5/min",
     "manager_pin": "10/min",
+    "handoff_redeem": "20/min",
 }
 
 
@@ -44,3 +45,7 @@ class EnquiryRateThrottle(_IpScopeThrottle):
 
 class ManagerPinRateThrottle(_IpScopeThrottle):
     scope = "manager_pin"
+
+
+class HandoffRedeemRateThrottle(_IpScopeThrottle):
+    scope = "handoff_redeem"

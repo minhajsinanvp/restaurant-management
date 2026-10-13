@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.audit.services import audit_request
 from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
@@ -220,8 +221,9 @@ def adjust_stock(request, item_id):
 
     ser = StockAdjustSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    qty_before = str(item.qty_on_hand)
     try:
-        apply_stock_movement(
+        movement = apply_stock_movement(
             tenant=tenant,
             stock_item=item,
             kind=ser.validated_data["kind"],
@@ -236,6 +238,18 @@ def adjust_stock(request, item_id):
         )
 
     item.refresh_from_db()
+    audit_request(
+        request, action="stock.adjust", object_type="StockItem", object_id=item.id,
+        payload={
+            "name": item.name,
+            "kind": ser.validated_data["kind"],
+            "qty_delta": str(ser.validated_data["qty_delta"]),
+            "reason": ser.validated_data.get("reason", ""),
+            "movement_id": str(getattr(movement, "id", "") or ""),
+        },
+        before={"qty_on_hand": qty_before},
+        after={"qty_on_hand": str(item.qty_on_hand)},
+    )
     return Response(envelope(data=StockItemSerializer(item).data, request_id=rid))
 
 
@@ -463,6 +477,16 @@ def waste_logs(request):
             error_envelope(code="stock_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="stock.waste", object_type="StockItem", object_id=item.id,
+        payload={
+            "name": item.name,
+            "qty": str(data["qty"]),
+            "category": data["category"],
+            "notes": data.get("notes", ""),
+            "movement_id": str(movement.pk),
+        },
+    )
     movement = (
         StockMovement.objects.for_tenant(tenant)
         .select_related("stock_item")

@@ -20,3 +20,89 @@ def get_invoice(tenant: Tenant, invoice_id: UUID) -> Invoice | None:
         .filter(pk=invoice_id)
         .first()
     )
+
+
+HISTORY_DEFAULT_LIMIT = 50
+HISTORY_MAX_LIMIT = 200
+
+
+def _parse_int(raw, *, default: int, name: str) -> int:
+    if raw in (None, ""):
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be an integer")
+    if value < 0:
+        raise ValueError(f"{name} must be ≥ 0")
+    return value
+
+
+def search_invoices(tenant: Tenant, params) -> tuple[list[Invoice], dict]:
+    """
+    Bill history (billing.md): newest first by ``closed_at`` (else ``created_at``).
+
+    ``status`` (one or comma list of open/closed/void), ``from`` / ``to`` (YYYY-MM-DD in
+    shop timezone, inclusive), ``q`` (number or buyer name/phone/GSTIN), ``branch``
+    (branch id), ``limit`` (default 50, max 200), ``offset``. Returns (rows, page meta).
+    """
+    from datetime import date, datetime, time
+    from zoneinfo import ZoneInfo
+
+    from django.db.models import Q
+    from django.db.models.functions import Coalesce
+
+    qs = (
+        Invoice.objects.for_tenant(tenant)
+        .annotate(doc_at=Coalesce("closed_at", "created_at"))
+        .prefetch_related("lines", "payments")
+    )
+    raw_status = (params.get("status") or "").strip()
+    if raw_status:
+        statuses = [s.strip() for s in raw_status.split(",") if s.strip()]
+        bad = [s for s in statuses if s not in Invoice.Status.values]
+        if bad:
+            raise ValueError(f"Unknown status: {', '.join(bad)}")
+        qs = qs.filter(status__in=statuses)
+
+    try:
+        tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
+    except Exception:
+        tz = ZoneInfo("Asia/Kolkata")
+    for key, lookup, edge in (("from", "doc_at__gte", time.min), ("to", "doc_at__lte", time.max)):
+        raw = (params.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            day = date.fromisoformat(raw)
+        except ValueError:
+            raise ValueError(f"{key} must be YYYY-MM-DD")
+        qs = qs.filter(**{lookup: datetime.combine(day, edge, tzinfo=tz)})
+
+    q = (params.get("q") or "").strip()
+    if q:
+        qs = qs.filter(
+            Q(number__icontains=q)
+            | Q(buyer_name__icontains=q)
+            | Q(buyer_phone__icontains=q)
+            | Q(buyer_gstin__icontains=q)
+        )
+
+    branch_id = (params.get("branch") or "").strip()
+    if branch_id:
+        try:
+            qs = qs.filter(branch_id=UUID(branch_id))
+        except ValueError:
+            raise ValueError("branch must be a branch id")
+
+    limit = min(
+        _parse_int(params.get("limit"), default=HISTORY_DEFAULT_LIMIT, name="limit")
+        or HISTORY_DEFAULT_LIMIT,
+        HISTORY_MAX_LIMIT,
+    )
+    offset = _parse_int(params.get("offset"), default=0, name="offset")
+    qs = qs.order_by("-doc_at", "-created_at")
+    count = qs.count()
+    rows = list(qs[offset : offset + limit])
+    next_offset = offset + limit if offset + limit < count else None
+    return rows, {"count": count, "limit": limit, "offset": offset, "next_offset": next_offset}

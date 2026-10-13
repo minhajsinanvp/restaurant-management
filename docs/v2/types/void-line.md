@@ -12,7 +12,7 @@ Feature key: `orders.kds`
 - Refuse if line already `void`
 - Refuse if line already on an invoice (`invoice_id` set) — discard bill first or void before bill
 - Void any **unbilled** active line (pending or already sent kitchen) — always allowed until bill
-- Kitchen fire does **not** gate void (manager PIN for post-kitchen void later)
+- Void of a line already fired to kitchen needs manager approval `void_line` (manager-approval.md); pending lines void freely
 - Kitchen status bumps still use `POST .../status/` — **cannot** set `void` via status (use void endpoint)
 - Writes `AuditLog` action `order.line.void`
 - Voided lines: no bill, no KDS board, stock reservation released (excluded from soft reserve)

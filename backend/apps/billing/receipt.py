@@ -1,16 +1,70 @@
-"""Receipt payload for browser print / future ESC/POS."""
+"""Receipt payload (Rule 46 CGST Rules) for browser print + ESC/POS print agent.
+
+Contract: docs/v2/types/receipt.md. Closed bills render from ``supplier_snapshot`` —
+never from live tenant data. All money values are strings (2 dp).
+"""
 from __future__ import annotations
 
+from decimal import Decimal
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+from apps.billing.amount_words import rupees_in_words
+from apps.billing.legal import effective_place_of_supply, invoice_supplier, is_gst_currency
 from apps.billing.models import Invoice
+from apps.billing.tax_engine import rate_summary
+from apps.core import gst
 from apps.core.models import Tenant
 from apps.core.tax_services import invoice_tax_display
 from apps.orders.models import Order
 
+SERVICE_CHARGE_LABEL = "Service charge (voluntary)"
+DEFAULT_FOOTER = "Thank you — visit again"
+PRE_BILL_TITLE = "PRE-BILL (NOT A TAX INVOICE)"
+DOCUMENT_TITLES = {
+    Invoice.DocumentType.TAX_INVOICE: "TAX INVOICE",
+    Invoice.DocumentType.BILL_OF_SUPPLY: "BILL OF SUPPLY",
+}
 
-def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
-    if invoice.tenant_id != tenant.id:
-        raise ValueError("Invoice tenant mismatch")
 
+def _s(value) -> str | None:
+    if value is None:
+        return None
+    return f"{Decimal(value):.2f}"
+
+
+def _qty(value) -> str:
+    d = Decimal(value).normalize()
+    return f"{d:f}"
+
+
+def _rate(value) -> str:
+    d = Decimal(value or 0).quantize(Decimal("0.01"))
+    text = f"{d:f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _local(dt, tz_name: str) -> str:
+    if dt is None:
+        return ""
+    try:
+        tz = ZoneInfo(tz_name or "Asia/Kolkata")
+    except Exception:
+        tz = ZoneInfo("Asia/Kolkata")
+    return dt.astimezone(tz).strftime("%d-%m-%Y %I:%M %p")
+
+
+def upi_uri(*, vpa: str, payee: str, amount: Decimal, note: str) -> str:
+    return (
+        f"upi://pay?pa={quote(vpa, safe='@.-_')}"
+        f"&pn={quote(payee, safe='')}"
+        f"&am={Decimal(amount):.2f}"
+        f"&cu=INR"
+        f"&tn={quote(note, safe='')}"
+    )
+
+
+def _linked_order(tenant: Tenant, invoice: Invoice):
     order = (
         Order.objects.for_tenant(tenant)
         .filter(invoice=invoice)
@@ -28,51 +82,184 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             .first()
         )
         order = line.order if line else None
+    return order
 
+
+def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
+    if invoice.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    from apps.billing.services import invoice_amount_due, invoice_amount_paid
+
+    order = _linked_order(tenant, invoice)
+    supplier = invoice_supplier(invoice)
+    currency = invoice.currency_code or supplier.get("currency_code") or "INR"
+    gst_mode = is_gst_currency(currency)
+    composition = (
+        invoice.document_type == Invoice.DocumentType.BILL_OF_SUPPLY
+        or (gst_mode and supplier.get("tax_regime") == Tenant.TaxRegime.COMPOSITION)
+    )
+    document_type = (
+        Invoice.DocumentType.BILL_OF_SUPPLY if composition else invoice.document_type
+    )
+    tz_name = supplier.get("timezone") or tenant.timezone or "Asia/Kolkata"
+
+    db_lines = list(invoice.lines.all())
     lines = [
         {
-            "name": line.name_snapshot,
-            "quantity": line.quantity,
-            "unit_price": line.unit_price,
-            "line_total": line.line_total,
+            "name": ln.name_snapshot,
+            "hsn_sac_code": ln.hsn_sac_code or "",
+            "quantity": _qty(ln.quantity),
+            "unit_price": _s(ln.unit_price),
+            "amount": _s(ln.line_subtotal),
+            "taxable_value": _s(ln.taxable_value),
+            "tax_rate": None if composition else _rate(ln.tax_rate),
+            "line_total": _s(ln.line_total),  # taxable + tax (print-agent legacy)
         }
-        for line in invoice.lines.all()
+        for ln in db_lines
+    ]
+    summary = [] if composition else [
+        {
+            "rate": _rate(row["rate"]),
+            "taxable_value": _s(row["taxable_value"]),
+            "cgst_rate": _rate(row["cgst_rate"]),
+            "cgst_amount": _s(row["cgst_amount"]),
+            "sgst_rate": _rate(row["sgst_rate"]),
+            "sgst_amount": _s(row["sgst_amount"]),
+            "igst_rate": _rate(row["igst_rate"]),
+            "igst_amount": _s(row["igst_amount"]),
+            "tax_amount": _s(row["tax_amount"]),
+        }
+        for row in rate_summary(db_lines)
+        if row["tax_amount"] > 0 or row["taxable_value"] > 0
     ]
     payments = [
-        {
-            "method": p.method,
-            "amount": p.amount,
-            "reference": p.reference or "",
-        }
+        {"method": p.method, "amount": _s(p.amount), "reference": p.reference or ""}
         for p in invoice.payments.all()
     ]
 
-    tax_disp = invoice_tax_display(tenant=tenant, invoice=invoice)
+    disp = invoice_tax_display(tenant=tenant, invoice=invoice)
+    paid = invoice_amount_paid(invoice)
+    due = invoice_amount_due(invoice)
+    pos_code = effective_place_of_supply(invoice, supplier) if gst_mode else ""
+    supplier_state = supplier.get("state_code") or ""
+    inter_state = bool(
+        gst_mode and pos_code and supplier_state and pos_code != supplier_state
+    )
+
+    buyer = None
+    if any(
+        (invoice.buyer_name, invoice.buyer_gstin, invoice.buyer_address, invoice.buyer_phone)
+    ):
+        buyer = {
+            "name": invoice.buyer_name,
+            "gstin": invoice.buyer_gstin,
+            "address": invoice.buyer_address,
+            "phone": invoice.buyer_phone,
+        }
+
+    upi_qr = None
+    vpa = tenant.upi_vpa
+    if (
+        invoice.status == Invoice.Status.OPEN
+        and vpa
+        and due > 0
+        and currency.upper() == "INR"
+    ):
+        payee = tenant.upi_payee_name or supplier.get("trade_name") or tenant.name
+        upi_qr = {
+            "uri": upi_uri(vpa=vpa, payee=payee, amount=due, note=invoice.number),
+            "vpa": vpa,
+            "payee_name": payee,
+            "amount": _s(due),
+        }
+
+    fssai = supplier.get("fssai_license") or ""
+    issued_at = invoice.closed_at or invoice.created_at
+    sc_applied = invoice.service_charge_type != Invoice.ChargeType.NONE and (
+        invoice.service_charge_amount or 0
+    ) > 0
 
     return {
-        "shop_name": tenant.name,
+        # --- identity / header ---
+        "shop_name": supplier.get("trade_name") or tenant.name,
         "shop_code": tenant.slug,
-        "currency_code": invoice.currency_code or tenant.currency_code or "INR",
+        "currency_code": currency,
+        "document_type": document_type,
+        # Open bills carry a provisional number (fiscal number is allocated at close),
+        # so they print as a pre-bill, never as a tax invoice.
+        "document_title": PRE_BILL_TITLE
+        if invoice.status == Invoice.Status.OPEN
+        else (DOCUMENT_TITLES.get(document_type, "TAX INVOICE") if gst_mode else "INVOICE"),
+        "is_provisional": invoice.status == Invoice.Status.OPEN,
         "invoice_number": invoice.number,
+        "series": invoice.series,
+        "financial_year": invoice.financial_year,
         "status": invoice.status,
+        "is_duplicate": invoice.reprint_count > 0,
+        "reprint_count": invoice.reprint_count,
         "closed_at": invoice.closed_at.isoformat() if invoice.closed_at else None,
+        "issued_at": issued_at.isoformat() if issued_at else None,
+        "issued_at_local": _local(issued_at, tz_name),
+        "timezone": tz_name,
         "table_label": order.table_label if order else "",
         "order_number": order.number if order else None,
+        "supplier": {
+            "legal_name": supplier.get("legal_name") or tenant.name,
+            "trade_name": supplier.get("trade_name") or tenant.name,
+            "branch_name": supplier.get("branch_name") or "",
+            "gstin": supplier.get("gstin") or "",
+            "fssai_license": fssai,
+            "address_lines": list(supplier.get("address_lines") or []),
+            "state_code": supplier_state,
+            "state_name": supplier.get("state_name") or gst.state_name(supplier_state),
+            "phone": supplier.get("phone") or "",
+            "tax_regime": supplier.get("tax_regime") or Tenant.TaxRegime.REGULAR,
+        },
+        "buyer": buyer,
+        "place_of_supply": (
+            {"state_code": pos_code, "state_name": gst.state_name(pos_code)}
+            if pos_code
+            else None
+        ),
+        "inter_state": inter_state,
+        "reverse_charge": False,
+        # --- lines + money ---
         "lines": lines,
-        "subtotal": invoice.subtotal,
-        "discount_amount": invoice.discount_amount,
+        "subtotal": _s(invoice.subtotal),
+        "discount_amount": _s(invoice.discount_amount),
         "discount_reason": invoice.discount_reason or "",
-        "service_charge_amount": invoice.service_charge_amount,
-        "taxable_value": tax_disp["taxable_value"],
-        "tax_amount": invoice.tax_amount,
-        "gst_total": tax_disp["gst_total"],
-        "gst_rate_percent": tax_disp["gst_rate_percent"],
-        "tax_split_halves": tax_disp["tax_split_halves"],
-        "cgst_rate_percent": tax_disp["cgst_rate_percent"],
-        "sgst_rate_percent": tax_disp["sgst_rate_percent"],
-        "cgst_amount": tax_disp["cgst_amount"],
-        "sgst_amount": tax_disp["sgst_amount"],
-        "total": invoice.total,
+        "service_charge": {
+            "applied": bool(sc_applied),
+            "label": SERVICE_CHARGE_LABEL,
+            "type": invoice.service_charge_type,
+            "value": _s(invoice.service_charge_value),
+            "amount": _s(invoice.service_charge_amount),
+        },
+        "service_charge_amount": _s(invoice.service_charge_amount),
+        "taxable_value": _s(disp["taxable_value"]),
+        "tax_summary": summary,
+        "cgst_total": _s(disp["cgst_amount"] or 0),
+        "sgst_total": _s(disp["sgst_amount"] or 0),
+        "igst_total": _s(disp["igst_amount"] or 0),
+        "tax_amount": _s(invoice.tax_amount),
+        "round_off": _s(invoice.round_off),
+        "total": _s(invoice.total),
+        "grand_total": _s(invoice.total),
+        "amount_in_words": rupees_in_words(invoice.total) if currency.upper() == "INR" else "",
+        "amount_paid": _s(paid),
+        "amount_due": _s(due),
         "payments": payments,
-        "footer": "Thank you — visit again",
+        # --- legacy summary keys (print agent / older clients) ---
+        "gst_total": _s(disp["gst_total"]),
+        "gst_rate_percent": _s(disp["gst_rate_percent"]),
+        "tax_split_halves": bool(disp["tax_split_halves"]),
+        "cgst_rate_percent": _s(disp["cgst_rate_percent"]),
+        "sgst_rate_percent": _s(disp["sgst_rate_percent"]),
+        "cgst_amount": _s(disp["cgst_amount"]),
+        "sgst_amount": _s(disp["sgst_amount"]),
+        # --- legal lines ---
+        "fssai_line": f"FSSAI Lic. No. {fssai}" if fssai else "",
+        "legend": gst.COMPOSITION_LEGEND if composition else "",
+        "footer": supplier.get("bill_footer") or DEFAULT_FOOTER,
+        "upi_qr": upi_qr,
     }

@@ -453,6 +453,26 @@ class OpsAdminTests(TestCase):
         )
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.data["data"]["user"]["role"], "owner")
+        self.assertIsNone(data["handoff_code"])  # no browser binding sent
+
+        res = self.client.post(
+            f"/api/v1/ops/tenants/{tenant.id}/preview/",
+            {"surface": "admin", "handoff_binding": "ops-browser-nonce-0123456789"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        redeem = APIClient().post(
+            "/api/v1/auth/handoff/redeem/",
+            {
+                "code": res.data["data"]["handoff_code"],
+                "surface": "admin",
+                "binding": "ops-browser-nonce-0123456789",
+            },
+            format="json",
+            HTTP_X_TENANT_SLUG="peekcafe",
+        )
+        self.assertEqual(redeem.status_code, 200)
+        self.assertEqual(redeem.data["data"]["user"]["role"], "owner")
 
     def test_shop_preview_requires_ops(self):
         tenant = provision_trial_tenant(

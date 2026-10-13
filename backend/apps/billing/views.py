@@ -4,7 +4,15 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from django.db import transaction
+
 from apps.billing import selectors
+from apps.billing.controls import (
+    audit_close,
+    audit_payment,
+    guard_and_audit_pricing,
+    pricing_snapshot,
+)
 from apps.billing.serializers import (
     InvoiceCreateSerializer,
     InvoiceLineCreateSerializer,
@@ -21,6 +29,7 @@ from apps.billing.services import (
     set_invoice_pricing,
 )
 from apps.billing.receipt import build_receipt
+from apps.billing.locking import IdempotencyConflict, InvoiceNotOpen, conflict_response
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
@@ -55,8 +64,17 @@ def _require_auth(request, rid):
     return None
 
 
+def _locked_response(inv, rid):
+    """409 when the bill is CLOSED / VOID — closed invoices are immutable (billing.md)."""
+    from apps.billing.models import Invoice
+
+    if inv.status != Invoice.Status.OPEN:
+        return conflict_response(InvoiceNotOpen(inv.status), rid)
+    return None
+
+
 @api_view(["GET", "POST"])
-@permission_classes([tenant_permission(read=Cap.BILLING_READ, write=Cap.BILLING_WRITE)])
+@permission_classes([tenant_permission(read=Cap.BILL_HISTORY, write=Cap.BILLING_WRITE)])
 def invoices(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -64,10 +82,18 @@ def invoices(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        status_q = request.query_params.get("status")
-        qs = selectors.list_invoices(tenant, status=status_q or None)
+        # Bill history: ?status=&from=&to=&q=&branch=&limit=&offset= (billing.md)
+        try:
+            qs, page = selectors.search_invoices(tenant, request.query_params)
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="validation_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
-            envelope(data=InvoiceSerializer(qs, many=True).data, request_id=rid)
+            envelope(
+                data=InvoiceSerializer(qs, many=True).data, request_id=rid, meta=page
+            )
         )
 
     auth_err = _require_auth(request, rid)
@@ -132,6 +158,10 @@ def add_line(request, invoice_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
+    locked = _locked_response(inv, rid)
+    if locked:
+        return locked
+
     ser = InvoiceLineCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     data = ser.validated_data
@@ -153,6 +183,8 @@ def add_line(request, invoice_id):
             error_envelope(code="not_found", message="Menu item/variant not found", request_id=rid),
             status=status.HTTP_404_NOT_FOUND,
         )
+    except InvoiceNotOpen as exc:
+        return conflict_response(exc, rid)
     except ValueError as exc:
         return Response(
             error_envelope(code="billing_error", message=str(exc), request_id=rid),
@@ -186,16 +218,30 @@ def add_payment(request, invoice_id):
 
     ser = PaymentCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    data = dict(ser.validated_data)
+    if not data.get("idempotency_key"):
+        data["idempotency_key"] = (request.headers.get("Idempotency-Key") or "").strip()[:64]
     try:
-        record_payment(tenant=tenant, invoice=inv, **ser.validated_data)
+        payment = record_payment(tenant=tenant, invoice=inv, **data)
+    except (InvoiceNotOpen, IdempotencyConflict) as exc:
+        return conflict_response(exc, rid)
     except ValueError as exc:
         return Response(
             error_envelope(code="billing_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    replayed = bool(getattr(payment, "replayed", False))
+    if not replayed:
+        audit_payment(request, inv, payment)
 
     inv = selectors.get_invoice(tenant, invoice_id)
-    return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+    return Response(
+        envelope(
+            data=InvoiceSerializer(inv).data,
+            request_id=rid,
+            meta={"payment_id": str(payment.id), "replayed": replayed},
+        )
+    )
 
 
 @api_view(["POST"])
@@ -219,15 +265,26 @@ def set_pricing(request, invoice_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
+    locked = _locked_response(inv, rid)
+    if locked:
+        return locked
+
     ser = InvoicePricingSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
-    try:
-        set_invoice_pricing(tenant=tenant, invoice=inv, **ser.validated_data)
-    except ValueError as exc:
-        return Response(
-            error_envelope(code="billing_error", message=str(exc), request_id=rid),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    before = pricing_snapshot(inv)
+    # Adding/increasing a discount needs a reason + manager approval; the whole change
+    # rolls back if approval is missing (billing/controls.py).
+    with transaction.atomic():
+        try:
+            inv = set_invoice_pricing(tenant=tenant, invoice=inv, **ser.validated_data)
+        except InvoiceNotOpen as exc:
+            return conflict_response(exc, rid)
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="billing_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        guard_and_audit_pricing(request, inv, before)
 
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
@@ -255,12 +312,16 @@ def close(request, invoice_id):
         )
 
     try:
-        close_invoice(tenant=tenant, invoice=inv, request_id=rid or "")
+        closed = close_invoice(tenant=tenant, invoice=inv, request_id=rid or "")
+    except InvoiceNotOpen as exc:
+        return conflict_response(exc, rid)
     except ValueError as exc:
         return Response(
             error_envelope(code="billing_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    if not getattr(closed, "already_closed", False):
+        audit_close(request, closed)
 
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
@@ -286,12 +347,34 @@ def discard(request, invoice_id):
             error_envelope(code="not_found", message="Invoice not found", request_id=rid),
             status=status.HTTP_404_NOT_FOUND,
         )
-    try:
-        discard_open_invoice(tenant=tenant, invoice=inv)
-    except ValueError as exc:
-        return Response(
-            error_envelope(code="billing_error", message=str(exc), request_id=rid),
-            status=status.HTTP_400_BAD_REQUEST,
+    locked = _locked_response(inv, rid)
+    if locked:
+        return locked
+    from apps.audit.services import audit_request
+    from apps.core.approvals import Approval, consume_manager_approval
+
+    reason = str(request.data.get("reason") or "").strip()[:255]
+    # Approval + discard + audit commit together (403 leaves the bill untouched).
+    with transaction.atomic():
+        approver = consume_manager_approval(request, Approval.DISCARD_INVOICE)
+        try:
+            discarded = discard_open_invoice(tenant=tenant, invoice=inv)
+        except InvoiceNotOpen as exc:
+            return conflict_response(exc, rid)
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="billing_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        audit_request(
+            request,
+            action="invoice.discard",
+            object_type="Invoice",
+            object_id=str(discarded.id),
+            before={"status": "open"},
+            after={"status": discarded.status},
+            payload={"number": discarded.number, "total": str(discarded.total), "reason": reason},
+            approver=approver,
         )
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
@@ -322,37 +405,55 @@ def receipt(request, invoice_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    payload = {
-        **data,
-        "subtotal": str(data["subtotal"]),
-        "discount_amount": str(data["discount_amount"]),
-        "service_charge_amount": str(data["service_charge_amount"]),
-        "taxable_value": str(data["taxable_value"]),
-        "tax_amount": str(data["tax_amount"]),
-        "gst_total": str(data["gst_total"]),
-        "gst_rate_percent": str(data["gst_rate_percent"]),
-        "cgst_rate_percent": (
-            str(data["cgst_rate_percent"])
-            if data.get("cgst_rate_percent") is not None
-            else None
-        ),
-        "sgst_rate_percent": (
-            str(data["sgst_rate_percent"])
-            if data.get("sgst_rate_percent") is not None
-            else None
-        ),
-        "cgst_amount": str(data["cgst_amount"]) if data.get("cgst_amount") is not None else None,
-        "sgst_amount": str(data["sgst_amount"]) if data.get("sgst_amount") is not None else None,
-        "total": str(data["total"]),
-        "lines": [
-            {
-                **ln,
-                "quantity": str(ln["quantity"]),
-                "unit_price": str(ln["unit_price"]),
-                "line_total": str(ln["line_total"]),
-            }
-            for ln in data["lines"]
-        ],
-        "payments": [{**p, "amount": str(p["amount"])} for p in data["payments"]],
-    }
+    payload = data  # build_receipt already returns JSON-safe strings
     return Response(envelope(data=payload, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+def set_buyer(request, invoice_id):
+    """B2B buyer name/GSTIN/address/phone + place of supply on an open bill (billing.md)."""
+    from apps.billing.legal import BuyerValidationError, set_buyer_details
+    from apps.billing.serializers import InvoiceBuyerSerializer
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    locked = _locked_response(inv, rid)
+    if locked:
+        return locked
+    ser = InvoiceBuyerSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    try:
+        set_buyer_details(tenant=tenant, invoice=inv, data=ser.validated_data)
+    except BuyerValidationError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=str(exc),
+                request_id=rid,
+                details=exc.errors,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    inv = selectors.get_invoice(tenant, invoice_id)
+    return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))

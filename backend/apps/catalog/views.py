@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.audit.services import audit_request, snapshot
 from apps.catalog import selectors
 from apps.catalog.models import Category
 from apps.catalog.serializers import (
@@ -37,6 +38,11 @@ from apps.catalog.services import (
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+
+
+# Audited on update (price changes need before/after — docs/v2/types/audit.md).
+_ITEM_AUDIT_FIELDS = ("name", "base_price", "is_active", "tax_profile_id", "category_id")
+_VARIANT_AUDIT_FIELDS = ("name", "price", "is_active")
 
 
 def _category_data(cat, request):
@@ -332,6 +338,7 @@ def menu_item_detail(request, item_id):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
+    before = snapshot(item, _ITEM_AUDIT_FIELDS)
     try:
         update_menu_item(tenant=tenant, item=item, fields=fields)
     except ValueError as exc:
@@ -339,6 +346,11 @@ def menu_item_detail(request, item_id):
             error_envelope(code="catalog_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="catalog.item.update", object_type="MenuItem", object_id=item.id,
+        payload={"name": item.name}, before=before,
+        after=snapshot(item, _ITEM_AUDIT_FIELDS), only_if_changed=True,
+    )
     item = selectors.get_menu_item(tenant, item_id)
     return Response(envelope(data=_item_data(item, request), request_id=rid))
 
@@ -461,6 +473,7 @@ def variant_detail(request, variant_id):
             error_envelope(code="validation_error", message="No fields to update", request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    before = snapshot(variant, _VARIANT_AUDIT_FIELDS)
     try:
         variant = update_variant(
             tenant=tenant, variant=variant, fields=dict(ser.validated_data)
@@ -470,6 +483,11 @@ def variant_detail(request, variant_id):
             error_envelope(code="catalog_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="catalog.variant.update", object_type="MenuItemVariant",
+        object_id=variant.id, payload={"item_id": str(variant.item_id)}, before=before,
+        after=snapshot(variant, _VARIANT_AUDIT_FIELDS), only_if_changed=True,
+    )
     return Response(
         envelope(data=MenuItemVariantSerializer(variant).data, request_id=rid)
     )

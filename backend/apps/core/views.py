@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
@@ -73,12 +74,7 @@ def tenant_settings(request):
         )
 
     if request.method == "GET":
-        return Response(
-            envelope(
-                data={"waiters_can_bill": bool(tenant.waiters_can_bill)},
-                request_id=rid,
-            )
-        )
+        return Response(envelope(data=_settings_payload(tenant), request_id=rid))
 
     if request.user.role not in (User.Role.OWNER, User.Role.MANAGER):
         return Response(
@@ -90,18 +86,25 @@ def tenant_settings(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    if "waiters_can_bill" not in (request.data or {}):
+    from apps.core.shop_profile import (
+        TENANT_PROFILE_FIELDS,
+        ProfileValidationError,
+        update_shop_profile,
+    )
+
+    body = request.data or {}
+    profile_data = {k: body[k] for k in TENANT_PROFILE_FIELDS if k in body}
+    if "waiters_can_bill" not in body and not profile_data:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="waiters_can_bill required",
+                message="Send waiters_can_bill and/or shop profile fields",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    raw = request.data.get("waiters_can_bill")
-    if not isinstance(raw, bool):
+    if "waiters_can_bill" in body and not isinstance(body.get("waiters_can_bill"), bool):
         return Response(
             error_envelope(
                 code="validation_error",
@@ -111,14 +114,69 @@ def tenant_settings(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    tenant.waiters_can_bill = raw
-    tenant.save(update_fields=["waiters_can_bill"])
-    return Response(
-        envelope(
-            data={"waiters_can_bill": bool(tenant.waiters_can_bill)},
-            request_id=rid,
-        )
-    )
+    with transaction.atomic():
+        if profile_data:
+            try:
+                before = {k: getattr(tenant, k) for k in profile_data}
+                update_shop_profile(tenant=tenant, data=profile_data)
+                changed = {
+                    k: {"from": before[k], "to": getattr(tenant, k)}
+                    for k in profile_data
+                    if before[k] != getattr(tenant, k)
+                }
+                if changed:
+                    from apps.audit.services import record_audit
+
+                    record_audit(
+                        action="tenant.legal_profile.update",
+                        tenant=tenant,
+                        actor=request.user,
+                        object_type="tenant",
+                        object_id=str(tenant.id),
+                        request_id=rid or "",
+                        payload={"changed": changed},
+                    )
+            except ProfileValidationError as exc:
+                return Response(
+                    error_envelope(
+                        code="validation_error",
+                        message=str(exc),
+                        details=exc.errors,
+                        request_id=rid,
+                    ),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        if "waiters_can_bill" in body:
+            was = bool(tenant.waiters_can_bill)
+            tenant.waiters_can_bill = body["waiters_can_bill"]
+            tenant.save(update_fields=["waiters_can_bill"])
+            from apps.audit.services import audit_request
+
+            audit_request(
+                request, action="tenant.settings.update", object_type="tenant",
+                object_id=tenant.id, before={"waiters_can_bill": str(was)},
+                after={"waiters_can_bill": str(tenant.waiters_can_bill)}, only_if_changed=True,
+            )
+    return Response(envelope(data=_settings_payload(tenant), request_id=rid))
+
+
+def _settings_payload(tenant) -> dict:
+    """waiters_can_bill + shop legal profile (shop-profile.md) + form options."""
+    from apps.core.gst import GST_STATES
+    from apps.core.models import Tenant
+    from apps.core.shop_profile import REGIME_HELP, tenant_profile_dict
+
+    return {
+        "waiters_can_bill": bool(tenant.waiters_can_bill),
+        **tenant_profile_dict(tenant),
+        "options": {
+            "tax_regimes": [
+                {"value": value, "label": label, "help": REGIME_HELP.get(value, "")}
+                for value, label in Tenant.TaxRegime.choices
+            ],
+            "states": [{"code": c, "name": n} for c, n in GST_STATES.items()],
+        },
+    }
 
 
 class FeatureProbeView(APIView):

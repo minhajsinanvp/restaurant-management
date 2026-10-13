@@ -25,6 +25,8 @@ type RequestOpts = {
   auth?: boolean;
   slug?: string | null;
   token?: string | null;
+  /** Extra request headers (e.g. `X-Manager-Approval`, see lib/managerApproval.ts). */
+  headers?: Record<string, string>;
   /** Override X-Branch-Id (outbox replays the branch the job was queued on). */
   branchId?: string | null;
 };
@@ -41,6 +43,7 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
   const branchId = opts.branchId !== undefined ? opts.branchId : session.branchId;
   if (branchId) headers["X-Branch-Id"] = branchId;
   const authSent = opts.auth !== false && !!token;
+  if (opts.headers) Object.assign(headers, opts.headers);
   if (authSent) {
     headers.Authorization = `Token ${token}`;
   }

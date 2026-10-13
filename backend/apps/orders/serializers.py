@@ -91,6 +91,10 @@ class LineVoidSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=3, max_length=255)
 
 
+class OrderCancelSerializer(serializers.Serializer):
+    reason = serializers.CharField(min_length=3, max_length=255)
+
+
 class BillOrderSerializer(serializers.Serializer):
     line_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False, allow_empty=False

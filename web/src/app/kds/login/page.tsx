@@ -13,10 +13,11 @@ import { clearSession, getSession, setSession, type KdsUser } from "@/lib/kds/se
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
+import { createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
-  consumeSessionHandoff,
   isTenantHost,
   redirectToTenantApp,
+  tenantOrigin,
   tenantSlugFromHost,
 } from "@/lib/tenantHost";
 
@@ -45,14 +46,20 @@ export default function LoginPage() {
 
     if (moduleGate.status === "denied") return;
 
-    const handoff = consumeSessionHandoff();
-    if (handoff) {
-      setSession(handoff.slug, handoff.token, handoff.user as KdsUser);
-      router.replace("/kds/board");
-      return;
-    }
-
-    if (getSession().token) router.replace("/kds/board");
+    // One-time handoff code (#mmcode=): strip from URL, redeem, role-check, then store.
+    void redeemHandoffArrival("kds").then((handoff) => {
+      if (handoff.status === "ok") {
+        const s = handoff.session;
+        setSession(s.slug, s.token, s.user as KdsUser);
+        router.replace("/kds/board");
+        return;
+      }
+      if (handoff.status === "error") {
+        setError(handoff.message);
+        return;
+      }
+      if (getSession().token) router.replace("/kds/board");
+    });
   }, [router, moduleGate.status]);
 
   async function onSubmit(e: FormEvent) {
@@ -82,15 +89,14 @@ export default function LoginPage() {
         /* allow through if tenant/me fails; board gate re-checks */
       }
 
-      if (
-        !isTenantHost() &&
-        redirectToTenantApp(shop, "/kds/login", {
+      if (!isTenantHost() && tenantOrigin(shop)) {
+        // Cafe subdomain: hand the session over with a one-time code, never the token.
+        const code = await createHandoffCode({
           slug: shop,
           token: data.token,
-          user: data.user,
-        })
-      ) {
-        return;
+          surface: "kds",
+        }).catch(() => null);
+        if (redirectToTenantApp(shop, "/kds/login", code)) return;
       }
       router.replace("/kds/board");
     } catch (err) {

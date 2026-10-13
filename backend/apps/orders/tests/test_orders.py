@@ -324,3 +324,23 @@ class OrdersTests(TestCase):
         table.refresh_from_db()
         self.assertEqual(order.status, Order.Status.CANCELLED)
         self.assertEqual(table.status, Table.Status.FREE)
+
+
+class CancelOrderAtomicityTests(TestCase):
+    """Review fix: cancel_order is atomic — a failure mid-way leaves the order untouched."""
+
+    def test_failure_after_status_change_rolls_back(self):
+        from unittest import mock
+
+        tenant = provision_trial_tenant(
+            slug="cancelatomic", name="Cancel", owner_email="o@cancelatomic.test", password="pass12345"
+        )
+        item = MenuItem.objects.for_tenant(tenant).get(slug="chicken-biryani")
+        order = create_order(tenant=tenant, table_label="T1")
+        add_order_line(tenant=tenant, order=order, menu_item=item, quantity=Decimal("1"))
+        with mock.patch("apps.audit.services.record_audit", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                cancel_order(tenant=tenant, order=order, reason="test")
+        order.refresh_from_db()
+        self.assertNotEqual(order.status, Order.Status.CANCELLED)
+        self.assertEqual(order.lines.filter(status=OrderLine.Status.VOID).count(), 0)

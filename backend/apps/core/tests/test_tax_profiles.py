@@ -69,9 +69,9 @@ class TaxProfileTests(TestCase):
         )
         self.assertEqual(line.tax_rate, Decimal("18.00"))
         inv.refresh_from_db()
-        # 220 * 0.18 = 39.60; total 259.60
+        # 220 * 0.18 = 39.60; exact 259.60 → grand total 260 (round-off +0.40)
         self.assertEqual(inv.tax_amount, Decimal("39.60"))
-        self.assertEqual(inv.total, Decimal("259.60"))
+        self.assertEqual(inv.total, Decimal("260.00"))
 
     def test_set_default_api(self):
         gst12 = TaxProfile.objects.for_tenant(self.tenant).get(code="gst_12")

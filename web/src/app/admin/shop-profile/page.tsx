@@ -1,0 +1,357 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+
+import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminShell } from "@/components/admin/AdminShell";
+import { api, ApiError } from "@/lib/admin/api";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { isManagerRole } from "@/lib/roles";
+import {
+  MISSING_LABELS,
+  fieldErrorsFrom,
+  fssaiError,
+  gstinError,
+  normalizeGstin,
+  pincodeError,
+  upiVpaError,
+  type ShopProfileField,
+  type ShopSettings,
+} from "@/lib/shopProfile";
+
+import "@/styles/shop-profile.css";
+
+type Form = Record<ShopProfileField, string>;
+
+const EMPTY: Form = {
+  legal_name: "",
+  gstin: "",
+  fssai_license: "",
+  tax_regime: "regular",
+  state_code: "",
+  address_line1: "",
+  address_line2: "",
+  city: "",
+  pincode: "",
+  phone: "",
+  bill_footer: "",
+  upi_vpa: "",
+  upi_payee_name: "",
+};
+
+function toForm(s: ShopSettings): Form {
+  const out = { ...EMPTY };
+  (Object.keys(EMPTY) as ShopProfileField[]).forEach((k) => {
+    out[k] = (s[k] as string) || "";
+  });
+  return out;
+}
+
+export default function ShopProfilePage() {
+  const router = useRouter();
+  const session = useAdminSession();
+  const [settings, setSettings] = useState<ShopSettings | null>(null);
+  const [form, setForm] = useState<Form>(EMPTY);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canEdit = isManagerRole(session.user?.role);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<ShopSettings>("/tenant/settings/");
+      setSettings(data);
+      setForm(toForm(data));
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Could not load the shop profile");
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (!session.ready) return;
+    if (!session.token) {
+      router.replace("/admin/login");
+      return;
+    }
+    void load();
+  }, [load, router, session.ready, session.token]);
+
+  const clientErrors = useMemo(() => {
+    const e: Record<string, string | null> = {
+      gstin: gstinError(form.gstin, form.state_code || undefined),
+      fssai_license: fssaiError(form.fssai_license),
+      upi_vpa: upiVpaError(form.upi_vpa),
+      pincode: pincodeError(form.pincode),
+    };
+    return e;
+  }, [form]);
+
+  const errorFor = (k: ShopProfileField) =>
+    (touched[k] ? clientErrors[k] : null) || serverErrors[k] || null;
+
+  function set(k: ShopProfileField, v: string) {
+    setForm((f) => {
+      const next = { ...f, [k]: v };
+      // A full GSTIN fixes the state — fill it in for the owner.
+      if (k === "gstin") {
+        const g = normalizeGstin(v);
+        if (g.length >= 2 && /^\d{2}$/.test(g.slice(0, 2)) && !f.state_code) {
+          next.state_code = g.slice(0, 2);
+        }
+      }
+      return next;
+    });
+    setServerErrors((s) => {
+      if (!s[k]) return s;
+      const copy = { ...s };
+      delete copy[k];
+      return copy;
+    });
+    setNote(null);
+  }
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setTouched(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, true])));
+    if (Object.values(clientErrors).some(Boolean)) {
+      setError("Please fix the highlighted fields");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const body: Partial<Form> = {};
+      (Object.keys(EMPTY) as ShopProfileField[]).forEach((k) => {
+        if (!settings || form[k] !== ((settings[k] as string) || "")) body[k] = form[k];
+      });
+      if (Object.keys(body).length === 0) {
+        setNote("Nothing to save");
+        return;
+      }
+      const data = await api<ShopSettings>("/tenant/settings/", { method: "PATCH", body });
+      setSettings(data);
+      setForm(toForm(data));
+      setServerErrors({});
+      setNote("Saved — new bills will use these details");
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const fields = fieldErrorsFrom(err.details);
+        setServerErrors(fields);
+        setError(
+          Object.keys(fields).length
+            ? "Please fix the highlighted fields"
+            : `${err.message}${err.requestId ? ` (ref ${err.requestId})` : ""}`,
+        );
+      } else {
+        setError("Save failed — check your connection");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const regimes = settings?.options.tax_regimes ?? [];
+  const states = settings?.options.states ?? [];
+  const missing = settings?.missing ?? [];
+  const disabled = busy || !canEdit;
+
+  const field = (
+    k: ShopProfileField,
+    label: string,
+    opts: { placeholder?: string; hint?: string; inputMode?: "numeric" | "tel" | "email"; maxLength?: number; upper?: boolean } = {},
+  ) => {
+    const err = errorFor(k);
+    const id = `sp-${k}`;
+    return (
+      <div className={`field${err ? " has-error" : ""}`}>
+        <label htmlFor={id}>{label}</label>
+        <input
+          id={id}
+          value={form[k]}
+          onChange={(e) => set(k, opts.upper ? e.target.value.toUpperCase() : e.target.value)}
+          onBlur={() => setTouched((t) => ({ ...t, [k]: true }))}
+          placeholder={opts.placeholder}
+          inputMode={opts.inputMode}
+          maxLength={opts.maxLength}
+          disabled={disabled}
+          aria-invalid={!!err}
+          aria-describedby={err ? `${id}-err` : opts.hint ? `${id}-hint` : undefined}
+          autoComplete="off"
+        />
+        {err ? (
+          <p className="sp-error" id={`${id}-err`} role="alert">
+            {err}
+          </p>
+        ) : opts.hint ? (
+          <p className="sp-hint" id={`${id}-hint`}>
+            {opts.hint}
+          </p>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <AdminShell>
+      <p className="muted">
+        These details print on every bill. Indian law (GST Rule 46 and FSSAI) needs your
+        legal name, address, GSTIN and FSSAI licence number on each bill. Bills already
+        closed keep the details they were printed with.
+      </p>
+      {!canEdit && session.ready ? (
+        <p className="muted">Only the owner or a manager can change the shop profile.</p>
+      ) : null}
+      {missing.length > 0 ? (
+        <div className="sp-missing" role="status">
+          <strong>Your bills are missing:</strong>{" "}
+          {missing.map((m) => MISSING_LABELS[m] || m).join(", ")}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {note ? (
+        <p className="muted" role="status">
+          {note}
+        </p>
+      ) : null}
+
+      {settings ? (
+        <form onSubmit={onSubmit} className="sp-form" noValidate>
+          <section className="panel">
+            <h2>Business</h2>
+            <div className="sp-grid">
+              {field("legal_name", "Legal name (as on GST certificate)", {
+                placeholder: settings.name,
+                hint: `Shown above the bill. Trade name: ${settings.name}`,
+              })}
+              {field("phone", "Phone on bill", { inputMode: "tel", maxLength: 32 })}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2>GST &amp; FSSAI</h2>
+            <fieldset className="sp-regimes" disabled={disabled}>
+              <legend>Tax type</legend>
+              {regimes.map((r) => (
+                <label key={r.value} className={`sp-regime${form.tax_regime === r.value ? " is-on" : ""}`}>
+                  <input
+                    type="radio"
+                    name="tax_regime"
+                    value={r.value}
+                    checked={form.tax_regime === r.value}
+                    onChange={() => set("tax_regime", r.value)}
+                  />
+                  <span>
+                    <strong>{r.label}</strong>
+                    <span className="sp-hint">{r.help}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <div className="sp-grid">
+              {field("gstin", "GSTIN", {
+                placeholder: "32ABCDE1234F1Z9",
+                maxLength: 15,
+                upper: true,
+                hint: "15 characters. The first two digits are your state code.",
+              })}
+              <div className={`field${errorFor("state_code") ? " has-error" : ""}`}>
+                <label htmlFor="sp-state_code">State</label>
+                <select
+                  id="sp-state_code"
+                  value={form.state_code}
+                  onChange={(e) => set("state_code", e.target.value)}
+                  disabled={disabled}
+                  aria-invalid={!!errorFor("state_code")}
+                >
+                  <option value="">Choose state…</option>
+                  {states.map((s) => (
+                    <option key={s.code} value={s.code}>
+                      {s.code} · {s.name}
+                    </option>
+                  ))}
+                </select>
+                {errorFor("state_code") ? (
+                  <p className="sp-error" role="alert">
+                    {errorFor("state_code")}
+                  </p>
+                ) : null}
+              </div>
+              {field("fssai_license", "FSSAI licence number", {
+                placeholder: "14 digits",
+                inputMode: "numeric",
+                maxLength: 14,
+                hint: "Printed on every bill (mandatory since 2022).",
+              })}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2>Address</h2>
+            <div className="sp-grid">
+              {field("address_line1", "Address line 1")}
+              {field("address_line2", "Address line 2")}
+              {field("city", "City / town")}
+              {field("pincode", "PIN code", { inputMode: "numeric", maxLength: 6 })}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2>UPI payment QR</h2>
+            <p className="sp-hint">
+              When set, open bills show a UPI QR for the exact amount due. Staff still mark the
+              payment as received.
+            </p>
+            <div className="sp-grid">
+              {field("upi_vpa", "UPI ID (VPA)", { placeholder: "shopname@okaxis" })}
+              {field("upi_payee_name", "Payee name", { placeholder: settings.name })}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2>Bill footer</h2>
+            <div className="field">
+              <label htmlFor="sp-bill_footer">Message at the bottom of the bill</label>
+              <textarea
+                id="sp-bill_footer"
+                rows={2}
+                maxLength={500}
+                value={form.bill_footer}
+                onChange={(e) => set("bill_footer", e.target.value)}
+                placeholder="Thank you — visit again"
+                disabled={disabled}
+              />
+            </div>
+          </section>
+
+          {canEdit ? (
+            <div className="sp-actions">
+              <AdminAction
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy}
+                icon="check"
+                label={busy ? "Saving…" : "Save shop profile"}
+                showLabel
+              />
+            </div>
+          ) : null}
+        </form>
+      ) : !error ? (
+        <p className="muted">Loading shop profile…</p>
+      ) : null}
+    </AdminShell>
+  );
+}

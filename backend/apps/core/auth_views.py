@@ -15,13 +15,23 @@ from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer, UserSerializer
 from apps.core.permissions import IsAuthenticatedUser
 from apps.core.tenant_host import TENANT_REQUIRED_MESSAGE
-from apps.core.throttling import LoginRateThrottle, ManagerPinRateThrottle
+from apps.core.throttling import (
+    HandoffRedeemRateThrottle,
+    LoginRateThrottle,
+    ManagerPinRateThrottle,
+)
 from apps.core.approvals import (
     APPROVAL_TTL_SECONDS,
     Approval,
     find_approver,
     issue_approval,
     set_manager_pin,
+)
+from apps.core.handoff import (
+    HANDOFF_TTL_SECONDS,
+    SURFACES,
+    issue_handoff_code,
+    redeem_handoff_code,
 )
 from apps.audit.services import record_audit
 
@@ -208,3 +218,88 @@ def manager_pin(request):
         request_id=rid or "",
     )
     return Response(envelope(data={"pin_set": True}, request_id=rid))
+
+
+HANDOFF_INVALID_MESSAGE = "This sign-in link has expired. Please sign in."
+
+
+@api_view(["POST"])
+def handoff_create(request):
+    """Signed-in staff → one-time code to open another surface / the cafe subdomain (auth.md)."""
+    rid = getattr(request, "request_id", None)
+    surface = (request.data.get("surface") or "").strip().lower()
+    if surface not in SURFACES:
+        return Response(
+            error_envelope(
+                code="validation_error", message="surface must be pos, admin or kds", request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        code = issue_handoff_code(
+            user=request.user,
+            surface=surface,
+            binding=request.data.get("binding"),
+            branch_id=request.data.get("branch_id"),
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except PermissionError as exc:
+        return Response(
+            error_envelope(code="role_forbidden", message=str(exc), request_id=rid),
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return Response(
+        envelope(data={"code": code, "expires_in": HANDOFF_TTL_SECONDS}, request_id=rid)
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@throttle_classes([HandoffRedeemRateThrottle])
+def handoff_redeem(request):
+    """Anonymous: exchange a one-time handoff code for a session (same payload as login)."""
+    rid = getattr(request, "request_id", None)
+    tenant = getattr(request, "tenant", None)
+    if tenant is None:
+        return Response(
+            error_envelope(code="tenant_required", message=TENANT_REQUIRED_MESSAGE, request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    surface = (request.data.get("surface") or "").strip().lower()
+    result = redeem_handoff_code(
+        code=request.data.get("code") or "",
+        tenant=tenant,
+        surface=surface,
+        binding=request.data.get("binding"),
+    )
+    if result is None:
+        return Response(
+            error_envelope(code="handoff_invalid", message=HANDOFF_INVALID_MESSAGE, request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    user, branch_id = result
+    token = issue_token(user)
+    record_audit(
+        action="auth.handoff.redeemed",
+        tenant=tenant,
+        actor=user,
+        object_type="user",
+        object_id=str(user.id),
+        request_id=rid or "",
+        payload={"surface": surface},
+    )
+    return Response(
+        envelope(
+            data={
+                "token": token.key,
+                "user": UserSerializer(user).data,
+                "surface": surface,
+                "branch_id": branch_id,
+            },
+            request_id=rid,
+        )
+    )

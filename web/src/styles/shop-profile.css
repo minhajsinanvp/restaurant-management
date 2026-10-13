@@ -1,0 +1,93 @@
+/* Admin → Shop profile (legal bill details) + branch legal overrides. */
+
+.sp-form .panel h2 {
+  margin-top: 0;
+}
+
+.sp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0 1rem;
+}
+
+.sp-hint {
+  display: block;
+  margin: 0.25rem 0 0;
+  color: #526557;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.sp-error {
+  margin: 0.25rem 0 0;
+  color: #b42318;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.field.has-error :is(input, select, textarea) {
+  border-color: #b42318;
+  outline-color: #b42318;
+}
+
+.sp-missing {
+  border: 1px solid #f0b429;
+  background: #fff8e6;
+  color: #5c3c00;
+  border-radius: 8px;
+  padding: 0.65rem 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.sp-regimes {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sp-regimes legend {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #526557;
+  margin-bottom: 0.35rem;
+}
+
+.sp-regime {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  border: 1px solid #d7e0d9;
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.sp-regime.is-on {
+  border-color: #2f6f3e;
+  background: #f1f8f2;
+}
+
+.sp-regime input {
+  margin-top: 0.2rem;
+  min-width: 18px;
+  min-height: 18px;
+}
+
+.sp-regime > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.sp-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.5rem 0 1.5rem;
+}
+
+.sp-form textarea {
+  width: 100%;
+  font: inherit;
+}

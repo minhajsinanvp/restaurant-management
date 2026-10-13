@@ -1,0 +1,556 @@
+/* Bill history, refund sheet, credit-note print (components/bills/*).
+   Works on the dark POS shell and the light Admin shell via local tokens. */
+
+.bh,
+.cn-page {
+  --bh-fg: inherit;
+  --bh-muted: rgba(127, 127, 127, 0.95);
+  --bh-surface: rgba(127, 127, 127, 0.08);
+  --bh-border: rgba(127, 127, 127, 0.28);
+  --bh-accent: #2a6f5f;
+  --bh-danger: #b5400f;
+  --bh-sheet-bg: #fbfbf7;
+  --bh-sheet-fg: #1f2a24;
+  display: grid;
+  gap: 12px;
+  color: var(--bh-fg);
+}
+
+.bh--pos,
+.pos-shell .cn-page {
+  --bh-accent: #3d9a84;
+  --bh-sheet-bg: #1d2119;
+  --bh-sheet-fg: #f3ecda;
+}
+
+.bh--pos {
+  padding: 12px 16px 24px;
+}
+
+.bh-muted {
+  color: var(--bh-muted);
+  font-size: 0.9rem;
+}
+
+.bh-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.bh-field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.bh-field--grow {
+  flex: 1 1 220px;
+}
+
+.bh-field input,
+.bh-field select,
+.bh-qty-row input {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bh-border);
+  background: var(--bh-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.bh-field input:focus-visible,
+.bh-field select:focus-visible,
+.bh-qty-row input:focus-visible,
+.bh-btn:focus-visible,
+.bh-chip:focus-visible,
+.bh-row:focus-visible {
+  outline: 2px solid var(--bh-accent);
+  outline-offset: 2px;
+}
+
+.bh-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--bh-border);
+  background: var(--bh-surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bh-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bh-btn--primary {
+  background: var(--bh-accent);
+  border-color: var(--bh-accent);
+  color: #fff;
+}
+
+.bh-btn--danger {
+  background: var(--bh-danger);
+  border-color: var(--bh-danger);
+  color: #fff;
+}
+
+.bh-btn--ghost {
+  background: transparent;
+}
+
+.bh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bh-chip {
+  min-height: 44px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--bh-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bh-chip.is-on {
+  background: var(--bh-accent);
+  border-color: var(--bh-accent);
+  color: #fff;
+}
+
+.bh-error,
+.bh-banner,
+.bh-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.bh-error {
+  background: rgba(181, 64, 15, 0.14);
+  border: 1px solid rgba(181, 64, 15, 0.5);
+}
+
+.bh-banner {
+  background: rgba(184, 137, 42, 0.16);
+  border: 1px solid rgba(184, 137, 42, 0.5);
+}
+
+.bh-note {
+  background: rgba(42, 111, 95, 0.14);
+  border: 1px solid rgba(42, 111, 95, 0.45);
+}
+
+.bh-body {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  .bh-body.has-detail {
+    grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.1fr);
+    align-items: start;
+  }
+}
+
+.bh-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.bh-row {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--bh-border);
+  background: var(--bh-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bh-row.is-active {
+  border-color: var(--bh-accent);
+  box-shadow: inset 3px 0 0 var(--bh-accent);
+}
+
+.bh-row-main,
+.bh-row-side {
+  display: grid;
+  gap: 2px;
+}
+
+.bh-row-side {
+  text-align: right;
+  justify-items: end;
+}
+
+.bh-status {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bh-border);
+}
+
+.bh-status--closed {
+  color: var(--bh-accent);
+  border-color: var(--bh-accent);
+}
+
+.bh-status--void {
+  color: var(--bh-danger);
+  border-color: var(--bh-danger);
+}
+
+.bh-empty {
+  padding: 24px;
+  text-align: center;
+  border: 1px dashed var(--bh-border);
+  border-radius: 10px;
+}
+
+.bh-more {
+  margin-top: 10px;
+  width: 100%;
+}
+
+.bh-detail {
+  border: 1px solid var(--bh-border);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--bh-surface);
+  display: grid;
+  gap: 12px;
+}
+
+.bh-detail-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.bh-detail h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.bh-detail h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.bh-lines {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bh-lines th,
+.bh-lines td {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--bh-border);
+  text-align: left;
+}
+
+.bh-lines th:last-child,
+.bh-lines td:last-child {
+  text-align: right;
+}
+
+.bh-totals {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.bh-totals div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.bh-totals dd {
+  margin: 0;
+}
+
+.bh-grand {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.bh-credits ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 6px;
+  display: grid;
+  gap: 4px;
+}
+
+.bh-credits li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bh-credits a {
+  color: inherit;
+  font-weight: 600;
+}
+
+.bh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Refund sheet */
+.bh-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+@media (min-width: 700px) {
+  .bh-sheet-backdrop {
+    align-items: center;
+  }
+}
+
+.bh-sheet {
+  width: min(560px, 100%);
+  max-height: 92dvh;
+  overflow: auto;
+  background: var(--bh-sheet-bg);
+  color: var(--bh-sheet-fg);
+  border-radius: 14px 14px 0 0;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 700px) {
+  .bh-sheet {
+    border-radius: 14px;
+  }
+}
+
+.bh-sheet h2 {
+  margin: 0;
+}
+
+.bh-seg {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bh-seg legend {
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+}
+
+.bh-seg-opt {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--bh-border);
+  cursor: pointer;
+}
+
+.bh-seg-opt.is-on {
+  border-color: var(--bh-accent);
+  box-shadow: inset 0 0 0 1px var(--bh-accent);
+}
+
+.bh-qty-list {
+  display: grid;
+  gap: 8px;
+}
+
+.bh-qty-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.bh-qty-row input {
+  width: 88px;
+}
+
+.bh-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+
+.bh-check input {
+  width: 20px;
+  height: 20px;
+}
+
+.bh-sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Credit note print view */
+.cn-page {
+  padding: 16px;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.cn-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.cn-slip {
+  width: 80mm;
+  max-width: 100%;
+  background: #fff;
+  color: #000;
+  padding: 4mm;
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.cn-paper-58 .cn-slip {
+  width: 58mm;
+  font-size: 10.5px;
+  padding: 2mm;
+}
+
+.cn-center {
+  text-align: center;
+}
+
+.cn-shop {
+  font-size: 1.15em;
+}
+
+.cn-title {
+  font-size: 1.25em;
+  margin: 6px 0 2px;
+  letter-spacing: 0.08em;
+}
+
+.cn-dup {
+  font-weight: 700;
+  border: 1px solid #000;
+  display: inline-block;
+  padding: 0 6px;
+  margin-bottom: 4px;
+}
+
+.cn-sec {
+  border-top: 1px dashed #000;
+  padding: 4px 0;
+}
+
+.cn-sec-title {
+  font-weight: 700;
+}
+
+.cn-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cn-row span:last-child {
+  text-align: right;
+}
+
+.cn-grand {
+  font-weight: 700;
+  font-size: 1.1em;
+  border-top: 1px solid #000;
+  margin-top: 2px;
+  padding-top: 2px;
+}
+
+.cn-lines {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px dashed #000;
+}
+
+.cn-lines th,
+.cn-lines td {
+  text-align: left;
+  vertical-align: top;
+  padding: 2px 0;
+}
+
+.cn-lines th:nth-child(2),
+.cn-lines td:nth-child(2) {
+  text-align: center;
+  width: 3em;
+}
+
+.cn-lines th:last-child,
+.cn-lines td:last-child {
+  text-align: right;
+}
+
+.cn-small {
+  font-size: 0.85em;
+}
+
+/* @page size is set inline by CreditNoteSlip so it never leaks into other pages. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .cn-page {
+    padding: 0;
+    display: block;
+  }
+
+  .cn-slip {
+    width: 100%;
+    max-width: none;
+  }
+}

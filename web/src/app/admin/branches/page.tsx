@@ -11,12 +11,26 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setBranchId } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import {
+  fieldErrorsFrom,
+  fssaiError,
+  gstinError,
+  type ShopSettings,
+} from "@/lib/shopProfile";
+
+import "@/styles/shop-profile.css";
+
+type LegalForm = { gstin: string; fssai_license: string; state_code: string; phone: string; address: string };
 
 type Branch = {
   id: string;
   code: string;
   name: string;
   address: string;
+  gstin: string;
+  fssai_license: string;
+  state_code: string;
+  phone: string;
   is_default: boolean;
   is_active: boolean;
 };
@@ -33,6 +47,10 @@ export default function BranchesPage() {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [legalFor, setLegalFor] = useState<Branch | null>(null);
+  const [legal, setLegal] = useState<LegalForm>({ gstin: "", fssai_license: "", state_code: "", phone: "", address: "" });
+  const [legalErrors, setLegalErrors] = useState<Record<string, string>>({});
+  const [shop, setShop] = useState<ShopSettings | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -154,6 +172,55 @@ export default function BranchesPage() {
     }
   }
 
+  async function openLegal(b: Branch) {
+    setLegalFor(b);
+    setLegal({
+      gstin: b.gstin || "",
+      fssai_license: b.fssai_license || "",
+      state_code: b.state_code || "",
+      phone: b.phone || "",
+      address: b.address || "",
+    });
+    setLegalErrors({});
+    if (!shop) {
+      try {
+        setShop(await api<ShopSettings>("/tenant/settings/"));
+      } catch {
+        /* state list falls back to free text below */
+      }
+    }
+  }
+
+  async function saveLegal(e: FormEvent) {
+    e.preventDefault();
+    if (!legalFor) return;
+    const local: Record<string, string> = {};
+    const g = gstinError(legal.gstin, legal.state_code || undefined);
+    if (g) local.gstin = g;
+    const f = fssaiError(legal.fssai_license);
+    if (f) local.fssai_license = f;
+    setLegalErrors(local);
+    if (Object.keys(local).length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/branches/${legalFor.id}/`, { method: "PATCH", body: { ...legal } });
+      setLegalFor(null);
+      setNote(`Bill details saved for ${legalFor.name}`);
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const fields = fieldErrorsFrom(err.details);
+        setLegalErrors(fields);
+        if (!Object.keys(fields).length) setError(err.message);
+      } else {
+        setError("Save failed");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function selectWorking(id: string) {
     setBranchId(id);
     setActiveId(id);
@@ -217,6 +284,13 @@ export default function BranchesPage() {
                       <strong className="admin-entity-card-title">{b.name}</strong>
                       <span className="admin-entity-card-subtitle">{b.code}</span>
                       {b.address ? <span className="admin-entity-card-meta">{b.address}</span> : null}
+                      {b.gstin || b.fssai_license ? (
+                        <span className="admin-entity-card-meta">
+                          {b.gstin ? `GSTIN ${b.gstin}` : ""}
+                          {b.gstin && b.fssai_license ? " · " : ""}
+                          {b.fssai_license ? `FSSAI ${b.fssai_license}` : ""}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="admin-entity-card-actions">
                       {b.is_active ? (
@@ -229,6 +303,14 @@ export default function BranchesPage() {
                           label={`Use · ${b.name}`}
                         />
                       ) : null}
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => void openLegal(b)}
+                        icon="edit"
+                        label={`Bill details (GSTIN/FSSAI) · ${b.name}`}
+                      />
                       {!b.is_default && b.is_active ? (
                         <AdminAction
                           type="button"
@@ -320,6 +402,67 @@ export default function BranchesPage() {
               />
             </div>
           </form>
+      </AdminDrawer>
+
+      <AdminDrawer
+        open={!!legalFor}
+        title={legalFor ? `Bill details · ${legalFor.name}` : "Bill details"}
+        onClose={() => setLegalFor(null)}
+      >
+        <form onSubmit={saveLegal} noValidate>
+          <p className="sp-hint" style={{ marginBottom: "0.75rem" }}>
+            Leave a field blank to use the shop profile value. A branch in another state needs
+            its own GSTIN.
+          </p>
+          {(
+            [
+              ["gstin", "GSTIN", "Blank = shop GSTIN"],
+              ["fssai_license", "FSSAI licence number", "14 digits · blank = shop licence"],
+              ["phone", "Phone on bill", ""],
+              ["address", "Address on bill", "Blank = shop address"],
+            ] as [keyof LegalForm, string, string][]
+          ).map(([k, label, hint]) => (
+            <div key={k} className={`field${legalErrors[k] ? " has-error" : ""}`}>
+              <label htmlFor={`bl-${k}`}>{label}</label>
+              <input
+                id={`bl-${k}`}
+                value={legal[k]}
+                onChange={(e) =>
+                  setLegal((l) => ({ ...l, [k]: k === "gstin" ? e.target.value.toUpperCase() : e.target.value }))
+                }
+                disabled={busy}
+                aria-invalid={!!legalErrors[k]}
+                maxLength={k === "gstin" ? 15 : k === "fssai_license" ? 14 : undefined}
+              />
+              {legalErrors[k] ? (
+                <p className="sp-error" role="alert">{legalErrors[k]}</p>
+              ) : hint ? (
+                <p className="sp-hint">{hint}</p>
+              ) : null}
+            </div>
+          ))}
+          <div className={`field${legalErrors.state_code ? " has-error" : ""}`}>
+            <label htmlFor="bl-state">State</label>
+            <select
+              id="bl-state"
+              value={legal.state_code}
+              onChange={(e) => setLegal((l) => ({ ...l, state_code: e.target.value }))}
+              disabled={busy}
+            >
+              <option value="">Same as shop</option>
+              {(shop?.options.states ?? []).map((st) => (
+                <option key={st.code} value={st.code}>
+                  {st.code} · {st.name}
+                </option>
+              ))}
+            </select>
+            {legalErrors.state_code ? <p className="sp-error" role="alert">{legalErrors.state_code}</p> : null}
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction type="submit" className="btn btn-primary" disabled={busy} icon="save" label="Save bill details" showLabel />
+            <AdminAction type="button" className="btn btn-ghost" disabled={busy} onClick={() => setLegalFor(null)} icon="close" label="Cancel" showLabel />
+          </div>
+        </form>
       </AdminDrawer>
 
     </AdminShell>

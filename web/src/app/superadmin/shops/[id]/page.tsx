@@ -18,6 +18,7 @@ import { setSession as setAdminSession } from "@/lib/admin/session";
 import { formatDateTime } from "@/lib/datetime";
 import { setSession as setKdsSession } from "@/lib/kds/session";
 import { setSession as setPosSession } from "@/lib/pos/session";
+import { newHandoffBinding } from "@/lib/handoff";
 import { redirectToTenantApp, tenantOrigin } from "@/lib/tenantHost";
 import {
   consumeCreatedLogin,
@@ -330,16 +331,15 @@ export default function OpsShopDetailPage() {
         {
           method: "POST",
           ...opsApi,
-          body: { surface },
+          // Cafe subdomain previews get a one-time code bound to this browser.
+          body: {
+            surface,
+            handoff_binding: tenantOrigin(shop.slug) ? newHandoffBinding() : undefined,
+          },
         },
       );
-      const handoff = {
-        slug: data.slug,
-        token: data.token,
-        user: data.user,
-      };
       if (
-        redirectToTenantApp(data.slug, data.path, handoff, {
+        redirectToTenantApp(data.slug, data.path, data.handoff_code, {
           newTab: true,
           target: tab,
         })

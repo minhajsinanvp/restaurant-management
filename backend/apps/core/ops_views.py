@@ -14,6 +14,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.authentication import issue_token
+from apps.core.handoff import issue_handoff_code
 from apps.core.demo_seed import clear_kerala_cafe, seed_kerala_cafe
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Tenant, User
@@ -492,6 +493,13 @@ def ops_shop_preview(request, tenant_id):
 
     token = issue_token(user)
     cfg = _PREVIEW_SURFACES[surface]
+    try:
+        # Cross-subdomain previews open `<cafe>/<surface>/login#mmcode=` (auth.md handoff).
+        handoff_code = issue_handoff_code(
+            user=user, surface=surface, binding=data.get("handoff_binding")
+        )
+    except (PermissionError, ValueError):
+        handoff_code = None
     return Response(
         envelope(
             data={
@@ -499,6 +507,7 @@ def ops_shop_preview(request, tenant_id):
                 "path": cfg["path"],
                 "slug": tenant.slug,
                 "token": token.key,
+                "handoff_code": handoff_code,
                 "user": UserSerializer(user).data,
                 "as_role": user.role,
                 "as_username": user.login_name,

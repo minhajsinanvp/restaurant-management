@@ -1,0 +1,124 @@
+/* Day close: X/Z report receipt (80mm print) + POS Day screen helpers. */
+
+.dc-receipt {
+  width: 100%;
+  max-width: 80mm;
+  margin: 0 auto;
+  padding: 0.9rem 0.8rem;
+  background: #fff;
+  color: #111;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border-radius: 6px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+}
+
+.dc-receipt h3 {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.dc-receipt .dc-center {
+  text-align: center;
+}
+
+.dc-receipt .dc-sec {
+  margin-top: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed #999;
+}
+
+.dc-receipt .dc-sec-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+
+.dc-receipt .dc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dc-receipt .dc-row span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dc-receipt .dc-strong {
+  font-weight: 700;
+}
+
+.dc-receipt .dc-warn {
+  color: #b3261e;
+  font-weight: 700;
+}
+
+.dc-pos-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+
+.dc-denoms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.dc-denoms label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.dc-denoms input,
+.dc-big-input {
+  min-height: 44px;
+  font-size: 1.1rem;
+}
+
+.dc-variance {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.dc-variance.is-short {
+  color: #e2725b;
+}
+
+.dc-variance.is-over {
+  color: #3d9a84;
+}
+
+/* Scoped with :has() so these rules only apply while a report is on screen (global CSS
+   stays loaded after client-side navigation). @page size is set inline by the page. */
+@media print {
+  body:has(.dc-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.dc-print-root) .dc-print-root,
+  body:has(.dc-print-root) .dc-print-root * {
+    visibility: visible !important;
+  }
+
+  .dc-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 74mm;
+  }
+
+  .dc-print-root .dc-receipt {
+    box-shadow: none;
+    padding: 0;
+    max-width: none;
+  }
+}

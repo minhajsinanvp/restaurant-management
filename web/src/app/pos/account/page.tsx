@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { ManagerPinSettings } from "@/components/ManagerPinSettings";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
@@ -283,6 +284,13 @@ export default function AccountPage() {
             </button>
           </form>
         </section>
+
+        <ManagerPinSettings
+          api={api}
+          role={session.ready ? session.user?.role : null}
+          style={{ maxWidth: 420 }}
+          headingLevel={1}
+        />
       </main>
     </div>
   );

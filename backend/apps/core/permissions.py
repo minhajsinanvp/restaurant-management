@@ -31,6 +31,7 @@ PUBLIC_ENDPOINTS: frozenset[str] = frozenset(
     {
         "health",
         "auth-login",
+        "auth-handoff-redeem",
         "ops-login",
         "public-shop-resolve",
         "public-enquiry-create",

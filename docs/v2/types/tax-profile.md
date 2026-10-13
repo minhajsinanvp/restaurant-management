@@ -28,8 +28,11 @@ TaxProfile {
 
 1. Explicit `tax_rate` on `add_invoice_line` (API override) if provided  
 2. Else `menu_item.tax_profile.rate_percent` if set and active  
-3. Else tenant default TaxProfile (`is_default=true`)  
-4. Else `5.00` fallback (legacy safety)
+3. Else **18%** when the shop's `tax_regime = specified_premises` (shop-profile.md)  
+4. Else tenant default TaxProfile (`is_default=true`)  
+5. Else `5.00` fallback (legacy safety)
+
+A `composition` shop collects no tax at all (Bill of Supply). Line `tax_rate` is still stored, but all GST amounts are 0.
 
 ## MenuItem
 
@@ -57,12 +60,13 @@ Catalog item create/update accept `tax_profile_id` (null clears override).
 
 ## Billing / receipt
 
-- Line stores resolved `tax_rate` snapshot (unchanged)
-- Invoice recalculate still uses weighted line rates (works with mixed slabs)
-- Receipt / open-bill close: **Taxable value**, **GST total @ X%**, **SGST (X/2%)**, **CGST (X/2%)**, **Net total** (India cafe standard)
+- Line stores resolved `tax_rate` snapshot
+- GST is computed **per line** on its taxable value after the bill discount and service charge are allocated: CGST = SGST = rate/2, or IGST = rate when inter-state. See billing.md § Tax maths. There is no blended or weighted invoice rate any more.
+- Receipt shows a **per-rate GST summary** (rate, taxable, CGST, SGST / IGST), round-off and grand total (receipt.md)
+- `split_halves` is legacy. The CGST/SGST vs IGST split now depends on the place of supply, not on the profile.
 
 ## Out of this slice
 
 - Per-line tax picker on POS
-- Interstate IGST, HSN codes, e-invoice
+- E-invoice (IRP), cess
 - Tax-inclusive menu prices

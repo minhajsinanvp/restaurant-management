@@ -25,6 +25,13 @@ export type DayReport = {
   low_stock_count: number;
   low_stock_sample: string[];
   top_items: { name: string; quantity: string; revenue: string }[];
+  /** Credit notes issued in the period, netted off sales (credit-notes.md). */
+  credit_notes_count?: number;
+  credit_notes_total?: string;
+  credit_notes_tax_total?: string;
+  refunds_by_method?: { cash: string; upi: string; card: string; none: string };
+  net_sales_total?: string;
+  net_tax_total?: string;
 };
 
 export function formatMoney(code: string, amount: string) {

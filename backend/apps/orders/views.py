@@ -14,6 +14,7 @@ from apps.orders.serializers import (
     LineSeatSerializer,
     LineStatusSerializer,
     LineVoidSerializer,
+    OrderCancelSerializer,
     OrderCreateSerializer,
     OrderLineCreateSerializer,
     OrderSerializer,
@@ -22,6 +23,8 @@ from apps.orders.services import (
     add_order_line,
     cancel_order,
     create_invoice_from_order,
+    line_needs_void_approval,
+    order_needs_cancel_approval,
     create_order,
     send_to_kitchen,
     set_line_quantity,
@@ -30,6 +33,7 @@ from apps.orders.services import (
     void_order_line,
 )
 from apps.tables.models import Table
+from apps.core.approvals import Approval, consume_manager_approval
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
 
@@ -257,8 +261,20 @@ def cancel(request, order_id):
             error_envelope(code="not_found", message="Order not found", request_id=rid),
             status=status.HTTP_404_NOT_FOUND,
         )
+    ser = OrderCancelSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    approver = None
+    if order_needs_cancel_approval(order):
+        approver = consume_manager_approval(request, Approval.CANCEL_ORDER)
     try:
-        cancel_order(tenant=tenant, order=order)
+        cancel_order(
+            tenant=tenant,
+            order=order,
+            reason=ser.validated_data["reason"],
+            actor=request.user,
+            approved_by=approver,
+            request_id=rid or "",
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),
@@ -317,6 +333,10 @@ def line_void(request, line_id):
         )
     ser = LineVoidSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    # Manager PIN once the line has been fired to the kitchen (manager-approval.md).
+    approver = None
+    if line_needs_void_approval(line):
+        approver = consume_manager_approval(request, Approval.VOID_LINE)
     try:
         void_order_line(
             tenant=tenant,
@@ -324,6 +344,7 @@ def line_void(request, line_id):
             reason=ser.validated_data["reason"],
             actor=request.user if request.user.is_authenticated else None,
             request_id=rid or "",
+            approved_by=approver,
         )
     except ValueError as exc:
         return Response(

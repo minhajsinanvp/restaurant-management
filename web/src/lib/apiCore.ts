@@ -27,17 +27,21 @@ export class ApiError extends Error {
   code: string;
   status: number;
   requestId: string | null;
+  /** Server `error.details` (e.g. `{ open_bills: [...] }` on a refused day close). */
+  details: unknown;
 
   constructor(
     status: number,
     code: string,
     message: string,
     requestId: string | null = null,
+    details: unknown = null,
   ) {
     super(message);
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    this.details = details;
   }
 }
 
@@ -80,7 +84,15 @@ export function apiErrorFromResponse(
       ? FORBIDDEN_MESSAGE
       : `${FORBIDDEN_MESSAGE} ${serverMessage}`;
   }
-  return new ApiError(status, code, withRef(message, requestId), requestId);
+  return new ApiError(status, code, withRef(message, requestId), requestId, payload?.error?.details ?? null);
+}
+
+/** Error code a protected endpoint returns when a manager PIN is needed (manager-approval.md). */
+export const MANAGER_APPROVAL_REQUIRED = "manager_approval_required";
+
+/** True when the server refused the call until a manager approves (see lib/managerApproval.ts). */
+export function isManagerApprovalRequired(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 403 && err.code === MANAGER_APPROVAL_REQUIRED;
 }
 
 export function networkError(): ApiError {

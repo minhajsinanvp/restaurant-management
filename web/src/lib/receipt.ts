@@ -1,0 +1,125 @@
+/** Receipt payload — contract: docs/v2/types/receipt.md. All money values are strings. */
+
+export type ReceiptLine = {
+  name: string;
+  hsn_sac_code: string;
+  quantity: string;
+  unit_price: string;
+  amount: string;
+  taxable_value: string;
+  /** Combined GST % ("5"); null on a Bill of Supply. */
+  tax_rate: string | null;
+  line_total: string;
+};
+
+export type ReceiptTaxRow = {
+  rate: string;
+  taxable_value: string;
+  cgst_rate: string;
+  cgst_amount: string;
+  sgst_rate: string;
+  sgst_amount: string;
+  igst_rate: string;
+  igst_amount: string;
+  tax_amount: string;
+};
+
+export type Receipt = {
+  shop_name: string;
+  shop_code: string;
+  currency_code: string;
+  document_type: "tax_invoice" | "bill_of_supply";
+  document_title: string;
+  /** Open bill: provisional number, prints as a pre-bill (not a tax invoice). */
+  is_provisional: boolean;
+  invoice_number: string;
+  status: string;
+  is_duplicate: boolean;
+  reprint_count: number;
+  closed_at: string | null;
+  issued_at: string | null;
+  issued_at_local: string;
+  timezone: string;
+  table_label: string;
+  order_number: string | null;
+  supplier: {
+    legal_name: string;
+    trade_name: string;
+    branch_name: string;
+    gstin: string;
+    fssai_license: string;
+    address_lines: string[];
+    state_code: string;
+    state_name: string;
+    phone: string;
+    tax_regime: string;
+  };
+  buyer: { name: string; gstin: string; address: string; phone: string } | null;
+  place_of_supply: { state_code: string; state_name: string } | null;
+  inter_state: boolean;
+  reverse_charge: boolean;
+  lines: ReceiptLine[];
+  subtotal: string;
+  discount_amount: string;
+  discount_reason: string;
+  service_charge: {
+    applied: boolean;
+    label: string;
+    type: string;
+    value: string;
+    amount: string;
+  };
+  taxable_value: string;
+  tax_summary: ReceiptTaxRow[];
+  cgst_total: string;
+  sgst_total: string;
+  igst_total: string;
+  tax_amount: string;
+  round_off: string;
+  total: string;
+  grand_total: string;
+  amount_in_words: string;
+  amount_paid: string;
+  amount_due: string;
+  payments: { method: string; amount: string; reference: string }[];
+  fssai_line: string;
+  legend: string;
+  footer: string;
+  upi_qr: { uri: string; vpa: string; payee_name: string; amount: string } | null;
+};
+
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+
+/** Currency-aware money (`Intl.NumberFormat`, en-IN grouping) — never a hardcoded symbol. */
+export function formatCurrency(amount: string | number | null | undefined, currency: string): string {
+  const code = (currency || "INR").toUpperCase();
+  let fmt = moneyFormatters.get(code);
+  if (!fmt) {
+    try {
+      fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: code });
+    } catch {
+      fmt = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    moneyFormatters.set(code, fmt);
+  }
+  const n = Number(amount ?? 0);
+  return fmt.format(Number.isFinite(n) ? n : 0);
+}
+
+/** Plain 2-dp number with Indian grouping (for dense receipt columns). */
+export function formatAmount(amount: string | number | null | undefined): string {
+  const n = Number(amount ?? 0);
+  return new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+    Number.isFinite(n) ? n : 0,
+  );
+}
+
+/** Open bills carry a provisional `OPEN-…` reference until close (invoice-numbering.md). */
+export function isProvisionalNumber(number: string | null | undefined): boolean {
+  return !number || number.startsWith("OPEN-") || number === "OFFLINE";
+}
+
+/** Staff-facing bill reference: never shows a provisional OPEN-… string as a number. */
+export function displayBillNumber(number: string | null | undefined): string {
+  return isProvisionalNumber(number) ? "Open bill (draft — not a tax invoice)" : (number as string);
+}

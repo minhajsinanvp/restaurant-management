@@ -114,6 +114,11 @@ def update_branch(*, tenant: Tenant, branch: Branch, fields: dict) -> Branch:
     if "address" in fields:
         branch.address = (fields.get("address") or "").strip()[:512]
         update_fields.append("address")
+    for legal_field in ("gstin", "fssai_license", "state_code", "phone"):
+        # Pre-validated by shop_profile.clean_branch_legal (blank = use shop's value)
+        if legal_field in fields:
+            setattr(branch, legal_field, (fields.get(legal_field) or "").strip())
+            update_fields.append(legal_field)
     if "is_active" in fields:
         want = bool(fields["is_active"])
         if not want and branch.is_default:

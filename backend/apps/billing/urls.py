@@ -23,4 +23,5 @@ urlpatterns = [
         name="billing-set-pricing",
     ),
     path("invoices/<uuid:invoice_id>/receipt/", views.receipt, name="billing-receipt"),
+    path("invoices/<uuid:invoice_id>/buyer/", views.set_buyer, name="billing-set-buyer"),
 ]

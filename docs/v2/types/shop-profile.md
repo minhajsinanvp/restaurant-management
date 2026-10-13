@@ -1,0 +1,62 @@
+# Shop legal profile (bill header) — MeelMate ERP V2
+
+Legal details printed on every bill (GST Rule 46 + FSSAI). The shop (Tenant) holds them; a Branch may override some of them.
+
+Code: `backend/apps/core/shop_profile.py` (services), `backend/apps/core/gst.py` (state table + validators).
+UI: Admin → Settings → **Shop profile** (`/admin/shop-profile`); branch overrides on Admin → Branches → "Bill details".
+
+## Tenant fields
+
+```
+legal_name: string        # as on the GST certificate; bill falls back to tenant.name
+gstin: string             # 15 chars, validated (format + state + mod-36 check digit)
+fssai_license: string     # exactly 14 digits
+tax_regime: "regular" | "specified_premises" | "composition"
+state_code: string        # GST state code, e.g. "32" Kerala; derived from GSTIN when blank
+address_line1 / address_line2 / city / pincode (6 digits) / phone
+bill_footer: string       # ≤ 500 chars, default "Thank you — visit again"
+upi_vpa: string           # e.g. shop@okaxis — enables the UPI QR on open bills
+upi_payee_name: string
+```
+
+Regimes:
+- `regular`: restaurant GST 5% (2.5% CGST + 2.5% SGST), no ITC. Tax Invoice.
+- `specified_premises`: 18% with ITC. Items with no tax profile default to 18%. Tax Invoice.
+- `composition`: no GST is collected or shown. A **Bill of Supply** with the legend "Composition taxable person, not eligible to collect tax on supplies".
+
+## Branch overrides (blank = use the shop's value)
+
+```
+Branch { gstin, fssai_license, state_code, phone, address }
+```
+The branch address (multi-line text) replaces the shop's address lines. A branch in another state should have its own GSTIN.
+
+## Effective supplier
+
+`resolve_supplier(tenant, branch) → { legal_name, trade_name, branch_name, gstin, fssai_license, address_lines[], state_code, state_name, phone, tax_regime, bill_footer, currency_code, timezone }`
+
+Branch values win over the shop's. When an invoice closes, this dict is frozen in `Invoice.supplier_snapshot`. Receipts for closed bills render from the snapshot only.
+
+## API
+
+`GET /api/v1/tenant/settings/` (any staff member):
+```
+{ waiters_can_bill, name, legal_name, gstin, fssai_license, tax_regime, state_code, state_name,
+  address_line1, address_line2, city, pincode, phone, bill_footer, upi_vpa, upi_payee_name,
+  currency_code, timezone,
+  missing: string[],            # legal fields a valid INR bill still needs (legal_name, gstin, fssai_license, state_code, address_line1)
+  options: { tax_regimes: [{value, label, help}], states: [{code, name}] } }
+```
+
+`PATCH /api/v1/tenant/settings/` (owner/manager, `Cap.SHOP_SETTINGS_WRITE`):
+- Body: any subset of the profile fields and/or `waiters_can_bill`.
+- Returns the same shape as GET.
+- 400 `validation_error` with `error.details = { field: message }`, e.g. `{ "gstin": "GSTIN check digit does not match…" }`.
+- The GSTIN's first two digits must equal `state_code`.
+- Changes are audited as `tenant.legal_profile.update` with from/to values.
+
+`PATCH /api/v1/branches/<id>/` and `POST /api/v1/branches/` also accept `gstin, fssai_license, state_code, phone` (plus the existing `address`). They are validated the same way, and `BranchSerializer` returns them.
+
+## Onboarding
+
+The setup checklist has a required step `shop_profile` ("Add GSTIN, FSSAI & address for bills", link `/shop-profile`) for INR shops. It is done when `missing` is empty.

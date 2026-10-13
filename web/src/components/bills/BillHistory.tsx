@@ -1,0 +1,410 @@
+"use client";
+
+import "@/styles/bills.css";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { ApiError } from "@/lib/apiCore";
+import {
+  billLabel,
+  formatAmount,
+  getBill,
+  getInvoiceCredit,
+  listBills,
+  reprintBill,
+  type ApiFn,
+  type Bill,
+  type BillStatus,
+  type InvoiceCredit,
+} from "@/lib/bills";
+import { formatDateTime } from "@/lib/datetime";
+import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
+
+import { RefundSheet } from "./RefundSheet";
+
+const PAGE = 30;
+
+const STATUS_LABEL: Record<BillStatus, string> = { open: "Open", closed: "Closed", void: "Void" };
+
+const STATUS_CHIPS: { value: BillStatus | ""; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "closed", label: "Closed" },
+  { value: "open", label: "Open" },
+  { value: "void", label: "Void" },
+];
+
+function errText(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
+/**
+ * Bill history with receipt, reprint (DUPLICATE) and refund / credit note.
+ * `surface` decides links: POS opens `/pos/receipt/<id>` and `/pos/credit-note/<id>`,
+ * Admin opens `/admin/bills/credit-note/<id>`.
+ */
+export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "admin" }) {
+  const router = useRouter();
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<BillStatus | "">("closed");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [bills, setBills] = useState<Bill[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+
+  const [selected, setSelected] = useState<Bill | null>(null);
+  const [credit, setCredit] = useState<InvoiceCredit | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const reqId = useRef(0);
+  const detailRef = useRef<HTMLElement>(null);
+
+  // Phones stack the detail under the list — bring it into view when a bill opens.
+  useEffect(() => {
+    if (!selected?.id || !detailRef.current) return;
+    const el = detailRef.current;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.top > window.innerHeight - 80) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selected?.id]);
+
+  const creditNoteHref = useCallback(
+    (id: string) =>
+      surface === "pos" ? `/pos/credit-note/${id}` : `/admin/bills/credit-note/${id}`,
+    [surface],
+  );
+
+  const load = useCallback(
+    async (offset = 0) => {
+      const my = ++reqId.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const rows = await listBills(api, { q, status, from, to, limit: PAGE, offset });
+        if (my !== reqId.current) return;
+        setBills((prev) => (offset === 0 ? rows : [...prev, ...rows]));
+        setHasMore(rows.length === PAGE);
+        setOffline(false);
+      } catch (err) {
+        if (my !== reqId.current) return;
+        if (err instanceof ApiError && err.status === 0) setOffline(true);
+        setError(errText(err, "Could not load bills"));
+      } finally {
+        if (my === reqId.current) setLoading(false);
+      }
+    },
+    [api, q, status, from, to],
+  );
+
+  // Status / date changes reload immediately; search reloads on submit.
+  useEffect(() => {
+    void load(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, from, to]);
+
+  const openBill = useCallback(
+    async (id: string) => {
+      setDetailBusy(true);
+      setNote(null);
+      setError(null);
+      try {
+        const bill = await getBill(api, id);
+        setSelected(bill);
+        setCredit(bill.status === "closed" ? await getInvoiceCredit(api, id) : null);
+      } catch (err) {
+        setError(errText(err, "Could not open bill"));
+      } finally {
+        setDetailBusy(false);
+      }
+    },
+    [api],
+  );
+
+  async function reprint() {
+    if (!selected) return;
+    setDetailBusy(true);
+    setNote(null);
+    setError(null);
+    try {
+      const id = selected.id;
+      await withManagerApproval("reprint", (headers) => reprintBill(api, id, headers), {
+        description: `Reprint ${selected.number} (prints as DUPLICATE)`,
+      });
+      setNote("Reprint sent — the copy is marked DUPLICATE.");
+      // Same tab: a window.open after the PIN pad is not a user gesture (popup blockers).
+      if (surface === "pos") router.push(`/pos/receipt/${id}`);
+    } catch (err) {
+      if (!isApprovalCancelled(err)) setError(errText(err, "Reprint failed"));
+    } finally {
+      setDetailBusy(false);
+    }
+  }
+
+  const remaining = Number(credit?.remaining_total ?? 0);
+  const cur = selected?.currency_code || "INR";
+
+  const detail = (() => {
+    if (!selected) return null;
+    return (
+      <section ref={detailRef} className="bh-detail" aria-label={`Bill ${billLabel(selected)}`}>
+        <header className="bh-detail-head">
+          <div>
+            <h2>{billLabel(selected)}</h2>
+            <p className="bh-muted">
+              {formatDateTime(selected.closed_at || selected.created_at)} ·{" "}
+              <span className={`bh-status bh-status--${selected.status}`}>{STATUS_LABEL[selected.status]}</span>
+              {selected.buyer_name ? ` · ${selected.buyer_name}` : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="bh-btn bh-btn--ghost"
+            onClick={() => {
+              setSelected(null);
+              setCredit(null);
+              setRefundOpen(false);
+            }}
+          >
+            Close
+          </button>
+        </header>
+
+        <table className="bh-lines">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col">Qty</th>
+              <th scope="col">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {selected.lines.map((ln) => (
+              <tr key={ln.id}>
+                <td>{ln.name_snapshot}</td>
+                <td>{Number(ln.quantity)}</td>
+                <td>{formatAmount(Number(ln.quantity) * Number(ln.unit_price), cur)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {/* Same rows as the printed bill, so the figures add up to the total. */}
+        <dl className="bh-totals">
+          <div>
+            <dt>Sub total</dt>
+            <dd>{formatAmount(selected.subtotal, cur)}</dd>
+          </div>
+          {Number(selected.discount_amount || 0) > 0 ? (
+            <div>
+              <dt>Discount{selected.discount_reason ? ` · ${selected.discount_reason}` : ""}</dt>
+              <dd>−{formatAmount(selected.discount_amount, cur)}</dd>
+            </div>
+          ) : null}
+          {Number(selected.service_charge_amount || 0) > 0 ? (
+            <div>
+              <dt>{selected.service_charge_label || "Service charge"}</dt>
+              <dd>{formatAmount(selected.service_charge_amount, cur)}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt>GST</dt>
+            <dd>{formatAmount(selected.tax_amount, cur)}</dd>
+          </div>
+          {Number(selected.round_off || 0) !== 0 ? (
+            <div>
+              <dt>Round off</dt>
+              <dd>
+                {Number(selected.round_off) > 0 ? "+" : "−"}
+                {formatAmount(Math.abs(Number(selected.round_off)), cur)}
+              </dd>
+            </div>
+          ) : null}
+          <div className="bh-grand">
+            <dt>Total</dt>
+            <dd>{formatAmount(selected.total, cur)}</dd>
+          </div>
+          {selected.payments.map((p) => (
+            <div key={p.id}>
+              <dt>Paid · {p.method.toUpperCase()}</dt>
+              <dd>{formatAmount(p.amount, cur)}</dd>
+            </div>
+          ))}
+        </dl>
+
+        {credit && credit.credit_notes.length > 0 ? (
+          <div className="bh-credits">
+            <h3>Credit notes</h3>
+            <ul>
+              {credit.credit_notes.map((cn) => (
+                <li key={cn.id}>
+                  <Link href={creditNoteHref(cn.id)}>{cn.number}</Link>
+                  <span>
+                    −{formatAmount(cn.total, cn.currency_code)} · {cn.refund_method}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="bh-muted">
+              Left to credit: {formatAmount(credit.remaining_total, cur)}
+            </p>
+          </div>
+        ) : null}
+
+        <div className="bh-actions">
+          {surface === "pos" && selected.status !== "void" ? (
+            <Link className="bh-btn" href={`/pos/receipt/${selected.id}`}>
+              View receipt
+            </Link>
+          ) : null}
+          {selected.status === "closed" ? (
+            <>
+              <button
+                type="button"
+                className="bh-btn"
+                disabled={detailBusy}
+                onClick={() => void reprint()}
+              >
+                Reprint
+              </button>
+              <button
+                type="button"
+                className="bh-btn bh-btn--danger"
+                disabled={detailBusy || remaining <= 0}
+                onClick={() => setRefundOpen(true)}
+                title={remaining <= 0 ? "Already fully credited" : undefined}
+              >
+                Refund / credit note
+              </button>
+            </>
+          ) : null}
+        </div>
+      </section>
+    );
+  })();
+
+  return (
+    <div className={`bh bh--${surface}`}>
+      <form
+        className="bh-filters"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load(0);
+        }}
+      >
+        <label className="bh-field bh-field--grow">
+          <span>Search</span>
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Bill number, customer name or phone"
+          />
+        </label>
+        <label className="bh-field">
+          <span>From</span>
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className="bh-field">
+          <span>To</span>
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+        <button type="submit" className="bh-btn bh-btn--primary">
+          Search
+        </button>
+      </form>
+
+      <div className="bh-chips" role="group" aria-label="Bill status">
+        {STATUS_CHIPS.map((c) => (
+          <button
+            key={c.value || "all"}
+            type="button"
+            className={`bh-chip${status === c.value ? " is-on" : ""}`}
+            aria-pressed={status === c.value}
+            onClick={() => setStatus(c.value)}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      {offline ? (
+        <p className="bh-banner" role="status">
+          You're offline. Bill history needs a connection.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="bh-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {note ? (
+        <p className="bh-note" role="status">
+          {note}
+        </p>
+      ) : null}
+
+      <div className={`bh-body${selected ? " has-detail" : ""}`}>
+        <div className="bh-list">
+          {loading && bills.length === 0 ? <p className="bh-muted">Loading bills…</p> : null}
+          {!loading && bills.length === 0 && !error ? (
+            <p className="bh-empty">No bills match these filters.</p>
+          ) : null}
+          <ul>
+            {bills.map((b) => (
+              <li key={b.id}>
+                <button
+                  type="button"
+                  className={`bh-row${selected?.id === b.id ? " is-active" : ""}`}
+                  onClick={() => void openBill(b.id)}
+                >
+                  <span className="bh-row-main">
+                    <strong>{billLabel(b)}</strong>
+                    <span className="bh-muted">
+                      {formatDateTime(b.closed_at || b.created_at)}
+                      {b.buyer_name ? ` · ${b.buyer_name}` : ""}
+                    </span>
+                  </span>
+                  <span className="bh-row-side">
+                    <span>{formatAmount(b.total, b.currency_code)}</span>
+                    <span className={`bh-status bh-status--${b.status}`}>{STATUS_LABEL[b.status]}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {hasMore ? (
+            <button
+              type="button"
+              className="bh-btn bh-btn--ghost bh-more"
+              disabled={loading}
+              onClick={() => void load(bills.length)}
+            >
+              {loading ? "Loading…" : "Load more"}
+            </button>
+          ) : null}
+        </div>
+        {detail}
+      </div>
+
+      {refundOpen && selected && credit ? (
+        <RefundSheet
+          api={api}
+          bill={selected}
+          credit={credit}
+          onClose={() => setRefundOpen(false)}
+          onDone={(noteId) => {
+            setRefundOpen(false);
+            setNote("Credit note issued.");
+            router.push(creditNoteHref(noteId));
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

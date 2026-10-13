@@ -35,3 +35,9 @@ backend/config/local_settings.py
 
 # Production compose secrets
 .env.prod
+
+# Web test artefacts (Vitest / Playwright)
+web/coverage/
+web/playwright-report/
+web/test-results/
+web/e2e/.auth/

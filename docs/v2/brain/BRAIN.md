@@ -39,7 +39,7 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
 - **Deploy:** Docker Compose on a droplet, Caddy in front, GitLab CI to staging.
 - **Details:** [ARCHITECTURE.md](ARCHITECTURE.md), [CORE.md](CORE.md), contracts in `docs/v2/types/`.
 
-## 4. Status scorecard (2026-10-13)
+## 4. Status scorecard (updated 2026-10-14)
 
 | Area | Built | Production-ready? |
 |---|---|---|
@@ -47,14 +47,14 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
 | KDS | ✅ | 🟡 no sound alert, polling only |
 | Menu / variants / images | ✅ | 🟡 no HSN/SAC, no modifiers/add-ons |
 | Inventory, recipes, suppliers, PO, receive, transfer, waste | ✅ | 🟡 role checks missing |
-| Tables & reservations | ✅ | 🔴 reservations readable without login |
-| Staff, shifts, roles | ✅ | 🔴 role matrix not enforced on writes |
-| Billing / invoice numbering | ✅ | 🔴 not GST-compliant; number race; no credit notes |
-| Reports (day, CSV) | ✅ | 🟡 no X/Z day-close, no cash drawer |
+| Tables & reservations | ✅ | 🟡 secured (Phase 0) |
+| Staff, shifts, roles | ✅ | 🟢 role matrix + manager PIN |
+| Billing / invoice numbering | ✅ | 🟡 GST-compliant web receipt, gapless numbering, credit notes; thermal print agent still old layout |
+| Reports (day, CSV) | ✅ | 🟢 X/Z day close, blind cash count, refunds/net sales |
 | Offline POS | ✅ partial | 🔴 outbox bugs; server sync never applies; no PWA |
 | Printing | ✅ | 🟡 no station routing; web uses `window.print` |
-| Multi-tenant security | ⚠️ | 🔴 **cross-tenant + unauthenticated data access** |
-| Deploy / ops | ⚠️ | 🔴 dev compose in prod, no backups, no monitoring, no CI tests |
+| Multi-tenant security | ✅ | 🟢 tenant enforcement + isolation suite over every route |
+| Deploy / ops | ⚠️ | 🟡 prod compose + CI gates ready (not yet switched); no backups/monitoring |
 | Payments gateway (UPI QR / Razorpay) | ❌ | — |
 | Aggregators (Zomato/Swiggy) | ❌ | — |
 | CRM / loyalty / QR ordering | ❌ | — |
@@ -80,28 +80,31 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
   - DB/Redis ports not published; strong credentials; Redis auth.
   - `migrate` must fail the deploy.
 - [x] FE: Security headers (CSP, HSTS, frame-ancestors, Referrer-Policy).
-- [ ] FE+BE: Replace the `#mmhandoff` token-in-URL with a one-time server code.
+- [x] FE+BE: Replace the `#mmhandoff` token-in-URL with a one-time server code. _(2026-10-14: `#mmcode=` single-use 60 s code, bound to the requesting browser via `mm_handoff_bind` cookie; `auth.md`.)_
 - [x] FE: Scope the outbox per user and clear it on logout. Wrap `JSON.parse` of the session in try/catch. _(Done 2026-10-13: scoped per user+tenant; logout keeps jobs and warns instead of clearing, to avoid losing payments.)_
 
 ### Phase 1: Legal bill & money integrity (before the first paying restaurant)
-- [ ] BE: Shop/Branch legal profile. Legal name, address, state code, GSTIN, FSSAI no., tax regime (regular 5% / specified-premises 18% / composition).
-- [ ] BE: HSN/SAC on items (default 996331). Place of supply + IGST path. Per-rate tax breakdown. Round-off line. B2B buyer name/GSTIN.
-- [ ] BE: Composition mode prints a **Bill of Supply** with the required legend.
-- [ ] BE: Gapless invoice counter per (GSTIN/branch, FY, series). Lock the invoice row on pay/close. Payment idempotency key.
-- [ ] BE+FE: Credit notes / refunds against closed invoices. Closed invoices immutable. Reprints marked "DUPLICATE".
-- [ ] BE+FE: Manager PIN for void, post-bill discount, refund, reprint, NC. Reason codes. AuditLog on all money/stock/staff actions.
-- [ ] BE+FE: Service charge off by default, removable per bill, labelled voluntary (CCPA).
-- [ ] FE: Receipt shows server tax only (delete the client-side 5%/2.5% fallback). Shop Profile settings page.
-- [ ] BE+FE: Day close. Opening float, blind cash count, variance, X-report / Z-report, business date ≠ calendar date.
+- [x] BE: Shop/Branch legal profile. Legal name, address, state code, GSTIN, FSSAI no., tax regime (regular 5% / specified-premises 18% / composition).
+- [x] BE: HSN/SAC on items (default 996331). Place of supply + IGST path. Per-rate tax breakdown. Round-off line. B2B buyer name/GSTIN.
+- [x] BE: Composition mode prints a **Bill of Supply** with the required legend.
+- [x] BE: Gapless invoice counter per (GSTIN/branch, FY, series). Lock the invoice row on pay/close. Payment idempotency key. _(Number assigned at close; open bills `OPEN-…`; `invoice-numbering.md`.)_
+- [x] BE+FE: Credit notes / refunds against closed invoices. Closed invoices immutable. Reprints marked "DUPLICATE".
+- [x] BE+FE: Manager PIN for void, post-bill discount, refund, reprint, NC. Reason codes. AuditLog on all money/stock/staff actions. _(NC/complimentary flow not built yet; staff role-change endpoint doesn't exist, so not audited.)_
+- [x] BE+FE: Service charge off by default, removable per bill, labelled voluntary (CCPA).
+- [x] FE: Receipt shows server tax only (delete the client-side 5%/2.5% fallback). Shop Profile settings page.
+- [x] BE+FE: Day close. Opening float, blind cash count, variance, X-report / Z-report, business date ≠ calendar date.
 - [ ] FE: IST/tenant-TZ date helpers (fix the UTC "today" bug). `Intl.NumberFormat` with `currency_code` instead of a hardcoded ₹.
-- [ ] FE: Static UPI QR on the bill (`upi://pay?pa=&am=&tr=`).
+- [x] FE: Static UPI QR on the bill (`upi://pay?pa=&am=&tr=`).
+- [ ] Print agent: ESC/POS thermal render (`print-agent/`) still prints the OLD bill layout. Add legal header, GST table, round-off, FSSAI, composition legend, DUPLICATE, UPI QR. **Blocks the pilot if bills are printed through the agent.**
+- [ ] Product decisions pending: KDS drops a ticket once its bill closes (bad for pay-first service); discard of an open bill needs a manager PIN (likely remove now that numbering happens at close).
 
 ### Phase 2: Reliability & ops (pilot weeks 1–4)
 - [ ] FE: PWA (manifest, icons, service worker caching the POS shell + menu). Test install on an Android tablet.
-- [ ] FE: Outbox hardening. Recover stuck `syncing` rows, flush lock, don't block the queue on one failure, payments can't be dismissed.
+- [ ] FE: Outbox hardening. ~~Recover stuck `syncing` rows~~, ~~flush lock~~, don't block the queue on one failure, ~~payments can't be dismissed silently~~. _(Stale-row replay bug fixed 2026-10-14; payments carry idempotency keys.)_
 - [ ] BE: Offline sync actually applies queued transactions (idempotent by `client_uuid`).
 - [ ] Ops: Automated `pg_dump` backups + tested restore. Sentry (FE+BE). Deep `/health/` (DB + Redis). Status page.
-- [ ] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay).
+- [x] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay). _(2026-10-14: `docs/v2/TESTING.md`, `scripts/ci/backend_checks.sh`, GitLab `lint`/`test` stages gate MR + deploy. Needs a Docker-executor runner. E2E not yet in CI. Clear the 29 jsx-a11y warnings, then make them errors.)_
+- [ ] Ops: web Dockerfile node:20 (EOL) → node:22; `npm audit` (8 issues); per-device auth tokens.
 - [ ] BE: Indexes on Invoice/Payment/Order/StockMovement (tenant, status, closed_at). Pagination on lists.
 - [ ] BE: Media via Caddy/S3 with upload size/type limits.
 - [ ] BE: Celery worker + beat. Trial expiry, suspended-tenant block, low-stock/notification jobs.

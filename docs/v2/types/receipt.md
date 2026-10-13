@@ -1,49 +1,64 @@
-# Receipt preview — MeelMate ERP V2
+# Receipt (GST bill) — MeelMate ERP V2
 
-Browser-printable bill stand-in until thermal + print-agent exist.
+The printable bill: a Tax Invoice, a Bill of Supply (composition), or a pre-bill while the bill is still open. One payload feeds the browser print page and the ESC/POS print agent.
 
-Feature key: `billing.pos`
+Feature key: `billing.pos` · Code: `backend/apps/billing/receipt.py`
 
-## Receipt
+## Rules
+- The client renders **only** server values. It never computes tax.
+- Closed/void bills render from `Invoice.supplier_snapshot` (frozen at close). Editing the shop profile later never changes an old bill.
+- Open bills carry a provisional number (the fiscal number is allocated at close, see `invoice-numbering.md`). They print as **"PRE-BILL (NOT A TAX INVOICE)"**.
+- All money values are strings with 2 dp. Rates are short strings (`"5"`, `"2.5"`).
+
+## API
+`GET /api/v1/billing/invoices/<id>/receipt/`. Needs the tenant header and auth. Returns 404 for another shop's bill.
 
 ```
 Receipt {
-  shop_name: string
-  shop_code: string          # tenant.slug
-  currency_code: string
-  invoice_number: string
-  status: string
-  closed_at: datetime | null
-  table_label: string        # from linked order if any
-  order_number: string | null
-  lines: Array<{
-    name: string
-    quantity: Decimal
-    unit_price: Decimal
-    line_total: Decimal
-  }>
-  subtotal: Decimal
-  tax_amount: Decimal
-  total: Decimal
-  payments: Array<{
-    method: string
-    amount: Decimal
-    reference: string
-  }>
-  footer: string             # e.g. "Thank you"
+  shop_name, shop_code, currency_code
+  document_type: "tax_invoice" | "bill_of_supply"
+  document_title: "TAX INVOICE" | "BILL OF SUPPLY" | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR)
+  is_provisional: bool            # status == open
+  invoice_number, series, financial_year, status
+  is_duplicate: bool              # reprint_count > 0 → print a "DUPLICATE" banner
+  reprint_count: int
+  closed_at, issued_at: ISO datetime | null
+  issued_at_local: "14-10-2026 07:45 PM"   # tenant timezone
+  timezone
+  table_label, order_number
+  supplier: { legal_name, trade_name, branch_name, gstin, fssai_license, address_lines[], state_code, state_name, phone, tax_regime }
+  buyer: { name, gstin, address, phone } | null        # B2B / named customer
+  place_of_supply: { state_code, state_name } | null
+  inter_state: bool               # true → IGST
+  reverse_charge: false
+  lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax) }]
+  subtotal, discount_amount, discount_reason
+  service_charge: { applied, label: "Service charge (voluntary)", type, value, amount }
+  service_charge_amount           # legacy
+  taxable_value
+  tax_summary: [{ rate, taxable_value, cgst_rate, cgst_amount, sgst_rate, sgst_amount, igst_rate, igst_amount, tax_amount }]   # [] on Bill of Supply
+  cgst_total, sgst_total, igst_total, tax_amount
+  round_off                       # signed, e.g. "-0.48"
+  total, grand_total              # same value (rupee-rounded for INR)
+  amount_in_words                 # "Rupees One Thousand Two Hundred Five Only" (INR only)
+  amount_paid, amount_due
+  payments: [{ method, amount, reference }]
+  fssai_line: "FSSAI Lic. No. 11223344556677" | ""
+  legend: composition legend | ""
+  footer
+  upi_qr: { uri, vpa, payee_name, amount } | null
+  # legacy summary keys kept for the print agent: gst_total, gst_rate_percent, tax_split_halves, cgst_/sgst_rate_percent, cgst_/sgst_amount
 }
 ```
 
-## API
-
-- `GET /api/v1/billing/invoices/<id>/receipt/` — tenant header; auth preferred
+`upi_qr` is present only when the bill is **open**, `amount_due > 0`, the currency is INR and the shop has `upi_vpa`. URI: `upi://pay?pa=<vpa>&pn=<payee>&am=<amount_due>&cu=INR&tn=<invoice number>`. Values are URL-encoded.
 
 ## UI
+- POS `/pos/receipt/[invoiceId]` → `components/pos/ReceiptView.tsx`, styles `styles/receipt.css`.
+- The 58 mm / 80 mm paper toggle is remembered per device and sets `@page size`.
+- Shows: DUPLICATE/VOID banner, supplier block, title, bill no/date/table/place of supply, buyer block, lines with SAC + GST %, discount, voluntary service charge, taxable value, per-rate GST table (CGST/SGST, or IGST when inter-state), round off, grand total, amount in words, payments/balance, UPI QR, composition legend, reverse-charge line, FSSAI line, footer.
+- The UPI QR is an SVG from `lib/qr.ts`. This is a dependency-free encoder: byte mode, ECC M, versions 1–10. It was verified with Chrome's BarcodeDetector across all versions and masks.
+- Money uses `Intl.NumberFormat('en-IN', { style: 'currency', currency })`. No hardcoded symbol.
 
-- POS `/receipt/[invoiceId]` — monospace slip layout + **Print** (`window.print`) + Back to floor
-- After bill+close → navigate here (not auto-jump to floor)
-- Mobile (`meelmate-app`): Receipt screen after pay+close + **Share** (plain text) + Back to floor
-
-## Later (hardware)
-
-- ESC/POS agent polls `PrintJob` kind=BILL; same payload maps to thermal bytes
+## Print agent
+`PrintJob(kind=BILL).payload` is this same dict (built at close). The agent still reads only the legacy keys. Printing supplier/GST/FSSAI lines on thermal paper is a follow-up for `print-agent/`.

@@ -891,3 +891,31 @@ def notify_low_stock_stub(
         "subject": subject,
         "body_preview": preview,
     }
+
+
+@transaction.atomic
+def restock_for_menu_return(
+    *,
+    tenant: Tenant,
+    menu_item: MenuItem,
+    quantity: Decimal,
+    reason: str = "",
+    request_id: str = "",
+) -> list[StockMovement]:
+    """Reverse ``deduct_for_menu_sale`` for returned items (credit note with restock)."""
+    if menu_item.tenant_id != tenant.id:
+        raise ValueError("Menu item belongs to another tenant")
+    movements: list[StockMovement] = []
+    components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
+    for comp in components.select_related("stock_item"):
+        movements.append(
+            apply_stock_movement(
+                tenant=tenant,
+                stock_item=comp.stock_item,
+                kind=StockMovement.Kind.ADJUST,
+                qty_delta=comp.qty_per_sale * quantity,
+                reason=(reason or f"return:{menu_item.slug}×{quantity}")[:255],
+                request_id=request_id,
+            )
+        )
+    return movements

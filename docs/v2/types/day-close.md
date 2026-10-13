@@ -1,0 +1,65 @@
+# Day close (till session, X / Z report)
+
+App: `backend/apps/cashdesk` · Base: `/api/v1/cashdesk/` · UI: POS **Day** (`/pos/day`), Admin **Day close** (`/admin/day-close`).
+
+## Model
+- **CashSession**: one OPEN session per branch (DB constraint).
+  - Fields: `terminal_label` (info only), `business_date`, `status` (`open` | `closed`).
+  - Opening: `opened_by`, `opened_at`, `opening_float`.
+  - Closing: `closed_by`, `closed_at`, `counted_cash`, `denominations` (`{"500": 4}`), `expected_cash`, `variance` (counted − expected).
+  - Controls: `variance_approved_by`, `force_closed`, `force_close_reason`, `notes`.
+- **CashMovement**: petty cash `pay_in` | `pay_out` with `amount`, `reason` (≥3 chars) and `created_by`.
+- **ZReport**: one per session. Numbered per branch (1, 2, 3 …) and stores `snapshot` JSON. **Immutable**: `save()` on an existing row and `delete()` raise, so a reprint is always identical.
+
+## Business date
+`business_date = local(opened_at) − DAY_CUTOFF_HOUR`.
+- Uses the tenant timezone.
+- Default cutoff 05:00: a session opened at 01:30 on the 14th counts for the 13th.
+- Override with `settings.CASHDESK_DAY_CUTOFF_HOUR`. Replace with a per-branch setting later (needs a core field).
+
+## Expected cash
+`opening_float + cash payments + cash tips + pay-ins − pay-outs − cash refunds`
+- Window: [`opened_at`, `closed_at` or now].
+- Covers payments on this branch's non-void bills.
+- Cash refunds = `fiscal.CreditNote` with `refund_method=cash`, counted only when `apps.fiscal` is installed (zero otherwise).
+
+## Endpoints
+Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_READ`. All use the request branch (`X-Branch-Id`, else the default branch).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `sessions/current/` | `{ session: CashSession \| null, business_date_today, day_cutoff_hour, branch }`. While open, `expected_cash`/`variance` are null (blind). |
+| POST | `sessions/open/` | `{ opening_float, terminal_label?, notes? }` → 201 CashSession. Returns 409 if one is already open. |
+| POST | `sessions/current/movements/` | `{ kind: pay_in\|pay_out, amount, reason }` → 201 |
+| GET | `sessions/current/x-report/` | Live report (no lock). For non-managers, `cash.expected_cash = null` and `cash_hidden: true`. |
+| POST | `sessions/current/close/` | `{ counted_cash, denominations?, notes?, force?, force_reason? }` → 201 ZReport (see below) |
+| GET | `z-reports/?from=&to=&branch=&page=&page_size=` | List with `summary`. `meta: {page, page_size, total}`. |
+| GET | `z-reports/<id>/` | ZReport with `snapshot` |
+
+### Close rules (in order)
+1. **Open bills block**: 409 `open_bills` with `error.details.open_bills = [{id, number, total, created_at}]`. A manager may resend with `force: true` and `force_reason` (≥3 chars).
+   - A cashier sending `force` → 403 `role_forbidden`.
+2. **Blind count**: the client sends `counted_cash` without seeing expected.
+3. **Variance**: if `|variance| > CASHDESK_VARIANCE_THRESHOLD` (default 100.00), approval `cash_variance` is needed.
+   - A cashier gets 403 `manager_approval_required` (message never reveals expected). They retry with `X-Manager-Approval`.
+   - Owners/managers self-approve.
+4. Writes the Z report and audit `cashdesk.session.close` (variance, approver, force info).
+
+## Report body (X and Z `snapshot`)
+```
+{ kind: "x"|"z", number?, generated_at, timezone, currency_code, shop{name,slug}, branch{id,code,name},
+  session{id,business_date,terminal_label,opened_at,opened_by,period_end},
+  sales{bills, subtotal, discount_total, discounted_bills, service_charge_total, tax_total,
+        round_off_total, net_sales, tax_by_rate[{rate,taxable,cgst,sgst,igst,tax}]},
+  payments{cash|upi|card:{amount,tips,count}}, payments_total,
+  refunds{cash|upi|card:{amount,count}}, refunds_total,
+  voids{lines, quantity, value, cancelled_orders},
+  cash{opening_float, cash_sales, cash_tips, pay_ins, pay_outs, cash_refunds, expected_cash},
+  cash_movements[{kind,amount,reason,by,at}], open_bills_count, open_bills[], open_orders_count,
+  close?{closed_at, closed_by, counted_cash, denominations, expected_cash, variance,
+         variance_approved_by, force_closed, force_close_reason, force_approved_by, notes} }
+```
+Money values are strings with 2 decimals.
+
+## Audit actions
+`cashdesk.session.open` · `cashdesk.pay_in` · `cashdesk.pay_out` · `cashdesk.session.close`

@@ -249,8 +249,12 @@ async function flushOutboxUnlocked(): Promise<FlushResult> {
   let failed = 0;
   const openedTickets: OpenedTicket[] = [];
 
-  for (const row of rows) {
-    if (!row.id) continue;
+  for (const listed of rows) {
+    if (!listed.id) continue;
+    // Re-read from Dexie: an earlier job in this flush (order.bill) may have rewritten
+    // this row's path (provisional invoice id → real id) or finished/dismissed it.
+    const row = await offlineDb.outbox.get(listed.id);
+    if (!row || !row.id || (row.status !== "pending" && row.status !== "error")) continue;
     // Session may have changed mid-flush (logout / expiry / user switch).
     const now = currentOutboxOwner();
     if (!now || now.user_id !== owner.user_id || now.tenant_slug !== owner.tenant_slug) {
@@ -265,7 +269,7 @@ async function flushOutboxUnlocked(): Promise<FlushResult> {
     try {
       const data = await api(row.path, {
         method: row.method,
-        body: row.body,
+        body: replayBody(row),
         ...replay,
       });
       try {
@@ -337,6 +341,17 @@ async function flushOutboxUnlocked(): Promise<FlushResult> {
   }
   emitOpenedTickets(openedTickets);
   return { flushed, failed, openedTickets };
+}
+
+/**
+ * Payments always replay with an idempotency key (billing.md): rows queued before keys
+ * existed fall back to their outbox client_uuid, so a replay never pays twice.
+ */
+function replayBody(row: OutboxRow): unknown {
+  if (row.kind !== "billing.pay" || !row.body || typeof row.body !== "object") return row.body;
+  const body = row.body as Record<string, unknown>;
+  if (typeof body.idempotency_key === "string" && body.idempotency_key) return body;
+  return { ...body, idempotency_key: row.client_uuid };
 }
 
 export function newClientUuid(): string {

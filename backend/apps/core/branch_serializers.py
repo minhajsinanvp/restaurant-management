@@ -13,6 +13,10 @@ class BranchSerializer(serializers.ModelSerializer):
             "code",
             "name",
             "address",
+            "gstin",
+            "fssai_license",
+            "state_code",
+            "phone",
             "is_default",
             "is_active",
             "created_at",
@@ -26,6 +30,10 @@ class BranchCreateSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, allow_blank=True, default="")
     address = serializers.CharField(required=False, allow_blank=True, default="")
     make_default = serializers.BooleanField(required=False, default=False)
+    gstin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    fssai_license = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    state_code = serializers.CharField(required=False, allow_blank=True, max_length=2)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
 
 
 class BranchUpdateSerializer(serializers.Serializer):
@@ -33,3 +41,7 @@ class BranchUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(required=False, allow_blank=True)
     address = serializers.CharField(required=False, allow_blank=True)
     is_active = serializers.BooleanField(required=False)
+    gstin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    fssai_license = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    state_code = serializers.CharField(required=False, allow_blank=True, max_length=2)
+    phone = serializers.CharField(required=False, allow_blank=True, max_length=32)

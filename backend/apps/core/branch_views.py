@@ -19,6 +19,16 @@ from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Branch
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.core.shop_profile import ProfileValidationError, clean_branch_legal
+
+
+def _legal_error(exc: ProfileValidationError, rid):
+    return Response(
+        error_envelope(
+            code="validation_error", message=str(exc), details=exc.errors, request_id=rid
+        ),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 def _require_tenant(request):
@@ -71,6 +81,10 @@ def branches(request):
     ser.is_valid(raise_exception=True)
     data = ser.validated_data
     try:
+        legal = clean_branch_legal(tenant=tenant, branch=None, data=data)
+    except ProfileValidationError as exc:
+        return _legal_error(exc, rid)
+    try:
         branch = create_branch(
             tenant=tenant,
             code=data["code"],
@@ -78,6 +92,8 @@ def branches(request):
             address=data.get("address", ""),
             make_default=data.get("make_default", False),
         )
+        if legal:
+            branch = update_branch(tenant=tenant, branch=branch, fields=legal)
     except ValueError as exc:
         return Response(
             error_envelope(code="branch_error", message=str(exc), request_id=rid),
@@ -113,8 +129,13 @@ def branch_detail(request, branch_id):
 
     ser = BranchUpdateSerializer(data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
+    fields = dict(ser.validated_data)
     try:
-        branch = update_branch(tenant=tenant, branch=branch, fields=ser.validated_data)
+        fields.update(clean_branch_legal(tenant=tenant, branch=branch, data=fields))
+    except ProfileValidationError as exc:
+        return _legal_error(exc, rid)
+    try:
+        branch = update_branch(tenant=tenant, branch=branch, fields=fields)
     except ValueError as exc:
         return Response(
             error_envelope(code="branch_error", message=str(exc), request_id=rid),

@@ -191,6 +191,8 @@ export type OpsPreviewSession = {
   path: string;
   slug: string;
   token: string;
+  /** One-time cross-subdomain code (null when no `handoff_binding` was sent). */
+  handoff_code: string | null;
   user: {
     id: string;
     username?: string;

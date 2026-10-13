@@ -194,10 +194,13 @@ class DayReportTests(TestCase):
         void_order_line(tenant=self.tenant, line=line, reason="Guest left")
 
         shift = clock_in(tenant=self.tenant, user=self.user, branch=main)
-        StaffShift.objects.filter(pk=shift.pk).update(
-            clocked_in_at=timezone.now() - timedelta(minutes=30)
-        )
         clock_out(tenant=self.tenant, user=self.user)
+        # Keep clock-in "now" (inside today in shop TZ even just after midnight) and move
+        # clock-out 30 min ahead, so the test is time-of-day independent.
+        start = StaffShift.objects.get(pk=shift.pk).clocked_in_at
+        StaffShift.objects.filter(pk=shift.pk).update(
+            clocked_out_at=start + timedelta(minutes=30)
+        )
 
         all_report = build_day_report(tenant=self.tenant)
         self.assertEqual(all_report["closed_invoices"], 2)

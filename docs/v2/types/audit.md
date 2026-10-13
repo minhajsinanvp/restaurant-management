@@ -1,0 +1,38 @@
+# Audit log
+
+Append-only record of money, stock, staff and settings actions. Model: `apps.audit.models.AuditLog`.
+- Fields: `tenant`, `actor`, `action`, `object_type`, `object_id`, `request_id`, `payload`, `created_at`.
+
+## Writing
+- `record_audit(...)` (low level) or `audit_request(request, action=..., object_type=..., object_id=..., payload=..., before=..., after=..., approver=..., only_if_changed=False)`.
+  - `audit_request` takes tenant, actor and request_id from the request.
+  - With `before`/`after` it stores only the changed keys as `payload.changed/before/after`.
+- An approved action stores `payload.approved_by = <manager user id>`. When a manager acts without a PIN, that is their own id.
+
+## Actions written
+| Action | Where | Payload highlights |
+|---|---|---|
+| `order.line.void` | orders services | name, quantity, reason, was_status, approved_by |
+| `order.cancel` | orders services | number, reason, lines[], approved_by |
+| `invoice.pricing` | billing/controls.py | changed, before/after (discount + service charge), approved_by |
+| `invoice.payment` | billing/controls.py | method, amount, tip_amount, reference |
+| `invoice.close` | billing/controls.py | number, total, tax_amount, discount_amount |
+| `catalog.item.update` / `catalog.variant.update` | catalog views | before/after of price, name, active, tax profile, category |
+| `stock.adjust` / `stock.waste` | inventory views | kind, qty_delta / qty, reason, before/after qty_on_hand |
+| `staff.create` / `staff.activate` / `staff.deactivate` / `staff.password_reset` | staff views | login_name, role |
+| `tax_profile.create` / `.update` / `.set_default` | tax views | before/after |
+| `tenant.settings.update` | tenant settings | waiters_can_bill before/after |
+| `tenant.legal_profile.update` | tenant settings (Agent A) | changed |
+| `manager_approval.issued` / `manager_pin.set` | auth views | approved_action, requested_by |
+| `cashdesk.*` | cashdesk | see day-close.md |
+
+## Viewer
+`GET /api/v1/audit/logs/?from=YYYY-MM-DD&to=YYYY-MM-DD&action=&actor=<user id>&page=&page_size=`
+- Needs `Cap.REPORTING_READ` (owner/manager). Scoped to the tenant.
+- Dates are in the tenant timezone.
+- `action` matches exactly, or as a family prefix (`order` matches `order.cancel` and `order.line.void`).
+- `page_size` defaults to 50, max 200.
+- Row: `{ id, created_at, action, actor{id,name,role}|null, approver{id,name,role}|null, object_type, object_id, request_id, payload }`.
+- `meta: { page, page_size, total, actions: [all distinct actions in this shop] }`.
+
+UI: Admin → Reports → **Audit log** (`/admin/audit`). Filters: date, action, staff.

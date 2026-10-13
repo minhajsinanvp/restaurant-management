@@ -55,6 +55,10 @@ class Cap:
     # Billing (invoice create / line / payment / pricing+discount / close / discard).
     BILLING_READ = "billing.read"
     BILLING_WRITE = "billing.write"
+    # Bill history list + credit-note reads (owner / manager / cashier).
+    BILL_HISTORY = "billing.history"
+    # Issue a credit note / refund (also needs Approval.REFUND unless owner/manager).
+    REFUND = "billing.refund"
 
 
 ROLE_MATRIX: dict[str, frozenset[str]] = {
@@ -84,6 +88,8 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.BILLING_READ: FLOOR,
     # Waiter additionally gated by Tenant.waiters_can_bill (billing_permissions).
     Cap.BILLING_WRITE: FLOOR,
+    Cap.BILL_HISTORY: MANAGERS | {R.CASHIER},
+    Cap.REFUND: MANAGERS | {R.CASHIER},
 }
 
 

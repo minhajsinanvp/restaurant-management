@@ -45,34 +45,6 @@ def _tenant_local_today(tenant: Tenant) -> date:
     return timezone.now().astimezone(tz).date()
 
 
-def _next_invoice_number(tenant: Tenant) -> str:
-    """
-    Allocate next number for current financial year: ``2627-0001``.
-
-    Sequence resets each FY. Must run inside ``transaction.atomic``.
-    """
-    today = _tenant_local_today(tenant)
-    fy = financial_year_label(on=today)
-    prefix = f"{fy}-"
-    last = (
-        Invoice.objects.for_tenant(tenant)
-        .select_for_update()
-        .filter(number__startswith=prefix)
-        .order_by("-created_at")
-        .values_list("number", flat=True)
-        .first()
-    )
-    seq = 1
-    if last and last.startswith(prefix):
-        try:
-            seq = int(last[len(prefix) :]) + 1
-        except ValueError:
-            seq = 1
-    # Prefer lexical-safe padding; widen if shop exceeds 9999 in one FY.
-    width = 4 if seq < 10000 else len(str(seq))
-    return f"{prefix}{seq:0{width}d}"
-
-
 def _line_amounts(
     *, quantity: Decimal, unit_price: Decimal, tax_rate: Decimal
 ) -> tuple[Decimal, Decimal, Decimal]:
@@ -109,12 +81,12 @@ def _compute_charge_amount(
 
 
 def recalculate_invoice(invoice: Invoice) -> Invoice:
-    lines = list(invoice.lines.all())
-    subtotal = sum((ln.line_subtotal for ln in lines), Decimal("0"))
-    line_tax_sum = sum((ln.line_tax for ln in lines), Decimal("0"))
-    subtotal = _money(subtotal)
-    line_tax_sum = _money(line_tax_sum)
+    """Recompute discount/service charge, per-line GST and totals (see legal.apply_tax)."""
+    from apps.billing.legal import apply_tax
 
+    subtotal = _money(
+        sum((_money(ln.quantity * ln.unit_price) for ln in invoice.lines.all()), Decimal("0"))
+    )
     discount_amount = _compute_charge_amount(
         charge_type=invoice.discount_type,
         charge_value=invoice.discount_value or Decimal("0"),
@@ -128,30 +100,9 @@ def recalculate_invoice(invoice: Invoice) -> Invoice:
         base=after_discount,
         cap_at_base=False,
     )
-
-    taxable = _money(after_discount + service_amount)
-    if subtotal > 0:
-        rate = line_tax_sum / subtotal
-        tax = _money(taxable * rate)
-    else:
-        tax = Decimal("0.00")
-
-    invoice.subtotal = subtotal
-    invoice.discount_amount = discount_amount
-    invoice.service_charge_amount = service_amount
-    invoice.tax_amount = tax
-    invoice.total = _money(taxable + tax)
-    invoice.save(
-        update_fields=[
-            "subtotal",
-            "discount_amount",
-            "service_charge_amount",
-            "tax_amount",
-            "total",
-            "updated_at",
-        ]
+    return apply_tax(
+        invoice, discount_amount=discount_amount, service_charge_amount=service_amount
     )
-    return invoice
 
 
 @transaction.atomic
@@ -165,10 +116,13 @@ def set_invoice_pricing(
     service_charge_type: str | None = None,
     service_charge_value: Decimal | None = None,
 ) -> Invoice:
+    from apps.billing.locking import assert_open, lock_invoice
+
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
-    if invoice.status != Invoice.Status.OPEN:
-        raise ValueError("Invoice is not open")
+    # Row lock + re-check: a concurrent close must not be followed by a re-price.
+    invoice = lock_invoice(tenant, invoice.pk)
+    assert_open(invoice)
 
     update_fields: list[str] = []
     if discount_type is not None:
@@ -246,10 +200,18 @@ def create_invoice(
         if existing:
             return existing
     branch = branch or ensure_default_branch(tenant=tenant)
+    # Fiscal number is assigned at close (gapless series, invoice-numbering.md);
+    # an open bill carries a provisional OPEN-… reference.
+    from uuid import uuid4
+
+    from apps.fiscal.numbering import provisional_number
+
+    invoice_id = uuid4()
     return Invoice.objects.create(
+        id=invoice_id,
         tenant=tenant,
         branch=branch,
-        number=_next_invoice_number(tenant),
+        number=provisional_number(invoice_id),
         currency_code=currency_code or tenant.currency_code,
         notes=notes,
         client_uuid=client_uuid,
@@ -268,10 +230,13 @@ def add_invoice_line(
     variant: MenuItemVariant | None = None,
     skip_stock_check: bool = False,
 ) -> InvoiceLine:
+    from apps.billing.locking import assert_open, lock_invoice
+
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
-    if invoice.status != Invoice.Status.OPEN:
-        raise ValueError("Invoice is not open")
+    # Row lock + re-check: a line must never land on a bill closed concurrently.
+    invoice = lock_invoice(tenant, invoice.pk)
+    assert_open(invoice)
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item tenant mismatch")
     if variant and variant.item_id != menu_item.id:
@@ -310,6 +275,7 @@ def add_invoice_line(
         line_subtotal=subtotal,
         line_tax=tax,
         line_total=total,
+        hsn_sac_code=menu_item.hsn_sac_code or "996331",
     )
     recalculate_invoice(invoice)
     return line
@@ -334,11 +300,30 @@ def record_payment(
     method: str,
     amount: Decimal,
     reference: str = "",
+    idempotency_key: str = "",
 ) -> Payment:
+    """
+    Lock the invoice row, then re-check status and amount due inside the lock.
+    A repeated ``idempotency_key`` returns the original payment (``payment.replayed``).
+    """
+    from django.db import IntegrityError
+
+    from apps.billing.locking import IdempotencyConflict, assert_open, lock_invoice
+
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
-    if invoice.status != Invoice.Status.OPEN:
-        raise ValueError("Invoice is not open")
+    key = (idempotency_key or "").strip()[:64]
+    invoice = lock_invoice(tenant, invoice.pk)
+    if key:
+        existing = Payment.objects.for_tenant(tenant).filter(idempotency_key=key).first()
+        if existing is not None:
+            if existing.invoice_id != invoice.id:
+                raise IdempotencyConflict(
+                    "This payment key was already used for another bill."
+                )
+            existing.replayed = True
+            return existing
+    assert_open(invoice)
     if amount <= 0:
         raise ValueError("Payment amount must be positive")
     invoice = recalculate_invoice(invoice)
@@ -348,13 +333,26 @@ def record_payment(
         raise ValueError(
             f"Payment {amount} exceeds amount due {due}"
         )
-    return Payment.objects.create(
-        tenant=tenant,
-        invoice=invoice,
-        method=method,
-        amount=amount,
-        reference=reference or "",
-    )
+    try:
+        with transaction.atomic():
+            payment = Payment.objects.create(
+                tenant=tenant,
+                invoice=invoice,
+                method=method,
+                amount=amount,
+                reference=reference or "",
+                idempotency_key=key,
+            )
+    except IntegrityError:
+        if not key:
+            raise
+        payment = Payment.objects.for_tenant(tenant).get(idempotency_key=key)
+        if payment.invoice_id != invoice.id:
+            raise IdempotencyConflict("This payment key was already used for another bill.")
+        payment.replayed = True
+        return payment
+    payment.replayed = False
+    return payment
 
 
 @transaction.atomic
@@ -365,10 +363,22 @@ def close_invoice(
     request_id: str = "",
     deduct_stock: bool = True,
 ) -> Invoice:
+    """
+    Lock the invoice row; re-check inside the lock so stock is deducted exactly once.
+    Closing an already-closed bill is a no-op (``invoice.already_closed``) so offline
+    replays are safe; a VOID bill raises ``InvoiceNotOpen``. The fiscal number is
+    allocated here from the gapless series (invoice-numbering.md).
+    """
+    from apps.billing.locking import assert_open, lock_invoice
+
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
-    if invoice.status != Invoice.Status.OPEN:
-        raise ValueError("Invoice is not open")
+    invoice = lock_invoice(tenant, invoice.pk)
+    if invoice.status == Invoice.Status.CLOSED:
+        invoice.already_closed = True
+        return invoice
+    assert_open(invoice)
+    invoice.already_closed = False
 
     invoice = recalculate_invoice(invoice)
     if not invoice.lines.exists():
@@ -389,9 +399,27 @@ def close_invoice(
                 request_id=request_id,
             )
 
+    from apps.billing.legal import freeze_at_close
+
+    freeze_at_close(invoice)  # supplier snapshot + place of supply + HSN/SAC
+    number_fields: list[str] = []
+    from apps.fiscal.numbering import (
+        invoice_doc_kind,
+        is_provisional_number,
+        next_document_number,
+    )
+
+    if is_provisional_number(invoice.number):
+        doc = next_document_number(
+            tenant=tenant, doc_kind=invoice_doc_kind(invoice), branch=invoice.branch
+        )
+        invoice.number = doc.number
+        invoice.series = doc.series
+        invoice.financial_year = doc.financial_year
+        number_fields = ["number", "series", "financial_year"]
     invoice.status = Invoice.Status.CLOSED
     invoice.closed_at = timezone.now()
-    invoice.save(update_fields=["status", "closed_at", "updated_at"])
+    invoice.save(update_fields=["status", "closed_at", *number_fields, "updated_at"])
     from apps.printjobs.services import enqueue_bill_if_enabled
     from apps.orders.services import try_finalize_order_after_invoice_close
 
@@ -405,11 +433,14 @@ def discard_open_invoice(*, tenant: Tenant, invoice: Invoice) -> Invoice:
     """
     Void an unpaid open invoice and release order lines back to unbilled.
     Used when staff leaves floor before pay — can re-select seats/items.
+    The bill never received a fiscal number (assigned at close), so no gap is created.
     """
+    from apps.billing.locking import assert_open, lock_invoice
+
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
-    if invoice.status != Invoice.Status.OPEN:
-        raise ValueError("Only an open invoice can be discarded")
+    invoice = lock_invoice(tenant, invoice.pk)
+    assert_open(invoice)
     if invoice_amount_paid(invoice) > 0:
         raise ValueError(
             "Invoice has payments — cannot discard; close or refund first"

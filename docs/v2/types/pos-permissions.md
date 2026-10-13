@@ -67,8 +67,10 @@ Roles: `owner`, `manager`, `cashier`, `waiter`, `kitchen`, `staff`.
 | print_jobs | ✓ | ✓ | ✓ | ✓ | | | print-jobs list/retry/agents (staff side) |
 | sync.write | ✓ | ✓ | ✓ | ✓ | | | `sync/transactions/` |
 | kds.read / kds.bump | ✓ | ✓ | ✓ | ✓ | ✓ | | `orders/kds/`, `orders/lines/<id>/status/` |
-| billing.read | ✓ | ✓ | ✓ | ✓ | | | invoices list/detail/receipt |
-| billing.write | ✓ | ✓ | ✓ | ✓* | | | invoice create, add line, payments, pricing (discount / service charge), close, discard, `orders/<id>/bill/` |
+| billing.read | ✓ | ✓ | ✓ | ✓ | | | invoice detail/receipt, credit-note receipt |
+| billing.history | ✓ | ✓ | ✓ | | | | bill history `GET /billing/invoices/`, credit-note list/detail (credit-notes.md) |
+| billing.refund | ✓ | ✓ | ✓ | | | | issue a credit note / refund (+ `Approval.REFUND` for cashier) |
+| billing.write | ✓ | ✓ | ✓ | ✓* | | | invoice create, add line, payments, pricing (discount / service charge), close, discard (+ `Approval.DISCARD_INVOICE`), reprint (+ `Approval.REPRINT`), `orders/<id>/bill/` |
 
 \* waiter only while `Tenant.waiters_can_bill` is true (below).
 

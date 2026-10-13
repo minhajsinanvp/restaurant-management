@@ -26,6 +26,8 @@ type RequestOpts = {
   auth?: boolean;
   slug?: string | null;
   token?: string | null;
+  /** Extra request headers (e.g. `X-Manager-Approval`, see lib/managerApproval.ts). */
+  headers?: Record<string, string>;
   sessionKind?: "admin" | "ops";
 };
 
@@ -73,6 +75,7 @@ async function requestEnvelope<T>(
   const branchId = kind === "admin" ? adminSession.branchId : null;
   if (branchId) headers["X-Branch-Id"] = branchId;
   const authSent = opts.auth !== false && !!token;
+  if (opts.headers) Object.assign(headers, opts.headers);
   if (authSent) {
     headers.Authorization = `Token ${token}`;
   }

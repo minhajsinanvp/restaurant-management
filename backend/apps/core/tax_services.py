@@ -8,6 +8,7 @@ from django.db import transaction
 from apps.core.models import TaxProfile, Tenant
 
 FALLBACK_RATE = Decimal("5.00")
+SPECIFIED_PREMISES_RATE = Decimal("18.00")
 
 DEFAULT_SLABS = (
     ("gst_0", "GST 0%", Decimal("0.00"), False),
@@ -72,16 +73,6 @@ def get_default_tax_profile(tenant: Tenant) -> TaxProfile | None:
     )
 
 
-def tax_amount_halves(tax_amount: Decimal) -> tuple[Decimal, Decimal]:
-    """Split combined tax ₹ into CGST + SGST (odd paisa on SGST)."""
-    from decimal import ROUND_HALF_UP
-
-    half = (tax_amount / Decimal("2")).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    return half, tax_amount - half
-
-
 def _money(value: Decimal) -> Decimal:
     from decimal import ROUND_HALF_UP
 
@@ -90,60 +81,41 @@ def _money(value: Decimal) -> Decimal:
 
 def invoice_tax_display(*, tenant: Tenant, invoice) -> dict:
     """
-    India GST bill closing lines (like cafe thermal receipt):
+    Legacy summary keys for the POS bill panel + print agent, derived from the
+    per-line GST stored by ``apps.billing.legal.apply_tax`` (never re-computed here).
 
-    Taxable value · GST total · SGST (x%) · CGST (x%) · Net
-
-    Rates = half of combined GST % (default profile or weighted from lines).
+    ``gst_rate_percent`` is the single rate when all taxed lines share one, else the
+    taxable-weighted average (display only — use the per-rate summary for returns).
     """
-    tax_amount = invoice.tax_amount or Decimal("0")
-    subtotal = invoice.subtotal or Decimal("0")
-    discount = getattr(invoice, "discount_amount", None) or Decimal("0")
-    service = getattr(invoice, "service_charge_amount", None) or Decimal("0")
-    taxable = _money(subtotal - discount + service)
-
-    profile = get_default_tax_profile(tenant)
-    split = bool(profile and profile.split_halves)
-    if not split:
-        split = (tenant.currency_code or "INR").upper() == "INR"
-
-    # Combined GST %: prefer weighted line rates, else default profile
-    gst_rate = Decimal("0")
     lines = list(invoice.lines.all()) if hasattr(invoice, "lines") else []
-    line_sub = sum((ln.line_subtotal for ln in lines), Decimal("0"))
-    if line_sub > 0 and lines:
-        weighted = sum(
-            (ln.line_subtotal * (ln.tax_rate or Decimal("0")) for ln in lines),
-            Decimal("0"),
-        )
-        gst_rate = _money(weighted / line_sub)
-    elif profile:
-        gst_rate = profile.rate_percent
-    elif taxable > 0 and tax_amount > 0:
-        gst_rate = _money(tax_amount / taxable * Decimal("100"))
+    tax_amount = invoice.tax_amount or Decimal("0")
+    taxable = _money(sum((ln.taxable_value for ln in lines), Decimal("0")))
+    cgst = _money(sum((ln.cgst_amount for ln in lines), Decimal("0")))
+    sgst = _money(sum((ln.sgst_amount for ln in lines), Decimal("0")))
+    igst = _money(sum((ln.igst_amount for ln in lines), Decimal("0")))
 
-    half_rate = _money(gst_rate / Decimal("2")) if gst_rate else Decimal("0.00")
+    taxed = [ln for ln in lines if ln.line_tax and ln.line_tax > 0]
+    rates = {ln.tax_rate for ln in taxed}
+    if len(rates) == 1:
+        gst_rate = _money(next(iter(rates)))
+    elif taxed:
+        base = sum((ln.taxable_value for ln in taxed), Decimal("0"))
+        weighted = sum((ln.taxable_value * ln.tax_rate for ln in taxed), Decimal("0"))
+        gst_rate = _money(weighted / base) if base > 0 else Decimal("0.00")
+    else:
+        gst_rate = Decimal("0.00")
 
-    if split:
-        cgst, sgst = tax_amount_halves(tax_amount)
-        return {
-            "tax_split_halves": True,
-            "taxable_value": taxable,
-            "gst_rate_percent": gst_rate,
-            "cgst_rate_percent": half_rate,
-            "sgst_rate_percent": half_rate,
-            "cgst_amount": cgst,
-            "sgst_amount": sgst,
-            "gst_total": tax_amount,
-        }
+    split = (cgst > 0 or sgst > 0) and igst == 0
+    half_rate = _money(gst_rate / Decimal("2")) if split else None
     return {
-        "tax_split_halves": False,
+        "tax_split_halves": split,
         "taxable_value": taxable,
         "gst_rate_percent": gst_rate,
-        "cgst_rate_percent": None,
-        "sgst_rate_percent": None,
-        "cgst_amount": None,
-        "sgst_amount": None,
+        "cgst_rate_percent": half_rate,
+        "sgst_rate_percent": half_rate,
+        "cgst_amount": cgst if split else None,
+        "sgst_amount": sgst if split else None,
+        "igst_amount": igst,
         "gst_total": tax_amount,
     }
 
@@ -157,7 +129,8 @@ def resolve_tax_rate(
     """
     Resolve combined GST % for an invoice line.
 
-    Explicit tax_rate wins; then item profile; then tenant default; else 5%.
+    Explicit tax_rate wins; then item profile; then 18% when the shop is in
+    specified premises; then tenant default; else 5%.
     """
     if tax_rate is not None:
         return tax_rate
@@ -173,6 +146,9 @@ def resolve_tax_rate(
             ).first()
             if p:
                 return p.rate_percent
+    if getattr(tenant, "tax_regime", "") == "specified_premises":
+        # Restaurant service in specified premises is 18% (with ITC).
+        return SPECIFIED_PREMISES_RATE
     default = get_default_tax_profile(tenant)
     if default:
         return default.rate_percent

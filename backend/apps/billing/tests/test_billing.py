@@ -95,10 +95,22 @@ class BillingTests(TestCase):
 
         today = _tenant_local_today(self.tenant)
         fy = financial_year_label(on=today)
+        # Open bills carry a provisional reference; the fiscal number comes at close
+        # (gapless series — docs/v2/types/invoice-numbering.md).
         a = create_invoice(tenant=self.tenant)
         b = create_invoice(tenant=self.tenant)
-        self.assertEqual(a.number, f"{fy}-0001")
-        self.assertEqual(b.number, f"{fy}-0002")
+        self.assertTrue(a.number.startswith("OPEN-"))
+        for inv in (b, a):  # close order decides the number, not create order
+            add_invoice_line(
+                tenant=self.tenant, invoice=inv, menu_item=self.biryani, quantity=Decimal("1")
+            )
+            inv.refresh_from_db()
+            record_payment(tenant=self.tenant, invoice=inv, method="cash", amount=inv.total)
+            close_invoice(tenant=self.tenant, invoice=inv)
+            inv.refresh_from_db()
+        self.assertEqual(b.number, f"{fy}-0001")
+        self.assertEqual(a.number, f"{fy}-0002")
+        self.assertEqual(a.financial_year, fy)
 
         self.assertEqual(financial_year_label(on=date(2026, 9, 8)), "2627")
         self.assertEqual(financial_year_label(on=date(2026, 3, 15)), "2526")
@@ -180,6 +192,7 @@ class BillingTests(TestCase):
             tenant=self.tenant, invoice=inv, method="cash", amount=inv.total
         )
         close_invoice(tenant=self.tenant, invoice=inv)
+        inv.refresh_from_db()
         token = Token.objects.create(user=self.user)
         res = self.client.get(
             f"/api/v1/billing/invoices/{inv.id}/receipt/",
@@ -254,11 +267,13 @@ class BillingTests(TestCase):
             service_charge_value=Decimal("5"),
         )
         inv.refresh_from_db()
-        # disc 44 → 396; SC 5% = 19.80; taxable 415.80; tax 20.79; total 436.59
+        # disc 44 → 396; SC 5% = 19.80; taxable 415.80; CGST=SGST=10.40 (per line,
+        # ROUND_HALF_UP) → tax 20.80; exact 436.60 → grand total 437 (round-off +0.40)
         self.assertEqual(inv.discount_amount, Decimal("44.00"))
         self.assertEqual(inv.service_charge_amount, Decimal("19.80"))
-        self.assertEqual(inv.tax_amount, Decimal("20.79"))
-        self.assertEqual(inv.total, Decimal("436.59"))
+        self.assertEqual(inv.tax_amount, Decimal("20.80"))
+        self.assertEqual(inv.round_off, Decimal("0.40"))
+        self.assertEqual(inv.total, Decimal("437.00"))
         self.assertEqual(inv.discount_reason, "loyalty")
 
     def test_pricing_api_and_refuse_below_paid(self):

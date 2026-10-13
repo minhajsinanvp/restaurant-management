@@ -17,10 +17,11 @@ import { AdminIcon } from "@/components/admin/AdminIcon";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
 import { useHostShopGate } from "@/lib/useHostShopGate";
+import { createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
-  consumeSessionHandoff,
   isTenantHost,
   redirectToTenantApp,
+  tenantOrigin,
   tenantSlugFromHost,
 } from "@/lib/tenantHost";
 
@@ -46,15 +47,21 @@ export default function LoginPage() {
       setHideShopCode(true);
     }
 
-    const handoff = consumeSessionHandoff();
-    if (handoff) {
-      setSession(handoff.slug, handoff.token, handoff.user as AdminUser);
-      if (handoff.branchId) setBranchId(handoff.branchId);
-      router.replace("/admin");
-      return;
-    }
-
-    if (getSession().token) router.replace("/admin");
+    // One-time handoff code (#mmcode=): strip from URL, redeem, role-check, then store.
+    void redeemHandoffArrival("admin").then((handoff) => {
+      if (handoff.status === "ok") {
+        const s = handoff.session;
+        setSession(s.slug, s.token, s.user as AdminUser);
+        if (s.branchId) setBranchId(s.branchId);
+        router.replace("/admin");
+        return;
+      }
+      if (handoff.status === "error") {
+        setError(handoff.message);
+        return;
+      }
+      if (getSession().token) router.replace("/admin");
+    });
     const q = new URLSearchParams(window.location.search);
     const qSlug = q.get("slug");
     const qUser = q.get("username") || q.get("email");
@@ -97,16 +104,15 @@ export default function LoginPage() {
         /* middleware picks default branch without header */
       }
 
-      if (
-        !isTenantHost() &&
-        redirectToTenantApp(shop, "/admin/login", {
+      if (!isTenantHost() && tenantOrigin(shop)) {
+        // Cafe subdomain: hand the session over with a one-time code, never the token.
+        const code = await createHandoffCode({
           slug: shop,
           token: data.token,
-          user: data.user,
+          surface: "admin",
           branchId,
-        })
-      ) {
-        return;
+        }).catch(() => null);
+        if (redirectToTenantApp(shop, "/admin/login", code)) return;
       }
       router.replace("/admin");
     } catch (err) {

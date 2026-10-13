@@ -1,0 +1,195 @@
+"""GST tax engine — pure maths, no DB. Contract: docs/v2/types/billing.md § Tax maths.
+
+1. Each line: ``line_subtotal = qty × unit_price`` (2 dp, ROUND_HALF_UP).
+2. Bill discount is allocated to lines in proportion to ``line_subtotal``; the
+   service charge (taxable at the line's own rate) in proportion to the
+   post-discount value. Allocations are exact to the paisa (remainder paise go to
+   the largest lines first, ties by position).
+3. ``taxable_value = line_subtotal − discount share + service share``.
+4. Intra-state: CGST = SGST = round(taxable × rate/2 %). Inter-state: IGST =
+   round(taxable × rate %). Non-GST currency: a single tax = round(taxable × rate %).
+   Composition: no tax at all.
+5. Invoice totals are sums of the lines, so the per-rate summary reconciles exactly.
+6. ``round_off`` = grand total rounded to the nearest rupee − exact total.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+
+ZERO = Decimal("0.00")
+TWOPLACES = Decimal("0.01")
+HUNDRED = Decimal("100")
+
+
+def money(value: Decimal) -> Decimal:
+    return Decimal(value).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+
+
+def allocate(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Split ``amount`` (2 dp) across ``weights`` proportionally; shares sum exactly."""
+    amount = money(amount)
+    n = len(weights)
+    if n == 0:
+        return []
+    total_w = sum(weights, Decimal("0"))
+    if amount == 0 or total_w <= 0:
+        return [ZERO for _ in weights]
+    # Work in paise; floor each share then hand out the remainder.
+    paise_total = int((amount * 100).to_integral_value())
+    raw = [Decimal(paise_total) * w / total_w for w in weights]
+    floors = [int(r) for r in raw]  # weights ≥ 0 so int() floors
+    remainder = paise_total - sum(floors)
+    order = sorted(range(n), key=lambda i: (-(raw[i] - floors[i]), -weights[i], i))
+    for i in order[:remainder]:
+        floors[i] += 1
+    return [(Decimal(p) / 100).quantize(TWOPLACES) for p in floors]
+
+
+@dataclass
+class LineInput:
+    subtotal: Decimal  # qty × unit_price, 2 dp
+    rate: Decimal  # combined GST %, e.g. 5.00
+
+
+@dataclass
+class LineTax:
+    subtotal: Decimal
+    rate: Decimal
+    discount_share: Decimal
+    service_share: Decimal
+    taxable_value: Decimal
+    cgst_rate: Decimal = ZERO
+    sgst_rate: Decimal = ZERO
+    igst_rate: Decimal = ZERO
+    cgst_amount: Decimal = ZERO
+    sgst_amount: Decimal = ZERO
+    igst_amount: Decimal = ZERO
+    other_tax: Decimal = ZERO  # non-GST (VAT) countries
+
+    @property
+    def tax(self) -> Decimal:
+        return self.cgst_amount + self.sgst_amount + self.igst_amount + self.other_tax
+
+    @property
+    def total(self) -> Decimal:
+        return self.taxable_value + self.tax
+
+
+@dataclass
+class BillTax:
+    lines: list[LineTax] = field(default_factory=list)
+    subtotal: Decimal = ZERO
+    discount_amount: Decimal = ZERO
+    service_charge_amount: Decimal = ZERO
+    taxable_value: Decimal = ZERO
+    cgst_amount: Decimal = ZERO
+    sgst_amount: Decimal = ZERO
+    igst_amount: Decimal = ZERO
+    tax_amount: Decimal = ZERO
+    exact_total: Decimal = ZERO
+    round_off: Decimal = ZERO
+    total: Decimal = ZERO
+
+
+def round_to_rupee(value: Decimal) -> Decimal:
+    return Decimal(value).quantize(Decimal("1"), rounding=ROUND_HALF_UP).quantize(TWOPLACES)
+
+
+def compute_bill(
+    *,
+    lines: list[LineInput],
+    discount_amount: Decimal,
+    service_charge_amount: Decimal,
+    inter_state: bool = False,
+    collect_tax: bool = True,
+    gst: bool = True,
+    round_total: bool = True,
+) -> BillTax:
+    subtotals = [money(ln.subtotal) for ln in lines]
+    subtotal = money(sum(subtotals, Decimal("0")))
+    discount_amount = min(money(discount_amount), subtotal) if subtotal > 0 else ZERO
+    service_charge_amount = money(service_charge_amount) if subtotal > 0 else ZERO
+
+    disc_shares = allocate(discount_amount, subtotals)
+    after_disc = [s - d for s, d in zip(subtotals, disc_shares)]
+    svc_shares = allocate(service_charge_amount, after_disc)
+    # Nothing left after discount (100 % off) → no base to carry a service charge;
+    # keep the header equal to Σ line shares so totals reconcile.
+    service_charge_amount = money(sum(svc_shares, Decimal("0")))
+
+    out: list[LineTax] = []
+    for ln, sub, d, s in zip(lines, subtotals, disc_shares, svc_shares):
+        taxable = money(sub - d + s)
+        rate = Decimal(ln.rate or 0)
+        lt = LineTax(
+            subtotal=sub,
+            rate=rate,
+            discount_share=d,
+            service_share=s,
+            taxable_value=taxable,
+        )
+        if collect_tax and rate > 0:
+            if not gst:
+                lt.other_tax = money(taxable * rate / HUNDRED)
+            elif inter_state:
+                lt.igst_rate = rate
+                lt.igst_amount = money(taxable * rate / HUNDRED)
+            else:
+                half = rate / 2
+                lt.cgst_rate = half
+                lt.sgst_rate = half
+                lt.cgst_amount = money(taxable * half / HUNDRED)
+                lt.sgst_amount = lt.cgst_amount
+        out.append(lt)
+
+    bill = BillTax(lines=out)
+    bill.subtotal = subtotal
+    bill.discount_amount = discount_amount
+    bill.service_charge_amount = service_charge_amount
+    bill.taxable_value = money(sum((x.taxable_value for x in out), Decimal("0")))
+    bill.cgst_amount = money(sum((x.cgst_amount for x in out), Decimal("0")))
+    bill.sgst_amount = money(sum((x.sgst_amount for x in out), Decimal("0")))
+    bill.igst_amount = money(sum((x.igst_amount for x in out), Decimal("0")))
+    bill.tax_amount = money(sum((x.tax for x in out), Decimal("0")))
+    bill.exact_total = money(bill.taxable_value + bill.tax_amount)
+    bill.total = round_to_rupee(bill.exact_total) if round_total else bill.exact_total
+    bill.round_off = money(bill.total - bill.exact_total)
+    return bill
+
+
+def rate_summary(lines) -> list[dict]:
+    """Per-rate table from stored lines (objects with taxable_value, tax_rate, cgst_* …).
+
+    Each row: rate, taxable_value, cgst_rate, cgst_amount, sgst_rate, sgst_amount,
+    igst_rate, igst_amount, tax_amount — sums of the lines, so it reconciles exactly.
+    """
+    rows: dict[Decimal, dict] = {}
+    for ln in lines:
+        rate = Decimal(ln.tax_rate or 0).quantize(TWOPLACES)
+        row = rows.setdefault(
+            rate,
+            {
+                "rate": rate,
+                "taxable_value": ZERO,
+                "cgst_rate": ZERO,
+                "cgst_amount": ZERO,
+                "sgst_rate": ZERO,
+                "sgst_amount": ZERO,
+                "igst_rate": ZERO,
+                "igst_amount": ZERO,
+                "tax_amount": ZERO,
+            },
+        )
+        row["taxable_value"] += ln.taxable_value
+        row["cgst_amount"] += ln.cgst_amount
+        row["sgst_amount"] += ln.sgst_amount
+        row["igst_amount"] += ln.igst_amount
+        row["tax_amount"] += ln.line_tax
+        if ln.cgst_rate:
+            row["cgst_rate"] = Decimal(ln.cgst_rate)
+        if ln.sgst_rate:
+            row["sgst_rate"] = Decimal(ln.sgst_rate)
+        if ln.igst_rate:
+            row["igst_rate"] = Decimal(ln.igst_rate)
+    return [rows[k] for k in sorted(rows)]

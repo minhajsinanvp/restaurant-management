@@ -85,4 +85,16 @@ export type Invoice = {
   amount_paid?: string;
   amount_due?: string;
   payments?: InvoicePayment[];
+  /** GST bill fields (billing.md) */
+  currency_code?: string;
+  igst_amount?: string;
+  round_off?: string;
+  document_type?: "tax_invoice" | "bill_of_supply";
+  service_charge_applied?: boolean;
+  service_charge_label?: string;
+  buyer_name?: string;
+  buyer_gstin?: string;
+  buyer_address?: string;
+  buyer_phone?: string;
+  place_of_supply_state?: string;
 };

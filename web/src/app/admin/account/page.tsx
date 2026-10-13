@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { ManagerPinSettings } from "@/components/ManagerPinSettings";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -124,6 +125,11 @@ export default function AccountPage() {
           </div>
         </form>
       </section>
+      <ManagerPinSettings
+        api={api}
+        role={session.user?.role}
+        className="panel admin-settings-section"
+      />
     </AdminShell>
   );
 }

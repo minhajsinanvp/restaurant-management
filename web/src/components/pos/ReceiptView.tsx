@@ -1,0 +1,278 @@
+"use client";
+
+import { QrCode } from "@/components/QrCode";
+import { formatAmount, formatCurrency, type Receipt } from "@/lib/receipt";
+
+import "@/styles/receipt.css";
+
+export type Paper = "58" | "80";
+
+/** "5.00" → "5", "2.50" → "2.5" */
+function pct(v: string | null | undefined): string {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : "0";
+}
+
+function qty(v: string): string {
+  const n = Number(v);
+  return Number.isFinite(n) ? String(n) : v;
+}
+
+/**
+ * Printable GST bill (Tax Invoice / Bill of Supply) rendered ONLY from the server
+ * receipt payload (docs/v2/types/receipt.md) — no client-side tax maths.
+ */
+export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) {
+  const cur = r.currency_code || "INR";
+  const money = (v: string | number | null | undefined) => formatCurrency(v, cur);
+  const isBos = r.document_type === "bill_of_supply";
+  const showIgst = r.inter_state || Number(r.igst_total) > 0;
+  const discount = Number(r.discount_amount || 0);
+  const roundOff = Number(r.round_off || 0);
+
+  return (
+    <article className={`rcpt rcpt-${paper}`} aria-label={r.is_provisional ? r.document_title : `${r.document_title} ${r.invoice_number}`}>
+      {r.is_duplicate ? <div className="rcpt-duplicate">DUPLICATE</div> : null}
+      {r.status === "void" ? <div className="rcpt-duplicate">VOID</div> : null}
+
+      <header className="rcpt-head">
+        <h1>{r.supplier.trade_name}</h1>
+        {r.supplier.legal_name && r.supplier.legal_name !== r.supplier.trade_name ? (
+          <p>{r.supplier.legal_name}</p>
+        ) : null}
+        {r.supplier.branch_name ? <p>{r.supplier.branch_name}</p> : null}
+        {r.supplier.address_lines.map((ln) => (
+          <p key={ln}>{ln}</p>
+        ))}
+        {r.supplier.state_name ? (
+          <p>
+            State: {r.supplier.state_name} ({r.supplier.state_code})
+          </p>
+        ) : null}
+        {r.supplier.phone ? <p>Ph: {r.supplier.phone}</p> : null}
+        {r.supplier.gstin ? <p className="rcpt-strong">GSTIN: {r.supplier.gstin}</p> : null}
+      </header>
+
+      <div className="rcpt-title">{r.document_title}</div>
+
+      <dl className="rcpt-meta">
+        <div>
+          <dt>Bill No</dt>
+          <dd>{r.is_provisional ? "Draft (numbered at payment)" : r.invoice_number}</dd>
+        </div>
+        <div>
+          <dt>Date</dt>
+          <dd>{r.issued_at_local}</dd>
+        </div>
+        {r.table_label ? (
+          <div>
+            <dt>Table</dt>
+            <dd>{r.table_label}</dd>
+          </div>
+        ) : null}
+        {r.order_number ? (
+          <div>
+            <dt>Order</dt>
+            <dd>{r.order_number}</dd>
+          </div>
+        ) : null}
+        {r.place_of_supply ? (
+          <div>
+            <dt>Place of supply</dt>
+            <dd>
+              {r.place_of_supply.state_name} ({r.place_of_supply.state_code})
+            </dd>
+          </div>
+        ) : null}
+        {r.status === "open" ? (
+          <div>
+            <dt>Status</dt>
+            <dd>Payment pending</dd>
+          </div>
+        ) : null}
+      </dl>
+
+      {r.buyer ? (
+        <section className="rcpt-buyer" aria-label="Billed to">
+          <div className="rcpt-strong">Billed to</div>
+          {r.buyer.name ? <div>{r.buyer.name}</div> : null}
+          {r.buyer.address ? <div>{r.buyer.address}</div> : null}
+          {r.buyer.phone ? <div>Ph: {r.buyer.phone}</div> : null}
+          {r.buyer.gstin ? <div>GSTIN: {r.buyer.gstin}</div> : null}
+        </section>
+      ) : null}
+
+      <table className="rcpt-lines">
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">Qty</th>
+            <th scope="col">Rate</th>
+            <th scope="col">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {r.lines.map((ln, i) => (
+            <tr key={`${ln.name}-${i}`}>
+              <td>
+                {ln.name}
+                <div className="rcpt-sub">
+                  {ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : ""}
+                  {ln.tax_rate != null ? ` · GST ${pct(ln.tax_rate)}%` : ""}
+                </div>
+              </td>
+              <td>{qty(ln.quantity)}</td>
+              <td>{formatAmount(ln.unit_price)}</td>
+              <td>{formatAmount(ln.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="rcpt-totals">
+        <div>
+          <span>Sub total</span>
+          <span>{money(r.subtotal)}</span>
+        </div>
+        {discount > 0 ? (
+          <div>
+            <span>Discount{r.discount_reason ? ` (${r.discount_reason})` : ""}</span>
+            <span>−{money(r.discount_amount)}</span>
+          </div>
+        ) : null}
+        {r.service_charge.applied ? (
+          <div>
+            <span>
+              {r.service_charge.label}
+              {r.service_charge.type === "percent" ? ` @ ${pct(r.service_charge.value)}%` : ""}
+            </span>
+            <span>{money(r.service_charge.amount)}</span>
+          </div>
+        ) : null}
+        {!isBos ? (
+          <div>
+            <span>Taxable value</span>
+            <span>{money(r.taxable_value)}</span>
+          </div>
+        ) : null}
+      </div>
+
+      {!isBos && r.tax_summary.length > 0 ? (
+        <table className="rcpt-tax" aria-label="GST summary">
+          <thead>
+            <tr>
+              <th scope="col">GST</th>
+              <th scope="col">Taxable</th>
+              {showIgst ? (
+                <th scope="col">IGST</th>
+              ) : (
+                <>
+                  <th scope="col">CGST</th>
+                  <th scope="col">SGST</th>
+                </>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {r.tax_summary.map((row) => (
+              <tr key={row.rate}>
+                <td>{pct(row.rate)}%</td>
+                <td>{formatAmount(row.taxable_value)}</td>
+                {showIgst ? (
+                  <td>{formatAmount(row.igst_amount)}</td>
+                ) : (
+                  <>
+                    <td>
+                      {formatAmount(row.cgst_amount)}
+                      <div className="rcpt-sub">@{pct(row.cgst_rate)}%</div>
+                    </td>
+                    <td>
+                      {formatAmount(row.sgst_amount)}
+                      <div className="rcpt-sub">@{pct(row.sgst_rate)}%</div>
+                    </td>
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total</th>
+              <td>{formatAmount(r.taxable_value)}</td>
+              {showIgst ? (
+                <td>{formatAmount(r.igst_total)}</td>
+              ) : (
+                <>
+                  <td>{formatAmount(r.cgst_total)}</td>
+                  <td>{formatAmount(r.sgst_total)}</td>
+                </>
+              )}
+            </tr>
+          </tfoot>
+        </table>
+      ) : null}
+
+      <div className="rcpt-totals">
+        {!isBos && Number(r.tax_amount) > 0 ? (
+          <div>
+            <span>Total GST</span>
+            <span>{money(r.tax_amount)}</span>
+          </div>
+        ) : null}
+        {roundOff !== 0 ? (
+          <div>
+            <span>Round off</span>
+            <span>
+              {roundOff > 0 ? "+" : "−"}
+              {money(Math.abs(roundOff))}
+            </span>
+          </div>
+        ) : null}
+        <div className="rcpt-grand">
+          <span>Grand total</span>
+          <span>{money(r.grand_total)}</span>
+        </div>
+      </div>
+      {r.amount_in_words ? <p className="rcpt-words">{r.amount_in_words}</p> : null}
+
+      {r.payments.length > 0 ? (
+        <div className="rcpt-pays">
+          {r.payments.map((p, i) => (
+            <div key={`${p.method}-${i}`}>
+              <span>
+                Paid · {p.method.toUpperCase()}
+                {p.reference ? ` · ${p.reference}` : ""}
+              </span>
+              <span>{money(p.amount)}</span>
+            </div>
+          ))}
+          {Number(r.amount_due) > 0 ? (
+            <div className="rcpt-strong">
+              <span>Balance due</span>
+              <span>{money(r.amount_due)}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {r.upi_qr ? (
+        <section className="rcpt-upi" aria-label="Pay by UPI">
+          <QrCode
+            value={r.upi_qr.uri}
+            size={paper === "58" ? 132 : 168}
+            label={`UPI QR to pay ${money(r.upi_qr.amount)} to ${r.upi_qr.vpa}`}
+          />
+          <div>Scan to pay {money(r.upi_qr.amount)}</div>
+          <div className="rcpt-sub">UPI: {r.upi_qr.vpa}</div>
+        </section>
+      ) : null}
+
+      <footer className="rcpt-foot">
+        {r.legend ? <p className="rcpt-strong">{r.legend}</p> : null}
+        {!isBos ? <p>Tax payable on reverse charge: No</p> : null}
+        {r.fssai_line ? <p>{r.fssai_line}</p> : null}
+        <p className="rcpt-thanks">{r.footer}</p>
+      </footer>
+    </article>
+  );
+}

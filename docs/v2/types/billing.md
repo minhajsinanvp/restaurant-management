@@ -21,8 +21,14 @@ Invoice {
   subtotal: Decimal           # sum of line nets before tax
   discount_type / discount_value / discount_amount / discount_reason
   service_charge_type / service_charge_value / service_charge_amount
-  tax_amount: Decimal         # on (subtotal − discount + service)
-  total: Decimal              # taxable + tax
+  tax_amount: Decimal         # Σ line GST (CGST+SGST+IGST)
+  round_off: Decimal          # grand total − exact total (signed, INR only)
+  total: Decimal              # taxable + tax + round_off (rupee-rounded grand total)
+  document_type: "tax_invoice" | "bill_of_supply"   # bill_of_supply when the shop is in composition
+  buyer_name / buyer_gstin / buyer_address / buyer_phone: string   # B2B (optional)
+  place_of_supply_state: string   # GST state code; blank = supplier state; frozen at close
+  supplier_snapshot: object   # resolve_supplier() frozen at close (shop-profile.md)
+  reprint_count: int
   notes: string
   closed_at: datetime | null
   created_at / updated_at
@@ -33,16 +39,11 @@ See `docs/v2/types/discounts.md` for pricing math + `POST .../pricing/`.
 
 ## Invoice number (FY series)
 
-Format: `{YY}{YY+1}-{seq:04d}` using **tenant timezone** and **India FY** (1 Apr → 31 Mar).
-
-Examples (Asia/Kolkata):
-
-- 8 Sep 2026 → `2627-0001`, `2627-0002`, …
-- 15 Mar 2027 → still `2627-0xxx` (same FY)
-- 1 Apr 2027 → `2728-0001` (new FY, sequence resets)
-
-Legacy `INV-0001` numbers (if any) stay valid; new creates use FY format only.
-Sequence width grows past 9999 if needed.
+See **invoice-numbering.md**. In short:
+- An open bill's `number` is the provisional `OPEN-<12 hex>`.
+- The fiscal number (`2627-0001`, `BS2627-0001` for a bill of supply, `KOCH-2627-0001` for a branch with its own GSTIN) is assigned at **close** from a gapless, row-locked counter.
+- Discarded bills never take a number.
+- `series` and `financial_year` are filled at close.
 
 ## InvoiceLine
 
@@ -58,12 +59,58 @@ InvoiceLine {
   unit_price: Decimal         # from variant.price or item.base_price
   tax_rate: Decimal           # percent, e.g. 5.00 for 5% GST
   line_subtotal: Decimal      # qty * unit_price
-  line_tax: Decimal
-  line_total: Decimal         # subtotal + tax
+  hsn_sac_code: string        # from MenuItem.hsn_sac_code (default 996331), set on add / at close
+  taxable_value: Decimal      # line_subtotal − discount share + service-charge share
+  cgst_rate / sgst_rate / igst_rate: Decimal
+  cgst_amount / sgst_amount / igst_amount: Decimal
+  line_tax: Decimal           # cgst + sgst + igst (or single VAT for non-INR)
+  line_total: Decimal         # taxable_value + line_tax
 }
 ```
 
 Tax model (India): rate from **TaxProfile** slabs (`docs/v2/types/tax-profile.md`). Line stores resolved `tax_rate` snapshot. Combined % for calc; receipt may split CGST/SGST halves.
+
+## Tax maths (GST) — `apps/billing/tax_engine.py`, `apps/billing/legal.py`
+
+All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pricing, buyer, pay, close).
+1. `line_subtotal = qty × unit_price`; `subtotal = Σ line_subtotal`.
+2. `discount_amount` (percent of subtotal or fixed, capped at subtotal). It is allocated to lines in proportion to `line_subtotal`.
+3. `service_charge_amount` (percent of the post-discount amount, or fixed). It is allocated in proportion to each line's post-discount value and taxed at that line's own rate.
+4. Allocations are exact to the paisa: remainder paise go to the largest fractional share, then the largest line, then by position.
+5. `taxable_value = line_subtotal − discount share + service share`.
+6. Tax per line:
+   - **Intra-state:** `CGST = SGST = round(taxable × rate/2 %)`.
+   - **Inter-state:** used when the place of supply differs from the supplier state. `IGST = round(taxable × rate %)`.
+   - **Non-INR shop:** one tax = `round(taxable × rate %)`, with no GST split and no round-off.
+   - **Composition:** all tax is 0, and `document_type = bill_of_supply`.
+7. Invoice `tax_amount` is the sum of the line amounts, so the per-rate summary reconciles exactly.
+8. `round_off = round(taxable + tax, ₹1) − (taxable + tax)`, and `total` = the rounded value.
+9. Line rate resolution order (tax-profile.md): explicit `tax_rate` → item TaxProfile → 18% for a `specified_premises` shop → tenant default profile → 5%.
+
+**Service charge (CCPA 2022):**
+- Off by default (`service_charge_type = none`).
+- When on, it is labelled "Service charge (voluntary)". `InvoiceSerializer.service_charge_applied` / `service_charge_label` and the receipt's `service_charge.applied` expose this.
+- Removing it (`service_charge_type: "none"`) is always allowed and needs no PIN.
+
+**At close:**
+- `supplier_snapshot` and `place_of_supply_state` are frozen.
+- Blank line `hsn_sac_code` values are filled.
+- After that, the receipt uses only the snapshot.
+
+## Buyer details (B2B)
+
+`POST /api/v1/billing/invoices/<id>/buyer/`. Needs `Cap.BILLING_WRITE` and is an open bill only.
+- Body (all optional, blank clears): `{ buyer_name, buyer_gstin, buyer_address, buyer_phone, place_of_supply_state }`.
+- `buyer_gstin` is validated: format, state and check digit.
+- When `buyer_gstin` is sent without `place_of_supply_state`, the place of supply becomes the GSTIN's state. Clearing the GSTIN resets it to the supplier state.
+- Tax is recalculated. A buyer from another state switches the bill to IGST.
+- Errors:
+  - 400 `validation_error` with `details {field: message}`.
+  - 400 `billing_error` if the new total falls below the amount already paid.
+  - 404 for another shop's bill.
+- Returns the Invoice.
+
+The Invoice API also returns `round_off, document_type, igst_amount, buyer_*, place_of_supply_state, reprint_count`, and per line `hsn_sac_code, taxable_value, cgst/sgst/igst rate+amount`.
 
 ## Payment
 
@@ -99,6 +146,43 @@ Rules:
 POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0  
 (shortcut: pay remaining + close in one tap).
 
+## Locking, idempotency, immutability (Phase 1)
+
+- `record_payment`, `close_invoice` and `discard_open_invoice` re-read the invoice with `select_for_update` and re-check status and amount due **inside the lock**. That means no overpay, no double close, and stock is deducted exactly once.
+- **Payment idempotency:**
+  - Send `idempotency_key` (≤64 chars) in the body or the `Idempotency-Key` header. The POS sends one uuid per payment attempt and reuses it on retry and in the offline outbox.
+  - A repeat returns the original payment: 200, with `meta.replayed=true` and `meta.payment_id`. No new row is created and no audit entry is added. This works even after the bill is closed.
+  - Reusing a key on another bill returns **409 `idempotency_conflict`**.
+  - Every payment response now carries `meta {payment_id, replayed}`.
+- **Closed bills are immutable.** `lines/`, `pricing/`, `buyer/`, `payments/` (new key) and `discard/` on a non-open bill return **409**:
+  - `invoice_closed` for a closed bill. The message points to a credit note.
+  - `invoice_void` for a void bill.
+  - The response carries `details.invoice_status`.
+- **Close is idempotent.** Closing an already-closed bill returns 200 and does nothing, so offline replays are safe. Closing a void bill returns 409 `invoice_void`.
+- **Discard** needs `Approval.DISCARD_INVOICE`. Owners and managers are auto-approved. Anyone else sends `X-Manager-Approval`, or gets 403 `manager_approval_required`. An optional `{reason}` can be sent. Audited as `invoice.discard`.
+
+## Bill history
+
+`GET /api/v1/billing/invoices/?status=&from=&to=&q=&branch=&limit=&offset=` needs `Cap.BILL_HISTORY` (owner, manager, cashier).
+- `status`: one status or a comma-separated list.
+- `from` / `to`: `YYYY-MM-DD` in the shop timezone, applied to `closed_at`, or to `created_at` for bills that aren't closed.
+- `q`: matches the number or the buyer's name, phone or GSTIN.
+- `branch`: a branch id.
+- Results are newest first.
+- `limit` defaults to 50 (max 200).
+- `data` is still a list. Paging info is in `meta {count, limit, offset, next_offset}`.
+
+## Reprint
+
+`POST /api/v1/billing/invoices/<id>/reprint/` needs `Cap.BILLING_WRITE` plus `Approval.REPRINT` (owners and managers are auto-approved).
+- Closed bills only. Otherwise 409 `invoice_not_closed`.
+- `reprint_count += 1`, so the receipt shows `is_duplicate` and prints "DUPLICATE".
+- Audited as `invoice.reprint`.
+- Enqueues a bill print job when `print_bill_on_close` is on.
+- Returns the receipt payload, with `meta {print_job_id, reprint_count}`.
+
+Refunds and corrections go through credit notes. See **credit-notes.md**.
+
 ## API (this slice)
 
 - `POST /api/v1/billing/invoices/` — create open invoice (+ optional lines)
@@ -108,6 +192,8 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
 - `POST /api/v1/billing/invoices/<id>/payments/` — record payment
 - `POST /api/v1/billing/invoices/<id>/pricing/` — discount + service charge (open only)
 - `POST /api/v1/billing/invoices/<id>/close/` — close, deduct stock via recipes
+- `POST /api/v1/billing/invoices/<id>/buyer/` — B2B buyer details + place of supply (open only)
+- `GET  /api/v1/billing/invoices/<id>/receipt/` — GST receipt payload (receipt.md)
 - `POST /api/v1/billing/invoices/<id>/discard/` — void unpaid open bill
 
 ## Close behaviour

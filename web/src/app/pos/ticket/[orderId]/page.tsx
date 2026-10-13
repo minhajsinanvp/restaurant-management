@@ -7,6 +7,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosThumb } from "@/components/pos/PosThumb";
+import { BillSummary } from "@/components/pos/BillSummary";
+import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
+import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import { displayBillNumber, formatCurrency, isProvisionalNumber } from "@/lib/receipt";
+import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
+import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { categorySampleUrl, resolveMediaUrl } from "@/lib/pos/mediaUrl";
@@ -17,6 +23,12 @@ import {
 } from "@/lib/pos/offline/invoiceResolved";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
+import {
+  invoiceLockedMessage,
+  isInvoiceLocked,
+  paymentAttemptKey,
+  settlePaymentAttempt,
+} from "@/lib/pos/payments";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type {
   CatalogCategory,
@@ -31,6 +43,16 @@ type MenuVariant = MenuItem["variants"][number];
 function lineHasInvoice(line: { invoice?: string | null }): boolean {
   return Boolean(line.invoice);
 }
+
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  open: "Open",
+  in_kitchen: "In kitchen",
+  ready: "Ready",
+  served: "Served",
+  billed: "Billed",
+  closed: "Closed",
+  cancelled: "Cancelled",
+};
 
 export default function TicketPage() {
   const params = useParams<{ orderId: string }>();
@@ -58,6 +80,9 @@ export default function TicketPage() {
     null,
   );
   const [voidReason, setVoidReason] = useState("");
+  const [cancelSheetOpen, setCancelSheetOpen] = useState(false);
+  /** In-app confirm for leaving with an open bill (replaces window.confirm). */
+  const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "discard">(null);
   const [discType, setDiscType] = useState<"none" | "percent" | "fixed">("none");
   const [discValue, setDiscValue] = useState("");
   const [discReason, setDiscReason] = useState("");
@@ -117,8 +142,8 @@ export default function TicketPage() {
           syncPricingForm(inv);
           setNote(
             unbilled.length > 0
-              ? `Open bill ${inv.number} — pay & close, then bill remaining ${unbilled.length} item(s)`
-              : `Open bill ${inv.number} — pay & close to finish`,
+              ? `Open bill — pay & close, then bill remaining ${unbilled.length} item(s)`
+              : "Open bill — pay & close to finish",
           );
         } else if (unbilled.length === 0) {
           setInvoice(inv);
@@ -177,7 +202,7 @@ export default function TicketPage() {
       });
       void refreshInvoice(detail.invoiceId)
         .then((inv) => {
-          setNote(`Bill synced — ${inv.number}`);
+          setNote(`Bill synced — ${displayBillNumber(inv.number)}`);
         })
         .catch(() => {
           /* still offline after path rewrite */
@@ -187,6 +212,10 @@ export default function TicketPage() {
     window.addEventListener(INVOICE_RESOLVED_EVENT, onResolved);
     return () => window.removeEventListener(INVOICE_RESOLVED_EVENT, onResolved);
   }, [load, orderId]);
+
+  // Tenant currency (never a hardcoded symbol): bill first, then the menu.
+  const currency = invoice?.currency_code || menu[0]?.currency_code || "INR";
+  const money = useCallback((v: string | number | null | undefined) => formatCurrency(v, currency), [currency]);
 
   const lineTotal = useMemo(() => {
     if (!order) return "0.00";
@@ -402,14 +431,14 @@ export default function TicketPage() {
   }, [pickItem, pickQtys]);
 
   function priceHint(item: MenuItem): string {
-    if (item.variants.length === 0) return `₹${item.base_price}`;
+    if (item.variants.length === 0) return money(item.base_price);
     if (item.variants.length === 1) {
-      return `₹${item.variants[0].price} · ${item.variants[0].name}`;
+      return `${money(item.variants[0].price)} · ${item.variants[0].name}`;
     }
     const prices = item.variants.map((v) => Number(v.price));
-    const lo = Math.min(...prices).toFixed(2);
-    const hi = Math.max(...prices).toFixed(2);
-    return lo === hi ? `₹${lo}` : `₹${lo}–${hi}`;
+    const lo = Math.min(...prices);
+    const hi = Math.max(...prices);
+    return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`;
   }
 
   async function sendKitchen() {
@@ -440,22 +469,28 @@ export default function TicketPage() {
     }
   }
 
-  async function cancelTicket() {
+  function cancelTicket() {
     if (!order) return;
-    const msg = isTakeaway
-      ? `Cancel ${order.number}?`
-      : `Cancel ${order.number}? Table will free.`;
-    if (!window.confirm(msg)) return;
+    setCancelSheetOpen(true);
+  }
+
+  async function confirmCancelTicket(reason: string) {
+    if (!order) return;
     setBusy(true);
     setError(null);
     try {
-      await api<Order>(`/orders/${order.id}/cancel/`, {
-        method: "POST",
-        body: {},
-      });
+      // Fired orders need a manager PIN (manager-approval.md).
+      await withManagerApproval(
+        "cancel_order",
+        (headers) =>
+          api<Order>(`/orders/${order.id}/cancel/`, { method: "POST", body: { reason }, headers }),
+        { description: `Cancel ${order.number} · ${reason}` },
+      );
+      setCancelSheetOpen(false);
       setNote("Order cancelled");
       window.setTimeout(() => router.push("/pos/floor"), 700);
     } catch (err) {
+      if (isApprovalCancelled(err)) return;
       setError(err instanceof ApiError ? err.message : "Cancel failed");
     } finally {
       setBusy(false);
@@ -486,15 +521,19 @@ export default function TicketPage() {
       if (scType !== "none") {
         body.service_charge_value = scValue.trim() || "0";
       }
-      const inv = await api<Invoice>(`/billing/invoices/${invoice.id}/pricing/`, {
-        method: "POST",
-        body,
-      });
+      // Adding/increasing a discount needs a manager PIN; removing does not.
+      const inv = await withManagerApproval(
+        "discount",
+        (headers) =>
+          api<Invoice>(`/billing/invoices/${invoice.id}/pricing/`, { method: "POST", body, headers }),
+        { description: `Discount on ${isProvisionalNumber(invoice.number) ? "open bill" : invoice.number}${discReason.trim() ? ` · ${discReason.trim()}` : ""}` },
+      );
       setInvoice(inv);
       setPayAmount(inv.amount_due ?? inv.total);
       syncPricingForm(inv);
-      setNote(`Pricing updated — due ₹${inv.amount_due ?? inv.total}`);
+      setNote(`Pricing updated — due ${formatCurrency(inv.amount_due ?? inv.total, inv.currency_code || currency)}`);
     } catch (err) {
+      if (isApprovalCancelled(err)) return;
       setError(err instanceof ApiError ? err.message : "Pricing update failed");
     } finally {
       setBusy(false);
@@ -535,8 +574,11 @@ export default function TicketPage() {
         (s, l) => s + Number(l.quantity) * Number(l.unit_price),
         0,
       );
+      // Offline ESTIMATE only (default 5%, rupee-rounded like the server); the real GST
+      // bill replaces it as soon as the queued order.bill syncs.
       const tax = Math.round(subtotal * 0.05 * 100) / 100;
-      const total = Math.round((subtotal + tax) * 100) / 100;
+      const exact = Math.round((subtotal + tax) * 100) / 100;
+      const total = Math.round(exact);
       const provisional: Invoice = {
         id: client_uuid,
         number: "OFFLINE",
@@ -544,6 +586,7 @@ export default function TicketPage() {
         subtotal: subtotal.toFixed(2),
         tax_amount: tax.toFixed(2),
         total: total.toFixed(2),
+        round_off: (total - exact).toFixed(2),
         amount_paid: "0.00",
         amount_due: total.toFixed(2),
         payments: [],
@@ -636,6 +679,8 @@ export default function TicketPage() {
       if (!(amount > 0) || amount > due + 1e-9) {
         throw new Error(`Enter amount between 0.01 and ${due.toFixed(2)}`);
       }
+      // Same key on retry of this attempt → server never records it twice.
+      const payKey = paymentAttemptKey(invoice.id, payMethod, amount.toFixed(2));
       const result = await mutateOrQueue({
         path: `/billing/invoices/${invoice.id}/payments/`,
         method: "POST",
@@ -643,9 +688,12 @@ export default function TicketPage() {
           method: payMethod,
           amount: amount.toFixed(2),
           reference: payMethod === "upi" ? upiRef.trim() : "",
+          idempotency_key: payKey,
         },
         kind: "billing.pay",
+        client_uuid: payKey,
       });
+      settlePaymentAttempt(invoice.id, payMethod, amount.toFixed(2));
       if ("queued" in result && result.queued) {
         setNote("Offline — payment queued. Syncs when online.");
         return;
@@ -655,9 +703,14 @@ export default function TicketPage() {
       setNote(
         left <= 0
           ? "Fully paid — tap Close bill"
-          : `Paid · due ₹${left.toFixed(2)}`,
+          : `Paid · due ${money(left)}`,
       );
     } catch (err) {
+      if (isInvoiceLocked(err)) {
+        setError(invoiceLockedMessage(err));
+        if (invoice) void refreshInvoice(invoice.id).catch(() => undefined);
+        return;
+      }
       setError(err instanceof ApiError ? err.message : "Payment failed");
     } finally {
       setBusy(false);
@@ -716,6 +769,7 @@ export default function TicketPage() {
     try {
       const due = Number(invoice.amount_due ?? invoice.total);
       if (due > 0) {
+        const payKey = paymentAttemptKey(invoice.id, payMethod, due.toFixed(2));
         const pay = await mutateOrQueue({
           path: `/billing/invoices/${invoice.id}/payments/`,
           method: "POST",
@@ -723,9 +777,12 @@ export default function TicketPage() {
             method: payMethod,
             amount: due.toFixed(2),
             reference: payMethod === "upi" ? upiRef.trim() : "",
+            idempotency_key: payKey,
           },
           kind: "billing.pay",
+          client_uuid: payKey,
         });
+        settlePaymentAttempt(invoice.id, payMethod, due.toFixed(2));
         if ("queued" in pay && pay.queued) {
           const closeQ = await mutateOrQueue({
             path: `/billing/invoices/${invoice.id}/close/`,
@@ -753,6 +810,10 @@ export default function TicketPage() {
       }
       await afterInvoiceClosed(invoice.id);
     } catch (err) {
+      if (isInvoiceLocked(err)) {
+        setError(invoiceLockedMessage(err));
+        return;
+      }
       setError(err instanceof ApiError ? err.message : "Bill failed");
     } finally {
       setBusy(false);
@@ -790,10 +851,13 @@ export default function TicketPage() {
     setBusy(true);
     setError(null);
     try {
-      const o = await api<Order>(`/orders/lines/${voidTarget.id}/void/`, {
-        method: "POST",
-        body: { reason },
-      });
+      // Lines already sent to kitchen need a manager PIN.
+      const o = await withManagerApproval(
+        "void_line",
+        (headers) =>
+          api<Order>(`/orders/lines/${voidTarget.id}/void/`, { method: "POST", body: { reason }, headers }),
+        { description: `Void ${voidTarget.name} · ${reason}` },
+      );
       setOrder(o);
       setSelectedIds((prev) => {
         const next = new Set(prev);
@@ -804,6 +868,7 @@ export default function TicketPage() {
       setVoidTarget(null);
       setVoidReason("");
     } catch (err) {
+      if (isApprovalCancelled(err)) return;
       setError(err instanceof ApiError ? err.message : "Void failed");
     } finally {
       setBusy(false);
@@ -822,14 +887,27 @@ export default function TicketPage() {
     setBusy(true);
     setError(null);
     try {
-      await api(`/billing/invoices/${invoice.id}/discard/`, {
-        method: "POST",
-        body: {},
-      });
+      const invoiceId = invoice.id;
+      // Cashier/waiter: server asks for a manager PIN (discard_invoice).
+      await withManagerApproval(
+        "discard_invoice",
+        (headers) =>
+          api(`/billing/invoices/${invoiceId}/discard/`, {
+            method: "POST",
+            body: {},
+            headers,
+          }),
+        { description: "Discard the open bill and send items back to unbilled." },
+      );
       await load();
       setNote("Open bill discarded — pick seats/items again.");
       return true;
     } catch (err) {
+      if (isApprovalCancelled(err)) return false;
+      if (isInvoiceLocked(err)) {
+        setError(invoiceLockedMessage(err));
+        return false;
+      }
       setError(err instanceof ApiError ? err.message : "Discard failed");
       return false;
     } finally {
@@ -837,22 +915,21 @@ export default function TicketPage() {
     }
   }
 
-  async function onBackToFloor(e: React.MouseEvent) {
+  function onBackToFloor(e: React.MouseEvent) {
     if (!invoiceOpen || !invoice) return;
     e.preventDefault();
-    const paid = Number(invoice.amount_paid ?? 0);
-    if (paid > 0) {
-      const ok = window.confirm(
-        "Open bill has payments. Leave without closing? Come back to finish pay.",
-      );
-      if (ok) router.push("/pos/floor");
+    setLeavePrompt(Number(invoice.amount_paid ?? 0) > 0 ? "paid" : "discard");
+  }
+
+  async function confirmLeave() {
+    const kind = leavePrompt;
+    if (kind === "paid") {
+      setLeavePrompt(null);
+      router.push("/pos/floor");
       return;
     }
-    const ok = window.confirm(
-      "Discard this open bill and go to floor?\nLines go back to unbilled — you can change seats/items and bill again.",
-    );
-    if (!ok) return;
     const discarded = await discardOpenBill();
+    setLeavePrompt(null);
     if (discarded) router.push("/pos/floor");
   }
 
@@ -1041,7 +1118,9 @@ export default function TicketPage() {
 
           <section className="panel ticket-check">
             <h2>{order?.number || "Ticket"}</h2>
-            <p className="muted">Status: {order?.status || "…"}</p>
+            <p className="muted">
+              Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
+            </p>
             <ul className="lines">
               {(order?.lines || []).map((line) => {
                 const onBill = lineHasInvoice(line);
@@ -1118,7 +1197,7 @@ export default function TicketPage() {
                         </div>
                       ) : (
                         <span className="ticket-line-qty-fallback">
-                          {line.quantity}×
+                          {Number(line.quantity)}×
                         </span>
                       )}
                       {canVoid ? (
@@ -1151,25 +1230,28 @@ export default function TicketPage() {
                         <span className="ticket-line-void-spacer" aria-hidden />
                       )}
                       <strong className="ticket-line-price">
-                        ₹{(Number(line.quantity) * Number(line.unit_price)).toFixed(2)}
+                        {money(Number(line.quantity) * Number(line.unit_price))}
                       </strong>
                     </span>
                   </li>
                 );
               })}
             </ul>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                marginTop: "0.85rem",
-                fontFamily: "var(--font-display), sans-serif",
-                fontSize: "1.25rem",
-              }}
-            >
-              <span>Subtotal</span>
-              <span>₹{lineTotal}</span>
-            </div>
+            {/* Once a bill exists its summary below shows the sub total — no second row. */}
+            {!invoice ? (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginTop: "0.85rem",
+                  fontFamily: "var(--font-display), sans-serif",
+                  fontSize: "1.25rem",
+                }}
+              >
+                <span>Subtotal</span>
+                <span>{money(lineTotal)}</span>
+              </div>
+            ) : null}
 
             {invoice ? (
               <div style={{ marginTop: "0.85rem" }}>
@@ -1177,100 +1259,24 @@ export default function TicketPage() {
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "0.5rem",
                     fontFamily: "var(--font-display), sans-serif",
+                    fontSize: "1.15rem",
                   }}
                 >
-                  <span>Invoice {invoice.number}</span>
-                  <span>₹{invoice.total}</span>
+                  <span>{isProvisionalNumber(invoice.number) ? "Open bill (draft)" : `Invoice ${invoice.number}`}</span>
+                  {invoiceOpen && invoice.number !== "OFFLINE" ? (
+                    <Link
+                      className="btn btn-ghost"
+                      style={{ minHeight: 44, display: "inline-flex", alignItems: "center", fontSize: "0.9rem" }}
+                      href={`/pos/receipt/${invoice.id}`}
+                    >
+                      Print pre-bill
+                    </Link>
+                  ) : null}
                 </div>
-                <ul className="lines" style={{ marginTop: "0.45rem" }}>
-                  <li>
-                    <span className="muted">Taxable value</span>
-                    <span>
-                      ₹
-                      {Number(
-                        invoice.taxable_value ?? invoice.subtotal,
-                      ).toFixed(2)}
-                    </span>
-                  </li>
-                  {Number(invoice.discount_amount || 0) > 0 ? (
-                    <li>
-                      <span className="muted">
-                        Discount
-                        {invoice.discount_reason
-                          ? ` · ${invoice.discount_reason}`
-                          : ""}
-                      </span>
-                      <span>−₹{Number(invoice.discount_amount).toFixed(2)}</span>
-                    </li>
-                  ) : null}
-                  {Number(invoice.service_charge_amount || 0) > 0 ? (
-                    <li>
-                      <span className="muted">Service charge</span>
-                      <span>
-                        +₹{Number(invoice.service_charge_amount).toFixed(2)}
-                      </span>
-                    </li>
-                  ) : null}
-                  {Number(invoice.tax_amount) > 0 ? (
-                    <li>
-                      <span className="muted">
-                        GST total
-                        {invoice.gst_rate_percent
-                          ? ` @ ${Number(invoice.gst_rate_percent)}%`
-                          : ""}
-                      </span>
-                      <span>
-                        +₹
-                        {Number(invoice.gst_total ?? invoice.tax_amount).toFixed(
-                          2,
-                        )}
-                      </span>
-                    </li>
-                  ) : null}
-                  {invoice.tax_split_halves !== false &&
-                  invoice.cgst_amount != null &&
-                  Number(invoice.tax_amount) > 0 ? (
-                    <>
-                      <li>
-                        <span className="muted">
-                          SGST
-                          {invoice.sgst_rate_percent != null
-                            ? ` (${Number(invoice.sgst_rate_percent)}%)`
-                            : ""}
-                        </span>
-                        <span>
-                          ₹{Number(invoice.sgst_amount ?? 0).toFixed(2)}
-                        </span>
-                      </li>
-                      <li>
-                        <span className="muted">
-                          CGST
-                          {invoice.cgst_rate_percent != null
-                            ? ` (${Number(invoice.cgst_rate_percent)}%)`
-                            : ""}
-                        </span>
-                        <span>₹{Number(invoice.cgst_amount).toFixed(2)}</span>
-                      </li>
-                    </>
-                  ) : null}
-                  <li>
-                    <span>
-                      <strong>Net total</strong>
-                    </span>
-                    <strong>₹{Number(invoice.total).toFixed(2)}</strong>
-                  </li>
-                  <li>
-                    <span className="muted">Paid</span>
-                    <span>₹{amountPaid.toFixed(2)}</span>
-                  </li>
-                  <li>
-                    <span>
-                      <strong>Due</strong>
-                    </span>
-                    <strong>₹{amountDue.toFixed(2)}</strong>
-                  </li>
-                </ul>
+                <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} />
                 {(invoice.payments || []).length > 0 ? (
                   <ul className="lines" style={{ marginTop: "0.5rem" }}>
                     {invoice.payments!.map((p) => (
@@ -1281,12 +1287,16 @@ export default function TicketPage() {
                             <span className="muted"> · {p.reference}</span>
                           ) : null}
                         </span>
-                        <strong>₹{Number(p.amount).toFixed(2)}</strong>
+                        <strong>{money(p.amount)}</strong>
                       </li>
                     ))}
                   </ul>
                 ) : null}
               </div>
+            ) : null}
+
+            {invoiceOpen && invoice ? (
+              <BuyerDetailsButton invoice={invoice} disabled={!canPay} onUpdated={setInvoice} />
             ) : null}
 
             {invoiceOpen && invoice ? (
@@ -1304,7 +1314,7 @@ export default function TicketPage() {
                   >
                     <option value="none">None</option>
                     <option value="percent">Percent %</option>
-                    <option value="fixed">Fixed ₹</option>
+                    <option value="fixed">Fixed amount</option>
                   </select>
                   {discType !== "none" ? (
                     <input
@@ -1341,7 +1351,7 @@ export default function TicketPage() {
                   >
                     <option value="none">None</option>
                     <option value="percent">Percent %</option>
-                    <option value="fixed">Fixed ₹</option>
+                    <option value="fixed">Fixed amount</option>
                   </select>
                   {scType !== "none" ? (
                     <input
@@ -1542,7 +1552,7 @@ export default function TicketPage() {
                     <div key={v.id} className="variant-qty-row">
                       <div className="variant-qty-meta">
                         <span>{v.name}</span>
-                        <strong>₹{v.price}</strong>
+                        <strong>{money(v.price)}</strong>
                       </div>
                       <div
                         className="qty-row qty-row--inline"
@@ -1579,11 +1589,11 @@ export default function TicketPage() {
               <>
                 {pickItem.variants.length === 1 ? (
                   <p className="muted" style={{ marginTop: "0.65rem" }}>
-                    {pickItem.variants[0].name} · ₹{pickItem.variants[0].price}
+                    {pickItem.variants[0].name} · {money(pickItem.variants[0].price)}
                   </p>
                 ) : (
                   <p className="muted" style={{ marginTop: "0.65rem" }}>
-                    ₹{pickItem.base_price}
+                    {money(pickItem.base_price)}
                   </p>
                 )}
                 <div className="qty-row" role="group" aria-label="Quantity">
@@ -1679,6 +1689,21 @@ export default function TicketPage() {
             <p className="muted" style={{ marginTop: "-0.35rem" }}>
               {voidTarget.name} — remove from ticket (needs reason)
             </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.6rem" }}>
+              {VOID_REASONS.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={voidReason === r ? "btn btn-primary" : "btn btn-ghost"}
+                  style={{ minHeight: 44 }}
+                  aria-pressed={voidReason === r}
+                  disabled={busy}
+                  onClick={() => setVoidReason(r)}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
             <div className="field" style={{ marginTop: "0.85rem" }}>
               <label htmlFor="void-reason">Reason</label>
               <textarea
@@ -1725,6 +1750,35 @@ export default function TicketPage() {
             </div>
           </div>
         </div>
+      ) : null}
+      {leavePrompt ? (
+        <ConfirmSheet
+          title={leavePrompt === "paid" ? "Leave with a part-paid bill?" : "Discard the open bill?"}
+          confirmLabel={leavePrompt === "paid" ? "Go to floor" : "Discard & go to floor"}
+          cancelLabel="Stay on bill"
+          danger={leavePrompt === "discard"}
+          busy={busy}
+          onConfirm={() => void confirmLeave()}
+          onCancel={() => setLeavePrompt(null)}
+        >
+          {leavePrompt === "paid"
+            ? "This bill already has a payment. It stays open — come back to this table to finish."
+            : "Items go back to unbilled so you can change seats or items and bill again."}
+        </ConfirmSheet>
+      ) : null}
+      {cancelSheetOpen && order ? (
+        <ReasonSheet
+          title={`Cancel ${order.number}?`}
+          reasons={CANCEL_REASONS}
+          confirmLabel="Cancel order"
+          danger
+          busy={busy}
+          error={error}
+          onConfirm={(reason) => void confirmCancelTicket(reason)}
+          onCancel={() => setCancelSheetOpen(false)}
+        >
+          {isTakeaway ? "All items are voided." : "All items are voided and the table is freed."}
+        </ReasonSheet>
       ) : null}
     </div>
   );

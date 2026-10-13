@@ -55,6 +55,11 @@ def _serialize_report(data: dict) -> dict:
         "payments_by_method": {
             k: str(v) for k, v in data["payments_by_method"].items()
         },
+        "credit_notes_total": str(data["credit_notes_total"]),
+        "credit_notes_tax_total": str(data["credit_notes_tax_total"]),
+        "net_sales_total": str(data["net_sales_total"]),
+        "net_tax_total": str(data["net_tax_total"]),
+        "refunds_by_method": {k: str(v) for k, v in data["refunds_by_method"].items()},
         "top_items": [
             {
                 "name": row["name"],

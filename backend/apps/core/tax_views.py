@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.audit.services import audit_request, snapshot
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import TaxProfile
 from apps.core.tax_services import (
@@ -49,6 +50,9 @@ class TaxProfileUpdateSerializer(serializers.Serializer):
     )
     split_halves = serializers.BooleanField(required=False)
     is_active = serializers.BooleanField(required=False)
+
+
+_TAX_AUDIT_FIELDS = ("code", "name", "rate_percent", "split_halves", "is_default", "is_active")
 
 
 def _require_tenant(request):
@@ -116,6 +120,10 @@ def tax_profiles(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         raise
+    audit_request(
+        request, action="tax_profile.create", object_type="TaxProfile", object_id=profile.id,
+        payload=snapshot(profile, _TAX_AUDIT_FIELDS),
+    )
     return Response(
         envelope(data=TaxProfileSerializer(profile).data, request_id=rid),
         status=status.HTTP_201_CREATED,
@@ -142,6 +150,7 @@ def tax_profile_detail(request, profile_id):
 
     ser = TaxProfileUpdateSerializer(data=request.data, partial=True)
     ser.is_valid(raise_exception=True)
+    before = snapshot(profile, _TAX_AUDIT_FIELDS)
     try:
         profile = update_tax_profile(tenant=tenant, profile=profile, **ser.validated_data)
     except ValueError as exc:
@@ -149,6 +158,11 @@ def tax_profile_detail(request, profile_id):
             error_envelope(code="tax_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="tax_profile.update", object_type="TaxProfile", object_id=profile.id,
+        payload={"code": profile.code}, before=before,
+        after=snapshot(profile, _TAX_AUDIT_FIELDS), only_if_changed=True,
+    )
     return Response(envelope(data=TaxProfileSerializer(profile).data, request_id=rid))
 
 
@@ -176,4 +190,8 @@ def tax_profile_set_default(request, profile_id):
             error_envelope(code="tax_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="tax_profile.set_default", object_type="TaxProfile",
+        object_id=profile.id, payload={"code": profile.code},
+    )
     return Response(envelope(data=TaxProfileSerializer(profile).data, request_id=rid))

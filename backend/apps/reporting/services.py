@@ -214,6 +214,11 @@ def build_day_report(
     low_stock_count = low["count"]
     low_stock_sample = list(low["sample_names"])
 
+    # Credit notes / refunds issued in the period are netted off sales (credit-notes.md).
+    from apps.fiscal.selectors import credit_note_summary
+
+    cn = credit_note_summary(tenant=tenant, start=start, end=end, branch=branch)
+
     branch_payload = None
     if branch is not None:
         branch_payload = {
@@ -247,4 +252,10 @@ def build_day_report(
         "low_stock_count": low_stock_count,
         "low_stock_sample": low_stock_sample,
         "top_items": top_items,
+        "credit_notes_count": cn["count"],
+        "credit_notes_total": cn["total"],
+        "credit_notes_tax_total": cn["tax_total"],
+        "refunds_by_method": cn["refunds_by_method"],
+        "net_sales_total": inv_agg["sales"] - cn["total"],
+        "net_tax_total": inv_agg["tax"] - cn["tax_total"],
     }

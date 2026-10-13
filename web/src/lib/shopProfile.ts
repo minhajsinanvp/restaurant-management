@@ -1,0 +1,113 @@
+/**
+ * Shop legal profile (bill header) — contract: docs/v2/types/shop-profile.md.
+ * Client-side checks mirror backend/apps/core/gst.py so staff see errors inline;
+ * the server stays the source of truth.
+ */
+
+export type TaxRegime = "regular" | "specified_premises" | "composition";
+
+export type ShopProfile = {
+  name: string;
+  legal_name: string;
+  gstin: string;
+  fssai_license: string;
+  tax_regime: TaxRegime;
+  state_code: string;
+  state_name: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  pincode: string;
+  phone: string;
+  bill_footer: string;
+  upi_vpa: string;
+  upi_payee_name: string;
+  currency_code: string;
+  timezone: string;
+  /** Fields a legal Indian bill still needs (empty when complete). */
+  missing: string[];
+};
+
+export type ShopSettings = ShopProfile & {
+  waiters_can_bill: boolean;
+  options: {
+    tax_regimes: { value: TaxRegime; label: string; help: string }[];
+    states: { code: string; name: string }[];
+  };
+};
+
+export type ShopProfileField = Exclude<
+  keyof ShopProfile,
+  "name" | "state_name" | "currency_code" | "timezone" | "missing"
+>;
+
+export const MISSING_LABELS: Record<string, string> = {
+  legal_name: "Legal name",
+  gstin: "GSTIN",
+  fssai_license: "FSSAI licence number",
+  state_code: "State",
+  address_line1: "Address",
+};
+
+const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+export function gstinCheckChar(first14: string): string {
+  let total = 0;
+  for (let i = 0; i < first14.length; i += 1) {
+    const value = CHARSET.indexOf(first14[i]);
+    const product = value * (i % 2 ? 2 : 1);
+    total += Math.floor(product / 36) + (product % 36);
+  }
+  return CHARSET[(36 - (total % 36)) % 36];
+}
+
+export function normalizeGstin(value: string): string {
+  return value.replace(/\s+/g, "").toUpperCase();
+}
+
+/** Returns an error message, or null when blank/valid. */
+export function gstinError(value: string, stateCode?: string): string | null {
+  const g = normalizeGstin(value);
+  if (!g) return null;
+  if (g.length !== 15) return "GSTIN must be 15 characters";
+  if (!GSTIN_RE.test(g)) return "GSTIN format is invalid (e.g. 32ABCDE1234F1Z9)";
+  if (gstinCheckChar(g.slice(0, 14)) !== g[14]) {
+    return "GSTIN check digit does not match — please re-check the number";
+  }
+  if (stateCode && g.slice(0, 2) !== stateCode) {
+    return `GSTIN starts with ${g.slice(0, 2)} but the selected state is ${stateCode}`;
+  }
+  return null;
+}
+
+export function fssaiError(value: string): string | null {
+  const v = value.replace(/\s+/g, "");
+  if (!v) return null;
+  return /^\d{14}$/.test(v) ? null : "FSSAI licence number must be exactly 14 digits";
+}
+
+export function upiVpaError(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  return /^[A-Za-z0-9.\-_]{2,256}@[A-Za-z][A-Za-z0-9.\-]{1,63}$/.test(v)
+    ? null
+    : "UPI ID looks wrong (e.g. shopname@okaxis)";
+}
+
+export function pincodeError(value: string): string | null {
+  const v = value.replace(/\s+/g, "");
+  if (!v) return null;
+  return /^[1-9]\d{5}$/.test(v) ? null : "PIN code must be 6 digits";
+}
+
+/** Server `error.details` → `{ field: message }` (validation_error responses). */
+export function fieldErrorsFrom(details: unknown): Record<string, string> {
+  if (!details || typeof details !== "object") return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(details as Record<string, unknown>)) {
+    if (typeof v === "string") out[k] = v;
+    else if (Array.isArray(v) && typeof v[0] === "string") out[k] = v[0];
+  }
+  return out;
+}

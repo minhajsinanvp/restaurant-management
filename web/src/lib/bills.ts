@@ -1,0 +1,236 @@
+/**
+ * Bill history, reprint and credit notes — shared by POS (/pos/bills) and Admin
+ * (/admin/bills). Contracts: docs/v2/types/billing.md, docs/v2/types/credit-notes.md.
+ *
+ * Each surface passes its own API client (`lib/pos/api` or `lib/admin/api`), so session,
+ * tenant and branch headers stay with that surface.
+ */
+
+import { formatCurrency, isProvisionalNumber } from "./receipt";
+
+export type ApiFn = <T>(
+  path: string,
+  opts?: { method?: string; body?: unknown; headers?: Record<string, string> },
+) => Promise<T>;
+
+export type BillStatus = "open" | "closed" | "void";
+
+export type BillLine = {
+  id: string;
+  name_snapshot: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+};
+
+export type BillPayment = { id: string; method: string; amount: string; reference: string };
+
+export type Bill = {
+  id: string;
+  number: string;
+  status: BillStatus;
+  currency_code: string;
+  subtotal: string;
+  discount_amount?: string;
+  discount_reason?: string;
+  service_charge_amount?: string;
+  service_charge_label?: string;
+  tax_amount: string;
+  round_off?: string;
+  total: string;
+  amount_paid?: string;
+  amount_due?: string;
+  buyer_name?: string;
+  closed_at: string | null;
+  created_at: string;
+  lines: BillLine[];
+  payments: BillPayment[];
+};
+
+export type RefundReason = "returned" | "wrong_item" | "quality" | "overcharge" | "other";
+export type RefundMethod = "cash" | "upi" | "card" | "none";
+export type RefundMode = "full" | "lines" | "amount";
+
+export const REFUND_REASONS: { value: RefundReason; label: string }[] = [
+  { value: "returned", label: "Goods returned" },
+  { value: "wrong_item", label: "Wrong item served" },
+  { value: "quality", label: "Quality complaint" },
+  { value: "overcharge", label: "Overcharged" },
+  { value: "other", label: "Other" },
+];
+
+export const REFUND_METHODS: { value: RefundMethod; label: string }[] = [
+  { value: "cash", label: "Cash" },
+  { value: "upi", label: "UPI" },
+  { value: "card", label: "Card" },
+  { value: "none", label: "No refund (credit only)" },
+];
+
+export type CreditNoteSummary = {
+  id: string;
+  number: string;
+  invoice: string;
+  original_invoice_number: string;
+  mode: RefundMode;
+  reason_code: RefundReason;
+  reason_note: string;
+  refund_method: RefundMethod;
+  total: string;
+  tax_total: string;
+  currency_code: string;
+  issued_at: string;
+  approved_by_name: string;
+  created_by_name: string;
+};
+
+export type RemainingLine = {
+  invoice_line_id: string;
+  name: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+  credited_quantity: string;
+  remaining_quantity: string;
+  remaining_total: string;
+};
+
+export type InvoiceCredit = {
+  credit_notes: CreditNoteSummary[];
+  lines: RemainingLine[];
+  credited_total: string;
+  remaining_total: string;
+};
+
+export type CreditNoteReceipt = {
+  document_title: string;
+  id: string;
+  credit_note_number: string;
+  issued_at: string;
+  is_duplicate: boolean;
+  reprint_count: number;
+  currency_code: string;
+  original_invoice_id: string;
+  original_invoice_number: string;
+  original_invoice_date: string | null;
+  supplier: {
+    legal_name?: string;
+    trade_name?: string;
+    gstin?: string;
+    fssai_license?: string;
+    state_code?: string;
+    state_name?: string;
+    phone?: string;
+    address_lines?: string[];
+    address_line1?: string;
+    address_line2?: string;
+    city?: string;
+    pincode?: string;
+  };
+  buyer: { name?: string; gstin?: string; phone?: string; address?: string; place_of_supply_state?: string };
+  reason_label: string;
+  reason_note: string;
+  refund_method: RefundMethod;
+  refund_method_label: string;
+  restock: boolean;
+  lines: {
+    name: string;
+    hsn_sac_code: string;
+    quantity: string;
+    unit_price: string;
+    taxable_value: string;
+    cgst_rate: string;
+    sgst_rate: string;
+    igst_rate: string;
+    cgst_amount: string;
+    sgst_amount: string;
+    igst_amount: string;
+    line_total: string;
+    value_only: boolean;
+  }[];
+  tax_summary: {
+    rate_percent: string;
+    taxable_value: string;
+    cgst_amount: string;
+    sgst_amount: string;
+    igst_amount: string;
+  }[];
+  taxable_total: string;
+  tax_total: string;
+  round_off: string;
+  total: string;
+  created_by: string;
+  approved_by: string;
+};
+
+export type CreditNoteRequest = {
+  mode: RefundMode;
+  lines?: { invoice_line_id: string; quantity: string }[];
+  amount?: string;
+  reason_code: RefundReason;
+  reason_note?: string;
+  refund_method: RefundMethod;
+  restock?: boolean;
+  idempotency_key: string;
+};
+
+export type BillFilters = {
+  q?: string;
+  status?: BillStatus | "";
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+};
+
+/** Money in the bill's currency (never a hardcoded symbol). */
+export function formatAmount(amount: string | number | null | undefined, currency = "INR"): string {
+  return formatCurrency(amount, currency);
+}
+
+/** Open bills carry a provisional OPEN-… reference until they are closed. */
+export function billLabel(bill: Pick<Bill, "number" | "status">): string {
+  return isProvisionalNumber(bill.number) ? "Open bill (no number yet)" : bill.number;
+}
+
+export function listBills(api: ApiFn, f: BillFilters): Promise<Bill[]> {
+  const p = new URLSearchParams();
+  if (f.q?.trim()) p.set("q", f.q.trim());
+  if (f.status) p.set("status", f.status);
+  if (f.from) p.set("from", f.from);
+  if (f.to) p.set("to", f.to);
+  p.set("limit", String(f.limit ?? 30));
+  if (f.offset) p.set("offset", String(f.offset));
+  return api<Bill[]>(`/billing/invoices/?${p.toString()}`);
+}
+
+export function getBill(api: ApiFn, id: string): Promise<Bill> {
+  return api<Bill>(`/billing/invoices/${id}/`);
+}
+
+export function getInvoiceCredit(api: ApiFn, id: string): Promise<InvoiceCredit> {
+  return api<InvoiceCredit>(`/billing/invoices/${id}/credit-notes/`);
+}
+
+export function reprintBill(api: ApiFn, id: string, headers: Record<string, string>) {
+  return api<{ invoice_number: string; is_duplicate: boolean }>(
+    `/billing/invoices/${id}/reprint/`,
+    { method: "POST", body: {}, headers },
+  );
+}
+
+export function createCreditNote(
+  api: ApiFn,
+  invoiceId: string,
+  body: CreditNoteRequest,
+  headers: Record<string, string>,
+): Promise<CreditNoteSummary> {
+  return api<CreditNoteSummary>(`/billing/invoices/${invoiceId}/credit-notes/`, {
+    method: "POST",
+    body,
+    headers,
+  });
+}
+
+export function getCreditNoteReceipt(api: ApiFn, id: string): Promise<CreditNoteReceipt> {
+  return api<CreditNoteReceipt>(`/billing/credit-notes/${id}/receipt/`);
+}

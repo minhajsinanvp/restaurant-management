@@ -1,0 +1,205 @@
+/* Manager PIN dialog — shared by POS and Admin (components/pos/ManagerPinDialog.tsx).
+   Self-contained colours so it reads the same on the dark POS shell and the light Admin shell. */
+
+.mpin-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(14, 16, 12, 0.6);
+}
+
+.mpin-card {
+  width: min(22rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  background: #fbfaf5;
+  color: #1c231f;
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  padding: 1.1rem 1.1rem 1rem;
+  font-family: "Source Sans 3", "Source Sans Pro", system-ui, sans-serif;
+}
+
+.mpin-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.mpin-desc {
+  margin: 0.3rem 0 0;
+  font-size: 0.95rem;
+  color: #4a524c;
+  line-height: 1.4;
+}
+
+.mpin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 1rem 0 0.4rem;
+  min-height: 1.1rem;
+}
+
+.mpin-dot {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  border: 2px solid #8a948c;
+  background: transparent;
+}
+
+.mpin-dot.is-filled {
+  background: #243c35;
+  border-color: #243c35;
+}
+
+.mpin-status {
+  min-height: 1.4rem;
+  margin: 0.25rem 0 0.5rem;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.mpin-status.is-error {
+  color: #b3261e;
+}
+
+.mpin-status.is-ok {
+  color: #2a6f5f;
+}
+
+.mpin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.mpin-key {
+  min-height: 56px;
+  border-radius: 10px;
+  border: 1px solid #d6d9d2;
+  background: #fff;
+  color: #1c231f;
+  font-size: 1.45rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mpin-key:active:not(:disabled) {
+  background: #e9ece6;
+}
+
+.mpin-key:focus-visible,
+.mpin-btn:focus-visible {
+  outline: 3px solid #3d9a84;
+  outline-offset: 2px;
+}
+
+.mpin-key.is-aux {
+  font-size: 1rem;
+  color: #4a524c;
+}
+
+.mpin-key:disabled,
+.mpin-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mpin-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.mpin-btn {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #243c35;
+}
+
+.mpin-btn.is-ghost {
+  background: transparent;
+  color: #243c35;
+}
+
+.mpin-btn.is-primary {
+  background: #243c35;
+  color: #fff;
+}
+
+.mpin-btn.is-primary.is-danger {
+  background: #b3261e;
+  border-color: #b3261e;
+}
+
+.mpin-card:focus {
+  outline: none;
+}
+
+.mpin-chip:focus-visible,
+.mpin-input:focus-visible {
+  outline: 3px solid #3d9a84;
+  outline-offset: 2px;
+}
+
+.mpin-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+/* Reason picker (ReasonSheet) shares the card look. */
+.mpin-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.mpin-chip {
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid #c9cec6;
+  background: #fff;
+  color: #1c231f;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.mpin-chip[aria-pressed="true"] {
+  background: #243c35;
+  border-color: #243c35;
+  color: #fff;
+}
+
+.mpin-input {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid #c9cec6;
+  font-size: 1rem;
+  background: #fff;
+  color: #1c231f;
+  box-sizing: border-box;
+}

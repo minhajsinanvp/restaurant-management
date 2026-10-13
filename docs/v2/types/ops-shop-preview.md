@@ -11,6 +11,7 @@ knowing the password. Used to verify modules, layout, and staff workflows.
 Body {
   surface: "admin" | "pos" | "kds"   # default admin
   role?: UserRole                   # optional pin to a staff role
+  handoff_binding?: string          # browser nonce (auth.md § Session handoff)
 }
 
 PreviewSession {
@@ -18,6 +19,7 @@ PreviewSession {
   path: string            # /admin/login | /pos/login | /kds/login
   slug: string
   token: string           # auth token for the chosen shop user
+  handoff_code: string | null   # one-time 60 s code for <cafe>/<path>#mmcode=; null w/o binding
   user: StaffUser
   as_role: UserRole
   as_username: string
@@ -38,8 +40,8 @@ If no matching active user: `404` — load Kerala demo or create staff.
 ## UI
 
 Shop detail (`/superadmin/shops/[id]`): **Preview admin / POS / KDS** issues the
-session and opens it in a **new tab** (cafe subdomain handoff, or same-origin
-local). Superadmin stays on the shop detail page.
+session and opens it in a **new tab** (cafe subdomain via one-time `#mmcode=`
+handoff — never the token in the URL — or same-origin local). Superadmin stays on the shop detail page.
 
 ## Notes
 

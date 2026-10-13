@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
+
+import { useDialog } from "@/lib/useDialog";
 
 /** In-app confirm (replaces window.confirm on POS). Reuses the variant-sheet styles. */
 export function ConfirmSheet({
@@ -24,20 +26,14 @@ export function ConfirmSheet({
 }) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    // Safe default focus: the non-destructive choice.
-    cancelRef.current?.focus();
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onCancel();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  // Safe default focus: the non-destructive choice.
+  useDialog(sheetRef, onCancel, { initialFocus: cancelRef, canClose: !busy });
 
   return (
-    <div className="variant-sheet-backdrop" role="presentation" onClick={onCancel}>
+    <div className="variant-sheet-backdrop" role="presentation" onClick={() => !busy && onCancel()}>
       <div
+        ref={sheetRef}
         className="variant-sheet panel"
         role="alertdialog"
         aria-modal="true"

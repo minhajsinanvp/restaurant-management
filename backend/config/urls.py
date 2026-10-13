@@ -12,11 +12,15 @@ urlpatterns = [
     path("api/v1/catalog/", include("apps.catalog.urls")),
     path("api/v1/inventory/", include("apps.inventory.urls")),
     path("api/v1/billing/", include("apps.billing.urls")),
+    # Credit notes + reprint (apps.fiscal) share the /billing/ prefix.
+    path("api/v1/billing/", include("apps.fiscal.urls")),
     path("api/v1/tables/", include("apps.tables.urls")),
     path("api/v1/orders/", include("apps.orders.urls")),
     path("api/v1/reporting/", include("apps.reporting.urls")),
     path("api/v1/print-jobs/", include("apps.printjobs.urls")),
     path("api/v1/sync/", include("apps.sync.urls")),
+    path("api/v1/audit/", include("apps.audit.urls")),
+    path("api/v1/cashdesk/", include("apps.cashdesk.urls")),
 ]
 
 # Local FileSystemStorage uploads. django.conf.urls.static.static() is a no-op

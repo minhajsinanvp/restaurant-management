@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from apps.core.models import Tenant, User
 from apps.core.selectors import list_enabled_features
+from apps.core.shop_profile import missing_profile_fields
 
 
 def _days_left(trial_ends_at: datetime | None) -> int | None:
@@ -60,6 +61,14 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
             "hint": "Sample items are seeded — edit or add your dishes",
         },
         {
+            "key": "shop_profile",
+            "title": "Add GSTIN, FSSAI & address for bills",
+            "done": not missing_profile_fields(tenant),
+            "optional": False,
+            "href": "/shop-profile",
+            "hint": "Required on every Indian bill (GST Rule 46 + FSSAI)",
+        },
+        {
             "key": "add_staff",
             "title": "Invite a teammate",
             "done": staff_ok,
@@ -88,6 +97,8 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
         steps = [s for s in steps if s["key"] != "add_tables"]
     if "billing.pos" not in features:
         steps = [s for s in steps if s["key"] != "first_sale"]
+    if (tenant.currency_code or "INR").upper() != "INR":
+        steps = [s for s in steps if s["key"] != "shop_profile"]
     if "inventory.stock" not in features:
         steps = [s for s in steps if s["key"] != "add_stock"]
 

@@ -14,6 +14,7 @@ Empty Admin dumps owners into tables/menu with no guidance. A short checklist li
 |-----|--------|-----------|------------|
 | `add_tables` | Add floor tables | ≥1 active table | `/tables` |
 | `review_menu` | Menu has items | ≥1 active menu item (seed counts) | `/menu` |
+| `shop_profile` | Add GSTIN, FSSAI & address for bills | shop profile `missing` is empty (INR shops only) | `/shop-profile` |
 | `add_staff` | Invite a teammate | ≥1 user with role staff/manager (or cashier) | `/staff` |
 | `add_stock` | Add a stock item | ≥1 stock item | `/inventory` |
 | `first_sale` | Close first bill | ≥1 closed invoice | open POS |

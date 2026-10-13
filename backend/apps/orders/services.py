@@ -185,8 +185,28 @@ def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
     return order
 
 
+def line_needs_void_approval(line: OrderLine) -> bool:
+    """Voiding a line already fired to the kitchen needs a manager (manager-approval.md)."""
+    return line.status not in (OrderLine.Status.PENDING, OrderLine.Status.VOID)
+
+
+def order_needs_cancel_approval(order: Order) -> bool:
+    """Cancelling an order with any fired (non-pending, non-void) line needs a manager."""
+    return order.lines.exclude(
+        status__in=[OrderLine.Status.PENDING, OrderLine.Status.VOID]
+    ).exists()
+
+
 @transaction.atomic
-def cancel_order(*, tenant: Tenant, order: Order) -> Order:
+def cancel_order(
+    *,
+    tenant: Tenant,
+    order: Order,
+    reason: str = "",
+    actor=None,
+    approved_by=None,
+    request_id: str = "",
+) -> Order:
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
     if order.status == Order.Status.BILLED:
@@ -195,13 +215,38 @@ def cancel_order(*, tenant: Tenant, order: Order) -> Order:
         return order
     if order.invoice_id:
         raise ValueError("Cannot cancel order linked to an invoice")
+    reason = (reason or "").strip()[:255]
+    active = list(
+        order.lines.exclude(status=OrderLine.Status.VOID).values_list(
+            "name_snapshot", "quantity", "status"
+        )
+    )
     order.status = Order.Status.CANCELLED
     order.save(update_fields=["status", "updated_at"])
     # Free soft-reserved stock: void active lines so they no longer reserve
     order.lines.exclude(status=OrderLine.Status.VOID).update(
-        status=OrderLine.Status.VOID
+        status=OrderLine.Status.VOID, void_reason=reason or "Order cancelled"
     )
     release_table_if_idle(tenant=tenant, table=order.table)
+
+    from apps.audit.services import record_audit
+
+    record_audit(
+        action="order.cancel",
+        tenant=tenant,
+        actor=actor,
+        object_type="Order",
+        object_id=str(order.id),
+        request_id=request_id or "",
+        payload={
+            "number": order.number,
+            "reason": reason,
+            "approved_by": str(approved_by.id) if approved_by else "",
+            "lines": [
+                {"name": n, "quantity": str(q), "status": st} for n, q, st in active
+            ],
+        },
+    )
     return order
 
 
@@ -236,11 +281,13 @@ def void_order_line(
     reason: str,
     actor=None,
     request_id: str = "",
+    approved_by=None,
 ) -> OrderLine:
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
     if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
         raise ValueError("Cannot void lines on a closed order")
+    was_status = line.status
     if line.status == OrderLine.Status.VOID:
         raise ValueError("Line already void")
     if line.invoice_id:
@@ -269,6 +316,8 @@ def void_order_line(
             "quantity": str(line.quantity),
             "reason": line.void_reason,
             "seat": line.seat or "",
+            "was_status": was_status,
+            "approved_by": str(approved_by.id) if approved_by else "",
         },
     )
     return line

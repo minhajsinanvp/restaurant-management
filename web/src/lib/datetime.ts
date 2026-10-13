@@ -53,3 +53,21 @@ export function formatTime(
     return iso;
   }
 }
+
+/**
+ * A calendar date with no time ("2026-10-13", e.g. a till business date) as
+ * "Tue, 13 Oct 2026". Parsed as UTC so the day never shifts with the device timezone.
+ */
+export function formatBusinessDate(ymd: string | null | undefined, fallback = "—"): string {
+  if (!ymd) return fallback;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}

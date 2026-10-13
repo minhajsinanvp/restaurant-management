@@ -81,12 +81,18 @@ const adminNavGroups: NavGroup[] = [
   {
     label: "Reports",
     icon: "reports",
-    links: [{ label: "Reports", href: "/admin/reports", icon: "reports" }],
+    links: [
+      { label: "Reports", href: "/admin/reports", icon: "reports" },
+      { label: "Bills & refunds", href: "/admin/bills", icon: "copy" },
+      { label: "Day close", href: "/admin/day-close", icon: "calendar" },
+      { label: "Audit log", href: "/admin/audit", icon: "lock" },
+    ],
   },
   {
     label: "Settings",
     icon: "settings",
     links: [
+      { label: "Shop profile", href: "/admin/shop-profile", icon: "restaurant" },
       { label: "Tax", href: "/admin/tax", icon: "settings" },
       { label: "Account", href: "/admin/account", icon: "lock" },
       { label: "Printer", href: "/admin/printer", icon: "power" },
@@ -136,6 +142,10 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/staff": "Manage your team, access, and account security.",
   "/admin/shifts": "See who’s on duty and review today’s completed shifts.",
   "/admin/reports": "A closer look at sales, payments, and restaurant performance.",
+  "/admin/bills": "Find any bill, reprint a duplicate, or issue a refund / credit note.",
+  "/admin/shop-profile": "Legal name, GSTIN, FSSAI, address and UPI details printed on every bill.",
+  "/admin/day-close": "Z reports for every closed till day — sales, payments and cash variance.",
+  "/admin/audit": "Who did what, when — voids, discounts, refunds and setting changes.",
   "/admin/tax": "Manage tax rates and the default profile for your menu.",
   "/admin/account": "Manage your account and keep your sign-in secure.",
   "/admin/printer": "Monitor your printers and manage the print queue.",

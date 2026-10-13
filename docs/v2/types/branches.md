@@ -24,6 +24,7 @@ Branch {
   code: string              # slug, unique per tenant — "main", "koramangala"
   name: string
   address: string
+  gstin / fssai_license / state_code / phone: string   # bill overrides, blank = shop's (shop-profile.md)
   is_default: bool          # one default per tenant
   is_active: bool
   created_at / updated_at

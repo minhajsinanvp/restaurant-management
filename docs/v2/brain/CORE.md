@@ -181,3 +181,13 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Software-first
 
 - Roadmap: `docs/v2/brain/SOFTWARE_FIRST.md` — no printer/biometric blockers
+
+## Phase 1 modules (2026-10-14)
+
+- **Shop legal profile** — Tenant/Branch GSTIN, FSSAI, regime, state, address, UPI; `GET/PATCH /tenant/settings/`; `apps/core/gst.py`, `shop_profile.py`; Admin `/admin/shop-profile`; types `shop-profile.md`
+- **GST engine** — `apps/billing/tax_engine.py` + `legal.py` (apply_tax, freeze_at_close, buyer details `POST /billing/invoices/<id>/buyer/`); receipt contract `receipt.md`; web `ReceiptView`, `BillSummary`, in-house QR
+- **Fiscal** — `apps/fiscal`: DocumentSequence (gapless, at close), CreditNote (+lines, reprint); `/billing/credit-notes/…`; types `invoice-numbering.md`, `credit-notes.md`; bill history `/pos/bills`, `/admin/bills`
+- **Manager approval** — `apps/core/approvals.py`, `/auth/manager-approval/`, `/auth/manager-pin/`; web `ManagerPinDialog`, `withManagerApproval`; types `manager-approval.md`
+- **Audit** — `audit_request` helper; `GET /audit/logs/`; Admin `/admin/audit`; types `audit.md`
+- **Cashdesk** — `apps/cashdesk`: CashSession, CashMovement, Z reports; `/cashdesk/…`; POS `/pos/day`, Admin `/admin/day-close`; types `day-close.md`
+- **Handoff** — `apps/core/handoff.py`, `/auth/handoff/` + `/redeem/`; web `lib/handoff.ts`

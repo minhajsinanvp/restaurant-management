@@ -33,3 +33,22 @@ from apps.core.approvals import Approval, consume_manager_approval
 approver = consume_manager_approval(request, Approval.REFUND)  # raises 403 if missing/invalid
 record_audit(action="invoice.refund", actor=request.user, payload={"approved_by": str(approver.id), ...})
 ```
+
+## Where it is enforced (Phase 1)
+| Action | Endpoint | When |
+|---|---|---|
+| `void_line` | `POST /orders/lines/<id>/void/` `{reason}` | Line already fired to kitchen (status ≠ `pending`). Voiding a pending line needs no PIN. |
+| `cancel_order` | `POST /orders/<id>/cancel/` `{reason}` (**reason now required**, ≥3 chars) | Order has any fired, non-void line |
+| `discount` | `POST /billing/invoices/<id>/pricing/` | Computed `discount_amount` goes up (added or increased). Requires `discount_reason`, else 400. Removing/reducing a discount, or any service-charge change, needs no PIN. The change rolls back when approval is missing. |
+| `cash_variance` | `POST /cashdesk/sessions/current/close/` | \|variance\| > threshold (day-close.md) |
+| `no_charge` | — | No NC/complimentary flow exists yet |
+
+Approved actions write `payload.approved_by` in the audit row (audit.md).
+
+## Frontend
+- `web/src/lib/managerApproval.ts` → `withManagerApproval(action, (headers) => api(..., { headers }), opts?)`.
+  - Runs the call. On 403 `manager_approval_required` it opens the PIN keypad (`components/pos/ManagerPinDialog.tsx`), gets a token, and retries once with `X-Manager-Approval`.
+  - `isApprovalCancelled(err)` is true when the user closed the keypad.
+  - Works for POS and Admin (client picked from the URL, or `opts.client`).
+- Set PIN: Account page (`/admin/account`, `/pos/account`) → `components/ManagerPinSettings.tsx`. The Staff page shows "PIN set" for owners/managers.
+- Preset reasons: `components/pos/ReasonSheet.tsx` (`VOID_REASONS`, `CANCEL_REASONS`, `DISCOUNT_REASONS`, `CASH_REASONS`).

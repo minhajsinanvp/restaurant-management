@@ -69,64 +69,82 @@ export function tenantOrigin(slug: string): string | null {
   return `${proto}://${clean}.${base}`;
 }
 
-export type SessionHandoff = {
-  slug: string;
-  token: string;
-  user: unknown;
-  branchId?: string | null;
-};
+/**
+ * Session handoff (docs/v2/types/auth.md § Session handoff).
+ *
+ * The URL only ever carries a one-time, 60-second server code in the fragment —
+ * `#mmcode=<code>&shop=<slug>` — never the auth token. The target login page
+ * strips it immediately (`takeHandoffCode`) and redeems it via `lib/handoff.ts`.
+ */
+const CODE_PARAM = "mmcode";
+const LEGACY_HANDOFF_PREFIX = "mmhandoff=";
 
-const HANDOFF_PREFIX = "mmhandoff=";
+export type HandoffArrival = { code: string; slug: string | null };
 
-/** Encode session for cross-subdomain redirect (hash fragment). */
-export function encodeSessionHandoff(payload: SessionHandoff): string {
-  const json = JSON.stringify(payload);
-  const b64 =
-    typeof window !== "undefined"
-      ? btoa(unescape(encodeURIComponent(json)))
-      : Buffer.from(json, "utf8").toString("base64");
-  return `${HANDOFF_PREFIX}${b64}`;
-}
-
-/** Read and clear handoff from location.hash. */
-export function consumeSessionHandoff(): SessionHandoff | null {
-  if (typeof window === "undefined") return null;
-  const hash = window.location.hash.replace(/^#/, "");
-  if (!hash.startsWith(HANDOFF_PREFIX)) return null;
-  try {
-    const b64 = hash.slice(HANDOFF_PREFIX.length);
-    const json = decodeURIComponent(escape(atob(b64)));
-    const data = JSON.parse(json) as SessionHandoff;
-    if (!data?.slug || !data?.token || !data?.user) return null;
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-    return data;
-  } catch {
-    return null;
-  }
+function stripHash(): void {
+  history.replaceState(history.state, "", window.location.pathname + window.location.search);
 }
 
 /**
- * After apex login: jump to cafe origin with handoff, or stay (local).
- * Returns true if a cross-origin redirect was started.
+ * Read-and-strip a `#mmcode=` handoff fragment. A legacy `#mmhandoff=` (token in
+ * URL) fragment is stripped and ignored — it is never trusted.
+ */
+export function takeHandoffCode(): HandoffArrival | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash.replace(/^#/, "");
+  if (!hash) return null;
+  if (hash.startsWith(LEGACY_HANDOFF_PREFIX)) {
+    stripHash();
+    return null;
+  }
+  const params = new URLSearchParams(hash);
+  const code = params.get(CODE_PARAM);
+  if (!code) return null;
+  stripHash();
+  const shop = (params.get("shop") || "").trim().toLowerCase();
+  return { code, slug: shop || null };
+}
+
+/** `<origin><path>#mmcode=…&shop=…` (fragment: never sent to servers or logged). */
+export function handoffUrl(origin: string, path: string, code: string, slug: string): string {
+  const frag = new URLSearchParams({ [CODE_PARAM]: code, shop: slug });
+  return `${origin}${path}#${frag.toString()}`;
+}
+
+/**
+ * Navigate (or point an already-opened tab) to a handoff URL. Opening the tab
+ * before the async code request keeps popup blockers happy; pass it as `target`.
+ */
+export function navigateToHandoff(
+  url: string,
+  opts?: { newTab?: boolean; target?: Window | null },
+): void {
+  const tab = opts?.target && !opts.target.closed ? opts.target : null;
+  if (tab) {
+    tab.location.href = url;
+    return;
+  }
+  if (opts?.newTab) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  window.location.assign(url);
+}
+
+/**
+ * After apex login: jump to the cafe origin with a one-time handoff code, or stay
+ * (local / no subdomains). Returns true if a cross-origin redirect was started.
  */
 export function redirectToTenantApp(
   slug: string,
   path: string,
-  handoff: SessionHandoff,
+  code: string | null,
   opts?: { newTab?: boolean; target?: Window | null },
 ): boolean {
   const origin = tenantOrigin(slug);
   if (!origin) return false;
-  const url = `${origin}${path}#${encodeSessionHandoff(handoff)}`;
-  if (opts?.newTab || opts?.target) {
-    const tab = opts.target && !opts.target.closed ? opts.target : null;
-    if (tab) {
-      tab.location.href = url;
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
-    return true;
-  }
-  window.location.assign(url);
+  // No code (request failed): land on the cafe login page; user signs in again.
+  const url = code ? handoffUrl(origin, path, code, slug) : `${origin}${path}`;
+  navigateToHandoff(url, opts);
   return true;
 }

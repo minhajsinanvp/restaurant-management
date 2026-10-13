@@ -66,7 +66,7 @@ OrderLine {
 - `GET /api/v1/orders/<id>/`
 - `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note? }` (`quantity` default 1)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
-- `POST /api/v1/orders/<id>/cancel/` — cancel + release table
+- `POST /api/v1/orders/<id>/cancel/` `{ reason }` (required, ≥3 chars) — cancel + release table. Needs manager approval `cancel_order` when any line was fired to kitchen (manager-approval.md). Audited `order.cancel`.
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)
 - `POST /api/v1/orders/lines/<id>/void/` — `{ reason }` (see `void-line.md`)
 - `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`

@@ -1,5 +1,6 @@
 """Test runner: clear the cache before every test so per-IP throttle counters
-(apps.core.throttling) never leak between tests. Throttling stays ON in tests."""
+(apps.core.throttling) never leak between tests. Throttling stays ON in tests.
+Also swaps in a fast password hasher (test speed only)."""
 from __future__ import annotations
 
 import unittest
@@ -20,5 +21,12 @@ class _CacheResetResult(unittest.TextTestResult):
 
 
 class MeelmateTestRunner(DiscoverRunner):
+    def setup_test_environment(self, **kwargs):
+        super().setup_test_environment(**kwargs)
+        from django.conf import settings
+
+        # Tests only: PBKDF2 at production cost dominated suite runtime (~3.6 s/test).
+        settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
     def get_resultclass(self):
         return super().get_resultclass() or _CacheResetResult

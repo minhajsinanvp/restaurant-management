@@ -5,6 +5,7 @@ from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.audit.services import audit_request
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
 from apps.core.serializers import UserSerializer
@@ -93,6 +94,10 @@ def staff_list(request):
             error_envelope(code="staff_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="staff.create", object_type="User", object_id=user.id,
+        payload={"login_name": user.login_name, "role": user.role},
+    )
     return Response(
         envelope(data=UserSerializer(user).data, request_id=rid),
         status=status.HTTP_201_CREATED,
@@ -120,6 +125,7 @@ def staff_active(request, user_id):
 
     ser = StaffActiveSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
+    was_active = target.is_active
     try:
         user = set_staff_active(
             tenant=tenant,
@@ -132,6 +138,12 @@ def staff_active(request, user_id):
             error_envelope(code="staff_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="staff.activate" if user.is_active else "staff.deactivate",
+        object_type="User", object_id=user.id,
+        payload={"login_name": user.login_name, "role": user.role},
+        before={"is_active": str(was_active)}, after={"is_active": str(user.is_active)},
+    )
     return Response(envelope(data=UserSerializer(user).data, request_id=rid))
 
 
@@ -168,4 +180,8 @@ def staff_password(request, user_id):
             error_envelope(code="staff_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    audit_request(
+        request, action="staff.password_reset", object_type="User", object_id=user.id,
+        payload={"login_name": user.login_name, "role": user.role},
+    )
     return Response(envelope(data=UserSerializer(user).data, request_id=rid))

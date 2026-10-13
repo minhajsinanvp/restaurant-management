@@ -79,11 +79,13 @@ INSTALLED_APPS = [
     "apps.catalog",
     "apps.inventory",
     "apps.billing",
+    "apps.fiscal",
     "apps.tables",
     "apps.orders",
     "apps.reporting",
     "apps.printjobs",
     "apps.audit",
+    "apps.cashdesk",
     "apps.sync",
 ]
 

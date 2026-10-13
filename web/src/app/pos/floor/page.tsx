@@ -476,6 +476,16 @@ export default function FloorPage() {
               Admin
             </button>
           ) : null}
+          {["owner", "manager", "cashier"].includes(session.user?.role || "") ? (
+            <Link className="btn btn-ghost" href="/pos/day">
+              Day
+            </Link>
+          ) : null}
+          {["owner", "manager", "cashier"].includes(session.user?.role || "") ? (
+            <Link className="btn btn-ghost" href="/pos/bills">
+              Bills
+            </Link>
+          ) : null}
           <Link className="btn btn-ghost" href="/pos/account">
             Account
           </Link>

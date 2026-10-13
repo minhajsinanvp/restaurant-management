@@ -833,3 +833,17 @@
 - [DECISION] `docker-compose.prod.yml`: baked image (`backend/.dockerignore`, `SKIP_PIP_INSTALL=1`), one-shot `migrate` service gating api, gunicorn (2*CPU+1) with a timeout, db/redis not published, Redis requirepass, secrets from `.env.prod`, api/web bound to 127.0.0.1. Deploy scripts are not switched yet; `backend_restart.sh` no longer has `migrate || true`.
 - [CODE_FACT] Fixed while getting the suite green: `create_staff_user` rejected username-only staff ("email and password required"); ops `days_left`/`trial_days` used `timedelta.days`, so a new 14-day trial showed 13 (now rounded up). Stale tests that clashed with the Kerala demo seed (T1–T8 tables, demo staff, `chicken` stock, removed `masala-peanuts`) were adapted.
 - [CODE_FACT] `apps/core/tests/test_tenant_isolation.py` (27 tests) walks every `/api/v1/` URL and checks: anonymous denied, token A + slug B → 403 with no data, print agent denied outside its 3 endpoints, ops rejects shop users, exact public allowlist. It also covers role cases, throttles, token expiry and CORS.
+
+## 2026-10-14 — Phase 1: legal bill, money integrity, controls, day close (5 parallel agents)
+
+- [DECISION] GST per line on taxable value after proportional discount/service-charge allocation; invoice totals = line sums; round-off to rupee stored separately (`billing/tax_engine.py`, `legal.py`). Composition → Bill of Supply, no tax. Supplier details frozen in `supplier_snapshot` at close.
+- [DECISION] Fiscal number assigned at **close** (`fiscal.DocumentSequence`, select_for_update); open bills show `OPEN-…` / "PRE-BILL (NOT A TAX INVOICE)". Series: `2627-0001`, `BS2627-…`, `CN2627-…`, per-branch prefix when branch has its own GSTIN.
+- [DECISION] Manager PIN (`apps/core/approvals.py`): single-use 120 s token, action-bound, header `X-Manager-Approval`; managers self-approve. Required for void/cancel after kitchen send, discount increase, refund, reprint, discard, cash variance > ₹100. Service-charge removal is free (CCPA).
+- [DECISION] Day close (`apps/cashdesk`): one till session per branch, blind count, Z reports numbered + immutable, business-date cutoff 05:00.
+- [DECISION] Handoff codes bound to the requesting browser (`mm_handoff_bind` cookie) — single-use code alone still allows login CSRF.
+- [CODE_FACT] New mutations must use `billing.locking` (`lock_invoice`, `assert_open`, `conflict_response`). Closed/void invoices → 409.
+- [CODE_FACT] Payments idempotent via `idempotency_key` (body or `Idempotency-Key`); outbox always sends one and re-reads rows from Dexie before replay (fixed stale provisional-id bug).
+- [CODE_FACT] Quality gates: `npm run lint|typecheck|test|e2e`, `scripts/ci/backend_checks.sh`, `docs/v2/TESTING.md`; GitLab `lint`/`test` stages gate MR + deploy. Tests use MD5 hasher (suite 826 s → 95 s). Concurrent runs: `DJANGO_TEST_DB_NAME`.
+- [CODE_FACT] QR encoder is in-house `web/src/lib/qr.ts` (no dependency).
+- [WORKAROUND] Web container is a production image — UI changes need `docker compose up -d --build web`.
+- Open: print-agent ESC/POS layout still old; KDS hides tickets once bill closes; discard-needs-PIN friction.

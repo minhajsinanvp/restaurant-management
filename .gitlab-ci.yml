@@ -1,12 +1,18 @@
 # MeelMate — GitLab CI
 #
 # Flow:
-#   1) push to v2/foundation  → open/update MR into staging (you merge manually)
-#   2) merge to staging       → deploy on droplet (/home/meelmate/code)
+#   every pipeline (v2/foundation + staging): lint → test (quality gates)
+#   1) push to v2/foundation  → gates green → open/update MR into staging (you merge manually)
+#   2) merge to staging       → gates green → deploy on droplet (/home/meelmate/code)
 #
-# Setup: docs/v2/deploy/CI_CD.md
+# Setup: docs/v2/deploy/CI_CD.md · Run the same gates locally: docs/v2/TESTING.md
+#
+# lint/test jobs need a Docker-executor runner (GitLab SaaS shared runners, or a
+# docker runner of your own). The droplet shell runner (tag: meelmate) only deploys.
 
 stages:
+  - lint
+  - test
   - mr
   - deploy
 
@@ -19,23 +25,96 @@ workflow:
     - when: never
 
 # ---------------------------------------------------------------------------
-# Push to v2/foundation → ensure an open MR targeting staging
+# Quality gates
+# ---------------------------------------------------------------------------
+.web:
+  image: node:22-alpine
+  variables:
+    npm_config_cache: "$CI_PROJECT_DIR/.npm"
+    NEXT_TELEMETRY_DISABLED: "1"
+  cache:
+    key:
+      files:
+        - web/package-lock.json
+    paths:
+      - .npm/
+  before_script:
+    - cd web
+    - npm ci --no-audit --no-fund
+
+web_lint:
+  extends: .web
+  stage: lint
+  script:
+    - npm run lint
+    - npm run typecheck
+
+web_unit:
+  extends: .web
+  stage: test
+  needs: []
+  script:
+    - npm test
+
+backend_test:
+  stage: test
+  needs: []
+  image: python:3.13-slim
+  services:
+    - name: postgres:18-alpine
+      alias: db
+    - name: redis:8-alpine
+      alias: redis
+  variables:
+    # Postgres service — matches backend/config/local_settings.docker.example.py (HOST db).
+    POSTGRES_DB: meelmate
+    POSTGRES_USER: meelmate
+    POSTGRES_PASSWORD: meelmate
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip"
+    PYTHONDONTWRITEBYTECODE: "1"
+    TEST_DB: test_ci
+    COVERAGE: "1"
+  cache:
+    key:
+      files:
+        - backend/requirements.txt
+    paths:
+      - .pip/
+  before_script:
+    - pip install -q -r backend/requirements.txt "coverage[toml]>=7.6,<8"
+    - cp backend/config/local_settings.docker.example.py backend/config/local_settings.py
+  script:
+    # makemigrations --check · check · check --deploy (prod settings) · test
+    - bash scripts/ci/backend_checks.sh --direct
+  coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%$/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: backend/coverage.xml
+
+# ---------------------------------------------------------------------------
+# Push to v2/foundation → ensure an open MR targeting staging (only when gates pass)
 # CI/CD variable: GITLAB_TOKEN = Project Access Token (api scope, masked)
 # ---------------------------------------------------------------------------
 open_mr_to_staging:
   stage: mr
   image: python:3.13-alpine
+  needs: [web_lint, web_unit, backend_test]
   rules:
     - if: $CI_COMMIT_BRANCH == "v2/foundation"
   script:
     - python3 scripts/ci/open_mr_to_staging.py
 
 # ---------------------------------------------------------------------------
-# staging → pull + rebuild on droplet
+# staging → pull + rebuild on droplet (only after lint + tests pass)
 # Shell runner ON meelmate with tag: meelmate
 # ---------------------------------------------------------------------------
 deploy_staging:
   stage: deploy
+  needs: [web_lint, web_unit, backend_test]
   tags:
     - meelmate
   rules:

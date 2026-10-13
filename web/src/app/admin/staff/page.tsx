@@ -18,6 +18,7 @@ type StaffUser = {
   role: string;
   is_active: boolean;
   date_joined: string;
+  has_manager_pin?: boolean;
 };
 
 const ROLES = [
@@ -268,6 +269,14 @@ export default function StaffPage() {
                       <span className="admin-entity-card-subtitle">{u.role}</span>
                       {u.role === "owner" ? (
                         <span className="admin-entity-card-meta">Shop owner</span>
+                      ) : null}
+                      {u.role === "owner" || u.role === "manager" ? (
+                        <span
+                          className="admin-entity-card-meta"
+                          title="Approval PIN for voids, discounts and refunds (set on the Account page)"
+                        >
+                          {u.has_manager_pin ? "PIN set" : "No approval PIN"}
+                        </span>
                       ) : null}
                     </div>
                     <div className="admin-entity-card-actions">

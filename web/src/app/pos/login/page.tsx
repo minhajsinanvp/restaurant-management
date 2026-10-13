@@ -20,10 +20,11 @@ import {
 } from "@/lib/pos/session";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
+import { createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
-  consumeSessionHandoff,
   isTenantHost,
   redirectToTenantApp,
+  tenantOrigin,
   tenantSlugFromHost,
 } from "@/lib/tenantHost";
 
@@ -52,15 +53,21 @@ export default function LoginPage() {
 
     if (moduleGate.status === "denied") return;
 
-    const handoff = consumeSessionHandoff();
-    if (handoff) {
-      setSession(handoff.slug, handoff.token, handoff.user as PosUser);
-      if (handoff.branchId) setBranchId(handoff.branchId);
-      router.replace("/pos/floor");
-      return;
-    }
-
-    if (getSession().token) router.replace("/pos/floor");
+    // One-time handoff code (#mmcode=): strip from URL, redeem, role-check, then store.
+    void redeemHandoffArrival("pos").then((handoff) => {
+      if (handoff.status === "ok") {
+        const s = handoff.session;
+        setSession(s.slug, s.token, s.user as PosUser);
+        if (s.branchId) setBranchId(s.branchId);
+        router.replace("/pos/floor");
+        return;
+      }
+      if (handoff.status === "error") {
+        setError(handoff.message);
+        return;
+      }
+      if (getSession().token) router.replace("/pos/floor");
+    });
   }, [router, moduleGate.status]);
 
   async function onSubmit(e: FormEvent) {
@@ -102,16 +109,15 @@ export default function LoginPage() {
         /* default branch via middleware if header missing */
       }
 
-      if (
-        !isTenantHost() &&
-        redirectToTenantApp(shop, "/pos/login", {
+      if (!isTenantHost() && tenantOrigin(shop)) {
+        // Cafe subdomain: hand the session over with a one-time code, never the token.
+        const code = await createHandoffCode({
           slug: shop,
           token: data.token,
-          user: data.user,
+          surface: "pos",
           branchId,
-        })
-      ) {
-        return;
+        }).catch(() => null);
+        if (redirectToTenantApp(shop, "/pos/login", code)) return;
       }
       router.replace("/pos/floor");
     } catch (err) {

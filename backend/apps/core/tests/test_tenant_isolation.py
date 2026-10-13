@@ -204,6 +204,25 @@ class RepresentativeIsolationTests(_TwoShops):
         )
         self.assertEqual(res.status_code, 404)
 
+    def test_phase1_invoice_endpoints_404_for_other_shops_invoice(self):
+        """Buyer / reprint / credit notes / receipt on shop B's bill from shop A → 404."""
+        base = f"/api/v1/billing/invoices/{self.invoice_b.id}"
+        for method, path, data in (
+            ("post", f"{base}/buyer/", {"buyer_name": "X"}),
+            ("post", f"{base}/reprint/", {}),
+            ("get", f"{base}/credit-notes/", None),
+            ("post", f"{base}/credit-notes/", {"mode": "full", "reason_code": "returned", "refund_method": "none"}),
+            ("get", f"{base}/receipt/", None),
+            ("post", f"{base}/pricing/", {"discount_type": "percent", "discount_value": "10"}),
+            ("post", f"{base}/discard/", {}),
+        ):
+            with self.subTest(method=method, path=path):
+                res = self.call(method, path, token=self.token_a, slug="shopa", data=data)
+                self.assertEqual(res.status_code, 404, f"{method.upper()} {path}")
+        self.invoice_b.refresh_from_db()
+        self.assertEqual(self.invoice_b.buyer_name, "")
+        self.assertEqual(self.invoice_b.status, "open")
+
     @override_settings(ALLOWED_HOSTS=[".meelmate.in", "testserver"])
     def test_host_subdomain_cannot_be_combined_with_foreign_token(self):
         res = self.client.get(

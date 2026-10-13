@@ -19,6 +19,14 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
             "line_subtotal",
             "line_tax",
             "line_total",
+            "hsn_sac_code",
+            "taxable_value",
+            "cgst_rate",
+            "sgst_rate",
+            "igst_rate",
+            "cgst_amount",
+            "sgst_amount",
+            "igst_amount",
         )
         read_only_fields = fields
 
@@ -43,6 +51,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
     sgst_rate_percent = serializers.SerializerMethodField()
     cgst_amount = serializers.SerializerMethodField()
     sgst_amount = serializers.SerializerMethodField()
+    igst_amount = serializers.SerializerMethodField()
+    service_charge_applied = serializers.SerializerMethodField()
+    service_charge_label = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -69,6 +80,17 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "sgst_rate_percent",
             "cgst_amount",
             "sgst_amount",
+            "igst_amount",
+            "service_charge_applied",
+            "service_charge_label",
+            "round_off",
+            "document_type",
+            "buyer_name",
+            "buyer_gstin",
+            "buyer_address",
+            "buyer_phone",
+            "place_of_supply_state",
+            "reprint_count",
             "total",
             "amount_paid",
             "amount_due",
@@ -131,6 +153,19 @@ class InvoiceSerializer(serializers.ModelSerializer):
         v = self._tax_disp(obj)["sgst_amount"]
         return str(v) if v is not None else None
 
+    def get_igst_amount(self, obj: Invoice) -> str:
+        return str(self._tax_disp(obj)["igst_amount"])
+
+    def get_service_charge_applied(self, obj: Invoice) -> bool:
+        return obj.service_charge_type != Invoice.ChargeType.NONE and bool(
+            obj.service_charge_amount
+        )
+
+    def get_service_charge_label(self, obj: Invoice) -> str:
+        from apps.billing.receipt import SERVICE_CHARGE_LABEL
+
+        return SERVICE_CHARGE_LABEL
+
 
 class InvoiceCreateSerializer(serializers.Serializer):
     notes = serializers.CharField(required=False, allow_blank=True, default="")
@@ -151,6 +186,10 @@ class PaymentCreateSerializer(serializers.Serializer):
     method = serializers.ChoiceField(choices=Payment.Method.choices)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     reference = serializers.CharField(required=False, allow_blank=True, default="")
+    # Client key per payment attempt (also accepted as the Idempotency-Key header).
+    idempotency_key = serializers.CharField(
+        required=False, allow_blank=True, max_length=64, default=""
+    )
 
 
 class InvoicePricingSerializer(serializers.Serializer):
@@ -168,4 +207,16 @@ class InvoicePricingSerializer(serializers.Serializer):
     )
     service_charge_value = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False
+    )
+
+
+class InvoiceBuyerSerializer(serializers.Serializer):
+    """B2B buyer details — all optional; blank clears. See billing.md § Buyer details."""
+
+    buyer_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    buyer_gstin = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    buyer_address = serializers.CharField(required=False, allow_blank=True, max_length=512)
+    buyer_phone = serializers.CharField(required=False, allow_blank=True, max_length=32)
+    place_of_supply_state = serializers.CharField(
+        required=False, allow_blank=True, max_length=2
     )
