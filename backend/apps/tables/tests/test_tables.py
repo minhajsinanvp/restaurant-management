@@ -22,14 +22,27 @@ class TablesTests(TestCase):
             password="pass12345",
         )
         self.client = APIClient()
+        # Kerala demo seed ships T1..T8; start these floor tests from an empty floor.
+        Table.objects.for_tenant(self.tenant).delete()
         self.t5 = create_table(tenant=self.tenant, code="T5", name="Window 5", capacity=4)
+        # Floor/table reads now need a shop member token (Phase 0 tenant auth).
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+
+        owner = User.objects.get(email="owner@tblcafe.test")
+        token, _ = Token.objects.get_or_create(user=owner)
+        self.read = {
+            "HTTP_X_TENANT_SLUG": "tblcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
 
     def test_list_and_floor(self):
-        res = self.client.get("/api/v1/tables/", HTTP_X_TENANT_SLUG="tblcafe")
+        res = self.client.get("/api/v1/tables/", **self.read)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["data"][0]["code"], "T5")
 
-        floor = self.client.get("/api/v1/tables/floor/", HTTP_X_TENANT_SLUG="tblcafe")
+        floor = self.client.get("/api/v1/tables/floor/", **self.read)
         self.assertEqual(floor.status_code, 200)
         self.assertIsNone(floor.data["data"][0]["current_order_id"])
 
@@ -41,7 +54,7 @@ class TablesTests(TestCase):
         self.assertEqual(self.t5.status, Table.Status.OCCUPIED)
         self.assertEqual(order.table_label, "T5")
 
-        floor = self.client.get("/api/v1/tables/floor/", HTTP_X_TENANT_SLUG="tblcafe")
+        floor = self.client.get("/api/v1/tables/floor/", **self.read)
         self.assertEqual(floor.data["data"][0]["current_order_number"], order.number)
 
         biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
@@ -69,7 +82,7 @@ class TablesTests(TestCase):
 
         User = get_user_model()
         owner = User.objects.get(email="owner@tblcafe.test")
-        token = Token.objects.create(user=owner)
+        token, _ = Token.objects.get_or_create(user=owner)
         auth = {
             "HTTP_X_TENANT_SLUG": "tblcafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
@@ -89,7 +102,7 @@ class TablesTests(TestCase):
         self.assertEqual(delete.status_code, 200)
         self.assertFalse(delete.data["data"]["is_active"])
 
-        listed = self.client.get("/api/v1/tables/", HTTP_X_TENANT_SLUG="tblcafe")
+        listed = self.client.get("/api/v1/tables/", **self.read)
         codes = {t["code"] for t in listed.data["data"]}
         self.assertNotIn("T5", codes)
 

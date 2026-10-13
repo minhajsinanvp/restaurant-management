@@ -11,6 +11,8 @@ Product is **MeelMate** (same brand/logos as v1). Architecture is V2 scratch reb
 
 Prefer MCP `user-brain-meelmate` (`search_nodes` / `open_nodes`) to pull a few entities instead of re-reading the whole tree. If MCP is offline, read file brain:
 
+- `docs/v2/brain/BRAIN.md` (master overview + production gap list — read first)
+- `docs/v2/brain/RESEARCH.md` (market + India compliance)
 - `docs/v2/brain/PROJECT.md`
 - `docs/v2/brain/ARCHITECTURE.md`
 - `docs/v2/brain/TIERS.md`

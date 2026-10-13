@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.catalog.models import MenuItem, MenuItemVariant
@@ -31,6 +30,8 @@ from apps.orders.services import (
     void_order_line,
 )
 from apps.tables.models import Table
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -61,7 +62,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ, write=Cap.ORDERS_WRITE)])
 def orders(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -123,7 +124,7 @@ def orders(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ)])
 def order_detail(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -147,7 +148,7 @@ def order_detail(request, order_id):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.KDS_READ)])
 def kds(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -162,7 +163,7 @@ def kds(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def add_line(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -212,7 +213,7 @@ def add_line(request, order_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def send_kitchen(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -240,7 +241,7 @@ def send_kitchen(request, order_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def cancel(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -268,7 +269,7 @@ def cancel(request, order_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.KDS_BUMP)])
 def line_status(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -298,7 +299,7 @@ def line_status(request, line_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def line_void(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -334,7 +335,7 @@ def line_void(request, line_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def line_seat(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -366,7 +367,7 @@ def line_seat(request, line_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def line_quantity(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -400,7 +401,7 @@ def line_quantity(request, line_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
 def bill_order(request, order_id):
     tenant, err = _require_tenant(request)
     if err:

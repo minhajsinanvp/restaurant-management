@@ -2,16 +2,17 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
 from apps.sync.serializers import SyncBatchInSerializer, SyncTransactionOutSerializer
 from apps.sync.services import ingest_transaction
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([tenant_permission(write=Cap.SYNC_WRITE)])
 def sync_transactions(request):
     tenant = getattr(request, "tenant", None)
     if tenant is None:

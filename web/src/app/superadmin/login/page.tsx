@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/admin/api";
+import { consumeAuthNotice } from "@/lib/apiCore";
 import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { getOpsSession, setOpsSession, type OpsUser } from "@/lib/admin/ops-session";
@@ -20,6 +21,8 @@ export default function OpsLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
+    const notice = consumeAuthNotice();
+    if (notice) setError(notice);
     if (getOpsSession().token) router.replace("/superadmin");
   }, [router]);
 

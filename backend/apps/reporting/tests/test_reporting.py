@@ -152,7 +152,7 @@ class DayReportTests(TestCase):
         from apps.orders.services import add_order_line, create_order, void_order_line
         from apps.reporting.services import build_day_report
 
-        PlanFeature.objects.get_or_create(
+        PlanFeature.objects.update_or_create(
             plan=self.tenant.plan,
             feature_key="tenant.branches",
             defaults={"enabled": True},

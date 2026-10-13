@@ -30,8 +30,8 @@ def create_staff_user(
         raise ValueError("Actor tenant mismatch")
     if actor.role not in (User.Role.OWNER, User.Role.MANAGER):
         raise ValueError("Only owner or manager can create staff")
-    if not email or not password:
-        raise ValueError("email and password required")
+    if not password:
+        raise ValueError("password required")
     if role == User.Role.OWNER:
         raise ValueError("Cannot create owner via staff API")
     if role == User.Role.MANAGER and actor.role != User.Role.OWNER:

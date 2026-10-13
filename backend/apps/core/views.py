@@ -2,15 +2,16 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
-from apps.core.permissions import HasPlanFeature
+from apps.core.permissions import HasPlanFeature, IsTenantMember, tenant_permission
 from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer
+from apps.core.roles import Cap
 
 
 @api_view(["GET"])
@@ -25,7 +26,7 @@ def health(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMember])
 def me_tenant(request):
     tenant = getattr(request, "tenant", None)
     if tenant is None:
@@ -47,7 +48,7 @@ def me_tenant(request):
 
 
 @api_view(["GET", "PATCH"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.SHOP_SETTINGS_WRITE)])
 def tenant_settings(request):
     """Shop prefs readable by any authed staff; writable by owner/manager."""
     tenant = getattr(request, "tenant", None)
@@ -123,7 +124,7 @@ def tenant_settings(request):
 class FeatureProbeView(APIView):
     """Example gated endpoint — requires plan feature billing.pos."""
 
-    permission_classes = [IsAuthenticated, HasPlanFeature]
+    permission_classes = [IsTenantMember, HasPlanFeature]
     required_feature = "billing.pos"
 
     def get(self, request):

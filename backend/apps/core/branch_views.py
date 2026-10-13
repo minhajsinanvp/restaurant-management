@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.branch_serializers import (
@@ -18,6 +17,8 @@ from apps.core.branch_services import (
 )
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Branch
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -48,7 +49,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BRANCH_WRITE)])
 def branches(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -89,7 +90,7 @@ def branches(request):
 
 
 @api_view(["GET", "PATCH"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BRANCH_WRITE)])
 def branch_detail(request, branch_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -123,7 +124,7 @@ def branch_detail(request, branch_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BRANCH_WRITE)])
 def branch_set_default(request, branch_id):
     tenant, err = _require_tenant(request)
     if err:

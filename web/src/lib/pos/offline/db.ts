@@ -17,6 +17,15 @@ export type OutboxRow = {
   status: OutboxStatus;
   last_error: string;
   created_at: string;
+  /**
+   * Owner of the job (shared tablets). Only flushed while the same user of the
+   * same tenant is signed in; never replayed with another user's token.
+   * Rows queued before scoping (no owner) are never auto-flushed.
+   */
+  user_id?: string;
+  tenant_slug?: string;
+  /** X-Branch-Id at queue time, replayed as-is. */
+  branch_id?: string | null;
 };
 
 export type CacheMeta = {

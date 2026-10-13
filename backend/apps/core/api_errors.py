@@ -1,0 +1,27 @@
+"""Permission exceptions. Kept free of ``rest_framework.views`` imports so the
+default permission class can be loaded from REST_FRAMEWORK settings without a cycle."""
+from __future__ import annotations
+
+from rest_framework import status
+from rest_framework.exceptions import APIException, PermissionDenied
+
+
+class TenantRequired(APIException):
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_detail = "Shop not resolved. Use your shop subdomain or the X-Tenant-Slug header."
+    default_code = "tenant_required"
+
+
+class TenantMismatch(PermissionDenied):
+    default_detail = "This account does not belong to this shop."
+    default_code = "tenant_mismatch"
+
+
+class StaffLoginRequired(PermissionDenied):
+    default_detail = "Staff login required."
+    default_code = "staff_required"
+
+
+class RoleForbidden(PermissionDenied):
+    default_detail = "Your role is not allowed to perform this action."
+    default_code = "role_forbidden"

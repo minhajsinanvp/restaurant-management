@@ -1,0 +1,124 @@
+# Production stack for the droplet (api.meelmate.in + *.meelmate.in behind Caddy).
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# Differences from the dev docker-compose.yml:
+#   - no source bind mount, no gunicorn --reload, no pip install at start (deps baked)
+#   - gunicorn (2*CPU+1) workers + timeout; GUNICORN_WORKERS overrides
+#   - Postgres / Redis NOT published; only 127.0.0.1:8000 / :3000 for host Caddy
+#   - credentials from .env.prod (required), Redis requirepass
+#   - one-shot `migrate` service: a failed migration stops api from starting
+# See DOCKER.md → "Production".
+name: meelmate
+
+x-api-env: &api-env
+  DJANGO_PRODUCTION: "1"
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env.prod}
+  POSTGRES_DB: ${POSTGRES_DB:-meelmate}
+  POSTGRES_USER: ${POSTGRES_USER:-meelmate}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.prod}
+  AUTH_TOKEN_TTL_DAYS: ${AUTH_TOKEN_TTL_DAYS:-30}
+  SKIP_PIP_INSTALL: "1"
+
+x-api-volumes: &api-volumes
+  # Config + uploaded media only — never the source tree.
+  - ./backend/config/local_settings.py:/app/config/local_settings.py:ro
+  - ./backend/media:/app/media
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-meelmate}
+      POSTGRES_USER: ${POSTGRES_USER:-meelmate}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+    volumes:
+      # Same volume as the dev compose (project name "meelmate") so data carries over.
+      - meelmate_pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.prod}
+    volumes:
+      - meelmate_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: meelmate-api:prod
+    environment: *api-env
+    volumes: *api-volumes
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: meelmate-api:prod
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-60}
+    volumes: *api-volumes
+    command:
+      - sh
+      - -c
+      - >-
+        exec gunicorn config.wsgi:application
+        --bind 0.0.0.0:8000
+        --workers "$${GUNICORN_WORKERS:-$$((2 * $$(nproc) + 1))}"
+        --timeout "$${GUNICORN_TIMEOUT:-60}"
+        --graceful-timeout 30
+        --max-requests 1000 --max-requests-jitter 100
+        --access-logfile - --error-logfile -
+    ports:
+      - "127.0.0.1:8000:8000"   # host Caddy only
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-https://api.meelmate.in/api/v1}
+        NEXT_PUBLIC_TENANT_BASE_DOMAIN: ${NEXT_PUBLIC_TENANT_BASE_DOMAIN:-meelmate.in}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"   # host Caddy only
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  meelmate_pg:
+  meelmate_redis:

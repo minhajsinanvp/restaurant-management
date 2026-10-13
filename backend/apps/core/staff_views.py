@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
@@ -15,6 +14,8 @@ from apps.core.staff_services import (
     set_staff_active,
     set_staff_password,
 )
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 class StaffCreateSerializer(serializers.Serializer):
@@ -60,7 +61,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.STAFF_MANAGE, write=Cap.STAFF_MANAGE)])
 def staff_list(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -99,7 +100,7 @@ def staff_list(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.STAFF_MANAGE, write=Cap.STAFF_MANAGE)])
 def staff_active(request, user_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -135,7 +136,7 @@ def staff_active(request, user_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.STAFF_MANAGE, write=Cap.STAFF_MANAGE)])
 def staff_password(request, user_id):
     tenant, err = _require_tenant(request)
     if err:

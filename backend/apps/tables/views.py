@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
@@ -25,6 +24,8 @@ from apps.tables.services import (
     set_table_status,
     update_table,
 )
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -55,7 +56,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.FLOOR_READ, write=Cap.TABLE_CONFIGURE)])
 def tables_list(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -91,7 +92,7 @@ def tables_list(request):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.FLOOR_READ, write=Cap.TABLE_CONFIGURE)])
 def table_detail(request, table_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -141,7 +142,7 @@ def table_detail(request, table_id):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.FLOOR_READ)])
 def floor(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -161,7 +162,7 @@ def floor(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.TABLE_OPERATE)])
 def table_status(request, table_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -192,7 +193,7 @@ def table_status(request, table_id):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.RESERVATIONS, write=Cap.RESERVATIONS)])
 def reservations(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -262,7 +263,7 @@ def reservations(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.RESERVATIONS)])
 def reservation_status(request, reservation_id):
     tenant, err = _require_tenant(request)
     if err:

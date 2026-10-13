@@ -5,8 +5,33 @@ from decimal import Decimal
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from apps.catalog.models import MenuItem
+from apps.catalog.models import Category, MenuItem
+from apps.catalog.services import create_menu_item
+from apps.core.models import User
 from apps.core.services import provision_trial_tenant
+
+
+def _peanuts(tenant):
+    """Plain item without variants/image (Kerala seed no longer ships masala-peanuts)."""
+    item = MenuItem.objects.for_tenant(tenant).filter(slug="masala-peanuts").first()
+    if item is None:
+        item = create_menu_item(
+            tenant=tenant,
+            category=Category.objects.for_tenant(tenant).get(slug="starters"),
+            name="Masala Peanuts",
+            slug="masala-peanuts",
+            base_price=Decimal("80.00"),
+        )
+    return item
+
+
+def _member_auth(tenant, slug):
+    """Catalog reads now require a shop member token (Phase 0 tenant auth)."""
+    from rest_framework.authtoken.models import Token
+
+    owner = User.objects.filter(tenant=tenant, role=User.Role.OWNER).first()
+    token, _ = Token.objects.get_or_create(user=owner)
+    return {"HTTP_X_TENANT_SLUG": slug, "HTTP_AUTHORIZATION": f"Token {token.key}"}
 
 
 class CatalogApiTests(TestCase):
@@ -18,11 +43,10 @@ class CatalogApiTests(TestCase):
             password="pass12345",
         )
         self.client = APIClient()
+        self.read = _member_auth(self.tenant, "cafe")
 
     def test_list_categories(self):
-        res = self.client.get(
-            "/api/v1/catalog/categories/", HTTP_X_TENANT_SLUG="cafe"
-        )
+        res = self.client.get("/api/v1/catalog/categories/", **self.read)
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["ok"])
         names = {c["name"] for c in res.data["data"]}
@@ -34,7 +58,7 @@ class CatalogApiTests(TestCase):
         self.assertIn("/media/", starters["image_url"])
 
     def test_list_items_with_variants(self):
-        res = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
+        res = self.client.get("/api/v1/catalog/items/", **self.read)
         self.assertEqual(res.status_code, 200)
         biryani = next(i for i in res.data["data"] if i["name"] == "Chicken Biryani")
         self.assertEqual(Decimal(biryani["base_price"]), Decimal("220.00"))
@@ -55,7 +79,7 @@ class CatalogApiTests(TestCase):
         self.assertTrue(other_ids)
         self.assertFalse(cafe_ids & other_ids)
 
-        res = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="other")
+        res = self.client.get("/api/v1/catalog/items/", **_member_auth(other, "other"))
         self.assertEqual(res.status_code, 200)
         returned = {item["id"] for item in res.data["data"]}
         self.assertEqual(returned, {str(i) for i in other_ids})
@@ -69,7 +93,7 @@ class CatalogApiTests(TestCase):
 
         User = get_user_model()
         owner = User.objects.get(email="owner@cafe.test")
-        token = Token.objects.create(user=owner)
+        token, _ = Token.objects.get_or_create(user=owner)
         auth = {
             "HTTP_X_TENANT_SLUG": "cafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
@@ -85,7 +109,7 @@ class CatalogApiTests(TestCase):
         self.assertEqual(patch_cat.status_code, 200)
         self.assertEqual(patch_cat.data["data"]["name"], "Starters Plus")
 
-        item = MenuItem.objects.for_tenant(self.tenant).get(slug="masala-peanuts")
+        item = _peanuts(self.tenant)
         patch_item = self.client.patch(
             f"/api/v1/catalog/items/{item.id}/",
             {"name": "Spicy Peanuts", "base_price": "90.00"},
@@ -105,7 +129,7 @@ class CatalogApiTests(TestCase):
         item.refresh_from_db()
         self.assertFalse(item.is_active)
 
-        listed = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
+        listed = self.client.get("/api/v1/catalog/items/", **self.read)
         names = {i["name"] for i in listed.data["data"]}
         self.assertNotIn("Spicy Peanuts", names)
 
@@ -115,12 +139,12 @@ class CatalogApiTests(TestCase):
 
         User = get_user_model()
         owner = User.objects.get(email="owner@cafe.test")
-        token = Token.objects.create(user=owner)
+        token, _ = Token.objects.get_or_create(user=owner)
         auth = {
             "HTTP_X_TENANT_SLUG": "cafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
         }
-        peanuts = MenuItem.objects.for_tenant(self.tenant).get(slug="masala-peanuts")
+        peanuts = _peanuts(self.tenant)
         created = self.client.post(
             f"/api/v1/catalog/items/{peanuts.id}/variants/",
             {"name": "Large", "price": "120.00"},
@@ -143,7 +167,7 @@ class CatalogApiTests(TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertFalse(deleted.data["data"]["is_active"])
 
-        listed = self.client.get("/api/v1/catalog/items/", HTTP_X_TENANT_SLUG="cafe")
+        listed = self.client.get("/api/v1/catalog/items/", **self.read)
         row = next(i for i in listed.data["data"] if i["id"] == str(peanuts.id))
         self.assertEqual(row["variants"], [])
 
@@ -170,16 +194,14 @@ class CatalogApiTests(TestCase):
 
         User = get_user_model()
         owner = User.objects.get(email="owner@cafe.test")
-        token = Token.objects.create(user=owner)
+        token, _ = Token.objects.get_or_create(user=owner)
         auth = {
             "HTTP_X_TENANT_SLUG": "cafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
         }
         cat = Category.objects.for_tenant(self.tenant).get(slug="starters")
 
-        listed = self.client.get(
-            "/api/v1/catalog/categories/", HTTP_X_TENANT_SLUG="cafe"
-        )
+        listed = self.client.get("/api/v1/catalog/categories/", **self.read)
         row = next(c for c in listed.data["data"] if c["id"] == str(cat.id))
         # Kerala seed may already attach a default image
         self.assertIn("image_url", row)
@@ -222,12 +244,12 @@ class CatalogApiTests(TestCase):
 
         User = get_user_model()
         owner = User.objects.get(email="owner@cafe.test")
-        token = Token.objects.create(user=owner)
+        token, _ = Token.objects.get_or_create(user=owner)
         auth = {
             "HTTP_X_TENANT_SLUG": "cafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
         }
-        item = MenuItem.objects.for_tenant(self.tenant).get(slug="masala-peanuts")
+        item = _peanuts(self.tenant)
         self.assertFalse(item.image)
 
         buf = BytesIO()

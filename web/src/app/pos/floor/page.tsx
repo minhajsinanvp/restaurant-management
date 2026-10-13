@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
+import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
+import { isMoneyJob, listOutboxJobs } from "@/lib/pos/offline/outbox";
 import {
   isTakeawayPendingKey,
   TICKETS_OPENED_EVENT,
@@ -62,6 +64,10 @@ export default function FloorPage() {
   >([]);
   const session = usePosSession();
   const [moduleDenied, setModuleDenied] = useState(false);
+  /** Unsynced outbox jobs of this user → confirm before sign-out. */
+  const [logoutWarn, setLogoutWarn] = useState<{ total: number; money: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!session.ready || !session.token) return;
@@ -312,12 +318,27 @@ export default function FloorPage() {
     }
   }
 
+  async function requestLogout() {
+    const jobs = await listOutboxJobs().catch(() => []);
+    if (jobs.length > 0) {
+      setLogoutWarn({
+        total: jobs.length,
+        money: jobs.filter((j) => isMoneyJob(j.kind)).length,
+      });
+      return;
+    }
+    await logout();
+  }
+
   async function logout() {
+    setLogoutWarn(null);
     try {
       await api("/auth/logout/", { method: "POST" });
     } catch {
       /* ignore */
     }
+    // Queued jobs are kept on the device, scoped to this user; they sync the
+    // next time this same user signs in (never under another login).
     clearSession();
     router.replace("/pos/login");
   }
@@ -356,6 +377,31 @@ export default function FloorPage() {
   return (
     <div className="app-shell">
       <OfflineBanner />
+      {logoutWarn ? (
+        <ConfirmSheet
+          title="Changes not synced yet"
+          confirmLabel="Sign out anyway"
+          cancelLabel="Stay signed in"
+          onCancel={() => setLogoutWarn(null)}
+          onConfirm={() => void logout()}
+        >
+          <p style={{ marginTop: 0 }}>
+            You have <strong>{logoutWarn.total}</strong> change(s) waiting to sync
+            {logoutWarn.money > 0 ? (
+              <>
+                , including <strong>{logoutWarn.money}</strong> bill/payment
+                change(s)
+              </>
+            ) : null}
+            .
+          </p>
+          <p style={{ marginBottom: 0 }}>
+            They stay safely on this device, but they will only sync when{" "}
+            <strong>you</strong> sign in again here. Best: stay signed in until
+            the device is back online and the queue is empty.
+          </p>
+        </ConfirmSheet>
+      ) : null}
       <header className="topbar">
         <div className="brand-lockup">
           <Image src={brand.logoSrc} alt="" width={36} height={36} />
@@ -433,7 +479,7 @@ export default function FloorPage() {
           <Link className="btn btn-ghost" href="/pos/account">
             Account
           </Link>
-          <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
+          <button type="button" className="btn btn-ghost" onClick={() => void requestLogout()}>
             Sign out
           </button>
         </div>

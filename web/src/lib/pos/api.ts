@@ -1,9 +1,14 @@
+import {
+  API_BASE,
+  ApiError,
+  apiErrorFromResponse,
+  badResponseError,
+  isInvalidTokenResponse,
+  networkError,
+  redirectToLoginExpired,
+} from "../apiCore";
 import { tenantSlugFromHost } from "../tenantHost";
 import { clearSession, getSession } from "./session";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8000/api/v1";
 
 export type Envelope<T> = {
   ok: boolean;
@@ -12,16 +17,7 @@ export type Envelope<T> = {
   error?: { code: string; message: string; details?: unknown };
 };
 
-export class ApiError extends Error {
-  code: string;
-  status: number;
-
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
+export { ApiError };
 
 type RequestOpts = {
   method?: string;
@@ -29,6 +25,8 @@ type RequestOpts = {
   auth?: boolean;
   slug?: string | null;
   token?: string | null;
+  /** Override X-Branch-Id (outbox replays the branch the job was queued on). */
+  branchId?: string | null;
 };
 
 export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
@@ -40,9 +38,10 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
     "Content-Type": "application/json",
   };
   if (slug) headers["X-Tenant-Slug"] = slug;
-  const branchId = session.branchId;
+  const branchId = opts.branchId !== undefined ? opts.branchId : session.branchId;
   if (branchId) headers["X-Branch-Id"] = branchId;
-  if (opts.auth !== false && token) {
+  const authSent = opts.auth !== false && !!token;
+  if (authSent) {
     headers.Authorization = `Token ${token}`;
   }
 
@@ -51,31 +50,25 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   }).catch(() => {
-    throw new ApiError(
-      0,
-      "network_error",
-      `Cannot reach API at ${API_BASE}. Is docker compose up?`,
-    );
+    throw networkError();
   });
 
   let payload: Envelope<T> | null = null;
   try {
     payload = (await res.json()) as Envelope<T>;
   } catch {
-    throw new ApiError(res.status, "bad_response", "Invalid API response");
+    throw badResponseError(res.status);
   }
 
   if (!res.ok || !payload.ok) {
-    const code = payload.error?.code || "http_error";
-    const message = payload.error?.message || res.statusText;
-    const invalidToken =
-      opts.auth !== false &&
-      (res.status === 401 ||
-        (res.status === 403 && /invalid token/i.test(message)));
-    if (invalidToken) {
+    const serverMessage = payload.error?.message || res.statusText;
+    if (authSent && isInvalidTokenResponse(res.status, serverMessage)) {
+      // Token expired / revoked / wrong tenant. Queued outbox jobs stay on the
+      // device and flush only after this same user signs back in.
       clearSession();
+      redirectToLoginExpired("/pos/login");
     }
-    throw new ApiError(res.status, code, message);
+    throw apiErrorFromResponse(res.status, res.statusText, payload, authSent);
   }
   return payload.data;
 }

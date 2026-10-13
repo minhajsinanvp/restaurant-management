@@ -1,4 +1,6 @@
+import { isInvalidTokenResponse } from "@/lib/apiCore";
 import { api, ApiError } from "@/lib/pos/api";
+import { getSession } from "@/lib/pos/session";
 
 import { offlineDb, type OutboxRow } from "./db";
 import { emitInvoiceResolved } from "./invoiceResolved";
@@ -10,6 +12,30 @@ import {
 } from "./pendingTables";
 import { saveReadyTickets } from "./readyTickets";
 
+/** Who the outbox belongs to right now (signed-in POS user + tenant). */
+export type OutboxOwner = { user_id: string; tenant_slug: string };
+
+export function currentOutboxOwner(): OutboxOwner | null {
+  const s = getSession();
+  if (!s.token || !s.user?.id || !s.slug) return null;
+  return { user_id: s.user.id, tenant_slug: s.slug };
+}
+
+function ownedBy(row: OutboxRow, owner: OutboxOwner | null): boolean {
+  return (
+    !!owner &&
+    row.user_id === owner.user_id &&
+    row.tenant_slug === owner.tenant_slug
+  );
+}
+
+const OPEN_STATUSES = ["pending", "error", "syncing"] as const;
+
+/** Money-affecting jobs: never dismiss without an explicit confirm. */
+export function isMoneyJob(kind: string): boolean {
+  return kind === "billing.pay" || kind === "billing.close" || kind === "order.bill";
+}
+
 export async function enqueueOutbox(entry: {
   client_uuid: string;
   method: string;
@@ -19,8 +45,15 @@ export async function enqueueOutbox(entry: {
   table_id?: string | null;
   open_after_sync?: boolean;
 }): Promise<number> {
+  const owner = currentOutboxOwner();
+  if (!owner) {
+    throw new ApiError(401, "auth_required", "Sign in again to save this change.");
+  }
   const id = await offlineDb.outbox.add({
     ...entry,
+    user_id: owner.user_id,
+    tenant_slug: owner.tenant_slug,
+    branch_id: getSession().branchId,
     table_id: entry.table_id ?? null,
     open_after_sync: entry.open_after_sync ?? false,
     status: "pending",
@@ -34,11 +67,13 @@ export async function enqueueOutbox(entry: {
 export async function findPendingOrderCreate(
   tableId: string,
 ): Promise<OutboxRow | undefined> {
+  const owner = currentOutboxOwner();
   const rows = await offlineDb.outbox
     .where("table_id")
     .equals(tableId)
     .filter(
       (r) =>
+        ownedBy(r, owner) &&
         r.kind === "order.create" &&
         (r.status === "pending" || r.status === "error" || r.status === "syncing"),
     )
@@ -46,39 +81,69 @@ export async function findPendingOrderCreate(
   return rows;
 }
 
+/** Unsynced jobs of the signed-in user. */
 export async function pendingCount(): Promise<number> {
+  const owner = currentOutboxOwner();
   return offlineDb.outbox
     .where("status")
-    .anyOf(["pending", "error", "syncing"])
+    .anyOf([...OPEN_STATUSES])
+    .filter((r) => ownedBy(r, owner))
+    .count();
+}
+
+/** Unsynced jobs on this device that belong to someone else (or no one). */
+export async function othersPendingCount(): Promise<number> {
+  const owner = currentOutboxOwner();
+  return offlineDb.outbox
+    .where("status")
+    .anyOf([...OPEN_STATUSES])
+    .filter((r) => !ownedBy(r, owner))
     .count();
 }
 
 export async function listPending(): Promise<OutboxRow[]> {
+  const owner = currentOutboxOwner();
   return offlineDb.outbox
     .where("status")
     .anyOf(["pending", "error"])
+    .filter((r) => ownedBy(r, owner))
     .sortBy("created_at");
 }
 
 export async function listOutboxJobs(): Promise<OutboxRow[]> {
+  const owner = currentOutboxOwner();
   return offlineDb.outbox
     .where("status")
-    .anyOf(["pending", "error", "syncing"])
+    .anyOf([...OPEN_STATUSES])
+    .filter((r) => ownedBy(r, owner))
     .sortBy("created_at");
 }
 
+async function ownedRow(id: number): Promise<OutboxRow | null> {
+  const row = await offlineDb.outbox.get(id);
+  return row && ownedBy(row, currentOutboxOwner()) ? row : null;
+}
+
 export async function retryOutbox(id: number) {
+  if (!(await ownedRow(id))) return;
   await offlineDb.outbox.update(id, { status: "pending", last_error: "" });
 }
 
+/** Permanently drop a queued change. UI must confirm first (esp. money jobs). */
 export async function dismissOutbox(id: number) {
+  if (!(await ownedRow(id))) return;
   await offlineDb.outbox.delete(id);
 }
 
 export async function retryAllFailed() {
-  const failed = await offlineDb.outbox.where("status").equals("error").toArray();
+  const owner = currentOutboxOwner();
+  const failed = await offlineDb.outbox
+    .where("status")
+    .equals("error")
+    .filter((r) => ownedBy(r, owner))
+    .toArray();
   for (const row of failed) {
-    if (row.id) await retryOutbox(row.id);
+    if (row.id) await offlineDb.outbox.update(row.id, { status: "pending", last_error: "" });
   }
 }
 
@@ -88,9 +153,11 @@ export async function rewriteProvisionalInvoicePaths(
   realInvoiceId: string,
 ) {
   if (!provisionalId || provisionalId === realInvoiceId) return;
+  const owner = currentOutboxOwner();
   const jobs = await offlineDb.outbox
     .where("status")
-    .anyOf(["pending", "error", "syncing"])
+    .anyOf([...OPEN_STATUSES])
+    .filter((r) => ownedBy(r, owner))
     .toArray();
   for (const job of jobs) {
     if (!job.id || !job.path.includes(provisionalId)) continue;
@@ -130,11 +197,52 @@ export type FlushResult = {
   openedTickets: OpenedTicket[];
 };
 
-/** Replay HTTP + record on sync ledger. */
-export async function flushOutbox(): Promise<FlushResult> {
+/** Rows left in `syncing` by a reload/redirect mid-request go back to pending. */
+const STALE_SYNCING_MS = 2 * 60 * 1000;
+const syncingSince = new Map<number, number>();
+
+async function recoverStaleSyncing(owner: OutboxOwner) {
+  const stuck = await offlineDb.outbox
+    .where("status")
+    .equals("syncing")
+    .filter((r) => ownedBy(r, owner))
+    .toArray();
+  const now = Date.now();
+  for (const row of stuck) {
+    if (!row.id) continue;
+    const seen = syncingSince.get(row.id);
+    if (seen === undefined) {
+      syncingSince.set(row.id, now);
+    } else if (now - seen > STALE_SYNCING_MS) {
+      syncingSince.delete(row.id);
+      await offlineDb.outbox.update(row.id, { status: "pending", last_error: "" });
+    }
+  }
+}
+
+/** In-tab flush lock: the online event and the 8s timer must not both replay. */
+let flushInFlight: Promise<FlushResult> | null = null;
+
+/** Replay the signed-in user's jobs (only theirs) + record on sync ledger. */
+export function flushOutbox(): Promise<FlushResult> {
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = flushOutboxUnlocked().finally(() => {
+    flushInFlight = null;
+  });
+  return flushInFlight;
+}
+
+async function flushOutboxUnlocked(): Promise<FlushResult> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { flushed: 0, failed: 0, openedTickets: [] };
   }
+  const owner = currentOutboxOwner();
+  if (!owner) {
+    // Signed out / token expired: keep jobs until the same user signs back in.
+    return { flushed: 0, failed: 0, openedTickets: [] };
+  }
+  const session = getSession();
+  await recoverStaleSyncing(owner);
 
   const rows = await listPending();
   let flushed = 0;
@@ -143,14 +251,26 @@ export async function flushOutbox(): Promise<FlushResult> {
 
   for (const row of rows) {
     if (!row.id) continue;
+    // Session may have changed mid-flush (logout / expiry / user switch).
+    const now = currentOutboxOwner();
+    if (!now || now.user_id !== owner.user_id || now.tenant_slug !== owner.tenant_slug) {
+      break;
+    }
+    const replay = {
+      slug: owner.tenant_slug,
+      token: session.token,
+      branchId: row.branch_id !== undefined ? row.branch_id : session.branchId,
+    };
     await offlineDb.outbox.update(row.id, { status: "syncing", last_error: "" });
     try {
       const data = await api(row.path, {
         method: row.method,
         body: row.body,
+        ...replay,
       });
       try {
         await api("/sync/transactions/", {
+          ...replay,
           method: "POST",
           body: {
             transactions: [
@@ -192,6 +312,15 @@ export async function flushOutbox(): Promise<FlushResult> {
       }
       flushed += 1;
     } catch (err) {
+      // api() clears the session when the token is rejected (401 / invalid token).
+      if (
+        (err instanceof ApiError && isInvalidTokenResponse(err.status, err.message)) ||
+        !currentOutboxOwner()
+      ) {
+        // Token expired: put the job back untouched; it flushes after re-login.
+        await offlineDb.outbox.update(row.id, { status: "pending", last_error: "" });
+        break;
+      }
       const message = err instanceof ApiError ? err.message : "flush failed";
       await offlineDb.outbox.update(row.id, {
         status: "error",

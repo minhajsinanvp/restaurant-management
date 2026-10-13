@@ -1,0 +1,11 @@
+# Keep the prod image clean: no venvs, secrets, uploads or local DBs.
+env/
+.venv/
+venv/
+**/__pycache__/
+*.pyc
+db.sqlite3
+media/
+staticfiles/
+config/local_settings.py
+.pytest_cache/

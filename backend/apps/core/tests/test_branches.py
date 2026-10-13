@@ -32,13 +32,14 @@ class BranchTests(TestCase):
         self.assertEqual(b.code, "main")
 
     def test_second_branch_and_table_scope(self):
-        PlanFeature.objects.get_or_create(
+        PlanFeature.objects.update_or_create(
             plan=self.tenant.plan,
             feature_key="tenant.branches",
             defaults={"enabled": True},
         )
+        # Kerala seed already owns T1..T8 on the main branch; use a fresh code.
         main = Branch.objects.get(tenant=self.tenant, is_default=True)
-        create_table(tenant=self.tenant, code="T1", branch=main)
+        create_table(tenant=self.tenant, code="Z1", branch=main)
 
         create = self.client.post(
             "/api/v1/branches/",
@@ -56,17 +57,17 @@ class BranchTests(TestCase):
         )
         self.assertEqual(floor_main.status_code, 200)
         codes_main = {r["table"]["code"] for r in floor_main.data["data"]}
-        self.assertIn("T1", codes_main)
+        self.assertIn("Z1", codes_main)
 
         made = self.client.post(
             "/api/v1/tables/",
-            {"code": "T1", "name": "East T1", "capacity": 4},
+            {"code": "Z1", "name": "East Z1", "capacity": 4},
             format="json",
             HTTP_X_BRANCH_ID=east_id,
             **self.auth,
         )
         self.assertEqual(made.status_code, 201)
-        self.assertEqual(Table.objects.filter(tenant=self.tenant, code="T1").count(), 2)
+        self.assertEqual(Table.objects.filter(tenant=self.tenant, code="Z1").count(), 2)
 
         floor_east = self.client.get(
             "/api/v1/tables/floor/",
@@ -74,8 +75,8 @@ class BranchTests(TestCase):
             **self.auth,
         )
         codes_east = {r["table"]["code"] for r in floor_east.data["data"]}
-        self.assertEqual(codes_east, {"T1"})
-        self.assertEqual(floor_east.data["data"][0]["table"]["name"], "East T1")
+        self.assertEqual(codes_east, {"Z1"})
+        self.assertEqual(floor_east.data["data"][0]["table"]["name"], "East Z1")
 
     def test_second_branch_blocked_without_feature(self):
         PlanFeature.objects.filter(

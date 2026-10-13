@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication, TokenAuthentication
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from apps.core.authentication import ExpiringTokenAuthentication
 from apps.core.exceptions import envelope, error_envelope
+from apps.core.permissions import IsTenantMemberOrPrintAgent, tenant_permission
+from apps.core.roles import Cap
 from apps.printjobs.authentication import PrintAgentTokenAuthentication
 from apps.printjobs.models import PrintJob
 from apps.printjobs.serializers import (
@@ -24,12 +26,14 @@ from apps.printjobs.services import (
     upsert_agent_heartbeat,
 )
 
+# Only these three endpoints (poll / ack / heartbeat) accept the PrintAgent token;
+# it is NOT in REST_FRAMEWORK's default authenticators, so it is ignored elsewhere.
 _AGENT_OR_STAFF = [
     PrintAgentTokenAuthentication,
-    TokenAuthentication,
+    ExpiringTokenAuthentication,
     SessionAuthentication,
 ]
-_STAFF_ONLY = [TokenAuthentication, SessionAuthentication]
+_STAFF_ONLY = [ExpiringTokenAuthentication, SessionAuthentication]
 
 
 def _require_tenant(request):
@@ -78,7 +82,7 @@ def _require_staff_user(request, rid):
 
 @api_view(["GET"])
 @authentication_classes(_AGENT_OR_STAFF)
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMemberOrPrintAgent])
 def print_job_list(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -117,7 +121,7 @@ def print_job_list(request):
 
 @api_view(["POST"])
 @authentication_classes(_AGENT_OR_STAFF)
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMemberOrPrintAgent])
 def print_job_ack(request, job_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -155,7 +159,7 @@ def print_job_ack(request, job_id):
 
 @api_view(["POST"])
 @authentication_classes(_AGENT_OR_STAFF)
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMemberOrPrintAgent])
 def print_agent_heartbeat(request):
     """Cafe agent pings so Admin can see online/offline."""
     tenant, err = _require_tenant(request)
@@ -190,7 +194,7 @@ def print_agent_heartbeat(request):
 
 @api_view(["GET"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.PRINT_JOBS)])
 def print_agent_list(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -210,7 +214,7 @@ def print_agent_list(request):
 
 @api_view(["POST"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.PRINT_JOBS)])
 def print_job_retry(request, job_id):
     """Shop staff: re-queue one failed job for the agent."""
     tenant, err = _require_tenant(request)
@@ -245,7 +249,7 @@ def print_job_retry(request, job_id):
 
 @api_view(["POST"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.PRINT_JOBS)])
 def print_job_retry_bulk(request):
     """Shop staff: retry selected failed jobs, or all failed if ids omitted."""
     tenant, err = _require_tenant(request)
@@ -281,7 +285,7 @@ def print_job_retry_bulk(request):
 
 @api_view(["GET", "PATCH"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.PRINT_SETTINGS_WRITE)])
 def print_settings(request):
     """Shop staff: print timeout (seconds before auto-fail)."""
     tenant, err = _require_tenant(request)

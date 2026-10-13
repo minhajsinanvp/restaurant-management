@@ -1,3 +1,5 @@
+import { parseStoredJson } from "@/lib/apiCore";
+
 export type AdminUser = {
   id: string;
   username?: string;
@@ -21,11 +23,16 @@ export function getSession(): {
   if (typeof window === "undefined") {
     return { slug: null, token: null, user: null, branchId: null };
   }
-  const raw = localStorage.getItem(KEYS.user);
+  const parsed = parseStoredJson<AdminUser>(localStorage.getItem(KEYS.user));
+  if (!parsed.ok) {
+    // Corrupt stored user — treat as logged out.
+    clearSession();
+  }
+  const user = parsed.ok ? parsed.value : null;
   return {
     slug: localStorage.getItem(KEYS.slug),
     token: localStorage.getItem(KEYS.token),
-    user: raw ? (JSON.parse(raw) as AdminUser) : null,
+    user,
     branchId: localStorage.getItem(KEYS.branchId),
   };
 }

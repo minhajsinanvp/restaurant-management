@@ -5,6 +5,13 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/admin/api";
+import { consumeAuthNotice } from "@/lib/apiCore";
+import {
+  ADMIN_MANAGER_ONLY_MESSAGE,
+  isKitchenRole,
+  isManagerRole,
+  KITCHEN_ONLY_KDS_MESSAGE,
+} from "@/lib/roles";
 import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
@@ -31,6 +38,8 @@ export default function LoginPage() {
   const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
+    const notice = consumeAuthNotice();
+    if (notice) setError(notice);
     const fromHost = tenantSlugFromHost();
     if (fromHost) {
       setSlug(fromHost);
@@ -65,6 +74,14 @@ export default function LoginPage() {
         slug: shop,
         body: { username: username.trim(), password },
       });
+      if (!isManagerRole(data.user.role)) {
+        setError(
+          isKitchenRole(data.user.role)
+            ? KITCHEN_ONLY_KDS_MESSAGE
+            : ADMIN_MANAGER_ONLY_MESSAGE,
+        );
+        return;
+      }
       setSession(shop, data.token, data.user);
       let branchId: string | null = null;
       try {

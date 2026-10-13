@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.test import TestCase
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from apps.core.models import PlanFeature, User
@@ -34,7 +35,15 @@ class TenantFeatureTests(TestCase):
 
     def test_tenant_me(self):
         client = APIClient()
-        res = client.get("/api/v1/tenant/me/", HTTP_X_TENANT_SLUG="demo")
+        # tenant/me now requires a member token (Phase 0); anonymous → 401.
+        anon = client.get("/api/v1/tenant/me/", HTTP_X_TENANT_SLUG="demo")
+        self.assertEqual(anon.status_code, 401)
+        token, _ = Token.objects.get_or_create(user=self.user)
+        res = client.get(
+            "/api/v1/tenant/me/",
+            HTTP_X_TENANT_SLUG="demo",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["data"]["slug"], "demo")
         self.assertIn("billing.pos", res.data["data"]["features"])
@@ -309,19 +318,14 @@ class OnboardingTests(TestCase):
         self.assertTrue(data["show"])
         self.assertEqual(data["trial_status"], "trial")
         keys = {s["key"]: s for s in data["steps"]}
-        self.assertTrue(keys["review_menu"]["done"])  # seeded
-        self.assertFalse(keys["add_tables"]["done"])
-        self.assertFalse(keys["add_staff"]["done"])
+        # Kerala demo seed ships menu, tables and demo staff (cashier/kitchen/waiter).
+        self.assertTrue(keys["review_menu"]["done"])
+        self.assertTrue(keys["add_staff"]["done"])
         self.assertFalse(keys["first_sale"]["done"])
-        self.assertTrue(keys["add_stock"]["optional"])
-
-        from apps.tables.services import create_table
-
-        create_table(tenant=self.tenant, code="T1", name="One")
-        res2 = self.client.get("/api/v1/onboarding/", **self.auth)
-        self.assertTrue(
-            {s["key"]: s for s in res2.json()["data"]["steps"]}["add_tables"]["done"]
-        )
+        if "add_tables" in keys:  # only when the plan has tables.floor
+            self.assertTrue(keys["add_tables"]["done"])
+        if "add_stock" in keys:
+            self.assertTrue(keys["add_stock"]["optional"])
 
         dismiss = self.client.post("/api/v1/onboarding/dismiss/", {}, format="json", **self.auth)
         self.assertEqual(dismiss.status_code, 200)

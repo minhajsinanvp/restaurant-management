@@ -32,6 +32,14 @@ CELERY_BROKER_URL = "redis://127.0.0.1:6379/0"
 LOG_LEVEL = "DEBUG"
 
 # Third-party / env-specific credentials (fill when you use them)
+# Local dev: PRODUCTION stays False (no HTTPS redirect / secure cookies).
+PRODUCTION = False
+# Browser origins for the web app. :3000/:3001 on localhost/127.0.0.1 are allowed by
+# default (config/settings.py); add a LAN tablet origin here, e.g.
+# CORS_EXTRA_ORIGINS = ["http://192.168.1.20:3000"]
+# Staff API token lifetime in days (0 = never expire).
+# AUTH_TOKEN_TTL_DAYS = 30
+
 RAZORPAY_KEY_ID = ""
 RAZORPAY_KEY_SECRET = ""
 SMS_API_KEY = ""

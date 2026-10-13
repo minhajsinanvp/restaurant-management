@@ -25,21 +25,37 @@ class InventoryTests(TestCase):
             password="pass12345",
         )
         self.client = APIClient()
-        self.chicken = create_stock_item(
-            tenant=self.tenant,
-            name="Chicken",
-            unit="kg",
-            qty_on_hand=Decimal("10.000"),
-            reorder_level=Decimal("2.000"),
-        )
+        # Kerala demo seed already ships a "chicken" stock row — reuse it.
+        self.chicken = StockItem.objects.for_tenant(self.tenant).filter(sku="chicken").first()
+        if self.chicken is None:
+            self.chicken = create_stock_item(
+                tenant=self.tenant,
+                name="Chicken",
+                unit="kg",
+                qty_on_hand=Decimal("10.000"),
+                reorder_level=Decimal("2.000"),
+            )
+        else:
+            self.chicken.qty_on_hand = Decimal("10.000")
+            self.chicken.reorder_level = Decimal("2.000")
+            self.chicken.save(update_fields=["qty_on_hand", "reorder_level"])
+        # Inventory reads now need an owner/manager token (Phase 0 role matrix).
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+
+        owner = User.objects.get(email="owner@invcafe.test")
+        token, _ = Token.objects.get_or_create(user=owner)
+        self.read = {
+            "HTTP_X_TENANT_SLUG": "invcafe",
+            "HTTP_AUTHORIZATION": f"Token {token.key}",
+        }
 
     def test_list_stock(self):
-        res = self.client.get(
-            "/api/v1/inventory/items/", HTTP_X_TENANT_SLUG="invcafe"
-        )
+        res = self.client.get("/api/v1/inventory/items/", **self.read)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(len(res.data["data"]), 1)
-        self.assertEqual(res.data["data"][0]["sku"], "chicken")
+        skus = [row["sku"] for row in res.data["data"]]
+        self.assertEqual(skus.count("chicken"), 1)
 
     def test_receive_and_low_stock(self):
         apply_stock_movement(
@@ -60,16 +76,14 @@ class InventoryTests(TestCase):
             reason="use",
         )
         self.chicken.refresh_from_db()
-        res = self.client.get(
-            "/api/v1/inventory/low-stock/", HTTP_X_TENANT_SLUG="invcafe"
-        )
+        res = self.client.get("/api/v1/inventory/low-stock/", **self.read)
         self.assertEqual(res.status_code, 200)
         skus = {i["sku"] for i in res.data["data"]}
         self.assertIn("chicken", skus)
 
         summary = self.client.get(
             "/api/v1/inventory/low-stock/summary/",
-            HTTP_X_TENANT_SLUG="invcafe",
+            **self.read,
         )
         self.assertEqual(summary.status_code, 200)
         self.assertGreaterEqual(summary.data["data"]["count"], 1)
@@ -90,7 +104,7 @@ class InventoryTests(TestCase):
         self.assertIn("Chicken", result["sample_names"])
 
         owner = User.objects.get(email="owner@invcafe.test")
-        token = Token.objects.create(user=owner)
+        token = Token.objects.get_or_create(user=owner)[0]
         res = self.client.post(
             "/api/v1/inventory/low-stock/notify/",
             {},
@@ -165,7 +179,7 @@ class InventoryTests(TestCase):
         )
         res = self.client.get(
             "/api/v1/inventory/movements/",
-            HTTP_X_TENANT_SLUG="invcafe",
+            **self.read,
         )
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(len(res.data["data"]), 2)
@@ -175,7 +189,7 @@ class InventoryTests(TestCase):
 
         filtered = self.client.get(
             f"/api/v1/inventory/movements/?stock_item={self.chicken.id}&kind=waste",
-            HTTP_X_TENANT_SLUG="invcafe",
+            **self.read,
         )
         self.assertEqual(filtered.status_code, 200)
         self.assertTrue(all(r["kind"] == "waste" for r in filtered.data["data"]))
@@ -284,7 +298,7 @@ class InventoryTests(TestCase):
         self.assertEqual(linked.supplier_name, "Amul Dairy")
 
         user = User.objects.get(email="owner@invcafe.test")
-        token = Token.objects.create(user=user)
+        token = Token.objects.get_or_create(user=user)[0]
         auth = {
             "HTTP_X_TENANT_SLUG": "invcafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
@@ -390,7 +404,7 @@ class InventoryTests(TestCase):
         self.assertEqual(po.status, PurchaseOrder.Status.RECEIVED)
 
         user = User.objects.get(email="owner@invcafe.test")
-        token = Token.objects.create(user=user)
+        token = Token.objects.get_or_create(user=user)[0]
         auth = {
             "HTTP_X_TENANT_SLUG": "invcafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",
@@ -447,7 +461,7 @@ class InventoryTests(TestCase):
         from apps.inventory.models import StockItem, StockMovement
         from apps.inventory.services import create_stock_transfer
 
-        PlanFeature.objects.get_or_create(
+        PlanFeature.objects.update_or_create(
             plan=self.tenant.plan,
             feature_key="tenant.branches",
             defaults={"enabled": True},
@@ -478,7 +492,7 @@ class InventoryTests(TestCase):
         )
 
         user = User.objects.get(email="owner@invcafe.test")
-        token = Token.objects.create(user=user)
+        token = Token.objects.get_or_create(user=user)[0]
         auth = {
             "HTTP_X_TENANT_SLUG": "invcafe",
             "HTTP_AUTHORIZATION": f"Token {token.key}",

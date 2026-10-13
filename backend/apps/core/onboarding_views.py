@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
@@ -13,6 +12,8 @@ from apps.core.onboarding_services import (
     dismiss_onboarding,
     restore_onboarding,
 )
+from apps.core.permissions import IsTenantMember, tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -62,7 +63,7 @@ def _require_manager(request, rid):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMember])
 def onboarding_status(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -76,7 +77,7 @@ def onboarding_status(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ONBOARDING_WRITE)])
 def onboarding_dismiss(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -91,7 +92,7 @@ def onboarding_dismiss(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.ONBOARDING_WRITE)])
 def onboarding_restore(request):
     tenant, err = _require_tenant(request)
     if err:

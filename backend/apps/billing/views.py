@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.billing import selectors
@@ -25,6 +24,8 @@ from apps.billing.receipt import build_receipt
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -55,7 +56,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.BILLING_READ, write=Cap.BILLING_WRITE)])
 def invoices(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -87,7 +88,7 @@ def invoices(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.BILLING_READ)])
 def invoice_detail(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -111,7 +112,7 @@ def invoice_detail(request, invoice_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
 def add_line(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -120,6 +121,9 @@ def add_line(request, invoice_id):
     auth_err = _require_auth(request, rid)
     if auth_err:
         return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
 
     inv = selectors.get_invoice(tenant, invoice_id)
     if inv is None:
@@ -160,7 +164,7 @@ def add_line(request, invoice_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
 def add_payment(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -195,7 +199,7 @@ def add_payment(request, invoice_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
 def set_pricing(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -230,7 +234,7 @@ def set_pricing(request, invoice_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
 def close(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -263,7 +267,7 @@ def close(request, invoice_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
 def discard(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -294,7 +298,7 @@ def discard(request, invoice_id):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.BILLING_READ)])
 def receipt(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:

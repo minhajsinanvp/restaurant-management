@@ -99,6 +99,7 @@ class TaxProfileTests(TestCase):
         res = self.client.get(
             "/api/v1/tax-profiles/",
             HTTP_X_TENANT_SLUG="taxcafe",
+            HTTP_AUTHORIZATION=f"Token {self.token.key}",
         )
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(len(res.data["data"]), 4)

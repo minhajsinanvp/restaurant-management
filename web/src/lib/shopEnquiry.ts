@@ -1,8 +1,6 @@
 /** Public shop resolve + enquiry submit (no tenant header). */
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8000/api/v1";
+import { API_BASE, apiErrorFromResponse, badResponseError, networkError } from "./apiCore";
 
 export type ShopResolve = {
   exists: boolean;
@@ -39,6 +37,7 @@ export type ShopEnquiry = {
 type Envelope<T> = {
   ok: boolean;
   data: T;
+  meta?: { request_id?: string };
   error?: { code: string; message: string };
 };
 
@@ -50,15 +49,17 @@ async function publicFetch<T>(path: string, init?: RequestInit): Promise<T> {
       "Content-Type": "application/json",
       ...(init?.headers || {}),
     },
+  }).catch(() => {
+    throw networkError();
   });
   let payload: Envelope<T> | null = null;
   try {
     payload = (await res.json()) as Envelope<T>;
   } catch {
-    throw new Error("Invalid API response");
+    throw badResponseError(res.status);
   }
   if (!res.ok || !payload.ok) {
-    throw new Error(payload.error?.message || res.statusText || "Request failed");
+    throw apiErrorFromResponse(res.status, res.statusText, payload, false);
   }
   return payload.data;
 }

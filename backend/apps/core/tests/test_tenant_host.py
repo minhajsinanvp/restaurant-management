@@ -91,9 +91,19 @@ class TenantHostMiddlewareTests(TestCase):
         self.assertEqual(res.data["data"]["user"]["email"], "owner@hostcafe.test")
 
     def test_tenant_me_via_host(self):
+        # tenant/me requires a member token (Phase 0); host still selects the shop.
+        anon = self.client.get("/api/v1/tenant/me/", HTTP_HOST="hostcafe.meelmate.in")
+        self.assertEqual(anon.status_code, 401)
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+
+        owner = User.objects.get(tenant__slug="hostcafe", role=User.Role.OWNER)
+        token, _ = Token.objects.get_or_create(user=owner)
         res = self.client.get(
             "/api/v1/tenant/me/",
             HTTP_HOST="hostcafe.meelmate.in",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
         )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["data"]["slug"], "hostcafe")

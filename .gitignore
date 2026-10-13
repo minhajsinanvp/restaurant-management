@@ -32,3 +32,6 @@ backend/config/local_settings.py
 **/local_settings.py
 !backend/config/local_settings.example.py
 !backend/config/local_settings.docker.example.py
+
+# Production compose secrets
+.env.prod

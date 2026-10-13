@@ -1,3 +1,5 @@
+import { parseStoredJson } from "@/lib/apiCore";
+
 export type KdsUser = { id: string; username?: string; email: string; role: string };
 
 const KEYS = {
@@ -10,11 +12,16 @@ export function getSession() {
   if (typeof window === "undefined") {
     return { slug: null as string | null, token: null as string | null, user: null as KdsUser | null };
   }
-  const raw = localStorage.getItem(KEYS.user);
+  const parsed = parseStoredJson<KdsUser>(localStorage.getItem(KEYS.user));
+  if (!parsed.ok) {
+    // Corrupt stored user — treat as logged out.
+    clearSession();
+  }
+  const user = parsed.ok ? parsed.value : null;
   return {
     slug: localStorage.getItem(KEYS.slug),
     token: localStorage.getItem(KEYS.token),
-    user: raw ? (JSON.parse(raw) as KdsUser) : null,
+    user,
   };
 }
 

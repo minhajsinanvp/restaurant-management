@@ -1,25 +1,23 @@
+import {
+  API_BASE,
+  ApiError,
+  apiErrorFromResponse,
+  badResponseError,
+  isInvalidTokenResponse,
+  networkError,
+  redirectToLoginExpired,
+} from "../apiCore";
 import { tenantSlugFromHost } from "../tenantHost";
 import { clearSession, getSession } from "./session";
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8000/api/v1";
 
 export type Envelope<T> = {
   ok: boolean;
   data: T;
-  error?: { code: string; message: string };
+  meta?: { request_id?: string };
+  error?: { code: string; message: string; details?: unknown };
 };
 
-export class ApiError extends Error {
-  code: string;
-  status: number;
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
+export { ApiError };
 
 type RequestOpts = {
   method?: string;
@@ -37,30 +35,30 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
     "Content-Type": "application/json",
   };
   if (slug) headers["X-Tenant-Slug"] = slug;
-  if (opts.auth !== false && token) headers.Authorization = `Token ${token}`;
+  const authSent = opts.auth !== false && !!token;
+  if (authSent) headers.Authorization = `Token ${token}`;
 
   const res = await fetch(`${API_BASE}${path}`, {
     method: opts.method || "GET",
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   }).catch(() => {
-    throw new ApiError(0, "network_error", `Cannot reach API at ${API_BASE}`);
+    throw networkError();
   });
 
   let payload: Envelope<T>;
   try {
     payload = (await res.json()) as Envelope<T>;
   } catch {
-    throw new ApiError(res.status, "bad_response", "Invalid API response");
+    throw badResponseError(res.status);
   }
 
   if (!res.ok || !payload.ok) {
-    if (res.status === 401 && opts.auth !== false) clearSession();
-    throw new ApiError(
-      res.status,
-      payload.error?.code || "http_error",
-      payload.error?.message || res.statusText,
-    );
+    if (authSent && isInvalidTokenResponse(res.status, payload.error?.message || res.statusText)) {
+      clearSession();
+      redirectToLoginExpired("/kds/login");
+    }
+    throw apiErrorFromResponse(res.status, res.statusText, payload, authSent);
   }
   return payload.data;
 }

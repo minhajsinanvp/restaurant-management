@@ -1,3 +1,5 @@
+import { parseStoredJson } from "@/lib/apiCore";
+
 export type OpsUser = {
   id: string;
   username?: string;
@@ -14,10 +16,15 @@ export function getOpsSession(): { token: string | null; user: OpsUser | null } 
   if (typeof window === "undefined") {
     return { token: null, user: null };
   }
-  const raw = localStorage.getItem(KEYS.user);
+  const parsed = parseStoredJson<OpsUser>(localStorage.getItem(KEYS.user));
+  if (!parsed.ok) {
+    // Corrupt stored user — treat as logged out.
+    clearOpsSession();
+  }
+  const user = parsed.ok ? parsed.value : null;
   return {
     token: localStorage.getItem(KEYS.token),
-    user: raw ? (JSON.parse(raw) as OpsUser) : null,
+    user,
   };
 }
 

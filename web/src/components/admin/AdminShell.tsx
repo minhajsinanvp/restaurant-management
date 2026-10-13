@@ -22,6 +22,12 @@ import { openPosFromAdmin } from "@/lib/surfaceHandoff";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
+import {
+  ADMIN_MANAGER_ONLY_MESSAGE,
+  isKitchenRole,
+  isManagerRole,
+  KITCHEN_ONLY_KDS_MESSAGE,
+} from "@/lib/roles";
 import { AdminIcon, type AdminIconName } from "./AdminIcon";
 
 export type AdminShellMode = "admin" | "ops";
@@ -358,6 +364,31 @@ export function AdminShell({
 
   if (!sessionReady || !sessionToken || (!isOps && !tenantFeatures.ready)) {
     return <div className="login-stage muted">Loading…</div>;
+  }
+
+  // Admin config (menu, stock, tax, staff, branches, tables, reports) is
+  // owner/manager only on the backend — don't show a nav that only 403s.
+  if (!isOps && !isManagerRole(adminSession.user?.role)) {
+    const role = adminSession.user?.role;
+    return (
+      <div className="login-stage">
+        <div className="admin-login-form" role="alert">
+          <span className="login-form-kicker">NO ACCESS</span>
+          <h2>You don&rsquo;t have permission to use Admin.</h2>
+          <p className="login-intro">
+            {isKitchenRole(role) ? KITCHEN_ONLY_KDS_MESSAGE : ADMIN_MANAGER_ONLY_MESSAGE}
+          </p>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <Link className="btn" href={isKitchenRole(role) ? "/kds/login" : "/pos/login"}>
+              {isKitchenRole(role) ? "Open KDS" : "Open POS"}
+            </Link>
+            <button type="button" className="btn btn-ghost" onClick={() => void logout()}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const pageSlug = shopDetail

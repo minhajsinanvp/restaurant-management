@@ -21,7 +21,10 @@ class WaitersCanBillTests(TestCase):
             password="pass12345",
         )
         self.owner = User.objects.get(email="owner@billperm.test")
-        self.waiter = User.objects.create_user(
+        # Kerala demo seed already creates a "waiter" login for every new shop.
+        self.waiter = User.objects.filter(
+            tenant=self.tenant, login_name="waiter", role=User.Role.WAITER
+        ).first() or User.objects.create_user(
             email="waiter@billperm.test",
             password="pass12345",
             tenant=self.tenant,

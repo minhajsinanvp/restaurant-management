@@ -196,7 +196,22 @@ class OrdersTests(TestCase):
             tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1")
         )
         send_to_kitchen(tenant=self.tenant, order=order)
-        res = self.client.get("/api/v1/orders/kds/", HTTP_X_TENANT_SLUG="ordcafe")
+        # KDS queue needs a member token now; kitchen role is allowed.
+        anon = self.client.get("/api/v1/orders/kds/", HTTP_X_TENANT_SLUG="ordcafe")
+        self.assertEqual(anon.status_code, 401)
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+
+        kitchen = User.objects.filter(tenant=self.tenant, role=User.Role.KITCHEN).first() or User.objects.create_user(
+            tenant=self.tenant, login_name="kds1", password="pass12345", role=User.Role.KITCHEN
+        )
+        token, _ = Token.objects.get_or_create(user=kitchen)
+        res = self.client.get(
+            "/api/v1/orders/kds/",
+            HTTP_X_TENANT_SLUG="ordcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
+        )
         self.assertEqual(res.status_code, 200)
         numbers = {o["number"] for o in res.data["data"]}
         self.assertIn(order.number, numbers)

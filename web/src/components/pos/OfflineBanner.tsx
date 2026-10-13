@@ -2,6 +2,9 @@
 
 import { useState, type CSSProperties } from "react";
 
+import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import type { OutboxRow } from "@/lib/pos/offline/db";
+import { isMoneyJob } from "@/lib/pos/offline/outbox";
 import { useOfflineStatus } from "@/lib/pos/offline/useOfflineStatus";
 
 function kindLabel(kind: string) {
@@ -27,6 +30,7 @@ export function OfflineBanner() {
   const {
     online,
     queued,
+    othersQueued,
     syncing,
     jobs,
     runFlush,
@@ -35,8 +39,9 @@ export function OfflineBanner() {
     retryFailed,
   } = useOfflineStatus();
   const [open, setOpen] = useState(false);
+  const [dismissTarget, setDismissTarget] = useState<OutboxRow | null>(null);
 
-  if (online && queued === 0 && !syncing) return null;
+  if (online && queued === 0 && !syncing && othersQueued === 0) return null;
 
   const errors = jobs.filter((j) => j.status === "error").length;
 
@@ -66,7 +71,12 @@ export function OfflineBanner() {
               ? `Syncing${queued ? ` · ${queued} left` : "…"}`
               : errors
                 ? `${errors} sync error(s) · ${queued} queued`
-                : `${queued} change(s) waiting to sync`}
+                : queued
+                  ? `${queued} change(s) waiting to sync`
+                  : ""}
+          {othersQueued > 0
+            ? `${queued || !online || syncing ? " · " : ""}${othersQueued} unsynced change(s) from another staff login on this device — they sync when that person signs in again`
+            : ""}
         </span>
         <span style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
           {queued > 0 ? (
@@ -139,7 +149,7 @@ export function OfflineBanner() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void dismissJob(job.id!)}
+                      onClick={() => setDismissTarget(job)}
                       style={btnStyle}
                     >
                       Dismiss
@@ -150,6 +160,45 @@ export function OfflineBanner() {
             </li>
           ))}
         </ul>
+      ) : null}
+      {dismissTarget ? (
+        <ConfirmSheet
+          title={
+            isMoneyJob(dismissTarget.kind)
+              ? `Discard this ${kindLabel(dismissTarget.kind).toLowerCase()}?`
+              : "Discard this change?"
+          }
+          confirmLabel={
+            isMoneyJob(dismissTarget.kind) ? "Discard — not recorded" : "Discard change"
+          }
+          cancelLabel="Keep in queue"
+          danger
+          onCancel={() => setDismissTarget(null)}
+          onConfirm={() => {
+            const id = dismissTarget.id;
+            setDismissTarget(null);
+            if (id) void dismissJob(id);
+          }}
+        >
+          {isMoneyJob(dismissTarget.kind) ? (
+            <p style={{ margin: 0 }}>
+              This {kindLabel(dismissTarget.kind).toLowerCase()} has{" "}
+              <strong>not been saved to MeelMate</strong>. If you discard it, the
+              bill stays unpaid/open on the server and you must redo it by hand.
+              Only discard if you are sure it was already recorded another way.
+            </p>
+          ) : (
+            <p style={{ margin: 0 }}>
+              &ldquo;{kindLabel(dismissTarget.kind)}&rdquo; has not been saved to
+              MeelMate. Discarding removes it from this device permanently.
+            </p>
+          )}
+          {dismissTarget.last_error ? (
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Last error: {dismissTarget.last_error}
+            </p>
+          ) : null}
+        </ConfirmSheet>
       ) : null}
     </div>
   );

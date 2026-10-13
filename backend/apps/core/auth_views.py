@@ -4,19 +4,23 @@ from __future__ import annotations
 from django.contrib.auth import authenticate
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from apps.core.authentication import issue_token
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
 from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer, UserSerializer
+from apps.core.permissions import IsAuthenticatedUser
 from apps.core.tenant_host import TENANT_REQUIRED_MESSAGE
+from apps.core.throttling import LoginRateThrottle
 
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([LoginRateThrottle])
 def login(request):
     rid = getattr(request, "request_id", None)
     tenant = getattr(request, "tenant", None)
@@ -65,7 +69,7 @@ def login(request):
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    token, _ = Token.objects.get_or_create(user=user)
+    token = issue_token(user)
     return Response(
         envelope(
             data={
@@ -78,7 +82,7 @@ def login(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticatedUser])
 def logout(request):
     rid = getattr(request, "request_id", None)
     Token.objects.filter(user=request.user).delete()
@@ -86,7 +90,7 @@ def logout(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticatedUser])
 def me(request):
     rid = getattr(request, "request_id", None)
     tenant = getattr(request, "tenant", None) or request.user.tenant
@@ -99,7 +103,7 @@ def me(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticatedUser])
 def change_password(request):
     rid = getattr(request, "request_id", None)
     current_password = request.data.get("current_password") or ""

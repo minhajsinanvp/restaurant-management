@@ -5,7 +5,6 @@ from datetime import date
 
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
@@ -17,6 +16,8 @@ from apps.core.shift_services import (
     list_shifts,
     shift_duration_seconds,
 )
+from apps.core.permissions import IsTenantMember
+from apps.core.roles import Cap, user_has
 
 
 class StaffShiftSerializer(serializers.ModelSerializer):
@@ -84,11 +85,11 @@ def _require_auth(request, rid):
 
 
 def _can_list_all(user: User) -> bool:
-    return user.role in (User.Role.OWNER, User.Role.MANAGER)
+    return user_has(user, Cap.SHIFTS_READ_ALL)
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMember])
 def shift_me(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -104,7 +105,7 @@ def shift_me(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMember])
 def shift_clock_in(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -135,7 +136,7 @@ def shift_clock_in(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMember])
 def shift_clock_out(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -160,7 +161,7 @@ def shift_clock_out(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsTenantMember])
 def shifts_list(request):
     tenant, err = _require_tenant(request)
     if err:

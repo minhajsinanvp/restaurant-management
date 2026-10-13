@@ -150,8 +150,16 @@ class BillingTests(TestCase):
 
     def test_list_api(self):
         create_invoice(tenant=self.tenant)
+        # Invoice list is no longer readable anonymously (Phase 0 tenant auth).
+        from rest_framework.authtoken.models import Token
+
+        anon = self.client.get("/api/v1/billing/invoices/", HTTP_X_TENANT_SLUG="billcafe")
+        self.assertEqual(anon.status_code, 401)
+        token, _ = Token.objects.get_or_create(user=self.user)
         res = self.client.get(
-            "/api/v1/billing/invoices/", HTTP_X_TENANT_SLUG="billcafe"
+            "/api/v1/billing/invoices/",
+            HTTP_X_TENANT_SLUG="billcafe",
+            HTTP_AUTHORIZATION=f"Token {token.key}",
         )
         self.assertEqual(res.status_code, 200)
         self.assertTrue(res.data["ok"])

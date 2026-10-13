@@ -7,6 +7,7 @@ import {
   dismissOutbox,
   flushOutbox,
   listOutboxJobs,
+  othersPendingCount,
   pendingCount,
   retryAllFailed,
   retryOutbox,
@@ -15,11 +16,14 @@ import {
 export function useOfflineStatus() {
   const [online, setOnline] = useState(true);
   const [queued, setQueued] = useState(0);
+  /** Unsynced jobs from other staff on this shared device (not flushed now). */
+  const [othersQueued, setOthersQueued] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [jobs, setJobs] = useState<OutboxRow[]>([]);
 
   const refresh = useCallback(async () => {
     setQueued(await pendingCount());
+    setOthersQueued(await othersPendingCount());
     setJobs(await listOutboxJobs());
   }, []);
 
@@ -82,6 +86,7 @@ export function useOfflineStatus() {
   return {
     online,
     queued,
+    othersQueued,
     syncing,
     jobs,
     refresh,

@@ -4,11 +4,12 @@ from datetime import date
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
 from apps.reporting.services import build_day_report, resolve_report_branch
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -66,7 +67,7 @@ def _serialize_report(data: dict) -> dict:
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
 def day_report(request):
     tenant, err = _require_tenant(request)
     if err:

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from django.utils.text import slugify
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
@@ -13,6 +13,7 @@ from apps.core.permissions import IsPlatformSuperuser
 from apps.core.selectors import list_enabled_features
 from apps.core.services import PLATFORM_SLUGS
 from apps.core.tenant_host import is_reserved_slug
+from apps.core.throttling import EnquiryRateThrottle
 
 
 def _normalize_slug(raw: str) -> str:
@@ -81,6 +82,7 @@ def public_shop_resolve(request, slug: str):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([EnquiryRateThrottle])
 def public_enquiry_create(request):
     rid = getattr(request, "request_id", None)
     data = request.data if isinstance(request.data, dict) else {}
@@ -149,7 +151,7 @@ def public_enquiry_create(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_enquiries(request):
     rid = getattr(request, "request_id", None)
     rows = ShopEnquiry.objects.all()[:200]
@@ -159,7 +161,7 @@ def ops_enquiries(request):
 
 
 @api_view(["PATCH"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_enquiry_detail(request, enquiry_id):
     rid = getattr(request, "request_id", None)
     try:

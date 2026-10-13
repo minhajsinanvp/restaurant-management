@@ -12,14 +12,20 @@
 
 ## Middleware
 
-- Tenant resolution: Host subdomain `{slug}.{TENANT_BASE_DOMAIN}` (prefer over header) or `X-Tenant-Slug`
+- Tenant resolution: Host subdomain `{slug}.{TENANT_BASE_DOMAIN}` (prefer over header) or `X-Tenant-Slug`. Resolution only — it does NOT authorise; membership is enforced by the DRF permission below.
 - Correlation ID (`X-Request-ID`) on request + logs + error responses
+- CORS: explicit allowlist only (`CORS_ALLOWED_ORIGINS` + `https://{TENANT_BASE_DOMAIN}` / `https://*.{TENANT_BASE_DOMAIN}` regex, `CORS_EXTRA_ORIGINS` for LAN). Never allow-all. Custom headers allowed: `X-Tenant-Slug`, `X-Branch-Id`, `X-Branch-Code`, `X-Request-ID`, `Authorization`.
 
 ## API
 
 - Base path: `/api/v1/`
 - Envelope: see `docs/v2/types/api-envelope.md`
 - Health: `/health/` and later per-module `/health/<module>/`
+- **AuthN:** `apps.core.authentication.ExpiringTokenAuthentication` (DRF Token + `AUTH_TOKEN_TTL_DAYS`, default 30; expired → 401 + token deleted; mint via `issue_token()`). The `PrintAgent <token>` scheme is NOT a default authenticator — only `print-jobs/` list, `<id>/ack/`, `agent/heartbeat/` accept it.
+- **AuthZ (Phase 0):** default permission `apps.core.permissions.IsTenantMember` (tenant resolved, active real `User`, `user.tenant_id == request.tenant.id`, never the print agent). Views add roles with `tenant_permission(read=Cap.X, write=Cap.Y)`; the role → capability table lives only in `apps/core/roles.py` (contract `docs/v2/types/pos-permissions.md`). Public allowlist = `PUBLIC_ENDPOINTS` (health, auth-login, ops-login, public-shop-resolve, public-enquiry-create). Ops views: `IsPlatformSuperuser`.
+- Errors: 401 `not_authenticated`/`authentication_failed`, 400 `tenant_required`, 403 `tenant_mismatch`/`role_forbidden`/`staff_required`/`bill_forbidden`, 429 `throttled`.
+- Throttles (`apps/core/throttling.py`, per IP, `MEELMATE_THROTTLE_RATES`): login 10/min, ops login 10/min, public enquiry 5/min. Tests clear the cache per test (`config/test_runner.py`).
+- Guard test: `apps/core/tests/test_tenant_isolation.py` sweeps every `/api/v1/` URL (anon, token A + slug B, print agent, ops).
 
 ## Logging
 
@@ -30,6 +36,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - No `.env` as primary. `config/local_settings.py` (gitignored) overrides secrets/DB/keys.
 - Templates: `local_settings.example.py` (laptop, Postgres `@127.0.0.1`), `local_settings.docker.example.py` (Compose, Postgres `@db`).
 - **Postgres only** — no SQLite. Local and production share the same engine.
+- `PRODUCTION = True` (local_settings) or `DJANGO_PRODUCTION=1` → HSTS, SSL redirect (except `/health/`), secure cookies, `SECURE_PROXY_SSL_HEADER`, X-Frame DENY; refuses placeholder `SECRET_KEY` / default DB password. Env overrides: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`. Server template `local_settings.docker.server.example.py` + `docker-compose.prod.yml` + `.env.prod` (see `DOCKER.md` → Production).
 
 ## Catalog (Sprint 2 start)
 

@@ -5,8 +5,7 @@ Docker Compose overrides for local laptop. Copy to local_settings.py:
 
 HOST must be Compose service names (db, redis), not 127.0.0.1.
 
-For a public droplet, set DEBUG=False, a real SECRET_KEY, and
-CORS_ALLOWED_ORIGINS to your POS origin(s).
+For the droplet use local_settings.docker.server.example.py + docker-compose.prod.yml.
 """
 from pathlib import Path
 
@@ -30,8 +29,13 @@ DATABASES = {
 CELERY_BROKER_URL = "redis://redis:6379/0"
 LOG_LEVEL = "INFO"
 
-# POS on :3000 when DEBUG=False — set explicitly:
-# CORS_ALLOWED_ORIGINS = ["http://127.0.0.1:3000", "http://localhost:3000"]
+# Local dev: PRODUCTION stays False (no HTTPS redirect / secure cookies).
+PRODUCTION = False
+# Browser origins for the web app. :3000/:3001 on localhost/127.0.0.1 are allowed by
+# default (config/settings.py); add a LAN tablet origin here, e.g.
+# CORS_EXTRA_ORIGINS = ["http://192.168.1.20:3000"]
+# Staff API token lifetime in days (0 = never expire).
+# AUTH_TOKEN_TTL_DAYS = 30
 
 RAZORPAY_KEY_ID = ""
 RAZORPAY_KEY_SECRET = ""

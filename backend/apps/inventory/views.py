@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.catalog.models import MenuItem
@@ -53,6 +52,8 @@ from apps.inventory.services import (
     update_stock_item,
     update_supplier,
 )
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _require_tenant(request):
@@ -70,7 +71,7 @@ def _require_tenant(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def stock_items(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -135,7 +136,7 @@ def stock_items(request):
 
 
 @api_view(["GET", "PATCH", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def stock_item_detail(request, item_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -192,7 +193,7 @@ def stock_item_detail(request, item_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def adjust_stock(request, item_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -260,7 +261,7 @@ def _serialize_low_stock_summary(summary: dict) -> dict:
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def low_stock(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -275,7 +276,7 @@ def low_stock(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def low_stock_summary(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -290,7 +291,7 @@ def low_stock_summary(request):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def low_stock_notify(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -321,7 +322,7 @@ def low_stock_notify(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def movements(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -357,7 +358,7 @@ def movements(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def waste_logs(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -474,7 +475,7 @@ def waste_logs(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def stock_receives(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -547,7 +548,7 @@ def stock_receives(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def stock_receive_detail(request, receive_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -566,7 +567,7 @@ def stock_receive_detail(request, receive_id):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def stock_transfers(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -650,7 +651,7 @@ def stock_transfers(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def stock_transfer_detail(request, transfer_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -671,7 +672,7 @@ def stock_transfer_detail(request, transfer_id):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def recipe_components(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -721,7 +722,7 @@ def recipe_components(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def suppliers(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -780,7 +781,7 @@ def suppliers(request):
 
 
 @api_view(["GET", "PATCH", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def supplier_detail(request, supplier_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -836,7 +837,7 @@ def supplier_detail(request, supplier_id):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def purchase_orders(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -911,7 +912,7 @@ def purchase_orders(request):
 
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def purchase_order_detail(request, po_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -930,7 +931,7 @@ def purchase_order_detail(request, po_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def purchase_order_mark_ordered(request, po_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -967,7 +968,7 @@ def purchase_order_mark_ordered(request, po_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
 def purchase_order_cancel(request, po_id):
     tenant, err = _require_tenant(request)
     if err:

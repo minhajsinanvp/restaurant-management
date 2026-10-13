@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
@@ -14,6 +13,8 @@ from apps.core.tax_services import (
     update_tax_profile,
 )
 from rest_framework import serializers
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 class TaxProfileSerializer(serializers.ModelSerializer):
@@ -78,7 +79,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.TAX_WRITE)])
 def tax_profiles(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -122,7 +123,7 @@ def tax_profiles(request):
 
 
 @api_view(["PATCH"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.TAX_WRITE)])
 def tax_profile_detail(request, profile_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -152,7 +153,7 @@ def tax_profile_detail(request, profile_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(write=Cap.TAX_WRITE)])
 def tax_profile_set_default(request, profile_id):
     tenant, err = _require_tenant(request)
     if err:

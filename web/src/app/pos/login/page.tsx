@@ -9,6 +9,8 @@ import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
+import { consumeAuthNotice } from "@/lib/apiCore";
+import { isKitchenRole, KITCHEN_ONLY_KDS_MESSAGE } from "@/lib/roles";
 import {
   clearSession,
   getSession,
@@ -40,6 +42,8 @@ export default function LoginPage() {
   const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
+    const notice = consumeAuthNotice();
+    if (notice) setError(notice);
     const fromHost = tenantSlugFromHost();
     if (fromHost) {
       setSlug(fromHost);
@@ -71,6 +75,10 @@ export default function LoginPage() {
         slug: shop,
         body: { username: username.trim(), password },
       });
+      if (isKitchenRole(data.user.role)) {
+        setError(KITCHEN_ONLY_KDS_MESSAGE);
+        return;
+      }
       setSession(shop, data.token, data.user);
       let branchId: string | null = null;
       try {

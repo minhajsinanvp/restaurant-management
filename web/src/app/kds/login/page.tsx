@@ -8,6 +8,7 @@ import { AdminLoginLayout } from "@/components/admin/AdminLoginLayout";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { api, ApiError } from "@/lib/kds/api";
+import { consumeAuthNotice } from "@/lib/apiCore";
 import { clearSession, getSession, setSession, type KdsUser } from "@/lib/kds/session";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
@@ -34,6 +35,8 @@ export default function LoginPage() {
   const [hideShopCode, setHideShopCode] = useState(false);
 
   useEffect(() => {
+    const notice = consumeAuthNotice();
+    if (notice) setError(notice);
     const fromHost = tenantSlugFromHost();
     if (fromHost) {
       setSlug(fromHost);

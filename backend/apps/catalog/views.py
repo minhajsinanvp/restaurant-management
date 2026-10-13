@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.catalog import selectors
@@ -36,6 +35,8 @@ from apps.catalog.services import (
     update_variant,
 )
 from apps.core.exceptions import envelope, error_envelope
+from apps.core.permissions import tenant_permission
+from apps.core.roles import Cap
 
 
 def _category_data(cat, request):
@@ -74,7 +75,7 @@ def _require_auth(request, rid):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def categories(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -106,7 +107,7 @@ def categories(request):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def category_detail(request, category_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -145,7 +146,7 @@ def category_detail(request, category_id):
 
 
 @api_view(["POST", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def category_image(request, category_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -187,7 +188,7 @@ def category_image(request, category_id):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def menu_items(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -260,7 +261,7 @@ def menu_items(request):
 
 
 @api_view(["GET", "PATCH", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def menu_item_detail(request, item_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -343,7 +344,7 @@ def menu_item_detail(request, item_id):
 
 
 @api_view(["POST", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def menu_item_image(request, item_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -389,7 +390,7 @@ def menu_item_image(request, item_id):
 
 
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def item_variants(request, item_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -430,7 +431,7 @@ def item_variants(request, item_id):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([AllowAny])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def variant_detail(request, variant_id):
     tenant, err = _require_tenant(request)
     if err:

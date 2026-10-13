@@ -34,6 +34,10 @@ class PrintAgentTokenAuthentication(authentication.BaseAuthentication):
 
     keyword = "PrintAgent"
 
+    def authenticate_header(self, request):
+        # Makes DRF answer 401 (not 403) when no credentials are sent.
+        return self.keyword
+
     def authenticate(self, request):
         auth = authentication.get_authorization_header(request).split()
         if not auth or auth[0].lower() != self.keyword.lower().encode():

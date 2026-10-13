@@ -1,6 +1,7 @@
 """MeelMate platform ops — create trial shops without Django admin."""
 from __future__ import annotations
 
+import math
 from datetime import datetime
 
 from django.db import IntegrityError
@@ -8,10 +9,11 @@ from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from apps.core.authentication import issue_token
 from apps.core.demo_seed import clear_kerala_cafe, seed_kerala_cafe
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Tenant, User
@@ -34,13 +36,15 @@ from apps.core.services import (
     update_ops_tenant,
 )
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
+from apps.core.throttling import OpsLoginRateThrottle
 
 
 def _days_left(trial_ends_at: datetime | None) -> int | None:
+    """Whole days remaining, rounded up (a fresh 14-day trial shows 14, not 13)."""
     if trial_ends_at is None:
         return None
-    delta = trial_ends_at - timezone.now()
-    return max(0, delta.days)
+    seconds = (trial_ends_at - timezone.now()).total_seconds()
+    return max(0, math.ceil(seconds / 86400))
 
 
 def _owner(tenant: Tenant) -> User | None:
@@ -90,8 +94,7 @@ def _shop_payload(tenant: Tenant) -> dict:
     data["features"] = features
     data["preset"] = infer_preset(features)
     if tenant.trial_ends_at:
-        remaining = max(0, (tenant.trial_ends_at - timezone.now()).days)
-        data["trial_days"] = remaining
+        data["trial_days"] = _days_left(tenant.trial_ends_at)
     else:
         data["trial_days"] = None
     data["print_agent_token"] = ensure_print_agent_token(tenant)
@@ -129,6 +132,7 @@ def _get_cafe_tenant(tenant_id, rid):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([OpsLoginRateThrottle])
 def ops_login(request):
     rid = getattr(request, "request_id", None)
     identifier = (
@@ -172,7 +176,7 @@ def ops_login(request):
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    token, _ = Token.objects.get_or_create(user=user)
+    token = issue_token(user)
     return Response(
         envelope(
             data={"token": token.key, "user": UserSerializer(user).data},
@@ -182,7 +186,7 @@ def ops_login(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_tenants(request):
     rid = getattr(request, "request_id", None)
     if request.method == "GET":
@@ -287,7 +291,7 @@ def ops_tenants(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_modules(request):
     rid = getattr(request, "request_id", None)
     return Response(
@@ -303,7 +307,7 @@ def ops_modules(request):
 
 
 @api_view(["PATCH"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_tenant_detail(request, tenant_id):
     """
     Update editable shop fields.
@@ -366,7 +370,7 @@ def ops_tenant_detail(request, tenant_id):
 
 
 @api_view(["GET", "PUT", "PATCH"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_tenant_features(request, tenant_id):
     rid = getattr(request, "request_id", None)
     tenant, err = _get_cafe_tenant(tenant_id, rid)
@@ -427,7 +431,7 @@ _PREVIEW_SURFACES: dict[str, dict] = {
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_shop_preview(request, tenant_id):
     """
     Issue a real shop-user token so ops can open admin / POS / KDS as that cafe.
@@ -486,7 +490,7 @@ def ops_shop_preview(request, tenant_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    token, _ = Token.objects.get_or_create(user=user)
+    token = issue_token(user)
     cfg = _PREVIEW_SURFACES[surface]
     return Response(
         envelope(
@@ -506,7 +510,7 @@ def ops_shop_preview(request, tenant_id):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_owner_password(request, tenant_id):
     rid = getattr(request, "request_id", None)
     tenant, err = _get_cafe_tenant(tenant_id, rid)
@@ -546,7 +550,7 @@ def ops_owner_password(request, tenant_id):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_print_agent_token(request, tenant_id):
     """
     Manage shop print-agent token.
@@ -633,7 +637,7 @@ def ops_print_agent_token(request, tenant_id):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_seed_shop(request, tenant_id):
     rid = getattr(request, "request_id", None)
     try:
@@ -664,7 +668,7 @@ def ops_seed_shop(request, tenant_id):
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated, IsPlatformSuperuser])
+@permission_classes([IsPlatformSuperuser])
 def ops_clear_demo(request, tenant_id):
     rid = getattr(request, "request_id", None)
     try:
