@@ -48,6 +48,25 @@ class Invoice(TenantAwareModel):
     service_charge_amount = models.DecimalField(
         max_digits=12, decimal_places=2, default=0
     )
+    class DocumentType(models.TextChoices):
+        TAX_INVOICE = "tax_invoice", "Tax invoice"
+        BILL_OF_SUPPLY = "bill_of_supply", "Bill of supply"
+
+    # --- GST document fields (billing.md / receipt.md) ---
+    document_type = models.CharField(
+        max_length=16, choices=DocumentType.choices, default=DocumentType.TAX_INVOICE
+    )
+    series = models.CharField(max_length=16, blank=True, default="")
+    financial_year = models.CharField(max_length=4, blank=True, default="")  # "2627" = FY 2026-27
+    round_off = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    buyer_name = models.CharField(max_length=255, blank=True, default="")
+    buyer_gstin = models.CharField(max_length=15, blank=True, default="")
+    buyer_address = models.CharField(max_length=512, blank=True, default="")
+    buyer_phone = models.CharField(max_length=32, blank=True, default="")
+    place_of_supply_state = models.CharField(max_length=2, blank=True, default="")
+    # Supplier legal details frozen at close (name, GSTIN, FSSAI, address, regime)
+    supplier_snapshot = models.JSONField(default=dict, blank=True)
+    reprint_count = models.PositiveIntegerField(default=0)
     notes = models.TextField(blank=True, default="")
     closed_at = models.DateTimeField(null=True, blank=True)
 
@@ -89,6 +108,15 @@ class InvoiceLine(TenantAwareModel):
     line_subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     line_tax = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     line_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    hsn_sac_code = models.CharField(max_length=8, blank=True, default="")
+    # Taxable value after this line's share of bill discount / service charge
+    taxable_value = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    cgst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    sgst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    igst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    cgst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    sgst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    igst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:
         ordering = ["created_at"]
@@ -112,10 +140,19 @@ class Payment(TenantAwareModel):
     tendered_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     change_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     reference = models.CharField(max_length=128, blank=True, default="")
+    # Client-generated key; a retried payment with the same key is not recorded twice
+    idempotency_key = models.CharField(max_length=64, blank=True, default="")
     recorded_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["recorded_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "idempotency_key"],
+                name="billing_payment_tenant_idem_uniq",
+                condition=~models.Q(idempotency_key=""),
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.method}:{self.amount}"

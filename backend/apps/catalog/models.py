@@ -55,6 +55,8 @@ class MenuItem(TenantAwareModel):
     base_price = models.DecimalField(max_digits=12, decimal_places=2)
     currency_code = models.CharField(max_length=3, default="INR")
     is_veg = models.BooleanField(null=True, blank=True)
+    # SAC/HSN printed on GST invoices; restaurant service = 996331
+    hsn_sac_code = models.CharField(max_length=8, blank=True, default="996331")
     tax_profile = models.ForeignKey(
         "core.TaxProfile",
         null=True,

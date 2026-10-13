@@ -73,6 +73,27 @@ class Tenant(models.Model):
     # Set when ops confirms cafe Mac app was built with this token — locks rotate.
     print_agent_confirmed_at = models.DateTimeField(null=True, blank=True)
     onboarding_dismissed_at = models.DateTimeField(null=True, blank=True)
+    # --- Legal / bill profile (shop-profile.md). Branch fields override when set. ---
+    class TaxRegime(models.TextChoices):
+        REGULAR = "regular", "Regular GST (restaurant 5%, no ITC)"
+        SPECIFIED_PREMISES = "specified_premises", "Specified premises (18% with ITC)"
+        COMPOSITION = "composition", "Composition scheme (Bill of Supply)"
+
+    legal_name = models.CharField(max_length=255, blank=True, default="")
+    gstin = models.CharField(max_length=15, blank=True, default="")
+    fssai_license = models.CharField(max_length=14, blank=True, default="")
+    tax_regime = models.CharField(
+        max_length=24, choices=TaxRegime.choices, default=TaxRegime.REGULAR
+    )
+    state_code = models.CharField(max_length=2, blank=True, default="")  # GST state code, e.g. "32" Kerala
+    address_line1 = models.CharField(max_length=255, blank=True, default="")
+    address_line2 = models.CharField(max_length=255, blank=True, default="")
+    city = models.CharField(max_length=128, blank=True, default="")
+    pincode = models.CharField(max_length=10, blank=True, default="")
+    phone = models.CharField(max_length=32, blank=True, default="")
+    bill_footer = models.TextField(blank=True, default="")
+    upi_vpa = models.CharField(max_length=128, blank=True, default="")
+    upi_payee_name = models.CharField(max_length=128, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -95,6 +116,11 @@ class Branch(models.Model):
     code = models.SlugField(max_length=64)
     name = models.CharField(max_length=255)
     address = models.CharField(max_length=512, blank=True, default="")
+    # Per-outlet legal overrides (blank = use the shop's) — shop-profile.md
+    gstin = models.CharField(max_length=15, blank=True, default="")
+    fssai_license = models.CharField(max_length=14, blank=True, default="")
+    state_code = models.CharField(max_length=2, blank=True, default="")
+    phone = models.CharField(max_length=32, blank=True, default="")
     is_default = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
