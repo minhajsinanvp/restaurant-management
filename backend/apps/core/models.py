@@ -195,6 +195,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     # Blank until biometric enroll; vendor/device external id (see biometric.md)
     biometric_ref = models.CharField(max_length=128, blank=True, default="")
+    # Hashed 4–6 digit PIN (owner/manager) for on-floor approvals — see manager-approval.md
+    manager_pin = models.CharField(max_length=128, blank=True, default="")
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()

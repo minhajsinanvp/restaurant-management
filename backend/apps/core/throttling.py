@@ -15,6 +15,7 @@ DEFAULT_RATES = {
     "login": "10/min",
     "ops_login": "10/min",
     "enquiry": "5/min",
+    "manager_pin": "10/min",
 }
 
 
@@ -39,3 +40,7 @@ class OpsLoginRateThrottle(_IpScopeThrottle):
 
 class EnquiryRateThrottle(_IpScopeThrottle):
     scope = "enquiry"
+
+
+class ManagerPinRateThrottle(_IpScopeThrottle):
+    scope = "manager_pin"

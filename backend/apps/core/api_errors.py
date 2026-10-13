@@ -25,3 +25,8 @@ class StaffLoginRequired(PermissionDenied):
 class RoleForbidden(PermissionDenied):
     default_detail = "Your role is not allowed to perform this action."
     default_code = "role_forbidden"
+
+
+class ManagerApprovalRequired(PermissionDenied):
+    default_detail = "Manager approval required for this action."
+    default_code = "manager_approval_required"

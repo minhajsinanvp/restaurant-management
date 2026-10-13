@@ -217,6 +217,9 @@ def _env_bool(name: str, default: bool) -> bool:
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or SECRET_KEY
 PRODUCTION = _env_bool("DJANGO_PRODUCTION", PRODUCTION)
 DEBUG = _env_bool("DJANGO_DEBUG", DEBUG)
+# Separate test DB per concurrent run (parallel agents / CI shards).
+if os.environ.get("DJANGO_TEST_DB_NAME"):
+    DATABASES["default"].setdefault("TEST", {})["NAME"] = os.environ["DJANGO_TEST_DB_NAME"]
 if os.environ.get("DJANGO_ALLOWED_HOSTS"):
     ALLOWED_HOSTS = [h.strip() for h in os.environ["DJANGO_ALLOWED_HOSTS"].split(",") if h.strip()]
 
@@ -229,6 +232,7 @@ CORS_ALLOW_HEADERS = (
     "x-request-id",
     "x-branch-id",
     "x-branch-code",
+    "x-manager-approval",
 )
 CORS_EXPOSE_HEADERS = ["x-request-id"]
 # Explicit allowlist only — allow-all is never enabled, even with DEBUG.

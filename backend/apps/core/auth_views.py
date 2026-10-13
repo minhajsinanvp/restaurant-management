@@ -15,7 +15,15 @@ from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer, UserSerializer
 from apps.core.permissions import IsAuthenticatedUser
 from apps.core.tenant_host import TENANT_REQUIRED_MESSAGE
-from apps.core.throttling import LoginRateThrottle
+from apps.core.throttling import LoginRateThrottle, ManagerPinRateThrottle
+from apps.core.approvals import (
+    APPROVAL_TTL_SECONDS,
+    Approval,
+    find_approver,
+    issue_approval,
+    set_manager_pin,
+)
+from apps.audit.services import record_audit
 
 
 @api_view(["POST"])
@@ -130,3 +138,73 @@ def change_password(request):
             request_id=rid,
         )
     )
+
+
+@api_view(["POST"])
+@throttle_classes([ManagerPinRateThrottle])
+def manager_approval(request):
+    """Manager types PIN on a staff device → single-use approval token (manager-approval.md)."""
+    rid = getattr(request, "request_id", None)
+    action = (request.data.get("action") or "").strip()
+    if action not in Approval.ALL:
+        return Response(
+            error_envelope(code="validation_error", message="Unknown action", request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    approver = find_approver(tenant=request.tenant, pin=request.data.get("pin") or "")
+    if approver is None:
+        return Response(
+            error_envelope(code="invalid_pin", message="Incorrect manager PIN", request_id=rid),
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    token = issue_approval(
+        tenant=request.tenant, approver=approver, action=action, requested_by=request.user
+    )
+    record_audit(
+        action="manager_approval.issued",
+        tenant=request.tenant,
+        actor=approver,
+        object_type="user",
+        object_id=str(request.user.id),
+        request_id=rid or "",
+        payload={"approved_action": action, "requested_by": str(request.user.id)},
+    )
+    return Response(
+        envelope(
+            data={
+                "approval_token": token,
+                "action": action,
+                "approver": {"id": str(approver.id), "name": approver.login_name},
+                "expires_in": APPROVAL_TTL_SECONDS,
+            },
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@throttle_classes([ManagerPinRateThrottle])
+def manager_pin(request):
+    """Owner/manager sets their own approval PIN (requires current password)."""
+    rid = getattr(request, "request_id", None)
+    if not request.user.check_password(request.data.get("current_password") or ""):
+        return Response(
+            error_envelope(code="auth_error", message="Current password is incorrect", request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        set_manager_pin(user=request.user, pin=request.data.get("pin") or "")
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    record_audit(
+        action="manager_pin.set",
+        tenant=request.tenant,
+        actor=request.user,
+        object_type="user",
+        object_id=str(request.user.id),
+        request_id=rid or "",
+    )
+    return Response(envelope(data={"pin_set": True}, request_id=rid))
