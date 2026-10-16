@@ -20,16 +20,16 @@ Repo files:
 
 - `.gitlab-ci.yml`
 - `scripts/ci/open_mr_to_staging.py` (+ `.sh` helper)
-- `scripts/ci/deploy_staging.sh`
-- `server_restart.sh` / `backend_restart.sh` / `frontend_restart.sh`
+- `scripts/ci/deploy_staging.sh`: prod compose deploy with pre-deploy backup, migrate gate,
+  smoke test and rollback via `DEPLOY_REF=<sha>`. See [`docs/v2/OPS.md`](../OPS.md) §4.
+- `server_restart.sh` / `backend_restart.sh` / `frontend_restart.sh`: dev compose only. They
+  refuse to run on a host with `.env.prod`.
 
-Until the runner is online, deploy manually:
+Until the runner is online, deploy manually on the droplet:
 
 ```bash
-ssh meelmate
 cd /home/meelmate/code
-git fetch origin && git checkout staging && git pull --ff-only origin staging
-./server_restart.sh
+scripts/ci/deploy_staging.sh          # fetches origin/staging itself
 ```
 
 ---

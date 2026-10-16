@@ -40,6 +40,47 @@ services:
       redis:
         condition: service_started
 
+  # Celery (opt-in for dev): docker compose --profile celery up -d worker beat
+  # Same image + bind mount as api; tasks autodiscovered from apps/*/tasks.py, schedule in
+  # config/celery.py. Production equivalents: docker-compose.prod.yml (worker, beat).
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    profiles: ["celery"]
+    command:
+      - sh
+      - -c
+      - pip install -q -r requirements.txt && exec celery -A config worker --loglevel INFO --concurrency 2 --without-gossip --without-mingle --hostname "worker@%h"
+    entrypoint: []
+    volumes:
+      - ./backend:/app
+      - ./backend/config/local_settings.py:/app/config/local_settings.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    profiles: ["celery"]
+    command:
+      - sh
+      - -c
+      - pip install -q -r requirements.txt && exec celery -A config beat --loglevel INFO --schedule /tmp/celerybeat-schedule --pidfile=
+    entrypoint: []
+    volumes:
+      - ./backend:/app
+      - ./backend/config/local_settings.py:/app/config/local_settings.py:ro
+    depends_on:
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
   web:
     build:
       context: ./web
@@ -47,6 +88,11 @@ services:
       args:
         NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://127.0.0.1:8000/api/v1}
         NEXT_PUBLIC_TENANT_BASE_DOMAIN: ${NEXT_PUBLIC_TENANT_BASE_DOMAIN:-}
+        # Frontend Sentry (off when empty), service-worker version, SW kill switch.
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-development}
+        NEXT_PUBLIC_BUILD_ID: ${SENTRY_RELEASE:-}
+        NEXT_PUBLIC_DISABLE_SW: ${NEXT_PUBLIC_DISABLE_SW:-}
     ports:
       - "3000:3000"
     depends_on:

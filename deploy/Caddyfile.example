@@ -1,0 +1,142 @@
+# MeelMate — Caddy reverse proxy (host Caddy on the droplet, in front of docker-compose.prod.yml)
+# Runbook: docs/v2/OPS.md "Caddy". Install as /etc/caddy/Caddyfile, then:
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+#   api.meelmate.in            → api   (gunicorn, 127.0.0.1:8000) + /media/ from disk
+#   meelmate.in, *.meelmate.in → web   (Next.js, 127.0.0.1:3000)  + /api/, /media/ same-origin
+#   www.meelmate.in            → 301 meelmate.in
+#
+# Env placeholders (systemd: `sudo systemctl edit caddy` → [Service] Environment=...):
+#   MM_MEDIA_ROOT   host dir mounted as /app/media in the api (MEDIA_DIR in .env.prod;
+#                   default ./backend/media of the checkout). The caddy user must be able
+#                   to read it (OPS.md "Media permissions").
+#   MM_ACME_EMAIL   Let's Encrypt account email
+#   DO_AUTH_TOKEN   DigitalOcean API token (DNS write) — only for the wildcard certificate
+#
+# Wildcard *.meelmate.in needs a DNS-01 challenge, i.e. a Caddy build with the DigitalOcean
+# DNS module (OPS.md: `caddy add-package github.com/caddy-dns/digitalocean`, or xcaddy).
+# Without it, comment out the `tls { dns ... }` block and list cafe hosts explicitly
+# (cafe1.meelmate.in, cafe2.meelmate.in, ...) — each gets its own HTTP-01 certificate.
+{
+	email {$MM_ACME_EMAIL:ops@meelmate.in}
+	# No trusted_proxies: Caddy is the edge, so it replaces any client-sent X-Forwarded-For
+	# (Django NUM_PROXIES = 1 then reads the real client IP for throttles). Behind
+	# Cloudflare / a load balancer, add `servers { trusted_proxies static <ranges> }`.
+}
+
+# ---------------------------------------------------------------------------
+# Shared snippets
+# ---------------------------------------------------------------------------
+(common) {
+	encode zstd gzip
+	header -Server
+	header -X-Powered-By
+	# Defaults, only when the upstream did not set them (Django / Next set their own; values
+	# aligned with config/settings.py PRODUCTION block and web/next.config.ts). One directive
+	# per field: several `?` fields in one block only apply when ALL of them are missing.
+	header ?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header ?X-Content-Type-Options "nosniff"
+	header ?Referrer-Policy "strict-origin-when-cross-origin"
+	header ?X-Frame-Options "DENY"
+}
+
+(access_log) {
+	log {
+		output file /var/log/caddy/meelmate-{args[0]}.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			request>headers>X-Manager-Approval delete
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+		}
+	}
+}
+
+# Uploaded media straight from disk: images only, never executed or rendered as a document.
+(media) {
+	@media path /media/*
+	handle @media {
+		@image path_regexp image (?i)^/media/.+\.(jpe?g|png|webp|gif|avif)$
+		handle @image {
+			uri strip_prefix /media
+			root * {$MM_MEDIA_ROOT:/home/meelmate/code/backend/media}
+			header {
+				Cache-Control "public, max-age=604800"
+				X-Content-Type-Options "nosniff"
+				Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'none'; script-src 'none'; sandbox"
+				Cross-Origin-Resource-Policy "cross-origin"
+			}
+			file_server
+		}
+		# Anything else under /media/ (html, svg, js, directories) is not served.
+		respond 404
+	}
+}
+
+(api_upstream) {
+	request_body {
+		# Outer cap; Django caps non-file bodies at 10 MB (DATA_UPLOAD_MAX_MEMORY_SIZE)
+		# and apps.catalog validates image type/size.
+		max_size 20MB
+	}
+	reverse_proxy 127.0.0.1:8000 {
+		# Ride out api container restarts during a deploy instead of returning 502.
+		lb_try_duration 10s
+		lb_try_interval 500ms
+	}
+}
+
+# ---------------------------------------------------------------------------
+# API — api.meelmate.in
+# ---------------------------------------------------------------------------
+api.meelmate.in {
+	import common
+	import access_log api
+	import media
+
+	# Django admin: uncomment to allow only office / VPN IPs.
+	# @admin_blocked {
+	# 	path /admin/*
+	# 	not remote_ip 203.0.113.10/32
+	# }
+	# respond @admin_blocked 403
+
+	handle {
+		import api_upstream
+	}
+}
+
+# ---------------------------------------------------------------------------
+# Web — apex + every cafe subdomain (one Next.js app; tenant from the Host header)
+# ---------------------------------------------------------------------------
+www.meelmate.in {
+	redir https://meelmate.in{uri} permanent
+}
+
+meelmate.in, *.meelmate.in {
+	tls {
+		# Wildcard certificate via DNS-01 (custom Caddy build with caddy-dns/digitalocean).
+		dns digitalocean {$DO_AUTH_TOKEN}
+	}
+	import common
+	import access_log web
+	import media
+
+	# Same-origin API for builds without NEXT_PUBLIC_API_BASE (web/src/lib/apiCore.ts).
+	# NOT /admin/: that path belongs to the web shop-admin UI on these hosts.
+	@api path /api/* /health/*
+	handle @api {
+		import api_upstream
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000 {
+			lb_try_duration 10s
+			lb_try_interval 500ms
+		}
+	}
+}

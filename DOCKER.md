@@ -128,18 +128,18 @@ docker compose restart
 
 ### Production droplet (`meelmate` / `api.meelmate.in`)
 
-Run on the server yourself (`ssh meelmate`) — not from local Docker Desktop:
+The droplet runs `docker-compose.prod.yml`. Run these on the server yourself, not from local Docker
+Desktop:
 
 ```bash
-git pull --ff-only          # if you have not pulled yet
-./server_restart.sh         # API + web + Caddy (also pulls unless SKIP_PULL=1)
-
-# or only one piece:
-./backend_restart.sh
-./frontend_restart.sh
+scripts/ci/deploy_staging.sh                       # deploy origin/staging (same as CI)
+DEPLOY_REF=<sha> scripts/ci/deploy_staging.sh      # rollback / pin a commit
+scripts/ops/compose.sh ps                          # prod compose with .env.prod
+scripts/ops/compose.sh restart api
 ```
 
-Full list: `docs/v2/deploy/TEST_DROPLET.md` → **Server restart**.
+`server_restart.sh`, `backend_restart.sh` and `frontend_restart.sh` are for the dev compose only.
+They refuse to run on a host that has `.env.prod`. Full runbook: [`docs/v2/OPS.md`](docs/v2/OPS.md).
 
 ---
 
@@ -183,6 +183,11 @@ docker compose exec api sh
 | `db` | Postgres 18 | `5432` |
 | `redis` | Redis 8 | `6379` |
 | `api` | Django / Gunicorn | `8000` |
+| `web` | Next.js | `3000` |
+| `worker`, `beat` | Celery (opt-in): `docker compose --profile celery up -d worker beat` | — |
+
+Health: `curl http://localhost:8000/health/` is liveness. `curl http://localhost:8000/health/ready/`
+is readiness: DB, Redis and migrations, with a 503 when one fails.
 
 - Packages install in **`backend/Dockerfile`** (`pip install -r requirements.txt`), not in compose.
 - Django config = **`backend/config/local_settings.py`** (mounted into container). For Docker, DB `HOST` must be `db`.
@@ -235,65 +240,49 @@ More setup detail: `docs/v2/SETUP.md` · versions: `docs/v2/VERSIONS.md`
 
 ## Production (droplet) — `docker-compose.prod.yml`
 
-The dev `docker-compose.yml` (bind mount, `--reload`, `pip install` on start, published
-Postgres/Redis, `meelmate/meelmate` passwords) is **for laptops only**. Production uses
-`docker-compose.prod.yml`:
+The dev `docker-compose.yml` is **for laptops only**. It bind-mounts the source, uses `--reload`,
+runs `pip install` on start, publishes Postgres/Redis, and uses `meelmate/meelmate` passwords.
+Production uses `docker-compose.prod.yml`. The full runbook (setup, Caddy, deploy/rollback,
+backups, restore drill, monitoring, incidents) is [`docs/v2/OPS.md`](docs/v2/OPS.md).
 
 | | dev `docker-compose.yml` | prod `docker-compose.prod.yml` |
 |---|---|---|
 | Source | bind-mounted `./backend` | baked into image (`backend/.dockerignore`) |
-| Dependencies | `pip install` every start | installed at build (`SKIP_PIP_INSTALL=1`) |
+| Dependencies | `pip install` every start | installed at build (`SKIP_PIP_INSTALL=1`). The image also has the Postgres 18 client and boto3 for backups |
 | Gunicorn | 1 worker, `--reload` | `(2*CPU+1)` workers, `--timeout 60`, max-requests recycling |
 | Postgres / Redis ports | published on 0.0.0.0 | **not published** (internal network only) |
 | Credentials | `meelmate/meelmate`, Redis no auth | from `.env.prod`; Redis `--requirepass` |
-| Migrations | manual | one-shot `migrate` service; **api does not start if it fails** |
-| Healthchecks | db only | db, redis, api (`/health/`) |
-| API / web ports | 0.0.0.0 | `127.0.0.1` only (host Caddy proxies) |
-
-### One-time setup on the server
+| Migrations | manual | one-shot `migrate` service; **api/worker/beat do not start if it fails** |
+| Celery | opt-in profile `celery` | `worker` + `beat` always on |
+| Backups | — | `backup` service: daily `pg_dump` + media tarball (+ Spaces), weekly restore drill |
+| `/media/` | served by Django | served by Caddy from `MEDIA_DIR` (Django does not serve it) |
+| Healthchecks | db only | db, redis, api (`/health/`), worker, beat, backup, web |
+| Logs | unlimited | json-file rotated 10 MB × 5 per container |
+| API / web ports | 0.0.0.0 | `127.0.0.1` only (host Caddy proxies; `deploy/Caddyfile.example`) |
 
 ```bash
-cd /home/meelmate/code
 cp backend/config/local_settings.docker.server.example.py backend/config/local_settings.py
-cp .env.prod.example .env.prod            # gitignored
-python3 -c "import secrets; print(secrets.token_urlsafe(64))"   # → DJANGO_SECRET_KEY
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # → POSTGRES_PASSWORD
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # → REDIS_PASSWORD
-nano .env.prod
+cp .env.prod.example .env.prod && chmod 600 .env.prod      # fill secrets (OPS.md §1)
+scripts/ci/deploy_staging.sh                               # build → backup → migrate → up → smoke
+scripts/ops/compose.sh ps                                  # every service healthy, migrate Exited (0)
+scripts/ops/compose.sh logs -f api worker
+scripts/ops/compose.sh exec backup bash /opt/ops/backup.sh --tag manual
+scripts/ops/compose.sh exec backup bash /opt/ops/restore_test.sh
+scripts/ops/compose.sh run --rm --no-deps api python manage.py check --deploy
+curl -sS http://127.0.0.1:8000/health/ready/
 ```
 
-`local_settings.docker.server.example.py` sets `PRODUCTION = True` and reads secrets from
-the environment. With `PRODUCTION` on, Django enables HSTS (1y, subdomains, preload),
-SSL redirect (except `/health/`), secure session/CSRF cookies, `X-Frame-Options: DENY`,
-nosniff, `SECURE_PROXY_SSL_HEADER` for Caddy, and **refuses to start** with a placeholder
-`SECRET_KEY` or the default Postgres password. Throttle counters use Redis (shared by all
-workers); `NUM_PROXIES = 1` takes the client IP from Caddy's `X-Forwarded-For`.
+`local_settings.docker.server.example.py` sets `PRODUCTION = True` and reads secrets from the
+environment. With `PRODUCTION` on, Django:
+- enables HSTS (1y, subdomains, preload), the SSL redirect (except `/health/` and
+  `/health/ready/`), secure session/CSRF cookies, `X-Frame-Options: DENY`, nosniff and
+  `SECURE_PROXY_SSL_HEADER` for Caddy;
+- stops serving `/media/`;
+- **refuses to start** with a placeholder `SECRET_KEY` or the default Postgres password.
 
-**Existing database:** `POSTGRES_PASSWORD` only applies when the volume is first created.
-The prod file reuses the dev volume (`meelmate_meelmate_pg`), so change the existing role's
-password once before switching:
+Throttle counters use Redis, shared by all workers. `NUM_PROXIES = 1` takes the client IP from
+Caddy's `X-Forwarded-For`.
 
-```bash
-docker compose exec db psql -U meelmate -d meelmate -c "ALTER USER meelmate PASSWORD '<POSTGRES_PASSWORD from .env.prod>';"
-```
-
-### Switch / deploy
-
-```bash
-docker compose down                               # stop the dev-style stack (keeps the volume)
-docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-docker compose -f docker-compose.prod.yml ps      # migrate = exited (0), api/db/redis healthy
-docker compose -f docker-compose.prod.yml logs migrate api
-curl -sS http://127.0.0.1:8000/health/
-```
-
-Every later deploy is the same `up -d --build` line: the `migrate` job runs first and a failed
-migration makes `up` fail and the new api container is not started (check
-`logs migrate`). Check settings any time with:
-
-```bash
-docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm api python manage.py check --deploy
-```
-
-`server_restart.sh` / `backend_restart.sh` still drive the dev compose file until the deploy is
-switched deliberately. `backend_restart.sh` no longer ignores migration failures.
+Switching an existing droplet from the dev-style stack is a one-time manual step. It covers the DB
+volume name, the DB password, moving media, and stopping the old stack:
+[OPS.md §2](docs/v2/OPS.md#2-first-switch-from-the-legacy-dev-style-stack-one-time).

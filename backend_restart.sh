@@ -3,6 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Hosts switched to docker-compose.prod.yml (.env.prod present) must not start the dev
+# compose stack (it publishes Postgres/Redis and uses another DB volume).
+if [[ -f .env.prod ]]; then
+  echo "This host runs docker-compose.prod.yml (.env.prod found)." >&2
+  echo "Deploy: scripts/ci/deploy_staging.sh · one service: scripts/ops/compose.sh up -d --no-build <svc> (docs/v2/OPS.md)" >&2
+  exit 1
+fi
+
 echo "==> backend: rebuild + start api"
 docker compose up -d --build api
 # A failed migration must fail the deploy (set -e) — no `|| true`.

@@ -1,5 +1,10 @@
 # MeelMate test — `meelmate.in` + local USB print agent
 
+> **Superseded for the server stack (2026-10-17):** the droplet now runs `docker-compose.prod.yml`
+> through `scripts/ci/deploy_staging.sh`. Use [`docs/v2/OPS.md`](../OPS.md) for setup, Caddy,
+> deploy/rollback, backups and monitoring. The `docker compose restart`, `server_restart.sh` and
+> systemd frontend steps below are historical. The print-agent sections still apply.
+
 **Server:** `165.22.223.64` (hostname `meelmate`)  
 **Domain:** `meelmate.in`  
 **Print:** cafe Mac runs agent → pulls `PrintJob` from API over HTTPS → USB Food Chow

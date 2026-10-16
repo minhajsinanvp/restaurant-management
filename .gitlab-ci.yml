@@ -109,8 +109,11 @@ open_mr_to_staging:
     - python3 scripts/ci/open_mr_to_staging.py
 
 # ---------------------------------------------------------------------------
-# staging → pull + rebuild on droplet (only after lint + tests pass)
-# Shell runner ON meelmate with tag: meelmate
+# staging → deploy on droplet with docker-compose.prod.yml (only after lint + tests pass)
+# Shell runner ON meelmate with tag: meelmate. scripts/ci/deploy_staging.sh builds, takes a
+# pre-deploy DB backup, migrates (a failed migration keeps the old api), smoke-tests
+# /health/ready/ for this commit. Rollback: GitLab → Environments → staging → re-deploy an
+# older job, or on the droplet `DEPLOY_REF=<sha> scripts/ci/deploy_staging.sh` (docs/v2/OPS.md).
 # ---------------------------------------------------------------------------
 deploy_staging:
   stage: deploy
@@ -126,17 +129,12 @@ deploy_staging:
     - |
       set -euo pipefail
       cd "${DEPLOY_DIR}"
-      echo "==> sync origin/staging @ ${CI_COMMIT_SHA:-unknown}"
+      echo "==> sync staging @ ${CI_COMMIT_SHA}"
       git fetch --prune origin
       git checkout staging
-      git reset --hard origin/staging
-      chmod +x server_restart.sh backend_restart.sh frontend_restart.sh scripts/ci/*.sh 2>/dev/null || true
-      export NEXT_PUBLIC_API_BASE=https://api.meelmate.in/api/v1
-      export NEXT_PUBLIC_TENANT_BASE_DOMAIN=meelmate.in
-      export SKIP_PULL=1
-      ./server_restart.sh
-      curl -sS -o /dev/null -w "health HTTP %{http_code}\n" -I http://127.0.0.1:8000/health/ || true
-      echo "==> deployed $(git rev-parse --short HEAD)"
+      # Exactly this pipeline's commit (re-running an old job = rollback to its commit).
+      git reset --hard "${CI_COMMIT_SHA}"
+      DEPLOY_REF="${CI_COMMIT_SHA}" bash scripts/ci/deploy_staging.sh
   environment:
     name: staging
     url: https://meelmate.in
