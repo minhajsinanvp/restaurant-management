@@ -60,3 +60,11 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
 ## Onboarding
 
 The setup checklist has a required step `shop_profile` ("Add GSTIN, FSSAI & address for bills", link `/shop-profile`) for INR shops. It is done when `missing` is empty.
+
+## Timezone & currency on the web client
+
+`GET /api/v1/tenant/me/` returns `slug`, `timezone` (IANA, default `Asia/Kolkata`) and `currency_code` (ISO 4217, default `INR`). The web client caches them in `localStorage["meelmate.tenant_locale"]` (`web/src/lib/tenantLocale.ts`) on every POS/KDS/admin login and on each `/tenant/me/` load. Until that happens it uses the device timezone and INR.
+
+- **Dates sent to the API.** `from`/`to` query params are calendar dates in the shop's timezone (the backend runs `datetime.combine(d, time.min, tzinfo=tenant_tz)`). Build them with `todayYmd()` / `addDaysYmd()` from `lib/datetime.ts`, never `toISOString().slice(0, 10)`, which gives a UTC date (a day behind from 00:00 to 05:30 IST).
+- **Dates displayed.** `formatDateTime` / `formatTime` render in the shop's timezone unless the caller passes `timeZone`. `formatBusinessDate` takes a plain `YYYY-MM-DD` and never shifts it.
+- **Money displayed.** `formatCurrency(amount, currency_code)` and `currencySymbol(code)` from `lib/money.ts`. Prefer the object's own `currency_code`, then `tenantCurrency()`. Never write a literal `₹`.

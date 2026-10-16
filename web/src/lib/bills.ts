@@ -6,7 +6,8 @@
  * tenant and branch headers stay with that surface.
  */
 
-import { formatCurrency, isProvisionalNumber } from "./receipt";
+import { formatCurrency } from "./money";
+import { isProvisionalNumber } from "./receipt";
 
 export type ApiFn = <T>(
   path: string,

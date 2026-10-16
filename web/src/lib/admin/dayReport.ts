@@ -1,5 +1,7 @@
 /** Shared day-report types/helpers — docs/v2/types/reporting.md */
 
+import { formatCurrency } from "@/lib/money";
+
 export type DayReport = {
   date: string;
   date_from: string;
@@ -35,7 +37,7 @@ export type DayReport = {
 };
 
 export function formatMoney(code: string, amount: string) {
-  return `${code === "INR" ? "₹" : code + " "}${amount}`;
+  return formatCurrency(amount, code);
 }
 
 export function reportPeriodLabel(report: DayReport): string {

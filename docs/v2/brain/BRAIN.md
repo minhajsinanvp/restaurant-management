@@ -93,7 +93,7 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [x] BE+FE: Service charge off by default, removable per bill, labelled voluntary (CCPA).
 - [x] FE: Receipt shows server tax only (delete the client-side 5%/2.5% fallback). Shop Profile settings page.
 - [x] BE+FE: Day close. Opening float, blind cash count, variance, X-report / Z-report, business date ≠ calendar date.
-- [ ] FE: IST/tenant-TZ date helpers (fix the UTC "today" bug). `Intl.NumberFormat` with `currency_code` instead of a hardcoded ₹.
+- [x] FE: IST/tenant-TZ date helpers (fix the UTC "today" bug). `Intl.NumberFormat` with `currency_code` instead of a hardcoded ₹. _(2026-10-17: `lib/tenantLocale.ts` caches tz/currency from `/tenant/me/`; `todayYmd`/`addDaysYmd`; `lib/money.ts`; contract in `shop-profile.md`. Reservation `datetime-local` inputs still use the device timezone.)_
 - [x] FE: Static UPI QR on the bill (`upi://pay?pa=&am=&tr=`).
 - [x] Print agent: ESC/POS thermal render of the GST bill, credit notes, Z reports, ADD-ON/CANCEL KOTs (agent 0.3.0; `print-agent.md`). Roll out 0.3.0 to cafés before relying on credit-note/Z printing.
 - [x] Product decisions (2026-10-14): KDS keeps tickets until lines are served regardless of bill status; discarding an open bill needs no PIN (audited) since numbers are assigned at close.

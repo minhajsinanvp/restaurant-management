@@ -10,7 +10,8 @@ import { PosThumb } from "@/components/pos/PosThumb";
 import { BillSummary } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
-import { displayBillNumber, formatCurrency, isProvisionalNumber } from "@/lib/receipt";
+import { formatCurrency } from "@/lib/money";
+import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
 import {
   CANCEL_REASONS,
   DISCOUNT_REASONS,

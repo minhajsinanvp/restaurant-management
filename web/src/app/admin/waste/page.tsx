@@ -11,7 +11,9 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
-import { formatDateTime } from "@/lib/datetime";
+import { formatDateTime, todayYmd } from "@/lib/datetime";
+import { formatCurrency } from "@/lib/money";
+import { tenantCurrency } from "@/lib/tenantLocale";
 
 const CATEGORIES = [
   { value: "expired", label: "Expired" },
@@ -42,14 +44,6 @@ type WasteMeta = {
   by_category?: Record<string, string>;
 };
 
-function todayLocal() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 export default function WastePage() {
   const router = useRouter();
   const session = useAdminSession();
@@ -60,7 +54,7 @@ export default function WastePage() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
-  const [day, setDay] = useState(todayLocal());
+  const [day, setDay] = useState(() => todayYmd());
   const [filterCat, setFilterCat] = useState("");
 
   const [stockId, setStockId] = useState("");
@@ -151,7 +145,7 @@ export default function WastePage() {
     setFormOpen(false);
   }
 
-  const currency = meta.currency_code || selected?.currency_code || "INR";
+  const currency = meta.currency_code || selected?.currency_code || tenantCurrency();
 
   return (
     <AdminShell>
@@ -204,14 +198,14 @@ export default function WastePage() {
           <p className="muted" style={{ marginTop: 0 }}>
             Total cost:{" "}
             <strong>
-              {currency} {meta.total_cost ?? "0.00"}
+              {formatCurrency(meta.total_cost ?? 0, currency)}
             </strong>
             {meta.count != null ? ` · ${meta.count} entries` : ""}
           </p>
           {meta.by_category && Object.keys(meta.by_category).length > 0 ? (
             <p className="muted" style={{ marginTop: "-0.35rem" }}>
               {Object.entries(meta.by_category)
-                .map(([k, v]) => `${k}: ${currency} ${v}`)
+                .map(([k, v]) => `${k}: ${formatCurrency(v, currency)}`)
                 .join(" · ")}
             </p>
           ) : null}
@@ -233,7 +227,7 @@ export default function WastePage() {
                     <span className="muted">
                       {" "}
                       · {r.qty} {r.stock_item_unit} · {r.category || "—"} ·{" "}
-                      {r.currency_code} {r.estimated_cost}
+                      {formatCurrency(r.estimated_cost, r.currency_code || currency)}
                       {r.notes ? ` · ${r.notes}` : ""} · {formatDateTime(r.created_at)}
                     </span>
                   </span>

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { formatBusinessDate, formatDateTime, formatTime } from "@/lib/datetime";
+import { addDaysYmd, formatBusinessDate, formatDateTime, formatTime, todayYmd } from "@/lib/datetime";
+import { rememberTenantLocale, resetTenantLocaleCache } from "@/lib/tenantLocale";
 
 const ISO = "2026-03-05T15:07:00Z"; // 3:07 PM UTC
 const UTC = { timeZone: "UTC" } as const;
@@ -68,5 +69,55 @@ describe("formatBusinessDate", () => {
   it("falls back for empty or unexpected input", () => {
     expect(formatBusinessDate("")).toBe("—");
     expect(formatBusinessDate("13/10/2026")).toBe("13/10/2026");
+  });
+});
+
+describe("tenant timezone", () => {
+  afterEach(() => {
+    localStorage.clear();
+    resetTenantLocaleCache();
+  });
+
+  it("formats in the shop's timezone once /tenant/me/ is known", () => {
+    rememberTenantLocale({ timezone: "Asia/Kolkata", currency_code: "INR" });
+    // 19:00 UTC = 00:30 IST next day.
+    expect(formatTime("2026-03-05T19:00:00Z")).toMatch(/12:30/);
+    expect(formatDateTime("2026-03-05T19:00:00Z")).toMatch(/\b6\b/);
+  });
+
+  it("lets the caller override the timezone", () => {
+    rememberTenantLocale({ timezone: "Asia/Kolkata", currency_code: "INR" });
+    expect(formatTime("2026-03-05T19:00:00Z", "—", { timeZone: "UTC" })).toMatch(/7:00/);
+  });
+});
+
+describe("todayYmd", () => {
+  // 00:30 IST on 6 Mar is still 5 Mar in UTC: the old toISOString() bug.
+  const AFTER_MIDNIGHT_IST = new Date("2026-03-05T19:00:00Z");
+
+  it("returns the shop-local calendar date, not the UTC one", () => {
+    expect(todayYmd("Asia/Kolkata", AFTER_MIDNIGHT_IST)).toBe("2026-03-06");
+    expect(todayYmd("UTC", AFTER_MIDNIGHT_IST)).toBe("2026-03-05");
+    expect(todayYmd("America/New_York", AFTER_MIDNIGHT_IST)).toBe("2026-03-05");
+  });
+
+  it("defaults to the remembered shop timezone", () => {
+    rememberTenantLocale({ timezone: "Asia/Kolkata", currency_code: "INR" });
+    expect(todayYmd(undefined, AFTER_MIDNIGHT_IST)).toBe("2026-03-06");
+    localStorage.clear();
+    resetTenantLocaleCache();
+  });
+
+  it("falls back to the UTC date for an invalid timezone", () => {
+    expect(todayYmd("Mars/Olympus", AFTER_MIDNIGHT_IST)).toBe("2026-03-05");
+  });
+});
+
+describe("addDaysYmd", () => {
+  it("does calendar arithmetic across month, year and leap-day boundaries", () => {
+    expect(addDaysYmd("2026-10-13", -6)).toBe("2026-10-07");
+    expect(addDaysYmd("2026-03-01", -1)).toBe("2026-02-28");
+    expect(addDaysYmd("2028-03-01", -1)).toBe("2028-02-29");
+    expect(addDaysYmd("2026-12-31", 1)).toBe("2027-01-01");
   });
 });

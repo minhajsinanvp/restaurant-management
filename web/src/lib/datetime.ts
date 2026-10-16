@@ -1,4 +1,9 @@
-/** Display datetimes in 12-hour clock everywhere in the UI. */
+/**
+ * Display datetimes in 12-hour clock everywhere in the UI, in the shop's timezone
+ * (`tenantLocale.ts`) unless the caller passes `timeZone`.
+ */
+
+import { tenantTimeZone } from "@/lib/tenantLocale";
 
 const TIME_12H: Intl.DateTimeFormatOptions = {
   hour: "numeric",
@@ -31,7 +36,7 @@ export function formatDateTime(
   try {
     return new Date(iso).toLocaleString(
       undefined,
-      with12h({ ...DATETIME_12H, ...options }),
+      with12h({ timeZone: tenantTimeZone(), ...DATETIME_12H, ...options }),
     );
   } catch {
     return iso;
@@ -47,7 +52,7 @@ export function formatTime(
   try {
     return new Date(iso).toLocaleTimeString(
       undefined,
-      with12h({ ...TIME_12H, ...options }),
+      with12h({ timeZone: tenantTimeZone(), ...TIME_12H, ...options }),
     );
   } catch {
     return iso;
@@ -70,4 +75,31 @@ export function formatBusinessDate(ymd: string | null | undefined, fallback = "â
     year: "numeric",
     timeZone: "UTC",
   });
+}
+
+/**
+ * Today's calendar date ("YYYY-MM-DD") in the shop's timezone. Use this for
+ * `from`/`to` query params: the API reads them as shop-local dates, so
+ * `toISOString().slice(0, 10)` (a UTC date) is a day behind from 00:00 to 05:30 IST.
+ */
+export function todayYmd(timeZone: string = tenantTimeZone(), now: Date = new Date()): string {
+  try {
+    // en-CA formats as YYYY-MM-DD.
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/** Calendar-date arithmetic on "YYYY-MM-DD" with no timezone involved. */
+export function addDaysYmd(ymd: string, deltaDays: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
 }

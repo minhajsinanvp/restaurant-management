@@ -1,7 +1,8 @@
 "use client";
 
 import { QrCode } from "@/components/QrCode";
-import { formatAmount, formatCurrency, type Receipt } from "@/lib/receipt";
+import { formatCurrency } from "@/lib/money";
+import { formatAmount, type Receipt } from "@/lib/receipt";
 
 import "@/styles/receipt.css";
 

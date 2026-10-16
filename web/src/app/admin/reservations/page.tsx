@@ -11,7 +11,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
-import { formatTime } from "@/lib/datetime";
+import { formatDateTime, formatTime, todayYmd } from "@/lib/datetime";
 import type { TableRow } from "@/lib/admin/types";
 
 type Reservation = {
@@ -28,30 +28,18 @@ type Reservation = {
   capacity_warning?: boolean;
 };
 
-function todayLocal() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 function toLocalInputValue(d: Date) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function formatWhen(iso: string) {
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      weekday: "short",
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTime(iso, iso, {
+    year: undefined,
+    month: undefined,
+    day: undefined,
+    weekday: "short",
+  });
 }
 
 function formatHold(iso: string) {
@@ -67,7 +55,7 @@ export default function ReservationsPage() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
-  const [day, setDay] = useState(todayLocal());
+  const [day, setDay] = useState(() => todayYmd());
   const [guestName, setGuestName] = useState("");
   const [partySize, setPartySize] = useState("2");
   const [startsAt, setStartsAt] = useState(() => {

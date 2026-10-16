@@ -13,6 +13,7 @@ import {
   reportPeriodLabel,
   type DayReport,
 } from "@/lib/admin/dayReport";
+import { addDaysYmd } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
 type BranchOpt = {
@@ -88,13 +89,6 @@ function downloadDayCsv(report: DayReport) {
       : `meelmate-report-${report.date_from}_${report.date_to}${branchPart}.csv`;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-function shiftIsoDate(iso: string, deltaDays: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  dt.setUTCDate(dt.getUTCDate() + deltaDays);
-  return dt.toISOString().slice(0, 10);
 }
 
 function monthStart(iso: string): string {
@@ -256,7 +250,7 @@ export default function ReportsPage() {
               className="btn btn-ghost"
               disabled={busy || !dateTo}
               onClick={() => {
-                const y = shiftIsoDate(dateTo || dateFrom, -1);
+                const y = addDaysYmd(dateTo || dateFrom, -1);
                 applyRange(y, y);
               }}
               icon="calendar"
@@ -269,7 +263,7 @@ export default function ReportsPage() {
               disabled={busy || !dateTo}
               onClick={() => {
                 const end = dateTo || dateFrom;
-                applyRange(shiftIsoDate(end, -6), end);
+                applyRange(addDaysYmd(end, -6), end);
               }}
               icon="calendar"
               label="Last 7 days"

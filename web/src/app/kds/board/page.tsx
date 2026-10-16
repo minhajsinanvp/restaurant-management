@@ -10,6 +10,7 @@ import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { staffLabel } from "@/lib/staffLabel";
+import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { clearSession } from "@/lib/kds/session";
 import { useKdsSession } from "@/lib/kds/useKdsSession";
 import type { Order, OrderLine } from "@/lib/kds/types";
@@ -51,9 +52,12 @@ export default function BoardPage() {
   useEffect(() => {
     if (!session.ready || !session.token) return;
     let cancelled = false;
-    void api<{ features?: string[] }>("/tenant/me/")
+    void api<{ features?: string[]; slug?: string; timezone?: string; currency_code?: string }>(
+      "/tenant/me/",
+    )
       .then((me) => {
         if (cancelled) return;
+        rememberTenantLocale(me);
         if (!hasPlanFeature(me.features, APP_MODULE.kds)) {
           clearSession();
           setModuleDenied(true);

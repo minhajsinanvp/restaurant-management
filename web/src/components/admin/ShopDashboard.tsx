@@ -13,7 +13,7 @@ import {
   reportPeriodLabel,
   type DayReport,
 } from "@/lib/admin/dayReport";
-import { formatDateTime } from "@/lib/datetime";
+import { addDaysYmd, formatDateTime } from "@/lib/datetime";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 import { APP_MODULE } from "@/lib/planGates";
 
@@ -98,10 +98,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
       setToday(day);
 
       // Last 7 days ending today (inclusive).
-      const end = new Date(`${day.date_to}T12:00:00`);
-      const start = new Date(end);
-      start.setDate(start.getDate() - 6);
-      const weekFrom = start.toISOString().slice(0, 10);
+      const weekFrom = addDaysYmd(day.date_to, -6);
       const weekReport = await api<DayReport>(
         `/reporting/day/?from=${weekFrom}&to=${day.date_to}`,
       );

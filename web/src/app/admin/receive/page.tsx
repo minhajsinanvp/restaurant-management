@@ -12,6 +12,8 @@ import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
+import { formatCurrency } from "@/lib/money";
+import { tenantCurrency } from "@/lib/tenantLocale";
 
 type ReceiveLineDraft = {
   key: string;
@@ -541,7 +543,9 @@ export default function ReceivePage() {
                     {r.reference ? ` · ${r.reference}` : ""}
                   </span>
                   {r.estimated_total !== "0.00" ? (
-                    <span className="admin-entity-card-meta">₹{r.estimated_total}</span>
+                    <span className="admin-entity-card-meta">
+                      {formatCurrency(r.estimated_total, tenantCurrency())}
+                    </span>
                   ) : null}
                   <ul className="admin-doc-card-lines">
                     {r.lines.slice(0, 3).map((l) => (
@@ -600,7 +604,9 @@ export default function ReceivePage() {
               <div className="admin-detail-field">
                 <span>Estimated total</span>
                 <strong>
-                  {detail.estimated_total !== "0.00" ? `₹${detail.estimated_total}` : "—"}
+                  {detail.estimated_total !== "0.00"
+                    ? formatCurrency(detail.estimated_total, tenantCurrency())
+                    : "—"}
                 </strong>
               </div>
               {detail.notes ? (
@@ -621,7 +627,7 @@ export default function ReceivePage() {
                         {l.stock_item_sku} · +{l.qty} {l.stock_item_unit}
                       </span>
                     </span>
-                    <strong>{l.unit_cost != null ? `₹${l.unit_cost}` : "—"}</strong>
+                    <strong>{l.unit_cost != null ? formatCurrency(l.unit_cost, tenantCurrency()) : "—"}</strong>
                   </li>
                 ))}
               </ul>

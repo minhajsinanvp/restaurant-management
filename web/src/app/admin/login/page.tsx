@@ -17,6 +17,7 @@ import { AdminIcon } from "@/components/admin/AdminIcon";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { clearSession, getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
 import { useHostShopGate } from "@/lib/useHostShopGate";
+import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { applyHandoffSession, createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
   isTenantHost,
@@ -98,10 +99,16 @@ export default function LoginPage() {
       setSession(shop, data.token, data.user);
       let branchId: string | null = null;
       try {
-        const me = await api<{ current_branch?: { id: string } | null }>("/tenant/me/", {
+        const me = await api<{
+          current_branch?: { id: string } | null;
+          slug?: string;
+          timezone?: string;
+          currency_code?: string;
+        }>("/tenant/me/", {
           slug: shop,
           token: data.token,
         });
+        rememberTenantLocale(me);
         if (me.current_branch?.id) {
           branchId = me.current_branch.id;
           setBranchId(branchId);

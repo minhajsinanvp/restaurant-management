@@ -13,6 +13,8 @@ import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
+import { formatCurrency } from "@/lib/money";
+import { tenantCurrency } from "@/lib/tenantLocale";
 
 type SupplierOpt = { id: string; name: string; code: string };
 
@@ -606,7 +608,7 @@ export default function PurchaseOrdersPage() {
                         {" · "}left {l.qty_remaining}
                       </span>
                     </span>
-                    <strong>{l.unit_cost != null ? `₹${l.unit_cost}` : "—"}</strong>
+                    <strong>{l.unit_cost != null ? formatCurrency(l.unit_cost, tenantCurrency()) : "—"}</strong>
                   </li>
                 ))}
               </ul>

@@ -12,6 +12,8 @@ import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
+import { currencySymbol, formatCurrency } from "@/lib/money";
+import { tenantCurrency } from "@/lib/tenantLocale";
 
 const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "Large"];
 const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
@@ -549,8 +551,10 @@ export default function MenuPage() {
               {items.map((item) => {
                 const priceLabel =
                   item.variants.length > 0
-                    ? item.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")
-                    : `₹${item.base_price}`;
+                    ? item.variants
+                        .map((v) => `${v.name} ${formatCurrency(v.price, item.currency_code)}`)
+                        .join(" · ")
+                    : formatCurrency(item.base_price, item.currency_code);
                 return (
                   <article
                     key={item.id}
@@ -703,7 +707,7 @@ export default function MenuPage() {
                     {variantItem.variants.map((v) => (
                       <tr key={v.id}>
                         <td>{v.name}</td>
-                        <td>₹{v.price}</td>
+                        <td>{formatCurrency(v.price, v.currency_code || variantItem.currency_code)}</td>
                         <td>
                           <div style={{ display: "flex", gap: "0.35rem" }}>
                             <AdminAction
@@ -729,7 +733,8 @@ export default function MenuPage() {
                     {variantItem.variants.length === 0 ? (
                       <tr>
                         <td colSpan={3} className="muted">
-                          No variants — sells at base ₹{variantItem.base_price}
+                          No variants — sells at base{" "}
+                          {formatCurrency(variantItem.base_price, variantItem.currency_code)}
                         </td>
                       </tr>
                     ) : null}
@@ -761,7 +766,7 @@ export default function MenuPage() {
               </select>
             </div>
             <div className="field">
-              <label htmlFor="vprice">Price (₹)</label>
+              <label htmlFor="vprice">Price ({currencySymbol(tenantCurrency())})</label>
               <input
                 id="vprice"
                 value={variantPrice}
@@ -918,7 +923,7 @@ export default function MenuPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="iprice">Base price (₹)</label>
+            <label htmlFor="iprice">Base price ({currencySymbol(tenantCurrency())})</label>
             <input
               id="iprice"
               value={itemPrice}

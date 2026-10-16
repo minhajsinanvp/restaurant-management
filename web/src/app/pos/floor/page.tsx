@@ -25,7 +25,8 @@ import { staffLabel } from "@/lib/staffLabel";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
-import { formatTime } from "@/lib/datetime";
+import { formatTime, todayYmd } from "@/lib/datetime";
+import { rememberTenantLocale } from "@/lib/tenantLocale";
 import {
   canUseAdminSurface,
   openAdminFromPos,
@@ -72,9 +73,12 @@ export default function FloorPage() {
   useEffect(() => {
     if (!session.ready || !session.token) return;
     let cancelled = false;
-    void api<{ features?: string[] }>("/tenant/me/")
+    void api<{ features?: string[]; slug?: string; timezone?: string; currency_code?: string }>(
+      "/tenant/me/",
+    )
       .then((me) => {
         if (cancelled) return;
+        rememberTenantLocale(me);
         if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
           clearSession();
           setModuleDenied(true);
@@ -100,7 +104,7 @@ export default function FloorPage() {
 
   const load = useCallback(async () => {
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayYmd();
       const branchList = await api<BranchRow[]>("/branches/").catch(
         () => [] as BranchRow[],
       );

@@ -1,7 +1,7 @@
 "use client";
 
 import type { Invoice } from "@/lib/pos/types";
-import { formatCurrency } from "@/lib/receipt";
+import { formatCurrency } from "@/lib/money";
 
 /** "5.00" → "5" */
 function pct(v: string | null | undefined): string {

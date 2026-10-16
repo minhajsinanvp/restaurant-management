@@ -1,6 +1,6 @@
 /** Day close (till session, X/Z report) types + helpers — docs/v2/types/day-close.md. */
 
-import { formatCurrency } from "./receipt";
+import { formatCurrency } from "./money";
 
 export type CashMovement = {
   id: string;

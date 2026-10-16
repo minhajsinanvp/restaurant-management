@@ -7,7 +7,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
-import { formatDateTime } from "@/lib/datetime";
+import { formatDateTime, todayYmd } from "@/lib/datetime";
 
 type StaffShift = {
   id: string;
@@ -38,7 +38,7 @@ export default function ShiftsPage() {
 
   const load = useCallback(async () => {
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayYmd();
       const [onDuty, all] = await Promise.all([
         api<StaffShift[]>("/shifts/?mine=0&open=1"),
         api<StaffShift[]>(`/shifts/?mine=0&from=${today}&to=${today}`),

@@ -11,6 +11,7 @@ import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { consumeAuthNotice } from "@/lib/apiCore";
 import { isKitchenRole, KITCHEN_ONLY_KDS_MESSAGE } from "@/lib/roles";
+import { rememberTenantLocale } from "@/lib/tenantLocale";
 import {
   clearSession,
   getSession,
@@ -98,10 +99,14 @@ export default function LoginPage() {
         const me = await api<{
           current_branch?: { id: string } | null;
           features?: string[];
+          slug?: string;
+          timezone?: string;
+          currency_code?: string;
         }>("/tenant/me/", {
           slug: shop,
           token: data.token,
         });
+        rememberTenantLocale(me);
         if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
           clearSession();
           setError("Billing / POS is not enabled for this shop.");

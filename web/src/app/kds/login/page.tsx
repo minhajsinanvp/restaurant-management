@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/kds/api";
 import { consumeAuthNotice } from "@/lib/apiCore";
 import { clearSession, getSession, setSession, type KdsUser } from "@/lib/kds/session";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
+import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
 import { applyHandoffSession, createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
@@ -83,9 +84,15 @@ export default function LoginPage() {
       setSession(shop, data.token, data.user);
 
       try {
-        const me = await api<{ features?: string[] }>("/tenant/me/", {
+        const me = await api<{
+          features?: string[];
+          slug?: string;
+          timezone?: string;
+          currency_code?: string;
+        }>("/tenant/me/", {
           slug: shop,
         });
+        rememberTenantLocale(me);
         if (!hasPlanFeature(me.features, APP_MODULE.kds)) {
           clearSession();
           setError("Simple KOT is not enabled for this shop.");

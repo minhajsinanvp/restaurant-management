@@ -860,3 +860,12 @@
 - [CODE_FACT] `create_invoice_from_order` locks the order row (concurrent bill calls → one invoice).
 - [CODE_FACT] Print agent 0.3.0: layout built once → ESC/POS or text preview (`--preview`); 58mm=32 cols, 80mm=48; native `GS ( k` QR; job kinds `credit_note`, `z_report`; KOT payload `kot_type new|addon|cancel`.
 - [WORKAROUND] Handoff redeem keeps one in-flight promise and replaces any stored session (StrictMode double effect showed the old user).
+
+## 2026-10-17 — FE: tenant-timezone dates + currency formatting (closes Phase 1)
+
+- [CODE_FACT] Bug confirmed live at 01:35 IST: `new Date().toISOString().slice(0, 10)` gave `2026-10-16`, so admin Shifts ("today's shifts") and the POS floor (today's reservations) queried yesterday between 00:00 and 05:30 IST. The backend reads `from`/`to` as shop-local dates (`shift_services.list_shifts`, `tables.selectors.list_reservations`).
+- [CODE_FACT] `web/src/lib/tenantLocale.ts` caches `{slug, timezone, currency_code}` from `/tenant/me/` (POS/admin/KDS login, POS floor, KDS board, `useTenantFeatures` on every admin page). It falls back to the device timezone and INR. The last shop loaded wins if one browser serves two shops.
+- [CODE_FACT] `lib/datetime.ts`: `todayYmd(tz?, now?)` (en-CA `Intl` → `YYYY-MM-DD`), `addDaysYmd` (pure UTC calendar math; replaced `reports/shiftIsoDate` and ShopDashboard's local-noon `setDate` trick). `formatDateTime`/`formatTime` now default to the shop's timezone.
+- [CODE_FACT] `formatCurrency` moved from `lib/receipt.ts` to `lib/money.ts` (+ `currencySymbol` for field labels). `dayReport.formatMoney` no longer hardcodes `₹` (it also gains digit grouping, e.g. `₹1,23,456.50`). Admin menu/receive/purchase-orders/waste use it. No `₹` literals remain in `web/src` outside comments.
+- [WORKAROUND] Local verification: port 8000 on 127.0.0.1 was held by another project's runserver (`~/Projects/ila-foundation`), so the API was also published on 8001 through a scratch compose override and `.claude/launch.json` `web-dev` runs `next dev` with `NEXT_PUBLIC_API_BASE=http://localhost:8001/api/v1`.
+- Open: reservation `datetime-local` inputs still read and write in the device timezone (fine while devices are set to the shop's timezone).

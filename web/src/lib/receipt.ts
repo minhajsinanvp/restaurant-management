@@ -88,24 +88,6 @@ export type Receipt = {
   upi_qr: { uri: string; vpa: string; payee_name: string; amount: string } | null;
 };
 
-const moneyFormatters = new Map<string, Intl.NumberFormat>();
-
-/** Currency-aware money (`Intl.NumberFormat`, en-IN grouping) — never a hardcoded symbol. */
-export function formatCurrency(amount: string | number | null | undefined, currency: string): string {
-  const code = (currency || "INR").toUpperCase();
-  let fmt = moneyFormatters.get(code);
-  if (!fmt) {
-    try {
-      fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: code });
-    } catch {
-      fmt = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-    moneyFormatters.set(code, fmt);
-  }
-  const n = Number(amount ?? 0);
-  return fmt.format(Number.isFinite(n) ? n : 0);
-}
-
 /** Plain 2-dp number with Indian grouping (for dense receipt columns). */
 export function formatAmount(amount: string | number | null | undefined): string {
   const n = Number(amount ?? 0);

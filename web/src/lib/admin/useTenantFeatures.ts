@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/admin/api";
 import type { ModuleKey } from "@/lib/admin/planModules";
 import { hasPlanFeature } from "@/lib/planGates";
+import { rememberTenantLocale } from "@/lib/tenantLocale";
 
-type TenantMe = { features?: string[] };
+type TenantMe = { features?: string[]; slug?: string; timezone?: string; currency_code?: string };
 
 /**
  * Load enabled PlanFeature keys for the current shop admin session.
@@ -29,6 +30,7 @@ export function useTenantFeatures(enabled: boolean) {
     void api<TenantMe>("/tenant/me/")
       .then((data) => {
         if (cancelled) return;
+        rememberTenantLocale(data);
         setFeatures(data.features || []);
         setReady(true);
       })
