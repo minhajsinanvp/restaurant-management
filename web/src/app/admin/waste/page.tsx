@@ -247,7 +247,6 @@ export default function WastePage() {
                 onChange={(e) => setStockId(e.target.value)}
                 disabled={busy}
                 required
-                autoFocus
               >
                 {items.map((i) => (
                   <option key={i.id} value={i.id}>

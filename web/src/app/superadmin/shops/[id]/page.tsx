@@ -34,6 +34,7 @@ import {
   type OpsPreviewSurface,
   type OpsShop,
 } from "@/lib/admin/opsShops";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 const SHOP_STATUSES = ["trial", "active", "expired", "suspended"] as const;
 
@@ -86,6 +87,7 @@ export default function OpsShopDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const shopId = params.id;
+  const { confirm, prompt, dialog } = useConfirmDialog();
   const [shop, setShop] = useState<OpsShop | null>(null);
   const [modules, setModules] = useState<Set<ModuleKey>>(new Set());
   const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
@@ -220,13 +222,13 @@ export default function OpsShopDetailPage() {
 
   async function clearDemo() {
     if (!shop) return;
-    if (
-      !window.confirm(
-        `Clear Kerala demo on ${shop.name} (${shop.slug})?\n\nRemoves demo categories, menu items, recipes, tables, stock, supplier, and cashier/kitchen/waiter. Owner login stays.`,
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: `Clear Kerala demo on ${shop.name} (${shop.slug})?`,
+      body: "Removes demo categories, menu items, recipes, tables, stock, supplier, and cashier/kitchen/waiter. Owner login stays.",
+      confirmLabel: "Clear demo data",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
@@ -270,9 +272,15 @@ export default function OpsShopDetailPage() {
 
   async function resetPassword() {
     if (!shop) return;
-    const next = window.prompt(
-      `New password for ${shop.owner_username || shop.slug} (blank = generate)`,
-    );
+    const next = await prompt({
+      title: `New password for ${shop.owner_username || shop.slug}`,
+      body: "Leave blank to generate one. It is shown once on this screen.",
+      label: "New owner password",
+      placeholder: "Blank = generate",
+      confirmLabel: "Set password",
+      validate: (v) =>
+        v.trim() && v.trim().length < 8 ? "At least 8 characters, or leave blank to generate." : null,
+    });
     if (next === null) return;
     await issueOwnerPassword(next);
   }
@@ -280,13 +288,12 @@ export default function OpsShopDetailPage() {
   /** Password is only known once after create/reset — mint one before share. */
   async function ensureShareLogin(): Promise<OpsCreatedLogin | null> {
     if (createdLogin?.password) return createdLogin;
-    if (
-      !window.confirm(
-        "No password on this screen yet (passwords are only shown once).\n\nGenerate a new owner password now so the share message includes it?",
-      )
-    ) {
-      return null;
-    }
+    const ok = await confirm({
+      title: "Generate a new owner password?",
+      body: "No password on this screen yet (passwords are only shown once). Generate a new owner password now so the share message includes it?",
+      confirmLabel: "Generate password",
+    });
+    if (!ok) return null;
     return issueOwnerPassword();
   }
 
@@ -418,6 +425,7 @@ export default function OpsShopDetailPage() {
 
   return (
     <OpsShell>
+      {dialog}
       {error ? <div className="error">{error}</div> : null}
       {copyNote ? <p className="muted">{copyNote}</p> : null}
 

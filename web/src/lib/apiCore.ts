@@ -3,13 +3,14 @@
  * Base URL, error class, friendly messages, and session-expired redirect.
  */
 
-const DEV_FALLBACK_API_BASE = "http://127.0.0.1:8000/api/v1";
+/** `localhost`, not 127.0.0.1: another local project may own 127.0.0.1:8000 (TESTING.md). */
+const DEV_FALLBACK_API_BASE = "http://localhost:8000/api/v1";
 
 /**
  * API base from `NEXT_PUBLIC_API_BASE` (inlined at build time).
- * The 127.0.0.1 fallback exists only for `next dev`; production builds without
+ * The localhost fallback exists only for `next dev`; production builds without
  * the env var talk to same-origin `/api/v1` (reverse proxy) instead of silently
- * pointing at localhost.
+ * pointing at a developer machine.
  */
 export const API_BASE: string =
   process.env.NEXT_PUBLIC_API_BASE?.trim().replace(/\/$/, "") ||
@@ -17,11 +18,30 @@ export const API_BASE: string =
 
 export const NETWORK_ERROR_MESSAGE =
   "Can't reach MeelMate. Check your internet connection.";
+/** Same failure, but the device itself says it has no network. */
+export const OFFLINE_MESSAGE =
+  "You're offline. Check the Wi-Fi or mobile data, then try again.";
 export const SESSION_EXPIRED_MESSAGE =
   "Session expired, please sign in again.";
 export const FORBIDDEN_MESSAGE = "You don't have permission for this action.";
 export const RATE_LIMITED_MESSAGE =
   "Too many attempts. Please wait a minute and try again.";
+
+/**
+ * Account-state refusals (HTTP 403 + `error.code` from the platform API; copy in
+ * docs/v2/types/pwa.md § 4).
+ * A suspended shop is fully blocked; an expired plan is read-only.
+ */
+export const TENANT_SUSPENDED = "tenant_suspended";
+export const SUBSCRIPTION_EXPIRED = "subscription_expired";
+export const TENANT_SUSPENDED_MESSAGE = "This shop is suspended. Contact MeelMate support.";
+export const SUBSCRIPTION_EXPIRED_MESSAGE =
+  "Your MeelMate plan has ended — you can view data but not make changes. Contact MeelMate to renew.";
+
+const ACCOUNT_STATE_MESSAGES: ReadonlyMap<string, string> = new Map([
+  [TENANT_SUSPENDED, TENANT_SUSPENDED_MESSAGE],
+  [SUBSCRIPTION_EXPIRED, SUBSCRIPTION_EXPIRED_MESSAGE],
+]);
 
 export class ApiError extends Error {
   code: string;
@@ -54,7 +74,12 @@ export type ErrorEnvelope = {
 /** DRF's default texts — replaced by our friendlier copy. */
 const GENERIC_FORBIDDEN = /^(you do not have permission to perform this action\.?|forbidden)$/i;
 
-export function isInvalidTokenResponse(status: number, message: string): boolean {
+/**
+ * True when the token itself was rejected (→ clear session, go to login).
+ * Account-state codes are never token failures: the user stays signed in and sees why.
+ */
+export function isInvalidTokenResponse(status: number, message: string, code?: string | null): boolean {
+  if (code && ACCOUNT_STATE_MESSAGES.has(code)) return false;
   return status === 401 || (status === 403 && /invalid token|token expired/i.test(message));
 }
 
@@ -75,9 +100,12 @@ export function apiErrorFromResponse(
   const requestId = rid && rid !== "-" ? String(rid) : null;
 
   let message = serverMessage;
-  if (status === 429) {
+  const accountMessage = ACCOUNT_STATE_MESSAGES.get(code);
+  if (accountMessage) {
+    message = accountMessage;
+  } else if (status === 429) {
     message = RATE_LIMITED_MESSAGE;
-  } else if (authSent && isInvalidTokenResponse(status, serverMessage)) {
+  } else if (authSent && isInvalidTokenResponse(status, serverMessage, code)) {
     message = SESSION_EXPIRED_MESSAGE;
   } else if (status === 403) {
     message = GENERIC_FORBIDDEN.test(serverMessage)
@@ -95,8 +123,19 @@ export function isManagerApprovalRequired(err: unknown): boolean {
   return err instanceof ApiError && err.status === 403 && err.code === MANAGER_APPROVAL_REQUIRED;
 }
 
+/** Shop suspended or plan expired (see TENANT_SUSPENDED / SUBSCRIPTION_EXPIRED). */
+export function isAccountStateError(err: unknown): err is ApiError {
+  return err instanceof ApiError && ACCOUNT_STATE_MESSAGES.has(err.code);
+}
+
+/** Plan expired: reads still work, writes are refused until renewal. */
+export function isReadOnlyAccount(err: unknown): boolean {
+  return err instanceof ApiError && err.code === SUBSCRIPTION_EXPIRED;
+}
+
 export function networkError(): ApiError {
-  return new ApiError(0, "network_error", NETWORK_ERROR_MESSAGE);
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  return new ApiError(0, "network_error", offline ? OFFLINE_MESSAGE : NETWORK_ERROR_MESSAGE);
 }
 
 export function badResponseError(status: number): ApiError {

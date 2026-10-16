@@ -41,8 +41,9 @@ function handleAuthFailure(
   authSent: boolean,
   status: number,
   message: string,
+  code?: string,
 ) {
-  if (!authSent || !isInvalidTokenResponse(status, message)) return;
+  if (!authSent || !isInvalidTokenResponse(status, message, code)) return;
   if (kind === "ops") {
     clearOpsSession();
     redirectToLoginExpired("/superadmin/login");
@@ -96,7 +97,13 @@ async function requestEnvelope<T>(
   }
 
   if (!res.ok || !payload.ok) {
-    handleAuthFailure(kind, authSent, res.status, payload.error?.message || res.statusText);
+    handleAuthFailure(
+      kind,
+      authSent,
+      res.status,
+      payload.error?.message || res.statusText,
+      payload.error?.code,
+    );
     throw apiErrorFromResponse(res.status, res.statusText, payload, authSent);
   }
   return payload;
@@ -145,7 +152,13 @@ export async function apiUpload<T>(
   }
 
   if (!res.ok || !payload.ok) {
-    handleAuthFailure(kind, authSent, res.status, payload.error?.message || res.statusText);
+    handleAuthFailure(
+      kind,
+      authSent,
+      res.status,
+      payload.error?.message || res.statusText,
+      payload.error?.code,
+    );
     throw apiErrorFromResponse(res.status, res.statusText, payload, authSent);
   }
   return payload.data;

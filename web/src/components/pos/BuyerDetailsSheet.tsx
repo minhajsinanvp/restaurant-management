@@ -5,6 +5,7 @@ import { FormEvent, useId, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/pos/api";
 import type { Invoice } from "@/lib/pos/types";
 import { fieldErrorsFrom, gstinError, normalizeGstin } from "@/lib/shopProfile";
+import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { useDialog } from "@/lib/useDialog";
 
 type BuyerForm = {
@@ -64,7 +65,7 @@ export function BuyerDetailsButton({
       <button
         type="button"
         className="btn btn-ghost"
-        style={{ minHeight: 44, width: "100%", marginTop: "0.5rem" }}
+        style={{ minHeight: 48, width: "100%", marginTop: "0.5rem" }}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
@@ -104,6 +105,7 @@ function BuyerDetailsSheet({
   const [busy, setBusy] = useState(false);
   const [advanced, setAdvanced] = useState(() => !!invoice.place_of_supply_state);
   useDialog(formRef, onClose, { initialFocus: firstRef, canClose: !busy });
+  const backdrop = useBackdropDismiss(onClose, !busy);
 
   async function save(body: BuyerForm) {
     const g = gstinError(body.buyer_gstin);
@@ -157,7 +159,7 @@ function BuyerDetailsSheet({
         }}
         disabled={busy}
         aria-invalid={!!errors[k]}
-        style={{ minHeight: 44, width: "100%" }}
+        style={{ minHeight: 48, width: "100%" }}
         autoComplete="off"
         {...extra}
       />
@@ -178,14 +180,13 @@ function BuyerDetailsSheet({
   );
 
   return (
-    <div className="variant-sheet-backdrop" role="presentation" onClick={() => !busy && onClose()}>
+    <div className="variant-sheet-backdrop" role="presentation" {...backdrop}>
       <form
         ref={formRef}
         className="variant-sheet panel"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={(e) => e.stopPropagation()}
         onSubmit={onSubmit}
         noValidate
       >
@@ -206,7 +207,7 @@ function BuyerDetailsSheet({
           onToggle={(e) => setAdvanced((e.currentTarget as HTMLDetailsElement).open)}
           style={{ marginBottom: "0.6rem" }}
         >
-          <summary style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>
+          <summary style={{ minHeight: 48, display: "flex", alignItems: "center", cursor: "pointer" }}>
             Advanced: service performed in another state
           </summary>
           <div className="field" style={{ marginTop: "0.4rem" }}>
@@ -222,7 +223,7 @@ function BuyerDetailsSheet({
               disabled={busy}
               aria-invalid={!!errors.place_of_supply_state}
               aria-describedby="buyer-pos-help"
-              style={{ minHeight: 44, width: "100%" }}
+              style={{ minHeight: 48, width: "100%" }}
             >
               <option value="">This restaurant&apos;s state (normal)</option>
               {GST_STATES.map(([code, name]) => (
@@ -252,7 +253,7 @@ function BuyerDetailsSheet({
             <button
               type="button"
               className="btn btn-ghost"
-              style={{ minHeight: 44 }}
+              style={{ minHeight: 48 }}
               disabled={busy}
               onClick={() =>
                 void save({
@@ -267,10 +268,10 @@ function BuyerDetailsSheet({
               Remove details
             </button>
           ) : null}
-          <button type="button" className="btn btn-ghost" style={{ minHeight: 44 }} onClick={onClose} disabled={busy}>
+          <button type="button" className="btn btn-ghost" style={{ minHeight: 48 }} onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" style={{ minHeight: 44 }} disabled={busy}>
+          <button type="submit" className="btn btn-primary" style={{ minHeight: 48 }} disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
         </div>

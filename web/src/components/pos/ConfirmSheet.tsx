@@ -1,10 +1,20 @@
 "use client";
 
+import "@/styles/manager-pin.css";
+
 import { useId, useRef, type ReactNode } from "react";
 
+import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { useDialog } from "@/lib/useDialog";
 
-/** In-app confirm (replaces window.confirm on POS). Reuses the variant-sheet styles. */
+/**
+ * In-app confirm (replaces window.confirm on POS, KDS, Admin and Superadmin).
+ * Self-contained look (styles/manager-pin.css) so it reads the same on the dark POS shell
+ * and the light Admin shell; a bottom sheet on phones.
+ *
+ * Keyboard: Esc cancels, Enter confirms, Tab stays inside, focus returns to the opener.
+ * Destructive confirms (`danger`) start focus on Cancel so a stray Enter is safe.
+ */
 export function ConfirmSheet({
   title,
   children,
@@ -16,7 +26,7 @@ export function ConfirmSheet({
   onCancel,
 }: {
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
   danger?: boolean;
@@ -25,52 +35,54 @@ export function ConfirmSheet({
   onCancel: () => void;
 }) {
   const titleId = useId();
+  const descId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
-  // Safe default focus: the non-destructive choice.
-  useDialog(sheetRef, onCancel, { initialFocus: cancelRef, canClose: !busy });
+  useDialog(sheetRef, onCancel, {
+    initialFocus: danger ? cancelRef : confirmRef,
+    canClose: !busy,
+  });
+  const backdrop = useBackdropDismiss(onCancel, !busy);
 
   return (
-    <div className="variant-sheet-backdrop" role="presentation" onClick={() => !busy && onCancel()}>
+    <div className="mpin-backdrop" role="presentation" {...backdrop}>
       <div
         ref={sheetRef}
-        className="variant-sheet panel"
+        className="mpin-card is-sheet"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={(e) => e.stopPropagation()}
+        aria-describedby={children ? descId : undefined}
+        tabIndex={-1}
       >
-        <h2 id={titleId} style={{ marginTop: 0 }}>
+        <h2 id={titleId} className="mpin-title">
           {title}
         </h2>
-        <div style={{ lineHeight: 1.45 }}>{children}</div>
-        <div
-          style={{
-            display: "flex",
-            gap: "0.5rem",
-            justifyContent: "flex-end",
-            marginTop: "1rem",
-            flexWrap: "wrap",
-          }}
-        >
+        {children ? (
+          <div id={descId} className="mpin-desc mpin-body">
+            {children}
+          </div>
+        ) : null}
+        <div className="mpin-actions">
           <button
             ref={cancelRef}
             type="button"
-            className="btn btn-ghost"
+            className="mpin-btn is-ghost"
             onClick={onCancel}
             disabled={busy}
-            style={{ minHeight: 44 }}
           >
             {cancelLabel}
           </button>
           <button
+            ref={confirmRef}
             type="button"
-            className={danger ? "btn btn-danger" : "btn"}
+            className={`mpin-btn is-primary${danger ? " is-danger" : ""}`}
             onClick={onConfirm}
             disabled={busy}
-            style={{ minHeight: 44 }}
+            data-dialog-primary
           >
-            {confirmLabel}
+            {busy ? "Working…" : confirmLabel}
           </button>
         </div>
       </div>

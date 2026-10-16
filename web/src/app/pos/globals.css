@@ -1,4 +1,6 @@
 :root {
+  /* Minimum tap target for every POS control (busy-service tablets / phones). */
+  --tap: 48px;
   --ink: #12140f;
   --ink-soft: #2a2e24;
   --paper: #f3ecda;
@@ -138,7 +140,9 @@ button {
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
+  min-height: var(--tap);
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
@@ -150,11 +154,36 @@ button {
 }
 
 .btn {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   border: none;
   border-radius: 3px;
-  padding: 0.7rem 1rem;
+  padding: 0.6rem 1rem;
   font-weight: 600;
   letter-spacing: 0.02em;
+  text-align: center;
+  touch-action: manipulation;
+}
+
+.btn:focus-visible,
+.pay-chip:focus-visible,
+.qty-step:focus-visible,
+.qty-chip:focus-visible,
+.menu-tile:focus-visible,
+.table-tile:focus-visible,
+.cat-rail__item:focus-visible,
+.ticket-line-check:focus-within,
+.ticket-search input:focus-visible,
+.pricing-row select:focus-visible,
+.pricing-row input:focus-visible,
+.field input:focus-visible,
+.field select:focus-visible,
+.field textarea:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
 }
 
 .btn-primary {
@@ -209,8 +238,8 @@ button {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-width: 2.1rem;
-  min-height: 2.1rem;
+  min-width: var(--tap);
+  min-height: var(--tap);
 }
 
 .btn-void:hover:not(:disabled) {
@@ -242,7 +271,7 @@ button {
 }
 
 .disc-reason-chip {
-  min-height: 44px;
+  min-height: var(--tap);
   padding: 0 0.75rem;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -284,6 +313,7 @@ button {
 
 .pricing-row select,
 .pricing-row input {
+  min-height: var(--tap);
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
@@ -304,11 +334,14 @@ button {
 }
 
 .pay-chip {
+  min-height: var(--tap);
+  min-width: var(--tap);
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
   border-radius: 3px;
-  padding: 0.45rem 0.75rem;
+  padding: 0.45rem 0.9rem;
+  touch-action: manipulation;
   font-weight: 700;
   letter-spacing: 0.06em;
   font-size: 0.78rem;
@@ -522,6 +555,7 @@ button {
 }
 
 .ticket-search input {
+  min-height: var(--tap);
   width: 100%;
   border: 1px solid var(--line);
   background: #fff;
@@ -669,7 +703,7 @@ button {
 
 .ticket-check .qty-row--ticket {
   width: auto;
-  min-width: 5.75rem;
+  min-width: 0;
 }
 
 .sr-only {
@@ -714,7 +748,9 @@ button {
   }
 
   .cat-rail__item {
+    width: auto;
     min-width: 4.6rem;
+    max-width: 6.5rem;
     flex: 0 0 auto;
   }
 
@@ -757,6 +793,7 @@ button {
 }
 
 .menu-row button {
+  min-height: var(--tap);
   background: var(--mint);
   color: #fff;
   border: none;
@@ -778,6 +815,8 @@ button {
 
 .variant-sheet {
   width: min(28rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
   margin: 0;
   border-radius: 10px 10px 4px 4px;
 }
@@ -852,9 +891,9 @@ button {
 }
 
 .qty-row--inline .qty-step {
-  min-height: 2.35rem;
+  min-height: var(--tap);
   padding: 0.4rem 0.7rem;
-  font-size: 0.85rem;
+  font-size: 1.15rem;
 }
 
 .qty-row--inline .qty-value {
@@ -865,25 +904,26 @@ button {
 .qty-row--ticket {
   margin: 0;
   flex: 0 0 auto;
-  width: 6.5rem;
+  gap: 0.2rem;
   justify-content: center;
 }
 
 .qty-row--ticket .qty-step {
-  min-width: 2.15rem;
-  min-height: 2.15rem;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0.2rem 0.4rem;
-  font-size: 1.15rem;
+  font-size: 1.25rem;
 }
 
 .qty-row--ticket .qty-value {
-  min-width: 1.35rem;
-  font-size: 1rem;
+  min-width: 1.6rem;
+  font-size: 1.1rem;
 }
 
 .qty-step {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  touch-action: manipulation;
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -919,8 +959,10 @@ button {
 }
 
 .qty-chip {
-  min-width: 2.4rem;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0.45rem 0.55rem;
+  touch-action: manipulation;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: #fff;
@@ -962,12 +1004,25 @@ button {
   flex: 1 1 auto;
 }
 
+/* The whole 48px square toggles the line's checkbox (it is a <label>). */
 .ticket-line-check {
-  flex: 0 0 1rem;
-  width: 1rem;
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
+  margin: -0.4rem 0 -0.4rem -0.55rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ticket-line-check input {
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0;
+  accent-color: var(--mint);
+  cursor: pointer;
 }
 
 .ticket-line-copy {
@@ -995,6 +1050,7 @@ button {
 
 .ticket-line-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   flex: 0 0 auto;
@@ -1008,23 +1064,23 @@ button {
 }
 
 .ticket-line-qty-fallback {
-  min-width: 6.5rem;
+  min-width: 8rem;
   text-align: center;
   color: var(--muted);
 }
 
 .ticket-line-actions .btn-void {
-  flex: 0 0 2.15rem;
-  width: 2.15rem;
-  height: 2.15rem;
-  min-width: 2.15rem;
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
+  min-width: var(--tap);
   padding: 0;
 }
 
 .ticket-line-void-spacer {
-  flex: 0 0 2.15rem;
-  width: 2.15rem;
-  height: 2.15rem;
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
 }
 
 .actions {
@@ -1171,6 +1227,202 @@ button {
   margin-top: 1rem;
   text-align: center;
   opacity: 0.75;
+}
+
+/* ---- Keyboard shortcut hints (desktop only: real keyboard + fine pointer) ---- */
+.kbd-hint {
+  display: none;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.3;
+  opacity: 0.7;
+}
+
+/* Controls that only make sense with a keyboard (e.g. the Shortcuts button). */
+.kbd-only {
+  display: none !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kbd-hint {
+    display: inline-block;
+  }
+
+  .kbd-only {
+    display: inline-flex !important;
+  }
+}
+
+.topbar-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.topbar-actions select {
+  min-height: var(--tap);
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--line, #ccc);
+}
+
+.offline-block {
+  border-left: 4px solid var(--chili);
+}
+
+/* ---- Sticky bottom action dock (single-column layouts: portrait tablet + phone) ---- */
+.pos-dock {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  /* Shown in the dock instead. */
+  .hide-docked {
+    display: none !important;
+  }
+
+  .pos-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    gap: 0.5rem;
+    align-items: stretch;
+    padding: 0.6rem 0.75rem calc(0.6rem + env(safe-area-inset-bottom, 0px));
+    background: rgba(18, 20, 15, 0.96);
+    border-top: 1px solid rgba(243, 236, 218, 0.14);
+    box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .pos-dock .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 52px;
+  }
+
+  .pos-dock__summary {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.15;
+  }
+
+  .pos-dock__summary small {
+    font-weight: 400;
+    font-size: 0.78rem;
+    opacity: 0.8;
+  }
+}
+
+/* ---- Phones (≤ 480px): single column, no sideways scroll ---- */
+@media (max-width: 480px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .brand-lockup {
+    min-width: 0;
+  }
+
+  .brand-lockup > div {
+    min-width: 0;
+  }
+
+  .brand-lockup span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .topbar-actions > * {
+    min-width: 0;
+  }
+
+  .topbar-actions label {
+    grid-column: 1 / -1;
+  }
+
+  .topbar-actions--ticket {
+    display: flex;
+    width: auto;
+    margin-left: auto;
+  }
+
+  .topbar-actions select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .hide-phone {
+    display: none !important;
+  }
+
+  .main,
+  .main--ticket {
+    padding: 0.75rem;
+  }
+
+  .floor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .table-tile {
+    min-height: 104px;
+    padding: 0.8rem 0.75rem;
+  }
+
+  .ticket-browse,
+  .ticket-check {
+    padding: 0.75rem;
+  }
+
+  .menu-grid {
+    gap: 0.5rem;
+  }
+
+  .menu-tile {
+    padding: 0.6rem;
+  }
+
+  .menu-tile__img,
+  .menu-tile__img--fallback {
+    width: 2.6rem;
+    height: 2.6rem;
+  }
+
+  .actions .btn {
+    flex: 1 1 calc(50% - 0.25rem);
+  }
+
+  .pricing-row input {
+    flex: 1 1 5rem;
+    width: auto;
+  }
+
+  .variant-sheet-backdrop {
+    padding: 0;
+  }
+
+  .variant-sheet {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 14px 14px 0 0;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media print {

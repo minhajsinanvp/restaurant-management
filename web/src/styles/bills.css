@@ -52,7 +52,7 @@
 .bh-field input,
 .bh-field select,
 .bh-qty-row input {
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--bh-border);
@@ -72,7 +72,7 @@
 }
 
 .bh-btn {
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 16px;
   border-radius: 8px;
   border: 1px solid var(--bh-border);
@@ -115,7 +115,7 @@
 }
 
 .bh-chip {
-  min-height: 44px;
+  min-height: 48px;
   padding: 6px 16px;
   border-radius: 999px;
   border: 1px solid var(--bh-border);
@@ -379,7 +379,7 @@
 }
 
 .bh-seg-opt {
-  min-height: 44px;
+  min-height: 48px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -414,7 +414,7 @@
   display: flex;
   gap: 8px;
   align-items: center;
-  min-height: 44px;
+  min-height: 48px;
 }
 
 .bh-check input {

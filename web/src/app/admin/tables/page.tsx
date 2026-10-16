@@ -11,10 +11,12 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { TableRow } from "@/lib/admin/types";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 export default function TablesPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const { confirm, dialog } = useConfirmDialog();
   const [rows, setRows] = useState<TableRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,7 +101,13 @@ export default function TablesPage() {
   }
 
   async function removeTable(t: TableRow) {
-    if (!window.confirm(`Remove table ${t.code} from floor?`)) return;
+    const ok = await confirm({
+      title: `Remove table ${t.code}?`,
+      body: "It is removed from the POS floor.",
+      confirmLabel: "Remove table",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
@@ -131,6 +139,7 @@ export default function TablesPage() {
 
   return (
     <AdminShell>
+      {dialog}
       <section className="panel">
         <div className="admin-panel-head">
           <h2>Floor plan</h2>

@@ -10,6 +10,7 @@ import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 type Supplier = {
   id: string;
@@ -38,6 +39,7 @@ const emptyForm = {
 export default function SuppliersPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const { confirm, dialog } = useConfirmDialog();
   const [rows, setRows] = useState<Supplier[]>([]);
   const [showInactive, setShowInactive] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,7 +145,13 @@ export default function SuppliersPage() {
   }
 
   async function deactivate(id: string) {
-    if (!window.confirm("Deactivate this supplier?")) return;
+    const ok = await confirm({
+      title: "Deactivate this supplier?",
+      body: "You can show inactive suppliers again with the filter.",
+      confirmLabel: "Deactivate",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await api(`/inventory/suppliers/${id}/`, { method: "DELETE" });
@@ -175,6 +183,7 @@ export default function SuppliersPage() {
 
   return (
     <AdminShell>
+      {dialog}
 
       <p className="muted">
         Vendor master for purchases. Pick them on Receive instead of typing a name
@@ -294,7 +303,6 @@ export default function SuppliersPage() {
                   required
                   disabled={busy}
                   placeholder="Metro Cash & Carry"
-                  autoFocus
                 />
               </div>
               <div className="field">

@@ -16,6 +16,7 @@ import {
 } from "@/lib/bills";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
+import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { useDialog } from "@/lib/useDialog";
 
 /**
@@ -49,6 +50,7 @@ export function RefundSheet({
   const keyRef = useRef(newClientUuid());
   const formRef = useRef<HTMLFormElement>(null);
   useDialog(formRef, onClose, { canClose: !busy });
+  const backdrop = useBackdropDismiss(onClose, !busy);
 
   const refundable = credit.lines.filter((l) => Number(l.remaining_quantity) > 0);
 
@@ -128,14 +130,13 @@ export function RefundSheet({
   }
 
   return (
-    <div className="bh-sheet-backdrop" role="presentation" onClick={() => !busy && onClose()}>
+    <div className="bh-sheet-backdrop" role="presentation" {...backdrop}>
       <form
         ref={formRef}
         className="bh-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="bh-refund-title"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
         <h2 id="bh-refund-title">Refund · {bill.number}</h2>

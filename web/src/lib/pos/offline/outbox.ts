@@ -3,6 +3,7 @@ import { api, ApiError } from "@/lib/pos/api";
 import { getSession } from "@/lib/pos/session";
 
 import { offlineDb, type OutboxRow } from "./db";
+import { backoffMs, describeFailure } from "./failure";
 import { emitInvoiceResolved } from "./invoiceResolved";
 import { emitOpenedTickets, type OpenedTicket } from "./openedTickets";
 import {
@@ -11,6 +12,13 @@ import {
   setPendingTable,
 } from "./pendingTables";
 import { saveReadyTickets } from "./readyTickets";
+import { DependencyTracker, isDue, jobScope, sortJobs } from "./scopes";
+
+/** Header that makes every replay safe on the server (docs/v2/types/offline.md). */
+export const IDEMPOTENCY_HEADER = "Idempotency-Key";
+
+/** Marks an outbox resend, so a late-syncing cash payment doesn't kick the drawer (print-jobs.md). */
+export const OFFLINE_REPLAY_HEADER = "X-Offline-Replay";
 
 /** Who the outbox belongs to right now (signed-in POS user + tenant). */
 export type OutboxOwner = { user_id: string; tenant_slug: string };
@@ -31,9 +39,27 @@ function ownedBy(row: OutboxRow, owner: OutboxOwner | null): boolean {
 
 const OPEN_STATUSES = ["pending", "error", "syncing"] as const;
 
+/** Fields reset when a job is (re)queued for an immediate attempt. */
+const FRESH = {
+  status: "pending" as const,
+  last_error: "",
+  attempts: 0,
+  next_attempt_at: 0,
+  error_status: null,
+  error_code: "",
+  error_hint: "",
+};
+
 /** Money-affecting jobs: never dismiss without an explicit confirm. */
 export function isMoneyJob(kind: string): boolean {
   return kind === "billing.pay" || kind === "billing.close" || kind === "order.bill";
+}
+
+function normalizeScope(scope: string | string[] | null | undefined): string[] | null {
+  const list = (Array.isArray(scope) ? scope : scope ? [scope] : []).filter(
+    (s): s is string => typeof s === "string" && s.length > 0,
+  );
+  return list.length ? list : null;
 }
 
 export async function enqueueOutbox(entry: {
@@ -44,6 +70,8 @@ export async function enqueueOutbox(entry: {
   kind: string;
   table_id?: string | null;
   open_after_sync?: boolean;
+  /** Extra dependency keys, e.g. the order id of a line job (see scopes.ts). */
+  scope?: string | string[] | null;
 }): Promise<number> {
   const owner = currentOutboxOwner();
   if (!owner) {
@@ -51,13 +79,13 @@ export async function enqueueOutbox(entry: {
   }
   const id = await offlineDb.outbox.add({
     ...entry,
+    ...FRESH,
+    scope: normalizeScope(entry.scope),
     user_id: owner.user_id,
     tenant_slug: owner.tenant_slug,
     branch_id: getSession().branchId,
     table_id: entry.table_id ?? null,
     open_after_sync: entry.open_after_sync ?? false,
-    status: "pending",
-    last_error: "",
     created_at: new Date().toISOString(),
   });
   return id as number;
@@ -103,20 +131,22 @@ export async function othersPendingCount(): Promise<number> {
 
 export async function listPending(): Promise<OutboxRow[]> {
   const owner = currentOutboxOwner();
-  return offlineDb.outbox
+  const rows = await offlineDb.outbox
     .where("status")
     .anyOf(["pending", "error"])
     .filter((r) => ownedBy(r, owner))
-    .sortBy("created_at");
+    .toArray();
+  return sortJobs(rows);
 }
 
 export async function listOutboxJobs(): Promise<OutboxRow[]> {
   const owner = currentOutboxOwner();
-  return offlineDb.outbox
+  const rows = await offlineDb.outbox
     .where("status")
     .anyOf([...OPEN_STATUSES])
     .filter((r) => ownedBy(r, owner))
-    .sortBy("created_at");
+    .toArray();
+  return sortJobs(rows);
 }
 
 async function ownedRow(id: number): Promise<OutboxRow | null> {
@@ -124,9 +154,11 @@ async function ownedRow(id: number): Promise<OutboxRow | null> {
   return row && ownedBy(row, currentOutboxOwner()) ? row : null;
 }
 
+/** Send this job again on the next flush (clears the error and the backoff). */
 export async function retryOutbox(id: number) {
-  if (!(await ownedRow(id))) return;
-  await offlineDb.outbox.update(id, { status: "pending", last_error: "" });
+  const row = await ownedRow(id);
+  if (!row || row.status === "syncing") return;
+  await offlineDb.outbox.update(id, { ...FRESH });
 }
 
 /** Permanently drop a queued change. UI must confirm first (esp. money jobs). */
@@ -143,7 +175,7 @@ export async function retryAllFailed() {
     .filter((r) => ownedBy(r, owner))
     .toArray();
   for (const row of failed) {
-    if (row.id) await offlineDb.outbox.update(row.id, { status: "pending", last_error: "" });
+    if (row.id) await offlineDb.outbox.update(row.id, { ...FRESH });
   }
 }
 
@@ -192,10 +224,23 @@ function invoiceIdFromOrderData(data: unknown): string | null {
 }
 
 export type FlushResult = {
+  /** Jobs applied (or confirmed already applied) this pass. */
   flushed: number;
+  /** Jobs that hit a non-retryable error this pass (now `error`, wait for staff). */
   failed: number;
+  /** Jobs that hit a retryable failure this pass (still `pending`, backing off). */
+  retrying: number;
+  /** Jobs not sent this pass: waiting on an earlier job, backing off, or in error. */
+  held: number;
   openedTickets: OpenedTicket[];
 };
+
+export type FlushOptions = {
+  /** Ignore backoff (back online, "Sync now"). Error jobs still need Retry. */
+  force?: boolean;
+};
+
+const EMPTY: FlushResult = { flushed: 0, failed: 0, retrying: 0, held: 0, openedTickets: [] };
 
 /** Rows left in `syncing` by a reload/redirect mid-request go back to pending. */
 const STALE_SYNCING_MS = 2 * 60 * 1000;
@@ -215,7 +260,8 @@ async function recoverStaleSyncing(owner: OutboxOwner) {
       syncingSince.set(row.id, now);
     } else if (now - seen > STALE_SYNCING_MS) {
       syncingSince.delete(row.id);
-      await offlineDb.outbox.update(row.id, { status: "pending", last_error: "" });
+      // Same Idempotency-Key on the resend: the server replays if it already applied it.
+      await offlineDb.outbox.update(row.id, { status: "pending", last_error: "", next_attempt_at: 0 });
     }
   }
 }
@@ -223,98 +269,58 @@ async function recoverStaleSyncing(owner: OutboxOwner) {
 /** In-tab flush lock: the online event and the 8s timer must not both replay. */
 let flushInFlight: Promise<FlushResult> | null = null;
 
-/** Replay the signed-in user's jobs (only theirs) + record on sync ledger. */
-export function flushOutbox(): Promise<FlushResult> {
+/** Replay the signed-in user's jobs (only theirs). */
+export function flushOutbox(opts: FlushOptions = {}): Promise<FlushResult> {
   if (flushInFlight) return flushInFlight;
-  flushInFlight = flushOutboxUnlocked().finally(() => {
+  flushInFlight = flushOutboxUnlocked(opts).finally(() => {
     flushInFlight = null;
   });
   return flushInFlight;
 }
 
-async function flushOutboxUnlocked(): Promise<FlushResult> {
-  if (typeof navigator !== "undefined" && !navigator.onLine) {
-    return { flushed: 0, failed: 0, openedTickets: [] };
-  }
+async function flushOutboxUnlocked({ force = false }: FlushOptions): Promise<FlushResult> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return { ...EMPTY, openedTickets: [] };
   const owner = currentOutboxOwner();
   if (!owner) {
     // Signed out / token expired: keep jobs until the same user signs back in.
-    return { flushed: 0, failed: 0, openedTickets: [] };
+    return { ...EMPTY, openedTickets: [] };
   }
   const session = getSession();
   await recoverStaleSyncing(owner);
 
-  const rows = await listPending();
-  let flushed = 0;
-  let failed = 0;
-  const openedTickets: OpenedTicket[] = [];
+  const rows = await listOutboxJobs();
+  const result: FlushResult = { ...EMPTY, openedTickets: [] };
+  const tracker = new DependencyTracker();
 
   for (const listed of rows) {
     if (!listed.id) continue;
     // Re-read from Dexie: an earlier job in this flush (order.bill) may have rewritten
     // this row's path (provisional invoice id → real id) or finished/dismissed it.
     const row = await offlineDb.outbox.get(listed.id);
-    if (!row || !row.id || (row.status !== "pending" && row.status !== "error")) continue;
+    if (!row || !row.id || row.status === "done") continue;
+    const scope = jobScope(row);
+    if (!isDue(row, Date.now(), force) || tracker.waitingOn(scope) !== null) {
+      // Not sent now; anything later that shares its order/invoice/table waits too.
+      tracker.hold(row.id, scope);
+      result.held += 1;
+      continue;
+    }
     // Session may have changed mid-flush (logout / expiry / user switch).
     const now = currentOutboxOwner();
     if (!now || now.user_id !== owner.user_id || now.tenant_slug !== owner.tenant_slug) {
       break;
     }
-    const replay = {
-      slug: owner.tenant_slug,
-      token: session.token,
-      branchId: row.branch_id !== undefined ? row.branch_id : session.branchId,
-    };
-    await offlineDb.outbox.update(row.id, { status: "syncing", last_error: "" });
+    await offlineDb.outbox.update(row.id, { status: "syncing" });
+    let data: unknown;
     try {
-      const data = await api(row.path, {
+      data = await api(row.path, {
         method: row.method,
         body: replayBody(row),
-        ...replay,
+        headers: { [IDEMPOTENCY_HEADER]: row.client_uuid, [OFFLINE_REPLAY_HEADER]: "1" },
+        slug: owner.tenant_slug,
+        token: session.token,
+        branchId: row.branch_id !== undefined ? row.branch_id : session.branchId,
       });
-      try {
-        await api("/sync/transactions/", {
-          ...replay,
-          method: "POST",
-          body: {
-            transactions: [
-              {
-                client_uuid: row.client_uuid,
-                kind: row.kind,
-                payload: { path: row.path, method: row.method, body: row.body },
-              },
-            ],
-          },
-        });
-      } catch {
-        /* ledger optional */
-      }
-      await offlineDb.outbox.update(row.id, { status: "done" });
-      if (row.kind === "order.create") {
-        const tid = row.table_id || tableIdFromBody(row.body);
-        if (tid) await clearPendingTable(tid);
-        await clearPendingByClientUuid(row.client_uuid);
-        const orderId = orderIdFromData(data);
-        if (row.open_after_sync && orderId) {
-          openedTickets.push({
-            orderId,
-            tableId: tid,
-            client_uuid: row.client_uuid,
-          });
-        }
-      }
-      if (row.kind === "order.bill") {
-        const realInvoiceId = invoiceIdFromOrderData(data);
-        if (realInvoiceId) {
-          await rewriteProvisionalInvoicePaths(row.client_uuid, realInvoiceId);
-          emitInvoiceResolved({
-            provisionalId: row.client_uuid,
-            invoiceId: realInvoiceId,
-            orderId: orderIdFromData(data),
-          });
-        }
-      }
-      flushed += 1;
     } catch (err) {
       // api() clears the session when the token is rejected (401 / invalid token).
       if (
@@ -322,25 +328,71 @@ async function flushOutboxUnlocked(): Promise<FlushResult> {
         !currentOutboxOwner()
       ) {
         // Token expired: put the job back untouched; it flushes after re-login.
-        await offlineDb.outbox.update(row.id, { status: "pending", last_error: "" });
+        await offlineDb.outbox.update(row.id, { status: "pending" });
         break;
       }
-      const message = err instanceof ApiError ? err.message : "flush failed";
-      await offlineDb.outbox.update(row.id, {
-        status: "error",
-        last_error: message,
-      });
-      failed += 1;
-      if (err instanceof ApiError && err.status !== 0) break;
+      const failure = describeFailure(err);
+      tracker.hold(row.id, scope);
+      if (failure.retryable) {
+        const attempts = (row.attempts ?? 0) + 1;
+        await offlineDb.outbox.update(row.id, {
+          status: "pending",
+          attempts,
+          next_attempt_at: Date.now() + backoffMs(attempts),
+          last_error: failure.message,
+          error_status: failure.status,
+          error_code: failure.code,
+          error_hint: failure.hint,
+        });
+        result.retrying += 1;
+        if (failure.stopPass) break;
+      } else {
+        await offlineDb.outbox.update(row.id, {
+          status: "error",
+          last_error: failure.message,
+          error_status: failure.status,
+          error_code: failure.code,
+          error_hint: failure.hint,
+        });
+        result.failed += 1;
+      }
+      continue;
     }
+
+    await offlineDb.outbox.update(row.id, { status: "done" });
+    if (row.kind === "order.create") {
+      const tid = row.table_id || tableIdFromBody(row.body);
+      if (tid) await clearPendingTable(tid);
+      await clearPendingByClientUuid(row.client_uuid);
+      const orderId = orderIdFromData(data);
+      if (row.open_after_sync && orderId) {
+        result.openedTickets.push({
+          orderId,
+          tableId: tid,
+          client_uuid: row.client_uuid,
+        });
+      }
+    }
+    if (row.kind === "order.bill") {
+      const realInvoiceId = invoiceIdFromOrderData(data);
+      if (realInvoiceId) {
+        await rewriteProvisionalInvoicePaths(row.client_uuid, realInvoiceId);
+        emitInvoiceResolved({
+          provisionalId: row.client_uuid,
+          invoiceId: realInvoiceId,
+          orderId: orderIdFromData(data),
+        });
+      }
+    }
+    result.flushed += 1;
   }
 
   await offlineDb.outbox.where("status").equals("done").delete();
-  if (openedTickets.length > 0) {
-    await saveReadyTickets(openedTickets);
+  if (result.openedTickets.length > 0) {
+    await saveReadyTickets(result.openedTickets);
   }
-  emitOpenedTickets(openedTickets);
-  return { flushed, failed, openedTickets };
+  emitOpenedTickets(result.openedTickets);
+  return result;
 }
 
 /**
@@ -360,9 +412,16 @@ export function newClientUuid(): string {
 
 /**
  * Queue or reuse a single order.create per table.
- * Returns existing client_uuid if already pending (no second job).
+ * Returns existing client_uuid if already pending (no second job). A new job uses
+ * `preferredUuid` when given (the key of a failed online attempt, so a replay of a
+ * request that did reach the server dedupes instead of opening a second order).
  */
-export async function enqueueOrderCreateForTable(tableId: string): Promise<{
+export async function enqueueOrderCreateForTable(
+  tableId: string,
+  preferredUuid?: string,
+  /** Body of that online attempt (same request on replay); default `{table_id, client_uuid}`. */
+  body?: Record<string, unknown>,
+): Promise<{
   client_uuid: string;
   alreadyQueued: boolean;
 }> {
@@ -374,12 +433,12 @@ export async function enqueueOrderCreateForTable(tableId: string): Promise<{
     await setPendingTable(tableId, existing.client_uuid);
     return { client_uuid: existing.client_uuid, alreadyQueued: true };
   }
-  const client_uuid = newClientUuid();
+  const client_uuid = preferredUuid || newClientUuid();
   await enqueueOutbox({
     client_uuid,
     method: "POST",
     path: "/orders/",
-    body: { table_id: tableId, client_uuid },
+    body: body && preferredUuid ? { ...body, client_uuid } : { table_id: tableId, client_uuid },
     kind: "order.create",
     table_id: tableId,
     open_after_sync: true,

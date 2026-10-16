@@ -2,6 +2,21 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
 
+/**
+ * One id per build: names the service-worker version (`/sw.js?v=<id>`), Sentry's
+ * `release`, and Next's own BUILD_ID. CI / Docker pass NEXT_PUBLIC_BUILD_ID (e.g. the
+ * commit SHA); otherwise a timestamp. Stored back in process.env so Next's build
+ * workers (forked after this file loads) inline the same value.
+ */
+const buildId = (process.env.NEXT_PUBLIC_BUILD_ID ||
+  process.env.MEELMATE_BUILD_ID ||
+  `t${Date.now().toString(36)}`)
+  .trim()
+  .replace(/[^A-Za-z0-9._-]/g, "-")
+  .slice(0, 64);
+process.env.MEELMATE_BUILD_ID = buildId;
+process.env.NEXT_PUBLIC_BUILD_ID = buildId;
+
 /** Origin (scheme://host[:port]) of an absolute URL, or null for relative / invalid. */
 function originOf(url: string | undefined): string | null {
   if (!url) return null;
@@ -13,17 +28,30 @@ function originOf(url: string | undefined): string | null {
   }
 }
 
+/** `https://<key>@o1.ingest.sentry.io/123` → `https://o1.ingest.sentry.io` (null when unset). */
+function sentryIngestOrigin(dsn: string | undefined): string | null {
+  const origin = originOf(dsn);
+  if (!origin) return null;
+  try {
+    return new URL(dsn!.trim()).username ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Sources the browser may talk to / load images from, derived at build time:
  * - API origin from NEXT_PUBLIC_API_BASE (same-origin `/api/v1` when unset in prod;
  *   127.0.0.1:8000 in `next dev`, matching lib/apiCore.ts).
  * - Cafe subdomains of NEXT_PUBLIC_TENANT_BASE_DOMAIN (or meelmate.in) for
  *   tenant-host API / media.
+ * - Sentry ingest origin, only when NEXT_PUBLIC_SENTRY_DSN is set (lib/monitoring).
  */
 function buildCsp(): string {
   const apiOrigin =
     originOf(process.env.NEXT_PUBLIC_API_BASE) ??
-    (isDev ? "http://127.0.0.1:8000" : null);
+    (isDev ? "http://localhost:8000" : null);
+  const sentryOrigin = sentryIngestOrigin(process.env.NEXT_PUBLIC_SENTRY_DSN);
   const tenantBase =
     process.env.NEXT_PUBLIC_TENANT_BASE_DOMAIN?.trim().replace(/^\./, "").toLowerCase() ||
     "meelmate.in";
@@ -48,14 +76,20 @@ function buildCsp(): string {
     "font-src": "'self' data:",
     // /brand/* assets, API /media/ uploads, data:/blob: previews.
     "img-src": uniq(["'self'", "data:", "blob:", ...apiSources]),
-    "connect-src": uniq(["'self'", ...apiSources, ...(isDev ? ["ws:", "wss:"] : [])]),
+    "connect-src": uniq([
+      "'self'",
+      ...apiSources,
+      ...(sentryOrigin ? [sentryOrigin] : []),
+      ...(isDev ? ["ws:", "wss:"] : []),
+    ]),
     "media-src": "'self'",
     "object-src": "'none'",
     "base-uri": "'self'",
     "form-action": "'self'",
     "frame-ancestors": "'none'",
     "frame-src": "'none'",
-    "worker-src": "'self' blob:",
+    // Service worker (public/sw.js) and web app manifests are same-origin only.
+    "worker-src": "'self'",
     "manifest-src": "'self'",
   };
   return Object.entries(directives)
@@ -87,8 +121,24 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: "standalone",
   poweredByHeader: false,
+  env: { NEXT_PUBLIC_BUILD_ID: buildId },
+  generateBuildId: async () => buildId,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      {
+        // Always revalidate the worker script and the offline page (proxies / CDNs included).
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        source: "/offline.html",
+        headers: [{ key: "Cache-Control", value: "no-cache" }],
+      },
+    ];
   },
 };
 

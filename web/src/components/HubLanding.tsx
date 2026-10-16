@@ -63,7 +63,7 @@ export function HubLanding() {
     <div className="mm-landing">
       <header className="mm-header">
         <div className="mm-container">
-        <a className="mm-brand" href="#" aria-label="MeelMate home">
+        <a className="mm-brand" href="#top" aria-label="MeelMate home">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/brand/meelmate-logo.png" alt="" width={44} height={44} />
           <span>MeelMate</span>

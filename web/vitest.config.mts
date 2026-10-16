@@ -8,6 +8,9 @@ export default defineConfig({
     // Mirror tsconfig "paths": { "@/*": ["./src/*"] }
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
+  // tsconfig has "jsx": "preserve" (Next compiles JSX); tests importing .tsx components
+  // need it compiled here with the React 17+ automatic runtime.
+  oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "jsdom",
     include: ["tests/unit/**/*.test.ts", "src/**/*.test.ts"],

@@ -15,6 +15,7 @@ import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
 import { formatCurrency } from "@/lib/money";
 import { tenantCurrency } from "@/lib/tenantLocale";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 type SupplierOpt = { id: string; name: string; code: string };
 
@@ -90,6 +91,7 @@ function poStatusTone(status: string) {
 export default function PurchaseOrdersPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const { confirm, dialog } = useConfirmDialog();
   const [items, setItems] = useState<StockItem[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
   const [rows, setRows] = useState<PurchaseOrder[]>([]);
@@ -256,7 +258,13 @@ export default function PurchaseOrdersPage() {
   }
 
   async function cancelPo(id: string) {
-    if (!window.confirm("Cancel this PO?")) return;
+    const ok = await confirm({
+      title: "Cancel this purchase order?",
+      confirmLabel: "Cancel PO",
+      cancelLabel: "Keep PO",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const po = await api<PurchaseOrder>(
@@ -275,6 +283,7 @@ export default function PurchaseOrdersPage() {
 
   return (
     <AdminShell>
+      {dialog}
 
       <p className="muted">
         Draft → mark ordered → receive against the PO on{" "}
@@ -354,8 +363,9 @@ export default function PurchaseOrdersPage() {
               style={{ marginBottom: "0.5rem", alignItems: "end" }}
             >
               <div className="field">
-                <label>Stock item</label>
+                <label htmlFor={`po-${line.key}-item`}>Stock item</label>
                 <select
+                  id={`po-${line.key}-item`}
                   value={line.stock_item_id}
                   onChange={(e) => {
                     const item = itemsById.get(e.target.value);
@@ -374,17 +384,19 @@ export default function PurchaseOrdersPage() {
                 </select>
               </div>
               <div className="field">
-                <label>Unit</label>
+                <label htmlFor={`po-${line.key}-unit`}>Unit</label>
                 <input
+                  id={`po-${line.key}-unit`}
                   value={selected?.unit || ""}
                   readOnly
                   disabled
-                  aria-label="Unit (from stock item)"
+                  title="Unit (from stock item)"
                 />
               </div>
               <div className="field">
-                <label>Qty ordered</label>
+                <label htmlFor={`po-${line.key}-qty`}>Qty ordered</label>
                 <input
+                  id={`po-${line.key}-qty`}
                   value={line.qty_ordered}
                   onChange={(e) =>
                     updateLine(line.key, { qty_ordered: e.target.value })
@@ -396,8 +408,9 @@ export default function PurchaseOrdersPage() {
                 />
               </div>
               <div className="field">
-                <label>Unit cost</label>
+                <label htmlFor={`po-${line.key}-cost`}>Unit cost</label>
                 <input
+                  id={`po-${line.key}-cost`}
                   value={line.unit_cost}
                   onChange={(e) =>
                     updateLine(line.key, { unit_cost: e.target.value })

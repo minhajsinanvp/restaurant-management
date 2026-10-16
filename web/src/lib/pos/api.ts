@@ -65,7 +65,7 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
 
   if (!res.ok || !payload.ok) {
     const serverMessage = payload.error?.message || res.statusText;
-    if (authSent && isInvalidTokenResponse(res.status, serverMessage)) {
+    if (authSent && isInvalidTokenResponse(res.status, serverMessage, payload.error?.code)) {
       // Token expired / revoked / wrong tenant. Queued outbox jobs stay on the
       // device and flush only after this same user signs back in.
       clearSession();

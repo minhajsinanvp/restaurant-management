@@ -3,21 +3,20 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { AddItemSheet } from "@/components/pos/AddItemSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosThumb } from "@/components/pos/PosThumb";
 import { BillSummary } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
+import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
+import { TicketLineRow } from "@/components/pos/TicketLineRow";
 import { formatCurrency } from "@/lib/money";
 import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
-import {
-  CANCEL_REASONS,
-  DISCOUNT_REASONS,
-  ReasonSheet,
-  VOID_REASONS,
-} from "@/components/pos/ReasonSheet";
+import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
@@ -42,12 +41,26 @@ import type {
   MenuItem,
   Order,
 } from "@/lib/pos/types";
+import { POS_KEYS, useShortcuts } from "@/lib/ui/shortcuts";
+import { isOnline, useOnline } from "@/lib/ui/useOnline";
+import { usePolling } from "@/lib/ui/usePolling";
 
 type PayMethod = "cash" | "upi" | "card";
 type MenuVariant = MenuItem["variants"][number];
 
+/** Background refresh of an open ticket (KDS status changes, other devices). */
+const TICKET_POLL_MS = 15000;
+
+/** Shown instead of queueing: a fired-line cut needs a manager PIN, which needs the server. */
+const OFFLINE_FIRED_CUT_MESSAGE =
+  "You're offline. Reducing or voiding an item already sent to the kitchen needs a manager PIN, so it can't be queued. Reconnect and try again, or tell the kitchen directly.";
+
 function lineHasInvoice(line: { invoice?: string | null }): boolean {
   return Boolean(line.invoice);
+}
+
+function isNetworkError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.code === "network_error");
 }
 
 const ORDER_STATUS_LABEL: Record<string, string> = {
@@ -85,26 +98,35 @@ export default function TicketPage() {
   const [voidTarget, setVoidTarget] = useState<{ id: string; name: string } | null>(
     null,
   );
-  const [voidReason, setVoidReason] = useState("");
   const [cancelSheetOpen, setCancelSheetOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
   const [qtyCut, setQtyCut] = useState<
     { id: string; name: string; from: number; to: number } | null
   >(null);
   /** In-app confirm for leaving with an open bill (replaces window.confirm). */
   const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "discard">(null);
-  const [discType, setDiscType] = useState<"none" | "percent" | "fixed">("none");
+  const [discType, setDiscType] = useState<PricingType>("none");
   const [discValue, setDiscValue] = useState("");
   const [discReason, setDiscReason] = useState("");
-  const [scType, setScType] = useState<"none" | "percent" | "fixed">("none");
+  const [scType, setScType] = useState<PricingType>("none");
   const [scValue, setScValue] = useState("");
   const [waitersCanBill, setWaitersCanBill] = useState(true);
   const session = usePosSession();
+  const online = useOnline();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const checkHeadingRef = useRef<HTMLHeadingElement>(null);
+  /** Bumped on every local change; a background refresh that started earlier is dropped. */
+  const changeSeq = useRef(0);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = busy;
+    if (busy) changeSeq.current += 1;
+  }, [busy]);
 
   function syncPricingForm(inv: Invoice) {
-    const dt = (inv.discount_type as "none" | "percent" | "fixed") || "none";
-    const st =
-      (inv.service_charge_type as "none" | "percent" | "fixed") || "none";
+    const dt = (inv.discount_type as PricingType) || "none";
+    const st = (inv.service_charge_type as PricingType) || "none";
     setDiscType(dt);
     setDiscValue(
       dt === "none" ? "" : String(inv.discount_value ?? "").replace(/\.00$/, ""),
@@ -201,6 +223,39 @@ export default function TicketPage() {
     void load();
   }, [load, orderId, router, session.ready, session.token]);
 
+  /**
+   * Background refresh (every 15 s while visible, at once when the tab comes back):
+   * picks up kitchen status changes and edits from other devices without resetting what
+   * the cashier is doing — selection is kept (minus lines that are gone or billed), and
+   * the bill form is left alone. Skipped while busy/offline; a result that raced with a
+   * local change is dropped.
+   */
+  const softRefresh = useCallback(async () => {
+    if (!orderId || busyRef.current || !isOnline()) return;
+    const seq = changeSeq.current;
+    try {
+      const o = await api<Order>(`/orders/${orderId}/`);
+      if (seq !== changeSeq.current || busyRef.current) return;
+      setOrder(o);
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const keep = new Set(
+          o.lines.filter((l) => l.status !== "void" && !lineHasInvoice(l)).map((l) => l.id),
+        );
+        const next = new Set([...prev].filter((id) => keep.has(id)));
+        return next.size === prev.size ? prev : next;
+      });
+    } catch {
+      /* the next poll retries; offline banner explains */
+    }
+  }, [orderId]);
+
+  usePolling(softRefresh, {
+    intervalMs: TICKET_POLL_MS,
+    enabled: session.ready && !!session.token && !!order,
+    immediate: false,
+  });
+
   useEffect(() => {
     function onResolved(ev: Event) {
       const detail = (ev as CustomEvent<InvoiceResolved>).detail;
@@ -210,7 +265,7 @@ export default function TicketPage() {
         if (!prev || prev.id !== detail.provisionalId) return prev;
         return { ...prev, id: detail.invoiceId, number: prev.number === "OFFLINE" ? "…" : prev.number };
       });
-      void refreshInvoice(detail.invoiceId)
+      void refreshInvoiceRef.current(detail.invoiceId)
         .then((inv) => {
           setNote(`Bill synced — ${displayBillNumber(inv.number)}`);
         })
@@ -244,13 +299,10 @@ export default function TicketPage() {
   const cancelled = order?.status === "cancelled";
   const fullyBilled = order?.status === "billed";
   const invoiceOpen = invoice?.status === "open";
-  const invoiceClosed = invoice?.status === "closed";
   const unbilledLines = useMemo(
     () => (order?.lines || []).filter((l) => l.status !== "void" && !lineHasInvoice(l)),
     [order],
   );
-  const ticketDone =
-    cancelled || (fullyBilled && (!invoice || invoiceClosed));
   const canSendKitchen =
     !!order && !cancelled && !fullyBilled && pendingCount > 0;
   const canAdd = !!order && !cancelled && !fullyBilled;
@@ -387,6 +439,11 @@ export default function TicketPage() {
     const line = order.lines.find((l) => l.id === lineId);
     if (line && line.status !== "pending" && qty < Number(line.quantity)) {
       // Fired line: server needs a reason + manager PIN (void_line) — ask first.
+      // Never queue it offline: the approval can't be replayed, the sync would be refused.
+      if (!isOnline()) {
+        setError(OFFLINE_FIRED_CUT_MESSAGE);
+        return;
+      }
       setError(null);
       setQtyCut({ id: lineId, name: line.name_snapshot, from: Number(line.quantity), to: qty });
       return;
@@ -399,6 +456,7 @@ export default function TicketPage() {
         method: "POST",
         body: { quantity: String(qty) },
         kind: "order.set_line_quantity",
+        scope: orderId,
       });
       if ("queued" in result && result.queued) {
         setNote("Offline — qty change queued. Syncs when online.");
@@ -448,6 +506,11 @@ export default function TicketPage() {
       setNote(`Reduced ${target.name} to ${target.to}`);
     } catch (err) {
       if (isApprovalCancelled(err)) return;
+      if (isNetworkError(err)) {
+        setQtyCut(null);
+        setError(OFFLINE_FIRED_CUT_MESSAGE);
+        return;
+      }
       setError(err instanceof ApiError ? err.message : "Qty update failed");
     } finally {
       setBusy(false);
@@ -467,17 +530,6 @@ export default function TicketPage() {
       setPickQtys({ _: 1 });
     }
   }
-
-  const pickTotalQty = useMemo(() => {
-    if (!pickItem) return 0;
-    if (pickItem.variants.length > 1) {
-      return pickItem.variants.reduce(
-        (sum, v) => sum + (pickQtys[v.id] ?? 0),
-        0,
-      );
-    }
-    return pickQtys._ ?? 0;
-  }, [pickItem, pickQtys]);
 
   function priceHint(item: MenuItem): string {
     if (item.variants.length === 0) return money(item.base_price);
@@ -502,6 +554,16 @@ export default function TicketPage() {
         kind: "order.send_kitchen",
       });
       if ("queued" in result && result.queued) {
+        // Treat the lines as fired locally: a later qty cut must take the manager-PIN
+        // path (blocked offline) instead of queueing a decrease the server will refuse.
+        setOrder((prev) =>
+          prev
+            ? {
+                ...prev,
+                lines: prev.lines.map((l) => (l.status === "pending" ? { ...l, status: "preparing" } : l)),
+              }
+            : prev,
+        );
         setNote("Offline — send-kitchen queued.");
         return;
       }
@@ -553,6 +615,11 @@ export default function TicketPage() {
     if (inv.status === "open") syncPricingForm(inv);
     return inv;
   }
+  // Latest-function ref for the window event listener above (no re-subscribe per render).
+  const refreshInvoiceRef = useRef(refreshInvoice);
+  useEffect(() => {
+    refreshInvoiceRef.current = refreshInvoice;
+  });
 
   async function applyPricing() {
     if (!invoice || invoice.status !== "open") return;
@@ -886,20 +953,24 @@ export default function TicketPage() {
   }
 
   function openVoidSheet(lineId: string, name: string) {
+    const line = order?.lines.find((l) => l.id === lineId);
+    // Voiding a fired line needs a manager PIN → online only (never queued).
+    if (line && line.status !== "pending" && !isOnline()) {
+      setError(OFFLINE_FIRED_CUT_MESSAGE);
+      return;
+    }
     setError(null);
     setVoidTarget({ id: lineId, name });
-    setVoidReason("");
   }
 
   function closeVoidSheet() {
     if (busy) return;
     setVoidTarget(null);
-    setVoidReason("");
   }
 
-  async function confirmVoid() {
+  async function confirmVoid(reasonInput: string) {
     if (!voidTarget) return;
-    const reason = voidReason.trim();
+    const reason = reasonInput.trim();
     if (reason.length < 3) {
       setError("Void reason required (min 3 characters)");
       return;
@@ -926,9 +997,14 @@ export default function TicketPage() {
       });
       setNote(`Voided: ${voidTarget.name}`);
       setVoidTarget(null);
-      setVoidReason("");
     } catch (err) {
       if (isApprovalCancelled(err)) return;
+      if (isNetworkError(err)) {
+        const fired = order?.lines.some((l) => l.id === voidTarget.id && l.status !== "pending");
+        setVoidTarget(null);
+        setError(fired ? OFFLINE_FIRED_CUT_MESSAGE : "You're offline — voiding needs a connection. Reconnect and try again.");
+        return;
+      }
       setError(err instanceof ApiError ? err.message : "Void failed");
     } finally {
       setBusy(false);
@@ -1046,6 +1122,89 @@ export default function TicketPage() {
       ? "Send kitchen"
       : `Fire new (${pendingCount})`;
 
+  async function newTakeaway() {
+    if (busy) return;
+    if (invoiceOpen) {
+      setError("Finish or discard the open bill on this ticket first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await mutateOrQueue<Order>({
+        path: "/orders/",
+        method: "POST",
+        body: { table_label: "Takeaway" },
+        kind: "order.create",
+        open_after_sync: true,
+      });
+      if ("queued" in result && result.queued) {
+        setNote("Offline — takeaway queued. It opens from the floor when synced.");
+        return;
+      }
+      router.push(`/pos/ticket/${result.data.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not start takeaway");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** The bill action F4 / the dock would run right now, if any. */
+  function billShortcut() {
+    if (canBillSelection) void openBillSelected();
+    else if (canBillAll) void openBillAll();
+    else if (!roleCanBill) setError("Waiters cannot create bills in this shop. Ask a cashier or manager.");
+    else if (invoiceOpen) setNote("A bill is already open — pay & close it first (F8).");
+    else setNote("Nothing left to bill on this ticket.");
+  }
+
+  function payShortcut() {
+    if (canCloseBill) void closeBill();
+    else if (invoiceOpen && canPay) void payRemainingAndClose();
+    else if (!invoice || !invoiceOpen) setNote("Open a bill first (F4).");
+  }
+
+  function sendShortcut() {
+    if (canSendKitchen) void sendKitchen();
+    else setNote(pendingCount === 0 ? "Nothing new to send to the kitchen." : "This ticket can't be sent now.");
+  }
+
+  useShortcuts(
+    {
+      [POS_KEYS.search]: () => {
+        if (!canAdd) return;
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      },
+      [POS_KEYS.help]: () => setHelpOpen(true),
+      [POS_KEYS.helpAlt]: () => setHelpOpen(true),
+      [POS_KEYS.sendKot]: () => !busy && sendShortcut(),
+      [POS_KEYS.bill]: () => !busy && billShortcut(),
+      [POS_KEYS.pay]: () => !busy && payShortcut(),
+      [POS_KEYS.newTakeaway]: () => void newTakeaway(),
+    },
+    !!order,
+  );
+
+  /** One contextual primary action for the phone/portrait dock. */
+  const dockAction: { label: string; run: () => void; disabled: boolean } | null = !order
+    ? null
+    : canSendKitchen
+      ? { label: sendLabel, run: () => void sendKitchen(), disabled: busy }
+      : invoiceOpen
+        ? canCloseBill
+          ? { label: "Close bill", run: () => void closeBill(), disabled: busy }
+          : { label: "Pay due · close", run: () => void payRemainingAndClose(), disabled: busy || !canPay }
+        : canBillAll
+          ? {
+              label: selectedIds.size > 0 ? `Bill selected (${selectedIds.size})` : "Bill all",
+              run: billShortcut,
+              disabled: busy,
+            }
+          : null;
+  const activeLineCount = (order?.lines || []).filter((l) => l.status !== "void").length;
+
   return (
     <div className="app-shell">
       <OfflineBanner />
@@ -1060,25 +1219,46 @@ export default function TicketPage() {
             </span>
           </div>
         </div>
-        <Link className="btn btn-ghost" href="/pos/floor" onClick={onBackToFloor}>
-          Back to floor
-        </Link>
+        <div className="topbar-actions topbar-actions--ticket">
+          <button
+            type="button"
+            className="btn btn-ghost kbd-only"
+            onClick={() => setHelpOpen(true)}
+            aria-keyshortcuts="Shift+/ F1"
+          >
+            Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
+          </button>
+          <Link className="btn btn-ghost" href="/pos/floor" onClick={onBackToFloor}>
+            Back to floor
+          </Link>
+        </div>
       </header>
       <main className="main main--ticket">
-        {error ? <div className="error">{error}</div> : null}
+        {error ? (
+          <div className={`error${error === OFFLINE_FIRED_CUT_MESSAGE ? " offline-block" : ""}`} role="alert">
+            {error}
+          </div>
+        ) : null}
         {note ? (
           <div
             className="panel"
+            role="status"
             style={{ marginBottom: "1rem", background: "#dff3ec", color: "var(--mint)" }}
           >
             {note}
           </div>
         ) : null}
+        {!order && !error ? (
+          <div className="panel" role="status" style={{ marginBottom: "1rem" }}>
+            Loading ticket…
+          </div>
+        ) : null}
         <div className="ticket-layout ticket-layout--browse">
-          <aside className="cat-rail" aria-label="Menu categories">
+          <nav className="cat-rail" aria-label="Menu categories">
             <button
               type="button"
               className={`cat-rail__item${menuCategory === "all" ? " is-active" : ""}`}
+              aria-pressed={menuCategory === "all"}
               disabled={busy || !canAdd}
               onClick={() => setMenuCategory("all")}
             >
@@ -1091,9 +1271,8 @@ export default function TicketPage() {
               <button
                 key={cat.key}
                 type="button"
-                className={`cat-rail__item${
-                  menuCategory === cat.key ? " is-active" : ""
-                }`}
+                className={`cat-rail__item${menuCategory === cat.key ? " is-active" : ""}`}
+                aria-pressed={menuCategory === cat.key}
                 disabled={busy || !canAdd}
                 onClick={() => setMenuCategory(cat.key)}
               >
@@ -1106,18 +1285,29 @@ export default function TicketPage() {
                 <span className="cat-rail__label">{cat.label}</span>
               </button>
             ))}
-          </aside>
+          </nav>
 
-          <section className="panel ticket-browse">
+          <section className="panel ticket-browse" aria-label="Menu">
             <div className="ticket-browse__toolbar">
               <label className="ticket-search">
                 <span className="sr-only">Search menu</span>
                 <input
+                  ref={searchRef}
                   type="search"
-                  placeholder="Search items…"
+                  placeholder="Search items…  ( / )"
                   value={menuQuery}
                   disabled={busy || !canAdd}
                   onChange={(e) => setMenuQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (filteredMenu.length > 0) onTapAdd(filteredMenu[0]);
+                    } else if (e.key === "Escape" && menuQuery) {
+                      e.preventDefault();
+                      setMenuQuery("");
+                    }
+                  }}
+                  aria-keyshortcuts="/"
                   autoComplete="off"
                 />
               </label>
@@ -1127,6 +1317,7 @@ export default function TicketPage() {
                     key={s || "none"}
                     type="button"
                     className={`pay-chip${seatPick === s ? " is-active" : ""}`}
+                    aria-pressed={seatPick === s}
                     disabled={busy || !canAdd}
                     onClick={() => setSeatPick(s)}
                   >
@@ -1135,7 +1326,11 @@ export default function TicketPage() {
                 ))}
               </div>
             </div>
-            {filteredMenu.length === 0 ? (
+            {menu.length === 0 && !error ? (
+              <p className="muted" style={{ marginTop: "1rem" }} role="status">
+                {order ? "No menu items yet. Add items in Admin → Menu." : "Loading menu…"}
+              </p>
+            ) : filteredMenu.length === 0 ? (
               <p className="muted" style={{ marginTop: "1rem" }}>
                 No items match{menuQuery.trim() ? ` “${menuQuery.trim()}”` : ""}.
               </p>
@@ -1168,127 +1363,45 @@ export default function TicketPage() {
             )}
           </section>
 
-          <section className="panel ticket-check">
-            <h2>{order?.number || "Ticket"}</h2>
+          <section className="panel ticket-check" id="ticket-check" aria-labelledby="ticket-check-title">
+            <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
+              {order?.number || "Ticket"}
+            </h2>
             <p className="muted">
               Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
             </p>
+            {order && activeLineCount === 0 ? (
+              <p className="muted">No items yet — tap a dish to add it.</p>
+            ) : null}
             <ul className="lines">
               {(order?.lines || []).map((line) => {
                 const onBill = lineHasInvoice(line);
                 const voided = line.status === "void";
-                const selectable = !onBill && !voided;
                 // Show for any unbilled active line — open invoice on other lines OK
-                const canVoid =
-                  !voided && !onBill && !cancelled && !fullyBilled;
-                const canChangeQty = canVoid && !invoiceOpen;
-                const qtyNum = Math.max(1, Math.round(Number(line.quantity)) || 1);
+                const canVoid = !voided && !onBill && !cancelled && !fullyBilled;
                 return (
-                  <li
+                  <TicketLineRow
                     key={line.id}
-                    style={
-                      voided
-                        ? { opacity: 0.55, textDecoration: "line-through" }
-                        : undefined
-                    }
-                  >
-                    <span className="ticket-line-main">
-                      <span className="ticket-line-check">
-                        {selectable ? (
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(line.id)}
-                            disabled={busy || invoiceOpen}
-                            onChange={() => toggleLine(line.id)}
-                            aria-label={`Select ${line.name_snapshot}`}
-                          />
-                        ) : (
-                          <span className="muted">{onBill ? "·" : ""}</span>
-                        )}
-                      </span>
-                      <span className="ticket-line-copy" title={line.name_snapshot}>
-                        <span className="ticket-line-name">{line.name_snapshot}</span>
-                        <span className="ticket-line-meta">
-                          {line.status}
-                          {line.seat ? ` · seat ${line.seat}` : ""}
-                          {onBill ? " · on bill" : ""}
-                          {voided && line.void_reason
-                            ? ` · ${line.void_reason}`
-                            : ""}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="ticket-line-actions">
-                      {canChangeQty ? (
-                        <div
-                          className="qty-row qty-row--inline qty-row--ticket"
-                          role="group"
-                          aria-label={`${line.name_snapshot} quantity`}
-                        >
-                          <button
-                            type="button"
-                            className="qty-step"
-                            disabled={busy || qtyNum <= 1}
-                            aria-label="Decrease quantity"
-                            onClick={() => void changeLineQty(line.id, qtyNum - 1)}
-                          >
-                            −
-                          </button>
-                          <span className="qty-value" aria-live="polite">
-                            {qtyNum}
-                          </span>
-                          <button
-                            type="button"
-                            className="qty-step"
-                            disabled={busy || qtyNum >= 99}
-                            aria-label="Increase quantity"
-                            onClick={() => void changeLineQty(line.id, qtyNum + 1)}
-                          >
-                            +
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="ticket-line-qty-fallback">
-                          {Number(line.quantity)}×
-                        </span>
-                      )}
-                      {canVoid ? (
-                        <button
-                          type="button"
-                          className="btn btn-void"
-                          disabled={busy}
-                          title="Void line"
-                          aria-label={`Void ${line.name_snapshot}`}
-                          onClick={() => openVoidSheet(line.id, line.name_snapshot)}
-                        >
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden
-                          >
-                            <polyline points="3 6 5 6 21 6" />
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                            <line x1="10" y1="11" x2="10" y2="17" />
-                            <line x1="14" y1="11" x2="14" y2="17" />
-                          </svg>
-                        </button>
-                      ) : (
-                        <span className="ticket-line-void-spacer" aria-hidden />
-                      )}
-                      <strong className="ticket-line-price">
-                        {money(Number(line.quantity) * Number(line.unit_price))}
-                      </strong>
-                    </span>
-                  </li>
+                    line={line}
+                    selectable={!onBill && !voided}
+                    selected={selectedIds.has(line.id)}
+                    selectDisabled={busy || invoiceOpen}
+                    canChangeQty={canVoid && !invoiceOpen}
+                    canVoid={canVoid}
+                    busy={busy}
+                    money={money}
+                    onToggle={() => toggleLine(line.id)}
+                    onQty={(next) => void changeLineQty(line.id, next)}
+                    onVoid={() => openVoidSheet(line.id, line.name_snapshot)}
+                  />
                 );
               })}
             </ul>
+            {!online && order?.lines.some((l) => l.status !== "pending" && l.status !== "void" && !lineHasInvoice(l)) ? (
+              <p className="muted" style={{ marginTop: "0.5rem" }}>
+                Offline: items already sent to the kitchen can&apos;t be reduced or voided until you reconnect.
+              </p>
+            ) : null}
             {/* Once a bill exists its summary below shows the sub total — no second row. */}
             {!invoice ? (
               <div
@@ -1321,7 +1434,7 @@ export default function TicketPage() {
                   {invoiceOpen && invoice.number !== "OFFLINE" ? (
                     <Link
                       className="btn btn-ghost"
-                      style={{ minHeight: 44, display: "inline-flex", alignItems: "center", fontSize: "0.9rem" }}
+                      style={{ fontSize: "0.9rem" }}
                       href={`/pos/receipt/${invoice.id}`}
                     >
                       Print pre-bill
@@ -1335,9 +1448,7 @@ export default function TicketPage() {
                       <li key={p.id}>
                         <span>
                           {p.method.toUpperCase()}
-                          {p.reference ? (
-                            <span className="muted"> · {p.reference}</span>
-                          ) : null}
+                          {p.reference ? <span className="muted"> · {p.reference}</span> : null}
                         </span>
                         <strong>{money(p.amount)}</strong>
                       </li>
@@ -1352,94 +1463,20 @@ export default function TicketPage() {
             ) : null}
 
             {invoiceOpen && invoice ? (
-              <div className="pricing-box">
-                <p className="pricing-box__title">Discount / service</p>
-                <div className="pricing-row">
-                  <label htmlFor="disc-type">Discount</label>
-                  <select
-                    id="disc-type"
-                    value={discType}
-                    disabled={busy}
-                    onChange={(e) =>
-                      setDiscType(e.target.value as "none" | "percent" | "fixed")
-                    }
-                  >
-                    <option value="none">None</option>
-                    <option value="percent">Percent %</option>
-                    <option value="fixed">Fixed amount</option>
-                  </select>
-                  {discType !== "none" ? (
-                    <input
-                      inputMode="decimal"
-                      value={discValue}
-                      disabled={busy}
-                      placeholder={discType === "percent" ? "10" : "50"}
-                      aria-label="Discount value"
-                      onChange={(e) => setDiscValue(e.target.value)}
-                    />
-                  ) : null}
-                </div>
-                {discType !== "none" ? (
-                  <div className="field" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
-                    <label htmlFor="disc-reason">Reason</label>
-                    <div className="disc-reason-chips" role="group" aria-label="Preset discount reasons">
-                      {DISCOUNT_REASONS.map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          className="disc-reason-chip"
-                          aria-pressed={discReason === r}
-                          disabled={busy}
-                          onClick={() => setDiscReason(r)}
-                        >
-                          {r}
-                        </button>
-                      ))}
-                    </div>
-                    <input
-                      id="disc-reason"
-                      value={discReason}
-                      disabled={busy}
-                      placeholder="Or type a reason"
-                      onChange={(e) => setDiscReason(e.target.value)}
-                    />
-                  </div>
-                ) : null}
-                <div className="pricing-row" style={{ marginTop: "0.55rem" }}>
-                  <label htmlFor="sc-type">Service</label>
-                  <select
-                    id="sc-type"
-                    value={scType}
-                    disabled={busy}
-                    onChange={(e) =>
-                      setScType(e.target.value as "none" | "percent" | "fixed")
-                    }
-                  >
-                    <option value="none">None</option>
-                    <option value="percent">Percent %</option>
-                    <option value="fixed">Fixed amount</option>
-                  </select>
-                  {scType !== "none" ? (
-                    <input
-                      inputMode="decimal"
-                      value={scValue}
-                      disabled={busy}
-                      placeholder={scType === "percent" ? "5" : "20"}
-                      aria-label="Service charge value"
-                      onChange={(e) => setScValue(e.target.value)}
-                    />
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ width: "100%", marginTop: "0.65rem" }}
-                  disabled={busy}
-                  onClick={() => void applyPricing()}
-                >
-                  Apply pricing
-                </button>
-              </div>
+              <PricingBox
+                busy={busy}
+                discType={discType}
+                discValue={discValue}
+                discReason={discReason}
+                scType={scType}
+                scValue={scValue}
+                onDiscType={setDiscType}
+                onDiscValue={setDiscValue}
+                onDiscReason={setDiscReason}
+                onScType={setScType}
+                onScValue={setScValue}
+                onApply={() => void applyPricing()}
+              />
             ) : null}
 
             <div className="pay-methods" role="group" aria-label="Payment method">
@@ -1448,6 +1485,7 @@ export default function TicketPage() {
                   key={m}
                   type="button"
                   className={`pay-chip${payMethod === m ? " is-active" : ""}`}
+                  aria-pressed={payMethod === m}
                   disabled={busy || !canPay}
                   onClick={() => setPayMethod(m)}
                 >
@@ -1499,8 +1537,9 @@ export default function TicketPage() {
                 className="btn btn-secondary"
                 disabled={busy || !canSendKitchen}
                 onClick={() => void sendKitchen()}
+                aria-keyshortcuts="F2"
               >
-                {sendLabel}
+                {sendLabel} <span className="kbd-hint" aria-hidden="true">F2</span>
               </button>
               {!invoiceOpen && unbilledLines.length > 0 && !roleCanBill ? (
                 <p className="muted" style={{ marginTop: "0.75rem" }}>
@@ -1515,16 +1554,20 @@ export default function TicketPage() {
                     className="btn btn-secondary"
                     disabled={busy || !canBillSelection}
                     onClick={() => void openBillSelected()}
+                    aria-keyshortcuts={canBillSelection ? "F4" : undefined}
                   >
                     Bill selected ({selectedIds.size})
+                    {canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary"
                     disabled={busy || !canBillAll}
                     onClick={() => void openBillAll()}
+                    aria-keyshortcuts={!canBillSelection ? "F4" : undefined}
                   >
                     Bill all unbilled
+                    {!canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
                   </button>
                   {seatsOnTicket.map((s) => (
                     <button
@@ -1555,8 +1598,9 @@ export default function TicketPage() {
                   className="btn btn-primary"
                   disabled={busy}
                   onClick={() => void closeBill()}
+                  aria-keyshortcuts="F8"
                 >
-                  Close bill
+                  Close bill <span className="kbd-hint" aria-hidden="true">F8</span>
                 </button>
               ) : invoiceOpen ? (
                 <button
@@ -1564,8 +1608,9 @@ export default function TicketPage() {
                   className="btn btn-primary"
                   disabled={busy || !canPay}
                   onClick={() => void payRemainingAndClose()}
+                  aria-keyshortcuts="F8"
                 >
-                  Pay due · close
+                  Pay due · close <span className="kbd-hint" aria-hidden="true">F8</span>
                 </button>
               ) : null}
               {invoiceOpen && Number(invoice?.amount_paid ?? 0) <= 0 ? (
@@ -1591,231 +1636,59 @@ export default function TicketPage() {
         </div>
       </main>
 
-      {pickItem ? (
-        <div
-          className="variant-sheet-backdrop"
-          role="presentation"
-          onClick={closeAddSheet}
-        >
-          <div
-            className="variant-sheet panel"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Add ${pickItem.name}`}
-            onClick={(e) => e.stopPropagation()}
+      {order ? (
+        <div className="pos-dock" role="group" aria-label="Ticket actions">
+          <button
+            type="button"
+            className="btn btn-ghost pos-dock__summary"
+            onClick={() => {
+              checkHeadingRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+              checkHeadingRef.current?.focus({ preventScroll: true });
+            }}
           >
-            <h2 style={{ marginTop: 0 }}>{pickItem.name}</h2>
-            <p className="muted" style={{ marginTop: "-0.35rem" }}>
-              {pickItem.variants.length > 1
-                ? "Set qty per size (Half and Full are separate)"
-                : "Set quantity, then add"}
-            </p>
-            {pickItem.variants.length > 1 ? (
-              <div className="variant-choices">
-                {pickItem.variants.map((v) => {
-                  const qty = pickQtys[v.id] ?? 0;
-                  return (
-                    <div key={v.id} className="variant-qty-row">
-                      <div className="variant-qty-meta">
-                        <span>{v.name}</span>
-                        <strong>{money(v.price)}</strong>
-                      </div>
-                      <div
-                        className="qty-row qty-row--inline"
-                        role="group"
-                        aria-label={`${v.name} quantity`}
-                      >
-                        <button
-                          type="button"
-                          className="qty-step"
-                          disabled={busy || qty <= 0}
-                          aria-label={`Decrease ${v.name} quantity`}
-                          onClick={() => setVariantQty(v.id, qty - 1)}
-                        >
-                          −
-                        </button>
-                        <span className="qty-value" aria-live="polite">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          className="qty-step"
-                          disabled={busy || qty >= 99}
-                          aria-label={`Increase ${v.name} quantity`}
-                          onClick={() => setVariantQty(v.id, qty + 1)}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <>
-                {pickItem.variants.length === 1 ? (
-                  <p className="muted" style={{ marginTop: "0.65rem" }}>
-                    {pickItem.variants[0].name} · {money(pickItem.variants[0].price)}
-                  </p>
-                ) : (
-                  <p className="muted" style={{ marginTop: "0.65rem" }}>
-                    {money(pickItem.base_price)}
-                  </p>
-                )}
-                <div className="qty-row" role="group" aria-label="Quantity">
-                  <button
-                    type="button"
-                    className="qty-step"
-                    disabled={busy || (pickQtys._ ?? 1) <= 1}
-                    aria-label="Decrease quantity"
-                    onClick={() =>
-                      setVariantQty("_", Math.max(1, (pickQtys._ ?? 1) - 1))
-                    }
-                  >
-                    −
-                  </button>
-                  <span className="qty-value" aria-live="polite">
-                    {pickQtys._ ?? 1}
-                  </span>
-                  <button
-                    type="button"
-                    className="qty-step"
-                    disabled={busy || (pickQtys._ ?? 1) >= 99}
-                    aria-label="Increase quantity"
-                    onClick={() =>
-                      setVariantQty("_", Math.min(99, (pickQtys._ ?? 1) + 1))
-                    }
-                  >
-                    +
-                  </button>
-                </div>
-                <div className="qty-chips" role="group" aria-label="Quick quantity">
-                  {[1, 2, 3, 4, 5, 6].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={`qty-chip${
-                        (pickQtys._ ?? 1) === n ? " is-active" : ""
-                      }`}
-                      disabled={busy}
-                      onClick={() => setVariantQty("_", n)}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-            <div
-              style={{
-                display: "flex",
-                gap: "0.5rem",
-                marginTop: "0.85rem",
-              }}
+            <span>
+              {activeLineCount} item{activeLineCount === 1 ? "" : "s"}
+            </span>
+            <small>{invoice ? `Due ${money(amountDue)}` : money(lineTotal)}</small>
+          </button>
+          {dockAction ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={dockAction.disabled}
+              onClick={dockAction.run}
             >
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ flex: 1 }}
-                disabled={busy}
-                onClick={closeAddSheet}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                disabled={busy || pickTotalQty < 1}
-                onClick={() => void confirmAdd()}
-              >
-                Add{pickTotalQty > 0 ? ` ${pickTotalQty}×` : ""}
-              </button>
-            </div>
-          </div>
+              {dockAction.label}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
+      {pickItem ? (
+        <AddItemSheet
+          item={pickItem}
+          qtys={pickQtys}
+          busy={busy}
+          money={money}
+          onSetQty={setVariantQty}
+          onConfirm={() => void confirmAdd()}
+          onCancel={closeAddSheet}
+        />
+      ) : null}
+
       {voidTarget ? (
-        <div
-          className="variant-sheet-backdrop"
-          role="presentation"
-          onClick={closeVoidSheet}
+        <ReasonSheet
+          title="Void line"
+          reasons={VOID_REASONS}
+          confirmLabel="Void item"
+          danger
+          busy={busy}
+          error={error}
+          onConfirm={(reason) => void confirmVoid(reason)}
+          onCancel={closeVoidSheet}
         >
-          <div
-            className="variant-sheet panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="void-sheet-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="void-sheet-title" style={{ marginTop: 0 }}>
-              Void line
-            </h2>
-            <p className="muted" style={{ marginTop: "-0.35rem" }}>
-              {voidTarget.name} — remove from ticket (needs reason)
-            </p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.6rem" }}>
-              {VOID_REASONS.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className={voidReason === r ? "btn btn-primary" : "btn btn-ghost"}
-                  style={{ minHeight: 44 }}
-                  aria-pressed={voidReason === r}
-                  disabled={busy}
-                  onClick={() => setVoidReason(r)}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-            <div className="field" style={{ marginTop: "0.85rem" }}>
-              <label htmlFor="void-reason">Reason</label>
-              <textarea
-                id="void-reason"
-                rows={3}
-                autoFocus
-                value={voidReason}
-                disabled={busy}
-                placeholder="Guest changed mind, wrong item…"
-                onChange={(e) => setVoidReason(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    void confirmVoid();
-                  }
-                }}
-              />
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: "0.5rem",
-                marginTop: "0.85rem",
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ flex: 1 }}
-                disabled={busy}
-                onClick={closeVoidSheet}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                disabled={busy || voidReason.trim().length < 3}
-                onClick={() => void confirmVoid()}
-              >
-                Void item
-              </button>
-            </div>
-          </div>
-        </div>
+          {voidTarget.name} — remove from ticket (needs a reason).
+        </ReasonSheet>
       ) : null}
       {leavePrompt ? (
         <ConfirmSheet
@@ -1861,6 +1734,7 @@ export default function TicketPage() {
           {isTakeaway ? "All items are voided." : "All items are voided and the table is freed."}
         </ReasonSheet>
       ) : null}
+      {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import "@/styles/manager-pin.css";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { trapTab } from "@/lib/useDialog";
 
 /**
@@ -154,11 +155,12 @@ export function ManagerPinDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [cancel, press, backspace, submit]);
 
+  const backdrop = useBackdropDismiss(cancel, !approver);
   const heading = title || `Manager approval: ${approvalActionLabel(action)}`;
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
   return (
-    <div className="mpin-backdrop" role="presentation" onClick={cancel}>
+    <div className="mpin-backdrop" role="presentation" {...backdrop}>
       <div
         ref={cardRef}
         className="mpin-card"
@@ -167,7 +169,6 @@ export function ManagerPinDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        onClick={(e) => e.stopPropagation()}
       >
         <h2 id={titleId} className="mpin-title">
           {heading}

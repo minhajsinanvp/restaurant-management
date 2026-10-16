@@ -20,6 +20,7 @@ import {
   type OpenBill,
   type ZReport,
 } from "@/lib/dayClose";
+import { OpenDrawerButton } from "@/components/pos/OpenDrawerButton";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
@@ -259,13 +260,13 @@ export default function PosDayPage() {
               <DayReportView report={{ ...zReport.snapshot, number: zReport.number }} />
             </div>
             <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", flexWrap: "wrap" }}>
-              <button type="button" className="btn btn-primary" onClick={() => window.print()} style={{ minHeight: 44 }}>
+              <button type="button" className="btn btn-primary" onClick={() => window.print()} style={{ minHeight: 48 }}>
                 Print Z report
               </button>
               <button
                 type="button"
                 className="btn btn-ghost"
-                style={{ minHeight: 44 }}
+                style={{ minHeight: 48 }}
                 onClick={() => {
                   setStep("idle");
                   setZReport(null);
@@ -298,7 +299,7 @@ export default function PosDayPage() {
                   disabled={busy}
                 />
               </div>
-              <button type="submit" className="btn btn-primary" disabled={busy} style={{ minHeight: 44 }}>
+              <button type="submit" className="btn btn-primary" disabled={busy} style={{ minHeight: 48 }}>
                 {busy ? "Opening…" : "Open day"}
               </button>
             </form>
@@ -318,10 +319,11 @@ export default function PosDayPage() {
                 </span>
               </p>
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void loadX()} style={{ minHeight: 44 }}>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void loadX()} style={{ minHeight: 48 }}>
                   X report
                 </button>
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={startCount} style={{ minHeight: 44 }}>
+                <OpenDrawerButton className="btn btn-ghost" />
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={startCount} style={{ minHeight: 48 }}>
                   Close day…
                 </button>
               </div>
@@ -338,7 +340,7 @@ export default function PosDayPage() {
                       className={mvKind === k ? "btn btn-primary" : "btn btn-ghost"}
                       aria-pressed={mvKind === k}
                       onClick={() => setMvKind(k)}
-                      style={{ minHeight: 44, flex: 1 }}
+                      style={{ minHeight: 48, flex: 1 }}
                     >
                       {k === "pay_out" ? "Pay out" : "Pay in"}
                     </button>
@@ -372,7 +374,7 @@ export default function PosDayPage() {
                     ))}
                   </datalist>
                 </div>
-                <button type="submit" className="btn btn-secondary" disabled={busy || !mvAmount} style={{ minHeight: 44 }}>
+                <button type="submit" className="btn btn-secondary" disabled={busy || !mvAmount} style={{ minHeight: 48 }}>
                   Record
                 </button>
               </form>
@@ -399,7 +401,7 @@ export default function PosDayPage() {
                 <div className="dc-print-root">
                   <DayReportView report={xReport} />
                 </div>
-                <button type="button" className="btn btn-ghost" onClick={() => window.print()} style={{ minHeight: 44, marginTop: "0.5rem" }}>
+                <button type="button" className="btn btn-ghost" onClick={() => window.print()} style={{ minHeight: 48, marginTop: "0.5rem" }}>
                   Print X report
                 </button>
               </section>
@@ -436,7 +438,7 @@ export default function PosDayPage() {
                     <button
                       type="button"
                       className="btn btn-danger"
-                      style={{ minHeight: 44, marginTop: "0.5rem" }}
+                      style={{ minHeight: 48, marginTop: "0.5rem" }}
                       disabled={busy || forceReason.trim().length < 3}
                       onClick={() => void submitClose(true)}
                     >
@@ -455,7 +457,7 @@ export default function PosDayPage() {
                 className={useDenoms ? "btn btn-primary" : "btn btn-ghost"}
                 aria-pressed={useDenoms}
                 onClick={() => setUseDenoms(true)}
-                style={{ minHeight: 44 }}
+                style={{ minHeight: 48 }}
               >
                 Count notes
               </button>
@@ -464,7 +466,7 @@ export default function PosDayPage() {
                 className={!useDenoms ? "btn btn-primary" : "btn btn-ghost"}
                 aria-pressed={!useDenoms}
                 onClick={() => setUseDenoms(false)}
-                style={{ minHeight: 44 }}
+                style={{ minHeight: 48 }}
               >
                 Enter total
               </button>
@@ -507,10 +509,10 @@ export default function PosDayPage() {
               <input id="close-notes" value={closeNotes} onChange={(e) => setCloseNotes(e.target.value)} />
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setStep("idle")} style={{ minHeight: 44 }}>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setStep("idle")} style={{ minHeight: 48 }}>
                 Back
               </button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submitClose(false)} style={{ minHeight: 44 }}>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void submitClose(false)} style={{ minHeight: 48 }}>
                 {busy ? "Closing…" : "Submit count & close day"}
               </button>
             </div>

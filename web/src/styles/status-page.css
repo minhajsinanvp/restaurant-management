@@ -1,0 +1,135 @@
+/* Error / not-found / offline full-page states (components/system/StatusPage.tsx).
+   Self-contained colours: renders inside any surface shell, or with no layout at all
+   (global-error). */
+.status-page {
+  --sp-bg: #f6f3ea;
+  --sp-card: #ffffff;
+  --sp-border: rgba(29, 33, 25, 0.12);
+  --sp-text: #1d2119;
+  --sp-muted: #4f5647;
+  --sp-accent: #8a6a2c;
+  --sp-primary-bg: #2a6f5f;
+  --sp-primary-text: #ffffff;
+  --sp-secondary-border: rgba(29, 33, 25, 0.3);
+  --sp-focus: #c6a15b;
+
+  box-sizing: border-box;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  margin: 0;
+  background: var(--sp-bg);
+  color: var(--sp-text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+.status-page[data-tone="dark"] {
+  --sp-bg: #12140f;
+  --sp-card: #1c1f17;
+  --sp-border: rgba(243, 236, 218, 0.12);
+  --sp-text: #f3ecda;
+  --sp-muted: #c9c1aa;
+  --sp-accent: #c6a15b;
+  --sp-primary-bg: #3d9a84;
+  --sp-primary-text: #0b0d09;
+  --sp-secondary-border: rgba(243, 236, 218, 0.35);
+}
+
+.status-page *,
+.status-page *::before,
+.status-page *::after {
+  box-sizing: border-box;
+}
+
+.status-page__card {
+  width: min(32rem, 100%);
+  padding: 32px 24px;
+  border: 1px solid var(--sp-border);
+  border-radius: 14px;
+  background: var(--sp-card);
+  text-align: center;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.12);
+}
+
+.status-page__mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+}
+
+.status-page__eyebrow {
+  margin: 16px 0 0;
+  color: var(--sp-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.status-page__title {
+  margin: 8px 0 8px;
+  font-size: 1.6rem;
+  line-height: 1.2;
+}
+
+.status-page__message {
+  margin: 0 0 8px;
+  color: var(--sp-muted);
+}
+
+.status-page__message p {
+  margin: 0 0 8px;
+}
+
+.status-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.status-page__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 12px 20px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.status-page__btn--primary {
+  border: none;
+  background: var(--sp-primary-bg);
+  color: var(--sp-primary-text);
+}
+
+.status-page__btn--secondary {
+  border: 1px solid var(--sp-secondary-border);
+  background: transparent;
+  color: var(--sp-text);
+}
+
+.status-page__btn:focus-visible {
+  outline: 3px solid var(--sp-focus);
+  outline-offset: 3px;
+}
+
+.status-page__ref {
+  margin: 20px 0 0;
+  color: var(--sp-muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.status-page__ref code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: all;
+}

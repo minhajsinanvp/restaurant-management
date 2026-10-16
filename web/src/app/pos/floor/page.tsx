@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
@@ -31,6 +32,11 @@ import {
   canUseAdminSurface,
   openAdminFromPos,
 } from "@/lib/surfaceHandoff";
+import { POS_KEYS, useShortcuts } from "@/lib/ui/shortcuts";
+import { usePolling } from "@/lib/ui/usePolling";
+
+/** Floor refresh while visible; paused while the tab is hidden, refreshed on return. */
+const FLOOR_POLL_MS = 8000;
 
 type BranchRow = {
   id: string;
@@ -43,6 +49,8 @@ type BranchRow = {
 export default function FloorPage() {
   const router = useRouter();
   const [rows, setRows] = useState<FloorRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [takeaways, setTakeaways] = useState<Order[]>([]);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -154,6 +162,7 @@ export default function FloorPage() {
       );
       setRows(floor);
       setTakeaways(openTakeaways);
+      setLoaded(true);
       await saveCache(menu, floor);
       setError(null);
     } catch (err) {
@@ -168,6 +177,7 @@ export default function FloorPage() {
       const cached = await loadCache();
       if (cached?.floor?.length) {
         setRows(cached.floor);
+        setLoaded(true);
         setError("Offline — showing cached floor");
       } else {
         setError(err instanceof ApiError ? err.message : "Could not load floor");
@@ -185,16 +195,13 @@ export default function FloorPage() {
   }
 
   useEffect(() => {
-    if (!session.ready) return;
-    if (!session.token) {
-      router.replace("/pos/login");
-      return;
-    }
-    if (moduleDenied) return;
-    void load();
-    const t = window.setInterval(() => void load(), 8000);
-    return () => window.clearInterval(t);
-  }, [load, moduleDenied, router, session.ready, session.token]);
+    if (session.ready && !session.token) router.replace("/pos/login");
+  }, [router, session.ready, session.token]);
+
+  usePolling(load, {
+    intervalMs: FLOOR_POLL_MS,
+    enabled: session.ready && !!session.token && !moduleDenied,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -294,6 +301,7 @@ export default function FloorPage() {
   }
 
   async function newTakeaway() {
+    if (takeawayBusy) return;
     setTakeawayBusy(true);
     setError(null);
     setNote(null);
@@ -367,6 +375,15 @@ export default function FloorPage() {
     }
   }
 
+  useShortcuts(
+    {
+      [POS_KEYS.newTakeaway]: () => void newTakeaway(),
+      [POS_KEYS.help]: () => setHelpOpen(true),
+      [POS_KEYS.helpAlt]: () => setHelpOpen(true),
+    },
+    !moduleDenied,
+  );
+
   function displayStatus(row: FloorRow): string {
     if (pendingIds.has(row.table.id)) return "pending";
     return row.table.status;
@@ -416,7 +433,7 @@ export default function FloorPage() {
             </span>
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+        <div className="topbar-actions">
           {branches.length > 0 ? (
             <label style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
               <span className="muted" style={{ fontSize: "0.85rem" }}>
@@ -426,11 +443,6 @@ export default function FloorPage() {
                 value={branchId}
                 onChange={(e) => void onBranchChange(e.target.value)}
                 aria-label="Branch"
-                style={{
-                  padding: "0.35rem 0.5rem",
-                  borderRadius: "6px",
-                  border: "1px solid var(--line, #ccc)",
-                }}
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -452,13 +464,14 @@ export default function FloorPage() {
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary hide-docked"
             disabled={takeawayBusy}
             onClick={() => void newTakeaway()}
+            aria-keyshortcuts="F9"
           >
-            New takeaway
+            New takeaway <span className="kbd-hint" aria-hidden="true">F9</span>
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+          <button type="button" className="btn btn-ghost hide-docked" onClick={() => void load()}>
             Refresh
           </button>
           {session.ready && canUseAdminSurface(session.user?.role) ? (
@@ -495,6 +508,14 @@ export default function FloorPage() {
           </Link>
           <button type="button" className="btn btn-ghost" onClick={() => void requestLogout()}>
             Sign out
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost kbd-only"
+            onClick={() => setHelpOpen(true)}
+            aria-keyshortcuts="Shift+/ F1"
+          >
+            Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
           </button>
         </div>
       </header>
@@ -605,6 +626,15 @@ export default function FloorPage() {
           >
             Tables
           </h2>
+          {!loaded && !error ? (
+            <p className="muted" role="status">
+              Loading floor…
+            </p>
+          ) : loaded && rows.length === 0 ? (
+            <p className="muted">
+              No tables set up yet. Start a takeaway, or ask a manager to add tables in Admin → Tables.
+            </p>
+          ) : null}
           <div className="floor-grid">
             {rows.map((row) => {
               const status = displayStatus(row);
@@ -651,6 +681,20 @@ export default function FloorPage() {
           </div>
         </section>
       </main>
+      <div className="pos-dock" role="group" aria-label="Floor actions">
+        <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+          Refresh
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={takeawayBusy}
+          onClick={() => void newTakeaway()}
+        >
+          New takeaway
+        </button>
+      </div>
+      {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
     </div>
   );
 }

@@ -10,11 +10,13 @@ import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
 import { opsApi, type OpsShop } from "@/lib/admin/opsShops";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 type TokenAction = "create" | "rotate" | "confirm" | "republish";
 
 export default function SuperadminPrinterPage() {
   const router = useRouter();
+  const { confirm, dialog } = useConfirmDialog();
   const [shops, setShops] = useState<OpsShop[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -71,6 +73,15 @@ export default function SuperadminPrinterPage() {
     }
   }
 
+  async function confirmToken(shop: OpsShop) {
+    const ok = await confirm({
+      title: `Confirm print token for ${shop.slug}?`,
+      body: "Only confirm after you put this token in config.yaml and built the cafe print app. After this the token is read-only until Republish.",
+      confirmLabel: "Confirm token",
+    });
+    if (ok) await runAction(shop, "confirm");
+  }
+
   async function copyToken(shop: OpsShop) {
     const token = revealed[shop.id] || shop.print_agent_token;
     if (!token) {
@@ -89,6 +100,7 @@ export default function SuperadminPrinterPage() {
 
   return (
     <OpsShell>
+      {dialog}
       <section className="panel">
         <div className="admin-panel-head">
           <h2>Print agent tokens</h2>
@@ -179,16 +191,7 @@ export default function SuperadminPrinterPage() {
                           icon="check"
                           label="Confirm"
                           disabled={busy || !token}
-                          onClick={() => {
-                            if (
-                              !window.confirm(
-                                `Confirm print token for ${shop.slug}?\n\nOnly confirm after you put this token in config.yaml and built the Mac app.`,
-                              )
-                            ) {
-                              return;
-                            }
-                            void runAction(shop, "confirm");
-                          }}
+                          onClick={() => void confirmToken(shop)}
                         />
                       </>
                     ) : (

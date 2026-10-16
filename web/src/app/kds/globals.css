@@ -1,4 +1,7 @@
 :root {
+  /* Tap targets: 48px minimum everywhere, 56px for kitchen bumps (wet/gloved hands). */
+  --tap: 48px;
+  --tap-kitchen: 56px;
   --bg: #10120f;
   --card: #1c1f1a;
   --card-edge: #2c3228;
@@ -113,8 +116,10 @@ button {
 }
 
 .ticket-head .num {
+  margin: 0;
   font-family: var(--font-display), sans-serif;
   font-size: 1.7rem;
+  font-weight: 400;
   letter-spacing: 0.04em;
 }
 
@@ -149,13 +154,16 @@ button {
 }
 
 .bump {
+  flex: 1 1 auto;
+  min-height: var(--tap-kitchen);
   border: none;
-  border-radius: 4px;
-  padding: 0.55rem 0.7rem;
+  border-radius: 6px;
+  padding: 0.55rem 0.8rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  font-size: 0.78rem;
+  font-size: 0.95rem;
+  touch-action: manipulation;
 }
 
 .bump-prep {
@@ -227,6 +235,11 @@ button {
 }
 
 .btn {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   border: none;
   border-radius: 4px;
   padding: 0.7rem 1rem;
@@ -241,7 +254,7 @@ button {
   color: var(--text);
   border: 1px solid var(--card-edge);
   width: auto;
-  padding: 0.45rem 0.75rem;
+  padding: 0.45rem 0.85rem;
 }
 
 .btn:disabled {
@@ -258,4 +271,198 @@ button {
 
 .muted {
   color: var(--muted);
+}
+
+.field input {
+  min-height: var(--tap);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--ready);
+  outline-offset: 2px;
+}
+
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ticket-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  min-height: 1.4rem;
+}
+
+.line-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.bump-recall {
+  flex: 0 0 auto;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--card-edge);
+}
+
+.line-status {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.line-status.is-preparing {
+  color: var(--prep);
+}
+
+.line-status.is-ready {
+  color: var(--ready);
+}
+
+/* Added on the POS but not fired yet — nothing for the kitchen to do. */
+.line.is-pending {
+  opacity: 0.55;
+}
+
+.kds-badge {
+  display: inline-block;
+  margin-right: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.kds-badge.is-new {
+  background: var(--prep);
+  color: #1a1400;
+}
+
+.kds-badge.is-addon {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Visual alert for new tickets / ADD-ON lines (paired with the chime). */
+.ticket.is-new {
+  border-color: var(--prep);
+  box-shadow: 0 0 0 3px var(--prep), var(--shadow);
+}
+
+.line.is-addon {
+  margin: 0 -0.45rem;
+  padding-left: 0.45rem;
+  padding-right: 0.45rem;
+  border-radius: 4px;
+  background: rgba(228, 87, 46, 0.16);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ticket.is-new {
+    animation: kds-flash 0.9s ease-in-out 0s 4;
+  }
+
+  .line.is-addon {
+    animation: kds-addon 0.9s ease-in-out 0s 4;
+  }
+}
+
+@keyframes kds-flash {
+  50% {
+    box-shadow: 0 0 0 6px rgba(230, 180, 34, 0.35), var(--shadow);
+    background: #2a2a17;
+  }
+}
+
+@keyframes kds-addon {
+  50% {
+    background: rgba(228, 87, 46, 0.4);
+  }
+}
+
+.btn-sound-unlock {
+  width: auto;
+  background: var(--prep);
+  color: #1a1400;
+}
+
+.kds-mute.is-muted {
+  border-color: var(--danger);
+  color: #ffb4a2;
+}
+
+.kds-sound-note {
+  font-size: 0.8rem;
+}
+
+.kds-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  border: 1px solid var(--card-edge);
+  border-radius: 8px;
+  background: #22261f;
+  box-shadow: var(--shadow);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Phones (a captain glancing at the board): one ticket per row, no sideways scroll. */
+@media (max-width: 480px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .main {
+    padding: 0.75rem;
+  }
+
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Plain inputs on KDS screens (account form): dark, 48px tall. */
+.shell input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: var(--tap);
+  margin-top: 0.3rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--card-edge);
+  border-radius: 4px;
+  background: #12150f;
+  color: var(--text);
 }

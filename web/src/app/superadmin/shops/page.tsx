@@ -66,7 +66,6 @@ export default function OpsShopsPage() {
                   key={shop.id}
                   className="admin-entity-card is-clickable"
                   role="listitem"
-                  onClick={() => router.push(`/superadmin/shops/${shop.id}`)}
                 >
                   <div className="admin-entity-card-top">
                     <span className="admin-entity-card-icon" aria-hidden="true">
@@ -105,8 +104,7 @@ export default function OpsShopsPage() {
                       icon="arrow"
                       label="Detail"
                       showLabel
-                      className="btn btn-primary"
-                      onClick={(e) => e.stopPropagation()}
+                      className="btn btn-primary admin-card-stretch"
                     />
                   </div>
                 </article>

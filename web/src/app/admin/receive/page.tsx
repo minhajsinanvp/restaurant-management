@@ -370,8 +370,10 @@ export default function ReceivePage() {
               }}
             >
               <div className="field" style={{ marginBottom: 0 }}>
-                {idx === 0 ? <label>Item</label> : null}
+                {idx === 0 ? <label htmlFor={`rcv-${line.key}-item`}>Item</label> : null}
                 <select
+                  id={`rcv-${line.key}-item`}
+                  aria-label={idx === 0 ? undefined : `Item, line ${idx + 1}`}
                   value={line.stock_item_id}
                   disabled={busy || lineItemOptions.length === 0}
                   onChange={(e) => {
@@ -396,17 +398,21 @@ export default function ReceivePage() {
                 </select>
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
-                {idx === 0 ? <label>Unit</label> : null}
+                {idx === 0 ? <label htmlFor={`rcv-${line.key}-unit`}>Unit</label> : null}
                 <input
+                  id={`rcv-${line.key}-unit`}
                   value={selected?.unit || ""}
                   readOnly
                   disabled
-                  aria-label="Unit (from stock item)"
+                  aria-label={idx === 0 ? undefined : `Unit, line ${idx + 1}`}
+                  title="Unit (from stock item)"
                 />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
-                {idx === 0 ? <label>Qty</label> : null}
+                {idx === 0 ? <label htmlFor={`rcv-${line.key}-qty`}>Qty</label> : null}
                 <input
+                  id={`rcv-${line.key}-qty`}
+                  aria-label={idx === 0 ? undefined : `Qty, line ${idx + 1}`}
                   type="number"
                   step="0.001"
                   min="0.001"
@@ -417,8 +423,10 @@ export default function ReceivePage() {
                 />
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
-                {idx === 0 ? <label>Unit cost</label> : null}
+                {idx === 0 ? <label htmlFor={`rcv-${line.key}-cost`}>Unit cost</label> : null}
                 <input
+                  id={`rcv-${line.key}-cost`}
+                  aria-label={idx === 0 ? undefined : `Unit cost, line ${idx + 1}`}
                   type="number"
                   step="0.01"
                   min="0"

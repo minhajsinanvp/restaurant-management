@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+import { anyDialogOpen } from "@/lib/useDialog";
+
+/** One row of the `?` help overlay (and docs/v2/types/pos.md "Keyboard shortcuts"). */
+export type ShortcutHelpRow = { keys: string[]; description: string; where?: string };
+
+/**
+ * POS keyboard map for desktop cashiers. F-keys avoid the browser's own (F1 help is
+ * taken over, F3/F5/F6/F7/F11/F12 are left alone) and never type characters, so they also
+ * work while the cursor is in a field. Plain keys (`/`, `?`) only work outside fields.
+ */
+export const POS_KEYS = {
+  search: "/",
+  help: "?",
+  helpAlt: "F1",
+  sendKot: "F2",
+  bill: "F4",
+  pay: "F8",
+  newTakeaway: "F9",
+} as const;
+
+export const POS_SHORTCUT_HELP: ShortcutHelpRow[] = [
+  { keys: ["/"], description: "Search menu items", where: "Ticket" },
+  { keys: ["Enter"], description: "In search: add the first matching item", where: "Ticket" },
+  { keys: ["F2"], description: "Send KOT / fire new items to the kitchen", where: "Ticket" },
+  { keys: ["F4"], description: "Bill — selected items, or all unbilled items", where: "Ticket" },
+  { keys: ["F8"], description: "Pay due & close (or Close bill when fully paid)", where: "Ticket" },
+  { keys: ["F9"], description: "New takeaway", where: "Floor · Ticket" },
+  { keys: ["1–9", "+", "−"], description: "Set / change quantity in the add-item sheet", where: "Sheet" },
+  { keys: ["Enter"], description: "Confirm the main action of an open sheet", where: "Sheet" },
+  { keys: ["Esc"], description: "Close the open sheet / cancel", where: "Sheet" },
+  { keys: ["?", "F1"], description: "Show this list", where: "Anywhere" },
+];
+
+export function isFunctionKey(key: string): boolean {
+  return /^F([1-9]|1[0-2])$/.test(key);
+}
+
+/** Typing context: text inputs, textareas, selects and contenteditable regions. */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type = (target as HTMLInputElement).type;
+    return !["button", "submit", "reset", "checkbox", "radio", "range", "color", "file"].includes(type);
+  }
+  return false;
+}
+
+/**
+ * Should a page-level shortcut handle this keydown? Never with Ctrl/Cmd/Alt (browser and
+ * OS shortcuts), never during IME composition, never while an in-app sheet is open (the
+ * sheet owns Esc/Enter), and plain character keys never while typing in a field.
+ */
+export function shortcutAllowed(
+  e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "isComposing" | "defaultPrevented" | "target">,
+  opts: { dialogOpen?: boolean } = {},
+): boolean {
+  if (e.defaultPrevented || e.isComposing) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (opts.dialogOpen ?? anyDialogOpen()) return false;
+  if (!isFunctionKey(e.key) && isEditableTarget(e.target)) return false;
+  return true;
+}
+
+export type ShortcutHandlers = Partial<Record<string, (e: KeyboardEvent) => void>>;
+
+/**
+ * Page-level keyboard shortcuts keyed by `KeyboardEvent.key` (e.g. "F2", "/", "?").
+ * Handlers are read through a ref (inline arrows are fine). A handled key's default is
+ * prevented (so F1 doesn't open browser help and `/` isn't typed into the search box it
+ * focuses). Auto-repeat of a held key is swallowed so F2 held down sends one KOT.
+ */
+export function useShortcuts(handlers: ShortcutHandlers, enabled = true) {
+  const ref = useRef(handlers);
+  useEffect(() => {
+    ref.current = handlers;
+  });
+
+  useEffect(() => {
+    if (!enabled) return;
+    function onKey(e: KeyboardEvent) {
+      const handler = ref.current[e.key];
+      if (!handler) return;
+      if (!shortcutAllowed(e)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      handler(e);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled]);
+}

@@ -145,7 +145,6 @@ export default function OpsOverviewPage() {
                 key={shop.id}
                 className="admin-entity-card is-clickable"
                 role="listitem"
-                onClick={() => router.push(`/superadmin/shops/${shop.id}`)}
               >
                 <div className="admin-entity-card-top">
                   <span className="admin-entity-card-icon" aria-hidden="true">
@@ -168,7 +167,7 @@ export default function OpsOverviewPage() {
                     href={`/superadmin/shops/${shop.id}`}
                     icon="arrow"
                     label={`Open ${shop.name}`}
-                    className="btn btn-primary"
+                    className="btn btn-primary admin-card-stretch"
                   />
                 </div>
               </article>

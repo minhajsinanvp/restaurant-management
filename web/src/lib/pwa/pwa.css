@@ -1,0 +1,68 @@
+/* "Update available" prompt (lib/pwa/ServiceWorkerRegistrar.tsx). Own colours so it
+   reads the same on the dark POS/KDS shells and the light login screens. */
+/* Bottom-left: clear of the POS top bar (New takeaway, Clock in) and of the ticket
+   cart / Pay column on the right. */
+.mm-update-toast {
+  position: fixed;
+  z-index: 70;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(16px, env(safe-area-inset-left));
+  width: min(26rem, calc(100vw - 32px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid #c6a15b;
+  border-radius: 10px;
+  background: #1c1f17;
+  color: #f3ecda;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.mm-update-toast__text {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+.mm-update-toast__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mm-update-toast button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mm-update-toast__reload {
+  border: none;
+  background: #3d9a84;
+  color: #0b0d09;
+}
+
+.mm-update-toast__later {
+  border: 1px solid rgba(243, 236, 218, 0.35);
+  background: transparent;
+  color: #f3ecda;
+}
+
+.mm-update-toast button:focus-visible {
+  outline: 3px solid #c6a15b;
+  outline-offset: 2px;
+}
+
+@media print {
+  .mm-update-toast {
+    display: none;
+  }
+}

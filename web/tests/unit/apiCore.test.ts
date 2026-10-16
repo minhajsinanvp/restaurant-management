@@ -1,18 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  API_BASE,
   ApiError,
   FORBIDDEN_MESSAGE,
   NETWORK_ERROR_MESSAGE,
+  OFFLINE_MESSAGE,
   RATE_LIMITED_MESSAGE,
   SESSION_EXPIRED_MESSAGE,
+  SUBSCRIPTION_EXPIRED,
+  SUBSCRIPTION_EXPIRED_MESSAGE,
+  TENANT_SUSPENDED,
+  TENANT_SUSPENDED_MESSAGE,
   apiErrorFromResponse,
   badResponseError,
   consumeAuthNotice,
+  isAccountStateError,
   isInvalidTokenResponse,
+  isReadOnlyAccount,
   networkError,
   parseStoredJson,
 } from "@/lib/apiCore";
+import { api as adminApi } from "@/lib/admin/api";
+import { getSession as getAdminSession, setSession as setAdminSession } from "@/lib/admin/session";
+import { api as kdsApi } from "@/lib/kds/api";
+import { getSession as getKdsSession, setSession as setKdsSession } from "@/lib/kds/session";
 import { api } from "@/lib/pos/api";
 import { getSession, setSession } from "@/lib/pos/session";
 
@@ -23,6 +35,11 @@ describe("isInvalidTokenResponse", () => {
   it("treats 403 'Invalid token' / 'Token expired' as invalid token", () => {
     expect(isInvalidTokenResponse(403, "Invalid token.")).toBe(true);
     expect(isInvalidTokenResponse(403, "Token expired")).toBe(true);
+  });
+  it("never treats account-state codes as an invalid token", () => {
+    expect(isInvalidTokenResponse(403, "Token expired", TENANT_SUSPENDED)).toBe(false);
+    expect(isInvalidTokenResponse(403, "Subscription expired", SUBSCRIPTION_EXPIRED)).toBe(false);
+    expect(isInvalidTokenResponse(401, "x", "not_authenticated")).toBe(true);
   });
   it("does not treat a plain 403 as an invalid token", () => {
     expect(isInvalidTokenResponse(403, "You do not have permission to perform this action.")).toBe(
@@ -86,12 +103,51 @@ describe("apiErrorFromResponse", () => {
   });
 });
 
+describe("account-state errors (tenant_suspended / subscription_expired)", () => {
+  const env = (code: string, message: string, request_id?: string) => ({
+    ok: false,
+    error: { code, message },
+    meta: request_id ? { request_id } : {},
+  });
+
+  it("suspended shop → support copy, keeps code and request ref", () => {
+    const e = apiErrorFromResponse(403, "Forbidden", env(TENANT_SUSPENDED, "Tenant is suspended.", "rq-9"), true);
+    expect(e.code).toBe(TENANT_SUSPENDED);
+    expect(e.status).toBe(403);
+    expect(e.message).toBe(`${TENANT_SUSPENDED_MESSAGE} (Ref: rq-9)`);
+    expect(e.requestId).toBe("rq-9");
+    expect(isAccountStateError(e)).toBe(true);
+    expect(isReadOnlyAccount(e)).toBe(false);
+  });
+
+  it("expired plan → read-only copy, not the generic forbidden prefix", () => {
+    const e = apiErrorFromResponse(403, "Forbidden", env(SUBSCRIPTION_EXPIRED, "Subscription expired."), true);
+    expect(e.message).toBe(SUBSCRIPTION_EXPIRED_MESSAGE);
+    expect(e.message).not.toContain(FORBIDDEN_MESSAGE);
+    expect(isAccountStateError(e)).toBe(true);
+    expect(isReadOnlyAccount(e)).toBe(true);
+  });
+
+  it("other codes are not account-state errors (and prototype keys don't match)", () => {
+    const e = apiErrorFromResponse(403, "Forbidden", env("constructor", "nope"), true);
+    expect(isAccountStateError(e)).toBe(false);
+    expect(e.message).toBe(`${FORBIDDEN_MESSAGE} nope`);
+    expect(isAccountStateError(new Error("x"))).toBe(false);
+  });
+});
+
 describe("networkError / badResponseError", () => {
   it("network error has status 0", () => {
     const e = networkError();
     expect(e.status).toBe(0);
     expect(e.code).toBe("network_error");
     expect(e.message).toBe(NETWORK_ERROR_MESSAGE);
+  });
+  it("says 'offline' when the device reports no network", () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const e = networkError();
+    expect(e.code).toBe("network_error");
+    expect(e.message).toBe(OFFLINE_MESSAGE);
   });
   it("non-JSON 429 still reads as throttled", () => {
     expect(badResponseError(429).message).toBe(RATE_LIMITED_MESSAGE);
@@ -195,5 +251,58 @@ describe("pos api() error mapping (fetch mocked)", () => {
       jsonResponse(200, { ok: false, error: { code: "conflict", message: "Table busy" }, meta: { request_id: "r1" } }),
     );
     await expect(api("/orders/")).rejects.toMatchObject({ code: "conflict", message: "Table busy (Ref: r1)" });
+  });
+});
+
+describe("account-state 403s keep the user signed in (all clients)", () => {
+  const fetchMock = vi.fn();
+  const suspended = () =>
+    jsonResponse(403, {
+      ok: false,
+      error: { code: TENANT_SUSPENDED, message: "Token expired" },
+      meta: { request_id: "rq-1" },
+    });
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+  });
+
+  it("POS", async () => {
+    setSession("democafe", "tok-p", { id: "u1", email: "o@x.test", role: "owner" });
+    fetchMock.mockResolvedValueOnce(suspended());
+    await expect(api("/orders/")).rejects.toMatchObject({
+      code: TENANT_SUSPENDED,
+      message: `${TENANT_SUSPENDED_MESSAGE} (Ref: rq-1)`,
+    });
+    expect(getSession().token).toBe("tok-p");
+    expect(consumeAuthNotice()).toBeNull();
+  });
+
+  it("Admin", async () => {
+    setAdminSession("democafe", "tok-a", { id: "u1", email: "o@x.test", role: "owner" });
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(403, { ok: false, error: { code: SUBSCRIPTION_EXPIRED, message: "Token expired" } }),
+    );
+    await expect(adminApi("/menu/items/", { method: "POST", body: {} })).rejects.toMatchObject({
+      code: SUBSCRIPTION_EXPIRED,
+      message: SUBSCRIPTION_EXPIRED_MESSAGE,
+    });
+    expect(getAdminSession().token).toBe("tok-a");
+  });
+
+  it("KDS", async () => {
+    setKdsSession("democafe", "tok-k", { id: "u1", email: "k@x.test", role: "kitchen" });
+    fetchMock.mockResolvedValueOnce(suspended());
+    await expect(kdsApi("/kds/tickets/")).rejects.toMatchObject({ code: TENANT_SUSPENDED });
+    expect(getKdsSession().token).toBe("tok-k");
+  });
+});
+
+describe("API base", () => {
+  it("never points a test/prod build at a developer machine's 127.0.0.1", () => {
+    expect(API_BASE).not.toContain("127.0.0.1");
   });
 });

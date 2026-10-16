@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
@@ -41,6 +41,11 @@ export default function StaffPage() {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("waiter");
   const [resetUser, setResetUser] = useState<StaffUser | null>(null);
+  const resetPasswordRef = useRef<HTMLInputElement>(null);
+  // Move focus to the password field when a staff member's "Set password" is opened.
+  useEffect(() => {
+    if (resetUser) resetPasswordRef.current?.focus();
+  }, [resetUser]);
   const [resetPassword, setResetPassword] = useState("");
   const [waitersCanBill, setWaitersCanBill] = useState(true);
   const [settingsBusy, setSettingsBusy] = useState(false);
@@ -321,13 +326,13 @@ export default function StaffPage() {
               <div className="field">
                 <label htmlFor="reset-password">New password</label>
                 <input
+                  ref={resetPasswordRef}
                   id="reset-password"
                   type="password"
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
                   minLength={8}
                   required
-                  autoFocus
                 />
               </div>
               <div style={{ display: "flex", gap: "0.5rem" }}>
@@ -368,7 +373,6 @@ export default function StaffPage() {
                   placeholder="cashier"
                   autoComplete="off"
                   required
-                  autoFocus
                 />
               </div>
               <div className="field">

@@ -45,16 +45,19 @@ export default tseslint.config(
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
       ],
 
-      // Accessibility basics → warn (tighten once the backlog is cleared)
-      "jsx-a11y/alt-text": "warn",
-      "jsx-a11y/anchor-is-valid": "warn",
-      "jsx-a11y/aria-props": "warn",
-      "jsx-a11y/aria-role": "warn",
-      "jsx-a11y/role-has-required-aria-props": "warn",
-      "jsx-a11y/label-has-associated-control": ["warn", { assert: "either", depth: 3 }],
-      "jsx-a11y/click-events-have-key-events": "warn",
-      "jsx-a11y/no-static-element-interactions": "warn",
-      "jsx-a11y/no-autofocus": "warn",
+      // Accessibility → error (backlog cleared 2026-10-17). jsx-a11y "recommended" set, with:
+      //  - label-has-associated-control: a label may nest its control OR point at it (htmlFor).
+      //  - no-noninteractive-tabindex: scrollable table regions (role="region" + tabIndex=0)
+      //    must be keyboard-scrollable, so "region" is allowed.
+      //  - no-noninteractive-element-to-interactive-role: off for now — admin doc cards use
+      //    <article role="button" tabIndex={0}> with key handlers; convert them to <button>.
+      ...jsxA11y.flatConfigs.recommended.rules,
+      "jsx-a11y/label-has-associated-control": ["error", { assert: "either", depth: 3 }],
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { tags: [], roles: ["tabpanel", "region"], allowExpressionValues: true },
+      ],
+      "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
     },
   },
   {

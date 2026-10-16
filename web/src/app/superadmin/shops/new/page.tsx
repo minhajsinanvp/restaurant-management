@@ -190,8 +190,10 @@ function NewShopForm() {
             />
           </div>
         </div>
-        <div className="field">
-          <label>Plan modules</label>
+        <div className="field" role="group" aria-labelledby="create-mod-label">
+          <span id="create-mod-label" style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+            Plan modules
+          </span>
           <PlanModulesPanel
             enabled={modules}
             onChange={setModules}

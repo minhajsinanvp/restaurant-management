@@ -175,7 +175,7 @@
 }
 
 .mpin-chip {
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 0.85rem;
   border-radius: 999px;
   border: 1px solid #c9cec6;
@@ -193,7 +193,7 @@
 
 .mpin-input {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   margin-top: 0.6rem;
   padding: 0.5rem 0.7rem;
   border-radius: 8px;
@@ -202,4 +202,121 @@
   background: #fff;
   color: #1c231f;
   box-sizing: border-box;
+}
+
+/* Confirm / prompt sheets (ConfirmSheet, PromptSheet, useConfirmDialog). */
+.mpin-card.is-sheet {
+  width: min(26rem, 100%);
+}
+
+.mpin-card.is-wide {
+  width: min(34rem, 100%);
+}
+
+.mpin-body {
+  margin-top: 0.5rem;
+}
+
+.mpin-body > p {
+  margin: 0 0 0.5rem;
+}
+
+.mpin-body > p:last-child {
+  margin-bottom: 0;
+}
+
+.mpin-label {
+  display: block;
+  margin-top: 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #1c231f;
+}
+
+.mpin-label + .mpin-input {
+  margin-top: 0.35rem;
+}
+
+.mpin-input[aria-invalid="true"] {
+  border-color: #b3261e;
+}
+
+.mpin-btn:focus-visible,
+.mpin-card .mpin-btn:focus-visible {
+  outline: 3px solid #3d9a84;
+  outline-offset: 2px;
+}
+
+.mpin-actions .mpin-btn.is-primary:only-child {
+  flex: 1;
+}
+
+/* Keyboard shortcut help (components/pos/ShortcutHelp.tsx). */
+.mpin-keys {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.mpin-keys th,
+.mpin-keys td {
+  padding: 0.45rem 0.25rem;
+  border-top: 1px solid #e3e6df;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.mpin-keys th {
+  width: 7.5rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.mpin-kbd {
+  display: inline-block;
+  min-width: 2rem;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid #c9cec6;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: #fff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Phones: confirm/reason/PIN cards become bottom sheets, thumb-reachable. */
+@media (max-width: 480px) {
+  .mpin-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .mpin-card,
+  .mpin-card.is-sheet,
+  .mpin-card.is-wide {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mpin-card {
+    animation: mpin-rise 140ms ease-out;
+  }
+}
+
+@keyframes mpin-rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }

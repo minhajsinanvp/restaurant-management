@@ -12,6 +12,7 @@ import { api, ApiError } from "@/lib/admin/api";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 const UNITS = ["pcs", "kg", "g", "L", "ml"];
 const MOVE_KINDS = [
@@ -29,6 +30,7 @@ type InventoryTab = "stock" | "adjust" | "history" | "recipes";
 export default function InventoryPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const { confirm, dialog } = useConfirmDialog();
   const [tab, setTab] = useState<InventoryTab>("stock");
   const [items, setItems] = useState<StockItem[]>([]);
   const [low, setLow] = useState<StockItem[]>([]);
@@ -169,9 +171,13 @@ export default function InventoryPage() {
   }
 
   async function removeItem(item: StockItem) {
-    if (!window.confirm(`Remove “${item.name}” from inventory? (soft delete)`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: `Remove “${item.name}” from inventory?`,
+      body: "Soft delete — the item is hidden, its history is kept.",
+      confirmLabel: "Remove item",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {
@@ -274,6 +280,7 @@ export default function InventoryPage() {
 
   return (
     <AdminShell>
+      {dialog}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <p className="muted">{notice}</p> : null}
 

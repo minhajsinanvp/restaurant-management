@@ -4,6 +4,7 @@ import "@/styles/manager-pin.css";
 
 import { useId, useRef, useState, type ReactNode } from "react";
 
+import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { useDialog } from "@/lib/useDialog";
 
 /** Preset reason codes for controlled actions (server requires a non-empty reason). */
@@ -15,6 +16,7 @@ export const CASH_REASONS = ["Change float top-up", "Supplier payment", "Petty e
 /**
  * Bottom-sheet style reason picker: preset chips + free text. Calls `onConfirm(reason)`.
  * Works for POS (dark shell) and Admin; styles in styles/manager-pin.css.
+ * Enter (in the text field or on the card) confirms once a reason is set; Esc goes back.
  */
 export function ReasonSheet({
   title,
@@ -42,12 +44,13 @@ export function ReasonSheet({
   const [reason, setReason] = useState("");
   const cardRef = useRef<HTMLDivElement>(null);
   useDialog(cardRef, onCancel, { canClose: !busy });
+  const backdrop = useBackdropDismiss(onCancel, !busy);
 
   const trimmed = reason.trim();
   const valid = trimmed.length >= 3;
 
   return (
-    <div className="mpin-backdrop" role="presentation" onClick={() => !busy && onCancel()}>
+    <div className="mpin-backdrop" role="presentation" {...backdrop}>
       <div
         ref={cardRef}
         className="mpin-card"
@@ -55,7 +58,6 @@ export function ReasonSheet({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
       >
         <h2 id={titleId} className="mpin-title">
           {title}
@@ -84,9 +86,6 @@ export function ReasonSheet({
           value={reason}
           maxLength={255}
           onChange={(e) => setReason(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && valid && !busy) onConfirm(trimmed);
-          }}
         />
         {error ? (
           <div className="mpin-status is-error" role="alert">
@@ -102,6 +101,7 @@ export function ReasonSheet({
             className={`mpin-btn is-primary${danger ? " is-danger" : ""}`}
             onClick={() => onConfirm(trimmed)}
             disabled={busy || !valid}
+            data-dialog-primary
           >
             {busy ? "Working…" : confirmLabel}
           </button>

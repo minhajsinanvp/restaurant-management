@@ -54,7 +54,10 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
   }
 
   if (!res.ok || !payload.ok) {
-    if (authSent && isInvalidTokenResponse(res.status, payload.error?.message || res.statusText)) {
+    if (
+      authSent &&
+      isInvalidTokenResponse(res.status, payload.error?.message || res.statusText, payload.error?.code)
+    ) {
       clearSession();
       redirectToLoginExpired("/kds/login");
     }

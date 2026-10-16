@@ -299,8 +299,10 @@ export default function TransferPage() {
                   }}
                 >
                   <div className="field" style={{ marginBottom: 0 }}>
-                    {idx === 0 ? <label>Item</label> : null}
+                    {idx === 0 ? <label htmlFor={`xfer-${line.key}-item`}>Item</label> : null}
                     <select
+                      id={`xfer-${line.key}-item`}
+                      aria-label={idx === 0 ? undefined : `Item, line ${idx + 1}`}
                       value={line.stock_item_id}
                       disabled={busy}
                       onChange={(e) =>
@@ -316,8 +318,10 @@ export default function TransferPage() {
                     </select>
                   </div>
                   <div className="field" style={{ marginBottom: 0 }}>
-                    {idx === 0 ? <label>Qty</label> : null}
+                    {idx === 0 ? <label htmlFor={`xfer-${line.key}-qty`}>Qty</label> : null}
                     <input
+                      id={`xfer-${line.key}-qty`}
+                      aria-label={idx === 0 ? undefined : `Qty, line ${idx + 1}`}
                       type="number"
                       step="0.001"
                       min="0.001"

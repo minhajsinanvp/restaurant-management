@@ -12,6 +12,7 @@ import {
   retryAllFailed,
   retryOutbox,
 } from "@/lib/pos/offline/outbox";
+import { waitingMap } from "@/lib/pos/offline/scopes";
 
 export function useOfflineStatus() {
   const [online, setOnline] = useState(true);
@@ -20,23 +21,31 @@ export function useOfflineStatus() {
   const [othersQueued, setOthersQueued] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [jobs, setJobs] = useState<OutboxRow[]>([]);
+  /** Pending job id → id of the earlier job it waits for (same order/bill/table). */
+  const [waiting, setWaiting] = useState<Map<number, number>>(() => new Map());
 
   const refresh = useCallback(async () => {
     setQueued(await pendingCount());
     setOthersQueued(await othersPendingCount());
-    setJobs(await listOutboxJobs());
+    const list = await listOutboxJobs();
+    setJobs(list);
+    setWaiting(waitingMap(list));
   }, []);
 
-  const runFlush = useCallback(async () => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    setSyncing(true);
-    try {
-      await flushOutbox();
-      await refresh();
-    } finally {
-      setSyncing(false);
-    }
-  }, [refresh]);
+  /** `force` skips the retry backoff (back online / Sync now / Retry). */
+  const runFlush = useCallback(
+    async (force = false) => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      setSyncing(true);
+      try {
+        await flushOutbox({ force });
+        await refresh();
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [refresh],
+  );
 
   const retryJob = useCallback(
     async (id: number) => {
@@ -67,7 +76,8 @@ export function useOfflineStatus() {
 
     const onOnline = () => {
       setOnline(true);
-      void runFlush();
+      // Jobs that failed only because the device was offline go now, not after backoff.
+      void runFlush(true);
     };
     const onOffline = () => setOnline(false);
     window.addEventListener("online", onOnline);
@@ -89,6 +99,7 @@ export function useOfflineStatus() {
     othersQueued,
     syncing,
     jobs,
+    waiting,
     refresh,
     runFlush,
     retryJob,

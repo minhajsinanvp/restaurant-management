@@ -360,7 +360,6 @@ export default function BranchesPage() {
                 placeholder="koramangala"
                 required
                 disabled={busy}
-                autoFocus
               />
             </div>
             <div className="field">
