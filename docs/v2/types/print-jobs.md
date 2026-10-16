@@ -7,7 +7,7 @@ Feature key: `hardware.print` (agent/device APIs). Enqueue from billing/orders e
 ## PrintJob
 
 ```
-PrintJobKind = "bill" | "kot" | "credit_note" | "z_report"
+PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick"
 PrintJobStatus = "pending" | "printing" | "printed" | "failed" | "cancelled"
 
 PrintJob {
@@ -23,9 +23,22 @@ PrintJob {
   error_message: string
   printed_at: datetime | null
   queued_at: datetime          # eligibility clock; reset on manual retry
+  station: UUID | null         # PrintStation this job routes to (null = unrouted, see Routing)
+  station_code: string         # "" when unrouted
+  station_name: string         # "" when unrouted
+  claimed_at: datetime | null  # when an agent poll took the job (pending → printing)
+  claimed_by: string           # agent_id that took it ("" for agents < 0.4.0)
   created_at / updated_at
 }
 ```
+
+### Claim on poll (exactly one printer per job)
+
+The agent poll **claims** what it returns: each job moves `pending → printing` with
+`claimed_at` / `claimed_by`, under `SELECT … FOR UPDATE SKIP LOCKED`. Two agents never get
+the same job, and a payload the server rewrites later (see receipt original, below) never
+races an agent that already holds the old copy. Agents ≥ 0.3.0 already ack `printing`
+first, so this needs no agent change.
 
 ### Timeout / no backlog dump
 
@@ -33,7 +46,10 @@ PrintJob {
 Tenant.print_job_timeout_seconds: int  # default 15; shop Admin can change (5–600)
 ```
 
-- Pending/printing jobs older than `queued_at + timeout` auto-**fail** (`Timed out after Ns waiting for printer`).
+- Pending jobs older than `queued_at + timeout` auto-**fail** (`Timed out after Ns waiting for printer`).
+- Claimed (`printing`) jobs fail after `claimed_at + max(timeout, 120 s)` (the agent has the
+  job in hand; failing it at 15 s would invite a second print). Unclaimed legacy `printing`
+  rows keep the old `queued_at + timeout` rule.
 - Agent `GET …/print-jobs/?status=pending` only returns **still-eligible** pending jobs (expire runs first).
 - When the printer comes back online, timed-out slips are **not** reprinted automatically.
 - Shop Admin → Printer: Failed (retry one / selected / all) + Completed; timeout setting.
@@ -41,6 +57,16 @@ Tenant.print_job_timeout_seconds: int  # default 15; shop Admin can change (5–
 ### BILL payload
 
 Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
+
+**Receipt original vs agent job** (receipt.md). An agent BILL job built at close carries
+`is_duplicate: false` (the "original job"). It blocks the browser original only while an
+agent holds or printed it: status `printed`, `printing`, or `failed` with `claimed_at` still
+set (claimed, then timed out without an ack — the slip may have printed). A `pending` or
+unclaimed `failed` job does **not** block: `POST …/receipt/print/` claims the original and,
+under the same lock, rewrites those jobs' payload to `is_duplicate: true`, so a late agent
+print or a staff retry prints DUPLICATE. An agent `failed` ack clears `claimed_at` (the
+agent says it did not print). Retrying a claimed-then-timed-out original also demotes it to
+DUPLICATE. Net: at most one original is ever issued.
 
 ### KOT payload
 
@@ -62,6 +88,11 @@ Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
 - Voiding a fired line (`preparing|ready|served`) → `cancel` KOT with that line.
   Cancelling an order → one `cancel` KOT with its fired lines. Pending lines never print.
 - All gated by `Tenant.print_kot_on_send`. Older payloads (no `kot_type`) print as a plain KOT.
+- **Per station** (Routing below): one KOT job per station with only that station's lines.
+  ADD-ON and CANCEL slips split the same way. `kot_seq` counts per (order, station), and
+  `kot_type` auto is per station (`addon` only when that station already got a non-cancel
+  KOT, or holds earlier fired lines of this order). With no stations it is per order, as before.
+- Extra keys: `station_code`, `station_name` (`""` when the shop has no stations).
 - Not yet: reduced quantity on a fired line (partial void) does not print a cancel KOT.
 
 ### CREDIT_NOTE payload
@@ -71,11 +102,84 @@ Same shape as receipt (`docs/v2/types/receipt.md`) — agent maps to ESC/POS.
 idempotent replay) and on `POST credit-notes/<id>/reprint/` (`is_duplicate: true`).
 Gated by `Tenant.print_bill_on_close`. `invoice_id` = the original bill.
 
+### DRAWER_KICK payload
+
+```
+{
+  reason: "cash_payment" | "no_sale"
+  pin: 0 | 1                  # 0 = drawer pin 2, 1 = pin 5 (ESC p m)
+  pulse_on_ms: 100, pulse_off_ms: 500   # agent sends ESC p m t1 t2 with t = ms / 2
+  invoice_number: string      # cash_payment only ("" for no_sale)
+  amount: "250.00"            # cash_payment only
+  note: string                # no_sale reason
+  by: string                  # staff display name
+  at_local: "07:45 PM"
+}
+```
+
+No paper: the agent only pulses the drawer (no cut). Never returned to agents older than
+0.4.0 (they would print "Unknown job kind"): the poll only includes `drawer_kick` when the
+agent lists it in `kinds=`.
+
+- Auto: a **live** cash payment (`POST billing/invoices/<id>/payments/`, method `cash`, not an
+  idempotent replay) enqueues one when the bill's branch has `cash_drawer_enabled`.
+  `client_uuid` = uuid5(payment id), so it is never doubled. A request with header
+  `X-Offline-Replay: 1` (outbox replay) does not kick — the drawer must not pop open
+  minutes later with nobody at the till.
+- Manual "no sale": `POST /print-jobs/drawer/open/` (below).
+
 ### Z_REPORT payload
 
 The immutable `ZReport.snapshot` (day-close.md) plus
 `local_times { opened_at, period_end, closed_at, generated_at }` (tenant TZ, printer-ready).
 Enqueued by `POST cashdesk/sessions/current/close/`. Gated by `Tenant.print_bill_on_close`.
+
+## PrintStation (kitchen / bar / receipt routing)
+
+```
+PrintStation {
+  id: UUID
+  branch_id: UUID, branch_name: string
+  code: slug (≤32)            # unique per branch; immutable after create (categories point at it)
+  name: string                # "Kitchen", "Bar", "Desserts", "Counter"
+  is_default_kitchen: bool    # KOT lines with no station land here (one per branch)
+  is_receipt: bool            # bills, credit notes, Z reports, drawer kicks (one per branch)
+  sort_order: int
+  agent_ids: UUID[]           # agents assigned to it
+}
+```
+
+Setting `is_default_kitchen` / `is_receipt` on one station clears it on the branch's others.
+A station may be both (one counter printer for bills and unassigned KOTs).
+
+`Category.print_station` / `MenuItem.print_station` hold a station **code** (catalog.md;
+`""` = inherit). Codes, not ids, so one menu routes in every branch: a branch resolves the
+code to its own station.
+
+### Routing (enqueue)
+
+| Job | Station |
+|---|---|
+| KOT line (new / add-on / cancel) | item `print_station` → category `print_station` → branch default kitchen → none |
+| bill, credit note, Z report, drawer kick | branch receipt station → none |
+
+Branch = order / invoice / Z report branch, else the shop's default branch. A code the branch
+has no station for falls back the same way. A shop with no stations gets `station = null`
+everywhere (exactly the old behaviour).
+
+### Routing (poll)
+
+Agent stations = admin-assigned stations if any, else the codes it declares (`stations=` on
+the poll, `stations` in config; resolved in its `branch` when given, else any branch).
+
+- Agent **with** stations → only jobs for those stations.
+- Agent **without** stations (incl. every agent < 0.4.0) → unrouted jobs plus jobs whose station
+  no *live* station agent serves (one that polled with its `agent_id` in the last 45 s).
+  A single-printer café therefore still gets everything; a counter agent next to a
+  kitchen agent no longer double-prints KOTs; and if the kitchen PC drops off, its KOTs fall
+  back to the catch-all agent instead of being lost.
+- Unrouted jobs never go to station agents. If every agent has stations, set a receipt station
+  (Admin → Printer warns about this).
 
 ## PrintAgent (presence / heartbeat)
 
@@ -91,8 +195,20 @@ PrintAgent {
   printer_status: string
   meta: object
   last_seen: datetime | null
+  last_poll_at: datetime | null      # last station-aware poll (agent ≥ 0.4.0)
   is_online: bool
+  station_ids: UUID[]                # admin-assigned (wins over declared)
+  stations: [{ id, code, name, branch_id }]   # effective stations (assigned, else declared)
+  declared_stations: string[]        # codes from the agent config
+  branch_code: string                # optional, from the agent config
+  routing: "stations" | "all"        # "all" = catch-all (no stations)
 }
+```
+
+## Branch print settings (cash drawer)
+
+```
+BranchPrintSettings { branch_id, branch_name, cash_drawer_enabled: bool (default false), drawer_pin: 0 | 1 }
 ```
 
 ## Tenant prefs (software)
@@ -109,30 +225,53 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
 
 ## API
 
-**Agent**
+**Agent** (`Authorization: PrintAgent <token>`; only these three)
 
-- `GET /api/v1/print-jobs/?status=pending` — only fresh pending (after expire)
-- `POST /api/v1/print-jobs/<id>/ack/`
-- `POST /api/v1/print-jobs/agent/heartbeat/` — also expires stale jobs
+- `GET /api/v1/print-jobs/?status=pending[&agent_id=&stations=kitchen,bar&branch=main&kinds=bill,kot,…,drawer_kick&limit=]`
+  — expires stale jobs, then **claims** and returns fresh pending jobs routed to this agent.
+  No `agent_id` = legacy catch-all; no `kinds` = every kind except `drawer_kick`.
+  `agent_id` also records `last_poll_at` and the declared stations/branch (creates the agent
+  row if the heartbeat has not yet).
+- `POST /api/v1/print-jobs/<id>/ack/` — `failed` clears `claimed_at`
+- `POST /api/v1/print-jobs/agent/heartbeat/` — also expires stale jobs; optional
+  `stations: string[]`, `branch: string`
 
 **Shop staff**
 
-- `GET /api/v1/print-jobs/?status=failed|printed|…`
+- `GET /api/v1/print-jobs/?status=failed|printed|…&kind=` (floor roles)
 - `POST /api/v1/print-jobs/<id>/retry/`
 - `POST /api/v1/print-jobs/retry/` — `{ ids?: UUID[] }` (omit = all failed, capped)
-- `GET|PATCH /api/v1/print-jobs/settings/` — `{ print_job_timeout_seconds }`
-- `GET /api/v1/print-jobs/agents/`
+- `GET|PATCH /api/v1/print-jobs/settings/` — GET any member; PATCH owner/manager.
+  `{ print_job_timeout_seconds, print_bill_on_close, print_kot_on_send, branches: BranchPrintSettings[] }`.
+  PATCH accepts `print_job_timeout_seconds` and/or `{ branch_id? (default branch), cash_drawer_enabled?, drawer_pin? }`
+  (drawer changes audited `print.settings.update`).
+- `GET /api/v1/print-jobs/agents/` (floor roles)
+- `PATCH /api/v1/print-jobs/agents/<id>/` — `{ station_ids: UUID[] }` (owner/manager; `[]` = catch-all).
+  Another shop's agent/station → 404 / 400.
+- `GET /api/v1/print-jobs/stations/` (floor roles) · `POST` (owner/manager)
+  `{ name, code?, branch_id?, is_default_kitchen?, is_receipt?, sort_order? }` — code defaults to a
+  slug of the name; duplicate code in the branch → 400.
+- `PATCH|DELETE /api/v1/print-jobs/stations/<id>/` (owner/manager). `code` and `branch_id` are
+  immutable. Delete leaves queued jobs unrouted (they fall to catch-all agents).
+- `POST /api/v1/print-jobs/drawer/open/` — `{ reason (≥ 3 chars), branch_id? }` (billing roles).
+  Needs `Approval.OPEN_DRAWER` (`open_drawer`, unbound) for non-managers → 403
+  `manager_approval_required`. 409 `cash_drawer_disabled` when the branch has the drawer off.
+  Enqueues a `drawer_kick` (`reason: "no_sale"`) and writes AuditLog `cash_drawer.open`
+  `{ reason, branch_id, print_job_id, approved_by }`. Branch = body, else `X-Branch-Id`, else default.
 
 ## Triggers
 
 - Invoice close / reprint → BILL if `print_bill_on_close`
 - Credit note issue / reprint → CREDIT_NOTE if `print_bill_on_close`
 - Day close (Z) → Z_REPORT if `print_bill_on_close`
-- Send kitchen → KOT (`new`/`addon`) if `print_kot_on_send`
-- Void fired line / cancel order → KOT `cancel` if `print_kot_on_send`
+- Send kitchen → KOT (`new`/`addon`) per station if `print_kot_on_send`
+- Void fired line / cancel order → KOT `cancel` per station if `print_kot_on_send`
+- Live cash payment → DRAWER_KICK if the branch has `cash_drawer_enabled`
+- Open drawer (no sale) → DRAWER_KICK
 
 Agents older than 0.3.0 print "Unknown job kind" for `credit_note` / `z_report`; update the
-cafe agent before relying on them.
+cafe agent before relying on them. Station routing needs agent 0.4.0 on station printers
+(older agents are catch-all); drawer kicks need 0.4.0 on the receipt printer.
 
 ## Agent
 

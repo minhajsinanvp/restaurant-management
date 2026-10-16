@@ -26,6 +26,7 @@ Role denied → `403 role_forbidden`. Waiter billing flag → `403 bill_forbidde
 | URL name | Path | Throttle (per IP) |
 |---|---|---|
 | health | `GET /health/` | — |
+| health-ready | `GET /health/ready/` (DB + Redis + migrations; 503 when not ready) | — |
 | auth-login | `POST /api/v1/auth/login/` | 10/min |
 | ops-login | `POST /api/v1/ops/login/` | 10/min |
 | public-shop-resolve | `GET /api/v1/public/shops/<slug>/` | — |

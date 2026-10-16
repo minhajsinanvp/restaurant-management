@@ -39,29 +39,29 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
 - **Deploy:** Docker Compose on a droplet, Caddy in front, GitLab CI to staging.
 - **Details:** [ARCHITECTURE.md](ARCHITECTURE.md), [CORE.md](CORE.md), contracts in `docs/v2/types/`.
 
-## 4. Status scorecard (updated 2026-10-14)
+## 4. Status scorecard (updated 2026-10-17)
 
 | Area | Built | Production-ready? |
 |---|---|---|
-| POS ordering / tables / takeaway / split bill / split pay | ✅ | 🟡 UX polish, tap targets, dialogs |
-| KDS | ✅ | 🟡 no sound alert, polling only |
+| POS ordering / tables / takeaway / split bill / split pay | ✅ | 🟢 48px targets, in-app dialogs, shortcuts, phone layout; 🟡 no table shift/merge |
+| KDS | ✅ | 🟢 chime + mute, forward-only bumps, visibility-aware polling |
 | Menu / variants / images | ✅ | 🟡 no HSN/SAC, no modifiers/add-ons |
 | Inventory, recipes, suppliers, PO, receive, transfer, waste | ✅ | 🟡 role checks missing |
 | Tables & reservations | ✅ | 🟡 secured (Phase 0) |
 | Staff, shifts, roles | ✅ | 🟢 role matrix + manager PIN |
 | Billing / invoice numbering | ✅ | 🟡 GST-compliant web receipt, gapless numbering, credit notes; thermal print agent still old layout |
 | Reports (day, CSV) | ✅ | 🟢 X/Z day close, blind cash count, refunds/net sales |
-| Offline POS | ✅ partial | 🔴 outbox bugs; server sync never applies; no PWA |
-| Printing | ✅ | 🟡 no station routing; web uses `window.print` |
+| Offline POS | ✅ | 🟢 replay-safe (`Idempotency-Key`), non-blocking outbox, PWA shell; 🟡 not yet field-proven |
+| Printing | ✅ | 🟢 station routing + cash drawer (agent 0.4.0); 🟡 Windows build untested on hardware, no Malayalam |
 | Multi-tenant security | ✅ | 🟢 tenant enforcement + isolation suite over every route |
-| Deploy / ops | ⚠️ | 🟡 prod compose + CI gates ready (not yet switched); no backups/monitoring |
+| Deploy / ops | ✅ | 🟡 deploy switched to prod compose, backups + restore drill, health/ready, Sentry-ready; needs droplet switch, Spaces, DSNs, uptime monitor |
 | Payments gateway (UPI QR / Razorpay) | ❌ | — |
 | Aggregators (Zomato/Swiggy) | ❌ | — |
 | CRM / loyalty / QR ordering | ❌ | — |
-| SaaS subscription billing | ❌ | — |
+| SaaS subscription billing | ❌ | 🟡 read-only mode on expiry exists (`tenant-lifecycle.md`) |
 | Legal pages (Privacy/ToS/Refund) | ❌ | — |
 
-**Overall:** feature coverage is strong, about **Standard-tier parity with Petpooja's core**. Security, compliance and ops hardening must happen before the first paying restaurant.
+**Overall:** about **parity with Petpooja's ₹12k Base plan** on dine-in billing, KOT/KDS, inventory and day close, and ahead on GST correctness, audit and offline. Phases 0–2 are done. What blocks a client handover is now product scope, not hardening: see Phase 3 and [audits/COMPETITIVE_2026-10-17.md](audits/COMPETITIVE_2026-10-17.md).
 
 ## 5. Production gap list (work queue)
 
@@ -97,31 +97,34 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [x] FE: Static UPI QR on the bill (`upi://pay?pa=&am=&tr=`).
 - [x] Print agent: ESC/POS thermal render of the GST bill, credit notes, Z reports, ADD-ON/CANCEL KOTs (agent 0.3.0; `print-agent.md`). Roll out 0.3.0 to cafés before relying on credit-note/Z printing.
 - [x] Product decisions (2026-10-14): KDS keeps tickets until lines are served regardless of bill status; discarding an open bill needs no PIN (audited) since numbers are assigned at close.
-- [ ] Follow-ups: forward-only KDS bumps; admin tabs listen for `storage` events after handoff; a pending agent BILL job doesn't block a web original; offline-queued qty decrease on a fired line → 403 on sync (outbox UI); mobile app must send approval binding fields; printer page labels for credit-note/Z jobs.
+- [x] Follow-ups (2026-10-17): ~~forward-only KDS bumps~~; ~~admin tabs listen for `storage` events after handoff~~; ~~a pending agent BILL job doesn't block a web original~~; ~~offline-queued qty decrease on a fired line~~ (blocked offline + clear sync error); ~~printer page labels for credit-note/Z jobs~~. **Still open:** mobile app (`meelmate-app`) must send approval binding fields, `Idempotency-Key` and `X-Offline-Replay` on replays.
 
 ### Phase 2: Reliability & ops (pilot weeks 1–4)
-- [ ] FE: PWA (manifest, icons, service worker caching the POS shell + menu). Test install on an Android tablet.
-- [ ] FE: Outbox hardening. ~~Recover stuck `syncing` rows~~, ~~flush lock~~, don't block the queue on one failure, ~~payments can't be dismissed silently~~. _(Stale-row replay bug fixed 2026-10-14; payments carry idempotency keys.)_
-- [ ] BE: Offline sync actually applies queued transactions (idempotent by `client_uuid`).
-- [ ] Ops: Automated `pg_dump` backups + tested restore. Sentry (FE+BE). Deep `/health/` (DB + Redis). Status page.
-- [x] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay). _(2026-10-14: `docs/v2/TESTING.md`, `scripts/ci/backend_checks.sh`, GitLab `lint`/`test` stages gate MR + deploy. Needs a Docker-executor runner. E2E not yet in CI. Clear the 29 jsx-a11y warnings, then make them errors.)_
-- [ ] Ops: web Dockerfile node:20 (EOL) → node:22; `npm audit` (8 issues); per-device auth tokens.
-- [ ] BE: Indexes on Invoice/Payment/Order/StockMovement (tenant, status, closed_at). Pagination on lists.
-- [ ] BE: Media via Caddy/S3 with upload size/type limits.
-- [ ] BE: Celery worker + beat. Trial expiry, suspended-tenant block, low-stock/notification jobs.
-- [ ] FE: `error.tsx` / `not-found.tsx`, friendly network errors (remove the "docker compose" text and the 127.0.0.1 fallback).
-- [ ] FE: POS ergonomics. 48px targets, in-app confirm dialogs, keyboard shortcuts, phone breakpoint, KDS sound alert.
-- [ ] Print: station routing (kitchen/bar), ~~KOT ADD-ON / CANCEL slips~~, cash drawer kick, Malayalam raster, notarised Mac app.
+- [x] FE: PWA (manifest, icons, service worker caching the POS shell). _(2026-10-17, `pwa.md`; verified offline reload on a production build. **Real Android tablet install still to test.**)_
+- [x] FE: Outbox hardening: one failure only holds jobs on the same order/invoice/table; retry vs staff-action classes with backoff. _(2026-10-17, `offline.md`.)_
+- [x] BE: Offline sync applies safely: every POS mutation is idempotent by `Idempotency-Key` (= outbox `client_uuid`) on the real endpoints. _(2026-10-17; `/sync/transactions/` stays a ledger for the RN app.)_
+- [x] Ops: Automated `pg_dump` backups + tested restore (`scripts/ops/`, weekly drill). Sentry (FE+BE, env-gated). `/health/ready/` (DB + Redis + migrations). Status page = external uptime monitor on `/health/ready/` (`docs/v2/OPS.md`). _(Needs Spaces bucket, DSNs and a monitor account.)_
+- [x] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay). _(2026-10-14: `docs/v2/TESTING.md`, `scripts/ci/backend_checks.sh`, GitLab `lint`/`test` stages gate MR + deploy. Needs a Docker-executor runner. E2E not yet in CI. 2026-10-17: jsx-a11y warnings cleared and promoted to errors.)_
+- [x] Ops: web Dockerfile node:22 (non-root); `npm audit` non-breaking fixes (remaining: postcss inside Next → Next 16; lint-only tooling); per-device auth tokens (`core.AuthToken`, `auth.md`).
+- [x] BE: Indexes on Invoice/Payment/Order/OrderLine/StockMovement (built concurrently). Opt-in pagination + caps (`api-envelope.md`).
+- [x] BE: Media via Caddy (`deploy/Caddyfile.example`, Django stops serving media in prod) with upload size/type limits (Pillow-verified). _(S3 media later.)_
+- [x] BE: Celery worker + beat. Trial expiry, suspended/expired tenant enforcement (`tenant-lifecycle.md`), low-stock digest, token/idempotency purge.
+- [x] FE: `error.tsx` / `not-found.tsx` per surface, friendly network and account-state errors.
+- [x] FE: POS ergonomics. 48px targets, in-app confirm dialogs, keyboard shortcuts, phone breakpoint, KDS sound alert.
+- [x] Print: station routing (kitchen/bar), ~~KOT ADD-ON / CANCEL slips~~, cash drawer kick (auto + PIN no-sale). _(Moved to Phase 3: Malayalam raster, notarised Mac app, CANCEL slip for partial qty void, one agent → several printers.)_
+- [ ] Ops follow-ups: one-time droplet switch (`OPS.md` §2), re-run the broken-migration deploy drill, Spaces + Sentry DSNs + uptime monitor, Playwright e2e in CI, non-root API container.
 
-### Phase 3: Growth features (within 3 months)
-- [ ] Marketing site: SEO (OG, sitemap, robots, favicon, `next/image`). **Privacy, Terms (with DPA), Refund, Contact, Pricing, About pages** (needed for Razorpay).
-- [ ] Payments: Razorpay dynamic UPI QR + webhooks + settlement reconciliation. One EDC (Razorpay POS / Pine Labs).
-- [ ] Aggregators: Swiggy/Zomato via UrbanPiper. Sec 9(5) "tax paid by ECO" tagging, commission tracking.
-- [ ] CRM: customer phone/name on bill with DPDP consent, opt-out/erasure, WhatsApp e-bill.
-- [ ] SaaS billing: tenant subscription page + Razorpay subscriptions. Read-only mode on expiry.
-- [ ] Menu modifiers/add-ons. QR table menu / self-order.
-- [ ] i18n (next-intl): Malayalam first, then Hindi. Malayalam raster printing.
-- [ ] Code health: split the 1,731-line ticket page, unify the 4 API clients, delete legacy `pos/ kds/ admin/`.
+### Phase 3: Client handover + growth (order from [audits/COMPETITIVE_2026-10-17.md](audits/COMPETITIVE_2026-10-17.md))
+Start the slow external steps now: entity/D-U-N-S, UrbanPiper partner email, Meta business verification, lawyer review of legal pages.
+- [ ] 1. **Run the floor** (handover blocker): menu modifier/add-on groups (priced, on KOT, optional recipe deduction) + preset kitchen notes; table shift/merge/move lines; NC/complimentary + item discount with reason + PIN; packing charge; takeaway tokens. Split the ticket page as part of it.
+- [ ] 2. **Print anywhere** (handover blocker): Windows agent build + installer tested on hardware, LAN-first setup, certified hardware kit; CANCEL slip for partial qty void.
+- [ ] 3. **Month-end for the accountant** (legal): sales + credit-note registers, GST by rate, HSN B2B/B2C (Table 12), documents issued (Table 13), GSTR-1 CSVs; then Tally XML export.
+- [ ] 4. **Channels** (legal if the client uses aggregators): order channels, per-channel prices, Sec 9(5) ECO orders off the tax-invoice series, commission/payout, Table 14(b). Model on UrbanPiper data.
+- [ ] 5. **Launch kit:** Privacy, Terms (with DPA), Refund, Contact, Pricing, About; SEO basics; bulk menu/stock import + receipt logo; owner 2FA; support runbook.
+- [ ] 6. **Customer & e-bill:** DPDP consent capture, signed receipt link, `wa.me` share, phone/delivery orders; automatic WhatsApp once Meta/BSP is ready.
+- [ ] 7. **Money in:** opt-in Razorpay dynamic UPI QR + webhooks + settlement; MeelMate subscriptions (read-only mode already exists).
+- [ ] 8. **Grow:** UrbanPiper live, Malayalam POS/KDS + raster KOTs, reports v3 + owner daily summary, food cost/P&L, view-only QR menu (FSSAI fields).
+- [ ] Code health: unify the 4 API clients, delete legacy `pos/ kds/ admin/`, notarised Mac agent (Apple developer account).
 
 ### Phase 4: Enterprise (later)
 Central kitchen, multi-branch consolidation, HR/biometric (with consent), e-invoice IRP for B2B, direct aggregator APIs, ONDC, Tally export, SOC 2 / ISO 27001, multi-currency/VAT.

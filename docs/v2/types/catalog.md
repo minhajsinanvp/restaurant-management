@@ -15,6 +15,7 @@ Category {
   sort_order: int           # lower = first
   is_active: bool
   image_url: string | null  # absolute URL when set; optional decorative art
+  print_station: string     # PrintStation code for KOT routing ("" = branch default kitchen) — print-jobs.md
   created_at: datetime
   updated_at: datetime
 }
@@ -22,7 +23,11 @@ Category {
 
 Category image is **optional**. Guest menu may show it as a category tile; admin/POS never require it.
 Storage: local `MEDIA_ROOT` for now (`catalog/<tenant_id>/categories/<id>.<ext>`).
-Allowed uploads: JPEG / PNG / WebP / GIF, max 2 MiB.
+Allowed uploads: **JPEG / PNG / WebP only**, max 2 MiB (`CATALOG_IMAGE_MAX_BYTES`), ≤ 25 MP
+(`CATALOG_IMAGE_MAX_PIXELS`). The real format is checked with Pillow (`apps/catalog/uploads.py`),
+not the extension or content type; SVG, GIF, HTML-renamed-to-.png and corrupt files → 400
+`validation_error` with a clear `message` (e.g. "Image must be a JPEG, PNG or WebP file.",
+"Image must be 2 MB or smaller."). Stored under the detected format's extension.
 Default Kerala / sample seed attaches bundled PNGs from `apps/core/seed_assets/categories/` when a category has no image yet (idempotent).
 
 ## MenuItem
@@ -42,12 +47,13 @@ MenuItem {
   is_active: bool
   sort_order: int
   image_url: string | null  # absolute URL when set; optional dish photo
+  print_station: string     # station code override ("" = use the category's) — print-jobs.md
   created_at: datetime
   updated_at: datetime
 }
 ```
 
-Item image is **optional** (same rules as category: JPEG/PNG/WebP/GIF ≤2 MiB).
+Item image is **optional** (same rules as category: JPEG/PNG/WebP ≤2 MiB, Pillow-verified).
 Path: `catalog/<tenant_id>/items/<id>.<ext>`.
 Default Kerala seed attaches bundled PNGs from `apps/core/seed_assets/menu-items/` when an item has no image yet (idempotent). Only dishes with approved sample art are seeded; dropped slugs are soft-deactivated on re-seed.
 
@@ -75,7 +81,9 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 
 - `GET  /api/v1/catalog/categories/` — list (header `X-Tenant-Slug`)
 - `POST /api/v1/catalog/categories/` — create (auth + tenant)
-- `PATCH /api/v1/catalog/categories/<id>/` — update name / sort_order / is_active
+- `PATCH /api/v1/catalog/categories/<id>/` — update name / sort_order / is_active / print_station
+  (`POST` also takes `print_station`; items take it on create/PATCH too. Slug format only — a code with no
+  matching station in the order's branch falls back to the default kitchen station.)
 - `DELETE /api/v1/catalog/categories/<id>/` — soft-deactivate (`is_active=false`)
 - `POST /api/v1/catalog/categories/<id>/image/` — multipart field `image` (auth); replaces prior file
 - `DELETE /api/v1/catalog/categories/<id>/image/` — clear image (auth)

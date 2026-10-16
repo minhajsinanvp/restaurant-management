@@ -4,12 +4,83 @@ Shared login for POS / admin / KDS.
 
 ## Endpoints
 
-- `POST /api/v1/auth/login/` — `{ username | email, password }` + tenant via `X-Tenant-Slug` **or** Host `{slug}.meelmate.in` → `{ token, user }`
-- `POST /api/v1/auth/logout/` — deletes caller token
-- `GET /api/v1/auth/me/` — `{ user, tenant, features }`
+- `POST /api/v1/auth/login/` — `{ username | email, password, device_name? }` + tenant via `X-Tenant-Slug` **or** Host `{slug}.meelmate.in` → `{ token, user }` (new token per device; other devices stay signed in). Suspended shop + valid credentials → 403 `tenant_suspended` (see `tenant-lifecycle.md`).
+- `POST /api/v1/auth/logout/` — revokes **only the calling device's** token
+- `POST /api/v1/auth/logout-all/` — revokes every token of the caller (all devices) → `{ logged_out: true, revoked: int }`
+- `GET /api/v1/auth/me/` — `{ user, tenant, features, access }` (`access` in `tenant-lifecycle.md`)
 - `POST /api/v1/auth/password/` — self-serve change password
+- `GET /api/v1/auth/devices/` · `DELETE /api/v1/auth/devices/<id>/` — my signed-in devices (see below)
+- `GET|DELETE /api/v1/staff/<user_id>/devices/` · `DELETE /api/v1/staff/<user_id>/devices/<id>/` — owner/manager view/revoke a staff member's devices
 - `POST /api/v1/auth/handoff/` — signed-in staff → one-time handoff code (see below)
 - `POST /api/v1/auth/handoff/redeem/` — **public**, throttled → `{ token, user }` (see below)
+
+## Per-device tokens (session hardening)
+
+Header unchanged: `Authorization: Token <key>` (40 hex chars). Model `core.AuthToken`
+(`apps/core/models.py`), auth class `apps.core.authentication.ExpiringTokenAuthentication`.
+
+```
+AuthToken {
+  id: UUID
+  user → User (many tokens per user)
+  digest: sha256(key) hex, unique      # the raw key is never stored; shown once at login
+  key_prefix: first 8 chars            # support/admin only, never returned by the API
+  device_label: str(128)               # login body `device_name`, else derived from User-Agent
+  user_agent: str(256)
+  created_at, last_used_at (nullable), expires_at (nullable = never)
+}
+```
+
+Rules:
+
+- **Login / handoff redeem / password change / ops preview** each mint a new token
+  (`issue_token`). Other devices are untouched. `device_name` (optional, ≤ 128 chars, control
+  chars stripped) labels the device; without it the label comes from the User-Agent
+  (e.g. "Chrome on Android", "MeelMate app on Android"), else "Unknown device".
+- **TTL:** `expires_at = created_at + AUTH_TOKEN_TTL_DAYS` (settings, default 30; `0`/`None` = no
+  expiry). A token is expired when `expires_at <= now` **or** it is older than the *current* TTL
+  (so lowering the setting takes effect at once). Expired → **401** `"Token expired. Please sign
+  in again."` and the row is deleted. Not sliding: a token never outlives its TTL.
+- **last_used_at** is written at most every `AUTH_TOKEN_TOUCH_SECONDS` (default 300) per token
+  (single `UPDATE`, no write on most requests).
+- **Cap:** at most `AUTH_TOKENS_MAX_PER_USER` (default 20) live tokens per user; minting one more
+  revokes the least-recently-used.
+- **Revocation:** logout → current token; logout-all → all; password change (self, owner reset,
+  ops owner reset, Django admin) or **deactivating** a user → all tokens of that user
+  (`User.save` hook, so every path is covered). Shop suspension does **not** revoke tokens.
+- **Migration:** existing `rest_framework.authtoken` keys were copied into `AuthToken`
+  (`core.0017`), so signed-in devices keep working with the same key. A legacy key that has no
+  copy yet (e.g. minted by an old worker during a rolling deploy) is upgraded on first use. Every
+  revocation also deletes the user's legacy rows. Legacy rows past the TTL are purged by the
+  nightly task.
+- Print-agent `PrintAgent <shop token>` and ops/superadmin tokens are unchanged (ops login uses
+  the same `AuthToken`).
+
+### My devices
+
+```
+GET /auth/devices/                       # auth: any signed-in staff (IsAuthenticatedUser)
+200 → [{ id, device_label, created_at, last_used_at, expires_at, current: bool }]   # newest first, live only
+
+DELETE /auth/devices/<id>/               # revoke one of my own devices (may be the current one)
+200 → { revoked: true, current: bool } · 404 not_found (not mine / unknown)
+
+POST /auth/logout-all/
+200 → { logged_out: true, revoked: int }
+```
+
+### Staff devices (owner / manager)
+
+```
+GET    /staff/<user_id>/devices/                 # Cap.STAFF_MANAGE
+DELETE /staff/<user_id>/devices/                 # revoke all → { revoked: int }
+DELETE /staff/<user_id>/devices/<device_id>/     # revoke one → { revoked: true }
+404 not_found (user not in this shop / device not that user's) · 403 role_forbidden
+```
+
+Hierarchy (same as staff password reset): owners manage everyone in the shop; managers manage
+cashier / waiter / kitchen / staff only (not owners, not other managers). Audit:
+`auth.logout_all`, `auth.device.revoked`, `staff.devices.revoked`.
 
 ## Change password (self-serve)
 
@@ -22,7 +93,7 @@ Rules:
 - Auth required
 - `current_password` must match
 - `new_password` ≠ `current_password`
-- Deletes all tokens for user, issues **new** token (other devices kicked)
+- Revokes **all** tokens of the user (every device), issues a **new** token for this device
 - Response: `{ token, user }` — client must store new token
 
 Owner reset of *other* users: `POST /staff/<id>/password/` (see `staff.md`).

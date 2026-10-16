@@ -21,7 +21,7 @@
 - Base path: `/api/v1/`
 - Envelope: see `docs/v2/types/api-envelope.md`
 - Health: `/health/` and later per-module `/health/<module>/`
-- **AuthN:** `apps.core.authentication.ExpiringTokenAuthentication` (DRF Token + `AUTH_TOKEN_TTL_DAYS`, default 30; expired → 401 + token deleted; mint via `issue_token()`). The `PrintAgent <token>` scheme is NOT a default authenticator — only `print-jobs/` list, `<id>/ack/`, `agent/heartbeat/` accept it.
+- **AuthN:** `apps.core.authentication.ExpiringTokenAuthentication` over per-device `core.AuthToken` (sha256 digest, device label, `last_used_at`, `expires_at` from `AUTH_TOKEN_TTL_DAYS`, default 30; ≤ 20 per user; legacy DRF keys upgrade on first use; mint via `issue_token()`). Logout is per device; `/auth/logout-all/`, `/auth/devices/`, `/staff/<id>/devices/`. The `PrintAgent <token>` scheme is NOT a default authenticator — only `print-jobs/` list, `<id>/ack/`, `agent/heartbeat/` accept it.
 - **AuthZ (Phase 0):** default permission `apps.core.permissions.IsTenantMember` (tenant resolved, active real `User`, `user.tenant_id == request.tenant.id`, never the print agent). Views add roles with `tenant_permission(read=Cap.X, write=Cap.Y)`; the role → capability table lives only in `apps/core/roles.py` (contract `docs/v2/types/pos-permissions.md`). Public allowlist = `PUBLIC_ENDPOINTS` (health, auth-login, ops-login, public-shop-resolve, public-enquiry-create). Ops views: `IsPlatformSuperuser`.
 - Errors: 401 `not_authenticated`/`authentication_failed`, 400 `tenant_required`, 403 `tenant_mismatch`/`role_forbidden`/`staff_required`/`bill_forbidden`, 429 `throttled`.
 - Throttles (`apps/core/throttling.py`, per IP, `MEELMATE_THROTTLE_RATES`): login 10/min, ops login 10/min, public enquiry 5/min. Tests clear the cache per test (`config/test_runner.py`).
@@ -191,3 +191,18 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - **Audit** — `audit_request` helper; `GET /audit/logs/`; Admin `/admin/audit`; types `audit.md`
 - **Cashdesk** — `apps/cashdesk`: CashSession, CashMovement, Z reports; `/cashdesk/…`; POS `/pos/day`, Admin `/admin/day-close`; types `day-close.md`
 - **Handoff** — `apps/core/handoff.py`, `/auth/handoff/` + `/redeem/`; web `lib/handoff.ts`
+
+## Phase 2 modules (2026-10-17)
+
+- **Replay-safe mutations** — `apps/sync/idempotency.py` `@idempotent` (below `@api_view`): `Idempotency-Key` header → `IdempotencyRecord` stored with the mutation, 2xx replayed (`meta.replayed`), mismatch → 409 `idempotency_conflict`. On orders/billing POS mutations; payments keep their own key. Types `offline.md`
+- **Outbox** — `web/src/lib/pos/offline/` `scopes.ts` (per order/invoice/table dependency chains), `failure.ts` (retry vs staff-action classes, backoff 10 s→5 min); replays send `Idempotency-Key` + `X-Offline-Replay: 1`
+- **Tenant lifecycle** — `apps/core/lifecycle.py` inside the default permission: 403 `tenant_suspended`, read-only 403 `subscription_expired` with an allowlist; `auth/me.access`. Types `tenant-lifecycle.md`
+- **Pagination** — `apps/core/pagination.py`: opt-in `?limit=&offset=` (≤ 200) → `meta.pagination`; capped histories. Types `api-envelope.md`
+- **Celery beat** — `config/celery.py`: `expire_trials` (hourly), token + idempotency purge (daily), `low_stock_digest` (hourly, per-shop local hour)
+- **Upload validation** — `apps/catalog/uploads.py` (Pillow-verified JPEG/PNG/WebP, size + pixel caps)
+- **Print stations & drawer** — `PrintStation` per branch; `print_station` code on Category/MenuItem; KOT split per station; poll claims jobs (`SKIP LOCKED`); `drawer_kick` job (auto on live cash payment, manual no-sale with `Approval.OPEN_DRAWER`); print agent 0.4.0. Types `print-jobs.md`, `print-agent.md`
+- **KDS** — forward-only bumps (manager one-step recall, audited `order.line.recall`); Web Audio chime + mute; visibility-aware polling (`lib/ui/usePolling.ts`)
+- **POS UX** — 48px targets, in-app dialogs (`lib/ui/useConfirmDialog.tsx`, no `window.confirm`), shortcuts (`lib/ui/shortcuts.ts`), ≤ 860px dock / ≤ 480px phone layout. Types `pos.md`, `kds.md`
+- **PWA** — `app/manifest.ts`, hand-written `public/sw.js` (shell + static only, never API), update toast; error/not-found pages per surface; optional Sentry (`lib/monitoring/`). Types `pwa.md`
+- **Ops** — `/health/` (live) + `/health/ready/` (DB, Redis, migrations); backups/restore drill; worker + beat services. Runbook `docs/v2/OPS.md`
+

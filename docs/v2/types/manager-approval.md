@@ -5,7 +5,7 @@ Sensitive floor actions need an owner/manager. Owners/managers acting themselves
 Code: `backend/apps/core/approvals.py`.
 
 ## Actions (`Approval.*`)
-`void_line` · `cancel_order` · `discount` · `service_charge_remove` · `discard_invoice` · `refund` · `reprint` · `no_charge` · `price_override` · `cash_variance`
+`void_line` · `cancel_order` · `discount` · `service_charge_remove` · `discard_invoice` · `refund` · `reprint` · `no_charge` · `price_override` · `cash_variance` · `open_drawer`
 
 ## Set own PIN (owner/manager)
 `POST /api/v1/auth/manager-pin/` `{ "pin": "4321", "current_password": "…" }` → `{ pin_set: true }`
@@ -57,6 +57,7 @@ record_audit(action="invoice.refund", actor=request.user, payload={"approved_by"
 | `refund` | `POST /billing/invoices/<id>/credit-notes/` | Always (non-managers). Checked after the note is computed, so the real total is compared; a 403 rolls the note back. | `object_id` = invoice id, `amount` ≥ credit-note total |
 | `reprint` | `POST /billing/invoices/<id>/reprint/`, `POST /billing/credit-notes/<id>/reprint/` | Always (non-managers) | `object_id` = invoice / credit-note id |
 | `cash_variance` | `POST /cashdesk/sessions/current/close/` | \|variance\| > threshold (day-close.md) | `object_id` = cash session id (enforced; a token for another session → 403) |
+| `open_drawer` | `POST /print-jobs/drawer/open/` `{reason}` | Always (non-managers) — manual "no sale" drawer open; audited `cash_drawer.open` (print-jobs.md) | none (token bound to shop + user + action) |
 | `no_charge` | — | No NC/complimentary flow exists yet | — |
 
 ## Receipt original vs DUPLICATE

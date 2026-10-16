@@ -869,3 +869,48 @@
 - [CODE_FACT] `formatCurrency` moved from `lib/receipt.ts` to `lib/money.ts` (+ `currencySymbol` for field labels). `dayReport.formatMoney` no longer hardcodes `₹` (it also gains digit grouping, e.g. `₹1,23,456.50`). Admin menu/receive/purchase-orders/waste use it. No `₹` literals remain in `web/src` outside comments.
 - [WORKAROUND] Local verification: port 8000 on 127.0.0.1 was held by another project's runserver (`~/Projects/ila-foundation`), so the API was also published on 8001 through a scratch compose override and `.claude/launch.json` `web-dev` runs `next dev` with `NEXT_PUBLIC_API_BASE=http://localhost:8001/api/v1`.
 - Open: reservation `datetime-local` inputs still read and write in the device timezone (fine while devices are set to the shop's timezone).
+
+## 2026-10-17 — Phase 2: reliability, ops, POS ergonomics, printing (6 parallel agents)
+
+Offline sync
+- [DECISION] Replay safety = `Idempotency-Key` header (= outbox `client_uuid`). `apps.sync.idempotency.idempotent` stores `IdempotencyRecord` in the same transaction as the mutation; only 2xx stored; replay returns the stored body with `meta.replayed` + `Idempotent-Replayed: true`; same key with another body/user → 409 `idempotency_conflict`. Payments keep their own `idempotency_key` (lenient replay contract).
+- [CODE_FACT] The decorator must sit below `@api_view` (else `request.user` isn't token-authenticated and permissions haven't run). Concurrent same-key requests serialise on the unique index (savepoint insert, `IntegrityError` → `SELECT … FOR UPDATE`).
+- [CODE_FACT] Every custom request header must be in `CORS_ALLOW_HEADERS` (`idempotency-key`, `x-offline-replay`), or the browser preflight fails and the POS treats the call as offline.
+- [DECISION] Outbox failure classes: 401 → pending + stop; network/408/425/429/5xx/non-JSON → backoff 10 s ×2 up to 5 min; other 4xx → `error` with reason + next step. A stuck job holds only jobs sharing an order/invoice/provisional id/table; `mutateOrQueue` on `/orders/lines/<id>/…` must pass `scope: <order id>`. `tenant_suspended`/`subscription_expired` show the account message and "Don't dismiss".
+- [DECISION] `/sync/transactions/` stays a store-only ledger for the RN app; the web outbox no longer posts to it. Retention via `purge_old_idempotency_records(days)` (daily beat).
+
+Backend platform
+- [DECISION] Per-device `core.AuthToken` (sha256 digest, label, throttled `last_used_at`, `expires_at`, 20/user). `core.0017` copies DRF keys so signed-in devices survive the deploy (verified: an existing browser admin session kept working). Password change / deactivation revokes all tokens via a `User.save` hook.
+- [DECISION] Tenant lifecycle in the default permission: 403 `tenant_suspended` (only logout + `auth/me`), 403 `subscription_expired` read-only with an allowlist (logout, password, day close, print/reprint, drawer, clock-out). Contract `tenant-lifecycle.md`.
+- [WORKAROUND] The local `democafe` trial had lapsed (2026-09-20), so the new rule made it read-only and broke the demo/e2e flow. `bootstrap_pos_demo` now extends a lapsed demo trial by `DEFAULT_TRIAL_DAYS`.
+- [DECISION] Pagination opt-in `?limit=&offset=` (≤ 200) → `meta.pagination`; `data` stays an array; unbounded histories capped; `/orders/?active=1` never capped.
+- [CODE_FACT] Hot indexes via `AddIndexConcurrently` (`atomic=False`), incl. expression index `COALESCE(closed_at, created_at)` for bill history. `kds_queue` rewritten (3.5 s → ~90 ms at 600k orders).
+- [CODE_FACT] Beat schedule in `config/celery.py`; catalog images verified by Pillow (JPEG/PNG/WebP only; GIF/SVG rejected).
+
+POS / KDS
+- [DECISION] KDS bumps forward-only; owner/manager may recall one step from ready/served (never to `pending`), audited `order.line.recall`; status read under `select_for_update`.
+- [DECISION] POS shortcuts: `/` search, F2 KOT, F4 bill, F8 pay/close, F9 takeaway, `?`/F1 help (`POS_SHORTCUT_HELP`). No `window.confirm`/`prompt` left (`useConfirmDialog`). jsx-a11y recommended rules are errors.
+- [DECISION] Offline, reducing/voiding a fired line is blocked (PIN can't be replayed), not queued.
+- [CODE_FACT] `usePolling`: first load always runs (even in a hidden tab — found in browser testing: the floor stuck on "Loading floor…" when opened in a background pane); repeats pause (floor) or slow (KDS 15 s) while hidden.
+- [WORKAROUND] Vitest needs `oxc.jsx.runtime = "automatic"` (tsconfig `jsx: preserve`); component tests use `tests/unit/renderHelpers.ts`.
+
+Printing
+- [DECISION] KOT routing by station **code** on Category/MenuItem, resolved per branch (item → category → default kitchen → unrouted). Agents without stations (incl. pre-0.4.0) get unrouted jobs and jobs no live station agent serves.
+- [DECISION] Poll claims jobs (`FOR UPDATE SKIP LOCKED`); exactly one receipt original per bill (pending/failed-untaken agent jobs are rewritten to DUPLICATE when the web claims the original).
+- [DECISION] `drawer_kick` only to agents listing it in `kinds=` (0.4.0+); auto on live cash payments when `cash_drawer_enabled`; skipped on idempotent replays and `X-Offline-Replay: 1`; manual no-sale needs `Approval.OPEN_DRAWER` + AuditLog `cash_drawer.open`. Button on `/pos/day`.
+
+Frontend platform
+- [DECISION] PWA via hand-written `public/sw.js?v=<BUILD_ID>` (no Workbox), pos/kds layouts, production only; never caches API, Authorization, cross-origin, `/media`, RSC. Unvisited dynamic POS URLs get `/offline.html`. Kill switch `NEXT_PUBLIC_DISABLE_SW=1`. One root manifest (Next overrides nested ones) → KDS via manifest shortcut.
+- [DECISION] Frontend Sentry = ~3 KB lazy envelope sender (no `@sentry/*`), scrubbed, off unless `NEXT_PUBLIC_SENTRY_DSN`.
+- [CODE_FACT] Session hooks follow other tabs via `lib/sessionSync.ts` (150 ms batching). Next 15.5.28; remaining audit items are postcss-in-Next (needs Next 16) and lint-only tooling.
+
+Ops
+- [CODE_FACT] `/health/` is liveness only (no DB) and answers GET + HEAD (DRF `api_view(["GET"])` gave 405 to `curl -I`). `/health/ready/` (`apps/core/health.py`) checks DB, Redis, migrations; 503 `not_ready`; reports `release`; public.
+- [CODE_FACT] `envelope_exception_handler` used to turn unhandled DRF exceptions into 500s without logging them (nothing reached logs or Sentry); it now logs `unhandled_api_exception`.
+- [DECISION] Backend Sentry (`config/sentry.py`) off unless `SENTRY_DSN`; no PII, no request bodies, no locals; scrubs pin/password/token/approval/code; tags request_id, tenant, branch.
+- [DECISION] Backups + weekly restore drill in the prod `backup` service (`scripts/ops/`). Restoring over the live DB never drops it (restore aside, swap names). Verified on the dev Postgres into scratch DBs.
+- [WORKAROUND] `docker compose up -d` replaces running dependents before a `service_completed_successfully` one-shot runs, so a failing gated `migrate` means downtime → `deploy_staging.sh` runs `compose run --rm migrate` before `up`. Rollback: `DEPLOY_REF=<sha>` or re-run an old GitLab deploy job (migrations are not reversed).
+- [WORKAROUND] Caddy: several `?Header` defaults in one `header {}` block apply only when all are missing → one directive per header.
+- [WORKAROUND] Tests that provision a tenant copied the ~8 MB demo menu images into `backend/media/catalog/<tenant_id>/` on every run: 8,098 orphan folders / 67 GB on the dev machine, disk at 99%, and Docker Desktop stopped. `MeelmateTestRunner` now uses a temporary `MEDIA_ROOT` and deletes it.
+
+Verification (lead): backend 425 tests OK; web typecheck/lint (0 warnings)/223 unit tests/production build; browser on the production build: legacy admin token upgraded, read-only mode message on a lapsed trial, SW update toast, floor → item (keyboard) → F2 KOT → F4 bill (CGST/SGST 2.5%) → F8 cash → tax invoice 2627-0046 in IST, idempotency records stored for every step, KDS chime controls + forward-only, printer stations CRUD + in-app confirm, phone layout without horizontal scroll.

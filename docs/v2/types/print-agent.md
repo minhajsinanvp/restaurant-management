@@ -26,7 +26,7 @@ POS / API
 
 | Layer | Stays stable | Changes per hardware |
 |---|---|---|
-| `PrintJob` payload (bill / kot / credit_note / z_report JSON) | yes | no |
+| `PrintJob` payload (bill / kot / credit_note / z_report / drawer_kick JSON) | yes | no |
 | ESC/POS layout (`render.py`) | 58 mm (32 cols) + 80 mm (48 cols, Font A) | Star/ZPL later |
 | Profile (USB ids, BT port/baud, cut, cols) | Food Chow lab defaults | new yaml / named profile |
 | Transport (`usb` / `bluetooth` / `auto` / `dry-run`) | interface | OS serial path |
@@ -43,7 +43,31 @@ protocol: ESC/POS
 bluetooth: SPP /dev/cu.BlueToothPrinter baud 9600, PIN 1234
 ```
 
-## Rendering (agent 0.3.0)
+## Stations, claim and drawer (agent 0.4.0)
+
+- **Poll** `GET /print-jobs/?status=pending&agent_id=<id>&stations=<codes>&branch=<code>&kinds=bill,kot,credit_note,z_report[,drawer_kick]`.
+  The server **claims** what it returns (`pending → printing`), so two agents never print the same
+  job. The agent still acks `printing` → `printed` / `failed` as before.
+- **Stations** (`stations:` in config, or assigned in Admin → Printer, which wins): the agent only
+  gets jobs for those stations. Empty = catch-all: every unrouted job plus stations no live
+  station agent serves (single-printer cafés need no change). See print-jobs.md § Routing.
+- **Heartbeat** also sends `stations` + `branch` so Admin shows what the agent declares.
+- **Drawer kick** (`kind: drawer_kick`): only `ESC @` + `ESC p m t1 t2` (m 0 = pin 2, 1 = pin 5;
+  t = ms / 2, clamped 1..255). No paper, no cut. Asked for only when `cash_drawer: true`
+  (default) — set `false` on printers without a drawer cable.
+- **Older agents** (< 0.4.0) keep working: they poll without `agent_id` (catch-all), never get
+  `drawer_kick` jobs, and print station KOTs without the station header.
+
+```yaml
+stations: [bar]        # codes from Admin → Printer → Stations; [] = everything else
+branch: ""             # optional branch code (multi-branch shops)
+cash_drawer: true      # drawer cable on this printer
+kot_layout:            # per station; "default" applies to all
+  default: {show_station: true, big_items: false, show_seat: true, show_notes: true, copies: 1}
+  kitchen: {big_items: true}
+```
+
+## Rendering (agent 0.4.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
 bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server values**
@@ -54,7 +78,8 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 | `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %), subtotal, discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
 | `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales, GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
-| `kot` | ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`), seat, kitchen note, reason |
+| `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), seat (`show_seat`), kitchen note (`show_notes`), reason; `copies` 1–3 |
+| `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
 
 - **Columns:** 58 mm = 32, 80 mm = 48 (`paper:` in config; `cols:` overrides, e.g. 42).
   Every line is wrapped/padded to fit (tests assert it).
@@ -75,7 +100,9 @@ python -m meelmate_print.preview payload.json --width 80 --escpos out.bin   # ra
 ```
 
 Accepts a full PrintJob, an API envelope (`{"data": …}`) or a bare payload (kind guessed,
-or `--kind bill|kot|credit_note|z_report`). Works in the built binary too.
+or `--kind bill|kot|credit_note|z_report|drawer_kick`). Works in the built binary too.
+`--config config.yaml` (or the agent's own config with `python -m meelmate_print --preview`)
+applies its per-station `kot_layout`.
 
 ### Tests
 
@@ -84,7 +111,8 @@ cd print-agent/macos && python3 -m unittest discover -s tests -v
 ```
 
 Fixtures in `tests/fixtures/` are real democafe payloads (GST, IGST override, composition,
-duplicate, pre-bill with UPI, credit note, Z report, KOT new/add-on/cancel). Stdlib only.
+duplicate, pre-bill with UPI, credit note, Z report, KOT new/add-on/cancel, station KOT `kot_bar`,
+drawer kicks `drawer_cash` / `drawer_no_sale`). Stdlib only (config tests skip without PyYAML).
 
 ## Config (`print-agent/macos/config.yaml`)
 
@@ -96,6 +124,8 @@ agent_id: cafe-main
 device_label: foodchow-auto
 paper: 58          # 58 (32 cols) | 80 (48 cols, Font A); optional cols: 42
 print_qr: true     # native ESC/POS QR for UPI on open bills
+stations: []       # 0.4.0 — see "Stations, claim and drawer"
+cash_drawer: true
 …
 ```
 
@@ -178,13 +208,14 @@ Lab: `cd print-agent/macos && python -m meelmate_print`. Production: cafe `.app`
 
 ## Out of this slice
 
-- Malayalam / non-Latin text as raster (`GS v 0`) images
-- Category → station routing (one KOT per station) + fallback printer
-- Cash drawer kick (`ESC p`) on cash payment
+- Malayalam / non-Latin text as raster (`GS v 0`) images (Phase 3 i18n)
+- Notarised macOS app (needs an Apple developer account; ad-hoc signed today)
+- ~~Category → station routing (one KOT per station) + fallback printer~~ (0.4.0)
+- ~~Cash drawer kick (`ESC p`) on cash payment~~ (0.4.0)
 - CANCEL KOT for partial void (fired line qty reduced)
 - Printing X reports / Z reprints from the agent (only day close enqueues a Z job)
 
 - Named yaml profiles (`foodchow_h58`, `generic_escpos_80mm`)
-- Multi-printer routing (KOT vs bill devices), reprint UI
+- One agent driving several physical printers (today: one agent per printer, each with its stations)
 - BLE-only printers without SPP `/dev/cu.*` (macOS)
 - Windows RFCOMM / signed installers + CI release artifacts

@@ -64,6 +64,64 @@ localStorage:
   meelmate.pos.user   # JSON snapshot
 ```
 
+## Ergonomics (Phase 2, 2026-10-17)
+
+Busy-service rules for every POS screen (`web/src/app/pos/**`, `components/pos/**`):
+
+- **Tap targets ≥ 48px** (`--tap` in `app/pos/globals.css`): buttons, chips, qty steppers, the
+  line select box (a 48px `<label>` around the checkbox), sheet actions. KDS bumps are 56px.
+- **No browser dialogs.** `window.confirm/prompt/alert` are not used anywhere in `web/src`
+  (except the print agent's superadmin printer page). Use `ConfirmSheet`, `PromptSheet`,
+  `ReasonSheet`, or the promise helper `useConfirmDialog()` (`lib/ui/useConfirmDialog.tsx`):
+  focus trap, Esc cancels, Enter clicks the `[data-dialog-primary]` button, focus returns to the
+  opener, destructive confirms are red and start focus on Cancel. Phones get bottom sheets.
+- **Layouts:** 1280×800 landscape = category rail · menu · check. ≤ 860px (portrait tablet,
+  phone) = single column plus a sticky bottom **dock** (`.pos-dock`): floor → Refresh + New
+  takeaway; ticket → "n items · total" (jumps to the check) + one contextual primary action
+  (Send kitchen → Bill → Pay due · close / Close bill). ≤ 480px = phone tweaks (2-col tables and
+  menu, compact topbar grid). No page-level horizontal scroll.
+- **States:** loading / empty / error / offline on floor, ticket and KDS. API errors already carry
+  `(Ref: <request_id>)` from `lib/apiCore.ts`.
+
+### Keyboard shortcuts (desktop cashiers)
+
+Source of truth: `POS_SHORTCUT_HELP` in `web/src/lib/ui/shortcuts.ts` (rendered by `?`).
+
+| Key | Action | Where |
+|---|---|---|
+| `/` | Focus + select menu search | Ticket |
+| `Enter` (in search) | Open the first matching item | Ticket |
+| `F2` | Send KOT / Fire new | Ticket |
+| `F4` | Bill selected items, else bill all unbilled | Ticket |
+| `F8` | Pay due · close (Close bill when fully paid) | Ticket |
+| `F9` | New takeaway (ticket: only without an open bill) | Floor, Ticket |
+| `1`–`9`, `+`, `−` | Set / change quantity | Add-item sheet |
+| `Enter` | Primary action of the open sheet | Any sheet |
+| `Esc` | Close the top sheet (search: clear text) | Any sheet |
+| `?` or `F1` | Shortcut help overlay | Floor, Ticket |
+
+Rules: never with Ctrl/Cmd/Alt; plain keys (`/`, `?`) are ignored while typing in a field,
+F-keys work from fields; all page shortcuts stand down while a sheet is open; a held key does
+not auto-repeat. If the action isn't available the POS says why (e.g. "Nothing new to send").
+Buttons show the key as a hint only on devices with a fine pointer.
+
+### Polling
+
+`usePolling` (`lib/ui/usePolling.ts`) — never overlapping, visibility-aware:
+
+| Screen | Visible | Hidden tab | On return |
+|---|---|---|---|
+| Floor | 8 s | paused | refresh at once |
+| Ticket | 15 s soft refresh (keeps selection and the bill form; skipped while busy/offline; dropped if it raced a local change) | paused | refresh at once |
+| KDS | 4 s | 15 s (chime still works) | refresh at once |
+
+### Offline guard: fired lines
+
+Lowering the qty of — or voiding — a line already sent to the kitchen needs a reason + manager
+PIN (`void_line`), which can't be replayed from the outbox. Offline, the ticket **blocks** it
+with a clear message instead of queueing. When send-kitchen is queued offline, the ticket marks
+its pending lines as `preparing` locally so a later cut takes the blocked path.
+
 ## Offline (later)
 
 Dexie queue + `apps.sync` ingest. **Landed:** see `docs/v2/types/offline.md` (cache, outbox, ReadyTicket, queue UI, pay/close queue).

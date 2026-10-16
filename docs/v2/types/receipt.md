@@ -24,11 +24,14 @@ browser **Print** of a bill. Same payload, plus `meta.claimed`:
 - Open bill → pre-bill payload, nothing claimed (`meta.claimed = false`, `is_duplicate = false`).
 
 **Original already issued** (drives `is_duplicate` on both endpoints) = `reprint_count > 0`, or a
-`bill` print job for the invoice with status `printed` (the print agent printed the original — the
-job payload built at close has `is_duplicate: false`), or an earlier `receipt/print/` claim.
-A `pending` agent job does not count (shops without an agent still get the job), so if the agent
-prints later two originals can exist — known gap. Print-agent renderers: keep printing the payload
-as given; a reprint job's payload already carries `is_duplicate: true`.
+`bill` print job for the invoice with status `printed`, or the original agent job (payload
+`is_duplicate: false`, built at close) is `printing` (claimed by an agent poll) or `failed` while
+still claimed (timed out without an ack), or an earlier `receipt/print/` claim.
+A `pending` or unclaimed `failed` agent job does **not** block the browser original (shops without
+an agent still get the job): the claim rewrites those jobs to `is_duplicate: true` under the
+invoice + job row locks, and the agent poll claims jobs with `FOR UPDATE SKIP LOCKED`, so exactly
+one original is ever issued (print-jobs.md § BILL payload). Print-agent renderers: keep printing
+the payload as given; a reprint or demoted job's payload already carries `is_duplicate: true`.
 
 ```
 Receipt {
