@@ -23,9 +23,11 @@ from meelmate_print.render import (  # noqa: E402
     COLS_80,
     Doc,
     build_job,
+    escpos_drawer,
     escpos_qr,
     paper_cols,
     render_job,
+    resolve_kot_layout,
     to_text,
 )
 
@@ -51,8 +53,9 @@ def assert_fits(tc: unittest.TestCase, doc: Doc) -> None:
 
 ALL = [
     "bill_gst", "bill_igst", "bill_composition", "bill_duplicate", "bill_prebill",
-    "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel",
+    "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
 ]
+DRAWER = ["drawer_cash", "drawer_no_sale"]
 
 
 class WidthAndBytesTests(unittest.TestCase):
@@ -287,6 +290,126 @@ class KotTests(unittest.TestCase):
         t = text(j)
         self.assertIn("2 X Banana chips", t)
         self.assertIn("** CANCELLED **", t)
+
+
+class StationKotTests(unittest.TestCase):
+    def test_station_header_is_first_and_big(self):
+        doc = build_job(job("kot_bar"))
+        first = next(op for op in doc.ops if op[0] == "text")
+        self.assertEqual(first[1], "BAR")
+        self.assertEqual(first[4], "big")
+        t = text(job("kot_bar"))
+        self.assertEqual(t.splitlines()[0].strip(), "B A R")
+        self.assertIn("Kot No ORD-0081", t)
+        self.assertIn("[B]", t)
+        self.assertIn("> No ice", t)
+
+    def test_legacy_kot_has_no_station_header(self):
+        self.assertEqual(text(job("kot_new")).splitlines()[0].strip()[:6], "Kot No")
+
+    def test_per_station_layout(self):
+        layout = {
+            "default": {"show_seat": False},
+            "bar": {"big_items": True, "show_notes": False, "copies": 2, "show_station": False},
+        }
+        doc = build_job(job("kot_bar"), kot_layout=layout)
+        assert_fits(self, doc)
+        t = to_text(doc)
+        self.assertNotIn("BAR", t.splitlines()[0])
+        self.assertNotIn("[B]", t)
+        self.assertNotIn("No ice", t)
+        self.assertEqual(sum(1 for op in doc.ops if op[0] == "cut"), 2)
+        items = [op for op in doc.ops if op[0] == "text" and op[1].startswith("1 Fresh")]
+        self.assertTrue(items and all(op[4] == "tall" for op in items))
+        # the kitchen station only gets the default part
+        kitchen = copy.deepcopy(job("kot_bar"))
+        kitchen["payload"]["station_code"] = "kitchen"
+        kitchen["payload"]["station_name"] = "Kitchen"
+        t2 = to_text(build_job(kitchen, kot_layout=layout))
+        self.assertTrue(t2.splitlines()[0].strip().startswith("K I T"))
+        self.assertNotIn("[B]", t2)
+        self.assertIn("No ice", t2)
+
+    def test_layout_defaults_and_clamps(self):
+        self.assertEqual(resolve_kot_layout(None)["copies"], 1)
+        self.assertEqual(resolve_kot_layout({"default": {"copies": 9}})["copies"], 3)
+        self.assertEqual(resolve_kot_layout({"default": {"copies": "x"}})["copies"], 1)
+        self.assertTrue(resolve_kot_layout("junk")["show_station"])
+
+
+class DrawerKickTests(unittest.TestCase):
+    def test_escpos_pulse_bytes(self):
+        self.assertEqual(escpos_drawer(0, 100, 500), b"\x1b\x70\x00\x32\xfa")
+        self.assertEqual(escpos_drawer(1, 50, 9999), b"\x1b\x70\x01\x19\xff")
+        self.assertEqual(escpos_drawer("x", "bad", 0), b"\x1b\x70\x00\x32\x01")
+
+    def test_drawer_job_pulses_without_paper(self):
+        for name in DRAWER:
+            with self.subTest(name=name):
+                data = render_job(job(name))
+                self.assertTrue(data.startswith(b"\x1b\x40\x1b\x70"))
+                self.assertNotIn(b"\x1d\x56", data)  # no cut
+                self.assertEqual(len(data), 7)  # ESC @ + ESC p m t1 t2 only
+        self.assertEqual(render_job(job("drawer_no_sale"))[4], 1)  # pin 5
+
+    def test_drawer_preview(self):
+        t = text(job("drawer_no_sale"))
+        self.assertIn("[OPEN DRAWER pin 5 100/500ms]", t)
+        self.assertIn("No sale: Change for guest", t)
+        t = text(job("drawer_cash"), cols=COLS_80)
+        self.assertIn("Cash payment MM/26-27/000123 250.00", t)
+        for line in t.splitlines():
+            self.assertLessEqual(len(line), COLS_80)
+
+    def test_guess_drawer_kind_from_bare_payload(self):
+        self.assertEqual(preview_mod.guess_kind(job("drawer_cash")["payload"]), "drawer_kick")
+
+
+class AgentConfigTests(unittest.TestCase):
+    def _cfg(self, body: str):
+        try:
+            from meelmate_print.config import load_config
+        except ImportError:  # PyYAML missing in a bare interpreter
+            self.skipTest("PyYAML not installed")
+
+        tmp = FIX.parent / "_tmp_config.yaml"
+        try:
+            tmp.write_text(body, encoding="utf-8")
+            return load_config(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_station_config_and_poll_params(self):
+        try:
+            from meelmate_print.api import PrintApi
+        except ImportError:  # requests missing in a bare interpreter
+            self.skipTest("requests not installed")
+        cfg = self._cfg(
+            "token: t\nagent_id: Bar-PC\nstations: Kitchen, bar\nbranch: Main\n"
+            "cash_drawer: false\nkot_layout:\n  bar: {big_items: true}\n"
+        )
+        self.assertEqual(cfg.stations, ["kitchen", "bar"])
+        self.assertEqual(cfg.branch, "main")
+        self.assertEqual(cfg.kot_layout["bar"]["big_items"], True)
+        params = PrintApi(cfg).poll_params(limit=5)
+        self.assertEqual(params["agent_id"], "bar-pc")
+        self.assertEqual(params["stations"], "kitchen,bar")
+        self.assertEqual(params["kinds"], "bill,kot,credit_note,z_report")  # drawer off
+        self.assertEqual(params["status"], "pending")
+
+    def test_defaults_are_catch_all_with_drawer(self):
+        cfg = self._cfg("token: t\n")
+        self.assertEqual(cfg.stations, [])
+        self.assertTrue(cfg.cash_drawer)
+        self.assertIn("drawer_kick", cfg.job_kinds())
+
+    def test_version(self):
+        try:
+            from meelmate_print.config import AGENT_VERSION
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+
+        self.assertEqual(AGENT_VERSION, "0.4.0")
 
 
 class PreviewCliTests(unittest.TestCase):

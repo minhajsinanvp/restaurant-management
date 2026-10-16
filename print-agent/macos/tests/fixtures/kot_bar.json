@@ -1,0 +1,26 @@
+{
+ "kind": "kot",
+ "station_code": "bar",
+ "station_name": "Bar",
+ "payload": {
+  "lines": [
+   {
+    "name": "Fresh lime soda (salted)",
+    "seat": "B",
+    "quantity": "2",
+    "cancelled": false,
+    "kitchen_note": "No ice"
+   }
+  ],
+  "reason": "",
+  "kot_seq": 1,
+  "sent_at": "2026-10-17T14:15:02.120000+00:00",
+  "is_addon": false,
+  "kot_type": "new",
+  "table_label": "T3",
+  "order_number": "ORD-0081",
+  "sent_at_local": "07:45 PM",
+  "station_code": "bar",
+  "station_name": "Bar"
+ }
+}

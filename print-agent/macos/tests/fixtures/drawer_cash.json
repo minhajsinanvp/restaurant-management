@@ -1,0 +1,14 @@
+{
+ "kind": "drawer_kick",
+ "payload": {
+  "reason": "cash_payment",
+  "pin": 0,
+  "pulse_on_ms": 100,
+  "pulse_off_ms": 500,
+  "invoice_number": "MM/26-27/000123",
+  "amount": "250.00",
+  "note": "",
+  "by": "cashier",
+  "at_local": "07:46 PM"
+ }
+}

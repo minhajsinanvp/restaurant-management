@@ -25,12 +25,24 @@ class PrintApi:
             headers["X-Tenant-Slug"] = cfg.tenant_slug
         self.session.headers.update(headers)
 
+    def poll_params(self, *, limit: int = 20) -> dict[str, Any]:
+        """Station-aware poll (server >= Phase 2): identity, stations, kinds we can print.
+        The server claims what it returns (pending -> printing)."""
+        return {
+            "status": "pending",
+            "limit": limit,
+            "agent_id": self.cfg.agent_id,
+            "stations": ",".join(self.cfg.stations),
+            "branch": self.cfg.branch,
+            "kinds": ",".join(self.cfg.job_kinds()),
+        }
+
     def list_pending(self, *, limit: int = 20) -> list[dict[str, Any]]:
         url = f"{self.cfg.api_base}/print-jobs/"
         try:
             res = self.session.get(
                 url,
-                params={"status": "pending", "limit": limit},
+                params=self.poll_params(limit=limit),
                 timeout=(5, 15),
             )
         except requests.RequestException as exc:
@@ -77,6 +89,8 @@ class PrintApi:
             "agent_version": agent_version,
             "printer_status": printer_status,
             "meta": meta or {},
+            "stations": list(self.cfg.stations),
+            "branch": self.cfg.branch,
         }
         try:
             res = self.session.post(url, json=body, timeout=(5, 10))

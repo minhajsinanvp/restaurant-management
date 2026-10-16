@@ -14,13 +14,29 @@ cd print-agent/macos
 
 Cafe: unzip → Applications → right-click Open → Test Print → Start.
 
-## What it prints (agent 0.3.0)
+## What it prints (agent 0.4.0)
 
 Job kinds `bill` (GST Tax Invoice / Bill of Supply / Pre-bill, Rule 46 layout),
-`credit_note`, `z_report` and `kot` (new / ADD-ON / CANCEL). 58 mm = 32 columns,
+`credit_note`, `z_report`, `kot` (new / ADD-ON / CANCEL, with a station header such as
+`BAR`) and `drawer_kick` (cash drawer pulse, no paper). 58 mm = 32 columns,
 80 mm = 48 columns. UPI QR on open bills via the printer's native QR command
 (`print_qr: false` to turn off). Layout: `macos/meelmate_print/render.py`;
 contract: `docs/v2/types/print-agent.md`, `receipt.md`, `print-jobs.md`.
+
+## Kitchen / bar printers (0.4.0)
+
+One agent per printer. In `config.yaml`:
+
+```yaml
+stations: [bar]     # codes from Admin -> Printer -> Stations ([] = everything else)
+cash_drawer: false  # true only on the printer the cash drawer is plugged into
+kot_layout:
+  default: {big_items: false, copies: 1}
+  bar: {show_seat: false}
+```
+
+A single-printer cafe changes nothing: an agent without stations still prints every job.
+Stations can also be assigned per agent in Admin -> Printer (that wins over the file).
 
 ## Preview without a printer
 
@@ -28,6 +44,8 @@ contract: `docs/v2/types/print-agent.md`, `receipt.md`, `print-jobs.md`.
 cd print-agent/macos
 python3 -m meelmate_print.preview tests/fixtures/bill_gst.json --width 58
 python3 -m meelmate_print.preview tests/fixtures/z_report.json --width 80
+python3 -m meelmate_print.preview tests/fixtures/kot_bar.json --width 58 --config config.example.yaml
+python3 -m meelmate_print.preview tests/fixtures/drawer_no_sale.json
 # built app: dist/meelmate-print/meelmate-print --preview payload.json --width 58
 ```
 

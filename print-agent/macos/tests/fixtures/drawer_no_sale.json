@@ -1,0 +1,14 @@
+{
+ "kind": "drawer_kick",
+ "payload": {
+  "reason": "no_sale",
+  "pin": 1,
+  "pulse_on_ms": 100,
+  "pulse_off_ms": 500,
+  "invoice_number": "",
+  "amount": "",
+  "note": "Change for guest",
+  "by": "cashier",
+  "at_local": "08:02 PM"
+ }
+}

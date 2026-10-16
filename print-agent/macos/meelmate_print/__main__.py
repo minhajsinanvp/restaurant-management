@@ -165,6 +165,7 @@ def process_one(
     *,
     cols: int = 32,
     print_qr: bool = True,
+    kot_layout: dict | None = None,
 ) -> None:
     job_id = str(job["id"])
     kind = job.get("kind")
@@ -179,14 +180,15 @@ def process_one(
             return "foodchow-wifi"
         return device_label
 
-    print(f"job {job_id} kind={kind}")
+    station = job.get("station_code") or (job.get("payload") or {}).get("station_code") or ""
+    print(f"job {job_id} kind={kind}" + (f" station={station}" if station else ""))
     try:
         api.ack(job_id, status="printing", device_label=label_now())
     except PrintApiError as exc:
         print(f"  ack printing failed: {exc}")
 
     try:
-        payload = render_job(job, cols=cols, qr=print_qr)
+        payload = render_job(job, cols=cols, qr=print_qr, kot_layout=kot_layout)
         n = transport.write(payload)
         mode = getattr(transport, "mode", "") or "transport"
         print(f"  wrote {n} bytes via {mode}")
@@ -220,7 +222,8 @@ def run_loop(config_path: Path, transport_override: str | None = None) -> None:
     print(
         f"MeelMate print agent v{AGENT_VERSION} · tenant={tenant_label} "
         f"agent_id={cfg.agent_id} transport={cfg.transport} paper={cfg.paper_mm}mm/{cfg.cols}col "
-        f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s",
+        f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s "
+        f"stations={','.join(cfg.stations) or 'all'} drawer={'on' if cfg.cash_drawer else 'off'}",
         flush=True,
     )
     try:
@@ -251,7 +254,8 @@ def run_loop(config_path: Path, transport_override: str | None = None) -> None:
 
             for job in jobs:
                 process_one(
-                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr
+                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr,
+                    kot_layout=cfg.kot_layout,
                 )
             time.sleep(0.3)
     except KeyboardInterrupt:
@@ -302,9 +306,13 @@ def main(argv: list[str] | None = None) -> None:
         from meelmate_print.preview import preview
 
         width = args.width
-        if width is None and config_path.exists():
-            width = str(load_config(config_path).paper_mm)
-        sys.stdout.write(preview(args.preview, width=width or 58))
+        kot_layout = None
+        if config_path.exists():
+            cfg = load_config(config_path)
+            kot_layout = cfg.kot_layout
+            if width is None:
+                width = str(cfg.paper_mm)
+        sys.stdout.write(preview(args.preview, width=width or 58, kot_layout=kot_layout))
         return
 
     if args.test_page:
@@ -376,7 +384,8 @@ def main(argv: list[str] | None = None) -> None:
                 return
             for job in jobs:
                 process_one(
-                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr
+                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr,
+                    kot_layout=cfg.kot_layout,
                 )
         finally:
             transport.close()

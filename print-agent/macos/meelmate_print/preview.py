@@ -18,6 +18,8 @@ from meelmate_print.render import build_job, paper_cols, to_escpos, to_text
 
 
 def guess_kind(payload: dict) -> str:
+    if "pulse_on_ms" in payload or payload.get("reason") in ("cash_payment", "no_sale"):
+        return "drawer_kick"
     if payload.get("document_title") == "CREDIT NOTE" or "credit_note_number" in payload:
         return "credit_note"
     if "sales" in payload and payload.get("kind") in ("x", "z"):
@@ -40,9 +42,19 @@ def load_job(path: str | Path, kind: str | None = None) -> dict:
     return {"kind": kind or guess_kind(raw), "payload": raw}
 
 
-def preview(path: str | Path, width: int | str = 58, kind: str | None = None) -> str:
+def preview(
+    path: str | Path, width: int | str = 58, kind: str | None = None, kot_layout=None
+) -> str:
     job = load_job(path, kind)
-    return to_text(build_job(job, cols=paper_cols(width)))
+    return to_text(build_job(job, cols=paper_cols(width), kot_layout=kot_layout))
+
+
+def _layout_from_config(path: str | None):
+    if not path:
+        return None
+    from meelmate_print.config import load_config
+
+    return load_config(path).kot_layout
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -50,12 +62,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("payload", help="Job / payload JSON file")
     parser.add_argument("--width", default="58", help="Paper: 58 (32 cols) or 80 (48 cols)")
     parser.add_argument("--cols", type=int, default=None, help="Override columns")
-    parser.add_argument("--kind", choices=["bill", "kot", "credit_note", "z_report"], default=None)
+    parser.add_argument(
+        "--kind",
+        choices=["bill", "kot", "credit_note", "z_report", "drawer_kick"],
+        default=None,
+    )
     parser.add_argument("--escpos", default=None, help="Also write raw ESC/POS bytes here")
+    parser.add_argument(
+        "--config", default=None, help="config.yaml whose kot_layout (per station) to apply"
+    )
     args = parser.parse_args(argv)
     job = load_job(args.payload, args.kind)
     cols = paper_cols(args.width, args.cols)
-    doc = build_job(job, cols=cols)
+    doc = build_job(job, cols=cols, kot_layout=_layout_from_config(args.config))
     sys.stdout.write(to_text(doc))
     if args.escpos:
         Path(args.escpos).write_bytes(to_escpos(doc))

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.3.0"
+AGENT_VERSION = "0.4.0"
 
 
 @dataclass
@@ -53,6 +53,21 @@ class AgentConfig:
     cols: int = 32
     # Native ESC/POS QR (GS ( k) for UPI on open bills. Off for printers without QR.
     print_qr: bool = True
+    # Station routing (0.4.0): codes from Admin -> Printer -> Stations. Empty = print
+    # everything no other live station agent serves (single-printer cafes).
+    stations: list[str] = field(default_factory=list)
+    branch: str = ""  # optional branch code (multi-branch shops)
+    # Accept drawer kicks (drawer cable plugged into this printer).
+    cash_drawer: bool = True
+    # Per-station KOT layout: {"default": {...}, "bar": {...}} (render.KOT_LAYOUT_DEFAULTS)
+    kot_layout: dict = field(default_factory=dict)
+
+    def job_kinds(self) -> list[str]:
+        """Kinds this agent asks the server for (``kinds=`` on the poll)."""
+        kinds = ["bill", "kot", "credit_note", "z_report"]
+        if self.cash_drawer:
+            kinds.append("drawer_kick")
+        return kinds
 
 
 def _as_int(value: Any) -> int:
@@ -64,6 +79,18 @@ def _as_int(value: Any) -> int:
 def _paper_mm(value: Any) -> int:
     text = str(value or "58").lower().replace("mm", "").strip()
     return 80 if text.startswith(("7", "8")) else 58
+
+
+def _codes(value: Any) -> list[str]:
+    """``[kitchen, bar]`` or ``"kitchen, bar"`` -> ["kitchen", "bar"] (lower-case slugs)."""
+    if isinstance(value, str):
+        value = value.split(",")
+    out: list[str] = []
+    for raw in value or []:
+        code = "-".join(str(raw or "").strip().lower().split())
+        if code and code not in out:
+            out.append(code)
+    return out
 
 
 def load_config(path: str | Path) -> AgentConfig:
@@ -104,4 +131,8 @@ def load_config(path: str | Path) -> AgentConfig:
         paper_mm=paper_mm,
         cols=paper_cols(paper_mm, raw.get("cols")),
         print_qr=bool(raw.get("print_qr", True)),
+        stations=_codes(raw.get("stations")),
+        branch=str(raw.get("branch") or "").strip().lower(),
+        cash_drawer=bool(raw.get("cash_drawer", True)),
+        kot_layout=raw.get("kot_layout") if isinstance(raw.get("kot_layout"), dict) else {},
     )

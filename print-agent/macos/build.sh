@@ -59,8 +59,8 @@ mv "${TMP_APP}" "${APP}"
 /usr/libexec/PlistBuddy -c "Set :CFBundleName MeelMate Print" "${APP}/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MeelMate Print" "${APP}/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.meelmate.print.app" "${APP}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.3.0" "${APP}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion 0.3.0" "${APP}/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.4.0" "${APP}/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion 0.4.0" "${APP}/Contents/Info.plist" 2>/dev/null || true
 
 AGENT="${APP}/Contents/Resources/agent"
 mkdir -p "${AGENT}/_internal"

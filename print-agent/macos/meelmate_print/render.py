@@ -1,7 +1,7 @@
 """Map PrintJob payload -> ESC/POS bytes (or a plain-text preview).
 
 Contracts: docs/v2/types/receipt.md (bill), credit-notes.md (credit note),
-day-close.md (Z / X report), print-jobs.md (KOT + job kinds).
+day-close.md (Z / X report), print-jobs.md (KOT per station, drawer kick, job kinds).
 
 Rules:
 - Print only server values. Never compute tax or totals here.
@@ -31,6 +31,7 @@ ESC_ALIGN = {"l": b"\x1b\x61\x00", "c": b"\x1b\x61\x01", "r": b"\x1b\x61\x02"}
 GS_SIZE = {"n": b"\x1d\x21\x00", "tall": b"\x1d\x21\x01", "big": b"\x1d\x21\x11"}
 ESC_SPACING_DEFAULT = b"\x1b\x32"
 GS_CUT_FULL = b"\x1d\x56\x00"
+ESC_DRAWER = b"\x1b\x70"  # ESC p m t1 t2 — pulse the cash drawer kick-out connector
 
 _TRANSLIT = {
     "—": "-", "–": "-", "‒": "-", "‐": "-", "−": "-",
@@ -216,6 +217,28 @@ class Doc:
         self.blank(feed)
         self.ops.append(("cut",))
 
+    def drawer(self, pin: int = 0, on_ms: int = 100, off_ms: int = 500) -> None:
+        """Cash drawer pulse (no paper)."""
+        self.ops.append(("drawer", pin, on_ms, off_ms))
+
+    def note(self, value: Any) -> None:
+        """Preview-only line (never sent to the printer)."""
+        for line in _wrap(_txt(value), self.cols):
+            self.ops.append(("note", line))
+
+
+def escpos_drawer(pin: Any = 0, on_ms: Any = 100, off_ms: Any = 500) -> bytes:
+    """ESC p m t1 t2: m 0 = pin 2, 1 = pin 5; t1/t2 in 2 ms units (1..255)."""
+    def units(ms: Any, default: int) -> int:
+        try:
+            value = int(ms)
+        except (TypeError, ValueError):
+            value = default
+        return max(1, min(value // 2, 255))
+
+    m = 1 if str(pin).strip() in ("1", "5") else 0
+    return ESC_DRAWER + bytes([m, units(on_ms, 100), units(off_ms, 500)])
+
 
 def escpos_qr(data: str, module: int = 5, ecc: str = "M") -> bytes:
     """Native QR (GS ( k): model 2, module size, error level, store, print."""
@@ -265,6 +288,8 @@ def to_escpos(doc: Doc) -> bytes:
             out += ESC_SPACING_DEFAULT if spacing is None else bytes([0x1B, 0x33, spacing])
         elif kind == "cut":
             out += GS_CUT_FULL
+        elif kind == "drawer":
+            out += escpos_drawer(op[1], op[2], op[3])
     return bytes(out)
 
 
@@ -293,6 +318,11 @@ def to_text(doc: Doc) -> str:
             lines.append(("+" + "-" * (box - 2) + "+").center(doc.cols).rstrip())
         elif kind == "cut":
             lines.append("~" * doc.cols)
+        elif kind == "drawer":
+            pin = "5" if str(op[1]) in ("1", "5") else "2"
+            lines.append(f"[OPEN DRAWER pin {pin} {op[2]}/{op[3]}ms]"[: doc.cols])
+        elif kind == "note":
+            lines.append(op[1])
     return "\n".join(lines) + "\n"
 
 
@@ -828,10 +858,41 @@ def build_z_report(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
 
 # --- KOT --------------------------------------------------------------------
 
-def build_kot(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
-    """KOT: banner (ADD-ON / CANCEL), order + KOT no, tall table, items + qty, notes."""
+KOT_LAYOUT_DEFAULTS = {
+    "show_station": True,  # station name header (KITCHEN / BAR) when the job has one
+    "big_items": False,    # item lines double height (easier to read across a kitchen)
+    "show_seat": True,
+    "show_notes": True,
+    "copies": 1,           # 1..3 slips per KOT
+}
+
+
+def resolve_kot_layout(kot_layout: Any, station_code: Any = "") -> dict:
+    """config ``kot_layout``: ``{"default": {...}, "<station code>": {...}}`` merged."""
+    out = dict(KOT_LAYOUT_DEFAULTS)
+    if isinstance(kot_layout, dict):
+        for key in ("default", _txt(station_code).lower()):
+            part = kot_layout.get(key) if key else None
+            if isinstance(part, dict):
+                out.update({k: v for k, v in part.items() if k in KOT_LAYOUT_DEFAULTS})
+    try:
+        out["copies"] = max(1, min(int(out.get("copies") or 1), 3))
+    except (TypeError, ValueError):
+        out["copies"] = 1
+    for key in ("show_station", "big_items", "show_seat", "show_notes"):
+        out[key] = bool(out[key])
+    return out
+
+
+def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None = None) -> Doc:
+    """KOT: station header, banner (ADD-ON / CANCEL), order + KOT no, tall table, items +
+    qty, notes. ``layout`` = resolved per-station options (``resolve_kot_layout``)."""
+    lay = layout or resolve_kot_layout(None)
     d = Doc(cols)
     d.spacing(20)
+    station = _txt(p.get("station_name"))
+    if station and lay["show_station"]:
+        d.text(station.upper(), align="c", bold=True, size="big")
     kot_type = _txt(p.get("kot_type")).lower()
     if kot_type == "cancel":
         d.banner("*** CANCEL KOT ***")
@@ -862,16 +923,17 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
         total_qty += _dec(qty_raw) or Decimal("1")
         name = _txt(row.get("name"))
         seat = _txt(row.get("seat"))
-        if seat:
+        if seat and lay["show_seat"]:
             name = f"{name} [{seat}]"
         cancelled = bool(row.get("cancelled")) or kot_type == "cancel"
         prefix = "X " if cancelled and kot_type != "cancel" else ""
         parts = _wrap(f"{i} {prefix}{name}", name_w) or [f"{i}"]
         qty_s = f"-{qty_raw}" if cancelled else qty_raw
-        d.line(parts[0].ljust(d.cols - len(qty_s)) + qty_s, bold=True)
+        size = "tall" if lay["big_items"] else "n"
+        d.line(parts[0].ljust(d.cols - len(qty_s)) + qty_s, bold=True, size=size)
         for rest in parts[1:]:
-            d.line("  " + rest)
-        note = _txt(row.get("kitchen_note"))[:40]
+            d.line("  " + rest, size=size)
+        note = _txt(row.get("kitchen_note"))[:40] if lay["show_notes"] else ""
         if note:
             for chunk in _wrap(f"> {note}", d.cols - 2):
                 d.line("  " + chunk)
@@ -887,6 +949,24 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
         d.text(f"By: {_txt(p.get('staff_name'))}")
     d.spacing(None)
     d.cut()
+    if lay["copies"] > 1:
+        d.ops = d.ops * lay["copies"]
+    return d
+
+
+# --- cash drawer ------------------------------------------------------------
+
+def build_drawer_kick(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    """Pulse only — no paper, no cut. Preview shows what triggered it."""
+    d = Doc(cols)
+    d.drawer(p.get("pin", 0), p.get("pulse_on_ms", 100), p.get("pulse_off_ms", 500))
+    if _txt(p.get("reason")) == "no_sale":
+        d.note(f"No sale: {_txt(p.get('note'))}".rstrip(": "))
+    else:
+        d.note(f"Cash payment {_txt(p.get('invoice_number'))} {_txt(p.get('amount'))}".strip())
+    who = " ".join(x for x in (_txt(p.get("by")), _txt(p.get("at_local"))) if x)
+    if who:
+        d.note(f"By {who}")
     return d
 
 
@@ -897,12 +977,18 @@ BUILDERS = {
     "kot": build_kot,
     "credit_note": build_credit_note,
     "z_report": build_z_report,
+    "drawer_kick": build_drawer_kick,
 }
 
 
-def build_job(job: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> Doc:
+def build_job(
+    job: dict[str, Any], cols: int = COLS_58, qr: bool = True, kot_layout: Any = None
+) -> Doc:
     kind = (job.get("kind") or "").lower()
     payload = job.get("payload") or {}
+    if kind == "kot":
+        station = payload.get("station_code") or job.get("station_code") or ""
+        return build_kot(payload, cols=cols, qr=qr, layout=resolve_kot_layout(kot_layout, station))
     builder = BUILDERS.get(kind)
     if builder is None:
         # Server may send a kind this agent build does not know yet.
@@ -919,20 +1005,26 @@ def build_job(job: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> Doc:
     return builder(payload, cols=cols, qr=qr)
 
 
-def render_job(job: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> bytes:
-    return to_escpos(build_job(job, cols=cols, qr=qr))
+def render_job(
+    job: dict[str, Any], cols: int = COLS_58, qr: bool = True, kot_layout: Any = None
+) -> bytes:
+    return to_escpos(build_job(job, cols=cols, qr=qr, kot_layout=kot_layout))
 
 
-def preview_job(job: dict[str, Any], cols: int = COLS_58) -> str:
-    return to_text(build_job(job, cols=cols, qr=True))
+def preview_job(job: dict[str, Any], cols: int = COLS_58, kot_layout: Any = None) -> str:
+    return to_text(build_job(job, cols=cols, qr=True, kot_layout=kot_layout))
 
 
 def render_bill(p: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> bytes:
     return to_escpos(build_bill(p, cols=cols, qr=qr))
 
 
-def render_kot(p: dict[str, Any], cols: int = COLS_58) -> bytes:
-    return to_escpos(build_kot(p, cols=cols))
+def render_kot(p: dict[str, Any], cols: int = COLS_58, layout: dict | None = None) -> bytes:
+    return to_escpos(build_kot(p, cols=cols, layout=layout))
+
+
+def render_drawer_kick(p: dict[str, Any]) -> bytes:
+    return to_escpos(build_drawer_kick(p))
 
 
 def render_credit_note(p: dict[str, Any], cols: int = COLS_58) -> bytes:
