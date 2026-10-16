@@ -11,3 +11,5 @@ whitenoise>=6.9
 Pillow>=11.0
 redis>=5.2
 celery>=5.5
+# Error reporting; only initialised when SENTRY_DSN is set (config/sentry.py, lazy import)
+sentry-sdk>=2.20,<3

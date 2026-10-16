@@ -35,6 +35,7 @@ from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.sync.idempotency import idempotent
 
 
 def _require_tenant(request):
@@ -75,6 +76,7 @@ def _locked_response(inv, rid):
 
 @api_view(["GET", "POST"])
 @permission_classes([tenant_permission(read=Cap.BILL_HISTORY, write=Cap.BILLING_WRITE)])
+@idempotent
 def invoices(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -139,6 +141,7 @@ def invoice_detail(request, invoice_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
 def add_line(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -233,6 +236,9 @@ def add_payment(request, invoice_id):
     replayed = bool(getattr(payment, "replayed", False))
     if not replayed:
         audit_payment(request, inv, payment)
+        from apps.printjobs.services import enqueue_drawer_kick_for_payment
+
+        enqueue_drawer_kick_for_payment(request=request, invoice=inv, payment=payment)  # cash only
 
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(
@@ -246,6 +252,7 @@ def add_payment(request, invoice_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
 def set_pricing(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -292,6 +299,7 @@ def set_pricing(request, invoice_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
 def close(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -329,6 +337,7 @@ def close(request, invoice_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
 def discard(request, invoice_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -452,6 +461,7 @@ def receipt_print(request, invoice_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
 def set_buyer(request, invoice_id):
     """B2B buyer name/GSTIN/address/phone + place of supply on an open bill (billing.md)."""
     from apps.billing.legal import BuyerValidationError, set_buyer_details

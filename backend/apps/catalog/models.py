@@ -31,6 +31,9 @@ class Category(TenantAwareModel):
         null=True,
         max_length=512,
     )
+    # KOT routing: a PrintStation *code*, resolved in the order's branch ("" = the branch's
+    # default kitchen station). Code, not FK, so one menu routes in every branch.
+    print_station = models.SlugField(max_length=32, blank=True, default="")
 
     class Meta:
         ordering = ["sort_order", "name"]
@@ -72,6 +75,8 @@ class MenuItem(TenantAwareModel):
         null=True,
         max_length=512,
     )
+    # Optional KOT station override ("" = use the category's) — print-jobs.md § Routing.
+    print_station = models.SlugField(max_length=32, blank=True, default="")
 
     class Meta:
         ordering = ["sort_order", "name"]

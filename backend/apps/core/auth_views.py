@@ -3,17 +3,23 @@ from __future__ import annotations
 
 from django.contrib.auth import authenticate
 from rest_framework import status
-from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from apps.core.authentication import issue_token
+from apps.core.authentication import (
+    device_label_from_request,
+    issue_token,
+    revoke_all_tokens,
+    revoke_token,
+)
 from apps.core.exceptions import envelope, error_envelope
-from apps.core.models import User
+from apps.core.lifecycle import MODE_SUSPENDED, TenantSuspended, tenant_access, tenant_access_payload
+from apps.core.models import AuthToken, User
+from apps.core.roles import Cap
 from apps.core.selectors import list_enabled_features
 from apps.core.serializers import TenantSerializer, UserSerializer
-from apps.core.permissions import IsAuthenticatedUser
+from apps.core.permissions import IsAuthenticatedUser, tenant_permission
 from apps.core.tenant_host import TENANT_REQUIRED_MESSAGE
 from apps.core.throttling import (
     HandoffRedeemRateThrottle,
@@ -88,7 +94,12 @@ def login(request):
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
-    token = issue_token(user)
+    if tenant_access(tenant)[0] == MODE_SUSPENDED:
+        # Only callers with valid credentials learn the shop is suspended (tenant-lifecycle.md).
+        return _suspended_response(rid)
+
+    label, user_agent = device_label_from_request(request)
+    token = issue_token(user, device_label=label, user_agent=user_agent)
     return Response(
         envelope(
             data={
@@ -100,12 +111,49 @@ def login(request):
     )
 
 
+def _suspended_response(rid):
+    return Response(
+        error_envelope(
+            code=TenantSuspended.default_code,
+            message=str(TenantSuspended.default_detail),
+            request_id=rid,
+        ),
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
+def _current_token(request) -> AuthToken | None:
+    auth = getattr(request, "auth", None)
+    return auth if isinstance(auth, AuthToken) else None
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticatedUser])
 def logout(request):
+    """Revoke only the calling device's token (auth.md)."""
     rid = getattr(request, "request_id", None)
-    Token.objects.filter(user=request.user).delete()
+    token = _current_token(request)
+    if token is not None:
+        revoke_token(token)
     return Response(envelope(data={"logged_out": True}, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticatedUser])
+def logout_all(request):
+    """Revoke every token of the caller — all devices (auth.md)."""
+    rid = getattr(request, "request_id", None)
+    revoked = revoke_all_tokens(request.user)
+    record_audit(
+        action="auth.logout_all",
+        tenant=request.user.tenant,
+        actor=request.user,
+        object_type="user",
+        object_id=str(request.user.id),
+        request_id=rid or "",
+        payload={"revoked": revoked},
+    )
+    return Response(envelope(data={"logged_out": True, "revoked": revoked}, request_id=rid))
 
 
 @api_view(["GET"])
@@ -117,8 +165,150 @@ def me(request):
         "user": UserSerializer(request.user).data,
         "tenant": TenantSerializer(tenant).data,
         "features": list_enabled_features(tenant),
+        "access": tenant_access_payload(tenant),
     }
     return Response(envelope(data=data, request_id=rid))
+
+
+# ---------------------------------------------------------------------------
+# Signed-in devices (auth.md "Per-device tokens")
+# ---------------------------------------------------------------------------
+def _live_tokens(user):
+    from django.db.models import Q
+    from django.utils import timezone
+
+    from apps.core.authentication import token_ttl
+
+    now = timezone.now()
+    qs = AuthToken.objects.filter(user=user).filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=now)
+    )
+    ttl = token_ttl()
+    if ttl:
+        qs = qs.filter(created_at__gte=now - ttl)
+    return qs.order_by("-created_at")
+
+
+def _device_row(token: AuthToken, current: AuthToken | None) -> dict:
+    return {
+        "id": str(token.id),
+        "device_label": token.device_label,
+        "created_at": token.created_at.isoformat(),
+        "last_used_at": token.last_used_at.isoformat() if token.last_used_at else None,
+        "expires_at": token.expires_at.isoformat() if token.expires_at else None,
+        "current": current is not None and token.pk == current.pk,
+    }
+
+
+def _not_found(rid, message="Device not found"):
+    return Response(
+        error_envelope(code="not_found", message=message, request_id=rid),
+        status=status.HTTP_404_NOT_FOUND,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticatedUser])
+def my_devices(request):
+    rid = getattr(request, "request_id", None)
+    current = _current_token(request)
+    rows = [_device_row(t, current) for t in _live_tokens(request.user)]
+    return Response(envelope(data=rows, request_id=rid))
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticatedUser])
+def my_device_detail(request, device_id):
+    rid = getattr(request, "request_id", None)
+    token = AuthToken.objects.filter(user=request.user, pk=device_id).first()
+    if token is None:
+        return _not_found(rid)
+    current = _current_token(request)
+    is_current = current is not None and current.pk == token.pk
+    revoke_token(token)
+    record_audit(
+        action="auth.device.revoked",
+        tenant=request.user.tenant,
+        actor=request.user,
+        object_type="auth_token",
+        object_id=str(device_id),
+        request_id=rid or "",
+        payload={"user_id": str(request.user.id), "device_label": token.device_label},
+    )
+    return Response(envelope(data={"revoked": True, "current": is_current}, request_id=rid))
+
+
+def _can_manage_devices_of(actor: User, target: User) -> bool:
+    """Owner → anyone in the shop; manager → staff below manager (staff password rules)."""
+    if actor.pk == target.pk or actor.role == User.Role.OWNER:
+        return True
+    if actor.role == User.Role.MANAGER:
+        return target.role not in (User.Role.OWNER, User.Role.MANAGER)
+    return False
+
+
+def _staff_target(request, user_id):
+    """(target, error_response) — tenant-scoped lookup + hierarchy check."""
+    from apps.core.api_errors import RoleForbidden
+
+    rid = getattr(request, "request_id", None)
+    target = User.objects.filter(tenant=request.tenant, pk=user_id).first()
+    if target is None:
+        return None, _not_found(rid, "Staff member not found")
+    if not _can_manage_devices_of(request.user, target):
+        raise RoleForbidden()
+    return target, None
+
+
+_STAFF_DEVICES = tenant_permission(read=Cap.STAFF_MANAGE, write=Cap.STAFF_MANAGE)
+
+
+@api_view(["GET", "DELETE"])
+@permission_classes([_STAFF_DEVICES])
+def staff_devices(request, user_id):
+    """Owner/manager: list a staff member's devices, or revoke all of them."""
+    rid = getattr(request, "request_id", None)
+    target, err = _staff_target(request, user_id)
+    if err:
+        return err
+    if request.method == "GET":
+        current = _current_token(request)
+        rows = [_device_row(t, current) for t in _live_tokens(target)]
+        return Response(envelope(data=rows, request_id=rid))
+    revoked = revoke_all_tokens(target)
+    record_audit(
+        action="staff.devices.revoked",
+        tenant=request.tenant,
+        actor=request.user,
+        object_type="user",
+        object_id=str(target.id),
+        request_id=rid or "",
+        payload={"revoked": revoked, "scope": "all"},
+    )
+    return Response(envelope(data={"revoked": revoked}, request_id=rid))
+
+
+@api_view(["DELETE"])
+@permission_classes([_STAFF_DEVICES])
+def staff_device_detail(request, user_id, device_id):
+    rid = getattr(request, "request_id", None)
+    target, err = _staff_target(request, user_id)
+    if err:
+        return err
+    token = AuthToken.objects.filter(user=target, pk=device_id).first()
+    if token is None:
+        return _not_found(rid)
+    revoke_token(token)
+    record_audit(
+        action="auth.device.revoked",
+        tenant=request.tenant,
+        actor=request.user,
+        object_type="auth_token",
+        object_id=str(device_id),
+        request_id=rid or "",
+        payload={"user_id": str(target.id), "device_label": token.device_label},
+    )
+    return Response(envelope(data={"revoked": True}, request_id=rid))
 
 
 @api_view(["POST"])
@@ -130,10 +320,13 @@ def change_password(request):
     try:
         from apps.core.staff_services import change_own_password
 
+        label, user_agent = device_label_from_request(request)
         user, token_key = change_own_password(
             user=request.user,
             current_password=current_password,
             new_password=new_password,
+            device_label=label,
+            user_agent=user_agent,
         )
     except ValueError as exc:
         return Response(
@@ -312,7 +505,10 @@ def handoff_redeem(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     user, branch_id = result
-    token = issue_token(user)
+    if tenant_access(tenant)[0] == MODE_SUSPENDED:
+        return _suspended_response(rid)
+    label, user_agent = device_label_from_request(request)
+    token = issue_token(user, device_label=label, user_agent=user_agent)
     record_audit(
         action="auth.handoff.redeemed",
         tenant=tenant,

@@ -37,6 +37,7 @@ from apps.tables.models import Table
 from apps.core.approvals import Approval, consume_manager_approval
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.sync.idempotency import idempotent
 
 
 def _require_tenant(request):
@@ -68,6 +69,7 @@ def _require_auth(request, rid):
 
 @api_view(["GET", "POST"])
 @permission_classes([tenant_permission(read=Cap.ORDERS_READ, write=Cap.ORDERS_WRITE)])
+@idempotent
 def orders(request):
     tenant, err = _require_tenant(request)
     if err:
@@ -82,15 +84,26 @@ def orders(request):
             no_table = True
         elif no_table_raw in ("0", "false", "no"):
             no_table = False
+        active = active_raw in ("1", "true", "yes")
         qs = selectors.list_orders(
             tenant,
             status=request.query_params.get("status"),
             no_table=no_table,
-            active=active_raw in ("1", "true", "yes"),
+            active=active,
             branch=getattr(request, "branch", None),
         )
+        # Opt-in ?limit=&offset=; history (not active=1) is capped (api-envelope.md).
+        from apps.core.pagination import PaginationError, paginate
+
+        try:
+            rows, page = paginate(qs, request.query_params, cap=None if active else selectors.ORDERS_HISTORY_CAP)
+        except PaginationError as exc:
+            return Response(
+                error_envelope(code="validation_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
-            envelope(data=OrderSerializer(qs, many=True).data, request_id=rid)
+            envelope(data=OrderSerializer(rows, many=True).data, request_id=rid, meta=page)
         )
 
     auth_err = _require_auth(request, rid)
@@ -169,6 +182,7 @@ def kds(request):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def add_line(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -219,6 +233,7 @@ def add_line(request, order_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def send_kitchen(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -247,6 +262,7 @@ def send_kitchen(request, order_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def cancel(request, order_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -287,6 +303,7 @@ def cancel(request, order_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.KDS_BUMP)])
+@idempotent
 def line_status(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -305,7 +322,13 @@ def line_status(request, line_id):
     ser = LineStatusSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:
-        set_line_status(tenant=tenant, line=line, status=ser.validated_data["status"])
+        set_line_status(
+            tenant=tenant,
+            line=line,
+            status=ser.validated_data["status"],
+            actor=request.user,
+            request_id=rid or "",
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),
@@ -317,6 +340,7 @@ def line_status(request, line_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def line_void(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -358,6 +382,7 @@ def line_void(request, line_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def line_seat(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -390,6 +415,7 @@ def line_seat(request, line_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def line_quantity(request, line_id):
     tenant, err = _require_tenant(request)
     if err:
@@ -444,6 +470,7 @@ def line_quantity(request, line_id):
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
 def bill_order(request, order_id):
     tenant, err = _require_tenant(request)
     if err:

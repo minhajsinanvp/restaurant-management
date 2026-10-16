@@ -41,6 +41,43 @@ CELERY_BROKER_URL = "redis://127.0.0.1:6379/0"
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 LOG_LEVEL = "INFO"
 
+# Celery (worker + beat services in docker-compose.prod.yml; tasks in apps/*/tasks.py are
+# autodiscovered, beat schedule lives in config/celery.py). Prod broker URL carries the
+# Redis password (local_settings.docker.server.example.py) or comes from CELERY_BROKER_URL.
+CELERY_TIMEZONE = "UTC"
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False  # keep the JSON LOGGING config below
+CELERY_TASK_SOFT_TIME_LIMIT = 240
+CELERY_TASK_TIME_LIMIT = 300
+CELERY_RESULT_EXPIRES = 24 * 3600
+CELERY_TASK_SEND_SENT_EVENT = False
+CELERY_WORKER_SEND_TASK_EVENTS = False
+
+# Request size caps. Non-file request bodies above DATA_UPLOAD_MAX_MEMORY_SIZE are
+# rejected (offline sync batches are the largest JSON bodies); uploaded files above
+# FILE_UPLOAD_MAX_MEMORY_SIZE stream to a temp file. Caddy caps the whole request
+# (deploy/Caddyfile.example). Per-image type/size validation lives in apps.catalog.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+# World-readable so host/compose Caddy can serve /media/ from the shared directory.
+FILE_UPLOAD_PERMISSIONS = 0o644
+FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o755
+# Django serves /media/ only when True. None → ``not PRODUCTION`` (Caddy serves it in prod).
+SERVE_MEDIA = None
+
+# Sentry (backend) — entirely off unless SENTRY_DSN is set (env wins; config/sentry.py).
+SENTRY_DSN = ""
+SENTRY_ENVIRONMENT = ""
+SENTRY_TRACES_SAMPLE_RATE = 0.0
+# Deployed git SHA / tag (SENTRY_RELEASE or APP_RELEASE env); shown by /health/ready/.
+APP_RELEASE = ""
+# Readiness probe Redis URL; empty → CELERY_BROKER_URL.
+HEALTH_REDIS_URL = ""
+# Liveness + readiness probes: never redirected to HTTPS (container healthchecks use plain
+# http://127.0.0.1:8000). Contract: docs/v2/types/api-envelope.md.
+HEALTH_REDIRECT_EXEMPT = [r"^health/$", r"^health/ready/$"]
+
 # Staff API tokens expire after this many days (0 / None = never). See
 # apps.core.authentication.ExpiringTokenAuthentication.
 AUTH_TOKEN_TTL_DAYS = 30
@@ -216,9 +253,30 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name) or default)
+    except (TypeError, ValueError):
+        return default
+
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or SECRET_KEY
 PRODUCTION = _env_bool("DJANGO_PRODUCTION", PRODUCTION)
 DEBUG = _env_bool("DJANGO_DEBUG", DEBUG)
+LOG_LEVEL = os.environ.get("DJANGO_LOG_LEVEL") or LOG_LEVEL
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL") or CELERY_BROKER_URL
+# Point a one-off process at another database (scripts/ops/restore_test.sh uses a scratch DB).
+if os.environ.get("DJANGO_DB_NAME"):
+    DATABASES["default"]["NAME"] = os.environ["DJANGO_DB_NAME"]
+SERVE_MEDIA = _env_bool("DJANGO_SERVE_MEDIA", (not PRODUCTION) if SERVE_MEDIA is None else bool(SERVE_MEDIA))
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip() or SENTRY_DSN
+SENTRY_ENVIRONMENT = (
+    os.environ.get("SENTRY_ENVIRONMENT", "").strip()
+    or SENTRY_ENVIRONMENT
+    or ("production" if PRODUCTION else "development")
+)
+SENTRY_TRACES_SAMPLE_RATE = _env_float("SENTRY_TRACES_SAMPLE_RATE", SENTRY_TRACES_SAMPLE_RATE)
+APP_RELEASE = (os.environ.get("SENTRY_RELEASE") or os.environ.get("APP_RELEASE") or APP_RELEASE).strip()
 # Separate test DB per concurrent run (parallel agents / CI shards).
 if os.environ.get("DJANGO_TEST_DB_NAME"):
     DATABASES["default"].setdefault("TEST", {})["NAME"] = os.environ["DJANGO_TEST_DB_NAME"]
@@ -235,6 +293,8 @@ CORS_ALLOW_HEADERS = (
     "x-branch-id",
     "x-branch-code",
     "x-manager-approval",
+    "idempotency-key",  # replay-safe POS mutations (offline.md)
+    "x-offline-replay",  # outbox resend: no drawer kick for late cash payments (print-jobs.md)
 )
 CORS_EXPOSE_HEADERS = ["x-request-id"]
 # Explicit allowlist only — allow-all is never enabled, even with DEBUG.
@@ -278,8 +338,8 @@ if PRODUCTION:
         )
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")  # Caddy terminates TLS
     SECURE_SSL_REDIRECT = True
-    # Container healthcheck hits plain http://127.0.0.1:8000/health/.
-    SECURE_REDIRECT_EXEMPT = [r"^health/$"]
+    # Container healthchecks hit plain http://127.0.0.1:8000/health/ (and /health/ready/).
+    SECURE_REDIRECT_EXEMPT = [*HEALTH_REDIRECT_EXEMPT, *globals().get("SECURE_REDIRECT_EXEMPT", [])]
     SECURE_HSTS_SECONDS = globals().get("SECURE_HSTS_SECONDS", 31536000)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = globals().get("SECURE_HSTS_PRELOAD", True)
@@ -289,3 +349,19 @@ if PRODUCTION:
     CSRF_COOKIE_SECURE = True
     SESSION_COOKIE_HTTPONLY = True
     X_FRAME_OPTIONS = "DENY"
+
+# ---------------------------------------------------------------------------
+# Error reporting — only when SENTRY_DSN is set (config/sentry.py; docs/v2/OPS.md).
+# ---------------------------------------------------------------------------
+if SENTRY_DSN:
+    from config.sentry import init_sentry  # noqa: E402
+
+    if init_sentry(
+        dsn=SENTRY_DSN,
+        environment=SENTRY_ENVIRONMENT,
+        release=APP_RELEASE or None,
+        traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
+        send_request_bodies=os.environ.get("SENTRY_SEND_REQUEST_BODIES", "never"),
+        include_local_variables=_env_bool("SENTRY_INCLUDE_LOCALS", False),
+    ):
+        MIDDLEWARE = [*MIDDLEWARE, "config.sentry.SentryContextMiddleware"]

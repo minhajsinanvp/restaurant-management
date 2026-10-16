@@ -74,8 +74,9 @@ def list_movements(
     *,
     stock_item_id: UUID | str | None = None,
     kind: str | None = None,
-    limit: int = 100,
+    limit: int | None = 100,
 ):
+    """Newest first. ``limit=None`` → unsliced queryset (views paginate, api-envelope.md)."""
     qs = (
         StockMovement.objects.for_tenant(tenant)
         .select_related("stock_item")
@@ -85,7 +86,9 @@ def list_movements(
         qs = qs.filter(stock_item_id=stock_item_id)
     if kind:
         qs = qs.filter(kind=kind)
-    limit = max(1, min(int(limit or 100), 500))
+    if limit is None:
+        return qs
+    limit = max(1, min(int(limit or 100), 200))
     return qs[:limit]
 
 
@@ -111,7 +114,7 @@ def list_waste(
     to_date: date | None = None,
     category: str | None = None,
     stock_item_id: UUID | str | None = None,
-    limit: int = 100,
+    limit: int | None = 100,
 ):
     qs = (
         StockMovement.objects.for_tenant(tenant)
@@ -129,7 +132,9 @@ def list_waste(
         qs = qs.filter(waste_category=category)
     if stock_item_id:
         qs = qs.filter(stock_item_id=stock_item_id)
-    limit = max(1, min(int(limit or 100), 500))
+    if limit is None:
+        return qs
+    limit = max(1, min(int(limit or 100), 200))
     return qs[:limit]
 
 
@@ -156,7 +161,7 @@ def list_receives(
     tenant: Tenant,
     *,
     branch: Branch | None = None,
-    limit: int = 50,
+    limit: int | None = 50,
 ):
     qs = (
         StockReceive.objects.for_tenant(tenant)
@@ -165,6 +170,8 @@ def list_receives(
         .order_by("-received_at", "-created_at")
     )
     qs = scope_to_branch(qs, branch)
+    if limit is None:
+        return qs
     limit = max(1, min(int(limit or 50), 200))
     return qs[:limit]
 
@@ -196,7 +203,7 @@ def list_purchase_orders(
     *,
     branch: Branch | None = None,
     status: str | None = None,
-    limit: int = 50,
+    limit: int | None = 50,
 ):
     qs = (
         PurchaseOrder.objects.for_tenant(tenant)
@@ -211,6 +218,8 @@ def list_purchase_orders(
             qs = qs.filter(status=statuses[0])
         elif statuses:
             qs = qs.filter(status__in=statuses)
+    if limit is None:
+        return qs
     limit = max(1, min(int(limit or 50), 200))
     return qs[:limit]
 
@@ -229,7 +238,7 @@ def list_transfers(
     *,
     branch: Branch | None = None,
     scope_all: bool = False,
-    limit: int = 50,
+    limit: int | None = 50,
 ):
     from django.db.models import Q
 
@@ -244,6 +253,8 @@ def list_transfers(
     )
     if not scope_all and branch is not None:
         qs = qs.filter(Q(from_branch=branch) | Q(to_branch=branch))
+    if limit is None:
+        return qs
     limit = max(1, min(int(limit or 50), 200))
     return qs[:limit]
 

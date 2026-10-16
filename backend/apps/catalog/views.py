@@ -151,6 +151,25 @@ def category_detail(request, category_id):
     return Response(envelope(data=_category_data(cat, request), request_id=rid))
 
 
+def _reject_image(request, rid):
+    """400 unless ``image`` is a real JPEG/PNG/WebP within the size limit (catalog.md)."""
+    from apps.catalog.uploads import ImageRejected, validate_catalog_image
+
+    try:
+        validate_catalog_image(request.FILES.get("image"))
+    except ImageRejected as exc:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=str(exc),
+                details={"image": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return None
+
+
 @api_view(["POST", "DELETE"])
 @permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def category_image(request, category_id):
@@ -179,6 +198,9 @@ def category_image(request, category_id):
             )
         return Response(envelope(data=_category_data(cat, request), request_id=rid))
 
+    bad = _reject_image(request, rid)
+    if bad:
+        return bad
     ser = CategoryImageUploadSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:
@@ -318,7 +340,9 @@ def menu_item_detail(request, item_id):
                 ),
                 status=status.HTTP_404_NOT_FOUND,
             )
-    for key in ("name", "base_price", "description", "is_veg", "sort_order", "is_active"):
+    for key in (
+        "name", "base_price", "description", "is_veg", "sort_order", "is_active", "print_station",
+    ):
         if key in data:
             fields[key] = data[key]
     if "tax_profile_id" in data:
@@ -386,6 +410,9 @@ def menu_item_image(request, item_id):
         item = selectors.get_menu_item(tenant, item.id)
         return Response(envelope(data=_item_data(item, request), request_id=rid))
 
+    bad = _reject_image(request, rid)
+    if bad:
+        return bad
     ser = MenuItemImageUploadSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:

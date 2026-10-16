@@ -75,6 +75,13 @@ class StockMovement(TenantAwareModel):
 
     class Meta:
         ordering = ["-created_at"]
+        # selectors.list_movements (newest first, optional stock_item / kind) and list_waste
+        # (kind=waste + created_at window).
+        indexes = [
+            models.Index(fields=["tenant", "created_at"], name="inv_move_t_created"),
+            models.Index(fields=["tenant", "stock_item", "created_at"], name="inv_move_t_item_created"),
+            models.Index(fields=["tenant", "kind", "created_at"], name="inv_move_t_kind_created"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.kind}:{self.stock_item_id}:{self.qty_delta}"

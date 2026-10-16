@@ -47,6 +47,7 @@ class Approval:
     NO_CHARGE = "no_charge"
     PRICE_OVERRIDE = "price_override"
     CASH_VARIANCE = "cash_variance"
+    OPEN_DRAWER = "open_drawer"  # manual "no sale" cash drawer open (print-jobs.md)
 
     ALL = frozenset(
         {
@@ -60,6 +61,7 @@ class Approval:
             NO_CHARGE,
             PRICE_OVERRIDE,
             CASH_VARIANCE,
+            OPEN_DRAWER,
         }
     )
 

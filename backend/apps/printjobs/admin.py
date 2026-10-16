@@ -1,13 +1,13 @@
 from django.contrib import admin
 
-from apps.printjobs.models import PrintAgent, PrintJob
+from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
 
 
 @admin.register(PrintJob)
 class PrintJobAdmin(admin.ModelAdmin):
-    list_display = ("id", "tenant", "kind", "status", "created_at", "printed_at")
+    list_display = ("id", "tenant", "kind", "status", "station", "created_at", "printed_at")
     list_filter = ("kind", "status")
-    readonly_fields = ("payload", "created_at", "updated_at")
+    readonly_fields = ("payload", "created_at", "updated_at", "claimed_at", "claimed_by")
 
 
 @admin.register(PrintAgent)
@@ -20,6 +20,18 @@ class PrintAgentAdmin(admin.ModelAdmin):
         "os_name",
         "printer_status",
         "last_seen",
+        "last_poll_at",
     )
     list_filter = ("transport", "os_name")
-    readonly_fields = ("created_at", "updated_at", "last_seen", "meta")
+    readonly_fields = ("created_at", "updated_at", "last_seen", "last_poll_at", "meta")
+
+
+@admin.register(PrintStation)
+class PrintStationAdmin(admin.ModelAdmin):
+    list_display = ("code", "name", "tenant", "branch", "is_default_kitchen", "is_receipt")
+    list_filter = ("is_default_kitchen", "is_receipt")
+
+
+@admin.register(BranchPrintSettings)
+class BranchPrintSettingsAdmin(admin.ModelAdmin):
+    list_display = ("tenant", "branch", "cash_drawer_enabled", "drawer_pin")

@@ -15,6 +15,13 @@ from apps.core import (
 urlpatterns = [
     path("auth/login/", auth_views.login, name="auth-login"),
     path("auth/logout/", auth_views.logout, name="auth-logout"),
+    path("auth/logout-all/", auth_views.logout_all, name="auth-logout-all"),
+    path("auth/devices/", auth_views.my_devices, name="auth-devices"),
+    path(
+        "auth/devices/<uuid:device_id>/",
+        auth_views.my_device_detail,
+        name="auth-device-detail",
+    ),
     path("auth/me/", auth_views.me, name="auth-me"),
     path("auth/password/", auth_views.change_password, name="auth-password"),
     path("auth/manager-approval/", auth_views.manager_approval, name="auth-manager-approval"),
@@ -102,6 +109,12 @@ urlpatterns = [
         "staff/<uuid:user_id>/password/",
         staff_views.staff_password,
         name="staff-password",
+    ),
+    path("staff/<uuid:user_id>/devices/", auth_views.staff_devices, name="staff-devices"),
+    path(
+        "staff/<uuid:user_id>/devices/<uuid:device_id>/",
+        auth_views.staff_device_detail,
+        name="staff-device-detail",
     ),
     path("tax-profiles/", tax_views.tax_profiles, name="tax-profiles"),
     path(

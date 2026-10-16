@@ -201,13 +201,23 @@ def shifts_list(request):
             open_only=open_only,
             date_from=date_from,
             date_to=date_to,
-        )[:100]
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="shift_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    # Newest 100 by default; opt-in ?limit=&offset= (api-envelope.md).
+    from apps.core.pagination import PaginationError, paginate
+
+    try:
+        rows, meta = paginate(qs, request.query_params, cap=100)
+    except PaginationError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     return Response(
-        envelope(data=StaffShiftSerializer(qs, many=True).data, request_id=rid)
+        envelope(data=StaffShiftSerializer(rows, many=True).data, request_id=rid, meta=meta)
     )

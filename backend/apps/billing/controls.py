@@ -113,23 +113,20 @@ def receipt_original_issued(invoice: Invoice) -> bool:
     """
     Read-only: has the clean ORIGINAL of this bill already been issued? (no migration)
 
-    Open bills are pre-bills (never). For a CLOSED bill: ``reprint_count > 0``; or a BILL
-    print job for it with status ``printed`` (the agent printed the original); or an
-    earlier ``POST …/receipt/print/`` claimed it (audit marker ``invoice.receipt_original``).
+    Open bills are pre-bills (never). For a CLOSED bill: ``reprint_count > 0``; or an
+    agent printed / holds the original (a BILL job ``printed``, or the original job
+    ``printing`` / claimed-then-timed-out — print-jobs.md § BILL payload); or an earlier
+    ``POST …/receipt/print/`` claimed it (audit marker ``invoice.receipt_original``).
+    A ``pending`` or unclaimed ``failed`` agent job does not count.
     """
     if invoice.status != Invoice.Status.CLOSED:
         return False
     if invoice.reprint_count > 0:
         return True
     from apps.audit.models import AuditLog
-    from apps.printjobs.models import PrintJob
+    from apps.printjobs.services import agent_issued_bill_original
 
-    if PrintJob.objects.filter(
-        tenant_id=invoice.tenant_id,
-        invoice_id=invoice.id,
-        kind=PrintJob.Kind.BILL,
-        status=PrintJob.Status.PRINTED,
-    ).exists():
+    if agent_issued_bill_original(tenant_id=invoice.tenant_id, invoice_id=invoice.id):
         return True
     return AuditLog.objects.filter(
         tenant_id=invoice.tenant_id,
@@ -143,16 +140,25 @@ def claim_receipt_original(request, invoice: Invoice) -> bool:
     """
     Claim the ORIGINAL for a browser print. Returns ``True`` when this call claimed it,
     ``False`` when it was already issued (caller must treat the copy as DUPLICATE).
-    Serialised by a row lock on the invoice so two devices cannot both claim. Open bills
-    are never claimed (returns ``False``; they print as pre-bills).
+    Serialised by a row lock on the invoice (two devices cannot both claim) and by row
+    locks on its BILL print jobs (an agent poll cannot take the original at the same
+    time). A pending / unclaimed failed agent job does not block; it is rewritten to
+    DUPLICATE so exactly one original is issued. Open bills are never claimed (returns
+    ``False``; they print as pre-bills).
     """
     if invoice.status != Invoice.Status.CLOSED:
         return False
     from django.db import transaction
 
+    from apps.printjobs.services import claim_bill_original_from_agents
+
     with transaction.atomic():
         locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
         if receipt_original_issued(locked):
+            return False
+        if not claim_bill_original_from_agents(
+            tenant_id=locked.tenant_id, invoice_id=locked.id
+        ):
             return False
         record_audit(
             action=RECEIPT_ORIGINAL_ACTION,

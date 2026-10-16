@@ -58,7 +58,13 @@ class HandoffTests(TestCase):
         res = self._redeem(code, surface="admin")
         self.assertEqual(res.status_code, 200, res.content)
         data = res.json()["data"]
-        self.assertEqual(data["token"], issue_token(self.owner).key)
+        # A handoff mints a new per-device token for the target surface (auth.md).
+        from apps.core.authentication import token_digest
+        from apps.core.models import AuthToken
+
+        self.assertTrue(AuthToken.objects.filter(user=self.owner, digest=token_digest(data["token"])).exists())
+        me = self._client(slug="hoa").get("/api/v1/auth/me/", HTTP_AUTHORIZATION=f"Token {data['token']}")
+        self.assertEqual(me.status_code, 200, me.content)
         self.assertEqual(data["user"]["id"], str(self.owner.id))
         self.assertTrue(
             AuditLog.objects.filter(action="auth.handoff.redeemed", tenant=self.a, actor=self.owner).exists()

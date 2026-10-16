@@ -53,6 +53,7 @@ from apps.inventory.services import (
     update_stock_item,
     update_supplier,
 )
+from apps.core.pagination import PaginationError, paginate
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
 
@@ -69,6 +70,18 @@ def _require_tenant(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     return tenant, None
+
+
+def _page(qs, request, rid, *, cap):
+    """(rows, meta, error_response) — opt-in ?limit=&offset= with a server cap (api-envelope.md)."""
+    try:
+        rows, meta = paginate(qs, request.query_params, cap=cap)
+    except PaginationError as exc:
+        return None, None, Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return rows, meta, None
 
 
 @api_view(["GET", "POST"])
@@ -342,14 +355,6 @@ def movements(request):
     if err:
         return err
     rid = getattr(request, "request_id", None)
-    limit_raw = request.query_params.get("limit") or "100"
-    try:
-        limit = int(limit_raw)
-    except ValueError:
-        return Response(
-            error_envelope(code="validation_error", message="limit must be int", request_id=rid),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
     kind = (request.query_params.get("kind") or "").strip() or None
     if kind and kind not in StockMovement.Kind.values:
         return Response(
@@ -364,10 +369,13 @@ def movements(request):
         tenant,
         stock_item_id=request.query_params.get("stock_item") or None,
         kind=kind,
-        limit=limit,
+        limit=None,
     )
+    rows, meta, perr = _page(qs, request, rid, cap=100)
+    if perr:
+        return perr
     return Response(
-        envelope(data=StockMovementSerializer(qs, many=True).data, request_id=rid)
+        envelope(data=StockMovementSerializer(rows, many=True).data, request_id=rid, meta=meta)
     )
 
 
@@ -382,16 +390,6 @@ def waste_logs(request):
     if request.method == "GET":
         from datetime import date as date_cls
 
-        limit_raw = request.query_params.get("limit") or "100"
-        try:
-            limit = int(limit_raw)
-        except ValueError:
-            return Response(
-                error_envelope(
-                    code="validation_error", message="limit must be int", request_id=rid
-                ),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         category = (request.query_params.get("category") or "").strip() or None
         if category and category not in StockMovement.WasteCategory.values:
             return Response(
@@ -429,15 +427,17 @@ def waste_logs(request):
             to_date=to_date,
             category=category,
             stock_item_id=request.query_params.get("stock_item") or None,
-            limit=limit,
+            limit=None,
         )
-        rows = list(qs)
+        rows, meta, perr = _page(qs, request, rid, cap=100)
+        if perr:
+            return perr
         summary = selectors.waste_summary(rows)
         return Response(
             envelope(
                 data=WasteLogSerializer(rows, many=True).data,
                 request_id=rid,
-                meta=summary,
+                meta={**summary, **meta},
             )
         )
 
@@ -507,21 +507,14 @@ def stock_receives(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        limit_raw = request.query_params.get("limit") or "50"
-        try:
-            limit = int(limit_raw)
-        except ValueError:
-            return Response(
-                error_envelope(
-                    code="validation_error", message="limit must be int", request_id=rid
-                ),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         qs = selectors.list_receives(
-            tenant, branch=getattr(request, "branch", None), limit=limit
+            tenant, branch=getattr(request, "branch", None), limit=None
         )
+        rows, meta, perr = _page(qs, request, rid, cap=50)
+        if perr:
+            return perr
         return Response(
-            envelope(data=StockReceiveSerializer(qs, many=True).data, request_id=rid)
+            envelope(data=StockReceiveSerializer(rows, many=True).data, request_id=rid, meta=meta)
         )
 
     if not request.user or not request.user.is_authenticated:
@@ -599,25 +592,18 @@ def stock_transfers(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        limit_raw = request.query_params.get("limit") or "50"
-        try:
-            limit = int(limit_raw)
-        except ValueError:
-            return Response(
-                error_envelope(
-                    code="validation_error", message="limit must be int", request_id=rid
-                ),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         scope = (request.query_params.get("scope") or "").strip().lower()
         qs = selectors.list_transfers(
             tenant,
             branch=getattr(request, "branch", None),
             scope_all=scope == "all",
-            limit=limit,
+            limit=None,
         )
+        rows, meta, perr = _page(qs, request, rid, cap=50)
+        if perr:
+            return perr
         return Response(
-            envelope(data=StockTransferSerializer(qs, many=True).data, request_id=rid)
+            envelope(data=StockTransferSerializer(rows, many=True).data, request_id=rid, meta=meta)
         )
 
     if not request.user or not request.user.is_authenticated:
@@ -869,25 +855,18 @@ def purchase_orders(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        limit_raw = request.query_params.get("limit") or "50"
-        try:
-            limit = int(limit_raw)
-        except ValueError:
-            return Response(
-                error_envelope(
-                    code="validation_error", message="limit must be int", request_id=rid
-                ),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         status_filter = (request.query_params.get("status") or "").strip() or None
         qs = selectors.list_purchase_orders(
             tenant,
             branch=getattr(request, "branch", None),
             status=status_filter,
-            limit=limit,
+            limit=None,
         )
+        rows, meta, perr = _page(qs, request, rid, cap=50)
+        if perr:
+            return perr
         return Response(
-            envelope(data=PurchaseOrderSerializer(qs, many=True).data, request_id=rid)
+            envelope(data=PurchaseOrderSerializer(rows, many=True).data, request_id=rid, meta=meta)
         )
 
     if not request.user or not request.user.is_authenticated:

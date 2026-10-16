@@ -247,6 +247,45 @@ class User(AbstractBaseUser, PermissionsMixin):
     def __str__(self) -> str:
         return f"{self.login_name}@{self.tenant.slug}"
 
+    def save(self, *args, **kwargs):
+        # ``set_password`` stores the raw value in ``_password`` until save (hash upgrades
+        # in ``check_password`` reset it first, so they don't count as a change).
+        password_changed = self._password is not None and not self._state.adding
+        super().save(*args, **kwargs)
+        if (password_changed or not self.is_active) and self.pk:
+            # Every path (staff API, ops owner reset, Django admin) signs the user out
+            # everywhere — auth.md "Revocation".
+            from apps.core.authentication import revoke_all_tokens
+
+            revoke_all_tokens(self)
+
+
+class AuthToken(models.Model):
+    """Per-device staff API token — see docs/v2/types/auth.md (Per-device tokens).
+
+    Only a SHA-256 digest of the key is stored; the raw key is returned once at login.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="auth_tokens")
+    digest = models.CharField(max_length=64, unique=True)
+    key_prefix = models.CharField(max_length=8, blank=True, default="")
+    device_label = models.CharField(max_length=128, blank=True, default="")
+    user_agent = models.CharField(max_length=256, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "-created_at"], name="core_authtoken_user_created"),
+            models.Index(fields=["expires_at"], name="core_authtoken_expires"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.key_prefix}… {self.device_label or 'device'} ({self.user_id})"
+
 
 class TaxProfile(TenantAwareModel):
     """GST / VAT slab — see docs/v2/types/tax-profile.md."""

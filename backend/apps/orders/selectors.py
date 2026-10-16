@@ -2,11 +2,18 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from django.db.models import Exists, OuterRef, Q
-
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
+
+
+#: ``GET /orders/`` without ``active=1`` / ``limit`` returns at most this many (newest first).
+ORDERS_HISTORY_CAP = 200
+
+#: Non-terminal statuses (``active=1``). Listed positively so ``(tenant, status, …)`` indexes apply.
+ACTIVE_ORDER_STATUSES = tuple(
+    s for s in Order.Status.values if s not in (Order.Status.BILLED, Order.Status.CANCELLED)
+)
 
 
 def list_orders(
@@ -26,10 +33,8 @@ def list_orders(
     elif no_table is False:
         qs = qs.filter(table__isnull=False)
     if active:
-        qs = qs.exclude(
-            status__in=[Order.Status.BILLED, Order.Status.CANCELLED]
-        )
-    return qs
+        qs = qs.filter(status__in=ACTIVE_ORDER_STATUSES)
+    return qs.order_by("-created_at")
 
 
 def get_order(tenant: Tenant, order_id: UUID) -> Order | None:
@@ -47,16 +52,23 @@ def kds_queue(tenant: Tenant, *, branch: Branch | None = None):
     (``preparing`` / ``ready``) — **regardless of bill status**, so a pay-first café's
     ticket stays on the board after the bill closes until each line is bumped to
     ``served`` (or voided). In-kitchen/ready orders are included as before (kds.md)."""
-    fired = OrderLine.objects.filter(
-        order_id=OuterRef("pk"),
-        status__in=[OrderLine.Status.PREPARING, OrderLine.Status.READY],
+    # Candidate ids from two index-backed lookups — (tenant, status, …) on orders and
+    # (tenant, status, updated_at) on lines — instead of an EXISTS probe per historical order
+    # of the shop on every KDS poll.
+    fired_ids = set(
+        OrderLine.objects.for_tenant(tenant)
+        .filter(status__in=[OrderLine.Status.PREPARING, OrderLine.Status.READY])
+        .values_list("order_id", flat=True)
+    )
+    live_ids = set(
+        Order.objects.for_tenant(tenant)
+        .filter(status__in=[Order.Status.IN_KITCHEN, Order.Status.READY])
+        .values_list("id", flat=True)
     )
     qs = (
         Order.objects.for_tenant(tenant)
+        .filter(pk__in=fired_ids | live_ids)
         .exclude(status=Order.Status.CANCELLED)
-        .filter(
-            Q(status__in=[Order.Status.IN_KITCHEN, Order.Status.READY]) | Q(Exists(fired))
-        )
         .select_related("table")
         .prefetch_related("lines")
         .order_by("created_at")

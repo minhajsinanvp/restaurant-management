@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from rest_framework import status
@@ -12,6 +13,8 @@ from apps.core.api_errors import (  # noqa: F401  re-exported
     TenantMismatch,
     TenantRequired,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def envelope(*, data: Any = None, request_id: str | None = None, meta: dict | None = None) -> dict:
@@ -41,6 +44,13 @@ def envelope_exception_handler(exc, context):
     request_id = getattr(request, "request_id", None) if request else None
 
     if response is None:
+        # Unhandled error: we answer with a 500 envelope instead of re-raising, so Django's
+        # got_request_exception never fires. Log it (JSON log + Sentry LoggingIntegration).
+        logger.error(
+            "unhandled_api_exception",
+            exc_info=exc,
+            extra={"request_id": request_id or "-", "path": getattr(request, "path", None)},
+        )
         return Response(
             error_envelope(
                 code="server_error",

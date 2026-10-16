@@ -9,12 +9,74 @@ from django.utils import timezone
 from apps.core.models import TenantAwareModel
 
 
+class PrintStation(TenantAwareModel):
+    """A printer role in a branch: Kitchen / Bar / Desserts / Counter (receipt).
+
+    KOT lines route by ``Category.print_station`` / ``MenuItem.print_station`` (a station
+    *code*, resolved per branch); bills, credit notes, Z reports and drawer kicks go to the
+    branch's receipt station. See docs/v2/types/print-jobs.md § Routing.
+    """
+
+    branch = models.ForeignKey(
+        "core.Branch", on_delete=models.CASCADE, related_name="print_stations"
+    )
+    code = models.SlugField(max_length=32)
+    name = models.CharField(max_length=64)
+    is_default_kitchen = models.BooleanField(default=False)
+    is_receipt = models.BooleanField(default=False)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "branch", "code"],
+                name="printjobs_station_branch_code_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["branch"],
+                condition=models.Q(is_default_kitchen=True),
+                name="printjobs_station_one_default_kitchen",
+            ),
+            models.UniqueConstraint(
+                fields=["branch"],
+                condition=models.Q(is_receipt=True),
+                name="printjobs_station_one_receipt",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.branch_id}:{self.code}"
+
+
+class BranchPrintSettings(TenantAwareModel):
+    """Per-branch printer prefs (cash drawer). Missing row = defaults."""
+
+    branch = models.ForeignKey(
+        "core.Branch", on_delete=models.CASCADE, related_name="print_settings"
+    )
+    cash_drawer_enabled = models.BooleanField(default=False)
+    # ESC p m: 0 = drawer kick-out connector pin 2, 1 = pin 5
+    drawer_pin = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "branch"], name="printjobs_branch_settings_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.branch_id}:drawer={self.cash_drawer_enabled}"
+
+
 class PrintJob(TenantAwareModel):
     class Kind(models.TextChoices):
         BILL = "bill", "Bill"
         KOT = "kot", "KOT"
         CREDIT_NOTE = "credit_note", "Credit note"
         Z_REPORT = "z_report", "Z report"
+        DRAWER_KICK = "drawer_kick", "Drawer kick"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -48,6 +110,17 @@ class PrintJob(TenantAwareModel):
     printed_at = models.DateTimeField(null=True, blank=True)
     # Eligibility clock for agent poll / auto-timeout (reset on manual retry).
     queued_at = models.DateTimeField(default=timezone.now, db_index=True)
+    # Routing target (null = unrouted → catch-all agents). See print-jobs.md § Routing.
+    station = models.ForeignKey(
+        PrintStation,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="jobs",
+    )
+    # Set when an agent poll claims the job (pending → printing).
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    claimed_by = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         ordering = ["queued_at"]
@@ -78,6 +151,12 @@ class PrintAgent(TenantAwareModel):
     printer_status = models.CharField(max_length=32, blank=True, default="online")
     meta = models.JSONField(default=dict, blank=True)
     last_seen = models.DateTimeField(null=True, blank=True)
+    # Station routing (agent >= 0.4.0). Admin assignment wins over what the agent declares.
+    stations = models.ManyToManyField(PrintStation, blank=True, related_name="agents")
+    declared_stations = models.JSONField(default=list, blank=True)
+    branch_code = models.CharField(max_length=64, blank=True, default="")
+    # Last poll that sent agent_id — "live station agent" for catch-all routing.
+    last_poll_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-last_seen", "agent_id"]

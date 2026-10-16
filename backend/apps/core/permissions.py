@@ -12,6 +12,9 @@ Rules (docs/v2/types/pos-permissions.md):
   (enforced by ``apps.core.tests.test_tenant_isolation``).
 * Ops (superadmin) views use ``IsPlatformSuperuser``.
 * Print-agent endpoints use ``IsTenantMemberOrPrintAgent``.
+* Tenant lifecycle (docs/v2/types/tenant-lifecycle.md): after membership, a suspended shop
+  gets 403 ``tenant_suspended`` and a shop whose trial/subscription ended is read-only
+  (403 ``subscription_expired`` on writes) — ``apps.core.lifecycle``.
 """
 from __future__ import annotations
 
@@ -23,6 +26,7 @@ from apps.core.api_errors import (
     TenantMismatch,
     TenantRequired,
 )
+from apps.core.lifecycle import enforce_tenant_lifecycle
 from apps.core.models import User
 from apps.core.roles import ROLE_MATRIX, Cap, role_has
 
@@ -30,6 +34,7 @@ from apps.core.roles import ROLE_MATRIX, Cap, role_has
 PUBLIC_ENDPOINTS: frozenset[str] = frozenset(
     {
         "health",
+        "health-ready",
         "auth-login",
         "auth-handoff-redeem",
         "ops-login",
@@ -59,7 +64,8 @@ class IsAuthenticatedUser(BasePermission):
     """
     Real staff ``User`` (not the print agent). When a shop is resolved the user must
     belong to it; with no shop context (e.g. ops superuser) membership is not checked.
-    Used by ``auth/me``, ``auth/logout``, ``auth/password``.
+    Used by ``auth/me``, ``auth/logout``, ``auth/password``, ``auth/devices``. The user's own
+    shop lifecycle applies (``auth/me`` + logout stay open for a suspended shop).
     """
 
     def has_permission(self, request, view) -> bool:
@@ -69,6 +75,7 @@ class IsAuthenticatedUser(BasePermission):
         tenant = getattr(request, "tenant", None)
         if tenant is not None and user.tenant_id != tenant.id:
             raise TenantMismatch()
+        enforce_tenant_lifecycle(request, tenant or getattr(user, "tenant", None))
         return True
 
 
@@ -88,6 +95,7 @@ class IsTenantMember(BasePermission):
             raise TenantRequired()
         if user.tenant_id != tenant.id:
             raise TenantMismatch()
+        enforce_tenant_lifecycle(request, tenant)
         cap = self.read_cap if request.method in SAFE_METHODS else self.write_cap
         if cap is not None and not role_has(user.role, cap):
             raise RoleForbidden()
@@ -126,6 +134,7 @@ class IsTenantMemberOrPrintAgent(BasePermission):
                 raise TenantRequired()
             if user.tenant.id != tenant.id:
                 raise TenantMismatch()
+            enforce_tenant_lifecycle(request, tenant)
             return True
         perm = tenant_permission(read=self.staff_cap, write=self.staff_cap)()
         return perm.has_permission(request, view)

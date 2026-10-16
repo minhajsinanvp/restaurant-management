@@ -399,6 +399,109 @@ class KdsKeepsTicketsUntilServedTests(TestCase):
             set_line_status(tenant=self.tenant, line=line, status=OrderLine.Status.READY)
 
 
+class KdsForwardOnlyBumpTests(TestCase):
+    """Kitchen bumps only move forward; an owner/manager may recall one step (kds.md)."""
+
+    def setUp(self):
+        from rest_framework.authtoken.models import Token
+
+        from apps.core.models import User
+
+        self.tenant = provision_trial_tenant(
+            slug="kdsfwd", name="KDS Fwd", owner_email="o@kdsfwd.test", password="pass12345"
+        )
+        self.item = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        self.kitchen = User.objects.create_user(
+            tenant=self.tenant, login_name="cook1", password="pass12345", role=User.Role.KITCHEN
+        )
+        self.manager = User.objects.create_user(
+            tenant=self.tenant, login_name="mgr1", password="pass12345", role=User.Role.MANAGER
+        )
+        self.tokens = {
+            "kitchen": Token.objects.create(user=self.kitchen).key,
+            "manager": Token.objects.create(user=self.manager).key,
+        }
+        self.client = APIClient()
+        order = create_order(tenant=self.tenant, table_label="T1")
+        self.line = add_order_line(
+            tenant=self.tenant, order=order, menu_item=self.item, quantity=Decimal("1")
+        )
+        send_to_kitchen(tenant=self.tenant, order=order)
+        self.line.refresh_from_db()
+
+    def _bump(self, who: str, status: str):
+        return self.client.post(
+            f"/api/v1/orders/lines/{self.line.id}/status/",
+            {"status": status},
+            format="json",
+            HTTP_X_TENANT_SLUG="kdsfwd",
+            HTTP_AUTHORIZATION=f"Token {self.tokens[who]}",
+        )
+
+    def _status(self) -> str:
+        self.line.refresh_from_db()
+        return self.line.status
+
+    def test_kitchen_moves_forward_and_repeat_is_noop(self):
+        self.assertEqual(self._bump("kitchen", "ready").status_code, 200)
+        self.assertEqual(self._status(), OrderLine.Status.READY)
+        # Double tap / retry of the same bump is harmless.
+        self.assertEqual(self._bump("kitchen", "ready").status_code, 200)
+        self.assertEqual(self._bump("kitchen", "served").status_code, 200)
+        self.assertEqual(self._status(), OrderLine.Status.SERVED)
+
+    def test_kitchen_cannot_move_backward(self):
+        self._bump("kitchen", "ready")
+        res = self._bump("kitchen", "preparing")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data["error"]["code"], "order_error")
+        self.assertIn("forward-only", res.data["error"]["message"])
+        self.assertEqual(self._status(), OrderLine.Status.READY)
+        self._bump("kitchen", "served")
+        self.assertEqual(self._bump("kitchen", "ready").status_code, 400)
+        self.assertEqual(self._status(), OrderLine.Status.SERVED)
+
+    def test_manager_can_recall_one_step_and_it_is_audited(self):
+        from apps.audit.models import AuditLog
+
+        self._bump("kitchen", "ready")
+        self._bump("kitchen", "served")
+        res = self._bump("manager", "ready")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self._status(), OrderLine.Status.READY)
+        order = Order.objects.get(pk=self.line.order_id)
+        self.assertEqual(order.status, Order.Status.READY)
+        log = AuditLog.objects.get(action="order.line.recall", object_id=str(self.line.id))
+        self.assertEqual(log.actor_id, self.manager.id)
+        self.assertEqual(log.payload["from"], "served")
+        self.assertEqual(log.payload["to"], "ready")
+
+    def test_manager_cannot_skip_back_or_unfire(self):
+        self._bump("kitchen", "served")
+        # Two steps back is refused even for a manager.
+        self.assertEqual(self._bump("manager", "preparing").status_code, 400)
+        self._bump("manager", "ready")
+        self._bump("manager", "preparing")
+        self.assertEqual(self._status(), OrderLine.Status.PREPARING)
+        # Back to pending would re-fire the KOT on the next send-kitchen.
+        res = self._bump("manager", "pending")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(self._status(), OrderLine.Status.PREPARING)
+
+    def test_service_without_actor_is_strictly_forward_only(self):
+        set_line_status(tenant=self.tenant, line=self.line, status=OrderLine.Status.READY)
+        with self.assertRaises(ValueError):
+            set_line_status(
+                tenant=self.tenant, line=self.line, status=OrderLine.Status.PREPARING
+            )
+        # A stale in-memory line object cannot move a newer DB status backwards.
+        stale = OrderLine.objects.get(pk=self.line.pk)
+        set_line_status(tenant=self.tenant, line=self.line, status=OrderLine.Status.SERVED)
+        with self.assertRaises(ValueError):
+            set_line_status(tenant=self.tenant, line=stale, status=OrderLine.Status.READY)
+        self.assertEqual(self._status(), OrderLine.Status.SERVED)
+
+
 class ConcurrentOrderBillingTests(TransactionTestCase):
     """Two bill calls at once (no client_uuid) must not put the same lines on two invoices."""
 

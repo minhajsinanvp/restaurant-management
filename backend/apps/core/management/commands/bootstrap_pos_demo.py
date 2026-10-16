@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from apps.core.models import PlanFeature, Tenant
-from apps.core.services import provision_trial_tenant
+from apps.core.services import DEFAULT_TRIAL_DAYS, provision_trial_tenant, set_tenant_trial_days
 from apps.tables.models import Table
 from apps.tables.services import create_table
 
@@ -26,6 +27,11 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"Created tenant {slug}"))
         else:
             self.stdout.write(f"Tenant {slug} already exists")
+            # A lapsed trial is read-only (tenant-lifecycle.md); keep the demo usable.
+            lapsed = tenant.trial_ends_at is None or tenant.trial_ends_at <= timezone.now()
+            if tenant.status in (Tenant.Status.TRIAL, Tenant.Status.EXPIRED) and lapsed:
+                set_tenant_trial_days(tenant, DEFAULT_TRIAL_DAYS)
+                self.stdout.write(f"Extended {slug} trial by {DEFAULT_TRIAL_DAYS} days")
 
         PlanFeature.objects.get_or_create(
             plan=tenant.plan,

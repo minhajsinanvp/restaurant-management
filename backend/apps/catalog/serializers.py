@@ -17,6 +17,7 @@ class CategorySerializer(serializers.ModelSerializer):
             "sort_order",
             "is_active",
             "image_url",
+            "print_station",
             "created_at",
             "updated_at",
         )
@@ -35,12 +36,17 @@ class CategorySerializer(serializers.ModelSerializer):
 class CategoryCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=128)
     sort_order = serializers.IntegerField(required=False, default=0)
+    # KOT station code ("" = branch default kitchen) — print-jobs.md § Routing
+    print_station = serializers.SlugField(
+        max_length=32, required=False, allow_blank=True, default=""
+    )
 
 
 class CategoryUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=128, required=False)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+    print_station = serializers.SlugField(max_length=32, required=False, allow_blank=True)
 
 
 class CategoryImageUploadSerializer(serializers.Serializer):
@@ -87,6 +93,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "is_active",
             "sort_order",
             "image_url",
+            "print_station",
             "variants",
             "created_at",
             "updated_at",
@@ -130,6 +137,7 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+    print_station = serializers.SlugField(max_length=32, required=False, allow_blank=True)
 
 
 class MenuItemImageUploadSerializer(serializers.Serializer):

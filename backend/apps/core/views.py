@@ -15,7 +15,7 @@ from apps.core.serializers import TenantSerializer
 from apps.core.roles import Cap
 
 
-@api_view(["GET"])
+@api_view(["GET", "HEAD"])  # HEAD: `curl -I` smoke checks and uptime monitors
 @permission_classes([AllowAny])
 def health(request):
     return Response(

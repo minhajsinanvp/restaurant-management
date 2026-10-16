@@ -50,6 +50,9 @@ CACHES = {
     }
 }
 LOG_LEVEL = "INFO"
+# Also from the environment (config/settings.py, docker-compose.prod.yml → .env.prod):
+#   SENTRY_DSN / SENTRY_ENVIRONMENT / SENTRY_RELEASE / SENTRY_TRACES_SAMPLE_RATE (off when unset),
+#   DJANGO_LOG_LEVEL, DJANGO_SERVE_MEDIA (default off with PRODUCTION: Caddy serves /media/).
 
 # Caddy is the single reverse proxy in front of gunicorn (client IP for throttles).
 NUM_PROXIES = 1

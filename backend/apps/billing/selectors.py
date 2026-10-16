@@ -104,5 +104,8 @@ def search_invoices(tenant: Tenant, params) -> tuple[list[Invoice], dict]:
     qs = qs.order_by("-doc_at", "-created_at")
     count = qs.count()
     rows = list(qs[offset : offset + limit])
-    next_offset = offset + limit if offset + limit < count else None
-    return rows, {"count": count, "limit": limit, "offset": offset, "next_offset": next_offset}
+    from apps.core.pagination import page_meta
+
+    page = page_meta(limit=limit, offset=offset, count=count)
+    # Top-level keys kept for lib/bills.ts; ``pagination`` is the shared shape (api-envelope.md).
+    return rows, {**page, "pagination": page}

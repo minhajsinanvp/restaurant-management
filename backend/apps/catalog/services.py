@@ -30,12 +30,14 @@ def create_category(
     name: str,
     slug: str | None = None,
     sort_order: int = 0,
+    print_station: str = "",
 ) -> Category:
     return Category.objects.create(
         tenant=tenant,
         name=name,
         slug=slug or _unique_slug(tenant, Category, name),
         sort_order=sort_order,
+        print_station=(print_station or "").strip()[:32],
     )
 
 
@@ -77,10 +79,14 @@ def update_category(
     name: str | None = None,
     sort_order: int | None = None,
     is_active: bool | None = None,
+    print_station: str | None = None,
 ) -> Category:
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
     fields: list[str] = ["updated_at"]
+    if print_station is not None:
+        category.print_station = print_station.strip()[:32]
+        fields.append("print_station")
     if name is not None:
         category.name = name
         fields.append("name")
@@ -203,6 +209,9 @@ def update_menu_item(
     if "is_active" in fields:
         item.is_active = fields["is_active"]
         update_fields.append("is_active")
+    if "print_station" in fields:
+        item.print_station = (fields["print_station"] or "").strip()[:32]
+        update_fields.append("print_station")
     item.save(update_fields=update_fields)
     return item
 

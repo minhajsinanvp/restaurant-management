@@ -56,6 +56,15 @@ class Order(TenantAwareModel):
                 condition=models.Q(client_uuid__isnull=False),
             ),
         ]
+        # list_orders (status / active, newest first), KDS live orders, day report open
+        # orders; branch-scoped floor + cashdesk counts; order history without filters.
+        indexes = [
+            models.Index(fields=["tenant", "status", "created_at"], name="ord_order_t_status_created"),
+            models.Index(
+                fields=["tenant", "branch", "status", "created_at"], name="ord_order_t_br_status_created"
+            ),
+            models.Index(fields=["tenant", "created_at"], name="ord_order_t_created"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.tenant.slug}:{self.number}"
@@ -100,6 +109,10 @@ class OrderLine(TenantAwareModel):
 
     class Meta:
         ordering = ["created_at"]
+        # KDS fired lines (status preparing/ready) + void reports (status=void, updated_at window).
+        indexes = [
+            models.Index(fields=["tenant", "status", "updated_at"], name="ord_line_t_status_updated"),
+        ]
 
     def __str__(self) -> str:
         return self.name_snapshot

@@ -118,6 +118,8 @@ def change_own_password(
     user: User,
     current_password: str,
     new_password: str,
+    device_label: str = "",
+    user_agent: str = "",
 ) -> tuple[User, str]:
     """Self-serve password change. Returns (user, new_token_key)."""
     if not current_password or not new_password:
@@ -130,10 +132,10 @@ def change_own_password(
         raise ValueError("New password must differ from current")
 
     user.set_password(new_password)
+    # User.save revokes every device token of this user (auth.md "Revocation").
     user.save(update_fields=["password"])
 
-    from rest_framework.authtoken.models import Token
+    from apps.core.authentication import issue_token
 
-    Token.objects.filter(user=user).delete()
-    token = Token.objects.create(user=user)
+    token = issue_token(user, device_label=device_label, user_agent=user_agent)
     return user, token.key

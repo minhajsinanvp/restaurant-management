@@ -67,10 +67,22 @@ def audit_logs(request):
         except ValueError:
             return _bad("validation_error", "actor must be a user id", rid)
 
-    page = _int(q.get("page"), 1)
-    page_size = min(_int(q.get("page_size"), DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
+    # Legacy ?page=&page_size= (admin audit page) or the shared ?limit=&offset= (api-envelope.md).
+    from apps.core.pagination import PaginationError, page_meta, page_params
+
+    try:
+        pp = page_params(q, default_limit=DEFAULT_PAGE_SIZE, max_limit=MAX_PAGE_SIZE)
+    except PaginationError as exc:
+        return _bad("validation_error", str(exc), rid)
+    if pp is not None:
+        page_size, offset = pp
+        page = offset // page_size + 1
+    else:
+        page = _int(q.get("page"), 1)
+        page_size = min(_int(q.get("page_size"), DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
+        offset = (page - 1) * page_size
     total = qs.count()
-    rows = list(qs.order_by("-created_at")[(page - 1) * page_size : page * page_size])
+    rows = list(qs.order_by("-created_at")[offset : offset + page_size])
 
     approver_ids = set()
     for row in rows:
@@ -90,7 +102,13 @@ def audit_logs(request):
         envelope(
             data=data,
             request_id=rid,
-            meta={"page": page, "page_size": page_size, "total": total, "actions": actions},
+            meta={
+                "page": page,
+                "page_size": page_size,
+                "total": total,
+                "actions": actions,
+                "pagination": page_meta(limit=page_size, offset=offset, count=total),
+            },
         )
     )
 

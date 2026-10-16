@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from django.db import models
+from django.db.models.functions import Coalesce
 
 from apps.core.models import TenantAwareModel
 
@@ -82,6 +83,18 @@ class Invoice(TenantAwareModel):
                 condition=models.Q(client_uuid__isnull=False),
             ),
         ]
+        # From real filters (Phase 2 indexes): day report / GST summary (status + closed_at
+        # window), cashdesk X/Z + open bills (branch + status [+ closed_at]), bill history
+        # (newest first by COALESCE(closed_at, created_at) — selectors.search_invoices).
+        indexes = [
+            models.Index(fields=["tenant", "status", "closed_at"], name="bill_inv_t_status_closed"),
+            models.Index(
+                fields=["tenant", "branch", "status", "closed_at"], name="bill_inv_t_br_status_closed"
+            ),
+            models.Index(
+                "tenant", Coalesce("closed_at", "created_at").desc(), name="bill_inv_t_doc_at"
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.tenant.slug}:{self.number}"
@@ -152,6 +165,10 @@ class Payment(TenantAwareModel):
                 name="billing_payment_tenant_idem_uniq",
                 condition=~models.Q(idempotency_key=""),
             ),
+        ]
+        # Day report + cashdesk payments_by_method: tenant + recorded_at window.
+        indexes = [
+            models.Index(fields=["tenant", "recorded_at"], name="bill_pay_t_recorded"),
         ]
 
     def __str__(self) -> str:

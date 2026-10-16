@@ -109,9 +109,10 @@ class _TwoShops(TestCase):
 class EndpointSweepTests(_TwoShops):
     def test_public_allowlist_is_exact(self):
         anonymous = {name for name, _, cls, _ in api_endpoints() if _has(cls, AllowAny)}
-        health_cls = get_resolver().resolve("/health/").func.cls
-        if _has(health_cls, AllowAny):
-            anonymous.add("health")
+        for path in ("/health/", "/health/ready/"):
+            match = get_resolver().resolve(path)
+            if _has(match.func.cls, AllowAny):
+                anonymous.add(match.url_name)
         self.assertEqual(anonymous, set(PUBLIC_ENDPOINTS))
 
     def test_every_endpoint_has_explicit_or_default_protection(self):
@@ -409,3 +410,122 @@ class CorsTests(TestCase):
         for h in ("authorization", "x-tenant-slug", "x-branch-id", "x-branch-code", "x-request-id"):
             self.assertIn(h, allowed)
         self.assertNotEqual(res.headers.get("Access-Control-Allow-Origin"), "*")
+
+
+class TenantLifecycleSweepTests(_TwoShops):
+    """tenant-lifecycle.md over every route: suspended → tenant_suspended, trial ended →
+    read-only (writes → subscription_expired, reads pass). Shop B is untouched throughout."""
+
+    def _shop_routes(self):
+        for name, path, cls, methods in api_endpoints():
+            if name in PUBLIC_ENDPOINTS or _has(cls, IsPlatformSuperuser):
+                continue
+            yield name, path, methods
+
+    def _set_status(self, tenant, status, **extra):
+        type(tenant).objects.filter(pk=tenant.pk).update(status=status, **extra)
+
+    def test_suspended_blocks_everything_but_logout_and_me(self):
+        from apps.core.lifecycle import SUSPENDED_ALLOWED_ENDPOINTS
+
+        self._set_status(self.a, "suspended")
+        checked = 0
+        for name, path, methods in self._shop_routes():
+            if name in SUSPENDED_ALLOWED_ENDPOINTS:
+                continue
+            for m in methods:
+                with self.subTest(name=name, method=m):
+                    res = self.call(m, path, token=self.token_a, slug="shopa")
+                    self.assertEqual(res.status_code, 403, f"{m.upper()} {path}")
+                    self.assertEqual(res.json()["error"]["code"], "tenant_suspended", f"{m.upper()} {path}")
+                    checked += 1
+        self.assertGreater(checked, 50)
+        # Other shops are unaffected; a foreign token is still tenant_mismatch, not a lifecycle error.
+        self.assertEqual(self.call("get", "/api/v1/orders/", token=self.token_b, slug="shopb").status_code, 200)
+        res = self.call("get", "/api/v1/orders/", token=self.token_b, slug="shopa")
+        self.assertEqual(res.json()["error"]["code"], "tenant_mismatch")
+
+    def test_suspended_me_and_logout_still_work(self):
+        self._set_status(self.a, "suspended")
+        me = self.call("get", "/api/v1/auth/me/", token=self.token_a, slug="shopa")
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["data"]["access"]["mode"], "suspended")
+        self.assertEqual(me.json()["data"]["access"]["reason"], "suspended")
+        out = self.call("post", "/api/v1/auth/logout/", token=self.token_a, slug="shopa")
+        self.assertEqual(out.status_code, 200)
+        self.assertEqual(self.call("get", "/api/v1/auth/me/", token=self.token_a, slug="shopa").status_code, 401)
+
+    def test_suspended_print_agent_is_blocked(self):
+        self._set_status(self.a, "suspended")
+        res = self.call("get", "/api/v1/print-jobs/", agent=self.agent_a, slug="shopa")
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.json()["error"]["code"], "tenant_suspended")
+
+    def test_expired_is_read_only(self):
+        from apps.core.lifecycle import READ_ONLY_ALLOWED_WRITES
+
+        self._set_status(self.a, "expired")
+        writes = reads = 0
+        for name, path, methods in self._shop_routes():
+            for m in methods:
+                if m == "get":
+                    with self.subTest(name=name, method=m):
+                        res = self.call(m, path, token=self.token_a, slug="shopa")
+                        code = (res.json().get("error") or {}).get("code") if res.status_code >= 400 else None
+                        self.assertNotIn(code, ("subscription_expired", "tenant_suspended"), f"GET {path}")
+                        reads += 1
+                    continue
+                if name in READ_ONLY_ALLOWED_WRITES:
+                    continue
+                with self.subTest(name=name, method=m):
+                    res = self.call(m, path, token=self.token_a, slug="shopa")
+                    self.assertEqual(res.status_code, 403, f"{m.upper()} {path}")
+                    self.assertEqual(res.json()["error"]["code"], "subscription_expired", f"{m.upper()} {path}")
+                    writes += 1
+        self.assertGreater(writes, 30)
+        self.assertGreater(reads, 30)
+
+    def test_trial_past_end_date_is_read_only_before_the_beat_task(self):
+        self._set_status(self.a, "trial", trial_ends_at=timezone.now() - timedelta(minutes=1))
+        res = self.call("post", "/api/v1/billing/invoices/", token=self.token_a, slug="shopa")
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.json()["error"]["code"], "subscription_expired")
+        self.assertEqual(self.call("get", "/api/v1/billing/invoices/", token=self.token_a, slug="shopa").status_code, 200)
+        me = self.call("get", "/api/v1/auth/me/", token=self.token_a, slug="shopa").json()["data"]
+        self.assertEqual(me["access"], {"mode": "read_only", "reason": "trial_ended", "trial_ends_at": me["tenant"]["trial_ends_at"]})
+
+    def test_expired_allowlist_examples(self):
+        self._set_status(self.a, "expired")
+        # Print agent keeps printing; staff can sign out; reprints are allowed.
+        self.assertEqual(self.call("get", "/api/v1/print-jobs/", agent=self.agent_a, slug="shopa").status_code, 200)
+        hb = self.call("post", "/api/v1/print-jobs/agent/heartbeat/", agent=self.agent_a, slug="shopa", data={})
+        self.assertNotEqual(hb.status_code, 403, hb.content)
+        out = self.call("post", "/api/v1/auth/logout/", token=self.token_a, slug="shopa")
+        self.assertEqual(out.status_code, 200)
+
+    def test_login_on_suspended_and_expired_shop(self):
+        self._set_status(self.a, "suspended")
+        bad = self.call("post", "/api/v1/auth/login/", slug="shopa", data={"username": "owner", "password": "nope"})
+        self.assertEqual(bad.status_code, 401)  # strangers don't learn the status
+        res = self.call("post", "/api/v1/auth/login/", slug="shopa", data={"username": "owner", "password": "pass12345"})
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.json()["error"]["code"], "tenant_suspended")
+        self.assertIn("suspended", res.json()["error"]["message"])
+        self.assertNotIn("data", res.json())
+        self._set_status(self.a, "expired")
+        res = self.call("post", "/api/v1/auth/login/", slug="shopa", data={"username": "owner", "password": "pass12345"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(set(res.json()["data"]), {"token", "user"})
+
+    def test_ops_endpoints_unaffected_by_shop_status(self):
+        platform = ensure_platform_tenant()
+        ops = User.objects.create_superuser(
+            email="ops2@meelmate.in", password="ops-pass-12345", tenant=platform, login_name="ops2"
+        )
+        token = Token.objects.create(user=ops).key
+        self._set_status(self.a, "suspended")
+        res = self.call("get", "/api/v1/ops/tenants/", token=token)
+        self.assertEqual(res.status_code, 200)
+        res = self.call("patch", f"/api/v1/ops/tenants/{self.a.id}/", token=token, data={"status": "active"})
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self.call("get", "/api/v1/orders/", token=self.token_a, slug="shopa").status_code, 200)

@@ -1,21 +1,47 @@
-"""Enqueue / ack print jobs — see docs/v2/types/print-jobs.md."""
+"""Enqueue / route / claim / ack print jobs — see docs/v2/types/print-jobs.md."""
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Iterable
 from uuid import UUID
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
+from django.utils.text import slugify
 
 from apps.billing.models import Invoice
-from apps.core.models import Tenant
+from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
-from apps.printjobs.models import PrintAgent, PrintJob
+from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
 
-# Agent considered live if heartbeat within this window
+# Agent considered live if heartbeat (or station-aware poll) within this window
 ONLINE_WINDOW_SECONDS = 45
+# A claimed (printing) job is in an agent's hands; give it this long before auto-failing.
+PRINTING_GRACE_SECONDS = 120
+# Kinds an agent that does not send ``kinds=`` (< 0.4.0) can render.
+LEGACY_AGENT_KINDS = (
+    PrintJob.Kind.BILL,
+    PrintJob.Kind.KOT,
+    PrintJob.Kind.CREDIT_NOTE,
+    PrintJob.Kind.Z_REPORT,
+)
+# ESC p m t1 t2 pulse (t = ms / 2 on the agent side)
+DRAWER_PULSE_ON_MS = 100
+DRAWER_PULSE_OFF_MS = 500
+# Outbox replays send this so a late cash payment does not pop the drawer open.
+OFFLINE_REPLAY_HEADER = "HTTP_X_OFFLINE_REPLAY"
+_DRAWER_UUID_NS = uuid.UUID("6f1d7c52-5b0e-4a51-9d0c-2f7b8a3e4d10")
+
+
+class PrintConfigError(ValueError):
+    """Invalid station / agent / settings change (400)."""
+
+
+class CashDrawerDisabled(Exception):
+    """Manual drawer open while the branch has the drawer off (409)."""
 
 
 def _jsonable(value: Any) -> Any:
@@ -40,6 +66,7 @@ def enqueue_print_job(
     invoice: Invoice | None = None,
     order: Order | None = None,
     client_uuid: UUID | None = None,
+    station: PrintStation | None = None,
 ) -> PrintJob:
     if client_uuid is not None:
         existing = (
@@ -57,6 +84,94 @@ def enqueue_print_job(
         invoice=invoice,
         order=order,
         client_uuid=client_uuid,
+        station=station,
+    )
+
+
+# --- branch / station resolution --------------------------------------------
+
+def _default_branch(tenant: Tenant) -> Branch | None:
+    qs = Branch.objects.filter(tenant=tenant)
+    return qs.filter(is_default=True).order_by("created_at").first() or qs.order_by(
+        "created_at"
+    ).first()
+
+
+def _branch_id(tenant: Tenant, *, order=None, invoice=None, branch_id=None):
+    """Job branch: explicit → order → invoice → the shop's default branch."""
+    if branch_id:
+        return branch_id
+    for obj in (order, invoice):
+        bid = getattr(obj, "branch_id", None) if obj is not None else None
+        if bid:
+            return bid
+    default = _default_branch(tenant)
+    return default.id if default else None
+
+
+def branch_stations(tenant: Tenant, branch_id) -> list[PrintStation]:
+    if not branch_id:
+        return []
+    return list(PrintStation.objects.for_tenant(tenant).filter(branch_id=branch_id))
+
+
+def receipt_station(tenant: Tenant, branch_id) -> PrintStation | None:
+    """Bills, credit notes, Z reports, drawer kicks. None = unrouted (catch-all agents)."""
+    if not branch_id:
+        return None
+    return (
+        PrintStation.objects.for_tenant(tenant)
+        .filter(branch_id=branch_id, is_receipt=True)
+        .first()
+    )
+
+
+class _KotRouter:
+    """item.print_station → category.print_station → default kitchen → None (per branch)."""
+
+    def __init__(self, stations: list[PrintStation]):
+        self.by_code = {s.code: s for s in stations}
+        self.default_kitchen = next((s for s in stations if s.is_default_kitchen), None)
+        self.active = bool(stations)
+
+    def station_for(self, line: OrderLine) -> PrintStation | None:
+        if not self.active:
+            return None
+        item = getattr(line, "menu_item", None)
+        code = ""
+        if item is not None:
+            code = (getattr(item, "print_station", "") or "").strip()
+            if not code:
+                category = getattr(item, "category", None)
+                code = (getattr(category, "print_station", "") or "").strip()
+        found = self.by_code.get(code) if code else None
+        return found or self.default_kitchen
+
+
+def _with_menu(lines: Iterable[OrderLine]) -> dict:
+    ids = [line.id for line in lines]
+    return {
+        line.id: line
+        for line in OrderLine.objects.filter(pk__in=ids).select_related("menu_item__category")
+    }
+
+
+def route_kot_lines(
+    tenant: Tenant, order: Order, lines: list[OrderLine]
+) -> list[tuple[PrintStation | None, list[OrderLine]]]:
+    """Group ``lines`` (order kept) by station. No stations → one unrouted group."""
+    router = _KotRouter(branch_stations(tenant, _branch_id(tenant, order=order)))
+    if not router.active:
+        return [(None, list(lines))]
+    fresh = _with_menu(lines)
+    groups: dict = {}
+    for line in lines:
+        station = router.station_for(fresh.get(line.id, line))
+        key = station.id if station else None
+        groups.setdefault(key, (station, []))[1].append(line)
+    return sorted(
+        groups.values(),
+        key=lambda g: (g[0] is None, g[0].sort_order if g[0] else 0, g[0].name if g[0] else ""),
     )
 
 
@@ -73,6 +188,7 @@ def enqueue_bill_if_enabled(*, tenant: Tenant, invoice: Invoice) -> PrintJob | N
         payload=payload,
         invoice=invoice,
         order=order,
+        station=receipt_station(tenant, _branch_id(tenant, invoice=invoice)),
     )
 
 
@@ -100,6 +216,90 @@ KOT_CANCEL = "cancel"
 _FIRED = (OrderLine.Status.PREPARING, OrderLine.Status.READY, OrderLine.Status.SERVED)
 
 
+def enqueue_kot_jobs(
+    *,
+    tenant: Tenant,
+    order: Order,
+    lines: list[OrderLine],
+    kot_type: str | None = None,
+    reason: str = "",
+) -> list[PrintJob]:
+    """One KOT job per station with only that station's lines (print-jobs.md § KOT).
+
+    ``kot_type`` None = auto, per station: ``addon`` when that station already received a
+    non-cancel KOT for this order or holds earlier fired lines of it, else ``new``.
+    ``cancel`` prints voided fired lines struck with a negative qty. A shop without
+    stations gets exactly one unrouted job (the pre-station behaviour).
+    """
+    if not getattr(tenant, "print_kot_on_send", True):
+        return []
+    if not lines:
+        return []
+    groups = route_kot_lines(tenant, order, lines)
+    prior = PrintJob.objects.for_tenant(tenant).filter(order=order, kind=PrintJob.Kind.KOT)
+    fired_keys: set | None = None
+    if kot_type is None:
+        ids = [line.id for line in lines]
+        other_fired = list(order.lines.exclude(id__in=ids).filter(status__in=_FIRED))
+        if other_fired:
+            router = _KotRouter(branch_stations(tenant, _branch_id(tenant, order=order)))
+            fresh = _with_menu(other_fired)
+            fired_keys = set()
+            for line in other_fired:
+                st = router.station_for(fresh.get(line.id, line))
+                fired_keys.add(st.id if st else None)
+        else:
+            fired_keys = set()
+
+    cancelled = kot_type == KOT_CANCEL
+    now = timezone.now()
+    jobs: list[PrintJob] = []
+    for station, group in groups:
+        key = station.id if station else None
+        station_prior = prior.filter(station=station) if station else prior.filter(
+            station__isnull=True
+        )
+        this_type = kot_type
+        if this_type is None:
+            fired_before = key in (fired_keys or set()) or any(
+                (job.payload or {}).get("kot_type") != KOT_CANCEL
+                for job in station_prior.only("payload")
+            )
+            this_type = KOT_ADDON if fired_before else KOT_NEW
+        payload = {
+            "order_number": order.number,
+            "table_label": order.table_label or "Takeaway",
+            "kot_type": this_type,
+            "is_addon": this_type == KOT_ADDON,
+            "kot_seq": station_prior.count() + 1,
+            "sent_at": now,
+            "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
+            "reason": (reason or "")[:120] if cancelled else "",
+            "station_code": station.code if station else "",
+            "station_name": station.name if station else "",
+            "lines": [
+                {
+                    "name": line.name_snapshot,
+                    "quantity": _qty(line.quantity),
+                    "seat": getattr(line, "seat", "") or "",
+                    "kitchen_note": (line.kitchen_note or "")[:40],
+                    "cancelled": cancelled,
+                }
+                for line in group
+            ],
+        }
+        jobs.append(
+            enqueue_print_job(
+                tenant=tenant,
+                kind=PrintJob.Kind.KOT,
+                payload=payload,
+                order=order,
+                station=station,
+            )
+        )
+    return jobs
+
+
 def enqueue_kot_if_enabled(
     *,
     tenant: Tenant,
@@ -108,52 +308,12 @@ def enqueue_kot_if_enabled(
     kot_type: str | None = None,
     reason: str = "",
 ) -> PrintJob | None:
-    """KOT slip. ``kot_type`` None = auto: ``addon`` when this order already went to
-    the kitchen (earlier fired lines or an earlier KOT), else ``new``. ``cancel`` is
-    sent when fired lines are voided (lines print struck with a negative qty)."""
-    if not getattr(tenant, "print_kot_on_send", True):
-        return None
-    if not lines:
-        return None
-    prior_kots = PrintJob.objects.for_tenant(tenant).filter(order=order, kind=PrintJob.Kind.KOT)
-    if kot_type is None:
-        ids = [line.id for line in lines]
-        fired_before = (
-            order.lines.exclude(id__in=ids).filter(status__in=_FIRED).exists()
-            or any(
-                (job.payload or {}).get("kot_type") != KOT_CANCEL
-                for job in prior_kots.only("payload")
-            )
-        )
-        kot_type = KOT_ADDON if fired_before else KOT_NEW
-    cancelled = kot_type == KOT_CANCEL
-    now = timezone.now()
-    payload = {
-        "order_number": order.number,
-        "table_label": order.table_label or "Takeaway",
-        "kot_type": kot_type,
-        "is_addon": kot_type == KOT_ADDON,
-        "kot_seq": prior_kots.count() + 1,
-        "sent_at": now,
-        "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
-        "reason": (reason or "")[:120] if cancelled else "",
-        "lines": [
-            {
-                "name": line.name_snapshot,
-                "quantity": _qty(line.quantity),
-                "seat": getattr(line, "seat", "") or "",
-                "kitchen_note": (line.kitchen_note or "")[:40],
-                "cancelled": cancelled,
-            }
-            for line in lines
-        ],
-    }
-    return enqueue_print_job(
-        tenant=tenant,
-        kind=PrintJob.Kind.KOT,
-        payload=payload,
-        order=order,
+    """KOT slip(s), split per station. Returns the first job (back-compat); see
+    ``enqueue_kot_jobs`` for all of them."""
+    jobs = enqueue_kot_jobs(
+        tenant=tenant, order=order, lines=lines, kot_type=kot_type, reason=reason
     )
+    return jobs[0] if jobs else None
 
 
 def enqueue_cancel_kot_if_fired(
@@ -187,6 +347,7 @@ def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:
         kind=PrintJob.Kind.CREDIT_NOTE,
         payload=payload,
         invoice=note.invoice,
+        station=receipt_station(tenant, _branch_id(tenant, invoice=note.invoice)),
     )
 
 
@@ -215,8 +376,150 @@ def enqueue_z_report_if_enabled(*, tenant: Tenant, z_report) -> PrintJob | None:
         tenant=tenant,
         kind=PrintJob.Kind.Z_REPORT,
         payload=payload,
+        station=receipt_station(
+            tenant, _branch_id(tenant, branch_id=getattr(z_report, "branch_id", None))
+        ),
     )
 
+
+# --- cash drawer --------------------------------------------------------------
+
+def branch_print_settings(tenant: Tenant, branch_id) -> BranchPrintSettings:
+    """Saved row or an unsaved default (drawer off)."""
+    row = None
+    if branch_id:
+        row = (
+            BranchPrintSettings.objects.for_tenant(tenant).filter(branch_id=branch_id).first()
+        )
+    return row or BranchPrintSettings(tenant=tenant, branch_id=branch_id)
+
+
+def _staff_name(user) -> str:
+    return (getattr(user, "login_name", "") or "")[:64] if user is not None else ""
+
+
+def enqueue_drawer_kick(
+    *,
+    tenant: Tenant,
+    branch_id=None,
+    reason: str,
+    note: str = "",
+    by: str = "",
+    invoice: Invoice | None = None,
+    amount: Decimal | None = None,
+    client_uuid: UUID | None = None,
+) -> PrintJob | None:
+    """ESC p pulse on the branch receipt printer. None when the branch drawer is off."""
+    branch_id = _branch_id(tenant, invoice=invoice, branch_id=branch_id)
+    settings = branch_print_settings(tenant, branch_id)
+    if not settings.cash_drawer_enabled:
+        return None
+    now = timezone.now()
+    payload = {
+        "reason": reason,
+        "pin": 1 if settings.drawer_pin == 1 else 0,
+        "pulse_on_ms": DRAWER_PULSE_ON_MS,
+        "pulse_off_ms": DRAWER_PULSE_OFF_MS,
+        "invoice_number": invoice.number if invoice is not None else "",
+        "amount": str(amount) if amount is not None else "",
+        "note": (note or "")[:120],
+        "by": by,
+        "at_local": _local_time(tenant, now, "%I:%M %p"),
+    }
+    return enqueue_print_job(
+        tenant=tenant,
+        kind=PrintJob.Kind.DRAWER_KICK,
+        payload=payload,
+        invoice=invoice,
+        client_uuid=client_uuid,
+        station=receipt_station(tenant, branch_id),
+    )
+
+
+def enqueue_drawer_kick_for_payment(*, request, invoice: Invoice, payment) -> PrintJob | None:
+    """Auto kick after a *live* cash payment (not an idempotent or outbox replay)."""
+    if payment is None or getattr(payment, "replayed", False):
+        return None
+    if (payment.method or "").lower() != "cash":
+        return None
+    if str(request.META.get(OFFLINE_REPLAY_HEADER, "")).strip().lower() in ("1", "true", "yes"):
+        return None
+    tenant = getattr(request, "tenant", None) or invoice.tenant
+    return enqueue_drawer_kick(
+        tenant=tenant,
+        reason="cash_payment",
+        by=_staff_name(getattr(request, "user", None)),
+        invoice=invoice,
+        amount=payment.amount,
+        client_uuid=uuid.uuid5(_DRAWER_UUID_NS, f"payment:{payment.id}"),
+    )
+
+
+def open_cash_drawer(*, tenant: Tenant, branch_id=None, reason: str, user=None) -> PrintJob:
+    """Manual "no sale" open. Caller checks manager approval and writes the audit row."""
+    branch_id = _branch_id(tenant, branch_id=branch_id)
+    if not branch_print_settings(tenant, branch_id).cash_drawer_enabled:
+        raise CashDrawerDisabled("The cash drawer is turned off for this branch.")
+    job = enqueue_drawer_kick(
+        tenant=tenant,
+        branch_id=branch_id,
+        reason="no_sale",
+        note=reason,
+        by=_staff_name(user),
+    )
+    assert job is not None  # enabled was checked above
+    return job
+
+
+# --- receipt original (billing.controls) ---------------------------------------
+
+def _is_original_payload(payload) -> bool:
+    return not bool((payload or {}).get("is_duplicate"))
+
+
+def _holds_original(job: PrintJob) -> bool:
+    """An agent printed, holds, or may have printed the clean original of this bill."""
+    if job.status == PrintJob.Status.PRINTED:
+        return True
+    if not _is_original_payload(job.payload):
+        return False
+    if job.status == PrintJob.Status.PRINTING:
+        return True
+    # Claimed, then timed out without an ack: the slip may have printed.
+    return job.status == PrintJob.Status.FAILED and job.claimed_at is not None
+
+
+def agent_issued_bill_original(*, tenant_id, invoice_id) -> bool:
+    """Read-only. pending / unclaimed failed jobs do not count (receipt.md)."""
+    jobs = PrintJob.objects.filter(
+        tenant_id=tenant_id, invoice_id=invoice_id, kind=PrintJob.Kind.BILL
+    ).only("status", "payload", "claimed_at")
+    return any(_holds_original(job) for job in jobs)
+
+
+def claim_bill_original_from_agents(*, tenant_id, invoice_id) -> bool:
+    """
+    Call inside the transaction that holds the invoice row lock (web original claim).
+    Locks the bill's BILL jobs (an agent poll claiming one either finished first and we
+    see ``printing``, or skips the locked row). ``False`` → an agent holds/printed the
+    original. ``True`` → none does; unprinted original jobs are rewritten to
+    ``is_duplicate: true`` so a late agent print or a staff retry prints DUPLICATE.
+    """
+    jobs = list(
+        PrintJob.objects.select_for_update()
+        .filter(tenant_id=tenant_id, invoice_id=invoice_id, kind=PrintJob.Kind.BILL)
+        .order_by("created_at")
+    )
+    if any(_holds_original(job) for job in jobs):
+        return False
+    for job in jobs:
+        if _is_original_payload(job.payload):
+            job.payload = {**(job.payload or {}), "is_duplicate": True}
+            job.save(update_fields=["payload", "updated_at"])
+    return True
+
+
+# --- ack / heartbeat ------------------------------------------------------------
 
 @transaction.atomic
 def ack_print_job(
@@ -243,16 +546,30 @@ def ack_print_job(
         job.device_label = device_label[:128]
     if status == PrintJob.Status.PRINTED:
         job.printed_at = timezone.now()
+    if status == PrintJob.Status.PRINTING and job.claimed_at is None:
+        job.claimed_at = timezone.now()
+    if status == PrintJob.Status.FAILED:
+        job.claimed_at = None  # the agent says it did not print → claim released
     job.save(
         update_fields=[
             "status",
             "error_message",
             "device_label",
             "printed_at",
+            "claimed_at",
             "updated_at",
         ]
     )
     return job
+
+
+def _clean_codes(values) -> list[str]:
+    out: list[str] = []
+    for raw in values or []:
+        code = slugify(str(raw or ""))[:32]
+        if code and code not in out:
+            out.append(code)
+    return out[:20]
 
 
 def upsert_agent_heartbeat(
@@ -265,23 +582,28 @@ def upsert_agent_heartbeat(
     agent_version: str = "",
     printer_status: str = "online",
     meta: dict[str, Any] | None = None,
+    stations: list[str] | None = None,
+    branch_code: str | None = None,
 ) -> PrintAgent:
     agent_id = (agent_id or "").strip().lower()
     if not agent_id:
         raise ValueError("agent_id required")
     now = timezone.now()
+    defaults: dict[str, Any] = {
+        "device_label": (device_label or "")[:128],
+        "transport": (transport or "")[:32],
+        "os_name": (os_name or "")[:32],
+        "agent_version": (agent_version or "")[:32],
+        "printer_status": (printer_status or "online")[:32],
+        "meta": meta or {},
+        "last_seen": now,
+    }
+    if stations is not None:
+        defaults["declared_stations"] = _clean_codes(stations)
+    if branch_code is not None:
+        defaults["branch_code"] = slugify(branch_code)[:64]
     agent, _ = PrintAgent.objects.update_or_create(
-        tenant=tenant,
-        agent_id=agent_id,
-        defaults={
-            "device_label": (device_label or "")[:128],
-            "transport": (transport or "")[:32],
-            "os_name": (os_name or "")[:32],
-            "agent_version": (agent_version or "")[:32],
-            "printer_status": (printer_status or "online")[:32],
-            "meta": meta or {},
-            "last_seen": now,
-        },
+        tenant=tenant, agent_id=agent_id, defaults=defaults
     )
     # Expire backlog while agent is alive so offline gaps don't dump later.
     expire_stale_print_jobs(tenant=tenant)
@@ -290,9 +612,10 @@ def upsert_agent_heartbeat(
 
 def agent_is_online(agent: PrintAgent, *, now=None) -> bool:
     now = now or timezone.now()
-    if not agent.last_seen:
+    seen = [t for t in (agent.last_seen, agent.last_poll_at) if t]
+    if not seen:
         return False
-    return (now - agent.last_seen).total_seconds() <= ONLINE_WINDOW_SECONDS
+    return (now - max(seen)).total_seconds() <= ONLINE_WINDOW_SECONDS
 
 
 def print_job_timeout_seconds(tenant: Tenant) -> int:
@@ -302,63 +625,343 @@ def print_job_timeout_seconds(tenant: Tenant) -> int:
 
 def expire_stale_print_jobs(*, tenant: Tenant) -> int:
     """
-    Auto-fail pending/printing jobs past the shop timeout so a returning
-    agent only sees fresh work (not a backlog dump).
+    Auto-fail pending jobs past the shop timeout so a returning agent only sees fresh
+    work (not a backlog dump). Claimed (printing) jobs get ``PRINTING_GRACE_SECONDS``
+    from the claim; unclaimed legacy printing rows keep the queued_at rule.
     """
     seconds = print_job_timeout_seconds(tenant)
-    cutoff = timezone.now() - timedelta(seconds=seconds)
-    stale = PrintJob.objects.for_tenant(tenant).filter(
-        status__in=(PrintJob.Status.PENDING, PrintJob.Status.PRINTING),
-        queued_at__lt=cutoff,
-    )
-    msg = f"Timed out after {seconds}s waiting for printer"
-    return stale.update(
+    now = timezone.now()
+    cutoff = now - timedelta(seconds=seconds)
+    grace = max(seconds, PRINTING_GRACE_SECONDS)
+    base = PrintJob.objects.for_tenant(tenant)
+    waiting = base.filter(
+        Q(status=PrintJob.Status.PENDING, queued_at__lt=cutoff)
+        | Q(status=PrintJob.Status.PRINTING, claimed_at__isnull=True, queued_at__lt=cutoff)
+    ).update(
         status=PrintJob.Status.FAILED,
-        error_message=msg[:512],
-        updated_at=timezone.now(),
+        error_message=f"Timed out after {seconds}s waiting for printer"[:512],
+        updated_at=now,
     )
+    stuck = base.filter(
+        status=PrintJob.Status.PRINTING,
+        claimed_at__lt=now - timedelta(seconds=grace),
+    ).update(
+        status=PrintJob.Status.FAILED,
+        error_message=f"No reply from print agent {grace}s after it took the job"[:512],
+        updated_at=now,
+    )
+    return waiting + stuck
+
+
+# --- agent poll: routing + claim ----------------------------------------------
+
+def touch_agent_poll(
+    *,
+    tenant: Tenant,
+    agent_id: str,
+    stations: list[str] | None = None,
+    branch_code: str | None = None,
+) -> PrintAgent:
+    """Station-aware poll (agent >= 0.4.0): record ``last_poll_at`` + declared routing."""
+    agent_id = slugify(agent_id or "")[:64]
+    if not agent_id:
+        raise ValueError("agent_id required")
+    try:
+        with transaction.atomic():
+            agent, _ = PrintAgent.objects.get_or_create(tenant=tenant, agent_id=agent_id)
+    except IntegrityError:  # first poll racing the first heartbeat
+        agent = PrintAgent.objects.get(tenant=tenant, agent_id=agent_id)
+    agent.last_poll_at = timezone.now()
+    fields = ["last_poll_at", "updated_at"]
+    if stations is not None:
+        agent.declared_stations = _clean_codes(stations)
+        fields.append("declared_stations")
+    if branch_code is not None:
+        agent.branch_code = slugify(branch_code)[:64]
+        fields.append("branch_code")
+    agent.save(update_fields=fields)
+    return agent
+
+
+def effective_stations(agent: PrintAgent) -> list[PrintStation]:
+    """Admin-assigned stations if any, else the codes the agent declares."""
+    assigned = list(agent.stations.all())
+    if assigned:
+        return assigned
+    codes = _clean_codes(agent.declared_stations)
+    if not codes:
+        return []
+    qs = PrintStation.objects.filter(tenant_id=agent.tenant_id, code__in=codes)
+    if agent.branch_code:
+        qs = qs.filter(branch__code=agent.branch_code)
+    return list(qs)
+
+
+def _served_station_ids(tenant: Tenant, *, exclude_pk=None) -> set:
+    cutoff = timezone.now() - timedelta(seconds=ONLINE_WINDOW_SECONDS)
+    live = (
+        PrintAgent.objects.for_tenant(tenant)
+        .filter(last_poll_at__gte=cutoff)
+        .prefetch_related("stations")
+    )
+    if exclude_pk is not None:
+        live = live.exclude(pk=exclude_pk)
+    served: set = set()
+    for agent in live:
+        served |= {s.id for s in effective_stations(agent)}
+    return served
+
+
+def agent_routing_q(tenant: Tenant, agent: PrintAgent | None) -> Q:
+    """Which jobs this agent may take (print-jobs.md § Routing (poll))."""
+    mine = {s.id for s in effective_stations(agent)} if agent is not None else set()
+    if mine:
+        return Q(station_id__in=mine)
+    served = _served_station_ids(tenant, exclude_pk=agent.pk if agent is not None else None)
+    if not served:
+        return Q()
+    return Q(station__isnull=True) | ~Q(station_id__in=served)
+
+
+@transaction.atomic
+def claim_agent_jobs(
+    *,
+    tenant: Tenant,
+    agent: PrintAgent | None = None,
+    kinds: Iterable[str] | None = None,
+    limit: int = 10,
+) -> list[PrintJob]:
+    """
+    Expire stale jobs, then claim (pending → printing) and return still-eligible jobs
+    routed to ``agent`` (None = legacy catch-all), oldest first. ``FOR UPDATE SKIP
+    LOCKED`` so two agents (or a web original claim) never get the same row.
+    """
+    expire_stale_print_jobs(tenant=tenant)
+    now = timezone.now()
+    cutoff = now - timedelta(seconds=print_job_timeout_seconds(tenant))
+    allowed = [k for k in (kinds or []) if k in PrintJob.Kind.values] or list(
+        LEGACY_AGENT_KINDS
+    )
+    ids = list(
+        PrintJob.objects.for_tenant(tenant)
+        .filter(status=PrintJob.Status.PENDING, queued_at__gte=cutoff, kind__in=allowed)
+        .filter(agent_routing_q(tenant, agent))
+        .order_by("queued_at")
+        .select_for_update(skip_locked=True)
+        .values_list("id", flat=True)[: max(1, limit)]
+    )
+    if not ids:
+        return []
+    PrintJob.objects.filter(pk__in=ids).update(
+        status=PrintJob.Status.PRINTING,
+        claimed_at=now,
+        claimed_by=agent.agent_id if agent is not None else "",
+        updated_at=now,
+    )
+    return list(PrintJob.objects.filter(pk__in=ids).select_related("station").order_by("queued_at"))
 
 
 def list_agent_pending_jobs(*, tenant: Tenant, limit: int = 10) -> list[PrintJob]:
-    """Expire stale first; return only still-eligible pending (oldest first)."""
-    expire_stale_print_jobs(tenant=tenant)
-    seconds = print_job_timeout_seconds(tenant)
-    cutoff = timezone.now() - timedelta(seconds=seconds)
-    return list(
-        PrintJob.objects.for_tenant(tenant)
-        .filter(status=PrintJob.Status.PENDING, queued_at__gte=cutoff)
-        .order_by("queued_at")[:limit]
-    )
+    """Legacy catch-all poll (no agent identity) — claims what it returns."""
+    return claim_agent_jobs(tenant=tenant, limit=limit)
 
 
 @transaction.atomic
 def retry_print_jobs(*, tenant: Tenant, job_ids: list[UUID] | None = None) -> list[PrintJob]:
     """
-    Re-queue failed jobs for another agent attempt (fresh queued_at).
-    If job_ids is None, retry all failed for the tenant (capped).
+    Re-queue failed jobs for another attempt (fresh queued_at, claim cleared).
+    If job_ids is None, retry all failed for the tenant (capped). A bill original that
+    an agent took and never answered for may have printed → retried as DUPLICATE.
     """
     qs = PrintJob.objects.for_tenant(tenant).filter(status=PrintJob.Status.FAILED)
     if job_ids is not None:
         qs = qs.filter(pk__in=job_ids)
     else:
-        qs = qs.order_by("-queued_at")[:100]
+        qs = qs.filter(
+            pk__in=list(qs.order_by("-queued_at").values_list("id", flat=True)[:100])
+        )
     now = timezone.now()
     updated: list[PrintJob] = []
-    for job in qs:
+    for job in qs.select_for_update().order_by("queued_at"):
+        if (
+            job.kind == PrintJob.Kind.BILL
+            and job.claimed_at is not None
+            and _is_original_payload(job.payload)
+        ):
+            job.payload = {**(job.payload or {}), "is_duplicate": True}
         job.status = PrintJob.Status.PENDING
         job.error_message = ""
         job.device_label = ""
         job.printed_at = None
         job.queued_at = now
+        job.claimed_at = None
+        job.claimed_by = ""
         job.save(
             update_fields=[
+                "payload",
                 "status",
                 "error_message",
                 "device_label",
                 "printed_at",
                 "queued_at",
+                "claimed_at",
+                "claimed_by",
                 "updated_at",
             ]
         )
         updated.append(job)
     return updated
+
+
+# --- admin: stations / agents / settings -------------------------------------
+
+def _resolve_branch(tenant: Tenant, branch_id=None) -> Branch:
+    if branch_id:
+        branch = Branch.objects.filter(tenant=tenant, pk=branch_id).first()
+        if branch is None:
+            raise PrintConfigError("Branch not found.")
+        return branch
+    from apps.core.branch_services import ensure_default_branch
+
+    return ensure_default_branch(tenant=tenant)
+
+
+def _clear_flag(station: PrintStation, flag: str) -> None:
+    PrintStation.objects.filter(
+        tenant_id=station.tenant_id, branch_id=station.branch_id, **{flag: True}
+    ).exclude(pk=station.pk).update(**{flag: False}, updated_at=timezone.now())
+
+
+@transaction.atomic
+def create_station(
+    *,
+    tenant: Tenant,
+    name: str,
+    code: str = "",
+    branch_id=None,
+    is_default_kitchen: bool = False,
+    is_receipt: bool = False,
+    sort_order: int = 0,
+) -> PrintStation:
+    name = (name or "").strip()[:64]
+    if not name:
+        raise PrintConfigError("Station name is required.")
+    branch = _resolve_branch(tenant, branch_id)
+    code = slugify(code or name)[:32] or "station"
+    if PrintStation.objects.for_tenant(tenant).filter(branch=branch, code=code).exists():
+        raise PrintConfigError(f"A station with code '{code}' already exists in this branch.")
+    station = PrintStation(
+        tenant=tenant,
+        branch=branch,
+        code=code,
+        name=name,
+        sort_order=max(0, int(sort_order or 0)),
+    )
+    station.save()
+    if is_default_kitchen:
+        _clear_flag(station, "is_default_kitchen")
+        station.is_default_kitchen = True
+    if is_receipt:
+        _clear_flag(station, "is_receipt")
+        station.is_receipt = True
+    if is_default_kitchen or is_receipt:
+        station.save(update_fields=["is_default_kitchen", "is_receipt", "updated_at"])
+    return station
+
+
+@transaction.atomic
+def update_station(
+    *,
+    tenant: Tenant,
+    station: PrintStation,
+    name: str | None = None,
+    is_default_kitchen: bool | None = None,
+    is_receipt: bool | None = None,
+    sort_order: int | None = None,
+) -> PrintStation:
+    if station.tenant_id != tenant.id:
+        raise PrintConfigError("Station belongs to another shop.")
+    fields = ["updated_at"]
+    if name is not None:
+        name = name.strip()[:64]
+        if not name:
+            raise PrintConfigError("Station name is required.")
+        station.name = name
+        fields.append("name")
+    if sort_order is not None:
+        station.sort_order = max(0, int(sort_order))
+        fields.append("sort_order")
+    for flag, value in (("is_default_kitchen", is_default_kitchen), ("is_receipt", is_receipt)):
+        if value is None:
+            continue
+        if value:
+            _clear_flag(station, flag)
+        setattr(station, flag, bool(value))
+        fields.append(flag)
+    station.save(update_fields=fields)
+    return station
+
+
+def delete_station(*, tenant: Tenant, station: PrintStation) -> None:
+    if station.tenant_id != tenant.id:
+        raise PrintConfigError("Station belongs to another shop.")
+    station.delete()  # queued jobs → station NULL (catch-all); agent links dropped
+
+
+@transaction.atomic
+def set_agent_stations(*, tenant: Tenant, agent: PrintAgent, station_ids: list) -> PrintAgent:
+    if agent.tenant_id != tenant.id:
+        raise PrintConfigError("Agent belongs to another shop.")
+    wanted = {str(s) for s in station_ids or []}
+    stations = list(PrintStation.objects.for_tenant(tenant).filter(pk__in=wanted))
+    if len(stations) != len(wanted):
+        raise PrintConfigError("Unknown station for this shop.")
+    agent.stations.set(stations)
+    return agent
+
+
+def branch_settings_rows(tenant: Tenant) -> list[dict[str, Any]]:
+    saved = {
+        row.branch_id: row for row in BranchPrintSettings.objects.for_tenant(tenant)
+    }
+    rows = []
+    for branch in Branch.objects.filter(tenant=tenant, is_active=True).order_by(
+        "-is_default", "code"
+    ):
+        row = saved.get(branch.id)
+        rows.append(
+            {
+                "branch_id": str(branch.id),
+                "branch_name": branch.name,
+                "branch_code": branch.code,
+                "is_default": branch.is_default,
+                "cash_drawer_enabled": bool(row and row.cash_drawer_enabled),
+                "drawer_pin": row.drawer_pin if row else 0,
+            }
+        )
+    return rows
+
+
+@transaction.atomic
+def update_branch_print_settings(
+    *,
+    tenant: Tenant,
+    branch_id=None,
+    cash_drawer_enabled: bool | None = None,
+    drawer_pin: int | None = None,
+) -> tuple[BranchPrintSettings, dict, dict]:
+    """Returns (row, before, after) for the audit diff."""
+    branch = _resolve_branch(tenant, branch_id)
+    row, _ = BranchPrintSettings.objects.select_for_update().get_or_create(
+        tenant=tenant, branch=branch
+    )
+    before = {"cash_drawer_enabled": str(row.cash_drawer_enabled), "drawer_pin": str(row.drawer_pin)}
+    if cash_drawer_enabled is not None:
+        row.cash_drawer_enabled = bool(cash_drawer_enabled)
+    if drawer_pin is not None:
+        if drawer_pin not in (0, 1):
+            raise PrintConfigError("drawer_pin must be 0 (pin 2) or 1 (pin 5).")
+        row.drawer_pin = drawer_pin
+    row.save()
+    after = {"cash_drawer_enabled": str(row.cash_drawer_enabled), "drawer_pin": str(row.drawer_pin)}
+    return row, before, after

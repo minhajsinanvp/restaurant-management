@@ -260,13 +260,39 @@ def cancel_order(
     return order
 
 
+# Kitchen flow order (kds.md "Forward-only bumps"). VOID is not a bump target.
+KITCHEN_FLOW: tuple[str, ...] = (
+    OrderLine.Status.PENDING,
+    OrderLine.Status.PREPARING,
+    OrderLine.Status.READY,
+    OrderLine.Status.SERVED,
+)
+
+
+def _can_recall(actor) -> bool:
+    """Owner/manager may undo one kitchen bump (mis-tap). Kitchen/floor staff may not."""
+    from apps.core.roles import MANAGERS
+
+    return bool(actor is not None and getattr(actor, "role", None) in MANAGERS)
+
+
 @transaction.atomic
 def set_line_status(
     *,
     tenant: Tenant,
     line: OrderLine,
     status: str,
+    actor=None,
+    request_id: str = "",
 ) -> OrderLine:
+    """Move a line along ``pending → preparing → ready → served``.
+
+    Forward moves (any number of steps) are allowed for every KDS role. Re-sending the
+    current status is a no-op (double taps, retries). Backward moves are refused, except
+    that an owner/manager ``actor`` may recall exactly one step from ``ready``/``served``
+    (never back to ``pending``, which would re-fire the KOT); recalls are audited.
+    ``actor=None`` (internal callers) gets the strict forward-only rule.
+    """
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
     # A billed (paid) order stays on the KDS until its lines are served — pay-first
@@ -277,11 +303,47 @@ def set_line_status(
         raise ValueError("Use void endpoint with a reason")
     if status not in OrderLine.Status.values:
         raise ValueError("Invalid line status")
-    if line.status == OrderLine.Status.VOID:
+    # Read the current status under a row lock: two kitchen screens bumping the same
+    # line must not let a stale screen move it backwards.
+    current = (
+        OrderLine.objects.select_for_update().only("status").get(pk=line.pk).status
+    )
+    line.status = current
+    if current == OrderLine.Status.VOID:
         raise ValueError("Line is void")
+    if status == current:
+        return line
+    was, to = KITCHEN_FLOW.index(current), KITCHEN_FLOW.index(status)
+    recall = to < was
+    if recall:
+        one_step = was - to == 1 and status != OrderLine.Status.PENDING
+        if not (one_step and _can_recall(actor)):
+            raise ValueError(
+                f"Kitchen bumps are forward-only (line is {current}); "
+                "a manager can recall one step"
+                if one_step
+                else f"Cannot move a {current} line back to {status}"
+            )
     line.status = status
     line.save(update_fields=["status", "updated_at"])
     _refresh_order_status_from_lines(line.order)
+    if recall:
+        from apps.audit.services import record_audit
+
+        record_audit(
+            action="order.line.recall",
+            tenant=tenant,
+            actor=actor,
+            object_type="OrderLine",
+            object_id=str(line.id),
+            request_id=request_id or "",
+            payload={
+                "order_id": str(line.order_id),
+                "name": line.name_snapshot,
+                "from": current,
+                "to": status,
+            },
+        )
     return line
 
 
