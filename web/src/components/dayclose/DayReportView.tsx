@@ -64,6 +64,8 @@ export function DayReportView({ report, duplicate = false }: { report: DayReport
           <Row label={`Discounts (${report.sales.discounted_bills})`} value={`-${m(report.sales.discount_total)}`} />
         )}
         <Row label="Service charge" value={m(report.sales.service_charge_total)} />
+        {/* Parcel packing (packing-charge.md); reports made before the key keep their layout. */}
+        {report.sales.packing != null ? <Row label="Packing charges" value={m(report.sales.packing)} /> : null}
         <Row label="Tax" value={m(report.sales.tax_total)} />
         <Row label="Round off" value={m(report.sales.round_off_total)} />
         <Row label="Net sales" value={m(report.sales.net_sales)} strong />

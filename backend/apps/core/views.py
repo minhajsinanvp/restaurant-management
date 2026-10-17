@@ -94,25 +94,29 @@ def tenant_settings(request):
 
     body = request.data or {}
     profile_data = {k: body[k] for k in TENANT_PROFILE_FIELDS if k in body}
-    if "waiters_can_bill" not in body and not profile_data:
+    # Plain boolean shop switches (shop-profile.md; packing-charge.md).
+    flags = {k: body[k] for k in _SETTINGS_FLAGS if k in body}
+    if not flags and not profile_data:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="Send waiters_can_bill and/or shop profile fields",
+                message="Send waiters_can_bill, packing_charge_enabled and/or shop profile fields",
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    if "waiters_can_bill" in body and not isinstance(body.get("waiters_can_bill"), bool):
-        return Response(
-            error_envelope(
-                code="validation_error",
-                message="waiters_can_bill must be a boolean",
-                request_id=rid,
-            ),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    for key, value in flags.items():
+        if not isinstance(value, bool):
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=f"{key} must be a boolean",
+                    details={key: f"{key} must be a boolean"},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     with transaction.atomic():
         if profile_data:
@@ -146,28 +150,36 @@ def tenant_settings(request):
                     ),
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-        if "waiters_can_bill" in body:
-            was = bool(tenant.waiters_can_bill)
-            tenant.waiters_can_bill = body["waiters_can_bill"]
-            tenant.save(update_fields=["waiters_can_bill"])
+        if flags:
+            before = {k: str(bool(getattr(tenant, k))) for k in flags}
+            for key, value in flags.items():
+                setattr(tenant, key, value)
+            tenant.save(update_fields=list(flags))
             from apps.audit.services import audit_request
 
             audit_request(
                 request, action="tenant.settings.update", object_type="tenant",
-                object_id=tenant.id, before={"waiters_can_bill": str(was)},
-                after={"waiters_can_bill": str(tenant.waiters_can_bill)}, only_if_changed=True,
+                object_id=tenant.id, before=before,
+                after={k: str(bool(getattr(tenant, k))) for k in flags}, only_if_changed=True,
             )
     return Response(envelope(data=_settings_payload(tenant), request_id=rid))
 
 
+# Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
+_SETTINGS_FLAGS = ("waiters_can_bill", "packing_charge_enabled")
+
+
 def _settings_payload(tenant) -> dict:
-    """waiters_can_bill + shop legal profile (shop-profile.md) + form options."""
+    """waiters_can_bill, packing_charge_enabled + shop legal profile (shop-profile.md) +
+    form options."""
     from apps.core.gst import GST_STATES
     from apps.core.models import Tenant
     from apps.core.shop_profile import REGIME_HELP, tenant_profile_dict
 
     return {
         "waiters_can_bill": bool(tenant.waiters_can_bill),
+        # packing-charge.md: per-item packing on parcel bills (new bills only).
+        "packing_charge_enabled": bool(tenant.packing_charge_enabled),
         **tenant_profile_dict(tenant),
         "options": {
             "tax_regimes": [

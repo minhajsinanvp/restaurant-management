@@ -58,6 +58,10 @@ export default function ShopProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // "Charge packing on parcel orders" (packing-charge.md) saves on its own, like waiters_can_bill.
+  const [packingBusy, setPackingBusy] = useState(false);
+  const [packingNote, setPackingNote] = useState<string | null>(null);
+  const [packingError, setPackingError] = useState<string | null>(null);
   const canEdit = isManagerRole(session.user?.role);
 
   const load = useCallback(async () => {
@@ -156,6 +160,31 @@ export default function ShopProfilePage() {
       }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function togglePacking() {
+    if (!settings || packingBusy) return;
+    const next = !settings.packing_charge_enabled;
+    setPackingBusy(true);
+    setPackingError(null);
+    setPackingNote(null);
+    try {
+      const data = await api<ShopSettings>("/tenant/settings/", {
+        method: "PATCH",
+        body: { packing_charge_enabled: next },
+      });
+      // Only the flag: unsaved edits in the profile form above stay as typed.
+      setSettings((prev) => (prev ? { ...prev, packing_charge_enabled: data.packing_charge_enabled } : data));
+      setPackingNote(
+        data.packing_charge_enabled
+          ? "On — new parcel bills add each item’s packing charge."
+          : "Off — new bills have no packing charge.",
+      );
+    } catch (err) {
+      setPackingError(err instanceof ApiError ? err.message : "Could not save — check your connection");
+    } finally {
+      setPackingBusy(false);
     }
   }
 
@@ -351,6 +380,38 @@ export default function ShopProfilePage() {
         </form>
       ) : !error ? (
         <p className="muted">Loading shop profile…</p>
+      ) : null}
+
+      {/* Hidden on an older API that doesn't know the setting. */}
+      {settings && typeof settings.packing_charge_enabled === "boolean" ? (
+        <section className="panel sp-packing" aria-labelledby="sp-packing-title">
+          <h2 id="sp-packing-title">Parcel orders</h2>
+          <label className={`sp-toggle${settings.packing_charge_enabled ? " is-on" : ""}`}>
+            <input
+              type="checkbox"
+              checked={settings.packing_charge_enabled}
+              disabled={!canEdit || packingBusy}
+              onChange={() => void togglePacking()}
+              aria-describedby="sp-packing-hint"
+            />
+            <span>
+              <strong>Charge packing on parcel orders</strong>
+              <span className="sp-hint" id="sp-packing-hint">
+                Adds each item’s packing charge (set per item in Menu) to takeaway and parcel bills,
+                taxed like the food. Show these charges on your menu board. Applies to new bills only.
+              </span>
+            </span>
+          </label>
+          {packingError ? (
+            <p className="sp-error" role="alert">
+              {packingError}
+            </p>
+          ) : packingNote ? (
+            <p className="sp-hint" role="status">
+              {packingNote}
+            </p>
+          ) : null}
+        </section>
       ) : null}
     </AdminShell>
   );

@@ -26,8 +26,8 @@ OutboxEntry {
   path: string                # e.g. "/orders/"
   body: object
   kind: string                # order.create | order.add_line | order.set_line_quantity |
-                              # order.line_note | order.send_kitchen | order.bill | billing.pay |
-                              # billing.close | …
+                              # order.line_note | order.send_kitchen | order.parcel (no open bill,
+                              # packing-charge.md) | order.bill | billing.pay | billing.close | …
   scope: string[] | null      # optional extra dependency keys (e.g. the order id of a line job)
   status: "pending" | "syncing" | "done" | "error"
   last_error: string          # human reason of the last failure ("" when none)

@@ -20,6 +20,8 @@ function kindLabel(kind: string) {
       return "Change quantity";
     case "order.line_note":
       return "Kitchen note";
+    case "order.parcel":
+      return "Parcel (packing)";
     case "order.send_kitchen":
       return "Send kitchen";
     case "order.void_line":

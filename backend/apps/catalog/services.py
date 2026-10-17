@@ -53,9 +53,11 @@ def create_menu_item(
     is_veg: bool | None = None,
     tax_profile=None,
     sort_order: int = 0,
+    packing_charge: Decimal | None = None,
 ) -> MenuItem:
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
+    packing_charge = _clean_packing_charge(packing_charge)
     if tax_profile is not None and tax_profile.tenant_id != tenant.id:
         raise ValueError("Tax profile belongs to another tenant")
     return MenuItem.objects.create(
@@ -69,7 +71,20 @@ def create_menu_item(
         is_veg=is_veg,
         tax_profile=tax_profile,
         sort_order=sort_order,
+        packing_charge=packing_charge,
     )
+
+
+def _clean_packing_charge(value) -> Decimal:
+    """Per-unit packing charge (packing-charge.md): money ≥ 0, 2 dp; None → 0."""
+    from decimal import ROUND_HALF_UP
+
+    amount = Decimal(value if value is not None else 0).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    if amount < 0:
+        raise ValueError("Packing charge can't be negative")
+    return amount
 
 
 def update_category(
@@ -212,6 +227,9 @@ def update_menu_item(
     if "print_station" in fields:
         item.print_station = (fields["print_station"] or "").strip()[:32]
         update_fields.append("print_station")
+    if "packing_charge" in fields:
+        item.packing_charge = _clean_packing_charge(fields["packing_charge"])
+        update_fields.append("packing_charge")
     item.save(update_fields=update_fields)
     return item
 

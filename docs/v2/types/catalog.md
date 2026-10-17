@@ -48,6 +48,7 @@ MenuItem {
   sort_order: int
   image_url: string | null  # absolute URL when set; optional dish photo
   print_station: string     # station code override ("" = use the category's) — print-jobs.md
+  packing_charge: Decimal   # per unit on parcel bills, ≥ 0, default "0.00" — packing-charge.md
   created_at: datetime
   updated_at: datetime
 }
@@ -109,6 +110,7 @@ Inactive variants omitted from item list payloads. Re-adding same name reactivat
 
 - Modifiers / add-ons: see `modifiers.md` (items gain `modifier_groups` + `modifier_group_ids`)
 - Preset kitchen notes: see `kitchen-notes.md` (`/catalog/kitchen-notes/`)
+- Item `packing_charge` (per unit, parcel orders): see `packing-charge.md`
 - Bundled default images for every menu item (upload or future seed pack)
 - Object storage (S3) for media — filesystem OK for local/staging
 - Hard delete / purge inactive

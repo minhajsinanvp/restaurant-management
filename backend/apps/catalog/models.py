@@ -1,6 +1,8 @@
 """Catalog models — see docs/v2/types/catalog.md."""
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
@@ -89,6 +91,11 @@ class MenuItem(TenantAwareModel):
     )
     # Optional KOT station override ("" = use the category's) — print-jobs.md § Routing.
     print_station = models.SlugField(max_length=32, blank=True, default="")
+    # Per-unit packing charge on parcel bills (packing-charge.md), ≥ 0; snapshotted onto the
+    # invoice line when billed. db_default: pre-migration code keeps inserting.
+    packing_charge = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
 
     class Meta:
         ordering = ["sort_order", "name"]

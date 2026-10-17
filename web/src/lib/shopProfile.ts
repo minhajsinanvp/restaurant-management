@@ -30,6 +30,11 @@ export type ShopProfile = {
 
 export type ShopSettings = ShopProfile & {
   waiters_can_bill: boolean;
+  /**
+   * Charge each item's packing charge on parcel orders (packing-charge.md). Default false;
+   * missing on an older API (the admin toggle stays hidden then).
+   */
+  packing_charge_enabled?: boolean;
   options: {
     tax_regimes: { value: TaxRegime; label: string; help: string }[];
     states: { code: string; name: string }[];

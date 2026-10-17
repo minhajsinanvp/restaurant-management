@@ -110,6 +110,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "sort_order",
             "image_url",
             "print_station",
+            "packing_charge",  # packing-charge.md (per unit, parcel bills)
             "variants",
             "modifier_groups",
             "modifier_group_ids",
@@ -176,6 +177,18 @@ class MenuItemSerializer(serializers.ModelSerializer):
         return url
 
 
+def _packing_charge_field(**kwargs):
+    """Per-unit packing charge (packing-charge.md): money, 2 dp, ≥ 0."""
+    return serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0"),
+        required=False,
+        error_messages={"min_value": "Packing charge can't be negative."},
+        **kwargs,
+    )
+
+
 class MenuItemCreateSerializer(serializers.Serializer):
     category_id = serializers.UUIDField()
     name = serializers.CharField(max_length=255)
@@ -185,6 +198,7 @@ class MenuItemCreateSerializer(serializers.Serializer):
     is_veg = serializers.BooleanField(required=False, allow_null=True, default=None)
     tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False, default=0)
+    packing_charge = _packing_charge_field(default=Decimal("0"))
 
 
 class MenuItemUpdateSerializer(serializers.Serializer):
@@ -199,6 +213,7 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
     print_station = serializers.SlugField(max_length=32, required=False, allow_blank=True)
+    packing_charge = _packing_charge_field()
 
 
 class MenuItemImageUploadSerializer(serializers.Serializer):

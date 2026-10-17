@@ -28,6 +28,9 @@ export type BillLine = LineDiscountFields & {
   line_total: string;
   /** Invoice line snapshot (modifiers.md § Billing). Missing on an older API. */
   modifiers?: LineModifier[];
+  /** Packing snapshot (packing-charge.md): per-unit charge and qty × unit when applied. */
+  packing_unit_charge?: string;
+  packing_amount?: string;
 };
 
 export type BillPayment = { id: string; method: string; amount: string; reference: string };
@@ -52,6 +55,9 @@ export type Bill = {
   line_discount_amount?: string;
   no_charge_amount?: string;
   is_no_charge?: boolean;
+  /** Parcel bill packing (packing-charge.md). Missing on an older API → 0. */
+  packing_applied?: boolean;
+  packing_charge_amount?: string;
   closed_at: string | null;
   created_at: string;
   lines: BillLine[];

@@ -35,6 +35,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "print_kot_on_send",
             "print_job_timeout_seconds",
             "waiters_can_bill",
+            "packing_charge_enabled",  # packing-charge.md (POS shows the Parcel chip)
             "trial_ends_at",
             "created_at",
         )

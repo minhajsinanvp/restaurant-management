@@ -1,0 +1,143 @@
+{
+ "kind": "bill",
+ "payload": {
+  "amount_due": "0.00",
+  "amount_in_words": "Rupees Six Hundred Eighty Eight Only",
+  "amount_paid": "688.00",
+  "buyer": null,
+  "cgst_amount": "16.38",
+  "cgst_rate_percent": "2.50",
+  "cgst_total": "16.38",
+  "closed_at": "2026-10-17T08:34:11.913888+00:00",
+  "currency_code": "INR",
+  "discount_amount": "70.00",
+  "discount_reason": "Regular",
+  "document_title": "TAX INVOICE",
+  "document_type": "tax_invoice",
+  "financial_year": "2627",
+  "footer": "Thank you — visit again",
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "grand_total": "688.00",
+  "gst_rate_percent": "5.00",
+  "gst_total": "32.76",
+  "igst_total": "0.00",
+  "inter_state": false,
+  "invoice_number": "2627-0054",
+  "is_duplicate": false,
+  "is_no_charge": false,
+  "is_provisional": false,
+  "issued_at": "2026-10-17T08:34:11.913888+00:00",
+  "issued_at_local": "17-10-2026 02:04 PM",
+  "legend": "",
+  "line_discount_amount": "0.00",
+  "lines": [
+   {
+    "amount": "440.00",
+    "discount": null,
+    "hsn_sac_code": "996331",
+    "line_total": "436.80",
+    "modifiers": [],
+    "name": "Chicken Biryani",
+    "packing_amount": "20.00",
+    "quantity": "2",
+    "tax_rate": "5",
+    "taxable_value": "416.00",
+    "unit_price": "220.00"
+   },
+   {
+    "amount": "220.00",
+    "discount": null,
+    "hsn_sac_code": "996331",
+    "line_total": "213.16",
+    "modifiers": [],
+    "name": "Kerala fish curry",
+    "packing_amount": "5.00",
+    "quantity": "1",
+    "tax_rate": "5",
+    "taxable_value": "203.00",
+    "unit_price": "220.00"
+   },
+   {
+    "amount": "40.00",
+    "discount": null,
+    "hsn_sac_code": "996331",
+    "line_total": "37.80",
+    "modifiers": [],
+    "name": "Lime soda",
+    "packing_amount": "0.00",
+    "quantity": "1",
+    "tax_rate": "5",
+    "taxable_value": "36.00",
+    "unit_price": "40.00"
+   }
+  ],
+  "no_charge_amount": "0.00",
+  "order_number": "ORD-0089",
+  "packing_charge_amount": "25.00",
+  "payments": [
+   {
+    "amount": "688.00",
+    "method": "cash",
+    "reference": ""
+   }
+  ],
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "reprint_count": 0,
+  "reverse_charge": false,
+  "round_off": "0.24",
+  "series": "",
+  "service_charge": {
+   "amount": "0.00",
+   "applied": false,
+   "label": "Service charge (voluntary)",
+   "type": "none",
+   "value": "0.00"
+  },
+  "service_charge_amount": "0.00",
+  "sgst_amount": "16.38",
+  "sgst_rate_percent": "2.50",
+  "sgst_total": "16.38",
+  "shop_code": "democafe",
+  "shop_name": "Demo Cafe",
+  "status": "closed",
+  "subtotal": "700.00",
+  "supplier": {
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "branch_name": "",
+   "fssai_license": "11223344556677",
+   "gstin": "32ABCDE1234F1Z9",
+   "legal_name": "Demo Cafe Foods LLP",
+   "phone": "0484 2345678",
+   "state_code": "32",
+   "state_name": "Kerala",
+   "tax_regime": "regular",
+   "trade_name": "Demo Cafe"
+  },
+  "table_label": "Takeaway",
+  "tax_amount": "32.76",
+  "tax_split_halves": true,
+  "tax_summary": [
+   {
+    "cgst_amount": "16.38",
+    "cgst_rate": "2.5",
+    "igst_amount": "0.00",
+    "igst_rate": "0",
+    "rate": "5",
+    "sgst_amount": "16.38",
+    "sgst_rate": "2.5",
+    "tax_amount": "32.76",
+    "taxable_value": "655.00"
+   }
+  ],
+  "taxable_value": "655.00",
+  "timezone": "Asia/Kolkata",
+  "total": "688.00",
+  "upi_qr": null
+ }
+}

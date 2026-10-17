@@ -5,8 +5,8 @@
 Fixtures in tests/fixtures/ are real payloads from the democafe dev shop
 (billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue,
 table move slips from orders.table_moves, item discounts / complimentary bills and the
-Z report with their totals, a KOT with long kitchen notes — generated in a rolled-back
-transaction).
+Z report with their totals, a KOT with long kitchen notes, a parcel bill with packing
+charges and its Z report — generated in a rolled-back transaction).
 """
 from __future__ import annotations
 
@@ -61,6 +61,7 @@ ALL = [
     "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
     "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
     "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
+    "bill_packing", "z_report_packing",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -628,6 +629,72 @@ class LineDiscountTests(unittest.TestCase):
         old = text(job("z_report"))
         self.assertIn("Discounts (1 bills)", old)
         self.assertNotIn("Item discounts", old)
+
+
+class PackingChargeTests(unittest.TestCase):
+    """Agent 0.5.0 — packing-charge.md: "Packing charge" totals row after the service charge
+    (only when > 0) on bills, and on the Z / X report."""
+
+    def _rows(self, j, cols=COLS_58):
+        lines = text(j, cols=cols).splitlines()
+
+        def at(prefix):
+            return next(i for i, ln in enumerate(lines) if ln.startswith(prefix))
+
+        return lines, at
+
+    def test_bill_row_after_discount_before_taxable_value(self):
+        for cols in (COLS_58, COLS_80):
+            with self.subTest(cols=cols):
+                lines, at = self._rows(job("bill_packing"), cols)
+                order = [at(x) for x in ("Subtotal", "Discount (Regular)", "Packing charge",
+                                         "Taxable value", "GRAND TOTAL")]
+                self.assertEqual(order, sorted(order))
+                self.assertEqual(order[2], order[1] + 1)
+                self.assertEqual(order[3], order[2] + 1)
+                row = lines[order[2]]
+                self.assertTrue(row.endswith("25.00"))
+                self.assertEqual(len(row), cols)
+                self.assertTrue(lines[order[3]].endswith("655.00"))
+                self.assertTrue(lines[order[4]].endswith("688.00"))
+                self.assertEqual(sum(ln.startswith("Packing charge") for ln in lines), 1)  # totals only
+
+    def test_bill_row_follows_the_service_charge(self):
+        j = copy.deepcopy(job("bill_packing"))
+        p = j["payload"]
+        p["service_charge"] = {"applied": True, "label": "Service charge (voluntary)", "type": "percent",
+                               "value": "5.00", "amount": "31.50"}
+        p["service_charge_amount"] = "31.50"
+        lines, at = self._rows(j)
+        self.assertEqual(at("Packing charge"), at("Service charge (voluntary)") + 1)
+        legacy = copy.deepcopy(j)
+        del legacy["payload"]["service_charge"]  # legacy service_charge_amount key only
+        lines, at = self._rows(legacy)
+        self.assertEqual(at("Packing charge"), at("Service charge (voluntary)") + 1)
+
+    def test_no_row_when_zero_or_missing(self):
+        for name in ("bill_gst", "bill_modifiers", "bill_line_discounts", "bill_no_charge", "bill_prebill"):
+            with self.subTest(name=name):
+                self.assertNotIn("Packing charge", text(job(name)))
+        j = copy.deepcopy(job("bill_packing"))
+        j["payload"]["packing_charge_amount"] = "0.00"
+        self.assertNotIn("Packing charge", text(j))
+        j["payload"]["packing_charge_amount"] = None
+        self.assertNotIn("Packing charge", text(j))
+        j["payload"]["packing_charge_amount"] = "abc"
+        self.assertNotIn("Packing charge", text(j))
+
+    def test_z_report_row(self):
+        lines, at = self._rows(job("z_report_packing"))
+        self.assertEqual(at("Packing charge"), at("Service charge") + 1)
+        self.assertEqual(at("Tax"), at("Packing charge") + 1)
+        self.assertTrue(lines[at("Packing charge")].endswith("25.00"))
+        for name in ("z_report", "z_report_discounts"):  # older snapshots / nothing packed
+            with self.subTest(name=name):
+                self.assertNotIn("Packing charge", text(job(name)))
+        j = copy.deepcopy(job("z_report_packing"))
+        j["payload"]["sales"]["packing"] = "0.00"
+        self.assertNotIn("Packing charge", text(j))
 
 
 class TableMoveTests(unittest.TestCase):

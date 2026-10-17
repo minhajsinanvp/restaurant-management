@@ -126,6 +126,8 @@ def create_order(
         notes=notes or "",
         client_uuid=client_uuid,
         status=Order.Status.OPEN,
+        # packing-charge.md: takeaway (no table) is a parcel by default; dine-in is not.
+        is_parcel=table is None,
     )
 
 
@@ -813,11 +815,15 @@ def create_invoice_from_order(
     if not lines:
         raise ValueError("No billable lines for selection")
 
+    from apps.billing.packing import packing_applies
+
     invoice = create_invoice(
         tenant=tenant,
         notes=f"From order {order.number}",
         branch=order.branch,
         client_uuid=client_uuid,
+        # packing-charge.md: parcel order + shop setting on → each line charges packing.
+        packing_applied=packing_applies(is_parcel=order.is_parcel, tenant=tenant),
     )
     for line in lines:
         # Bill at the order line's snapshot price (incl. modifiers) — never re-read the
@@ -844,6 +850,143 @@ def create_invoice_from_order(
     order.invoice = invoice
     order.save(update_fields=["invoice", "updated_at"])
     # Table stays occupied until invoices are closed — see try_finalize_order_after_invoice_close
+    return order
+
+
+# --- parcel / packing charge (packing-charge.md) -----------------------------------------
+
+def _open_invoice_ids(tenant: Tenant, order_id) -> set:
+    """Open bills holding this order's lines (split bills: several) or linked as its
+    ``invoice``. Read without locks; callers lock then re-check."""
+    from apps.billing.models import Invoice
+
+    open_status = Invoice.Status.OPEN
+    ids = set(
+        OrderLine.objects.for_tenant(tenant)
+        .filter(order_id=order_id, invoice__status=open_status)
+        .order_by()
+        .values_list("invoice_id", flat=True)
+        .distinct()
+    )
+    ids.update(
+        Order.objects.for_tenant(tenant)
+        .filter(pk=order_id, invoice__status=open_status)
+        .values_list("invoice_id", flat=True)
+    )
+    return ids
+
+
+def lock_order_open_invoices(tenant: Tenant, order_id) -> dict:
+    """Lock the order's open bills (id order) BEFORE the order row — close / discard / item
+    discounts lock the invoice first, so this order cannot deadlock with them. Returns
+    ``{invoice_id: locked Invoice}``; follow with ``assert_open_invoices_locked`` once the
+    order row is locked. Caller must be inside ``transaction.atomic``."""
+    from apps.billing.locking import lock_invoice
+
+    locked: dict = {}
+    for _ in range(3):
+        ids = _open_invoice_ids(tenant, order_id)
+        missing = sorted(ids - set(locked), key=str)
+        if not missing:
+            return locked
+        for invoice_id in missing:
+            locked[invoice_id] = lock_invoice(tenant, invoice_id)
+    raise ValueError(_REFRESH_MSG)
+
+
+def assert_open_invoices_locked(tenant: Tenant, order: Order, locked: dict) -> list:
+    """With the order row locked: the open bills that must follow it, all already locked
+    (a bill made / discarded meanwhile → refresh error). Returns them, oldest first."""
+    ids = _open_invoice_ids(tenant, order.id)
+    if not ids <= set(locked):
+        raise ValueError(_REFRESH_MSG)
+    invoices = [locked[i] for i in ids]
+    return sorted(invoices, key=lambda inv: (inv.created_at, str(inv.id)))
+
+
+def apply_parcel_flag(*, tenant: Tenant, order: Order, is_parcel: bool, invoices: list) -> list:
+    """Set ``order.is_parcel`` (order row locked) and make each locked OPEN bill follow:
+    ``packing_applied = is_parcel AND tenant.packing_charge_enabled``, re-priced (refused
+    below the amount paid). Closed bills are never in ``invoices``. Returns the bills."""
+    from apps.billing.packing import packing_applies
+    from apps.billing.services import set_invoice_packing
+
+    order.is_parcel = bool(is_parcel)
+    order.save(update_fields=["is_parcel", "updated_at"])
+    applied = packing_applies(is_parcel=order.is_parcel, tenant=tenant)
+    return [
+        set_invoice_packing(tenant=tenant, invoice=invoice, applied=applied)
+        for invoice in invoices
+    ]
+
+
+def audit_parcel(*, tenant: Tenant, order: Order, before: bool, invoices: list, actor=None,
+                 request_id: str = "", via: str = "") -> None:
+    from apps.audit.services import record_audit
+
+    payload = {
+        "number": order.number,
+        "before": bool(before),
+        "after": bool(order.is_parcel),
+        "invoice_id": str(invoices[0].id) if invoices else "",
+    }
+    if len(invoices) > 1:  # split bills: every open bill that followed
+        payload["invoice_ids"] = [str(inv.id) for inv in invoices]
+    if via:
+        payload["via"] = via
+    record_audit(
+        action="order.parcel",
+        tenant=tenant,
+        actor=actor,
+        object_type="Order",
+        object_id=str(order.id),
+        request_id=request_id or "",
+        payload=payload,
+    )
+
+
+class ParcelBillForbidden(PermissionError):
+    """The order has an open bill (the toggle changes the amount due) and the caller may not
+    bill (``billing_permissions.user_can_create_bills``) → 403 ``bill_forbidden``."""
+
+
+@transaction.atomic
+def set_order_parcel(
+    *,
+    tenant: Tenant,
+    order: Order,
+    is_parcel: bool,
+    actor=None,
+    request_id: str = "",
+    can_change_bills: bool = True,
+) -> Order:
+    """``POST /orders/<id>/parcel/`` (packing-charge.md). Active orders only. Open bills follow
+    (re-priced; refused when the new total < paid); closed bills never change. Locks: open
+    invoices → order. A request that changes nothing writes no audit row.
+
+    ``can_change_bills``: whether the caller has billing rights. Checked under the locks,
+    only when the change would re-price an open bill (``ParcelBillForbidden``); with no open
+    bill, ``Cap.ORDERS_WRITE`` (the view) is enough."""
+    if order.tenant_id != tenant.id:
+        raise ValueError("Order tenant mismatch")
+    locked = lock_order_open_invoices(tenant, order.id)
+    order = Order.objects.select_for_update().get(pk=order.pk, tenant=tenant)
+    if order.status not in Order.ACTIVE_STATUSES:
+        raise ValueError(
+            f"{order.number} is {order.get_status_display().lower()} — "
+            "the parcel flag can't be changed."
+        )
+    invoices = assert_open_invoices_locked(tenant, order, locked)
+    before = bool(order.is_parcel)
+    if before == bool(is_parcel):
+        return order
+    if invoices and not can_change_bills:
+        raise ParcelBillForbidden("Changing the parcel flag re-prices the open bill.")
+    invoices = apply_parcel_flag(tenant=tenant, order=order, is_parcel=is_parcel, invoices=invoices)
+    audit_parcel(
+        tenant=tenant, order=order, before=before, invoices=invoices, actor=actor,
+        request_id=request_id,
+    )
     return order
 
 

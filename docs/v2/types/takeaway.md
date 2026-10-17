@@ -25,4 +25,5 @@ Feature key: `orders.kds` (same as dine-in)
 ## Out of this slice
 
 - Separate takeaway counter number series
+- (Packing charge on parcel orders: `packing-charge.md`; `Order.is_parcel` defaults to true here)
 - Delivery address / phone fields

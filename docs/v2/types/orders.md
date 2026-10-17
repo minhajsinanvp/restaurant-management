@@ -21,6 +21,7 @@ Order {
   table_capacity: int | null  # from table.capacity (API); null takeaway — seat chips A..N
   client_uuid: UUID | null    # offline idempotency
   notes: string
+  is_parcel: bool             # packing-charge.md; default true for takeaway
   invoice_id: UUID | null     # set when billed
   created_at / updated_at
 }
@@ -72,6 +73,7 @@ OrderLine {
 - `GET /api/v1/orders/<id>/`
 - `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1; modifiers validated per `modifiers.md`)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
+- `POST /api/v1/orders/<id>/parcel/` — `{ is_parcel }` (see `packing-charge.md`)
 - `POST /api/v1/orders/<id>/cancel/` `{ reason }` (required, ≥3 chars) — cancel + release table. Needs manager approval `cancel_order` when any line was fired to kitchen (manager-approval.md). Audited `order.cancel`.
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)
 - `POST /api/v1/orders/lines/<id>/void/` — `{ reason }` (see `void-line.md`)

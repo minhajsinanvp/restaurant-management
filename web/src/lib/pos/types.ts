@@ -53,6 +53,8 @@ export type MenuItem = {
   variants: { id: string; name: string; price: string }[];
   /** Active groups with ≥1 active option. Missing on an older API or cached menu → treat as []. */
   modifier_groups?: MenuModifierGroup[];
+  /** Per-unit packing charge on parcel orders (packing-charge.md), e.g. "5.00". Missing → "0.00". */
+  packing_charge?: string;
 };
 
 /**
@@ -136,6 +138,11 @@ export type Order = {
   merged_into_number?: string | null;
   /** Tables joined into this order by a merge; [] or missing when none. */
   linked_tables?: LinkedTable[];
+  /**
+   * Parcel (packing-charge.md): default true for takeaway, false for dine-in; staff toggle it
+   * with `POST /orders/<id>/parcel/`. Missing on an older API → use `isParcelOrder()`.
+   */
+  is_parcel?: boolean;
 };
 
 export type InvoicePayment = {
@@ -189,4 +196,8 @@ export type Invoice = {
   no_charge_amount?: string;
   /** Total 0 and every line nc (whole bill on the house). */
   is_no_charge?: boolean;
+  /** order.is_parcel AND the shop charged packing when the bill was made (packing-charge.md). */
+  packing_applied?: boolean;
+  /** Σ line packing_amount, taxed with the food. Missing → 0. */
+  packing_charge_amount?: string;
 };

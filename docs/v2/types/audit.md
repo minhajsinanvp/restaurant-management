@@ -16,19 +16,20 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `order.cancel` | orders services | number, reason, lines[], approved_by |
 | `order.move_table` | orders/table_moves.py (table-moves.md) | number, from_table, to_table (labels), from_table_id, to_table_id |
 | `order.merge` | orders/table_moves.py | number, table_label (after), sources[{number, table_label, lines (count moved)}] |
+| `order.parcel` | orders/services.py `set_order_parcel` / table shift (packing-charge.md) | number, before, after (bool), invoice_id (first open bill that followed, "" when none), invoice_ids (only with several open split bills), via (`move_table` when a takeaway was shifted onto a table); no row when nothing changed |
 | `order.move_lines` | orders/table_moves.py | from, to (order numbers), to_order_id, from_table, to_table, new_order, lines[{name, quantity, status}] |
 | `invoice.pricing` | billing/controls.py | changed, before/after (discount + service charge), approved_by |
 | `order.line.discount` | orders/services.py `guard_and_audit_line_discount` (line-discounts.md) | order_id, invoice_id, name, quantity, before{type,value,amount}, after{type,value,amount}, reason, approved_by ("" when free) |
 | `invoice.no_charge` | billing/views.py `no_charge` (line-discounts.md) | number, lines[{name, quantity, amount}], gross, reason, approved_by |
 | `invoice.payment` | billing/controls.py | method, amount, tip_amount, reference |
 | `invoice.close` | billing/controls.py | number, total, tax_amount, discount_amount |
-| `catalog.item.update` / `catalog.variant.update` | catalog views | before/after of price, name, active, tax profile, category |
+| `catalog.item.update` / `catalog.variant.update` | catalog views | before/after of price, packing_charge (items, packing-charge.md), name, active, tax profile, category |
 | `catalog.modifier.group.create` / `.group.update` / `.option.create` / `.option.update` / `catalog.modifier.item_groups` | catalog views (modifiers.md) | create: name, limits / price, reactivated; update + DELETE: before/after of name, min/max, price, active, sort; item_groups: before/after `group_ids` |
 | `catalog.kitchen_note.create` / `catalog.kitchen_note.update` | catalog views (kitchen-notes.md) | create: text, category_ids, sort_order, reactivated; update + DELETE: before/after of text, is_active, sort_order, category_ids (comma-joined); no row when nothing changed. Line note edits (`POST /orders/lines/<id>/note/`) are not audited |
 | `stock.adjust` / `stock.waste` | inventory views | kind, qty_delta / qty, reason, before/after qty_on_hand |
 | `staff.create` / `staff.activate` / `staff.deactivate` / `staff.password_reset` | staff views | login_name, role |
 | `tax_profile.create` / `.update` / `.set_default` | tax views | before/after |
-| `tenant.settings.update` | tenant settings | waiters_can_bill before/after |
+| `tenant.settings.update` | tenant settings | waiters_can_bill / packing_charge_enabled before/after (changed keys only) |
 | `tenant.legal_profile.update` | tenant settings (Agent A) | changed |
 | `manager_approval.issued` / `manager_pin.set` | auth views | approved_action, requested_by |
 | `cashdesk.*` | cashdesk | see day-close.md |

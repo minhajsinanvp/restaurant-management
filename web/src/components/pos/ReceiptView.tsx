@@ -6,6 +6,7 @@ import { QrCode } from "@/components/QrCode";
 import { isPricedModifier, lineModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
 import { receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
+import { hasPacking, invoicePacking } from "@/lib/pos/packing";
 import { formatAmount, type Receipt } from "@/lib/receipt";
 
 import "@/styles/receipt.css";
@@ -35,6 +36,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
   const discount = Number(r.discount_amount || 0);
   const itemDiscount = Number(r.line_discount_amount || 0);
   const noCharge = Number(r.no_charge_amount || 0);
+  const packing = invoicePacking(r);
   const roundOff = Number(r.round_off || 0);
 
   return (
@@ -183,6 +185,13 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
               {r.service_charge.type === "percent" ? ` @ ${pct(r.service_charge.value)}%` : ""}
             </span>
             <span>{money(r.service_charge.amount)}</span>
+          </div>
+        ) : null}
+        {/* Parcel bills (packing-charge.md): after service charge, before taxable value. */}
+        {hasPacking(packing) ? (
+          <div>
+            <span>Packing charge</span>
+            <span>{money(packing)}</span>
           </div>
         ) : null}
         {!isBos ? (

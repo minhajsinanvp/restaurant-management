@@ -91,6 +91,12 @@ class NoAdjustmentIsUnchangedTests(SimpleTestCase):
                 # An explicit zero adjustment is the same as none
                 zeroed = [LineInput(ln.subtotal, ln.rate, D("0")) for ln in lines]
                 self.assertEqual(as_tuple(compute_bill(lines=zeroed, **kwargs)), new)
+                # packing-charge.md: a bill without packing (packing_applied = false → every
+                # line packing 0) is byte-for-byte the pre-slice engine too
+                no_packing = [LineInput(ln.subtotal, ln.rate, D("0"), D("0.00")) for ln in lines]
+                bill = compute_bill(lines=no_packing, **kwargs)
+                self.assertEqual(as_tuple(bill), new)
+                self.assertEqual(bill.packing_charge_amount, ZERO)
                 # Decimal exponent too (byte-for-byte when stored / serialised)
                 for a, b in zip(new[0], legacy_compute_bill(lines=lines, **kwargs)[0]):
                     self.assertEqual([str(v) for v in a], [str(v) for v in b])

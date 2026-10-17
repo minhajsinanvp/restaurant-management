@@ -15,12 +15,13 @@ import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
+import { ParcelToggle, type ParcelOutcome } from "@/components/pos/ParcelToggle";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
 import { nameWithModifiers } from "@/lib/lineModifiers";
-import { formatCurrency } from "@/lib/money";
+import { addMoney, formatCurrency } from "@/lib/money";
 import { isOrderActive, isOrderClosed, isOrderMerged } from "@/lib/orderStatus";
 import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
 import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
@@ -33,6 +34,13 @@ import {
   LINE_DISCOUNT_OFFLINE_MESSAGE,
 } from "@/lib/pos/lineDiscounts";
 import { withLineKitchenNote } from "@/lib/pos/kitchenNotes";
+import {
+  isParcelOrder,
+  PARCEL_NO_BILLING_MESSAGE,
+  parcelMessage,
+  previewTicketPacking,
+  shopChargesPacking,
+} from "@/lib/pos/packing";
 import { categorySampleUrl, resolveMediaUrl } from "@/lib/pos/mediaUrl";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import {
@@ -141,6 +149,8 @@ export default function TicketPage() {
   const [scType, setScType] = useState<PricingType>("none");
   const [scValue, setScValue] = useState("");
   const [waitersCanBill, setWaitersCanBill] = useState(true);
+  /** Shop charges packing on parcel orders (packing-charge.md) → Parcel chip + preview. */
+  const [packingOn, setPackingOn] = useState(false);
   const session = usePosSession();
   const online = useOnline();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -172,19 +182,24 @@ export default function TicketPage() {
   const load = useCallback(async () => {
     if (!orderId) return;
     try {
-      const [o, items, cats, me, notes] = await Promise.all([
+      const [o, items, cats, prefs, notes] = await Promise.all([
         api<Order>(`/orders/${orderId}/`),
         api<MenuItem[]>("/catalog/items/"),
         api<CatalogCategory[]>("/catalog/categories/").catch(
           () => [] as CatalogCategory[],
         ),
-        api<{ waiters_can_bill?: boolean }>("/tenant/me/").catch(() => ({
-          waiters_can_bill: true,
-        })),
+        // Shop prefs (any staff may read): waiters_can_bill + packing_charge_enabled.
+        // A hiccup keeps what we had (first load: waiters may bill, no packing).
+        api<{ waiters_can_bill?: boolean; packing_charge_enabled?: boolean }>("/tenant/settings/").catch(
+          () => null,
+        ),
         // Older API (404) or a hiccup → fall back to the cached presets below.
         api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
       ]);
-      setWaitersCanBill(me.waiters_can_bill !== false);
+      if (prefs) {
+        setWaitersCanBill(prefs.waiters_can_bill !== false);
+        setPackingOn(shopChargesPacking(prefs));
+      }
       setOrder(o);
       setMenu(items.filter((i) => i));
       setCategories(
@@ -318,7 +333,13 @@ export default function TicketPage() {
 
   // Nets: item discounts and complimentary lines already taken off (line-discounts.md).
   const ticketTotals = useMemo(() => adjustmentTotals(order?.lines ?? []), [order]);
-  const lineTotal = ticketTotals.net;
+  // Packing preview on a parcel ticket (packing-charge.md); a bill shows its own amount.
+  const parcel = !!order && isParcelOrder(order);
+  const ticketPacking = useMemo(
+    () => previewTicketPacking(order?.lines ?? [], menu, { parcel, enabled: packingOn }),
+    [order, menu, parcel, packingOn],
+  );
+  const lineTotal = addMoney(ticketTotals.net, ticketPacking);
 
   const pendingCount = useMemo(
     () => order?.lines.filter((l) => l.status === "pending").length ?? 0,
@@ -785,16 +806,23 @@ export default function TicketPage() {
         (s, l) => s + Number(l.quantity) * Number(l.unit_price),
         0,
       );
+      // Parcel packing on these lines, taxed with the food (packing-charge.md).
+      const packingApplied = isParcelOrder(order) && packingOn;
+      const packing = previewTicketPacking(lines, menu, { parcel: packingApplied, enabled: packingOn });
+      const taxable = subtotal + Number(packing);
       // Offline ESTIMATE only (default 5%, rupee-rounded like the server); the real GST
       // bill replaces it as soon as the queued order.bill syncs.
-      const tax = Math.round(subtotal * 0.05 * 100) / 100;
-      const exact = Math.round((subtotal + tax) * 100) / 100;
+      const tax = Math.round(taxable * 0.05 * 100) / 100;
+      const exact = Math.round((taxable + tax) * 100) / 100;
       const total = Math.round(exact);
       const provisional: Invoice = {
         id: client_uuid,
         number: "OFFLINE",
         status: "open",
         subtotal: subtotal.toFixed(2),
+        taxable_value: taxable.toFixed(2),
+        packing_applied: packingApplied,
+        packing_charge_amount: packing,
         tax_amount: tax.toFixed(2),
         total: total.toFixed(2),
         round_off: (total - exact).toFixed(2),
@@ -1099,6 +1127,34 @@ export default function TicketPage() {
       );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Bill could not refresh — reopen the ticket");
+    }
+  }
+
+  /** Parcel chip, no-bill path: flip locally first (the outbox replays it if offline). */
+  function setParcelLocal(isParcel: boolean) {
+    changeSeq.current += 1; // drop a background refresh that started before the change
+    setOrder((prev) => (prev ? { ...prev, is_parcel: isParcel } : prev));
+  }
+
+  async function onParcelSaved(outcome: ParcelOutcome) {
+    changeSeq.current += 1;
+    if (outcome.kind === "queued") {
+      setNote(parcelMessage(outcome.isParcel, packingOn, true));
+      return;
+    }
+    setOrder(outcome.order);
+    if (!outcome.invoiceId) {
+      setNote(parcelMessage(outcome.isParcel, packingOn));
+      return;
+    }
+    // The open bill was recalculated on the server (packing on / off): refetch it.
+    try {
+      const inv = await refreshInvoice(outcome.invoiceId);
+      setNote(
+        `${parcelMessage(outcome.isParcel, packingOn)} — due ${formatCurrency(inv.amount_due ?? inv.total, inv.currency_code || currency)}`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Bill total could not refresh — reopen the ticket");
     }
   }
 
@@ -1512,9 +1568,22 @@ export default function TicketPage() {
           </section>
 
           <section className="panel ticket-check" id="ticket-check" aria-labelledby="ticket-check-title">
-            <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
-              {order?.number || "Ticket"}
-            </h2>
+            <div className="ticket-check__head">
+              <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
+                {order?.number || "Ticket"}
+              </h2>
+              {order && packingOn && isOrderActive(order.status) ? (
+                <ParcelToggle
+                  order={order}
+                  openInvoice={invoiceOpen && invoice ? invoice : null}
+                  disabled={busy}
+                  blockedReason={invoiceOpen && !roleCanBill ? PARCEL_NO_BILLING_MESSAGE : null}
+                  onOptimistic={setParcelLocal}
+                  onBillPending={setBusy}
+                  onSaved={onParcelSaved}
+                />
+              ) : null}
+            </div>
             <p className="muted ticket-check__status">
               {order ? `${seatLabel} · ` : ""}
               Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
@@ -1556,7 +1625,7 @@ export default function TicketPage() {
               </p>
             ) : null}
             {/* Once a bill exists its summary below shows the sub total — no second row. */}
-            {!invoice ? <TicketSubtotal totals={ticketTotals} money={money} /> : null}
+            {!invoice ? <TicketSubtotal totals={ticketTotals} money={money} packing={ticketPacking} /> : null}
 
             {invoice ? (
               <div style={{ marginTop: "0.85rem" }}>

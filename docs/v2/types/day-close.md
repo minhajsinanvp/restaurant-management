@@ -54,7 +54,7 @@ Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_RE
 { kind: "x"|"z", number?, generated_at, timezone, currency_code, shop{name,slug}, branch{id,code,name},
   session{id,business_date,terminal_label,opened_at,opened_by,period_end},
   sales{bills, subtotal, discount_total, discounted_bills, item_discount, no_charge, no_charge_lines,
-        service_charge_total, tax_total, round_off_total, net_sales,
+        service_charge_total, packing, tax_total, round_off_total, net_sales,
         tax_by_rate[{rate,taxable,cgst,sgst,igst,tax}]},
   payments{cash|upi|card:{amount,tips,count}}, payments_total,
   refunds{cash|upi|card:{amount,count}}, refunds_total,
@@ -69,6 +69,9 @@ Money values are strings with 2 decimals.
   discounts; `no_charge` = complimentary value, `no_charge_lines` = count of nc lines;
   `discounted_bills` = bills with a bill or item discount (line-discounts.md). Z reports issued
   before these keys keep their snapshot (agent prints the old "Discounts (n bills)" row).
+- `packing` = Σ `packing_charge_amount` of the closed bills (packing-charge.md; already inside
+  taxable / net sales). The agent prints a "Packing charge" row after "Service charge" only when
+  it is > 0; older snapshots have no key.
 
 ## Audit actions
 `cashdesk.session.open` · `cashdesk.pay_in` · `cashdesk.pay_out` · `cashdesk.session.close`

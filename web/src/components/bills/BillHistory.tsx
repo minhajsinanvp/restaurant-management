@@ -24,6 +24,7 @@ import { formatDateTime } from "@/lib/datetime";
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { lineDiscountOf, lineGross, lineNet, receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
+import { hasPacking, invoicePacking } from "@/lib/pos/packing";
 
 import { RefundSheet } from "./RefundSheet";
 
@@ -258,6 +259,12 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
             <div>
               <dt>{selected.service_charge_label || "Service charge"}</dt>
               <dd>{formatAmount(selected.service_charge_amount, cur)}</dd>
+            </div>
+          ) : null}
+          {hasPacking(invoicePacking(selected)) ? (
+            <div>
+              <dt>Packing charge</dt>
+              <dd>{formatAmount(invoicePacking(selected), cur)}</dd>
             </div>
           ) : null}
           <div>

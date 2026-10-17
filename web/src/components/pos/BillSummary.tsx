@@ -1,8 +1,9 @@
 "use client";
 
 import type { AdjustmentTotals } from "@/lib/pos/lineDiscounts";
+import { hasPacking, invoicePacking } from "@/lib/pos/packing";
 import type { Invoice } from "@/lib/pos/types";
-import { formatCurrency, moneyUnits } from "@/lib/money";
+import { addMoney, formatCurrency, moneyUnits } from "@/lib/money";
 
 /** "5.00" → "5" */
 function pct(v: string | null | undefined): string {
@@ -30,6 +31,8 @@ export function BillSummary({
   const noCharge = Number(invoice.no_charge_amount || 0);
   const discount = Number(invoice.discount_amount || 0);
   const service = Number(invoice.service_charge_amount || 0);
+  // Parcel bills: packing is added after discounts and service charge (packing-charge.md).
+  const packing = invoicePacking(invoice);
   const tax = Number(invoice.tax_amount || 0);
   const igst = Number(invoice.igst_amount || 0);
   const roundOff = Number(invoice.round_off || 0);
@@ -76,7 +79,13 @@ export function BillSummary({
           <span>+{money(service)}</span>
         </li>
       ) : null}
-      {!isBos && (discount > 0 || service > 0 || itemDiscount > 0 || noCharge > 0) ? (
+      {hasPacking(packing) ? (
+        <li>
+          <span className="muted">Packing charge</span>
+          <span>+{money(packing)}</span>
+        </li>
+      ) : null}
+      {!isBos && (discount > 0 || service > 0 || itemDiscount > 0 || noCharge > 0 || hasPacking(packing)) ? (
         <li>
           <span className="muted">Taxable value</span>
           <span>{money(invoice.taxable_value ?? invoice.subtotal)}</span>
@@ -147,21 +156,26 @@ export function BillSummary({
 
 /**
  * Ticket subtotal before a bill exists: the net of every non-void line (item discounts and
- * complimentary lines already taken off). With adjustments it shows Items / Item discounts /
- * Complimentary rows above it, so the cashier sees what was given away.
+ * complimentary lines already taken off) plus the packing preview on a parcel ticket. With
+ * adjustments or packing it shows Items / Item discounts / Complimentary / Packing charge rows
+ * above it, so the cashier sees what was given away and what was added.
  */
 export function TicketSubtotal({
   totals,
   money,
+  packing = "0.00",
 }: {
   totals: AdjustmentTotals;
   money: (v: string | number | null | undefined) => string;
+  /** Packing preview (`previewTicketPacking`); "0.00" when not a parcel / shop has it off. */
+  packing?: string;
 }) {
   const item = moneyUnits(totals.itemDiscount);
   const nc = moneyUnits(totals.noCharge);
+  const packed = hasPacking(packing);
   return (
     <div className="ticket-subtotal">
-      {item > 0 || nc > 0 ? (
+      {item > 0 || nc > 0 || packed ? (
         <ul className="lines ticket-subtotal__rows">
           <li>
             <span className="muted">Items</span>
@@ -181,11 +195,17 @@ export function TicketSubtotal({
               <span>−{money(totals.noCharge)}</span>
             </li>
           ) : null}
+          {packed ? (
+            <li>
+              <span className="muted">Packing charge</span>
+              <span>+{money(packing)}</span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       <div className="ticket-subtotal__total">
         <span>Subtotal</span>
-        <span>{money(totals.net)}</span>
+        <span>{money(packed ? addMoney(totals.net, packing) : totals.net)}</span>
       </div>
     </div>
   );

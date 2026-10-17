@@ -210,12 +210,32 @@ def move_order_table(
 ) -> Order:
     """Shift ``order`` to a free ``table`` (takeaway → table allowed). Linked tables stay;
     the old primary table is released if idle. Fired lines still to deliver get a
-    ``kot_move`` slip per station."""
+    ``kot_move`` slip per station. A takeaway parcel shifted onto a table stops being a
+    parcel (packing-charge.md): its open bill drops the packing charge, audited
+    ``order.parcel`` (``via: move_table``)."""
+    from apps.orders.services import (
+        apply_parcel_flag,
+        assert_open_invoices_locked,
+        audit_parcel,
+        lock_order_open_invoices,
+    )
+
     _check_tenant(tenant, order, table)
+    # A takeaway may carry an open bill whose packing must follow: lock it before the order
+    # (invoice → order, like close / discard / the parcel endpoint).
+    takeaway = (
+        Order.objects.for_tenant(tenant).filter(pk=order.id).values_list("table_id", flat=True).first()
+        is None
+    )
+    locked_invoices = lock_order_open_invoices(tenant, order.id) if takeaway else {}
     order = _lock_orders(tenant, [order.id]).get(order.id)
     if order is None:
         raise TableMoveError("Order not found.")
     _assert_active(order)
+    parcel_off = order.table_id is None and order.is_parcel
+    parcel_bills = (
+        assert_open_invoices_locked(tenant, order, locked_invoices) if parcel_off else []
+    )
     linked = _links(tenant, [order.id])[order.id]
     tables = _lock_tables(tenant, [table.id, order.table_id])
     target = tables.get(table.id)
@@ -241,6 +261,14 @@ def move_order_table(
     order.save(update_fields=["table", "table_label", "updated_at"])
     if from_table is not None:
         table_services.release_table_if_idle(tenant=tenant, table=from_table)
+    if parcel_off:  # the guests sat down (packing-charge.md)
+        parcel_bills = apply_parcel_flag(
+            tenant=tenant, order=order, is_parcel=False, invoices=parcel_bills
+        )
+        audit_parcel(
+            tenant=tenant, order=order, before=True, invoices=parcel_bills, actor=actor,
+            request_id=request_id, via="move_table",
+        )
 
     from apps.printjobs.services import enqueue_kot_move_jobs
 

@@ -85,6 +85,7 @@ def sales_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
         item_discount=Coalesce(Sum("line_discount_amount"), Decimal("0")),
         no_charge=Coalesce(Sum("no_charge_amount"), Decimal("0")),
         service=Coalesce(Sum("service_charge_amount"), Decimal("0")),
+        packing=Coalesce(Sum("packing_charge_amount"), Decimal("0")),
         tax=Coalesce(Sum("tax_amount"), Decimal("0")),
         round_off=Coalesce(Sum("round_off"), Decimal("0")),
         total=Coalesce(Sum("total"), Decimal("0")),
@@ -135,6 +136,7 @@ def sales_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
         "no_charge": _s(agg["no_charge"]),
         "no_charge_lines": no_charge_lines,
         "service_charge_total": _s(agg["service"]),
+        "packing": _s(agg["packing"]),  # packing-charge.md: Σ packing on closed bills
         "tax_total": _s(agg["tax"]),
         "round_off_total": _s(agg["round_off"]),
         "net_sales": _s(agg["total"]),

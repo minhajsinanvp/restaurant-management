@@ -781,3 +781,30 @@ def seed_demo_kitchen_notes(tenant: Tenant) -> dict:
         added += 1
     return {"kitchen_notes_added": added}
 
+
+
+# --- demo packing charges (packing-charge.md; bootstrap_pos_demo only) ------------------
+
+# menu slug → per-unit packing charge (₹). The shop switch (packing_charge_enabled) stays off.
+DEMO_PACKING_CHARGES: dict[str, str] = {
+    "chicken-biryani": "10.00",
+    "kerala-fish-curry": "5.00",
+    "vegetable-stew": "5.00",
+    "chicken-roast": "5.00",
+    "beef-fry": "5.00",
+}
+
+
+def seed_demo_packing_charges(tenant: Tenant) -> dict:
+    """Idempotent: sets the demo per-item packing charge on items that still have none.
+    Items the shop already priced (any non-zero charge) are left as they are."""
+    from django.utils import timezone
+
+    set_count = 0
+    for slug, amount in DEMO_PACKING_CHARGES.items():
+        set_count += (
+            MenuItem.objects.for_tenant(tenant)
+            .filter(slug=slug, packing_charge=0)
+            .update(packing_charge=Decimal(amount), updated_at=timezone.now())
+        )
+    return {"packing_charges_set": set_count}

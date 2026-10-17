@@ -52,13 +52,16 @@ Receipt {
   inter_state: bool               # true → IGST
   reverse_charge: false
   lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price),
-            discount: { type: "percent"|"fixed"|"nc", value ("10" | "50.00" | "100"), reason, amount } | null (line-discounts.md; taxable_value is already net of it) }]
+            discount: { type: "percent"|"fixed"|"nc", value ("10" | "50.00" | "100"), reason, amount } | null (line-discounts.md; taxable_value is already net of it),
+            packing_amount ("0.00" when none; packing-charge.md — already inside taxable_value) }]
   subtotal                        # gross Σ amount
   line_discount_amount, no_charge_amount   # item discounts / complimentary, before the bill discount
   is_no_charge: bool              # whole bill complimentary → "COMPLIMENTARY - NO CHARGE" banner
   discount_amount, discount_reason
   service_charge: { applied, label: "Service charge (voluntary)", type, value, amount }
   service_charge_amount           # legacy
+  packing_charge_amount           # Σ line packing_amount (packing-charge.md); "Packing charge" row after
+                                  # the service charge, before taxable value, only when > 0
   taxable_value
   tax_summary: [{ rate, taxable_value, cgst_rate, cgst_amount, sgst_rate, sgst_amount, igst_rate, igst_amount, tax_amount }]   # [] on Bill of Supply
   cgst_total, sgst_total, igst_total, tax_amount

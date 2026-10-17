@@ -91,3 +91,46 @@
   width: 100%;
   font: inherit;
 }
+
+/* "Charge packing on parcel orders" (packing-charge.md): 48px row, saves on change. */
+.sp-packing h2 {
+  margin-top: 0;
+}
+
+.sp-toggle {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  border: 1px solid #d7e0d9;
+  border-radius: 8px;
+  padding: 0.75rem 0.8rem;
+  cursor: pointer;
+  min-height: 48px;
+}
+
+.sp-toggle.is-on {
+  border-color: #2f6f3e;
+  background: #f1f8f2;
+}
+
+.sp-toggle input {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.sp-toggle input:focus-visible {
+  outline: 3px solid #2f6f3e;
+  outline-offset: 2px;
+}
+
+.sp-toggle input:disabled + span {
+  opacity: 0.75;
+}
+
+.sp-toggle > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}

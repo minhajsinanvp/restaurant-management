@@ -57,6 +57,11 @@ class Order(TenantAwareModel):
         on_delete=models.SET_NULL,
         related_name="orders",
     )
+    # Parcel (packing-charge.md): packing charge applies to its bills when the shop has it
+    # on. ``create_order`` sets it to ``table is None`` (takeaway); staff toggle it with
+    # ``POST /orders/<id>/parcel/``; shifting a takeaway onto a table turns it off.
+    # db_default: pre-migration code keeps inserting during a rolling deploy.
+    is_parcel = models.BooleanField(default=False, db_default=False)
     # Set with status ``merged``: the order that received this one's lines (table-moves.md).
     merged_into = models.ForeignKey(
         "self",

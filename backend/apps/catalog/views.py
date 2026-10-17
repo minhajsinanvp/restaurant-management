@@ -68,7 +68,9 @@ from apps.core.roles import Cap
 
 
 # Audited on update (price changes need before/after — docs/v2/types/audit.md).
-_ITEM_AUDIT_FIELDS = ("name", "base_price", "is_active", "tax_profile_id", "category_id")
+_ITEM_AUDIT_FIELDS = (
+    "name", "base_price", "packing_charge", "is_active", "tax_profile_id", "category_id",
+)
 _VARIANT_AUDIT_FIELDS = ("name", "price", "is_active")
 # Modifier changes are audited like item price changes (modifiers.md, audit.md).
 _MOD_GROUP_AUDIT_FIELDS = ("name", "min_select", "max_select", "is_active", "sort_order")
@@ -312,6 +314,7 @@ def menu_items(request):
         is_veg=data.get("is_veg"),
         tax_profile=tax_profile,
         sort_order=data.get("sort_order", 0),
+        packing_charge=data.get("packing_charge"),
     )
     item = selectors.get_menu_item(tenant, item.id)
     return Response(
@@ -374,6 +377,7 @@ def menu_item_detail(request, item_id):
             )
     for key in (
         "name", "base_price", "description", "is_veg", "sort_order", "is_active", "print_station",
+        "packing_charge",
     ):
         if key in data:
             fields[key] = data[key]

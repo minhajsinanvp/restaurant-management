@@ -60,6 +60,14 @@ class Invoice(TenantAwareModel):
     no_charge_amount = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
     )
+    # Parcel packing charge (packing-charge.md): ``packing_applied`` = order.is_parcel AND
+    # tenant.packing_charge_enabled when the bill is made (follows POST /orders/<id>/parcel/
+    # while open); ``packing_charge_amount`` = Σ line packing_amount, inside taxable value.
+    # db_default: pre-migration code keeps inserting during a rolling deploy.
+    packing_applied = models.BooleanField(default=False, db_default=False)
+    packing_charge_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
 
     class DocumentType(models.TextChoices):
         TAX_INVOICE = "tax_invoice", "Tax invoice"
@@ -157,6 +165,16 @@ class InvoiceLine(TenantAwareModel):
     )
     discount_reason = models.CharField(max_length=255, blank=True, default="", db_default="")
     discount_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
+    # Packing charge (packing-charge.md): ``packing_unit_charge`` snapshots
+    # MenuItem.packing_charge when the line is billed; ``packing_amount`` = qty × unit when
+    # the bill applies packing and the line isn't nc (recomputed with the bill, frozen at
+    # close). ``taxable_value`` includes it.
+    packing_unit_charge = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
+    packing_amount = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
     )
     # The order line this was billed from (null: direct ``POST lines/`` or billed before

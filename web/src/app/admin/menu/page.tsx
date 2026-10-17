@@ -18,6 +18,14 @@ import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/m
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
 import { currencySymbol, formatCurrency } from "@/lib/money";
+import {
+  hasPacking,
+  itemPackingCharge,
+  packingChargeError,
+  packingChargeInput,
+  packingChargeValue,
+} from "@/lib/pos/packing";
+import { fieldErrorsFrom } from "@/lib/shopProfile";
 import { isManagerRole } from "@/lib/roles";
 import { tenantCurrency } from "@/lib/tenantLocale";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
@@ -87,6 +95,10 @@ export default function MenuPage() {
   const [itemPrice, setItemPrice] = useState("");
   const [itemCategory, setItemCategory] = useState("");
   const [itemTaxProfile, setItemTaxProfile] = useState("");
+  // Per-unit packing charge on parcel orders (packing-charge.md); "" = 0.
+  const [itemPacking, setItemPacking] = useState("");
+  const [itemPackingTouched, setItemPackingTouched] = useState(false);
+  const [itemPackingServerError, setItemPackingServerError] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [itemFormOpen, setItemFormOpen] = useState(false);
   const [itemImageFile, setItemImageFile] = useState<File | null>(null);
@@ -101,6 +113,7 @@ export default function MenuPage() {
     [modifiers.groups],
   );
   const canEditMenu = isManagerRole(session.user?.role);
+  const itemPackingError = (itemPackingTouched ? packingChargeError(itemPacking) : null) || itemPackingServerError;
   // Preset kitchen notes (kitchen-notes.md § Admin UI).
   const kitchenNotes = useKitchenNotes(session.ready && Boolean(session.token));
 
@@ -166,6 +179,9 @@ export default function MenuPage() {
     setItemPrice("");
     setItemCategory(categories[0]?.id || "");
     setItemTaxProfile("");
+    setItemPacking("");
+    setItemPackingTouched(false);
+    setItemPackingServerError(null);
     setItemImageFile(null);
     setItemImagePreview(null);
     setItemClearImage(false);
@@ -286,29 +302,32 @@ export default function MenuPage() {
 
   async function saveItem(e: FormEvent) {
     e.preventDefault();
+    setItemPackingTouched(true);
+    if (packingChargeError(itemPacking)) {
+      document.getElementById("ipacking")?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
+    setItemPackingServerError(null);
     try {
       let itemId = editingItemId;
+      const fields = {
+        category_id: itemCategory,
+        name: itemName.trim(),
+        base_price: itemPrice,
+        tax_profile_id: itemTaxProfile || null,
+        packing_charge: packingChargeValue(itemPacking),
+      };
       if (editingItemId) {
         await api(`/catalog/items/${editingItemId}/`, {
           method: "PATCH",
-          body: {
-            category_id: itemCategory,
-            name: itemName.trim(),
-            base_price: itemPrice,
-            tax_profile_id: itemTaxProfile || null,
-          },
+          body: fields,
         });
       } else {
         const created = await api<MenuItem>("/catalog/items/", {
           method: "POST",
-          body: {
-            category_id: itemCategory,
-            name: itemName.trim(),
-            base_price: itemPrice,
-            tax_profile_id: itemTaxProfile || null,
-          },
+          body: fields,
         });
         itemId = created.id;
       }
@@ -327,6 +346,11 @@ export default function MenuPage() {
       resetItemForm();
       await load();
     } catch (err) {
+      if (err instanceof ApiError) {
+        // Field error on packing_charge shows under the field (the page error sits behind the drawer).
+        const packingMsg = fieldErrorsFrom(err.details).packing_charge;
+        if (packingMsg) setItemPackingServerError(packingMsg);
+      }
       setError(err instanceof ApiError ? err.message : "Item failed");
     } finally {
       setBusy(false);
@@ -340,6 +364,9 @@ export default function MenuPage() {
     setItemPrice(item.base_price);
     setItemCategory(item.category);
     setItemTaxProfile(item.tax_profile_id || "");
+    setItemPacking(packingChargeInput(item));
+    setItemPackingTouched(false);
+    setItemPackingServerError(null);
     setItemImageFile(null);
     setItemImagePreview(item.image_url || null);
     setItemClearImage(false);
@@ -356,6 +383,9 @@ export default function MenuPage() {
     setItemPrice("");
     setItemCategory(categories[0]?.id || "");
     setItemTaxProfile("");
+    setItemPacking("");
+    setItemPackingTouched(false);
+    setItemPackingServerError(null);
     setItemImageFile(null);
     setItemImagePreview(null);
     setItemClearImage(false);
@@ -641,6 +671,11 @@ export default function MenuPage() {
                       <span className="admin-entity-card-subtitle">{item.category_name}</span>
                       <span className="admin-entity-card-meta">{priceLabel}</span>
                       <span className="admin-entity-card-meta">Tax {item.tax_rate ?? "—"}%</span>
+                      {hasPacking(itemPackingCharge(item)) ? (
+                        <span className="admin-entity-card-meta">
+                          Packing {formatCurrency(itemPackingCharge(item), item.currency_code)} per unit (parcel)
+                        </span>
+                      ) : null}
                       {item.modifier_groups?.length ? (
                         <span className="admin-entity-card-meta">
                           Asks: {item.modifier_groups.map((g) => g.name).join(", ")}
@@ -1055,6 +1090,33 @@ export default function MenuPage() {
                 </option>
               ))}
             </select>
+          </div>
+          <div className="field">
+            <label htmlFor="ipacking">Packing charge (per unit, parcel orders)</label>
+            <input
+              id="ipacking"
+              inputMode="decimal"
+              autoComplete="off"
+              value={itemPacking}
+              onChange={(e) => {
+                setItemPacking(e.target.value);
+                setItemPackingServerError(null);
+              }}
+              onBlur={() => setItemPackingTouched(true)}
+              placeholder="0"
+              disabled={busy}
+              aria-invalid={itemPackingError ? true : undefined}
+              aria-describedby={itemPackingError ? "ipacking-err ipacking-hint" : "ipacking-hint"}
+            />
+            {itemPackingError ? (
+              <p id="ipacking-err" className="error" role="alert" style={{ margin: 0 }}>
+                {itemPackingError}
+              </p>
+            ) : null}
+            <p id="ipacking-hint" className="muted" style={{ margin: 0 }}>
+              In {currencySymbol(tenantCurrency())}, per box / cup — e.g. 5. Added to takeaway and parcel bills
+              only when “Charge packing on parcel orders” is on (Settings → Shop profile). Blank or 0 = none.
+            </p>
           </div>
           {activeModifierGroups.length > 0 ? (
             <ItemModifierGroupsField

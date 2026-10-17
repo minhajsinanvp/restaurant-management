@@ -24,6 +24,8 @@ Invoice {
   is_no_charge: bool              # API only: total 0 and every line nc
   discount_type / discount_value / discount_amount / discount_reason   # bill discount, on Σ line nets
   service_charge_type / service_charge_value / service_charge_amount
+  packing_applied: bool           # packing-charge.md: order.is_parcel AND shop switch, set on create
+  packing_charge_amount: Decimal  # Σ line packing_amount (inside taxable value)
   tax_amount: Decimal         # Σ line GST (CGST+SGST+IGST)
   round_off: Decimal          # grand total − exact total (signed, INR only)
   total: Decimal              # taxable + tax + round_off (rupee-rounded grand total)
@@ -68,8 +70,12 @@ InvoiceLine {
   discount_type / discount_value / discount_reason / discount_amount   # item adjustment copied
                               # from the order line (line-discounts.md); "none" by default
   order_line: UUID | null     # order line it was billed from (null for direct lines/)
+  packing_unit_charge: Decimal  # MenuItem.packing_charge snapshot when billed (packing-charge.md)
+  packing_amount: Decimal     # qty × packing_unit_charge when the bill has packing_applied and the
+                              # line isn't nc; else 0
   hsn_sac_code: string        # from MenuItem.hsn_sac_code (default 996331), set on add / at close
   taxable_value: Decimal      # line_subtotal − item adjustment − discount share + service-charge share
+                              # + packing_amount
   cgst_rate / sgst_rate / igst_rate: Decimal
   cgst_amount / sgst_amount / igst_amount: Decimal
   line_tax: Decimal           # cgst + sgst + igst (or single VAT for non-INR)
@@ -86,7 +92,7 @@ All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pric
 2. `discount_amount` (percent of Σ nets or fixed, capped at Σ nets). It is allocated to lines in proportion to their `net`. With no item adjustments `net = line_subtotal` (unchanged maths).
 3. `service_charge_amount` (percent of the post-discount amount, or fixed). It is allocated in proportion to each line's post-discount value and taxed at that line's own rate.
 4. Allocations are exact to the paisa: remainder paise go to the largest fractional share, then the largest line, then by position.
-5. `taxable_value = net − discount share + service share` (an nc line: 0, no GST).
+5. `taxable_value = net − discount share + service share + packing_amount` (an nc line: 0, no GST). Packing (packing-charge.md) is outside the discount and service-charge bases and taxed at the line's rate; bills without `packing_applied` compute exactly as before.
 6. Tax per line:
    - **Intra-state:** `CGST = SGST = round(taxable × rate/2 %)`.
    - **Inter-state:** used when the place of supply (explicit override only — never the buyer GSTIN) differs from the supplier state. `IGST = round(taxable × rate %)`.

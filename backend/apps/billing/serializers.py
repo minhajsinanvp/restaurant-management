@@ -33,6 +33,9 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
             "discount_value",
             "discount_reason",
             "discount_amount",
+            # Packing charge (packing-charge.md)
+            "packing_unit_charge",
+            "packing_amount",
             "order_line",
         )
         read_only_fields = fields
@@ -82,6 +85,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "service_charge_type",
             "service_charge_value",
             "service_charge_amount",
+            "packing_applied",  # packing-charge.md
+            "packing_charge_amount",
             "taxable_value",
             "tax_amount",
             "gst_total",

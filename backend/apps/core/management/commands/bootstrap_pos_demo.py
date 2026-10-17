@@ -106,12 +106,19 @@ class Command(BaseCommand):
 
         notes = seed_demo_kitchen_notes(tenant)
 
+        # Demo per-item packing charges (packing-charge.md) — idempotent; the shop switch
+        # packing_charge_enabled stays off until the owner turns it on.
+        from apps.core.demo_seed import seed_demo_packing_charges
+
+        packing = seed_demo_packing_charges(tenant)
+
         self.stdout.write(
             self.style.SUCCESS(
                 f"POS demo ready. tables_added={created} "
                 f"modifier_groups_added={mods['modifier_groups_added']} "
                 f"modifier_links_added={mods['modifier_links_added']} "
-                f"kitchen_notes_added={notes['kitchen_notes_added']}\n"
+                f"kitchen_notes_added={notes['kitchen_notes_added']} "
+                f"packing_charges_set={packing['packing_charges_set']}\n"
                 f"  slug={slug}\n"
                 f"  username=owner\n"
                 f"  email=owner@democafe.test\n"

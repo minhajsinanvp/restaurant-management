@@ -143,7 +143,7 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/shifts": "See who’s on duty and review today’s completed shifts.",
   "/admin/reports": "A closer look at sales, payments, and restaurant performance.",
   "/admin/bills": "Find any bill, reprint a duplicate, or issue a refund / credit note.",
-  "/admin/shop-profile": "Legal name, GSTIN, FSSAI, address and UPI details printed on every bill.",
+  "/admin/shop-profile": "Legal name, GSTIN, FSSAI, address and UPI details printed on every bill, and parcel packing charges.",
   "/admin/day-close": "Z reports for every closed till day — sales, payments and cash variance.",
   "/admin/audit": "Who did what, when — voids, discounts, refunds and setting changes.",
   "/admin/tax": "Manage tax rates and the default profile for your menu.",

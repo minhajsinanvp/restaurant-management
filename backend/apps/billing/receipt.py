@@ -142,6 +142,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             "modifiers": modifier_display_rows(ln.modifiers),
             # line-discounts.md: money off this line (taxable_value is already net of it).
             "discount": _line_discount(ln),
+            # packing-charge.md: parcel packing on this line (inside taxable_value).
+            "packing_amount": _s(ln.packing_amount),
         }
         for ln in db_lines
     ]
@@ -268,6 +270,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             "amount": _s(invoice.service_charge_amount),
         },
         "service_charge_amount": _s(invoice.service_charge_amount),
+        # packing-charge.md: "Packing charge" row after service charge (only when > 0).
+        "packing_charge_amount": _s(invoice.packing_charge_amount),
         "taxable_value": _s(disp["taxable_value"]),
         "tax_summary": summary,
         "cgst_total": _s(disp["cgst_amount"] or 0),

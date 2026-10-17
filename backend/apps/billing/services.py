@@ -207,7 +207,10 @@ def create_invoice(
     notes: str = "",
     client_uuid: UUID | None = None,
     branch: Branch | None = None,
+    packing_applied: bool = False,
 ) -> Invoice:
+    """Open bill. ``packing_applied`` (packing-charge.md) is set by order billing from
+    ``order.is_parcel AND tenant.packing_charge_enabled``; a direct bill never charges it."""
     from apps.core.branch_services import ensure_default_branch
 
     if client_uuid:
@@ -231,6 +234,7 @@ def create_invoice(
         notes=notes,
         client_uuid=client_uuid,
         status=Invoice.Status.OPEN,
+        packing_applied=bool(packing_applied),
     )
 
 
@@ -318,6 +322,9 @@ def add_invoice_line(
         discount_reason=(discount_reason or "")[:255],
         discount_amount=line_discount_amount(discount_type, discount_value, subtotal),
         order_line_id=order_line_id,
+        # packing-charge.md: snapshot the item's per-unit charge; the bill decides whether it
+        # applies (``packing_applied``) and recalculation sets ``packing_amount``.
+        packing_unit_charge=_money(Decimal(menu_item.packing_charge or 0)),
     )
     recalculate_invoice(invoice)
     return line
@@ -389,6 +396,30 @@ def apply_order_line_discount_to_invoice(
             "updated_at",
         ]
     )
+    invoice = recalculate_invoice(invoice)
+    paid = invoice_amount_paid(invoice)
+    if paid > invoice.total:
+        raise ValueError(
+            f"New total {invoice.total} would be below the {paid} already paid. "
+            "Remove payments first."
+        )
+    return invoice
+
+
+def set_invoice_packing(*, tenant: Tenant, invoice: Invoice, applied: bool) -> Invoice:
+    """Turn the packing charge on/off on an OPEN bill and re-price it (packing-charge.md,
+    ``POST /orders/<id>/parcel/``). The caller holds the invoice row lock (taken before the
+    order lock) inside its transaction. Raises ``ValueError`` when the new total would fall
+    below what was already paid; ``InvoiceNotOpen`` on a closed / void bill."""
+    from apps.billing.locking import assert_open
+
+    if invoice.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    assert_open(invoice)
+    applied = bool(applied)
+    if invoice.packing_applied != applied:
+        invoice.packing_applied = applied
+        invoice.save(update_fields=["packing_applied", "updated_at"])
     invoice = recalculate_invoice(invoice)
     paid = invoice_amount_paid(invoice)
     if paid > invoice.total:

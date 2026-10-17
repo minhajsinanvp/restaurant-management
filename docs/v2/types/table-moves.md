@@ -67,6 +67,11 @@ OrderTable {                    # TenantAwareModel: a table joined into an order
 - Kitchen: fired lines still to deliver (`preparing`, `ready`) → one `kot_move` job per station
   (see Printing), "T3 → T5". No KOT re-fire.
 - Audit `order.move_table` `{ number, from_table, to_table }`. Returns the `Order`.
+- Parcel (packing-charge.md): a takeaway shifted onto a table gets `is_parcel = false`; an open
+  bill drops its packing charge and is re-priced (refused when the new total < paid), audited
+  `order.parcel` `{ …, via: "move_table" }`. Open bills are locked before the order. A dine-in
+  order keeps its flag on table → table shifts. Merge and move lines keep the target's flag (a new
+  ticket on a free table is dine-in).
 
 ### Merge — `POST /api/v1/orders/<id>/merge/` `{ order_ids: UUID[] }` (1–5)
 - `<id>` is the target; `order_ids` are merged into it (distinct, not the target).

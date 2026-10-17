@@ -7,8 +7,11 @@
    ``net``; the service charge (taxable at the line's own rate) in proportion to the
    post-discount value. Allocations are exact to the paisa (remainder paise go to
    the largest lines first, ties by position).
-3. ``taxable_value = net − discount share + service share``. With no item
+3. ``taxable_value = net − discount share + service share + packing``. With no item
    adjustments ``net == line_subtotal`` and the maths is exactly the pre-slice one.
+   ``packing`` (packing-charge.md) is the line's parcel packing charge: added after the
+   discounts and service charge, so neither discount reduces it and the service charge is
+   not computed on it; it is taxed at the line's own rate. 0 → the pre-slice maths.
 4. Intra-state: CGST = SGST = round(taxable × rate/2 %). Inter-state: IGST =
    round(taxable × rate %). Non-GST currency: a single tax = round(taxable × rate %).
    Composition: no tax at all.
@@ -54,6 +57,7 @@ class LineInput:
     subtotal: Decimal  # qty × unit_price, 2 dp
     rate: Decimal  # combined GST %, e.g. 5.00
     discount: Decimal = ZERO  # item adjustment money (line-discounts.md), ≤ subtotal
+    packing: Decimal = ZERO  # parcel packing charge money (packing-charge.md), ≥ 0
 
 
 @dataclass
@@ -71,6 +75,7 @@ class LineTax:
     igst_amount: Decimal = ZERO
     other_tax: Decimal = ZERO  # non-GST (VAT) countries
     line_discount: Decimal = ZERO  # item adjustment (line-discounts.md)
+    packing: Decimal = ZERO  # packing charge inside taxable_value (packing-charge.md)
 
     @property
     def net(self) -> Decimal:
@@ -92,6 +97,7 @@ class BillTax:
     line_discount_amount: Decimal = ZERO  # Σ item adjustments (all kinds)
     discount_amount: Decimal = ZERO  # bill discount, on Σ nets
     service_charge_amount: Decimal = ZERO
+    packing_charge_amount: Decimal = ZERO  # Σ line packing (packing-charge.md)
     taxable_value: Decimal = ZERO
     cgst_amount: Decimal = ZERO
     sgst_amount: Decimal = ZERO
@@ -135,10 +141,14 @@ def compute_bill(
     # Nothing left after discount (100 % off) → no base to carry a service charge;
     # keep the header equal to Σ line shares so totals reconcile.
     service_charge_amount = money(sum(svc_shares, Decimal("0")))
+    # Packing (packing-charge.md) sits outside both bases: added per line after the shares.
+    packings = [max(money(getattr(ln, "packing", ZERO) or ZERO), ZERO) for ln in lines]
 
     out: list[LineTax] = []
-    for ln, sub, ld, net, d, s in zip(lines, subtotals, line_discounts, nets, disc_shares, svc_shares):
-        taxable = money(net - d + s)
+    for ln, sub, ld, net, d, s, pk in zip(
+        lines, subtotals, line_discounts, nets, disc_shares, svc_shares, packings
+    ):
+        taxable = money(net - d + s + pk)
         rate = Decimal(ln.rate or 0)
         lt = LineTax(
             subtotal=sub,
@@ -147,6 +157,7 @@ def compute_bill(
             service_share=s,
             taxable_value=taxable,
             line_discount=ld,
+            packing=pk,
         )
         if collect_tax and rate > 0:
             if not gst:
@@ -167,6 +178,7 @@ def compute_bill(
     bill.line_discount_amount = money(sum(line_discounts, Decimal("0")))
     bill.discount_amount = discount_amount
     bill.service_charge_amount = service_charge_amount
+    bill.packing_charge_amount = money(sum(packings, Decimal("0")))
     bill.taxable_value = money(sum((x.taxable_value for x in out), Decimal("0")))
     bill.cgst_amount = money(sum((x.cgst_amount for x in out), Decimal("0")))
     bill.sgst_amount = money(sum((x.sgst_amount for x in out), Decimal("0")))

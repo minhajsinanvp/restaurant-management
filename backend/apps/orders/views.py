@@ -9,7 +9,7 @@ from apps.billing.line_discounts import LineDiscountError
 from apps.billing.locking import InvoiceNotOpen, conflict_response
 from apps.catalog.modifier_services import ModifierSelectionError
 from apps.catalog.models import MenuItem, MenuItemVariant
-from apps.core.billing_permissions import bill_permission_denied_response
+from apps.core.billing_permissions import bill_permission_denied_response, user_can_create_bills
 from apps.core.exceptions import envelope, error_envelope
 from apps.orders import selectors
 from apps.orders.serializers import (
@@ -27,9 +27,11 @@ from apps.orders.serializers import (
     OrderCancelSerializer,
     OrderCreateSerializer,
     OrderLineCreateSerializer,
+    OrderParcelSerializer,
     OrderSerializer,
 )
 from apps.orders.services import (
+    ParcelBillForbidden,
     add_order_line,
     cancel_order,
     create_invoice_from_order,
@@ -38,6 +40,7 @@ from apps.orders.services import (
     order_needs_cancel_approval,
     create_order,
     send_to_kitchen,
+    set_order_parcel,
     set_line_discount,
     set_line_kitchen_note,
     set_line_quantity,
@@ -758,3 +761,37 @@ def move_lines(request, order_id):
             request_id=rid,
         )
     )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def parcel(request, order_id):
+    """Parcel flag (packing-charge.md): floor roles, no PIN, audited ``order.parcel`` in the
+    service. An open bill follows and is re-priced (refused below the amount paid); that
+    also needs billing rights (waiters only while ``waiters_can_bill``) → 403
+    ``bill_forbidden``, like bill pricing / item discounts."""
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, OrderParcelSerializer, rid)
+    if err:
+        return err
+    try:
+        set_order_parcel(
+            tenant=tenant,
+            order=order,
+            is_parcel=data["is_parcel"],
+            actor=request.user,
+            request_id=rid or "",
+            can_change_bills=user_can_create_bills(request.user, tenant),
+        )
+    except ParcelBillForbidden:
+        return bill_permission_denied_response(request)
+    except InvoiceNotOpen as exc:  # defensive: only open bills are touched
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return _move_error(str(exc), rid)
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))

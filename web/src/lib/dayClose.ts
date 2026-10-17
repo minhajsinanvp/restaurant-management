@@ -74,6 +74,8 @@ export type DayReport = {
     /** Count of complimentary lines. */
     no_charge_lines?: number;
     service_charge_total: string;
+    /** Σ packing_charge_amount of closed bills (packing-charge.md). Missing on an older API / Z. */
+    packing?: string;
     tax_total: string;
     round_off_total: string;
     net_sales: string;

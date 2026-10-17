@@ -68,6 +68,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "merged_into_number",
             "client_uuid",
             "notes",
+            "is_parcel",  # packing-charge.md
             "invoice",
             "lines",
             "created_at",
@@ -120,6 +121,14 @@ class OrderLineCreateSerializer(serializers.Serializer):
     # modifiers.md § Ordering — validated against the item's groups in add_order_line.
     modifier_option_ids = serializers.ListField(
         child=serializers.UUIDField(), required=False, default=list, max_length=200
+    )
+
+
+class OrderParcelSerializer(serializers.Serializer):
+    """``POST /orders/<id>/parcel/`` (packing-charge.md)."""
+
+    is_parcel = serializers.BooleanField(
+        error_messages={"required": "Send is_parcel (true or false)."}
     )
 
 

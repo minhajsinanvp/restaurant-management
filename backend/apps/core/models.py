@@ -64,6 +64,9 @@ class Tenant(models.Model):
     print_kot_on_send = models.BooleanField(default=True)
     # POS: waiters may open bills / pay / close when True (shop setting; default on).
     waiters_can_bill = models.BooleanField(default=True)
+    # Per-item packing charge on parcel bills (packing-charge.md; shop setting, default off).
+    # Read when a bill is made / its parcel flag changes. db_default for rolling deploys.
+    packing_charge_enabled = models.BooleanField(default=False, db_default=False)
     # Seconds a job stays eligible for agent poll before auto-fail (shop setting).
     print_job_timeout_seconds = models.PositiveIntegerField(default=15)
     # Shop developer token for print-agent poll/ack/heartbeat — not staff DRF Token.

@@ -27,6 +27,7 @@ LINE_TAX_FIELDS = [
     "cgst_amount",
     "sgst_amount",
     "igst_amount",
+    "packing_amount",
     "updated_at",
 ]
 
@@ -80,9 +81,12 @@ def tax_context(invoice: Invoice) -> dict:
 
 
 def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amount: Decimal) -> Invoice:
-    """Recompute every line's item adjustment, taxable value + GST split and the invoice
-    totals; save. ``discount_amount`` is the bill discount, already sized on Σ line nets
-    (``services.recalculate_invoice``)."""
+    """Recompute every line's item adjustment, packing charge, taxable value + GST split and
+    the invoice totals; save. ``discount_amount`` is the bill discount, already sized on Σ
+    line nets (``services.recalculate_invoice``). Packing (packing-charge.md) only when the
+    bill has ``packing_applied``; it is never part of the discount / service-charge bases."""
+    from apps.billing.packing import line_packing_amount
+
     ctx = tax_context(invoice)
     lines = list(invoice.lines.all().order_by("created_at", "id"))
     for ln in lines:
@@ -90,9 +94,20 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
         ln.discount_amount = line_discount_amount(
             ln.discount_type, ln.discount_value, ln.line_subtotal
         )
+        ln.packing_amount = line_packing_amount(
+            applied=invoice.packing_applied,
+            discount_type=ln.discount_type,
+            quantity=ln.quantity,
+            unit_charge=ln.packing_unit_charge,
+        )
     bill = compute_bill(
         lines=[
-            LineInput(subtotal=ln.line_subtotal, rate=ln.tax_rate, discount=ln.discount_amount)
+            LineInput(
+                subtotal=ln.line_subtotal,
+                rate=ln.tax_rate,
+                discount=ln.discount_amount,
+                packing=ln.packing_amount,
+            )
             for ln in lines
         ],
         discount_amount=discount_amount,
@@ -128,6 +143,7 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
     )
     invoice.discount_amount = bill.discount_amount
     invoice.service_charge_amount = bill.service_charge_amount
+    invoice.packing_charge_amount = bill.packing_charge_amount
     invoice.tax_amount = bill.tax_amount
     invoice.round_off = bill.round_off
     invoice.total = bill.total
@@ -139,6 +155,7 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
             "no_charge_amount",
             "discount_amount",
             "service_charge_amount",
+            "packing_charge_amount",
             "tax_amount",
             "round_off",
             "total",

@@ -14,6 +14,8 @@ export type ReceiptLine = {
   modifiers?: ReceiptLineModifier[];
   /** Item adjustment (line-discounts.md); null / missing = none. `amount` is money off the line. */
   discount?: ReceiptLineDiscount | null;
+  /** qty × packing unit charge, inside `taxable_value` (packing-charge.md). Missing → 0. */
+  packing_amount?: string;
 };
 
 export type ReceiptLineModifier = { name: string; price: string };
@@ -88,6 +90,8 @@ export type Receipt = {
     value: string;
     amount: string;
   };
+  /** Σ line packing on a parcel bill; "Packing charge" row after service charge. Missing → 0. */
+  packing_charge_amount?: string;
   taxable_value: string;
   tax_summary: ReceiptTaxRow[];
   cgst_total: string;

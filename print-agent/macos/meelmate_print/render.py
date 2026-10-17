@@ -645,6 +645,9 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
             d.row(sc.get("label") or "Service charge (voluntary)", _money(sc.get("amount")))
     elif _nonzero(p.get("service_charge_amount")):
         d.row("Service charge (voluntary)", _money(p.get("service_charge_amount")))
+    # 0.5.0: parcel packing (packing-charge.md), already inside the taxable value
+    if _nonzero(p.get("packing_charge_amount")):
+        d.row("Packing charge", _money(p.get("packing_charge_amount")))
     if p.get("taxable_value") is not None and p.get("document_type") != "bill_of_supply":
         d.row("Taxable value", _money(p.get("taxable_value")))
     _bill_tax_section(d, p)
@@ -871,6 +874,8 @@ def build_z_report(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
             disc_label = f"Discounts ({_txt(sales.get('discounted_bills'))} bills)"
         d.row(disc_label, _money(sales.get("discount_total")))
     d.row("Service charge", _money(sales.get("service_charge_total")))
+    if _nonzero(sales.get("packing")):  # 0.5.0: packing-charge.md (shops with it on)
+        d.row("Packing charge", _money(sales.get("packing")))
     d.row("Tax", _money(sales.get("tax_total")))
     d.row("Round off", _money(sales.get("round_off_total")))
     d.row("NET SALES", _money(sales.get("net_sales")), bold=True)

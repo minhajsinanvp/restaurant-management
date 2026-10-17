@@ -41,6 +41,8 @@ export type MenuItem = {
   modifier_groups?: MenuItemModifierGroup[];
   /** Every linked group id in link order, incl. inactive/empty groups (admin PUT round-trip). */
   modifier_group_ids?: string[];
+  /** Per-unit packing charge on parcel orders, ≥ 0 (packing-charge.md). Missing → "0.00". */
+  packing_charge?: string;
 };
 
 /** Modifier group as embedded on a menu item (POS shape). */

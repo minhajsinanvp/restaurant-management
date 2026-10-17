@@ -126,6 +126,20 @@ kot_layout:            # per station; "default" applies to all
 - Fixture `kot_notes.json` (real democafe payload with a 30 and a 73 char note, generated in a
   rolled-back transaction).
 
+## Packing charge (agent 0.5.0, 2026-10-17)
+
+- Bill `packing_charge_amount` (packing-charge.md) → a `Packing charge   25.00` totals row right
+  after the service charge (after the bill discount when there is no service charge), before
+  `Taxable value`; only when > 0. Lines carry `packing_amount` but print no per-line row (the
+  taxable value already includes it).
+- Z / X report: sales `packing` → `Packing charge` row after `Service charge`, only when > 0
+  (shops with packing off see no change; older snapshots have no key).
+- Older agents ignore the keys: totals stay correct (taxable value and GST include packing), the
+  bill just lacks the explanation row.
+- Fixtures `bill_packing.json` (takeaway parcel: 2 biryani + fish curry + lime soda, 10 % bill
+  discount, packing 25.00) and `z_report_packing.json` — real democafe payloads generated in a
+  rolled-back transaction.
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -134,9 +148,9 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 
 | Job kind | Layout |
 |---|---|
-| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
+| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", "Packing charge" (0.5.0, when > 0), taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
-| `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales (bill / item discounts, complimentary — 0.5.0), GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
+| `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales (bill / item discounts, complimentary, packing charge when > 0 — 0.5.0), GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
 | `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note `  > note` (≤ 80 wrapped, item size — 0.5.0; `show_notes`), reason; `copies` 1–3 |
 | `kot_move` | station header, `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers + kitchen note, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
 | `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
