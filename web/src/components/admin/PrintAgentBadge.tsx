@@ -1,72 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { printerPillState, type PrintAgent, type PrinterPillTone } from "@/lib/printing";
+import { usePolling } from "@/lib/ui/usePolling";
 
-export type PrintAgentRow = {
-  id: string;
-  agent_id: string;
-  device_label: string;
-  transport: string;
-  os_name: string;
-  agent_version: string;
-  printer_status: string;
-  last_seen: string | null;
-  is_online: boolean;
+/** Pill tone → badge class (admin/globals.css). */
+const TONE_CLASS: Record<PrinterPillTone, string> = {
+  online: "is-live",
+  offline: "is-warn",
+  "app-offline": "is-down",
+  hidden: "is-off",
 };
 
-/** Compact Live / Offline control in Admin topbar (polls agents API). */
+/**
+ * Admin topbar printer status (print-jobs.md § POS print status, same rules as the POS pill):
+ * "Printer online" · "Printer offline" (app up, printer unreachable) · "Print app offline".
+ * "Set up printer" when the shop has no agent yet. Links to Admin → Printer.
+ */
 export function PrintAgentBadge() {
   const session = useAdminSession();
-  const [agents, setAgents] = useState<PrintAgentRow[] | null>(null);
+  const [agents, setAgents] = useState<PrintAgent[] | null>(null);
+  const signedIn = session.ready && !!session.token;
 
   const load = useCallback(async () => {
-    if (!session.token) {
-      setAgents(null);
-      return;
-    }
     try {
-      const data = await api<PrintAgentRow[]>("/print-jobs/agents/");
-      setAgents(data);
+      setAgents(await api<PrintAgent[]>("/print-jobs/agents/"));
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setAgents(null);
-        return;
-      }
-      /* keep last known — badge is best-effort */
+      if (err instanceof ApiError && err.status === 401) setAgents(null);
+      /* otherwise keep last known — badge is best-effort */
     }
-  }, [session.token]);
+  }, []);
 
-  useEffect(() => {
-    if (!session.ready || !session.token) return;
-    void load();
-    const id = window.setInterval(() => void load(), 15000);
-    return () => window.clearInterval(id);
-  }, [load, session.ready, session.token]);
+  // Paused while the tab is hidden; refreshed the moment it is visible again.
+  usePolling(load, { intervalMs: 15000, enabled: signedIn });
 
-  if (!session.ready || !session.token) return null;
+  if (!signedIn) return null;
 
-  const online = (agents || []).filter((a) => a.is_online);
-  const anyOnline = online.length > 0;
-  const label = !agents
-    ? "Printer…"
-    : anyOnline
-      ? online.length === 1
-        ? `Printer live · ${online[0].agent_id}`
-        : `Printer live · ${online.length}`
-      : agents.length === 0
-        ? "Printer offline"
-        : "Printer offline";
+  const state = printerPillState(agents);
+  const label = !agents ? "Printer…" : agents.length === 0 ? "Set up printer" : state.label;
+  const title = !agents
+    ? "Checking the print app"
+    : agents.length === 0
+      ? "No print app has connected yet. Open Printer to set one up."
+      : state.title;
 
   return (
-    <Link
-      href="/admin/printer"
-      className={`print-agent-badge ${anyOnline ? "is-live" : "is-off"}`}
-      title="Thermal print agent status"
-    >
+    <Link href="/admin/printer" className={`print-agent-badge ${TONE_CLASS[state.tone]}`} title={title}>
       <span className="print-agent-dot" aria-hidden />
       {label}
     </Link>

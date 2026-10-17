@@ -1,24 +1,25 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import signal
 import sys
-import time
 from pathlib import Path
 
-from meelmate_print.api import PrintApi, PrintApiError
-from meelmate_print.auto_transport import AutoTransport, AutoTransportError
+from meelmate_print.agent import Agent, UnconfiguredTransport
+from meelmate_print.api import PrintApi
+from meelmate_print.auto_transport import AutoTransport
 from meelmate_print.bluetooth_transport import BluetoothTransportError, bluetooth_from_config
 from meelmate_print.config import (
-    AGENT_VERSION,
     AgentConfig,
     BluetoothConfig,
     NetworkConfig,
     UsbConfig,
     load_config,
 )
-from meelmate_print.network_transport import NetworkTransport, NetworkTransportError
-from meelmate_print.render import render_job
-from meelmate_print.usb_transport import DryRunTransport, UsbTransport, UsbTransportError
+from meelmate_print.network_transport import NetworkTransport
+from meelmate_print.usb_transport import DryRunTransport, UsbTransport
 
 TRANSPORT_CHOICES = (
     "auto",
@@ -93,31 +94,9 @@ def default_test_config(transport: str) -> AgentConfig:
     )
 
 
-def detect_os_name() -> str:
-    import platform
-
-    return platform.system().lower() or "unknown"
-
-
-def send_heartbeat(api: PrintApi, cfg: AgentConfig, transport) -> None:
-    mode = getattr(transport, "mode", "") or cfg.transport
-    try:
-        data = api.heartbeat(
-            agent_id=cfg.agent_id,
-            device_label=cfg.device_label,
-            transport=mode,
-            os_name=detect_os_name(),
-            agent_version=AGENT_VERSION,
-            printer_status="online",
-            meta={"poll_seconds": cfg.poll_seconds},
-        )
-        online = data.get("is_online") if isinstance(data, dict) else None
-        print(f"  heartbeat ok agent_id={cfg.agent_id} online={online}", flush=True)
-    except PrintApiError as exc:
-        print(f"  heartbeat failed: {exc}", flush=True)
-
-
 def build_transport(cfg: AgentConfig):
+    if cfg.transport in ("none", ""):
+        return UnconfiguredTransport()
     if cfg.transport == "dry-run":
         return DryRunTransport()
     if cfg.transport == "usb":
@@ -152,111 +131,60 @@ def test_page_label(transport: str) -> str:
     return "USB TEST OK"
 
 
-def process_one(
-    api: PrintApi,
-    transport,
-    job: dict,
-    device_label: str,
+def run_loop(
+    config_path: Path,
+    transport_override: str | None = None,
     *,
-    cols: int = 32,
-    print_qr: bool = True,
-    kot_layout: dict | None = None,
+    status_file: str | None = None,
+    app: str = "cli",
 ) -> None:
-    job_id = str(job["id"])
-    kind = job.get("kind")
-
-    def label_now() -> str:
-        mode = getattr(transport, "mode", "") or ""
-        if mode == "usb":
-            return "foodchow-usb"
-        if mode == "bluetooth":
-            return "foodchow-bt"
-        if mode == "network":
-            return "foodchow-wifi"
-        return device_label
-
-    station = job.get("station_code") or (job.get("payload") or {}).get("station_code") or ""
-    print(f"job {job_id} kind={kind}" + (f" station={station}" if station else ""))
-    try:
-        api.ack(job_id, status="printing", device_label=label_now())
-    except PrintApiError as exc:
-        print(f"  ack printing failed: {exc}")
-
-    try:
-        payload = render_job(job, cols=cols, qr=print_qr, kot_layout=kot_layout)
-        n = transport.write(payload)
-        mode = getattr(transport, "mode", "") or "transport"
-        print(f"  wrote {n} bytes via {mode}")
-        api.ack(job_id, status="printed", device_label=label_now())
-        print("  ack printed")
-    except Exception as exc:
-        msg = str(exc)[:500]
-        print(f"  FAIL: {msg}")
-        try:
-            api.ack(
-                job_id,
-                status="failed",
-                error_message=msg,
-                device_label=label_now(),
-            )
-        except PrintApiError as ack_exc:
-            print(f"  ack failed also: {ack_exc}")
-
-
-def run_loop(config_path: Path, transport_override: str | None = None) -> None:
     cfg = apply_transport_override(with_libusb(load_config(config_path)), transport_override)
     if not cfg.token or cfg.token.startswith("REPLACE"):
         raise SystemExit(
             "Set token in config.yaml (Superadmin → Printer → Create token)"
         )
     # tenant_slug optional — PrintAgent token identifies the shop
-
-    api = PrintApi(cfg)
-    transport = build_transport(cfg)
-    tenant_label = cfg.tenant_slug or "(from token)"
-    print(
-        f"MeelMate print agent v{AGENT_VERSION} · tenant={tenant_label} "
-        f"agent_id={cfg.agent_id} transport={cfg.transport} paper={cfg.paper_mm}mm/{cfg.cols}col "
-        f"poll={cfg.poll_seconds}s heartbeat={cfg.heartbeat_seconds}s "
-        f"stations={','.join(cfg.stations) or 'all'} drawer={'on' if cfg.cash_drawer else 'off'}",
-        flush=True,
-    )
     try:
-        transport.open()
-    except (UsbTransportError, BluetoothTransportError, NetworkTransportError, AutoTransportError) as exc:
-        raise SystemExit(str(exc)) from exc
+        transport = build_transport(cfg)
+    except SystemExit as exc:
+        # Bad printer settings: stay up and say why (heartbeat printer "unknown").
+        transport = UnconfiguredTransport(str(exc.code))
 
-    send_heartbeat(api, cfg, transport)
-    last_hb = time.monotonic()
+    stopping = {"flag": False}
 
+    def _stop(_signum, _frame):
+        stopping["flag"] = True
+
+    signal.signal(signal.SIGTERM, _stop)
+    # Run by the Mac app: exit when the app goes away (crash / force quit), so a relaunched
+    # app never finds an orphan agent still holding the printer.
+    parent = os.getppid() if app != "cli" else None
+
+    def should_stop() -> bool:
+        return stopping["flag"] or (parent is not None and os.getppid() != parent)
+
+    agent = Agent(cfg, transport, status_file=status_file, app=app)
     try:
-        while True:
-            now = time.monotonic()
-            if now - last_hb >= cfg.heartbeat_seconds:
-                send_heartbeat(api, cfg, transport)
-                last_hb = now
-
-            try:
-                jobs = api.list_pending(limit=10)
-            except PrintApiError as exc:
-                print(f"poll error: {exc}", flush=True)
-                time.sleep(cfg.poll_seconds)
-                continue
-
-            if not jobs:
-                time.sleep(cfg.poll_seconds)
-                continue
-
-            for job in jobs:
-                process_one(
-                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr,
-                    kot_layout=cfg.kot_layout,
-                )
-            time.sleep(0.3)
+        agent.run(should_stop=should_stop)
     except KeyboardInterrupt:
         print("\nstopped")
+
+
+def probe_once(config_path: Path, transport_override: str | None) -> int:
+    cfg = apply_transport_override(with_libusb(load_config(config_path)), transport_override)
+    try:
+        transport = build_transport(cfg)
+    except SystemExit as exc:
+        transport = UnconfiguredTransport(str(exc.code))
+    try:
+        transport.open()
+        ok, detail = transport.probe()
+    except Exception as exc:
+        ok, detail = False, str(exc)
     finally:
         transport.close()
+    print(f"printer {'online' if ok else 'offline'}: {detail}")
+    return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -272,6 +200,36 @@ def main(argv: list[str] | None = None) -> None:
         choices=TRANSPORT_CHOICES,
         default=None,
         help="Override config transport (e.g. bluetooth for BT test-page)",
+    )
+    parser.add_argument(
+        "--run",
+        action="store_true",
+        help="Run the poll loop (the default when no other action is given)",
+    )
+    parser.add_argument(
+        "--status-file",
+        default=None,
+        help="Write agent status JSON here every loop (the Mac app reads it)",
+    )
+    parser.add_argument(
+        "--app-name",
+        default="cli",
+        help=argparse.SUPPRESS,  # "mac" when the menu-bar app runs the loop
+    )
+    parser.add_argument(
+        "--probe",
+        action="store_true",
+        help="Check the printer once (online/offline + reason) then exit",
+    )
+    parser.add_argument(
+        "--list-bluetooth",
+        action="store_true",
+        help="Print paired Bluetooth devices as JSON then exit (macOS)",
+    )
+    parser.add_argument(
+        "--app",
+        action="store_true",
+        help="Start the macOS menu-bar app",
     )
     parser.add_argument(
         "--once",
@@ -296,6 +254,23 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     config_path = Path(args.config)
+
+    if args.app:
+        from meelmate_print.mac_app import main as app_main
+
+        app_main()
+        return
+
+    if args.list_bluetooth:
+        from meelmate_print.rfcomm_transport import paired_devices
+
+        sys.stdout.write(json.dumps(paired_devices()) + "\n")
+        return
+
+    if args.probe:
+        if not config_path.exists():
+            raise SystemExit(f"Missing {config_path}")
+        raise SystemExit(probe_once(config_path, args.transport))
 
     if args.preview:
         from meelmate_print.preview import preview
@@ -324,12 +299,7 @@ def main(argv: list[str] | None = None) -> None:
         transport = build_transport(cfg)
         try:
             transport.open()
-        except (
-            UsbTransportError,
-            BluetoothTransportError,
-            NetworkTransportError,
-            AutoTransportError,
-        ) as exc:
+        except Exception as exc:  # any transport: one clean line for the Mac app dialog
             raise SystemExit(str(exc)) from exc
         try:
             data = (
@@ -345,7 +315,10 @@ def main(argv: list[str] | None = None) -> None:
                 + b"\n\n\n\n"
                 + b"\x1d\x56\x00"
             )
-            n = transport.write(data)
+            try:
+                n = transport.write(data)
+            except Exception as exc:
+                raise SystemExit(f"Test page failed: {exc}") from exc
             print(f"test page sent ({n} bytes) label={label}")
         finally:
             transport.close()
@@ -360,33 +333,26 @@ def main(argv: list[str] | None = None) -> None:
         cfg = apply_transport_override(
             with_libusb(load_config(config_path)), args.transport
         )
-        api = PrintApi(cfg)
         transport = build_transport(cfg)
         print(f"once transport={cfg.transport}")
+        agent = Agent(cfg, transport, api=PrintApi(cfg))
         try:
-            transport.open()
-        except (
-            UsbTransportError,
-            BluetoothTransportError,
-            NetworkTransportError,
-            AutoTransportError,
-        ) as exc:
-            raise SystemExit(str(exc)) from exc
-        try:
-            jobs = api.list_pending(limit=20)
+            jobs = agent.api.list_pending(limit=20)
             if not jobs:
                 print("no pending jobs")
                 return
             for job in jobs:
-                process_one(
-                    api, transport, job, cfg.device_label, cols=cfg.cols, print_qr=cfg.print_qr,
-                    kot_layout=cfg.kot_layout,
-                )
+                agent.process(job)
         finally:
             transport.close()
         return
 
-    run_loop(config_path, transport_override=args.transport)
+    run_loop(
+        config_path,
+        transport_override=args.transport,
+        status_file=args.status_file,
+        app=args.app_name,
+    )
 
 
 if __name__ == "__main__":

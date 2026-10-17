@@ -1,6 +1,6 @@
 # MeelMate Print — macOS cafe config (copy to config.yaml; never commit tokens)
 
-api_base: http://api.meelmate.in:8000/api/v1
+api_base: https://api.meelmate.in/api/v1
 # Shop print token from Superadmin → Printer (identifies the cafe — slug optional)
 token: REPLACE_WITH_PRINT_AGENT_TOKEN
 tenant_slug: ""   # optional; leave blank — token is enough

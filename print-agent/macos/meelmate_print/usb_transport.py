@@ -149,6 +149,29 @@ class UsbTransport:
                 raise UsbTransportError(_ACCESS_HINT) from exc
             raise UsbTransportError(str(exc)) from exc
 
+    def probe(self) -> tuple[bool, str]:
+        """Printer check (0.6.0): the vendor:product is on the bus (no claim, so it never
+        fights an open handle)."""
+        ids = f"{self.cfg.vendor_id:#06x}:{self.cfg.product_id:#06x}"
+        try:
+            import usb.core
+            import usb.backend.libusb1
+
+            if self.cfg.libusb_path:
+                backend = usb.backend.libusb1.get_backend(
+                    find_library=lambda _: self.cfg.libusb_path
+                )
+            else:
+                backend = usb.backend.libusb1.get_backend()
+            dev = usb.core.find(
+                idVendor=self.cfg.vendor_id, idProduct=self.cfg.product_id, backend=backend
+            )
+        except Exception as exc:  # pyusb / libusb missing or broken
+            return False, f"USB check failed: {exc}"
+        if dev is None:
+            return False, f"USB printer not found ({ids}). Plug in and power on."
+        return True, f"USB {ids}"
+
     def close(self) -> None:
         if self._dev is None:
             return
@@ -175,3 +198,6 @@ class DryRunTransport:
 
     def close(self) -> None:
         print("[dry-run] transport close")
+
+    def probe(self) -> tuple[bool, str]:
+        return True, "dry-run"

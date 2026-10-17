@@ -1,91 +1,142 @@
 #!/usr/bin/env bash
-# Build meelmate-print binary + MeelMate Print.app zip.
-# Edit config.yaml first (api_base, tenant_slug, token).
+# Build MeelMate Print.app (menu-bar app, agent 0.6.0) → dist/MeelMate-Print-<v>.dmg + .zip
+#
+#   ./build.sh                 generic app: the café connects it in the app (token pasted once)
+#   ./build.sh --bake-config   also bakes ./config.yaml (with its token) in, for ONE shop only
+#
+# See docs/v2/types/print-agent.md § Mac app.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
+
+BAKE=0
+for arg in "$@"; do
+  case "$arg" in
+    --bake-config) BAKE=1 ;;
+    *) echo "Unknown option: $arg (use --bake-config)"; exit 1 ;;
+  esac
+done
 
 if [[ -x "${ROOT}/.venv-brew/bin/pyinstaller" ]]; then
   VENV="${ROOT}/.venv-brew"
 elif [[ -x "${ROOT}/.venv/bin/pyinstaller" ]]; then
   VENV="${ROOT}/.venv"
 else
-  echo "Create venv first:"
+  echo "Create venv first (Python >= 3.10 for Bluetooth):"
   echo "  /opt/homebrew/bin/python3 -m venv .venv-brew"
   echo "  .venv-brew/bin/pip install -r requirements.txt pyinstaller"
   exit 1
 fi
+PY="${VENV}/bin/python"
 
 LIBUSB_LINK="/opt/homebrew/lib/libusb-1.0.dylib"
-LIBUSB="$(/opt/homebrew/bin/python3 -c "import os; print(os.path.realpath('${LIBUSB_LINK}'))" 2>/dev/null || true)"
+LIBUSB="$("${PY}" -c "import os; print(os.path.realpath('${LIBUSB_LINK}'))" 2>/dev/null || true)"
 if [[ ! -f "${LIBUSB}" ]]; then
-  echo "libusb missing. brew install libusb"
+  echo "libusb missing (USB printers). brew install libusb"
   exit 1
 fi
-if [[ ! -f "${ROOT}/config.yaml" ]]; then
-  echo "Missing config.yaml — copy config.example.yaml and fill token."
+if [[ "${BAKE}" == 1 && ! -f "${ROOT}/config.yaml" ]]; then
+  echo "--bake-config needs config.yaml (copy config.example.yaml, fill token)."
   exit 1
 fi
 
-# shellcheck disable=SC1091
-source "${VENV}/bin/activate"
-echo "Using venv: ${VENV} ($(python --version))"
-rm -rf build dist/meelmate-print
+VERSION="$("${PY}" -c "from meelmate_print.config import AGENT_VERSION; print(AGENT_VERSION)")"
+NAME="MeelMate Print"
+echo "Building ${NAME} ${VERSION} with $("${PY}" --version)"
+
+echo "Running tests…"
+"${PY}" -m unittest discover -s tests >/dev/null 2>&1 || { "${PY}" -m unittest discover -s tests; exit 1; }
+
+WORK="${ROOT}/build/app"
+rm -rf "${WORK}" "dist/${NAME}.app" "dist/${NAME}"
+mkdir -p "${WORK}"
+
+# --- icon ---
+ICON_ARGS=()
+PNG="${ROOT}/../../brand/meelmate-logo.png"
+if [[ -f "${PNG}" ]]; then
+  ICONSET="${WORK}/AppIcon.iconset"
+  mkdir -p "${ICONSET}"
+  for size in 16 32 128 256 512; do
+    sips -z "${size}" "${size}" "${PNG}" --out "${ICONSET}/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    sips -z "${double}" "${double}" "${PNG}" --out "${ICONSET}/icon_${size}x${size}@2x.png" >/dev/null
+  done
+  if iconutil -c icns "${ICONSET}" -o "${WORK}/AppIcon.icns" 2>/dev/null; then
+    ICON_ARGS=(--icon "${WORK}/AppIcon.icns")
+  fi
+fi
+
+DATA_ARGS=()
+if [[ "${BAKE}" == 1 ]]; then
+  DATA_ARGS=(--add-data "${ROOT}/config.yaml:.")
+  echo "Baking config.yaml into the app — this build is for ONE shop, never share it."
+fi
 
 "${VENV}/bin/pyinstaller" \
   --noconfirm \
   --clean \
+  --windowed \
   --onedir \
-  --noconsole \
-  --name meelmate-print \
+  --name "${NAME}" \
+  --osx-bundle-identifier com.meelmate.print \
+  --workpath "${WORK}/pyi" \
+  --specpath "${WORK}" \
+  --distpath "${ROOT}/dist" \
   --paths "${ROOT}" \
+  --collect-submodules meelmate_print \
   --hidden-import usb.backend.libusb1 \
   --hidden-import serial \
+  --hidden-import IOBluetooth \
+  --hidden-import AppKit \
+  --hidden-import Foundation \
+  --hidden-import PyObjCTools.AppHelper \
   --add-binary "${LIBUSB}:." \
-  "${ROOT}/run_agent.py"
+  "${ICON_ARGS[@]+"${ICON_ARGS[@]}"}" \
+  "${DATA_ARGS[@]+"${DATA_ARGS[@]}"}" \
+  "${ROOT}/run_app.py"
 
-chmod +x dist/meelmate-print/meelmate-print
+APP="${ROOT}/dist/${NAME}.app"
+PLIST="${APP}/Contents/Info.plist"
+pb() { /usr/libexec/PlistBuddy -c "$1" "${PLIST}" >/dev/null 2>&1 || true; }
+set_key() { # set_key Key type value
+  pb "Delete :$1"
+  /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "${PLIST}"
+}
+set_key CFBundleDisplayName string "${NAME}"
+set_key CFBundleShortVersionString string "${VERSION}"
+set_key CFBundleVersion string "${VERSION}"
+set_key LSUIElement bool true               # menu-bar app: no Dock icon
+set_key LSMinimumSystemVersion string 11.0  # SF Symbols in the menu bar
+set_key NSBluetoothAlwaysUsageDescription string \
+  "MeelMate Print sends kitchen tickets (KOTs) and bills to your Bluetooth receipt printer."
+set_key NSHumanReadableCopyright string "MeelMate"
 
-# --- pack .app ---
-SRC="${ROOT}/dist/meelmate-print"
-APP="${ROOT}/dist/MeelMate Print.app"
-TMP_APP="${ROOT}/dist/_pack_stub.app"
-CFG="${ROOT}/config.yaml"
-
-rm -rf "${APP}" "${TMP_APP}"
-osacompile -o "${TMP_APP}" "${ROOT}/MeelMatePrint.applescript"
-mv "${TMP_APP}" "${APP}"
-
-/usr/libexec/PlistBuddy -c "Set :CFBundleName MeelMate Print" "${APP}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MeelMate Print" "${APP}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.meelmate.print.app" "${APP}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 0.5.1" "${APP}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion 0.5.1" "${APP}/Contents/Info.plist" 2>/dev/null || true
-
-AGENT="${APP}/Contents/Resources/agent"
-mkdir -p "${AGENT}/_internal"
-cp "${SRC}/meelmate-print" "${AGENT}/meelmate-print"
-chmod +x "${AGENT}/meelmate-print"
-rsync -a --delete "${SRC}/_internal/" "${AGENT}/_internal/"
-cp "${CFG}" "${AGENT}/config.yaml"
-
-PNG="${ROOT}/../../brand/meelmate-logo.png"
-if [[ -f "${PNG}" ]] && command -v sips >/dev/null; then
-  ICONSET="$(mktemp -d)/App.iconset"
-  mkdir -p "${ICONSET}"
-  sips -z 512 512 "${PNG}" --out "${ICONSET}/icon_256x256.png" >/dev/null
-  sips -z 512 512 "${PNG}" --out "${ICONSET}/icon_512x512.png" >/dev/null
-  iconutil -c icns "${ICONSET}" -o "${APP}/Contents/Resources/AppIcon.icns" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string AppIcon' "${APP}/Contents/Info.plist" 2>/dev/null || true
-fi
-
-codesign --force --deep -s - "${APP}" 2>/dev/null || true
+# Info.plist changed → sign again (ad-hoc; notarisation needs an Apple developer account).
+codesign --force --deep --sign - "${APP}"
+codesign --verify --deep --strict "${APP}"
 xattr -cr "${APP}" 2>/dev/null || true
 
-ZIP="${ROOT}/dist/MeelMate-Print-Mac.zip"
-rm -f "${ZIP}"
-( cd "${ROOT}/dist" && ditto -c -k --sequesterRsrc --keepParent "MeelMate Print.app" "MeelMate-Print-Mac.zip" )
+# Smoke test the bundled CLI (same binary the app runs as its agent).
+"${APP}/Contents/MacOS/${NAME}" --preview "${ROOT}/tests/fixtures/kot_bar.json" >/dev/null
+echo "Bundled agent preview OK"
+
+# --- zip + dmg ---
+SUFFIX=""
+[[ "${BAKE}" == 1 ]] && SUFFIX="-shop"
+ZIP="${ROOT}/dist/MeelMate-Print-${VERSION}${SUFFIX}.zip"
+DMG="${ROOT}/dist/MeelMate-Print-${VERSION}${SUFFIX}.dmg"
+rm -f "${ZIP}" "${DMG}"
+( cd "${ROOT}/dist" && ditto -c -k --sequesterRsrc --keepParent "${NAME}.app" "$(basename "${ZIP}")" )
+
+STAGE="${WORK}/dmg"
+rm -rf "${STAGE}"
+mkdir -p "${STAGE}"
+ditto "${APP}" "${STAGE}/${NAME}.app"
+ln -s /Applications "${STAGE}/Applications"
+hdiutil create -quiet -volname "${NAME}" -srcfolder "${STAGE}" -ov -format UDZO "${DMG}"
 
 echo ""
-echo "Done: ${ZIP}"
-echo "Edit config.yaml → ./build.sh → send zip to cafe."
+echo "Done:"
+echo "  ${DMG}   (café: open, drag to Applications, open, Connect to MeelMate)"
+echo "  ${ZIP}"

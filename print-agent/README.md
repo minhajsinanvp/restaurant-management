@@ -2,17 +2,36 @@
 
 | Folder | Use |
 |--------|-----|
-| [`macos/`](macos/) | Cafe Mac — edit `config.yaml`, run `./build.sh` |
-| [`windows/`](windows/) | Later (Windows PCs) — copies the source from `macos/` |
+| [`macos/`](macos/) | Café Mac — **MeelMate Print.app** (menu bar, 0.6.0): `./build.sh` → DMG |
+| [`windows/`](windows/) | Next (Windows PCs) — copies the shared `meelmate_print/` core from `macos/` |
+
+## Mac app (0.6.0)
 
 ```bash
 cd print-agent/macos
-# edit config.yaml (api_base, token, paper: 58|80)
-./build.sh
-# → dist/MeelMate-Print-Mac.zip
+./build.sh                  # → dist/MeelMate-Print-0.6.0.dmg (+ .zip), generic: no token inside
+./build.sh --bake-config    # one shop only: bakes ./config.yaml (with its token) into the app
 ```
 
-Cafe: unzip → Applications → right-click Open → Test Print → Start.
+Café install:
+
+1. Pair the printer in System Settings → Bluetooth (PIN usually **1234**).
+2. Open the DMG → drag **MeelMate Print** to Applications → open it (first time:
+   right-click → Open; it is ad-hoc signed, not notarised).
+3. **Connect to MeelMate**: paste the shop print token (Superadmin → Printer). The app
+   heartbeats at once, so Admin → Printer and the POS pill show it live.
+4. **Choose your printer** (paired Bluetooth printers are listed) → allow Bluetooth → test page.
+
+It then runs from the menu bar (printer icon, top right: green = printer online, amber =
+printer offline, red = not connected) and starts at login. The POS shows `Printer online`
+and each KOT as `Sent → Printing → Printed ✓` (or `Not printed` + Retry). Config lives in
+`~/Library/Application Support/MeelMate Print/`, log in `~/Library/Logs/MeelMate/`.
+Installing 0.6.0 replaces the old AppleScript app's background agent (same login item).
+
+Dev run without building: `python -m meelmate_print --app` (set `MEELMATE_PRINT_HOME=/tmp/x`
+to keep config, status and log away from the real install). Bluetooth needs the *process*
+that runs it to have Bluetooth permission: the built app asks once; Terminal works; the
+Claude Code shell does not (macOS aborts it).
 
 ## What it prints (agent 0.5.0)
 
@@ -63,10 +82,12 @@ python3 -m unittest discover -s tests -v    # stdlib only, no printer/API
 
 ## Build notes
 
-- `./build.sh` needs `.venv-brew` (or `.venv`) with `requirements.txt` + pyinstaller,
-  Homebrew `libusb`, and a filled `config.yaml` (it is copied into the app — the zip
-  carries the shop token, so send it only to that shop).
-- Signing is ad-hoc (`codesign -s -`); no Apple developer identity needed. Notarisation
-  is still a follow-up (cafe right-click → Open the first time).
-- Bump `AGENT_VERSION` in `meelmate_print/config.py` and the two `PlistBuddy` lines in
-  `build.sh` together.
+- `./build.sh` needs `.venv-brew` (or `.venv`, Python ≥ 3.10) with `requirements.txt` +
+  pyinstaller, and Homebrew `libusb`. It runs the tests first, then builds a windowed
+  PyInstaller app, adds `LSUIElement` + `NSBluetoothAlwaysUsageDescription` to Info.plist,
+  re-signs ad-hoc and makes the DMG.
+- Signing is ad-hoc (`codesign -s -`). Notarisation needs an Apple developer account
+  (café: right-click → Open the first time).
+- Bump `AGENT_VERSION` in `meelmate_print/config.py` only; `build.sh` reads it.
+- The old `--transport usb` AppleScript launcher (`MeelMatePrint.applescript`) is no longer
+  built; the CLI (`python -m meelmate_print`, `run_agent.py`) is unchanged for Terminal and Windows.

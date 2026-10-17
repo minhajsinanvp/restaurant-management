@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.5.1"
+AGENT_VERSION = "0.6.0"
 
 
 @dataclass
@@ -64,6 +64,8 @@ class AgentConfig:
     cash_drawer: bool = True
     # Per-station KOT layout: {"default": {...}, "bar": {...}} (render.KOT_LAYOUT_DEFAULTS)
     kot_layout: dict = field(default_factory=dict)
+    # Printer check while idle (0.6.0) -> printer_status in the heartbeat. 0 = off.
+    printer_check_seconds: float = 30.0
 
     def job_kinds(self) -> list[str]:
         """Kinds this agent asks the server for (``kinds=`` on the poll). ``kot_move``
@@ -141,4 +143,28 @@ def load_config(path: str | Path) -> AgentConfig:
         branch=str(raw.get("branch") or "").strip().lower(),
         cash_drawer=bool(raw.get("cash_drawer", True)),
         kot_layout=raw.get("kot_layout") if isinstance(raw.get("kot_layout"), dict) else {},
+        printer_check_seconds=float(raw.get("printer_check_seconds", 30) or 0),
     )
+
+
+def read_raw(path: str | Path) -> dict[str, Any]:
+    """The yaml as a dict (the Mac app edits keys in place and keeps the rest)."""
+    p = Path(path)
+    if not p.exists():
+        return {}
+    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_raw(path: str | Path, data: dict[str, Any]) -> None:
+    """Atomic write, owner-only (the file holds the shop token)."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(
+        "# MeelMate Print config - written by the app (never share: holds the shop token)\n"
+        + yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    tmp.chmod(0o600)
+    tmp.replace(p)

@@ -28,8 +28,13 @@ class NetworkTransport:
     def open(self) -> None:
         print(f"  network open {self.host}:{self.port}")
         # Prove connect works
-        with socket.create_connection((self.host, self.port), timeout=self.timeout):
-            pass
+        try:
+            with socket.create_connection((self.host, self.port), timeout=self.timeout):
+                pass
+        except OSError as exc:
+            raise NetworkTransportError(
+                f"Network printer {self.host}:{self.port} not reachable: {exc}"
+            ) from exc
 
     def write(self, data: bytes) -> int:
         payload = data if data.startswith(b"\x1b\x40") else (b"\x1b\x40" + data)
@@ -47,3 +52,12 @@ class NetworkTransport:
 
     def close(self) -> None:
         return
+
+    def probe(self) -> tuple[bool, str]:
+        where = f"{self.host}:{self.port}"
+        try:
+            with socket.create_connection((self.host, self.port), timeout=min(self.timeout, 3.0)):
+                pass
+        except OSError as exc:
+            return False, f"Network printer {where} not reachable: {exc}"
+        return True, where

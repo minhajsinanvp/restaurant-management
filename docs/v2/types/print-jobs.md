@@ -216,11 +216,13 @@ PrintAgent {
   transport: string
   os_name: string
   agent_version: string
-  printer_status: string
-  meta: object
+  printer_status: "online" | "offline" | "unknown"   # see "Printer status" below
+  meta: object                       # agent ≥ 0.6.0 also: printer_name, printer_error, printer_checked_at, app
   last_seen: datetime | null
   last_poll_at: datetime | null      # last station-aware poll (agent ≥ 0.4.0)
-  is_online: bool
+  is_online: bool                    # the agent (app) is running: heartbeat or poll in the last 45 s
+  printer_online: bool               # is_online && printer_status == "online"
+  printer_error: string              # meta.printer_error (≤ 200 chars), "" when online/unknown
   station_ids: UUID[]                # admin-assigned (wins over declared)
   stations: [{ id, code, name, branch_id }]   # effective stations (assigned, else declared)
   declared_stations: string[]        # codes from the agent config
@@ -228,6 +230,28 @@ PrintAgent {
   routing: "stations" | "all"        # "all" = catch-all (no stations)
 }
 ```
+
+### Printer status (agent 0.6.0, 2026-10-17)
+
+`is_online` only proves the **app** is running. From 0.6.0 the agent also checks the
+**printer** itself and reports it in every heartbeat:
+
+| `printer_status` | Meaning |
+|---|---|
+| `online` | Last check or last job reached the printer (BT link up / USB present / `:9100` open) |
+| `offline` | Last check or last job could not reach it; `meta.printer_error` says why |
+| `unknown` | Not checked yet (app just started, or printer not chosen) |
+
+- The agent checks every `printer_check_seconds` (default 30) while idle, and after every job
+  (printed → `online`, transport failure → `offline`). The heartbeat sends the latest value.
+- Agents < 0.6.0 always send `online` (they never check), so `printer_online` for them means
+  "agent up". Admin/POS show "Print app offline" when `is_online` is false, else
+  "Printer offline" when `printer_status == "offline"`.
+- Values are matched case-insensitively and trimmed (`normalize_printer_status`). Blank, null or
+  missing is stored as `online` (back-compat); anything else, non-strings included, as `unknown`.
+  The heartbeat is never rejected for this field.
+- `meta` keys (0.6.0): `printer_name` (e.g. "BlueTooth Printer"), `printer_error`,
+  `printer_checked_at` (ISO), `app` (`"mac"` for the menu-bar app, `"cli"` from Terminal).
 
 ## Branch print settings (cash drawer)
 
@@ -258,11 +282,18 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
   row if the heartbeat has not yet).
 - `POST /api/v1/print-jobs/<id>/ack/` — `failed` clears `claimed_at`
 - `POST /api/v1/print-jobs/agent/heartbeat/` — also expires stale jobs; optional
-  `stations: string[]`, `branch: string`
+  `stations: string[]`, `branch: string`, `printer_status` (see "Printer status").
+  Response: the `PrintAgent` plus `shop: { name, slug }` (0.6.0 — the Mac app shows
+  "Connected to <shop>" after setup). `shop.name` = `Tenant.name` (trade name), not `legal_name`.
 
 **Shop staff**
 
-- `GET /api/v1/print-jobs/?status=failed|printed|…&kind=` (floor roles)
+- `GET /api/v1/print-jobs/?status=failed|printed|…&kind=&order=<uuid>` (floor roles).
+  `order` (2026-10-17) returns that order's jobs, newest first; another shop's order → `[]`.
+  The POS ticket polls `?order=<id>&kind=kot&limit=20` (see "POS print status").
+  `order` must be a UUID, else 400 `validation_error` (`details.order`); blank = no filter.
+  Staff-only: the agent poll (status missing or `pending`) ignores it, and an agent token with
+  any other status plus `order` gets 403 `staff_required`.
 - `POST /api/v1/print-jobs/<id>/retry/`
 - `POST /api/v1/print-jobs/retry/` — `{ ids?: UUID[] }` (omit = all failed, capped)
 - `GET|PATCH /api/v1/print-jobs/settings/` — GET any member; PATCH owner/manager.
@@ -282,6 +313,41 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
   `manager_approval_required`. 409 `cash_drawer_disabled` when the branch has the drawer off.
   Enqueues a `drawer_kick` (`reason: "no_sale"`) and writes AuditLog `cash_drawer.open`
   `{ reason, branch_id, print_job_id, approved_by }`. Branch = body, else `X-Branch-Id`, else default.
+
+## POS print status (2026-10-17)
+
+Only when the shop's Printers module is on and `print_kot_on_send` is true.
+
+- **Printer pill** (POS floor + ticket header): `GET /print-jobs/agents/` every 15 s (paused
+  while the tab is hidden). Only agents with `is_online` count; retired agents whose app is
+  off are ignored while any agent runs.
+
+  | State | Pill |
+  |---|---|
+  | every running agent has `printer_online` | green `Printer online` |
+  | a running agent's printer is `offline` | amber `Printer offline` (names the agent when several; tap = `printer_error`) |
+  | a running agent's printer is `unknown` | amber `Printer not checked` (hint: choose the printer in the print app) |
+  | agents exist, none `is_online` | red `Print app offline` |
+  | no agents at all / loading / device offline | hidden (Admin topbar: `Set up printer`) |
+
+  Each state has a text label and its own dot shape, never colour alone. Admin topbar badge
+  uses the same rules (`printerPillState` in `web/src/lib/printing.ts`).
+- **KOT status strip** (ticket page): after `send-kitchen` (and on ticket load), poll
+  `GET /print-jobs/?order=<id>&kind=kot&limit=20` every 1.5 s while any job is `pending` or
+  `printing`, stop after 60 s or when all are final. Show the latest send (jobs **created**
+  within 5 s of the newest — `created_at`, because a manual retry resets `queued_at`), one
+  chip per station:
+
+  | Job status | Chip |
+  |---|---|
+  | `pending` | `KOT 3 · Kitchen — Sent` |
+  | `printing` | `… — Printing` (agent took it) |
+  | `printed` | `… — Printed ✓` |
+  | `failed` | `… — Not printed` + `error_message` + **Retry** (`POST /print-jobs/<id>/retry/`) |
+  | `cancelled` | hidden (a send whose jobs are all cancelled shows nothing) |
+
+  `KOT <kot_seq>` from the payload (`ADD-ON` / `CANCEL` prefix from `kot_type`); station name
+  from `station_name` (omitted when ""). Offline-queued sends show nothing until synced.
 
 ## Triggers
 

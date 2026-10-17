@@ -14,6 +14,8 @@ import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import {
   STATION_AGENT_VERSION,
+  agentPrinterOnline,
+  agentPrinterStatusText,
   modifierAgentWarning,
   printJobLabel,
   routingWarnings,
@@ -350,6 +352,15 @@ export default function PrinterPage() {
                       ) : null}
                     </span>
                   </div>
+                  {a.is_online ? (
+                    <span
+                      className={agentPrinterOnline(a) ? undefined : "admin-agent-printer-warn"}
+                      style={{ fontSize: "0.9rem", overflowWrap: "anywhere" }}
+                    >
+                      {agentPrinterOnline(a) ? null : <AdminIcon name="warning" />}{" "}
+                      {agentPrinterStatusText(a)}
+                    </span>
+                  ) : null}
                   <span style={{ fontSize: "0.9rem" }}>
                     Prints: {prints}
                     {a.routing === "stations" && !assigned ? (

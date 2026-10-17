@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TokenFinder } from "@/components/pos/TokenFinder";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
@@ -476,6 +477,7 @@ export default function FloorPage() {
               </select>
             </label>
           ) : null}
+          <PrinterStatusPill />
           <button
             type="button"
             className={onDuty ? "btn btn-secondary" : "btn btn-primary"}

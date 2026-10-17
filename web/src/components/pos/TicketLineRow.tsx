@@ -8,8 +8,8 @@ import type { Order } from "@/lib/pos/types";
 type Line = Order["lines"][number];
 
 /**
- * One line on the ticket check: select box (48px hit area), name + status, qty stepper,
- * kitchen-note button (pending lines), discount / NC button, void button, price; modifiers
+ * One line on the ticket check: select box (48px hit area), name + status, price; below,
+ * qty stepper, kitchen-note button (pending lines), discount / NC button, void button; modifiers
  * under the name ("+ Extra cheese"), then the kitchen note ("> Less spicy, No onion",
  * kitchen-notes.md — read-only once fired); an item adjustment shows as a chip
  * ("Complimentary", "−10 %") with the gross struck through next to the net
@@ -111,6 +111,20 @@ export function TicketLineRow({
           </span>
         </span>
       </span>
+      {adjusted ? (
+        <span className="ticket-line-price ticket-line-price--adjusted">
+          <s className="ticket-line-gross">
+            <span className="sr-only">was </span>
+            {money(gross)}
+          </s>
+          <strong>
+            <span className="sr-only">now </span>
+            {money(lineNet(line))}
+          </strong>
+        </span>
+      ) : (
+        <strong className="ticket-line-price">{money(gross)}</strong>
+      )}
       <span className="ticket-line-actions">
         {canChangeQty ? (
           <div className="qty-row qty-row--inline qty-row--ticket" role="group" aria-label={`${fullName} quantity`}>
@@ -221,20 +235,6 @@ export function TicketLineRow({
           </button>
         ) : (
           <span className="ticket-line-void-spacer" aria-hidden="true" />
-        )}
-        {adjusted ? (
-          <span className="ticket-line-price ticket-line-price--adjusted">
-            <s className="ticket-line-gross">
-              <span className="sr-only">was </span>
-              {money(gross)}
-            </s>
-            <strong>
-              <span className="sr-only">now </span>
-              {money(lineNet(line))}
-            </strong>
-          </span>
-        ) : (
-          <strong className="ticket-line-price">{money(gross)}</strong>
         )}
       </span>
     </li>

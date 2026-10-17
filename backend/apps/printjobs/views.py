@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -147,6 +149,29 @@ def print_job_list(request):
         )
 
     # Staff / other filters — still expire so UI stays accurate.
+    order_id = None
+    raw_order = (params.get("order") or "").strip()
+    if raw_order:
+        # POS ticket print status (print-jobs.md § POS print status) is staff data only.
+        if is_agent:
+            return Response(
+                error_envelope(
+                    code="staff_required", message="Staff login required", request_id=rid
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            order_id = uuid.UUID(raw_order)
+        except ValueError:
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message="order must be a valid UUID",
+                    details={"order": ["Must be a valid UUID."]},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
     expire_stale_print_jobs(tenant=tenant)
     qs = (
         PrintJob.objects.for_tenant(tenant)
@@ -157,6 +182,9 @@ def print_job_list(request):
         qs = qs.filter(status=st)
     if kind:
         qs = qs.filter(kind=kind)
+    if order_id is not None:
+        # Tenant-scoped above: another shop's order id simply matches nothing → [].
+        qs = qs.filter(order_id=order_id)
     qs = qs[:limit]
     return Response(
         envelope(data=PrintJobSerializer(qs, many=True).data, request_id=rid)
@@ -225,7 +253,7 @@ def print_agent_heartbeat(request):
             transport=data.get("transport") or "",
             os_name=data.get("os_name") or "",
             agent_version=data.get("agent_version") or "",
-            printer_status=data.get("printer_status") or "online",
+            printer_status=data.get("printer_status"),  # normalised in the service
             meta=data.get("meta") or {},
             stations=data.get("stations"),
             branch_code=data.get("branch"),
@@ -235,7 +263,12 @@ def print_agent_heartbeat(request):
             error_envelope(code="agent_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
-    return Response(envelope(data=PrintAgentSerializer(agent).data, request_id=rid))
+    # 0.6.0 Mac app shows "Connected to <shop>" after setup (heartbeat only, not agents list).
+    body = {
+        **PrintAgentSerializer(agent).data,
+        "shop": {"name": tenant.name, "slug": tenant.slug},
+    }
+    return Response(envelope(data=body, request_id=rid))
 
 
 @api_view(["GET"])

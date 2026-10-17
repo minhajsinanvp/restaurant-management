@@ -3,7 +3,7 @@
  * Pure types + label helpers (no API client) so POS, Admin and tests can share them.
  */
 
-export type PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick";
+export type PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick" | "kot_move";
 
 export type PrintJobRow = {
   id: string;
@@ -38,6 +38,9 @@ export type PrintStation = {
 
 export type PrintStationRef = Pick<PrintStation, "id" | "code" | "name" | "branch_id">;
 
+/** Printer reachability the agent reports (agent ≥ 0.6.0 checks it; older agents always say "online"). */
+export type PrinterStatus = "online" | "offline" | "unknown";
+
 export type PrintAgent = {
   id: string;
   agent_id: string;
@@ -45,10 +48,17 @@ export type PrintAgent = {
   transport: string;
   os_name: string;
   agent_version: string;
-  printer_status: string;
+  printer_status: PrinterStatus | (string & {});
+  /** agent ≥ 0.6.0: printer_name, printer_error, printer_checked_at, app. */
+  meta?: Record<string, unknown>;
   last_seen: string | null;
   last_poll_at: string | null;
+  /** The print app is running (heartbeat or poll in the last 45 s). */
   is_online: boolean;
+  /** `is_online && printer_status == "online"` — optional until every server sends it. */
+  printer_online?: boolean;
+  /** Why the printer is unreachable ("" when online / unknown) — optional until every server sends it. */
+  printer_error?: string;
   station_ids: string[];
   stations: PrintStationRef[];
   declared_stations: string[];
@@ -84,6 +94,7 @@ const KIND_LABELS: Record<string, string> = {
   credit_note: "Credit note",
   z_report: "Z report",
   drawer_kick: "Drawer kick",
+  kot_move: "KOT move",
 };
 
 export function printJobKindLabel(kind: string): string {
@@ -219,4 +230,194 @@ export function modifierAgentWarning(
     .map((a) => (a.agent_version ? `${a.agent_id} (v${a.agent_version})` : `${a.agent_id} (version unknown)`))
     .join(", ");
   return `Modifiers won't print on KOTs from ${names} until the agent is updated to ${MODIFIER_AGENT_VERSION}. The kitchen would miss choices like spice level and add-ons.`;
+}
+
+/* ---- Printer + KOT print status (print-jobs.md § POS print status) ---- */
+
+/** The agent's printer is reachable. Falls back for servers that predate `printer_online`. */
+export function agentPrinterOnline(
+  agent: Pick<PrintAgent, "is_online" | "printer_status" | "printer_online">,
+): boolean {
+  return agent.printer_online ?? (agent.is_online && agent.printer_status === "online");
+}
+
+/** Why the printer is unreachable: `printer_error`, else `meta.printer_error` (agent 0.6.0), else "". */
+export function agentPrinterError(agent: Pick<PrintAgent, "printer_error" | "meta">): string {
+  return (agent.printer_error ?? str(agent.meta?.printer_error)) || "";
+}
+
+/** "BlueTooth Printer" (agent 0.6.0 `meta.printer_name`), else the agent's device label / id. */
+export function agentPrinterName(agent: Pick<PrintAgent, "agent_id" | "device_label" | "meta">): string {
+  return str(agent.meta?.printer_name) || str(agent.device_label) || agent.agent_id;
+}
+
+/**
+ * Admin → Printer agent row: "Printer online · BlueTooth Printer",
+ * "Printer offline · BlueTooth Printer — Bluetooth link down", "Printer not checked yet",
+ * "Print app not running".
+ */
+export function agentPrinterStatusText(
+  agent: Pick<PrintAgent, "is_online" | "printer_status" | "printer_online" | "printer_error" | "meta">,
+): string {
+  if (!agent.is_online) return "Print app not running";
+  const name = str(agent.meta?.printer_name);
+  const named = name ? ` · ${name}` : "";
+  if (agentPrinterOnline(agent)) return `Printer online${named}`;
+  if (agent.printer_status === "offline") {
+    const error = agentPrinterError(agent);
+    return `Printer offline${named}${error ? ` — ${error}` : ""}`;
+  }
+  return "Printer not checked yet";
+}
+
+export type PrinterPillTone = "online" | "offline" | "app-offline" | "hidden";
+
+export type PrinterPillState = {
+  tone: PrinterPillTone;
+  /** Short text shown on the pill (never colour alone). */
+  label: string;
+  /** Detail for the tooltip / expanded pill. */
+  title: string;
+};
+
+const HIDDEN_PILL: PrinterPillState = { tone: "hidden", label: "", title: "" };
+
+/**
+ * POS / Admin printer pill (print-jobs.md § POS print status):
+ * - hidden while loading (`null`) or when the shop has no agents;
+ * - `app-offline` "Print app offline" when no agent `is_online` (stale rows of a retired
+ *   computer are ignored while any agent is up);
+ * - `offline` "Printer offline" when a running agent cannot reach its printer — even when
+ *   another agent's printer is fine, because that station's KOTs would fail;
+ * - `offline` "Printer not checked" when every running agent reports `unknown` (app just
+ *   started, or no printer chosen in the app);
+ * - `online` "Printer online" otherwise.
+ */
+export function printerPillState(
+  agents:
+    | Pick<
+        PrintAgent,
+        | "agent_id"
+        | "device_label"
+        | "is_online"
+        | "printer_status"
+        | "printer_online"
+        | "printer_error"
+        | "meta"
+      >[]
+    | null
+    | undefined,
+): PrinterPillState {
+  if (!agents || agents.length === 0) return HIDDEN_PILL;
+  const live = agents.filter((a) => a.is_online);
+  if (live.length === 0) {
+    const names = agents.map((a) => str(a.device_label) || a.agent_id).join(", ");
+    return {
+      tone: "app-offline",
+      label: "Print app offline",
+      title: `The MeelMate print app is not running on ${names}. Open it so KOTs and bills print.`,
+    };
+  }
+  const many = live.length > 1;
+  const down = live.filter((a) => !agentPrinterOnline(a) && a.printer_status === "offline");
+  if (down.length > 0) {
+    const why = down.map((a) => {
+      const error = agentPrinterError(a) || "The print app cannot reach the printer.";
+      return many ? `${agentPrinterName(a)}: ${error}` : error;
+    });
+    return { tone: "offline", label: "Printer offline", title: why.join(" · ") };
+  }
+  const up = live.filter((a) => agentPrinterOnline(a));
+  if (up.length === 0) {
+    return {
+      tone: "offline",
+      label: "Printer not checked",
+      title:
+        "The print app is running but has not reached the printer yet. If this stays, choose the printer in the print app.",
+    };
+  }
+  return {
+    tone: "online",
+    label: "Printer online",
+    title: `Ready: ${up.map((a) => agentPrinterName(a)).join(", ")}`,
+  };
+}
+
+/** Jobs queued within this window of the newest KOT belong to the same send (one per station). */
+export const KOT_BATCH_WINDOW_MS = 5000;
+
+type KotJob = Pick<
+  PrintJobRow,
+  "id" | "kind" | "status" | "payload" | "order" | "error_message" | "queued_at" | "created_at" | "station_name"
+>;
+
+/**
+ * When the job was made. `created_at` rather than `queued_at`: a manual retry resets
+ * `queued_at`, which would split a retried station off its send.
+ */
+function jobMadeAt(job: Pick<PrintJobRow, "created_at" | "queued_at">): number {
+  const t = Date.parse(job.created_at || job.queued_at || "");
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/**
+ * The latest KOT send of an order: KOT jobs made within 5 s of the newest one, one per
+ * station, sorted by station name. Cancelled jobs are hidden (after picking the batch, so an
+ * all-cancelled latest send shows nothing rather than an older send). `orderId` drops other
+ * orders' jobs in case the server ignores `?order=`.
+ */
+export function latestKotBatch<T extends KotJob>(jobs: readonly T[], orderId?: string): T[] {
+  const kots = jobs.filter((j) => j.kind === "kot" && (!orderId || !j.order || j.order === orderId));
+  if (kots.length === 0) return [];
+  const newest = Math.max(...kots.map(jobMadeAt));
+  return kots
+    .filter((j) => newest - jobMadeAt(j) <= KOT_BATCH_WINDOW_MS && j.status !== "cancelled")
+    .sort(
+      (a, b) =>
+        str(a.station_name).localeCompare(str(b.station_name)) || jobMadeAt(a) - jobMadeAt(b),
+    );
+}
+
+/** A KOT of the batch is still on its way to the printer (keep polling). */
+export function kotBatchActive(jobs: readonly Pick<PrintJobRow, "status">[]): boolean {
+  return jobs.some((j) => j.status === "pending" || j.status === "printing");
+}
+
+export type KotChipStatus = "sent" | "printing" | "printed" | "failed";
+
+export type KotChip = {
+  /** "KOT 3 · Kitchen", "ADD-ON KOT 4 · Bar", "CANCEL KOT 5". */
+  label: string;
+  status: KotChipStatus;
+  /** `error_message` of a failed job ("" otherwise). */
+  error: string;
+};
+
+/** Text after the chip label: "Sent", "Printing", "Printed", "Not printed". */
+export const KOT_CHIP_STATUS_TEXT: Record<KotChipStatus, string> = {
+  sent: "Sent",
+  printing: "Printing",
+  printed: "Printed",
+  failed: "Not printed",
+};
+
+const KOT_CHIP_STATUS: Record<string, KotChipStatus> = {
+  pending: "sent",
+  printing: "printing",
+  printed: "printed",
+  failed: "failed",
+};
+
+export function kotChip(job: Pick<PrintJobRow, "status" | "payload" | "error_message" | "station_name">): KotChip {
+  const p = job.payload || {};
+  const type = str(p.kot_type);
+  const prefix = type === "addon" ? "ADD-ON " : type === "cancel" ? "CANCEL " : "";
+  const seq = str(p.kot_seq);
+  const station = str(job.station_name) || str(p.station_name);
+  const status = KOT_CHIP_STATUS[job.status] || "sent";
+  return {
+    label: [`${prefix}KOT${seq ? ` ${seq}` : ""}`, station].filter(Boolean).join(" · "),
+    status,
+    error: status === "failed" ? str(job.error_message) : "",
+  };
 }

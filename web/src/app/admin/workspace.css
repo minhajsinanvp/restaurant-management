@@ -2208,3 +2208,7 @@
   font-size: .88rem;
 }
 .admin-agent-warning svg { flex: 0 0 auto; width: 18px; height: 18px; margin-top: .1rem; }
+
+/* Admin → Printer agent row: "Printer offline — <error>" (agent 0.6.0 printer check). */
+.admin-agent-printer-warn { color: #6e4a17; font-weight: 600; }
+.admin-agent-printer-warn svg { width: 16px; height: 16px; vertical-align: -3px; }

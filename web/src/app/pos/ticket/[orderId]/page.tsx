@@ -13,10 +13,12 @@ import { BillSummary, TicketSubtotal } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
+import { KotPrintStatus } from "@/components/pos/KotPrintStatus";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
 import { ParcelToggle, type ParcelOutcome } from "@/components/pos/ParcelToggle";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
+import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
@@ -116,6 +118,8 @@ export default function TicketPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** Bumped after each online send-kitchen → KotPrintStatus watches the new KOTs. */
+  const [kotSends, setKotSends] = useState(0);
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [upiRef, setUpiRef] = useState("");
   const [payAmount, setPayAmount] = useState("");
@@ -636,6 +640,7 @@ export default function TicketPage() {
         return;
       }
       setOrder(result.data);
+      setKotSends((n) => n + 1);
       setNote(
         order.status === "open"
           ? "Sent to kitchen"
@@ -975,7 +980,8 @@ export default function TicketPage() {
       );
       return;
     }
-    router.push(`/pos/receipt/${closedInvoiceId}`);
+    // Replace: the ticket is finished, so the receipt's Back goes to the floor, not to it.
+    router.replace(`/pos/receipt/${closedInvoiceId}`);
   }
 
   async function closeBill() {
@@ -1407,7 +1413,7 @@ export default function TicketPage() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell app-shell--ticket">
       <OfflineBanner />
       <header className="topbar">
         <div className="brand-lockup">
@@ -1421,6 +1427,7 @@ export default function TicketPage() {
           </div>
         </div>
         <div className="topbar-actions topbar-actions--ticket">
+          <PrinterStatusPill />
           <button
             type="button"
             className="btn btn-ghost kbd-only"
@@ -1444,14 +1451,11 @@ export default function TicketPage() {
           </div>
         ) : null}
         {note ? (
-          <div
-            className="panel"
-            role="status"
-            style={{ marginBottom: "1rem", background: "#dff3ec", color: "var(--mint)" }}
-          >
+          <div className="panel ticket-note" role="status" style={{ background: "#dff3ec", color: "var(--mint)" }}>
             {note}
           </div>
         ) : null}
+        <KotPrintStatus orderId={orderId} refreshKey={kotSends} />
         {!order && !error ? (
           <div className="panel" role="status" style={{ marginBottom: "1rem" }}>
             Loading ticket…
@@ -1515,20 +1519,23 @@ export default function TicketPage() {
                   autoComplete="off"
                 />
               </label>
-              <div className="pay-methods pay-methods--seats" role="group" aria-label="Seat for new items">
-                {seatOptions.map((s) => (
-                  <button
-                    key={s || "none"}
-                    type="button"
-                    className={`pay-chip${seatPick === s ? " is-active" : ""}`}
-                    aria-pressed={seatPick === s}
-                    disabled={busy || !canAdd}
-                    onClick={() => setSeatPick(s)}
-                  >
-                    {s ? `Seat ${s}` : "No seat"}
-                  </button>
-                ))}
-              </div>
+              {/* Takeaway / no-capacity tables only offer "No seat" — no picker to show. */}
+              {seatOptions.length > 1 ? (
+                <div className="pay-methods pay-methods--seats" role="group" aria-label="Seat for new items">
+                  {seatOptions.map((s) => (
+                    <button
+                      key={s || "none"}
+                      type="button"
+                      className={`pay-chip${seatPick === s ? " is-active" : ""}`}
+                      aria-pressed={seatPick === s}
+                      disabled={busy || !canAdd}
+                      onClick={() => setSeatPick(s)}
+                    >
+                      {s ? `Seat ${s}` : "No seat"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
             {menu.length === 0 && !error ? (
               <p className="muted" style={{ marginTop: "1rem" }} role="status">
@@ -1548,14 +1555,8 @@ export default function TicketPage() {
                     disabled={busy || !canAdd}
                     onClick={() => onTapAdd(item)}
                   >
-                    {item.image_url ? (
-                      <PosThumb
-                        className="menu-tile__img"
-                        fallbackClassName="menu-tile__img--fallback"
-                        src={item.image_url}
-                        fallback={item.name.slice(0, 1)}
-                      />
-                    ) : null}
+                    {/* No letter placeholder: a dish with no photo (or a broken one) is just name + price. */}
+                    <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
                     <span className="menu-tile__name">{item.name}</span>
                     <span className="menu-tile__meta">
                       {item.variants.length > 1 ? "pick size · " : ""}

@@ -224,14 +224,112 @@ cash_drawer: true
 
 Agent sends `Authorization: PrintAgent <token>`. `X-Tenant-Slug` is optional. Rotate only from Superadmin → Printer.
 
+## Mac app (agent 0.6.0, 2026-10-17)
+
+`MeelMate Print.app` is a **menu-bar app** (printer icon top right, no Dock icon). It replaces
+the AppleScript launcher: no Terminal, no yaml editing, Bluetooth built in.
+
+**Install (café):** open `MeelMate-Print-0.6.0.dmg` → drag to Applications → open it
+(first time: right-click → Open, it is not notarised yet) → **Connect to MeelMate** (paste
+the shop print token from Superadmin → Printer) → **Printer ▸** pick the paired Bluetooth
+printer → allow Bluetooth → test page prints. From then on it starts at login.
+
+The moment Connect succeeds the app heartbeats, so Admin → Printer and the POS pill show it
+**live** — before any printer is chosen (`printer_status: unknown`).
+
+### Processes
+
+| Process | What | Why |
+|---|---|---|
+| App (`MeelMate Print`) | Menu bar + dialogs (AppKit). Starts the agent and restarts it on exit (backoff 2 → 5 → 10 → 30 s) | UI never blocks on Bluetooth |
+| Agent (same binary, `--run --status-file …`) | Existing poll → print → ack → heartbeat loop, on its own main thread | IOBluetooth needs a run loop; a Bluetooth crash (exit 134) never takes the menu down |
+| Helper (same binary, `--list-bluetooth`, `--test-page`) | One-shot child | Same reason |
+
+Children are spawned by the app, so macOS asks for Bluetooth **once, for "MeelMate Print"**
+(`NSBluetoothAlwaysUsageDescription` in Info.plist). One app per Mac (lock file); opening it
+again says it is already running.
+
+### Files
+
+| Path | What |
+|---|---|
+| `~/Library/Application Support/MeelMate Print/config.yaml` | Same keys as the CLI config. Written by the menu. First launch copies `Contents/Resources/config.yaml` if the build baked one in (`build.sh --bake-config`) |
+| `~/Library/Application Support/MeelMate Print/status.json` | Agent → app status, rewritten atomically each loop (below) |
+| `~/Library/Logs/MeelMate/print-agent.log` | Agent + app log (menu → Show log) |
+| `~/Library/LaunchAgents/com.meelmate.print.plist` | Open at login: runs the app, `KeepAlive` on crash only. Same label as the old AppleScript agent, so installing 0.6.0 replaces it (one agent per Mac) |
+
+### Menu
+
+```
+[printer icon + dot]           green = printer online · amber = printer offline · red = not connected
+  Connected · Democafe          | Not connected — <error>
+  Printer online · BlueTooth Printer   | Printer offline — <reason> | No printer chosen
+  Last: KOT 3 · Kitchen printed 7:42 PM
+  ─────
+  Print test page
+  Printer ▸   <paired Bluetooth printers> · USB printer · Network printer… · Refresh list
+  Connect to MeelMate…          (server + token + this Mac's agent name)
+  ─────
+  Open at login  ✓
+  Show log
+  Quit MeelMate Print
+```
+
+### status.json (agent → app)
+
+```
+{
+  version: "0.6.0", pid: int, updated_at: ISO,
+  state: "starting" | "running" | "stopped" | "error",  error: string,
+  api_ok: bool, api_error: string, shop: { name, slug } | null,       # from the heartbeat response
+  printer_status: "online" | "offline" | "unknown", printer_name: string,
+  printer_error: string, printer_checked_at: ISO | null,
+  last_job: { id, kind, label: "KOT 3 · Kitchen", status: "printed" | "failed", at: ISO, error } | null
+}
+```
+
+The app treats a status file older than 3 × `poll_seconds` + 10 s as a hung agent and restarts it.
+
+### Printer check (`printer_status`, all transports)
+
+Every transport has `probe() -> (ok, detail)`; the loop calls it every `printer_check_seconds`
+(default 30, yaml) while idle and sends the result in the next heartbeat
+(print-jobs.md § Printer status). A job's outcome also sets it (printed → online; transport
+error → offline).
+
+| Transport | Check |
+|---|---|
+| `bluetooth` `rfcomm` | device paired → `isConnected()`, else `openConnection()` (≤ 5 s) then close it again |
+| `bluetooth` `file` | `blueutil --is-connected` when `address` is set, else the cu node exists |
+| `usb` | pyusb finds `vendor_id:product_id` |
+| `network` | TCP connect `host:port` (≤ 3 s) |
+| `auto` | first of usb → bluetooth → network that answers |
+| `dry-run` | always online |
+
+The run loop **no longer exits** when the printer cannot be opened at start: it heartbeats
+`offline` with the reason and keeps polling (a job then fails with the transport error, and the
+POS shows "Not printed" + Retry).
+
+### CLI (also inside the app binary)
+
+```bash
+python -m meelmate_print --run --status-file /tmp/status.json   # loop + status file (what the app runs)
+python -m meelmate_print --probe            # check the printer once, print online/offline + reason
+python -m meelmate_print --list-bluetooth   # paired devices as JSON [{address, name, connected}]
+```
+
+`python -m meelmate_print` with no flag still runs the loop (unchanged for Terminal / Windows).
+
 ## Distribution
 
 | Folder | Status |
 |--------|--------|
-| `print-agent/macos/` | Active — `./build.sh` → `MeelMate-Print-Mac.zip` |
-| `print-agent/windows/` | Later — build on Windows when needed |
+| `print-agent/macos/` | Active — `./build.sh` → `dist/MeelMate-Print-0.6.0.dmg` (+ `.zip`) |
+| `print-agent/windows/` | Next — same `meelmate_print` core (status file + printer check are cross-platform); tray UI later |
 
-Cafe UX: Mac **MeelMate Print.app**. Build: `print-agent/macos/build.sh`.
+Cafe UX: Mac **MeelMate Print.app** (menu bar). Build: `print-agent/macos/build.sh`
+(generic build, setup in the app; `--bake-config` puts `config.yaml` with its token inside the
+app for one shop — never share that build).
 
 Zip the folder for cafes. Heartbeat: agent POSTs every `heartbeat_seconds`; Admin UI **Printer** nav + topbar badge (`GET .../print-jobs/agents/` → `is_online`, live if `last_seen` within ~45s).
 
@@ -272,8 +370,8 @@ bluetooth:
   **Bluetooth permission for the process that runs the agent** (System Settings → Privacy &
   Security → Bluetooth). Without permission macOS aborts the process (exit 134), so it is
   opt-in; `file` stays the default. `port` / `force_reconnect` / `settle_seconds` are ignored.
-- Not yet: the bundled `MeelMate Print.app` (LaunchAgent binary) does not ship IOBluetooth or
-  a Bluetooth usage string — run `rfcomm` shops from Terminal with `.venv-brew`.
+- The Mac app (0.6.0, below) ships IOBluetooth and a Bluetooth usage string, and writes
+  `method: rfcomm` when a Bluetooth printer is picked from its menu.
 
 ### WiFi / LAN (jubail `:9100`)
 

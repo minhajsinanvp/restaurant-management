@@ -51,6 +51,19 @@ class AutoTransport:
     def close(self) -> None:
         self._close_quiet()
 
+    def probe(self) -> tuple[bool, str]:
+        """The printer in use answers, else whichever of usb → bluetooth → network opens."""
+        if self._active is not None:
+            ok, detail = self._active.probe()
+            if ok:
+                return ok, detail
+        try:
+            self._resolve(force=True)
+        except AutoTransportError as exc:
+            return False, str(exc)
+        assert self._active is not None
+        return self._active.probe()
+
     def _close_quiet(self) -> None:
         if self._active is not None:
             try:

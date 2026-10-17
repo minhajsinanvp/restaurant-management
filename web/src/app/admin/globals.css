@@ -276,6 +276,39 @@ button {
   box-shadow: 0 0 0 2px rgba(26, 92, 46, 0.2);
 }
 
+/* App up, printer unreachable / not checked (amber). Ring dot: status is not colour alone. */
+.print-agent-badge.is-warn {
+  color: #6e4a00;
+  background: #fff4d6;
+  border-color: #e0b54a;
+}
+
+/* Print app not running (red). Ring dot with a slash. */
+.print-agent-badge.is-down {
+  color: #8b1e0e;
+  background: #fbe3dc;
+  border-color: #e3a08e;
+}
+
+.print-agent-badge.is-warn .print-agent-dot,
+.print-agent-badge.is-down .print-agent-dot {
+  position: relative;
+  background: transparent;
+  border: 2px solid currentColor;
+}
+
+.print-agent-badge.is-down .print-agent-dot::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
 .login-stage {
   min-height: 100dvh;
   display: grid;

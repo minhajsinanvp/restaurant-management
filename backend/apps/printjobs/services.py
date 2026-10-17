@@ -672,6 +672,37 @@ def _clean_codes(values) -> list[str]:
     return out[:20]
 
 
+PRINTER_ONLINE = "online"
+PRINTER_OFFLINE = "offline"
+PRINTER_UNKNOWN = "unknown"
+PRINTER_STATUSES = (PRINTER_ONLINE, PRINTER_OFFLINE, PRINTER_UNKNOWN)
+PRINTER_ERROR_MAX = 200
+
+
+def normalize_printer_status(value: Any) -> str:
+    """Heartbeat ``printer_status`` → online | offline | unknown (print-jobs.md § Printer status).
+
+    Never rejects: blank / missing → ``online`` (agents < 0.6.0 never check the printer);
+    any value outside the three → ``unknown``. Case-insensitive, trimmed.
+    """
+    if value is None:
+        return PRINTER_ONLINE
+    if not isinstance(value, str):
+        return PRINTER_UNKNOWN
+    value = value.strip().lower()
+    if not value:
+        return PRINTER_ONLINE
+    return value if value in PRINTER_STATUSES else PRINTER_UNKNOWN
+
+
+def agent_printer_error(agent: PrintAgent) -> str:
+    """``meta.printer_error`` (≤ 200 chars) while the printer is offline, else ""."""
+    if agent.printer_status != PRINTER_OFFLINE:
+        return ""
+    meta = agent.meta if isinstance(agent.meta, dict) else {}
+    return str(meta.get("printer_error") or "")[:PRINTER_ERROR_MAX]
+
+
 def upsert_agent_heartbeat(
     *,
     tenant: Tenant,
@@ -680,7 +711,7 @@ def upsert_agent_heartbeat(
     transport: str = "",
     os_name: str = "",
     agent_version: str = "",
-    printer_status: str = "online",
+    printer_status: Any = PRINTER_ONLINE,
     meta: dict[str, Any] | None = None,
     stations: list[str] | None = None,
     branch_code: str | None = None,
@@ -694,7 +725,7 @@ def upsert_agent_heartbeat(
         "transport": (transport or "")[:32],
         "os_name": (os_name or "")[:32],
         "agent_version": (agent_version or "")[:32],
-        "printer_status": (printer_status or "online")[:32],
+        "printer_status": normalize_printer_status(printer_status),
         "meta": meta or {},
         "last_seen": now,
     }

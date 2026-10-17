@@ -156,6 +156,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - POS `/receipt/[invoiceId]` — monospace slip layout + **Print** (`window.print`) + Back to floor
 - **Print agent USB:** `print-agent/` polls jobs → ESC/POS Food Chow `0456:0808` (see `print-agent.md`)
 - **Print agent Bluetooth:** `--transport bluetooth` + SPP `/dev/cu.BlueToothPrinter` (macOS); `--test-page` for local ink check
+- **Mac app (agent 0.6.0):** `MeelMate Print.app` menu bar (DMG from `print-agent/macos/build.sh`): connect with the shop token, pick a paired Bluetooth printer (`rfcomm`), test page, starts at login; agent checks the printer and heartbeats `printer_status` online/offline/unknown
 
 ## Offline (POS)
 
@@ -180,7 +181,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - App: `apps.printjobs` — enqueue on bill close / kitchen send
 - Types: `docs/v2/types/print-jobs.md`, `docs/v2/types/print-agent.md`
-- API: `GET /print-jobs/`, ack, retry, settings; agent heartbeat
+- API: `GET /print-jobs/` (staff `?order=<uuid>` for the POS KOT strip), ack, retry, settings; agent heartbeat (returns `shop`; `printer_status` normalised; agents list has computed `printer_online` / `printer_error`)
+- POS: `PrinterStatusPill` (floor + ticket: Printer online / offline / not checked / Print app offline) and `KotPrintStatus` strip (KOT n · Station — Sent / Printing / Printed ✓ / Not printed + Retry); Admin topbar badge uses the same `printerPillState`
 - Timeout: `Tenant.print_job_timeout_seconds` (default 15) — stale jobs fail; agent only gets fresh pending
 - Auth: shop `Tenant.print_agent_token` via `Authorization: PrintAgent …`
 - Agent: `print-agent/` (USB / Bluetooth / network ESC/POS; heartbeat)

@@ -3,7 +3,13 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from apps.printjobs.models import PrintAgent, PrintJob, PrintStation
-from apps.printjobs.services import agent_is_online, effective_stations
+from apps.printjobs.services import (
+    PRINTER_ONLINE,
+    agent_is_online,
+    agent_printer_error,
+    effective_stations,
+    normalize_printer_status,
+)
 
 
 class PrintJobSerializer(serializers.ModelSerializer):
@@ -54,13 +60,23 @@ class PrintJobAckSerializer(serializers.Serializer):
     device_label = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class _PrinterStatusField(serializers.Field):
+    """Never rejects a heartbeat: anything → online | offline | unknown (§ Printer status)."""
+
+    def to_internal_value(self, data):
+        return normalize_printer_status(data)
+
+    def to_representation(self, value):
+        return value
+
+
 class PrintAgentHeartbeatSerializer(serializers.Serializer):
     agent_id = serializers.SlugField(max_length=64)
     device_label = serializers.CharField(required=False, allow_blank=True, default="")
     transport = serializers.CharField(required=False, allow_blank=True, default="")
     os_name = serializers.CharField(required=False, allow_blank=True, default="")
     agent_version = serializers.CharField(required=False, allow_blank=True, default="")
-    printer_status = serializers.CharField(required=False, allow_blank=True, default="online")
+    printer_status = _PrinterStatusField(required=False, allow_null=True, default=PRINTER_ONLINE)
     meta = serializers.DictField(required=False)
     # Agent >= 0.4.0: station codes from config.yaml + optional branch code
     stations = serializers.ListField(
@@ -82,6 +98,8 @@ class _StationRefSerializer(serializers.ModelSerializer):
 
 class PrintAgentSerializer(serializers.ModelSerializer):
     is_online = serializers.SerializerMethodField()
+    printer_online = serializers.SerializerMethodField()
+    printer_error = serializers.SerializerMethodField()
     station_ids = serializers.SerializerMethodField()
     stations = serializers.SerializerMethodField()
     routing = serializers.SerializerMethodField()
@@ -100,6 +118,8 @@ class PrintAgentSerializer(serializers.ModelSerializer):
             "last_seen",
             "last_poll_at",
             "is_online",
+            "printer_online",
+            "printer_error",
             "station_ids",
             "stations",
             "declared_stations",
@@ -112,6 +132,13 @@ class PrintAgentSerializer(serializers.ModelSerializer):
 
     def get_is_online(self, obj: PrintAgent) -> bool:
         return agent_is_online(obj)
+
+    def get_printer_online(self, obj: PrintAgent) -> bool:
+        # App up AND its last printer check succeeded (agents < 0.6.0 always say online).
+        return agent_is_online(obj) and obj.printer_status == PRINTER_ONLINE
+
+    def get_printer_error(self, obj: PrintAgent) -> str:
+        return agent_printer_error(obj)
 
     def get_station_ids(self, obj: PrintAgent) -> list[str]:
         return [str(s.id) for s in obj.stations.all()]

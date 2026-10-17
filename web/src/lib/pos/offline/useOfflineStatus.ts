@@ -36,6 +36,8 @@ export function useOfflineStatus() {
   const runFlush = useCallback(
     async (force = false) => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      // Empty queue: skip, or `syncing` flashes the banner in and out on every 8 s tick.
+      if ((await pendingCount()) === 0) return;
       setSyncing(true);
       try {
         await flushOutbox({ force });

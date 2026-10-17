@@ -109,6 +109,19 @@ class BluetoothTransport:
     def close(self) -> None:
         return
 
+    def probe(self) -> tuple[bool, str]:
+        """Printer check (0.6.0). With an address: link up, or blueutil can bring it up.
+        Without one only the paired cu node can be checked."""
+        if not Path(self.port).exists():
+            return False, f"Port missing ({self.port}). Pair the printer in Bluetooth settings."
+        if not self.address:
+            return True, self.port
+        try:
+            self._ensure_link(force=False)
+        except BluetoothTransportError as exc:
+            return False, str(exc)
+        return True, self.port
+
     def _wait_for_port(self, timeout: float = 10.0) -> None:
         deadline = time.time() + timeout
         while time.time() < deadline:

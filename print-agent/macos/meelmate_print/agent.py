@@ -1,0 +1,332 @@
+"""Agent run loop with printer check + status file (agent 0.6.0).
+
+poll → print → ack → heartbeat, as before, plus:
+- ``probe()`` the printer every ``printer_check_seconds`` while idle (and learn from each
+  job), and send ``printer_status`` online | offline | unknown in the heartbeat
+  (print-jobs.md § Printer status);
+- never exit because the printer is missing: keep heartbeating ``offline`` and keep
+  polling, so Admin / POS say *why* nothing prints;
+- write ``status.json`` for the Mac menu-bar app (print-agent.md § status.json).
+
+Platform-neutral: the Windows build uses this too.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from meelmate_print.api import PrintApi, PrintApiError
+from meelmate_print.config import AGENT_VERSION, AgentConfig
+from meelmate_print.render import render_job
+
+ONLINE, OFFLINE, UNKNOWN = "online", "offline", "unknown"
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def job_label(job: dict) -> str:
+    """Short human label for the menu: "KOT 3 · Kitchen", "ADD-ON KOT 2", "Bill INV/25-26/0042"."""
+    kind = job.get("kind") or ""
+    p = job.get("payload") or {}
+    station = job.get("station_name") or p.get("station_name") or ""
+    if kind == "kot":
+        prefix = {"addon": "ADD-ON ", "cancel": "CANCEL "}.get(p.get("kot_type") or "", "")
+        seq = p.get("kot_seq")
+        label = f"{prefix}KOT" + (f" {seq}" if seq else "")
+    elif kind == "kot_move":
+        label = "Table move"
+    elif kind == "bill":
+        label = "Bill" + (f" {p['invoice_number']}" if p.get("invoice_number") else "")
+    elif kind == "credit_note":
+        number = p.get("credit_note_number")
+        label = "Credit note" + (f" {number}" if number else "")
+    elif kind == "z_report":
+        label = "Z report" + (f" #{p['number']}" if p.get("number") else "")
+    elif kind == "drawer_kick":
+        label = "Cash drawer"
+    else:
+        label = kind or "Job"
+    return f"{label} · {station}" if station and kind in ("kot", "kot_move") else label
+
+
+class UnconfiguredTransport:
+    """No usable printer in the config (none chosen yet, or e.g. rfcomm without address).
+    The agent still heartbeats (Admin sees the app live, printer ``unknown``) but does not
+    poll, so it never claims a job another printer could print."""
+
+    unconfigured = True
+    mode = "none"
+
+    def __init__(self, reason: str = "No printer chosen. Pick one in the MeelMate Print menu."):
+        self.reason = reason
+
+    def open(self) -> None:
+        raise RuntimeError(self.reason)
+
+    def write(self, data: bytes) -> int:
+        raise RuntimeError(self.reason)
+
+    def close(self) -> None:
+        return
+
+    def probe(self) -> tuple[bool, str]:
+        return False, self.reason
+
+
+def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+class Agent:
+    def __init__(
+        self,
+        cfg: AgentConfig,
+        transport,
+        *,
+        api: PrintApi | None = None,
+        status_file: str | Path | None = None,
+        app: str = "cli",
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        log: Callable[[str], None] = lambda msg: print(msg, flush=True),
+    ):
+        self.cfg = cfg
+        self.transport = transport
+        self.api = api or PrintApi(cfg)
+        self.status_file = Path(status_file) if status_file else None
+        self.app = app
+        self.clock = clock
+        self.sleep = sleep
+        self.log = log
+
+        self.transport_open = False
+        self.printer_status = UNKNOWN
+        self.printer_error = ""
+        self.printer_name = ""
+        self.printer_checked_at: str | None = None
+        self.api_ok = False
+        self.api_error = ""
+        self.shop: dict | None = None
+        self.last_job: dict | None = None
+        self.state = "starting"
+        self.error = ""
+
+        self._last_hb = -1e9
+        self._last_check = -1e9
+        self._hb_due = True
+
+    # --- printer ------------------------------------------------------------
+
+    def _set_printer(self, ok: bool, detail: str) -> None:
+        status = ONLINE if ok else OFFLINE
+        if status != self.printer_status:
+            self.log(f"printer {status}" + (f": {detail}" if not ok else f" ({detail})"))
+            self._hb_due = True  # tell Admin / POS now, not at the next heartbeat tick
+        self.printer_status = status
+        self.printer_error = "" if ok else detail[:200]
+        if ok and detail:
+            self.printer_name = detail[:80]
+        self.printer_checked_at = now_iso()
+        self._last_check = self.clock()
+
+    def _ensure_open(self) -> None:
+        if not self.transport_open:
+            self.transport.open()
+            self.transport_open = True
+
+    def _drop_transport(self) -> None:
+        try:
+            self.transport.close()
+        except Exception:
+            pass
+        self.transport_open = False
+
+    @property
+    def unconfigured(self) -> bool:
+        return bool(getattr(self.transport, "unconfigured", False))
+
+    def check_printer(self) -> None:
+        if self.unconfigured:
+            if self.printer_status != UNKNOWN:
+                self._hb_due = True
+            self.printer_status, self.printer_error = UNKNOWN, self.transport.reason[:200]
+            self.printer_checked_at = now_iso()
+            self._last_check = self.clock()
+            return
+        try:
+            self._ensure_open()
+            ok, detail = self.transport.probe()
+        except Exception as exc:
+            ok, detail = False, str(exc)
+        if not ok:
+            self._drop_transport()
+        self._set_printer(ok, detail)
+
+    # --- server -------------------------------------------------------------
+
+    def heartbeat(self) -> None:
+        self._last_hb = self.clock()
+        self._hb_due = False
+        mode = getattr(self.transport, "mode", "") or self.cfg.transport
+        try:
+            data = self.api.heartbeat(
+                agent_id=self.cfg.agent_id,
+                device_label=self.cfg.device_label,
+                transport=mode,
+                os_name=platform.system().lower() or "unknown",
+                agent_version=AGENT_VERSION,
+                printer_status=self.printer_status,
+                meta={
+                    "poll_seconds": self.cfg.poll_seconds,
+                    "printer_name": self.printer_name,
+                    "printer_error": self.printer_error,
+                    "printer_checked_at": self.printer_checked_at,
+                    "app": self.app,
+                },
+            )
+        except PrintApiError as exc:
+            if self.api_ok or self.api_error != str(exc):
+                self.log(f"  heartbeat failed: {exc}")
+            self.api_ok, self.api_error = False, str(exc)
+            return
+        if not self.api_ok:
+            self.log(f"  heartbeat ok agent_id={self.cfg.agent_id} printer={self.printer_status}")
+        self.api_ok, self.api_error = True, ""
+        if isinstance(data, dict) and isinstance(data.get("shop"), dict):
+            self.shop = {
+                "name": str(data["shop"].get("name") or ""),
+                "slug": str(data["shop"].get("slug") or ""),
+            }
+
+    # --- jobs ---------------------------------------------------------------
+
+    def _device_label(self) -> str:
+        mode = getattr(self.transport, "mode", "") or ""
+        return {"usb": "foodchow-usb", "bluetooth": "foodchow-bt", "network": "foodchow-wifi"}.get(
+            mode, self.cfg.device_label
+        )
+
+    def _ack(self, job_id: str, status: str, error: str = "") -> None:
+        try:
+            self.api.ack(job_id, status=status, error_message=error, device_label=self._device_label())
+        except PrintApiError as exc:
+            self.log(f"  ack {status} failed: {exc}")
+
+    def process(self, job: dict) -> bool:
+        job_id = str(job["id"])
+        label = job_label(job)
+        self.log(f"job {job_id} {label}")
+        self._ack(job_id, "printing")
+        try:
+            data = render_job(job, cols=self.cfg.cols, qr=self.cfg.print_qr, kot_layout=self.cfg.kot_layout)
+        except Exception as exc:  # a payload we cannot render is not a printer problem
+            return self._finish(job, label, False, f"Render failed: {exc}")
+        try:
+            self._ensure_open()
+            n = self.transport.write(data)
+        except Exception as exc:
+            self._drop_transport()
+            self._set_printer(False, str(exc))
+            return self._finish(job, label, False, str(exc))
+        self.log(f"  wrote {n} bytes via {getattr(self.transport, 'mode', '') or self.cfg.transport}")
+        self._set_printer(True, self.printer_name or self.cfg.device_label)
+        return self._finish(job, label, True, "")
+
+    def _finish(self, job: dict, label: str, ok: bool, error: str) -> bool:
+        error = error[:500]
+        self._ack(str(job["id"]), "printed" if ok else "failed", error)
+        self.log("  ack printed" if ok else f"  FAIL: {error}")
+        self.last_job = {
+            "id": str(job["id"]),
+            "kind": job.get("kind") or "",
+            "label": label,
+            "status": "printed" if ok else "failed",
+            "at": now_iso(),
+            "error": error,
+        }
+        return ok
+
+    # --- loop ---------------------------------------------------------------
+
+    def write_status(self) -> None:
+        if not self.status_file:
+            return
+        try:
+            write_json_atomic(self.status_file, self.status())
+        except OSError as exc:
+            self.log(f"status file: {exc}")
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "version": AGENT_VERSION,
+            "pid": os.getpid(),
+            "updated_at": now_iso(),
+            "state": self.state,
+            "error": self.error,
+            "agent_id": self.cfg.agent_id,
+            "transport": self.cfg.transport,
+            "api_ok": self.api_ok,
+            "api_error": self.api_error,
+            "shop": self.shop,
+            "printer_status": self.printer_status,
+            "printer_name": self.printer_name,
+            "printer_error": self.printer_error,
+            "printer_checked_at": self.printer_checked_at,
+            "last_job": self.last_job,
+        }
+
+    def start(self) -> None:
+        self.log(
+            f"MeelMate print agent v{AGENT_VERSION} · agent_id={self.cfg.agent_id} "
+            f"transport={self.cfg.transport} paper={self.cfg.paper_mm}mm/{self.cfg.cols}col "
+            f"poll={self.cfg.poll_seconds}s heartbeat={self.cfg.heartbeat_seconds}s "
+            f"check={self.cfg.printer_check_seconds}s "
+            f"stations={','.join(self.cfg.stations) or 'all'} drawer={'on' if self.cfg.cash_drawer else 'off'}"
+        )
+        self.check_printer()
+        self.heartbeat()
+        self.state = "running"
+        self.write_status()
+
+    def tick(self) -> int:
+        """One loop pass; returns how many jobs it handled."""
+        check_every = self.cfg.printer_check_seconds
+        if check_every and self.clock() - self._last_check >= check_every:
+            self.check_printer()
+        if self._hb_due or self.clock() - self._last_hb >= self.cfg.heartbeat_seconds:
+            self.heartbeat()
+        try:
+            jobs = [] if self.unconfigured else self.api.list_pending(limit=10)
+        except PrintApiError as exc:
+            if self.api_ok or self.api_error != str(exc):
+                self.log(f"poll error: {exc}")
+            self.api_ok, self.api_error = False, str(exc)
+            jobs = []
+        for job in jobs:
+            self.process(job)
+            self.write_status()
+        if self._hb_due:
+            self.heartbeat()
+        self.write_status()
+        return len(jobs)
+
+    def run(self, should_stop: Callable[[], bool] = lambda: False) -> None:
+        self.start()
+        try:
+            while not should_stop():
+                handled = self.tick()
+                self.sleep(0.3 if handled else self.cfg.poll_seconds)
+        finally:
+            self.state = "stopped"
+            self.write_status()
+            self._drop_transport()

@@ -6,12 +6,13 @@ import { resolveMediaUrl } from "@/lib/pos/mediaUrl";
 
 type PosThumbProps = {
   src?: string | null;
-  fallback: string;
+  /** Letter shown when the image is missing/broken; null renders nothing instead. */
+  fallback: string | null;
   className?: string;
   fallbackClassName?: string;
 };
 
-/** img with media URL resolve + letter fallback when missing/broken. */
+/** img with media URL resolve + letter fallback (or nothing) when missing/broken. */
 export function PosThumb({
   src,
   fallback,
@@ -26,6 +27,7 @@ export function PosThumb({
   }, [resolved]);
 
   if (!resolved || failed) {
+    if (fallback === null) return null;
     return (
       <span className={`${className} ${fallbackClassName}`.trim()} aria-hidden>
         {fallback}

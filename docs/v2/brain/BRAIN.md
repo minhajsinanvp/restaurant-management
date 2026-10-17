@@ -52,7 +52,7 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
 | Billing / invoice numbering | ✅ | 🟡 GST-compliant web receipt, gapless numbering, credit notes; thermal print agent still old layout |
 | Reports (day, CSV) | ✅ | 🟢 X/Z day close, blind cash count, refunds/net sales |
 | Offline POS | ✅ | 🟢 replay-safe (`Idempotency-Key`), non-blocking outbox, PWA shell; 🟡 not yet field-proven |
-| Printing | ✅ | 🟢 station routing + cash drawer (agent 0.4.0); 🟡 Windows build untested on hardware, no Malayalam |
+| Printing | ✅ | 🟢 station routing + cash drawer (agent 0.4.0); Mac menu-bar app with Bluetooth + live printer status in POS/Admin (0.6.0); 🟡 Windows build untested on hardware, no Malayalam |
 | Multi-tenant security | ✅ | 🟢 tenant enforcement + isolation suite over every route |
 | Deploy / ops | ✅ | 🟡 deploy switched to prod compose, backups + restore drill, health/ready, Sentry-ready; needs droplet switch, Spaces, DSNs, uptime monitor |
 | Payments gateway (UPI QR / Razorpay) | ❌ | — |
@@ -117,7 +117,7 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 ### Phase 3: Client handover + growth (order from [audits/COMPETITIVE_2026-10-17.md](audits/COMPETITIVE_2026-10-17.md))
 Start the slow external steps now: entity/D-U-N-S, UrbanPiper partner email, Meta business verification, lawyer review of legal pages.
 - [ ] 1. **Run the floor** (handover blocker): ~~menu modifier/add-on groups (priced, on KOT)~~ _(2026-10-17, `modifiers.md`; recipe deduction per option still open)_ + ~~preset kitchen notes~~ _(2026-10-17, `kitchen-notes.md`)_; ~~table shift/merge/move lines~~ _(2026-10-17, `table-moves.md`)_; ~~NC/complimentary + item discount with reason + PIN~~ _(2026-10-17, `line-discounts.md`)_; ~~packing charge~~ _(2026-10-17, `packing-charge.md`)_; ~~takeaway tokens~~ _(2026-10-17, `takeaway-tokens.md`)_. Still open: recipe deduction per modifier option; split the ticket page (now ~1,950 lines).
-- [ ] 2. **Print anywhere** (handover blocker): Windows agent build + installer tested on hardware, LAN-first setup, certified hardware kit; CANCEL slip for partial qty void.
+- [ ] 2. **Print anywhere** (handover blocker): ~~Mac app installer + Bluetooth + printer online/offline + KOT print status in POS~~ _(2026-10-17, agent 0.6.0, `print-agent.md` § Mac app)_; Windows agent build + installer (tray app on the same core) tested on hardware, LAN-first setup, certified hardware kit; CANCEL slip for partial qty void.
 - [ ] 3. **Month-end for the accountant** (legal): sales + credit-note registers, GST by rate, HSN B2B/B2C (Table 12), documents issued (Table 13), GSTR-1 CSVs; then Tally XML export.
 - [ ] 4. _(Not needed for the pilot: no Swiggy/Zomato, 2026-10-17.)_ **Channels** (legal if the client uses aggregators): order channels, per-channel prices, Sec 9(5) ECO orders off the tax-invoice series, commission/payout, Table 14(b). Model on UrbanPiper data.
 - [ ] 5. **Launch kit:** Privacy, Terms (with DPA), Refund, Contact, Pricing, About; SEO basics; bulk menu/stock import + receipt logo; owner 2FA; support runbook.

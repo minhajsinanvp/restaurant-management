@@ -1027,3 +1027,38 @@ Contract: `types/print-agent.md` § Bluetooth pairing → `method: rfcomm`.
 - [CODE_FACT] IOBluetooth needs Bluetooth TCC permission for the *responsible* process. The Claude Code app has none (blueutil exits 134, SIGABRT); Terminal.app asks once and then works, so `rfcomm` shops run the agent from Terminal with `.venv-brew` (Python ≥ 3.10 — pyobjc 12 has no 3.9 wheels). Not yet: `MeelMate Print.app` (LaunchAgent binary, `--transport usb` hard-coded) bundles neither IOBluetooth nor a Bluetooth usage string.
 
 Verification: print agent 95 tests OK (21 new, fake IOBluetooth backend). On hardware: agent 0.5.1 `--test-page` over rfcomm printed "MEELMATE / BT TEST OK"; agent online against the live API with `method: rfcomm`.
+
+## 2026-10-17 — Print agent 0.6.0: Mac menu-bar app, printer status, POS print status (BE + FE agents in parallel)
+
+Contract: `types/print-agent.md` § Mac app, `types/print-jobs.md` § Printer status + § POS print status.
+
+- [DECISION] Mac app = Python + pyobjc AppKit menu bar (`mac_app.py` glue, `mac_support.py` logic), not Swift: it reuses the tested render/transport core, and the same core (`agent.py` loop, status file, `probe()`) ships to Windows next. The app never touches Bluetooth; the agent (`--run --status-file`) and helpers (`--list-bluetooth`, `--test-page`) are children of the app binary, so macOS asks for Bluetooth once for "MeelMate Print" (child → responsible process = app) and a Bluetooth abort never kills the menu.
+- [DECISION] `is_online` = app up; new `printer_status` online | offline | unknown = the printer itself (probe every `printer_check_seconds`, default 30, and every job outcome). The loop no longer exits when the printer is missing: it heartbeats `offline` + reason and keeps polling; with no printer chosen (`transport: none`) it heartbeats `unknown` and does **not** poll, so it never claims jobs another printer could print. Server: `normalize_printer_status` (blank → online for old agents), computed `printer_online` / `printer_error`, heartbeat returns `shop`.
+- [CODE_FACT] pyobjc turns every method of an `NSObject` subclass into a selector when the class is created: plain-Python helpers need `@objc.python_method` or the app dies at launch (`BadPrototypeError`). `tests/test_mac_support.py` imports `mac_app` so this fails in tests, not on a café Mac.
+- [CODE_FACT] Menu-bar (`LSUIElement`) apps have no Edit menu, so Cmd+V does nothing in NSAlert text fields — `build_edit_menu()` installs a hidden one (the token is pasted).
+- [WORKAROUND] A crashed / force-quit app would leave its agent child running, and the relaunched app would start a second one fighting over the printer: the child polls `os.getppid()` and exits when its parent changes (verified: `kill -9` app → child writes `stopped` and exits).
+- [DECISION] Login item = `~/Library/LaunchAgents/com.meelmate.print.plist` (same label as the old AppleScript agent, so 0.6.0 replaces it; old job booted out unless we run under it). Written, never `bootstrap`ped while running (that would start a second copy); `KeepAlive {SuccessfulExit: false}` so Quit stays quit. `MEELMATE_PRINT_HOME` isolates dev/test runs (config, status, log; login item disabled).
+- [DECISION] POS KOT strip groups the latest send by `created_at` (a retry resets `queued_at`); polling pauses while the tab is hidden (`usePolling`), so a hidden browser pane shows a stale "Printing" until it is visible again — not a bug.
+- [WORKAROUND] Locally a stray `manage.py runserver` holds `127.0.0.1:8000` while docker's API is on `*:8000`: use `http://localhost:8000` (resolves `::1` first → docker; `[::1]` is not in `ALLOWED_HOSTS`).
+
+Verification: print agent 153 tests OK (58 new); backend printjobs 77 OK (21 new) + tenant isolation 36 OK; web 459 unit tests, tsc, lint, build OK. Built `MeelMate Print.app` (27 MB, DMG 14 MB) run from `dist/` with `MEELMATE_PRINT_HOME` against local docker API: app + agent child up, heartbeat → "Demo Cafe", POS floor pill `Printer online`; a KOT job on ORD-0058 was claimed and acked by the app (dry-run printer), ticket strip `ADD-ON KOT 2 — Printed ✓`; network printer on a closed port → server `printer_status offline`, `printer_online false`, reason shown; `kill -9` the app → child exits, POS pill `Print app offline` after the 45 s window. Test jobs + test agent row deleted. Not verified here: menu-bar icon and native dialogs (no screen access from this shell), and a real Bluetooth print through the app (needs the café to click "Allow Bluetooth" once).
+
+## 2026-10-18 — POS: banner flash every 8 s, closed ticket on receipt Back
+
+Reported on bigdaycafe: floor "refreshes / blinks" now and then; after closing a bill, coming back lands on the table ticket with its items.
+
+- [CODE_FACT] `useOfflineStatus` ran `runFlush()` every 8 s and set `syncing=true` even with an empty outbox, so `OfflineBanner` (in normal flow, above the topbar) mounted "Syncing…" for a frame and unmounted — every POS screen jumped down/up every 8 s. Measured locally with a MutationObserver: 3 flashes in 20 s before, 0 after. Fix: `runFlush` returns early when `pendingCount()` is 0 (stale `syncing` rows still count, so recovery still runs).
+- [CODE_FACT] After the last bill closed, the ticket did `router.push('/pos/receipt/<id>')`; the receipt's Back is `router.back()`, so it returned to the finished ticket (items, nothing editable). Now `router.replace` — Back from that receipt goes to the floor. The backend already frees the table (`try_finalize_order_after_invoice_close`); floor tile shows FREE.
+
+Verification: web 459 unit tests, tsc, eslint OK; local POS (democafe): T7 → add item → Bill all → Pay due · close → receipt → Back → `/pos/floor`, T7 `free`.
+
+## 2026-10-18 — POS ticket: fits the screen, no letter tiles
+
+Reported: menu tiles show a big letter box ("A", "G") when a dish has no photo, and after adding items the cashier had to scroll the page to reach Send kitchen / Bill.
+
+- [DECISION] Menu tiles show no placeholder when the photo is missing or fails to load — just name + price. `PosThumb` takes `fallback={null}` for that (category rail keeps its letter). Tiles, grid gap and toolbar tightened; the seat picker is hidden when the only option is "No seat" (takeaway).
+- [DECISION] Above 860px the ticket page is a fixed-height shell (`.app-shell--ticket`): topbar + notices take what they need, the three columns fill the rest and scroll on their own, and the ticket's `.actions` row is `position: sticky; bottom: 0` inside `.ticket-check`. ≤ 860px is unchanged (`.pos-dock`).
+- [CODE_FACT] Ticket line price moved beside the name (row 1), buttons on row 2: pending lines (qty + note + discount + void) used to push the price onto a third row.
+- [WORKAROUND] The columns must stay `position: relative`, not `static`: with `static`, the `.sr-only` labels (absolute) inside `.ticket-check` escape its scroll box and make the whole page scroll.
+
+Verification: web 459 unit tests, tsc, eslint OK; local POS (democafe) at 1366×768 and 1280×720: page scrollHeight = viewport, Send kitchen / Bill visible with 7 lines on a takeaway; broken image URLs → tile without a letter box; 768×1024 and 375×812 keep the dock, no sideways scroll.

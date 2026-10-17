@@ -85,6 +85,42 @@ class IOBluetoothBackend:
         )
 
 
+IMAGING_MAJOR_CLASS = 0x06  # Bluetooth "Imaging" major device class (printers, scanners)
+
+
+def paired_devices(backend: Any = None) -> list[dict[str, Any]]:
+    """Paired Bluetooth devices for the Mac app's printer menu (``--list-bluetooth``).
+    Printers (Imaging class) first; cheap printers often report no class, so the rest
+    are listed too."""
+    if backend is None:
+        try:
+            import IOBluetooth
+        except ImportError as exc:
+            raise RfcommTransportError(
+                "Listing Bluetooth printers needs pyobjc-framework-IOBluetooth"
+            ) from exc
+        devices = IOBluetooth.IOBluetoothDevice.pairedDevices() or []
+    else:
+        devices = backend.paired()
+    out: list[dict[str, Any]] = []
+    for dev in devices:
+        raw = str(dev.addressString() or "")
+        try:
+            address = normalize_address(raw).replace("-", ":").upper()
+        except RfcommTransportError:
+            continue
+        out.append(
+            {
+                "address": address,
+                "name": str(dev.name() or address),
+                "connected": bool(dev.isConnected()),
+                "is_printer": int(dev.deviceClassMajor() or 0) == IMAGING_MAJOR_CLASS,
+            }
+        )
+    out.sort(key=lambda d: (not d["is_printer"], d["name"].lower()))
+    return out
+
+
 class RfcommTransport:
     def __init__(
         self,
@@ -93,6 +129,7 @@ class RfcommTransport:
         drain_seconds: float = 1.0,
         connect_seconds: float = 8.0,
         sdp_seconds: float = 6.0,
+        probe_seconds: float = 5.0,
         backend: Any = None,
     ):
         if not (address or "").strip():
@@ -104,6 +141,7 @@ class RfcommTransport:
         self.drain_seconds = drain_seconds
         self.connect_seconds = connect_seconds
         self.sdp_seconds = sdp_seconds
+        self.probe_seconds = probe_seconds
         self._backend = backend
 
     @property
@@ -154,6 +192,29 @@ class RfcommTransport:
 
     def close(self) -> None:
         return
+
+    def probe(self) -> tuple[bool, str]:
+        """Printer check (0.6.0): reachable now? A link we open only to check is closed
+        again, so the printer is free for phones and sleeps as before."""
+        try:
+            dev = self._device()
+        except RfcommTransportError as exc:
+            return False, str(exc)
+        name = str(dev.name() or self.address)
+        if dev.isConnected():
+            return True, name
+        status = dev.openConnection()
+        deadline = time.monotonic() + self.probe_seconds
+        while not dev.isConnected() and time.monotonic() < deadline:
+            self.backend.pump(0.25)
+        if not dev.isConnected():
+            return False, (
+                f"{name} not reachable ({_status(status)}). "
+                "Printer on and in range? Disconnect it from any phone."
+            )
+        dev.closeConnection()
+        self.backend.pump(0.2)
+        return True, name
 
     def _device(self):
         dev = self.backend.device(self.address)
