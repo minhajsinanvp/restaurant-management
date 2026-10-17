@@ -7,7 +7,7 @@ from pathlib import Path
 
 from meelmate_print.api import PrintApi, PrintApiError
 from meelmate_print.auto_transport import AutoTransport, AutoTransportError
-from meelmate_print.bluetooth_transport import BluetoothTransport, BluetoothTransportError
+from meelmate_print.bluetooth_transport import BluetoothTransportError, bluetooth_from_config
 from meelmate_print.config import (
     AGENT_VERSION,
     AgentConfig,
@@ -123,15 +123,10 @@ def build_transport(cfg: AgentConfig):
     if cfg.transport == "usb":
         return UsbTransport(cfg.usb)
     if cfg.transport in ("bluetooth", "bt", "serial"):
-        bt = cfg.bluetooth
-        return BluetoothTransport(
-            bt.port,
-            bt.baudrate,
-            address=bt.address,
-            settle_seconds=bt.settle_seconds,
-            drain_seconds=bt.drain_seconds,
-            force_reconnect=bt.force_reconnect,
-        )
+        try:
+            return bluetooth_from_config(cfg.bluetooth)
+        except BluetoothTransportError as exc:
+            raise SystemExit(str(exc)) from exc
     if cfg.transport in ("network", "wifi"):
         net = cfg.network
         if not net.host:

@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.5.0"
+AGENT_VERSION = "0.5.1"
 
 
 @dataclass
@@ -24,6 +24,9 @@ class BluetoothConfig:
     settle_seconds: float = 2.0
     drain_seconds: float = 1.0
     force_reconnect: bool = True
+    # 0.5.1: "file" = write the cu node; "rfcomm" = IOBluetooth channel (rfcomm_transport).
+    method: str = "file"
+    channel: int = 0  # rfcomm only; 0 = SDP lookup
 
 
 @dataclass
@@ -123,6 +126,8 @@ def load_config(path: str | Path) -> AgentConfig:
             settle_seconds=float(bt_raw.get("settle_seconds") or 2.0),
             drain_seconds=float(bt_raw.get("drain_seconds") or 1.0),
             force_reconnect=bool(bt_raw.get("force_reconnect", True)),
+            method=str(bt_raw.get("method") or "file").strip().lower(),
+            channel=int(bt_raw.get("channel") or 0),
         ),
         network=NetworkConfig(
             host=str(net_raw.get("host") or "").strip(),

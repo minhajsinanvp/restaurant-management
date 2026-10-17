@@ -52,6 +52,8 @@ class OrderSerializer(serializers.ModelSerializer):
     linked_tables = serializers.SerializerMethodField()
     merged_into_id = serializers.UUIDField(read_only=True, allow_null=True)
     merged_into_number = serializers.SerializerMethodField()
+    # takeaway-tokens.md: "Token 23" while the order is takeaway, else "".
+    token_label = serializers.CharField(read_only=True)
 
     class Meta:
         model = Order
@@ -61,6 +63,9 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "table",
             "table_label",
+            "token_number",
+            "token_business_date",
+            "token_label",
             "table_capacity",
             "linked_tables",
             "merged_into",

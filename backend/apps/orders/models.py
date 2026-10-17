@@ -62,6 +62,11 @@ class Order(TenantAwareModel):
     # ``POST /orders/<id>/parcel/``; shifting a takeaway onto a table turns it off.
     # db_default: pre-migration code keeps inserting during a rolling deploy.
     is_parcel = models.BooleanField(default=False, db_default=False)
+    # Daily takeaway token (takeaway-tokens.md): set once by ``create_order`` on a takeaway
+    # when the shop has tokens on; never changed. Kept when the order moves onto a table
+    # (history), but ``token_label`` is then "". Null on dine-in / older orders.
+    token_number = models.PositiveIntegerField(null=True, blank=True)
+    token_business_date = models.DateField(null=True, blank=True)
     # Set with status ``merged``: the order that received this one's lines (table-moves.md).
     merged_into = models.ForeignKey(
         "self",
@@ -91,6 +96,12 @@ class Order(TenantAwareModel):
                 fields=["tenant", "branch", "status", "created_at"], name="ord_order_t_br_status_created"
             ),
             models.Index(fields=["tenant", "created_at"], name="ord_order_t_created"),
+            # GET /orders/?token=N — this branch's business day (takeaway-tokens.md).
+            models.Index(
+                fields=["tenant", "branch", "token_business_date", "token_number"],
+                name="ord_order_t_br_token",
+                condition=models.Q(token_number__isnull=False),
+            ),
         ]
 
     def __str__(self) -> str:
@@ -99,6 +110,44 @@ class Order(TenantAwareModel):
     @property
     def is_active(self) -> bool:
         return self.status in self.ACTIVE_STATUSES
+
+    @property
+    def shows_token(self) -> bool:
+        """The token is shown while the order is still takeaway (no table)."""
+        return bool(self.token_number) and self.table_id is None
+
+    @property
+    def token_label(self) -> str:
+        """"Token 23" while the order is takeaway and has a token, else "" (dine-in, tokens
+        off when it was created, or shifted onto a table) — takeaway-tokens.md."""
+        return f"Token {self.token_number}" if self.shows_token else ""
+
+
+class TokenSequence(TenantAwareModel):
+    """Takeaway token counter per (shop, branch, business date) — takeaway-tokens.md.
+
+    ``last_value`` = the last token handed out that day (0 = none yet). Read only with
+    ``select_for_update`` inside the order-create transaction (``orders.tokens``); the row
+    is created in a savepoint, like ``fiscal.DocumentSequence``. Not a fiscal series:
+    gaps (cancelled orders) are fine and the number wraps at ``Tenant.token_max``.
+    """
+
+    branch = models.ForeignKey(
+        "core.Branch", on_delete=models.CASCADE, related_name="token_sequences"
+    )
+    business_date = models.DateField()
+    last_value = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "branch", "business_date"],
+                name="orders_tokenseq_tenant_branch_date_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.branch_id}:{self.business_date}→{self.last_value}"
 
 
 class OrderTable(TenantAwareModel):

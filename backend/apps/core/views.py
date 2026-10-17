@@ -94,13 +94,17 @@ def tenant_settings(request):
 
     body = request.data or {}
     profile_data = {k: body[k] for k in TENANT_PROFILE_FIELDS if k in body}
-    # Plain boolean shop switches (shop-profile.md; packing-charge.md).
+    # Plain boolean shop switches (shop-profile.md; packing-charge.md; takeaway-tokens.md).
     flags = {k: body[k] for k in _SETTINGS_FLAGS if k in body}
-    if not flags and not profile_data:
+    numbers = {k: body[k] for k in _SETTINGS_NUMBERS if k in body}
+    if not flags and not numbers and not profile_data:
         return Response(
             error_envelope(
                 code="validation_error",
-                message="Send waiters_can_bill, packing_charge_enabled and/or shop profile fields",
+                message=(
+                    "Send waiters_can_bill, packing_charge_enabled, tokens_enabled, token_max "
+                    "and/or shop profile fields"
+                ),
                 request_id=rid,
             ),
             status=status.HTTP_400_BAD_REQUEST,
@@ -117,6 +121,19 @@ def tenant_settings(request):
                 ),
                 status=status.HTTP_400_BAD_REQUEST,
             )
+    for key, raw in list(numbers.items()):
+        value, message = _SETTINGS_NUMBERS[key](raw)
+        if message:
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=message,
+                    details={key: message},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        numbers[key] = value
 
     with transaction.atomic():
         if profile_data:
@@ -150,28 +167,60 @@ def tenant_settings(request):
                     ),
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-        if flags:
-            before = {k: str(bool(getattr(tenant, k))) for k in flags}
-            for key, value in flags.items():
+        changes = {**flags, **numbers}
+        if changes:
+            before = {k: _setting_str(getattr(tenant, k)) for k in changes}
+            for key, value in changes.items():
                 setattr(tenant, key, value)
-            tenant.save(update_fields=list(flags))
+            tenant.save(update_fields=list(changes))
             from apps.audit.services import audit_request
 
             audit_request(
                 request, action="tenant.settings.update", object_type="tenant",
                 object_id=tenant.id, before=before,
-                after={k: str(bool(getattr(tenant, k))) for k in flags}, only_if_changed=True,
+                after={k: _setting_str(getattr(tenant, k)) for k in changes},
+                only_if_changed=True,
             )
     return Response(envelope(data=_settings_payload(tenant), request_id=rid))
 
 
 # Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
-_SETTINGS_FLAGS = ("waiters_can_bill", "packing_charge_enabled")
+_SETTINGS_FLAGS = ("waiters_can_bill", "packing_charge_enabled", "tokens_enabled")
+
+
+def _clean_token_max(value) -> tuple[int | None, str]:
+    """``token_max`` (takeaway-tokens.md): 0 = never restart, else 9..9999. Accepts a
+    JSON integer or a string of digits; never a boolean."""
+    from apps.core.models import Tenant
+
+    message = (
+        f"token_max must be 0 (never restart) or {Tenant.TOKEN_MAX_MIN} to "
+        f"{Tenant.TOKEN_MAX_MAX}"
+    )
+    if isinstance(value, bool):
+        return None, message
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value.strip())
+    if not isinstance(value, int):
+        return None, message
+    if value != 0 and not Tenant.TOKEN_MAX_MIN <= value <= Tenant.TOKEN_MAX_MAX:
+        return None, message
+    return value, ""
+
+
+# Number shop settings PATCHed on /tenant/settings/: key → cleaner returning
+# ``(value, error message)``. Audited with the flags.
+_SETTINGS_NUMBERS = {"token_max": _clean_token_max}
+
+
+def _setting_str(value) -> str:
+    """Audit before/after value: "True"/"False" for switches, the number otherwise."""
+    return str(bool(value)) if isinstance(value, bool) else str(value)
 
 
 def _settings_payload(tenant) -> dict:
-    """waiters_can_bill, packing_charge_enabled + shop legal profile (shop-profile.md) +
-    form options."""
+    """waiters_can_bill, packing_charge_enabled, tokens_enabled / token_max + shop legal
+    profile (shop-profile.md) + form options."""
     from apps.core.gst import GST_STATES
     from apps.core.models import Tenant
     from apps.core.shop_profile import REGIME_HELP, tenant_profile_dict
@@ -180,6 +229,9 @@ def _settings_payload(tenant) -> dict:
         "waiters_can_bill": bool(tenant.waiters_can_bill),
         # packing-charge.md: per-item packing on parcel bills (new bills only).
         "packing_charge_enabled": bool(tenant.packing_charge_enabled),
+        # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
+        "tokens_enabled": bool(tenant.tokens_enabled),
+        "token_max": int(tenant.token_max),
         **tenant_profile_dict(tenant),
         "options": {
             "tax_regimes": [

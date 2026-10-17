@@ -143,6 +143,15 @@ export type Order = {
    * with `POST /orders/<id>/parcel/`. Missing on an older API → use `isParcelOrder()`.
    */
   is_parcel?: boolean;
+  /**
+   * Daily takeaway token (takeaway-tokens.md): set on every takeaway when the shop uses tokens.
+   * Kept (history) if the order moves onto a table. Missing on an older API → null.
+   */
+  token_number?: number | null;
+  /** Business date (YYYY-MM-DD) the number belongs to. */
+  token_business_date?: string | null;
+  /** "Token 23", or "" for dine-in / tokens off / moved to a table: the show-or-hide switch. */
+  token_label?: string;
 };
 
 export type InvoicePayment = {

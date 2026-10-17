@@ -74,6 +74,8 @@ DUPLICATE. Net: at most one original is ever issued.
 {
   order_number: string
   table_label: string                 # "Takeaway" when no table
+  token_number: int | null            # takeaway token while the order has no table (takeaway-tokens.md)
+  token_label: string                 # "Token 23" | "" — agent ≥ 0.5.0 prints TOKEN 23 at the top
   kot_type: "new" | "addon" | "cancel"  # addon = order already went to the kitchen
   is_addon: bool                      # kot_type == "addon"
   kot_seq: int                        # 1, 2, 3 … per order (all KOTs incl. cancel)
@@ -101,6 +103,8 @@ DUPLICATE. Net: at most one original is ever issued.
 {
   order_number: string                 # the ticket the kitchen is cooking from
   from_table: string, to_table: string # labels ("T3" → "T5", "T4+T3" → "T6", "Takeaway" → "T5")
+  token_number: int | null, token_label: string  # token of the ticket the lines are on now,
+                                       # only while it has no table (takeaway-tokens.md)
   sent_at: ISO datetime, sent_at_local: "07:45 PM"
   station_code: string, station_name: string   # "" when the shop has no stations
   lines: Array<{ name, quantity ("2"), seat, kitchen_note (max 80 — kitchen-notes.md), modifiers: string[] (max 12 × 40) }>

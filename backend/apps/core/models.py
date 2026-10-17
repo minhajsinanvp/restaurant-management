@@ -67,6 +67,11 @@ class Tenant(models.Model):
     # Per-item packing charge on parcel bills (packing-charge.md; shop setting, default off).
     # Read when a bill is made / its parcel flag changes. db_default for rolling deploys.
     packing_charge_enabled = models.BooleanField(default=False, db_default=False)
+    # Daily takeaway token numbers (takeaway-tokens.md; shop setting, default on).
+    # ``token_max``: restart at 1 after this number the same business day; 0 = never
+    # (else TOKEN_MAX_MIN..TOKEN_MAX_MAX). db_default for rolling deploys.
+    tokens_enabled = models.BooleanField(default=True, db_default=True)
+    token_max = models.PositiveIntegerField(default=999, db_default=999)
     # Seconds a job stays eligible for agent poll before auto-fail (shop setting).
     print_job_timeout_seconds = models.PositiveIntegerField(default=15)
     # Shop developer token for print-agent poll/ack/heartbeat — not staff DRF Token.
@@ -99,8 +104,18 @@ class Tenant(models.Model):
     upi_payee_name = models.CharField(max_length=128, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    #: ``token_max`` bounds (takeaway-tokens.md): 0 = no wrap, else 9..9999.
+    TOKEN_MAX_MIN = 9
+    TOKEN_MAX_MAX = 9999
+
     class Meta:
         ordering = ["slug"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(token_max=0) | models.Q(token_max__gte=9, token_max__lte=9999),
+                name="core_tenant_token_max_range",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.slug

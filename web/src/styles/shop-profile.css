@@ -134,3 +134,35 @@
   flex-direction: column;
   min-width: 0;
 }
+
+/* "Counter tokens" (takeaway-tokens.md): toggle + "Restart after" (token_max) with its own Save. */
+.sp-token-max {
+  margin-top: 0.85rem;
+}
+
+.sp-token-max .field {
+  margin-bottom: 0;
+}
+
+.sp-token-max__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.sp-token-max__row input {
+  flex: 0 1 8rem;
+  min-width: 0;
+  min-height: 48px;
+}
+
+.sp-token-max__row .btn {
+  min-height: 48px;
+  min-width: 6rem;
+}
+
+.sp-tokens > .sp-error,
+.sp-tokens > .sp-hint {
+  margin-top: 0.6rem;
+}

@@ -1,7 +1,7 @@
 """Pick USB → Bluetooth → network (WiFi :9100). Config stays in yaml."""
 from __future__ import annotations
 
-from meelmate_print.bluetooth_transport import BluetoothTransport, BluetoothTransportError
+from meelmate_print.bluetooth_transport import BluetoothTransportError, bluetooth_from_config
 from meelmate_print.config import AgentConfig
 from meelmate_print.network_transport import NetworkTransport, NetworkTransportError
 from meelmate_print.usb_transport import UsbTransport, UsbTransportError
@@ -76,21 +76,14 @@ class AutoTransport:
         except UsbTransportError as exc:
             errors.append(f"usb: {exc}")
 
-        port = self.cfg.bluetooth.port
+        bc = self.cfg.bluetooth
+        where = f"rfcomm {bc.address}" if bc.method == "rfcomm" else bc.port
         try:
-            bc = self.cfg.bluetooth
-            bt = BluetoothTransport(
-                port,
-                bc.baudrate,
-                address=bc.address,
-                settle_seconds=bc.settle_seconds,
-                drain_seconds=bc.drain_seconds,
-                force_reconnect=bc.force_reconnect,
-            )
+            bt = bluetooth_from_config(bc)
             bt.open()
             self._active = bt
             self._mode = "bluetooth"
-            print(f"  using Bluetooth ({port})")
+            print(f"  using Bluetooth ({where})")
             return
         except BluetoothTransportError as exc:
             errors.append(f"bluetooth: {exc}")

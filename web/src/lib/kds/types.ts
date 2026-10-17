@@ -20,4 +20,8 @@ export type Order = {
   table_label: string;
   lines: OrderLine[];
   created_at: string;
+  /** Daily takeaway token (takeaway-tokens.md); null / missing on dine-in or an older API. */
+  token_number?: number | null;
+  /** "Token 23", or "" when the card shows no token (dine-in, tokens off, moved to a table). */
+  token_label?: string;
 };

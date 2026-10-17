@@ -16,3 +16,7 @@ Order + KDS lifecycle. Types: `docs/v2/types/orders.md`.
   status lists to test against; `OrderTable` = tables joined into an order by a merge.
 - `/api/v1/orders/lines/<id>/note/` — kitchen note on a pending line; every note goes through
   `services.normalize_kitchen_note` (trim, collapse spaces, ≤ 80 — `docs/v2/types/kitchen-notes.md`)
+- Takeaway tokens (`docs/v2/types/takeaway-tokens.md`): `create_order` gives a takeaway a daily
+  `token_number` per (branch, business date) from `tokens.py` (`TokenSequence`, locked with
+  `select_for_update`; wraps at `Tenant.token_max`). `Order.token_label` is "" once the order
+  has a table. `GET /orders/?token=N` = today's active order with that token in this branch.

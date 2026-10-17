@@ -132,6 +132,53 @@ button {
   color: var(--prep);
 }
 
+/* Takeaway token (takeaway-tokens.md § Kitchen): small "Token" over a big number the pass
+   calls out; order number and label sit to the right, secondary. Dine-in cards unchanged. */
+.ticket-head--token {
+  align-items: flex-start;
+}
+
+.ticket-head .token {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.ticket-head .token-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ticket-head .token-num {
+  font-family: var(--font-display), sans-serif;
+  font-size: 3.4rem;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.ticket-head__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.2rem;
+  min-width: 0;
+  padding-top: 0.2rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.ticket-head__meta .num-secondary {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.2rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
 .line {
   display: flex;
   flex-direction: column;

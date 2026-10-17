@@ -36,7 +36,11 @@ def list_orders(
     no_table: bool | None = None,
     active: bool | None = None,
     branch: Branch | None = None,
+    token: int | None = None,
 ):
+    """``token``: that token on the current business date (takeaway-tokens.md), active
+    orders only, in ``branch`` (the request branch). An order shifted onto a table keeps
+    its number, so it is still found (its ``token_label`` is "")."""
     qs = with_order_relations(Order.objects.for_tenant(tenant))
     qs = scope_to_branch(qs, branch)
     if status:
@@ -45,8 +49,12 @@ def list_orders(
         qs = qs.filter(table__isnull=True)
     elif no_table is False:
         qs = qs.filter(table__isnull=False)
-    if active:
+    if active or token is not None:
         qs = qs.filter(status__in=ACTIVE_ORDER_STATUSES)
+    if token is not None:
+        from apps.orders.tokens import token_business_date
+
+        qs = qs.filter(token_number=token, token_business_date=token_business_date(tenant))
     return qs.order_by("-created_at")
 
 

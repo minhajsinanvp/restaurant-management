@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { CounterTokensPanel } from "@/components/admin/CounterTokensPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { isManagerRole } from "@/lib/roles";
@@ -412,6 +413,16 @@ export default function ShopProfilePage() {
             </p>
           ) : null}
         </section>
+      ) : null}
+
+      {/* Takeaway token numbers (takeaway-tokens.md); hidden on an older API without the setting. */}
+      {settings && typeof settings.tokens_enabled === "boolean" ? (
+        <CounterTokensPanel
+          settings={settings}
+          canEdit={canEdit}
+          save={(body) => api<ShopSettings>("/tenant/settings/", { method: "PATCH", body })}
+          onSaved={(saved) => setSettings((prev) => (prev ? { ...prev, ...saved } : prev))}
+        />
       ) : null}
     </AdminShell>
   );

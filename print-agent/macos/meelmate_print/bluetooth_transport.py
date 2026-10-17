@@ -21,6 +21,28 @@ class BluetoothTransportError(RuntimeError):
     pass
 
 
+def bluetooth_from_config(bc):
+    """``bluetooth:`` yaml block -> transport. ``method`` (0.5.1): ``file`` writes the cu
+    node (this module); ``rfcomm`` opens an IOBluetooth channel (rfcomm_transport)."""
+    method = (bc.method or "file").strip().lower()
+    if method == "rfcomm":
+        from meelmate_print.rfcomm_transport import RfcommTransport
+
+        return RfcommTransport(bc.address, channel=bc.channel, drain_seconds=bc.drain_seconds)
+    if method != "file":
+        raise BluetoothTransportError(
+            f"Unknown bluetooth.method {bc.method!r} (use file | rfcomm)"
+        )
+    return BluetoothTransport(
+        bc.port,
+        bc.baudrate,
+        address=bc.address,
+        settle_seconds=bc.settle_seconds,
+        drain_seconds=bc.drain_seconds,
+        force_reconnect=bc.force_reconnect,
+    )
+
+
 class BluetoothTransport:
     def __init__(
         self,

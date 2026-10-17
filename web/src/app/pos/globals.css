@@ -2525,3 +2525,95 @@ button {
     text-align: left;
   }
 }
+
+/* ---- Takeaway tokens (docs/v2/types/takeaway-tokens.md § POS UI) ---- */
+
+/* Ticket header: order number + "Token 23" badge, kept together when the head wraps. */
+.ticket-check__id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+}
+
+/* Large enough to read out across the counter; same height as the heading and Parcel chip. */
+.token-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0.15rem 0.85rem;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* Queued offline: no number yet — outlined so it never reads as a real token. */
+.token-badge.is-pending {
+  border-style: dashed;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 1.05rem;
+}
+
+/* Floor takeaway tile: "#23 · ORD-0091" lead; the token part is the big bit. */
+.table-tile .tile-token {
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.table-tile .tile-token__num {
+  font-family: var(--font-display), sans-serif;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.table-tile .tile-token__order {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* "Find token" above the takeaway strip: 48px input + button, numeric keyboard. */
+.token-finder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  max-width: 26rem;
+}
+
+.token-finder .field {
+  flex: 1 1 9rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.token-finder .field label {
+  color: var(--paper);
+}
+
+.token-finder .btn {
+  flex: 0 0 auto;
+  min-width: 5.5rem;
+}
+
+.token-finder__msg {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.token-finder__msg.is-error {
+  color: #ffb4a2;
+}

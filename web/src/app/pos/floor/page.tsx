@@ -9,6 +9,7 @@ import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
+import { TokenFinder } from "@/components/pos/TokenFinder";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/pos/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/pos/offline/pendingTables";
 import { floorJoin } from "@/lib/pos/tableMoves";
+import { shopUsesTokens, shownToken, tokenBadgeText, tokenTileParts } from "@/lib/pos/tokens";
 import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
 import { staffLabel } from "@/lib/staffLabel";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
@@ -74,6 +76,8 @@ export default function FloorPage() {
   >([]);
   const session = usePosSession();
   const [moduleDenied, setModuleDenied] = useState(false);
+  /** `GET /tenant/settings/` once per visit, for "Token on sync" on queued takeaways. */
+  const [tokenPrefs, setTokenPrefs] = useState<{ tokens_enabled?: boolean } | null>(null);
   /** Unsynced outbox jobs of this user → confirm before sign-out. */
   const [logoutWarn, setLogoutWarn] = useState<{ total: number; money: number } | null>(
     null,
@@ -101,6 +105,21 @@ export default function FloorPage() {
     };
   }, [session.ready, session.token]);
 
+  useEffect(() => {
+    if (!session.ready || !session.token) return;
+    let cancelled = false;
+    void api<{ tokens_enabled?: boolean }>("/tenant/settings/")
+      .then((prefs) => {
+        if (!cancelled) setTokenPrefs(prefs);
+      })
+      .catch(() => {
+        /* offline: queued takeaways assume the server default (tokens on) */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.ready, session.token]);
+
   const refreshPending = useCallback(async () => {
     const ids = await listPendingTableIds();
     setPendingIds(new Set(ids));
@@ -110,6 +129,9 @@ export default function FloorPage() {
     () => [...pendingIds].filter(isTakeawayPendingKey),
     [pendingIds],
   );
+  // "Token on sync" on queued takeaways; "Find token" once any open takeaway shows one.
+  const pendingTokenText = tokenBadgeText(null, { pending: true, tokensEnabled: shopUsesTokens(tokenPrefs) });
+  const takeawaysHaveTokens = useMemo(() => takeaways.some((o) => shownToken(o) !== null), [takeaways]);
 
   const load = useCallback(async () => {
     try {
@@ -587,6 +609,13 @@ export default function FloorPage() {
             >
               Takeaway
             </h2>
+            {takeawaysHaveTokens ? (
+              <TokenFinder
+                orders={takeaways}
+                onOpen={(orderId) => router.push(`/pos/ticket/${orderId}`)}
+                lookup={(token) => api<Order[]>(`/orders/?token=${token}`)}
+              />
+            ) : null}
             <div className="floor-grid">
               {pendingTakeawayKeys.map((key) => (
                 <div
@@ -597,22 +626,39 @@ export default function FloorPage() {
                 >
                   <div className="code">Takeaway</div>
                   <div style={{ fontWeight: 600 }}>Queued offline</div>
+                  {pendingTokenText ? <div className="muted">{pendingTokenText}</div> : null}
                   <div className="status">pending</div>
                 </div>
               ))}
-              {takeaways.map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  className="table-tile"
-                  data-status="occupied"
-                  onClick={() => router.push(`/pos/ticket/${o.id}`)}
-                >
-                  <div className="code">{o.table_label || "Takeaway"}</div>
-                  <div className="muted">{o.number}</div>
-                  <div className="status">{o.status}</div>
-                </button>
-              ))}
+              {takeaways.map((o) => {
+                // Lead with the token ("#23 · ORD-0091"); the label stays ("Takeaway", "Parcel · Ali").
+                const lead = tokenTileParts(o);
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    className="table-tile"
+                    data-status="occupied"
+                    onClick={() => router.push(`/pos/ticket/${o.id}`)}
+                  >
+                    {lead.token ? (
+                      <>
+                        <div className="tile-token">
+                          <span className="tile-token__num">{lead.token}</span>
+                          <span className="tile-token__order"> · {lead.order}</span>
+                        </div>
+                        <div className="muted">{o.table_label || "Takeaway"}</div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="code">{o.table_label || "Takeaway"}</div>
+                        <div className="muted">{o.number}</div>
+                      </>
+                    )}
+                    <div className="status">{o.status}</div>
+                  </button>
+                );
+              })}
             </div>
           </section>
         ) : null}

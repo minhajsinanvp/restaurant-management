@@ -11,7 +11,9 @@ class OrderLineInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ("number", "status", "table_label", "tenant", "invoice", "created_at")
+    list_display = (
+        "number", "status", "table_label", "token_number", "tenant", "invoice", "created_at"
+    )
     list_filter = ("status",)
     search_fields = ("number", "table_label")
     inlines = [OrderLineInline]

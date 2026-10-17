@@ -2,7 +2,8 @@
 
 Contracts: docs/v2/types/receipt.md (bill), credit-notes.md (credit note),
 day-close.md (Z / X report), print-jobs.md (KOT per station, drawer kick, job kinds),
-table-moves.md (table move slip), line-discounts.md (item discounts / complimentary).
+table-moves.md (table move slip), line-discounts.md (item discounts / complimentary),
+takeaway-tokens.md (``TOKEN 23`` on takeaway KOTs, move slips and bills).
 
 Rules:
 - Print only server values. Never compute tax or totals here.
@@ -215,6 +216,32 @@ def _modifier_lines(d: "Doc", row: dict, *, prices: bool, size: str = "n",
 # Item adjustments (agent 0.5.0, docs/v2/types/line-discounts.md): bill lines carry
 # ``discount: {type, value, reason, amount} | null``. Older servers send no key.
 _LINE_DISCOUNT_KINDS = ("nc", "percent", "fixed")
+
+
+def _token_text(p: dict) -> str:
+    """``TOKEN 23`` for a takeaway token (takeaway-tokens.md, agent 0.5.0), else "".
+
+    The server sends ``token_number`` (int | null) + ``token_label`` ("Token 23" | "").
+    An explicit empty ``token_label`` means "do not show" (dine-in, moved to a table)."""
+    label = p.get("token_label")
+    if label is not None and not _txt(label):
+        return ""
+    raw = p.get("token_number")
+    if raw is not None and not isinstance(raw, bool):
+        try:
+            number = int(str(raw).strip())
+        except (TypeError, ValueError):
+            number = 0
+        if number >= 1:
+            return f"TOKEN {number}"
+    return _txt(label).upper() if label else ""
+
+
+def _token_block(d: "Doc", p: dict) -> None:
+    """Double-size, bold, centred ``TOKEN 23`` (staff call it out; the guest keeps it)."""
+    token = _token_text(p)
+    if token:
+        d.text(token, align="c", bold=True, size="big")
 
 
 def _line_discount_row(row: dict) -> tuple[str, str, str] | None:
@@ -601,6 +628,7 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
     title = _txt(p.get("document_title"))
     if title:
         d.text(title, align="c", bold=True)
+    _token_block(d, p)  # 0.5.0: takeaway token, the guest keeps the bill to collect
 
     number = _txt(p.get("invoice_number"))
     provisional = bool(p.get("is_provisional")) or number.upper().startswith("OPEN-")
@@ -1008,8 +1036,9 @@ def resolve_kot_layout(kot_layout: Any, station_code: Any = "") -> dict:
 
 
 def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None = None) -> Doc:
-    """KOT: station header, banner (ADD-ON / CANCEL), order + KOT no, tall table, items +
-    qty, modifiers ("  + Name", 0.5.0), kitchen note ("  > note", ≤ 80 wrapped, 0.5.0).
+    """KOT: station header, ``TOKEN 23`` (takeaway, 0.5.0), banner (ADD-ON / CANCEL),
+    order + KOT no, tall table, items + qty, modifiers ("  + Name", 0.5.0), kitchen note
+    ("  > note", ≤ 80 wrapped, 0.5.0).
     ``layout`` = resolved per-station options (``resolve_kot_layout``)."""
     lay = layout or resolve_kot_layout(None)
     d = Doc(cols)
@@ -1017,6 +1046,7 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
     station = _txt(p.get("station_name"))
     if station and lay["show_station"]:
         d.text(station.upper(), align="c", bold=True, size="big")
+    _token_block(d, p)  # 0.5.0: "TOKEN 23" (takeaway-tokens.md)
     kot_type = _txt(p.get("kot_type")).lower()
     if kot_type == "cancel":
         d.banner("*** CANCEL KOT ***")
@@ -1031,7 +1061,12 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
     d.row(left, _txt(p.get("sent_at_local")))
 
     table = _txt(p.get("table_label")) or "Takeaway"
-    label = "TAKEAWAY" if table.lower() == "takeaway" else f"Table {table}"
+    if table.lower() == "takeaway":
+        label = "TAKEAWAY"
+    elif _token_text(p):
+        label = table  # a takeaway with its own label ("Parcel - Ali"), not a table
+    else:
+        label = f"Table {table}"
     d.text(label, align="c", size="tall")
     if p.get("order_type") and _txt(p.get("order_type")).lower() not in ("dine_in", "dine-in"):
         d.text(_txt(p.get("order_type")).replace("_", " ").upper(), align="c")
@@ -1092,6 +1127,7 @@ def build_kot_move(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict |
     station = _txt(p.get("station_name"))
     if station and lay["show_station"]:
         d.text(station.upper(), align="c", bold=True, size="big")
+    _token_block(d, p)  # 0.5.0: lines landed on a takeaway ticket with a token
     d.banner("** TABLE MOVE **")
     src = _txt(p.get("from_table")) or "Takeaway"
     dst = _txt(p.get("to_table")) or "Takeaway"

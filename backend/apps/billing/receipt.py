@@ -233,6 +233,9 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "timezone": tz_name,
         "table_label": order.table_label if order else "",
         "order_number": order.number if order else None,
+        # takeaway-tokens.md: "TOKEN 23" under the header while the order is takeaway.
+        "token_number": order.token_number if order is not None and order.shows_token else None,
+        "token_label": order.token_label if order is not None else "",
         "supplier": {
             "legal_name": supplier.get("legal_name") or tenant.name,
             "trade_name": supplier.get("trade_name") or tenant.name,

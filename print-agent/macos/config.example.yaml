@@ -39,6 +39,11 @@ usb:
   libusb_path: ""
 
 bluetooth:
+  # file = write to the /dev/cu.* node (default). rfcomm = IOBluetooth channel (agent 0.5.1);
+  # use it when the test page "prints" but the paper stays blank. Needs address + Bluetooth
+  # permission for Terminal (Privacy & Security -> Bluetooth).
+  method: file
+  channel: 0          # rfcomm only; 0 = look up the printer's serial channel
   port: /dev/cu.BlueToothPrinter
   baudrate: 9600
   address: ""

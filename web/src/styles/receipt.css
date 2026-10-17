@@ -157,6 +157,36 @@
   padding-left: 1.5mm;
 }
 
+/* Takeaway token under the header (takeaway-tokens.md): "TOKEN 23", big enough to call out. */
+.rcpt-token {
+  margin-top: 1.5mm;
+  padding: 1mm 0 1.2mm;
+  border: 2px solid #000;
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.rcpt-token-label {
+  font-size: 1.6em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.rcpt-token-num {
+  font-size: 2.6em;
+  letter-spacing: 0.04em;
+}
+
+.rcpt-58 .rcpt-token-label {
+  font-size: 1.45em;
+}
+
+.rcpt-58 .rcpt-token-num {
+  font-size: 2.3em;
+}
+
 /* Whole bill on the house. */
 .rcpt-nc {
   border: 2px solid #000;

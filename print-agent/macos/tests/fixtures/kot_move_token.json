@@ -1,0 +1,24 @@
+{
+ "kind": "kot_move",
+ "payload": {
+  "lines": [
+   {
+    "name": "Kerala fish curry",
+    "seat": "",
+    "quantity": "1",
+    "modifiers": [],
+    "kitchen_note": ""
+   }
+  ],
+  "sent_at": "2026-10-17T09:30:28.738276+00:00",
+  "to_table": "Takeaway",
+  "from_table": "10",
+  "token_label": "Token 2",
+  "order_number": "ORD-0094",
+  "station_code": "",
+  "station_name": "",
+  "token_number": 2,
+  "sent_at_local": "03:00 PM",
+  "to_order_number": "ORD-0095"
+ }
+}

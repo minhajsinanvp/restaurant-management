@@ -103,18 +103,35 @@ def orders(request):
         elif no_table_raw in ("0", "false", "no"):
             no_table = False
         active = active_raw in ("1", "true", "yes")
+        # ?token=23 — today's active order with that token, this branch (takeaway-tokens.md).
+        token_raw = (request.query_params.get("token") or "").strip()
+        token = None
+        if token_raw:
+            if not token_raw.isdecimal() or len(token_raw) > 9 or int(token_raw) < 1:
+                return Response(
+                    error_envelope(
+                        code="validation_error",
+                        message="token must be a whole number from 1",
+                        details={"token": "token must be a whole number from 1"},
+                        request_id=rid,
+                    ),
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            token = int(token_raw)
         qs = selectors.list_orders(
             tenant,
             status=request.query_params.get("status"),
             no_table=no_table,
             active=active,
             branch=getattr(request, "branch", None),
+            token=token,
         )
         # Opt-in ?limit=&offset=; history (not active=1) is capped (api-envelope.md).
         from apps.core.pagination import PaginationError, paginate
 
+        uncapped = active or token is not None
         try:
-            rows, page = paginate(qs, request.query_params, cap=None if active else selectors.ORDERS_HISTORY_CAP)
+            rows, page = paginate(qs, request.query_params, cap=None if uncapped else selectors.ORDERS_HISTORY_CAP)
         except PaginationError as exc:
             return Response(
                 error_envelope(code="validation_error", message=str(exc), request_id=rid),

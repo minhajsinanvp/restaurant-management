@@ -1006,3 +1006,24 @@ Contract: `types/packing-charge.md`.
 - [WORKAROUND] Editing model files in place can crash the shared dev `api` (gunicorn auto-reload) when an edit leaves an import broken — restart `docker compose up -d api` and migrate straight away.
 
 Verification (lead, browser pane hidden → live API from the logged-in POS page + rendered pages): backend 597 tests OK (all gates), print agent 69 OK, web lint 0 / typecheck / 400 unit tests. Packing turned on for democafe for the test (restored off): ORD-0089 takeaway `is_parcel` true; ticket shows the pressed Parcel chip, Items ₹490 / Packing charge +₹20 / Subtotal ₹510; bill: biryani line packing 20 → taxable 460, tax 23.00, coconut 50 / 2.50, total ₹536 (+0.50); Parcel off on the open bill → ₹515, back on → ₹536; closed 2627-0054, receipt shows "Packing charge ₹20.00" before taxable value.
+
+## 2026-10-17 — Phase 3 #1 slice 6: takeaway tokens (BE + FE agents in parallel)
+
+Contract: `types/takeaway-tokens.md`. The pilot runs as a counter shop, so the call-out number matters.
+
+- [DECISION] Every takeaway order gets `token_number` at create, per (tenant, branch, business date) — business date = `business_date_for(tenant, now)` (same cut-off as day close). Wraps at `Tenant.token_max` (default 999, 0 = never; DB check 0 or 9..9999); `tokens_enabled` default on. Not a fiscal series: gaps fine, no edit endpoint. Dine-in never; a takeaway shifted onto a table keeps the number but `token_label` becomes "".
+- [CODE_FACT] `orders.TokenSequence` is locked (savepoint create + `select_for_update`, like `fiscal.DocumentSequence`) **before** `_next_order_number`, so takeaway creates on a branch serialise — which also ends the old duplicate `ORD-` number `IntegrityError` race — and `client_uuid` is re-checked after the lock (offline replays never take a second token).
+- [CODE_FACT] `printjobs.services.token_payload(order)` feeds KOT / ADD-ON / CANCEL / `kot_move`; receipts carry `token_number` / `token_label`. Agent 0.5.0 prints `TOKEN n` double size after the station header on KOT-family slips and after the title on bills. Parsing digits uses `str.isdecimal()` (`"²".isdigit()` is true but `int("²")` raises).
+- [CODE_FACT] Web: `lib/pos/tokens.ts#shownToken` is the single show rule (label, positive int, no table) for POS, KDS and receipts. An offline-created takeaway has no ticket page until it syncs (it's a `pendingTables` row), so "Token on sync" shows on the floor's queued tile; contract updated. Floor "Find token" searches the strip first, then `GET /orders/?token=N`. KDS new-order announcement now starts with the token.
+
+Verification (lead, browser pane hidden → live API from the logged-in POS page + rendered pages): backend 618 tests OK (all gates), print agent 76 OK, web lint 0 / typecheck / 436 unit tests. Takeaways got Token 1 and 2; a `client_uuid` replay returned the same order + token; dine-in got none; `?token=2` → ORD-0094. Floor tile "#2 · ORD-0094 | Parcel · Ali" + Find token box; ticket badge "Token 2"; KOT rendered by agent 0.5.0 with `T O K E N   2` on top; KDS card "TOKEN | 2 | ORD-0094"; bill 2627-0055 receipt shows "TOKEN 2" under the header. Test orders 0093/0095 cancelled, 0094 billed.
+
+## 2026-10-17 — Print agent 0.5.1: Bluetooth `method: rfcomm` (IOBluetooth)
+
+Contract: `types/print-agent.md` § Bluetooth pairing → `method: rfcomm`.
+
+- [WORKAROUND] On this macOS (Darwin 27) a generic "BlueTooth Printer" (SPP, PIN **1234** — `0000` fails) printed **nothing** through `/dev/cu.BlueToothPrinter` while `blueutil --is-connected` was `1`: raw `open('wb')` and pyserial both "wrote" every byte and the agent acked `printed`. Opening the SPP channel directly with IOBluetooth (`openRFCOMMChannelSync` → `writeSync` in MTU chunks) printed first time. New `bluetooth.method: rfcomm` (`rfcomm_transport.py`); `file` stays the default, so existing installs are unchanged.
+- [CODE_FACT] The printer's SDP record moved its RFCOMM channel 2 → 1 between connections, so the channel is looked up from `device.services()` on every job (`bluetooth.channel` pins it). Every step returns an IOReturn: connect / channel open / write failures now **fail the job** instead of acking a blank slip.
+- [CODE_FACT] IOBluetooth needs Bluetooth TCC permission for the *responsible* process. The Claude Code app has none (blueutil exits 134, SIGABRT); Terminal.app asks once and then works, so `rfcomm` shops run the agent from Terminal with `.venv-brew` (Python ≥ 3.10 — pyobjc 12 has no 3.9 wheels). Not yet: `MeelMate Print.app` (LaunchAgent binary, `--transport usb` hard-coded) bundles neither IOBluetooth nor a Bluetooth usage string.
+
+Verification: print agent 95 tests OK (21 new, fake IOBluetooth backend). On hardware: agent 0.5.1 `--test-page` over rfcomm printed "MEELMATE / BT TEST OK"; agent online against the live API with `method: rfcomm`.

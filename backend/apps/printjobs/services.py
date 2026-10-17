@@ -225,6 +225,15 @@ def _kot_note(line: OrderLine) -> str:
     return (getattr(line, "kitchen_note", "") or "")[:KITCHEN_NOTE_MAX]
 
 
+def token_payload(order: Order | None) -> dict:
+    """``token_number`` / ``token_label`` for KOT-family, move and bill payloads
+    (takeaway-tokens.md): set only while the order is takeaway (no table); an order shifted
+    onto a table prints no token. Agent ≥ 0.5.0 prints ``TOKEN 23`` in double size."""
+    if order is None or not order.shows_token:
+        return {"token_number": None, "token_label": ""}
+    return {"token_number": int(order.token_number), "token_label": order.token_label}
+
+
 def enqueue_kot_jobs(
     *,
     tenant: Tenant,
@@ -278,6 +287,7 @@ def enqueue_kot_jobs(
         payload = {
             "order_number": order.number,
             "table_label": order.table_label or "Takeaway",
+            **token_payload(order),
             "kot_type": this_type,
             "is_addon": this_type == KOT_ADDON,
             "kot_seq": station_prior.count() + 1,
@@ -385,6 +395,8 @@ def enqueue_kot_move_jobs(
             "order_number": number,
             "from_table": from_table,
             "to_table": to_table,
+            # The order the lines are on now: no token once it sits at a table.
+            **token_payload(order),
             "sent_at": now,
             "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
             "station_code": station.code if station else "",

@@ -117,6 +117,24 @@ def create_order(
     branch = branch or (table.branch if table else None) or ensure_default_branch(
         tenant=tenant
     )
+    token = None
+    if table is None and getattr(tenant, "tokens_enabled", False):
+        # takeaway-tokens.md: lock the branch's counter for today's business date first,
+        # so takeaway creates on this branch run one at a time (the number below is then
+        # computed after any concurrent create committed).
+        from apps.orders import tokens
+
+        seq = tokens.lock_token_sequence(
+            tenant=tenant,
+            branch=branch,
+            business_date=tokens.token_business_date(tenant, timezone.now()),
+        )
+        if client_uuid:
+            # A concurrent replay of the same ticket may have committed while we waited.
+            existing = Order.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
+            if existing:
+                return existing
+        token = tokens.take_token(seq, token_max=int(tenant.token_max or 0))
     return Order.objects.create(
         tenant=tenant,
         branch=branch,
@@ -128,6 +146,8 @@ def create_order(
         status=Order.Status.OPEN,
         # packing-charge.md: takeaway (no table) is a parcel by default; dine-in is not.
         is_parcel=table is None,
+        token_number=token.number if token else None,
+        token_business_date=token.business_date if token else None,
     )
 
 

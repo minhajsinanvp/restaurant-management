@@ -7,6 +7,7 @@ import { isPricedModifier, lineModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
 import { receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
 import { hasPacking, invoicePacking } from "@/lib/pos/packing";
+import { shownToken } from "@/lib/pos/tokens";
 import { formatAmount, type Receipt } from "@/lib/receipt";
 
 import "@/styles/receipt.css";
@@ -38,6 +39,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
   const noCharge = Number(r.no_charge_amount || 0);
   const packing = invoicePacking(r);
   const roundOff = Number(r.round_off || 0);
+  const token = shownToken(r);
 
   return (
     <article className={`rcpt rcpt-${paper}`} aria-label={r.is_provisional ? r.document_title : `${r.document_title} ${r.invoice_number}`}>
@@ -61,6 +63,13 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
         {r.supplier.phone ? <p>Ph: {r.supplier.phone}</p> : null}
         {r.supplier.gstin ? <p className="rcpt-strong">GSTIN: {r.supplier.gstin}</p> : null}
       </header>
+
+      {/* Takeaway token (takeaway-tokens.md): the guest keeps the bill to collect the order. */}
+      {token !== null ? (
+        <div className="rcpt-token">
+          <span className="rcpt-token-label">Token</span> <span className="rcpt-token-num">{token}</span>
+        </div>
+      ) : null}
 
       <div className="rcpt-title">{r.document_title}</div>
       {r.is_no_charge ? <div className="rcpt-nc">COMPLIMENTARY — NO CHARGE</div> : null}

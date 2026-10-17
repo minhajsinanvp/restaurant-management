@@ -36,6 +36,8 @@ class TenantSerializer(serializers.ModelSerializer):
             "print_job_timeout_seconds",
             "waiters_can_bill",
             "packing_charge_enabled",  # packing-charge.md (POS shows the Parcel chip)
+            "tokens_enabled",  # takeaway-tokens.md
+            "token_max",
             "trial_ends_at",
             "created_at",
         )

@@ -12,6 +12,7 @@ import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { isOrderMerged } from "@/lib/orderStatus";
+import { shownToken } from "@/lib/pos/tokens";
 import { isManagerRole } from "@/lib/roles";
 import { staffLabel } from "@/lib/staffLabel";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
@@ -52,7 +53,10 @@ export default function BoardPage() {
       setError(null);
       processAlerts(data, (id) => {
         const o = data.find((x) => x.id === id);
-        return o ? `${o.number}${o.table_label ? ` · ${o.table_label}` : ""}` : "";
+        if (!o) return "";
+        // Counter shops call the token, so say it first (takeaway-tokens.md).
+        const token = shownToken(o);
+        return `${token ? `Token ${token} · ` : ""}${o.number}${o.table_label ? ` · ${o.table_label}` : ""}`;
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {

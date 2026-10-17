@@ -20,6 +20,7 @@ import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
+import { TokenBadge } from "@/components/pos/TokenBadge";
 import { nameWithModifiers } from "@/lib/lineModifiers";
 import { addMoney, formatCurrency } from "@/lib/money";
 import { isOrderActive, isOrderClosed, isOrderMerged } from "@/lib/orderStatus";
@@ -1569,9 +1570,12 @@ export default function TicketPage() {
 
           <section className="panel ticket-check" id="ticket-check" aria-labelledby="ticket-check-title">
             <div className="ticket-check__head">
-              <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
-                {order?.number || "Ticket"}
-              </h2>
+              <div className="ticket-check__id">
+                <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
+                  {order?.number || "Ticket"}
+                </h2>
+                <TokenBadge order={order} />
+              </div>
               {order && packingOn && isOrderActive(order.status) ? (
                 <ParcelToggle
                   order={order}

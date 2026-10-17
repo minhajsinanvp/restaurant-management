@@ -57,6 +57,10 @@ export type Receipt = {
   timezone: string;
   table_label: string;
   order_number: string | null;
+  /** Takeaway token (takeaway-tokens.md) → large "TOKEN 23" block. Missing on an older API. */
+  token_number?: number | null;
+  /** "Token 23", or "" when the bill shows no token. */
+  token_label?: string;
   supplier: {
     legal_name: string;
     trade_name: string;

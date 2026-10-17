@@ -140,6 +140,23 @@ kot_layout:            # per station; "default" applies to all
   discount, packing 25.00) and `z_report_packing.json` — real democafe payloads generated in a
   rolled-back transaction.
 
+## Takeaway tokens (agent 0.5.0, 2026-10-17)
+
+- KOT / ADD-ON / CANCEL and `kot_move` payloads carry `token_number` (int | null) and
+  `token_label` ("Token 23" | ""), set only while the order is takeaway (takeaway-tokens.md).
+  The agent prints `TOKEN 23` double size, bold, centred at the top of the slip: right after
+  the station header (when shown), before the ADD-ON / CANCEL / TABLE MOVE banner. On a move
+  slip it is the token of the ticket the lines are on now (none once it sits at a table).
+- Bill payload carries the same keys (from the linked order): `TOKEN 23` under the header,
+  right after the document title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), before the number.
+- An explicit `token_label: ""` hides it (dine-in, or a takeaway shifted onto a table). A KOT
+  with a token and a custom takeaway label prints the label as-is (`Parcel - Ali`), not
+  `Table Parcel - Ali`.
+- Older agents ignore the keys (the KOT still says TAKEAWAY); shops using tokens should run
+  ≥ 0.5.0 so the kitchen and the guest see the number.
+- Fixtures `kot_token.json`, `bill_token.json`, `kot_move_token.json` (real democafe payloads,
+  generated in a rolled-back transaction).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -148,11 +165,11 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 
 | Job kind | Layout |
 |---|---|
-| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", "Packing charge" (0.5.0, when > 0), taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
+| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), `TOKEN 23` (takeaway, double size — 0.5.0), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", "Packing charge" (0.5.0, when > 0), taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
 | `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales (bill / item discounts, complimentary, packing charge when > 0 — 0.5.0), GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
-| `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note `  > note` (≤ 80 wrapped, item size — 0.5.0; `show_notes`), reason; `copies` 1–3 |
-| `kot_move` | station header, `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers + kitchen note, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
+| `kot` | station header (double size, e.g. `BAR`; `show_station`), `TOKEN 23` (takeaway, double size — 0.5.0), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note `  > note` (≤ 80 wrapped, item size — 0.5.0; `show_notes`), reason; `copies` 1–3 |
+| `kot_move` | station header, `TOKEN 23` (lines now on a takeaway ticket — 0.5.0), `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers + kitchen note, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
 | `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
 
 - **Columns:** 58 mm = 32, 80 mm = 48 (`paper:` in config; `cols:` overrides, e.g. 42).
@@ -233,6 +250,30 @@ Same idea as jubail Linux (`rfcomm bind` → raw write to `/dev/rfcomm0`), adapt
 **Ghost write:** `/dev/cu.*` can accept `write()` while unlinked. Agent requires `blueutil --is-connected == 1` when address is set.
 
 Paper blank with `linked=True`: flip thermal roll; or use USB / WiFi `:9100`.
+
+#### `method: rfcomm` (agent 0.5.1) — when `/dev/cu.*` prints nothing
+
+On recent macOS the cu node can swallow every byte even while `blueutil --is-connected`
+is `1` (seen 2026-10-17 on a generic "BlueTooth Printer": ACL link up, nothing printed,
+job acked `printed`). `method: rfcomm` skips the cu node and opens the printer's SPP
+(RFCOMM) channel through IOBluetooth: connect → SDP lookup (or `channel`) → open channel →
+`writeSync` in MTU chunks → close. Every step returns a status, so a dead link **fails the
+job** instead of acking a blank slip.
+
+```yaml
+bluetooth:
+  method: rfcomm              # file (default, cu node) | rfcomm (IOBluetooth)
+  address: "66:32:D8:85:FB:52"  # required for rfcomm (blueutil --paired)
+  channel: 0                  # RFCOMM channel; 0 = look it up via SDP
+  drain_seconds: 1.0          # wait after the last chunk before closing
+```
+
+- Needs `pyobjc-framework-IOBluetooth` (Python ≥ 3.10; in `requirements.txt`) and
+  **Bluetooth permission for the process that runs the agent** (System Settings → Privacy &
+  Security → Bluetooth). Without permission macOS aborts the process (exit 134), so it is
+  opt-in; `file` stays the default. `port` / `force_reconnect` / `settle_seconds` are ignored.
+- Not yet: the bundled `MeelMate Print.app` (LaunchAgent binary) does not ship IOBluetooth or
+  a Bluetooth usage string — run `rfcomm` shops from Terminal with `.venv-brew`.
 
 ### WiFi / LAN (jubail `:9100`)
 

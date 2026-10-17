@@ -1,0 +1,43 @@
+{
+ "kind": "kot",
+ "payload": {
+  "lines": [
+   {
+    "name": "Chicken Biryani",
+    "seat": "",
+    "quantity": "2",
+    "cancelled": false,
+    "modifiers": [],
+    "kitchen_note": ""
+   },
+   {
+    "name": "Parippu vada",
+    "seat": "",
+    "quantity": "3",
+    "cancelled": false,
+    "modifiers": [],
+    "kitchen_note": "Extra crispy"
+   },
+   {
+    "name": "Lime soda",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "modifiers": [],
+    "kitchen_note": ""
+   }
+  ],
+  "reason": "",
+  "kot_seq": 1,
+  "sent_at": "2026-10-17T09:30:28.238866+00:00",
+  "is_addon": false,
+  "kot_type": "new",
+  "table_label": "Takeaway",
+  "token_label": "Token 1",
+  "order_number": "ORD-0093",
+  "station_code": "",
+  "station_name": "",
+  "token_number": 1,
+  "sent_at_local": "03:00 PM"
+ }
+}

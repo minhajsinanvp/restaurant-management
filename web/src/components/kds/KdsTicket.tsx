@@ -2,6 +2,7 @@
 
 import type { Order, OrderLine } from "@/lib/kds/types";
 import { lineModifierNames } from "@/lib/lineModifiers";
+import { shownToken } from "@/lib/pos/tokens";
 import { kdsStatusLabel, nextKdsStatus, recallKdsStatus } from "@/lib/ui/kdsFlow";
 
 /**
@@ -34,14 +35,28 @@ export function KdsTicket({
   onRecall: (line: OrderLine) => void;
 }) {
   const headingId = `kds-ticket-${order.id}`;
+  // Takeaway token (takeaway-tokens.md § Kitchen): the number is the card title, order number second.
+  const token = shownToken(order);
   return (
     <article className={`ticket${isNew ? " is-new" : ""}`} aria-labelledby={headingId}>
-      <div className="ticket-head">
-        <h2 className="num" id={headingId}>
-          {order.number}
-        </h2>
-        <span className="table">{order.table_label || "—"}</span>
-      </div>
+      {token !== null ? (
+        <div className="ticket-head ticket-head--token">
+          <h2 className="token" id={headingId}>
+            <span className="token-label">Token</span> <span className="token-num">{token}</span>
+          </h2>
+          <div className="ticket-head__meta">
+            <span className="num-secondary">{order.number}</span>
+            <span className="table">{order.table_label || "Takeaway"}</span>
+          </div>
+        </div>
+      ) : (
+        <div className="ticket-head">
+          <h2 className="num" id={headingId}>
+            {order.number}
+          </h2>
+          <span className="table">{order.table_label || "—"}</span>
+        </div>
+      )}
       <div className="ticket-sub">
         {isNew ? <span className="kds-badge is-new">New</span> : null}
         {/* A pay-first bill can close before the food is ready; keep the ticket. */}

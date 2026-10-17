@@ -46,6 +46,8 @@ Receipt {
   issued_at_local: "14-10-2026 07:45 PM"   # tenant timezone
   timezone
   table_label, order_number
+  token_number: int | null, token_label: string   # takeaway-tokens.md: from the linked order while it
+                                  # has no table ("Token 23"), else null / ""; print a large TOKEN block under the header
   supplier: { legal_name, trade_name, branch_name, gstin, fssai_license, address_lines[], state_code, state_name, phone, tax_regime }
   buyer: { name, gstin, address, phone } | null        # B2B / named customer
   place_of_supply: { state_code, state_name } | null
@@ -95,4 +97,5 @@ Receipt {
 TOTAL, words, payments, UPI QR (native ESC/POS `GS ( k`, with the VPA as text fallback),
 legend, reverse charge, FSSAI, footer. Payloads without the new keys print the legacy layout.
 Agent 0.5.0 also prints item adjustments under the line, "Item discounts" / "Complimentary"
-totals rows and the `COMPLIMENTARY - NO CHARGE` banner (line-discounts.md).
+totals rows and the `COMPLIMENTARY - NO CHARGE` banner (line-discounts.md), and a double-size
+`TOKEN 23` under the document title for takeaway bills (takeaway-tokens.md).

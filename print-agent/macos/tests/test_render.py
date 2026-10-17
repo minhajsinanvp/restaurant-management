@@ -6,7 +6,8 @@ Fixtures in tests/fixtures/ are real payloads from the democafe dev shop
 (billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue,
 table move slips from orders.table_moves, item discounts / complimentary bills and the
 Z report with their totals, a KOT with long kitchen notes, a parcel bill with packing
-charges and its Z report — generated in a rolled-back transaction).
+charges and its Z report, a takeaway KOT / bill / move slip with a token — generated in a
+rolled-back transaction).
 """
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ ALL = [
     "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
     "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
     "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
-    "bill_packing", "z_report_packing",
+    "bill_packing", "z_report_packing", "kot_token", "bill_token", "kot_move_token",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -770,6 +771,98 @@ class TableMoveTests(unittest.TestCase):
             tmp.unlink(missing_ok=True)
 
 
+class TokenTests(unittest.TestCase):
+    """Agent 0.5.0 — takeaway-tokens.md: ``TOKEN 23`` (double size, bold, centred) at the
+    top of KOT / ADD-ON / CANCEL / move slips and under the bill header."""
+
+    def _texts(self, doc):
+        return [op for op in doc.ops if op[0] == "text"]
+
+    def test_kot_starts_with_the_token(self):
+        doc = build_job(job("kot_token"))
+        first = self._texts(doc)[0]
+        self.assertEqual(first[1:], ("TOKEN 1", "c", True, "big"))
+        lines = text(job("kot_token")).splitlines()
+        self.assertEqual(lines[0].strip(), "T O K E N   1")
+        self.assertTrue(lines[1].startswith("Kot No ORD-0093"))
+        self.assertEqual(lines[2].strip(), "TAKEAWAY")  # table label kept under it
+        self.assertIn(b"\x1b\x61\x01\x1b\x45\x01\x1d\x21\x11TOKEN 1\n", render_job(job("kot_token")))
+
+    def test_station_header_then_token_then_banner(self):
+        for kot_type, banner in (("addon", "** ADD-ON **"), ("cancel", "*** CANCEL KOT ***")):
+            with self.subTest(kot_type=kot_type):
+                j = copy.deepcopy(job("kot_token"))
+                j["payload"].update(kot_type=kot_type, is_addon=kot_type == "addon",
+                                    station_name="Kitchen", station_code="kitchen")
+                texts = [op[1] for op in self._texts(build_job(j))]
+                self.assertEqual(texts[:3], ["KITCHEN", "TOKEN 1", banner])
+                layout = {"kitchen": {"show_station": False}}
+                texts = [op[1] for op in self._texts(build_job(j, kot_layout=layout))]
+                self.assertEqual(texts[:2], ["TOKEN 1", banner])
+
+    def test_move_slip_shows_the_token_of_the_ticket(self):
+        texts = [op for op in self._texts(build_job(job("kot_move_token")))]
+        self.assertEqual(texts[0][1:], ("TOKEN 2", "c", True, "big"))
+        self.assertEqual(texts[1][1], "** TABLE MOVE **")
+        t = text(job("kot_move_token"))
+        self.assertIn("Now on ORD-0095", t)
+        self.assertIn("Deliver to Takeaway", t)
+
+    def test_bill_token_under_the_header(self):
+        for cols in (COLS_58, COLS_80):
+            with self.subTest(cols=cols):
+                lines = text(job("bill_token"), cols=cols).splitlines()
+                i = next(n for n, ln in enumerate(lines) if ln.strip() == "TAX INVOICE")
+                self.assertEqual(lines[i + 1].strip(), "T O K E N   1")
+                self.assertTrue(lines[i + 2].startswith("Invoice No:"))
+                self.assertEqual(sum("T O K E N" in ln for ln in lines), 1)
+        big = [op for op in self._texts(build_job(job("bill_token"))) if op[1] == "TOKEN 1"]
+        self.assertEqual([op[1:] for op in big], [("TOKEN 1", "c", True, "big")])
+
+    def test_no_token_without_one(self):
+        for name in ("kot_new", "kot_bar", "kot_notes", "kot_move", "kot_move_bar",
+                     "bill_gst", "bill_packing", "bill_no_charge", "bill_line_discounts"):
+            with self.subTest(name=name):  # older payloads / dine-in: unchanged
+                self.assertNotIn("T O K E N", text(job(name)))
+        for name in ("kot_token", "bill_token", "kot_move_token"):
+            with self.subTest(name=name, hidden=True):
+                j = copy.deepcopy(job(name))
+                j["payload"]["token_label"] = ""  # server: moved to a table → hidden
+                self.assertNotIn("T O K E N", text(j))
+                j["payload"].update(token_number=None, token_label=None)
+                self.assertNotIn("T O K E N", text(j))
+        j = copy.deepcopy(job("kot_token"))
+        j["payload"]["token_label"] = ""
+        self.assertEqual(text(j).splitlines()[0][:6], "Kot No")
+
+    def test_odd_values_and_widths(self):
+        def first_big(payload_update):
+            j = copy.deepcopy(job("kot_token"))
+            j["payload"].update(payload_update)
+            big = [op[1] for op in self._texts(build_job(j)) if op[4] == "big"]
+            return big[0] if big else ""
+
+        self.assertEqual(first_big({"token_number": "23", "token_label": "Token 23"}), "TOKEN 23")
+        self.assertEqual(first_big({"token_number": True, "token_label": None}), "")
+        self.assertEqual(first_big({"token_number": 0, "token_label": None}), "")
+        self.assertEqual(first_big({"token_number": "abc", "token_label": "Token 7"}), "TOKEN 7")
+        self.assertEqual(first_big({"token_number": 9999}), "TOKEN 9999")  # no label key
+        for name in ("kot_token", "bill_token", "kot_move_token"):
+            j = copy.deepcopy(job(name))
+            j["payload"].update(token_number=123456789, token_label="Token 123456789")
+            for cols in (COLS_58, COLS_80):
+                with self.subTest(name=name, cols=cols):
+                    assert_fits(self, build_job(j, cols=cols))
+
+    def test_custom_takeaway_label_is_not_a_table(self):
+        j = copy.deepcopy(job("kot_token"))
+        j["payload"]["table_label"] = "Parcel · Ali"
+        lines = text(j).splitlines()
+        self.assertEqual(lines[2].strip(), "Parcel - Ali")
+        j["payload"]["token_label"] = ""  # no token: legacy wording
+        self.assertIn("Table Parcel - Ali", text(j))
+
+
 class AgentConfigTests(unittest.TestCase):
     def _cfg(self, body: str):
         try:
@@ -816,7 +909,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "0.5.0")
+        self.assertEqual(AGENT_VERSION, "0.5.1")
 
 
 class PreviewCliTests(unittest.TestCase):

@@ -22,6 +22,8 @@ Order {
   client_uuid: UUID | null    # offline idempotency
   notes: string
   is_parcel: bool             # packing-charge.md; default true for takeaway
+  token_number: int | null    # takeaway-tokens.md; daily per branch
+  token_label: string         # "Token 23" or ""
   invoice_id: UUID | null     # set when billed
   created_at / updated_at
 }

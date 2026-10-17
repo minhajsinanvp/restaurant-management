@@ -35,6 +35,13 @@ export type ShopSettings = ShopProfile & {
    * missing on an older API (the admin toggle stays hidden then).
    */
   packing_charge_enabled?: boolean;
+  /**
+   * Daily token numbers on takeaway orders (takeaway-tokens.md). Default true; missing on an
+   * older API (the admin "Counter tokens" panel stays hidden then).
+   */
+  tokens_enabled?: boolean;
+  /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
+  token_max?: number;
   options: {
     tax_regimes: { value: TaxRegime; label: string; help: string }[];
     states: { code: string; name: string }[];

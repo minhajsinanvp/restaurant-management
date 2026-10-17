@@ -49,7 +49,7 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
 ```
 
 `PATCH /api/v1/tenant/settings/` (owner/manager, `Cap.SHOP_SETTINGS_WRITE`):
-- Body: any subset of the profile fields and/or `waiters_can_bill`, `packing_charge_enabled` (packing-charge.md).
+- Body: any subset of the profile fields and/or `waiters_can_bill`, `packing_charge_enabled` (packing-charge.md), `tokens_enabled`, `token_max` (takeaway-tokens.md).
 - Returns the same shape as GET.
 - 400 `validation_error` with `error.details = { field: message }`, e.g. `{ "gstin": "GSTIN check digit does not match…" }`.
 - The GSTIN's first two digits must equal `state_code`.
