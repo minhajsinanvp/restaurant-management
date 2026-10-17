@@ -93,6 +93,23 @@ kot_layout:            # per station; "default" applies to all
 - Fixtures `kot_move.json` (shift, unrouted) and `kot_move_bar.json` (move lines, bar station),
   real democafe payloads generated in a rolled-back transaction.
 
+## Item discounts / complimentary (agent 0.5.0, 2026-10-17)
+
+- Bill `lines[].discount: {type, value, reason, amount} | null` (line-discounts.md) → one row under
+  the item, after its `qty x rate` detail: `  Complimentary (Staff meal)   -220.00`,
+  `  Discount 10% (Regular)   -22.00`, `  Discount (Birthday)   -20.00` (fixed). When the label does
+  not fit (58 mm), the kind + amount stay on the row and `(reason)` wraps below it, indented.
+- Totals: `Item discounts` (`line_discount_amount`) and `Complimentary` (`no_charge_amount`) rows
+  right after Subtotal, before the bill discount. `is_no_charge` → `COMPLIMENTARY - NO CHARGE`
+  banner (bold, double height) at the top with the other banners.
+- Z / X report: when the snapshot has `item_discount` / `no_charge`, SALES prints
+  `Discounted bills`, `Bill discounts`, `Item discounts`, `Complimentary (n items)`; older Z
+  snapshots keep the `Discounts (n bills)` row.
+- Older agents ignore the keys: the bill still totals correctly (taxable values are net), it just
+  lacks the per-line explanation.
+- Fixtures `bill_line_discounts.json`, `bill_no_charge.json`, `z_report_discounts.json` (real
+  democafe payloads, generated in a rolled-back transaction).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -101,9 +118,9 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 
 | Job kind | Layout |
 |---|---|
-| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0), subtotal, discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
+| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
-| `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales, GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
+| `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales (bill / item discounts, complimentary — 0.5.0), GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
 | `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note (`show_notes`), reason; `copies` 1–3 |
 | `kot_move` | station header, `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
 | `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
@@ -140,6 +157,7 @@ cd print-agent/macos && python3 -m unittest discover -s tests -v
 Fixtures in `tests/fixtures/` are real democafe payloads (GST, IGST override, composition,
 duplicate, pre-bill with UPI, credit note, Z report, KOT new/add-on/cancel, station KOT `kot_bar`,
 modifiers `kot_modifiers` / `bill_modifiers`, table moves `kot_move` / `kot_move_bar`,
+item discounts / complimentary `bill_line_discounts` / `bill_no_charge` / `z_report_discounts`,
 drawer kicks `drawer_cash` / `drawer_no_sale`). Stdlib only (config tests skip without PyYAML).
 
 ## Config (`print-agent/macos/config.yaml`)

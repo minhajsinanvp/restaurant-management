@@ -13,6 +13,10 @@ with their own number series `CN2627-0001` (see invoice-numbering.md).
   - `amount`: a tax-inclusive amount, spread proportionally over the remaining line values. Value-only lines (`quantity = 0`). No restock.
 - Tax is a **reversal**. Rates and taxable values are copied from the invoice lines (`taxable_value`, CGST/SGST/IGST rate and amount) and scaled by qty/line qty. The last slice of a line takes the exact remainder. Bills from before per-line GST fall back to line net × the bill's (discount, service charge) ratio, with CGST/SGST halves of `tax_rate`.
 - Total credited never exceeds `invoice.total`.
+- Item adjustments (line-discounts.md): a complimentary (nc) line has nothing to refund —
+  `remaining_quantity` / `remaining_total` are 0, `lines` mode on it → 400 ("… was complimentary —
+  nothing to refund"), `full` skips it (no restock), an all-nc bill → 400. Discounted lines use
+  their stored per-line values (the legacy fallback works on line nets).
 - `reason_code`: `returned` | `wrong_item` | `quality` | `overcharge` | `other`. `other` needs a `reason_note` of at least 3 characters.
 - `refund_method`: `cash` | `upi` | `card` | `none` (credit only, no money back).
 - `restock: true` puts the recipe ingredients back with `inventory.restock_for_menu_return` (StockMovement `adjust`, reason `return:<CN no>:…`).
@@ -26,7 +30,7 @@ with their own number series `CN2627-0001` (see invoice-numbering.md).
 ## API (prefix `/api/v1/billing/`)
 | Method | Path | Cap | Notes |
 |---|---|---|---|
-| GET | `invoices/<id>/credit-notes/` | billing.history | `{credit_notes[], lines[{invoice_line_id,name,quantity,unit_price,line_total,credited_quantity,remaining_quantity,remaining_total,modifiers[{name,price}]}], credited_total, remaining_total}` |
+| GET | `invoices/<id>/credit-notes/` | billing.history | `{credit_notes[], lines[{invoice_line_id,name,quantity,unit_price,line_total,credited_quantity,remaining_quantity,remaining_total,modifiers[{name,price}],discount_type}], credited_total, remaining_total}` |
 | POST | `invoices/<id>/credit-notes/` | billing.refund + Approval.REFUND | body below → 201 `CreditNote` |
 | GET | `credit-notes/?invoice=&from=&to=&q=&branch=&limit=&offset=` | billing.history | newest first; `meta {count, limit, offset, next_offset}` |
 | GET | `credit-notes/<id>/` | billing.history | `CreditNote` |

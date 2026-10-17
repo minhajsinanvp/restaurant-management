@@ -13,6 +13,7 @@ from django.db.models import F, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from apps.billing.line_discounts import LineDiscountType
 from apps.billing.locking import IdempotencyConflict, InvoiceNotClosed, lock_invoice
 from apps.billing.models import Invoice, InvoiceLine
 from apps.catalog.modifier_services import modifier_display_rows
@@ -61,17 +62,28 @@ class LineBasis:
         }
 
 
+def is_no_charge_line(line: InvoiceLine) -> bool:
+    """Complimentary line (line-discounts.md): nothing was charged, nothing to refund."""
+    return line.discount_type == LineDiscountType.NC
+
+
 def line_basis(invoice: Invoice, line: InvoiceLine) -> LineBasis:
     """
     Per-line GST as frozen on the invoice. Older bills (before the per-line engine)
     have no ``taxable_value``/split amounts: derive them from the line net, the bill's
     discount/service-charge ratio and the stored ``tax_rate`` (CGST/SGST halves).
+
+    A line with an item adjustment (line-discounts.md) was always taxed by the per-line
+    engine, so its stored values are used even when they are all 0 (complimentary, or a
+    fixed discount equal to the line value). The legacy fallback works on line nets too.
     """
     stored = (
         line.taxable_value
         or line.cgst_amount
         or line.sgst_amount
         or line.igst_amount
+        or line.discount_amount
+        or (line.discount_type or LineDiscountType.NONE) != LineDiscountType.NONE
     )
     if stored:
         return LineBasis(
@@ -83,11 +95,14 @@ def line_basis(invoice: Invoice, line: InvoiceLine) -> LineBasis:
             sgst_amount=_money(line.sgst_amount),
             igst_amount=_money(line.igst_amount),
         )
-    subtotal = invoice.subtotal or ZERO
+    # Legacy rows carry no item adjustments (nets == subtotal); kept net-based for safety.
+    nets = (invoice.subtotal or ZERO) - (invoice.line_discount_amount or ZERO) - (
+        invoice.no_charge_amount or ZERO
+    )
     factor = Decimal("1")
-    if subtotal > 0:
-        factor = (subtotal - invoice.discount_amount + invoice.service_charge_amount) / subtotal
-    taxable = _money(line.line_subtotal * factor)
+    if nets > 0:
+        factor = (nets - invoice.discount_amount + invoice.service_charge_amount) / nets
+    taxable = _money((line.line_subtotal - (line.discount_amount or ZERO)) * factor)
     half = (line.tax_rate or ZERO) / 2
     half_amount = _money(taxable * half / Decimal("100"))
     return LineBasis(
@@ -131,6 +146,8 @@ def remaining_for_invoice(invoice: Invoice) -> dict:
         prev = done.get(line.id, {})
         remaining_qty = line.quantity - prev.get("quantity", Decimal("0"))
         remaining_total = basis.line_total - prev.get("line_total", ZERO)
+        if is_no_charge_line(line):  # complimentary: nothing to refund
+            remaining_qty, remaining_total = Decimal("0"), ZERO
         out.append(
             {
                 "invoice_line_id": str(line.id),
@@ -142,6 +159,7 @@ def remaining_for_invoice(invoice: Invoice) -> dict:
                 "remaining_quantity": str(max(remaining_qty, Decimal("0"))),
                 "remaining_total": str(max(_money(remaining_total), ZERO)),
                 "modifiers": modifier_display_rows(line.modifiers),
+                "discount_type": line.discount_type or LineDiscountType.NONE,
             }
         )
     total_left = max(_money(invoice.total - credited_total(invoice)), ZERO)
@@ -229,12 +247,16 @@ def create_credit_note(
     done = credited_by_line(invoice)
     already = credited_total(invoice)
     left_total = _money(invoice.total - already)
+    if inv_lines and all(is_no_charge_line(ln) for ln in inv_lines.values()):
+        raise CreditNoteError("This bill was complimentary (no charge) — there is nothing to refund.")
     if left_total <= 0:
         raise CreditNoteError("This bill has already been fully credited")
 
     planned: list[tuple[InvoiceLine, Decimal, dict[str, Decimal]]] = []
     if mode == CreditNote.Mode.FULL:
         for line in inv_lines.values():
+            if is_no_charge_line(line):
+                continue  # complimentary: nothing to refund (and nothing to restock)
             prev = done.get(line.id, {})
             values = _remaining_values(line_basis(invoice, line), prev)
             qty = line.quantity - prev.get("quantity", Decimal("0"))
@@ -251,6 +273,10 @@ def create_credit_note(
             if line.id in seen:
                 raise CreditNoteError("Each line can appear once")
             seen.add(line.id)
+            if is_no_charge_line(line):
+                raise CreditNoteError(
+                    f"{line.name_snapshot} was complimentary (no charge) — there is nothing to refund."
+                )
             qty = Decimal(item["quantity"])
             prev = done.get(line.id, {})
             remaining_qty = line.quantity - prev.get("quantity", Decimal("0"))
@@ -297,6 +323,8 @@ def create_credit_note(
         taken = {line.id: (qty, values) for line, qty, values in planned}
         closes_bill = True
         for line in inv_lines.values():
+            if is_no_charge_line(line):
+                continue  # nothing left on a complimentary line
             prev = done.get(line.id, {})
             left_qty = line.quantity - prev.get("quantity", Decimal("0"))
             left_val = _remaining_values(line_basis(invoice, line), prev)["line_total"]

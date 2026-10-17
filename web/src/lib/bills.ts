@@ -8,6 +8,7 @@
 
 import type { LineModifier } from "./lineModifiers";
 import { formatCurrency } from "./money";
+import type { LineDiscountFields } from "./pos/types";
 import { isProvisionalNumber } from "./receipt";
 
 export type ApiFn = <T>(
@@ -17,7 +18,8 @@ export type ApiFn = <T>(
 
 export type BillStatus = "open" | "closed" | "void";
 
-export type BillLine = {
+/** Invoice line; the item adjustment is copied from the order line (line-discounts.md). */
+export type BillLine = LineDiscountFields & {
   id: string;
   name_snapshot: string;
   quantity: string;
@@ -46,6 +48,10 @@ export type Bill = {
   amount_paid?: string;
   amount_due?: string;
   buyer_name?: string;
+  /** Item discounts / complimentary totals (line-discounts.md). Missing on an older API → 0. */
+  line_discount_amount?: string;
+  no_charge_amount?: string;
+  is_no_charge?: boolean;
   closed_at: string | null;
   created_at: string;
   lines: BillLine[];

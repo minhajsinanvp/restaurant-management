@@ -16,6 +16,7 @@ import {
 } from "@/lib/bills";
 import { nameWithModifiers } from "@/lib/lineModifiers";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
+import { moneyUnits } from "@/lib/money";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { useDialog } from "@/lib/useDialog";
@@ -53,7 +54,13 @@ export function RefundSheet({
   useDialog(formRef, onClose, { canClose: !busy });
   const backdrop = useBackdropDismiss(onClose, !busy);
 
-  const refundable = credit.lines.filter((l) => Number(l.remaining_quantity) > 0);
+  // A complimentary (NC) line has nothing to refund: remaining value 0 (line-discounts.md).
+  const refundable = credit.lines.filter(
+    (l) => Number(l.remaining_quantity) > 0 && moneyUnits(l.remaining_total) > 0,
+  );
+  const freeLines = credit.lines.filter(
+    (l) => Number(l.remaining_quantity) > 0 && moneyUnits(l.remaining_total) <= 0,
+  ).length;
 
   const estimate = useMemo(() => {
     if (mode === "full") return Number(credit.remaining_total);
@@ -172,6 +179,12 @@ export function RefundSheet({
           <div className="bh-qty-list">
             {refundable.length === 0 ? (
               <p className="bh-muted">No items left to refund by quantity.</p>
+            ) : null}
+            {freeLines > 0 ? (
+              <p className="bh-muted">
+                {freeLines} complimentary item{freeLines === 1 ? " is" : "s are"} not listed: nothing was
+                charged, so there is nothing to refund.
+              </p>
             ) : null}
             {refundable.map((l) => (
               <label key={l.invoice_line_id} className="bh-qty-row">

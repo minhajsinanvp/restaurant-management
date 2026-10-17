@@ -9,6 +9,15 @@ from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.utils import timezone
 
+from apps.billing.line_discounts import (
+    HUNDRED,
+    REASON_MAX,
+    REASON_MIN,
+    LineDiscountError,
+    LineDiscountType,
+    line_discount_amount,
+    line_gross,
+)
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Branch, Tenant
@@ -81,12 +90,18 @@ def _compute_charge_amount(
 
 
 def recalculate_invoice(invoice: Invoice) -> Invoice:
-    """Recompute discount/service charge, per-line GST and totals (see legal.apply_tax)."""
+    """Recompute discount/service charge, per-line GST and totals (see legal.apply_tax).
+
+    The bill discount is sized on Σ line nets (gross − item adjustment, line-discounts.md):
+    a percent of the nets, or fixed capped at them. No item adjustments → nets == subtotal.
+    """
     from apps.billing.legal import apply_tax
 
-    subtotal = _money(
-        sum((_money(ln.quantity * ln.unit_price) for ln in invoice.lines.all()), Decimal("0"))
-    )
+    nets = Decimal("0")
+    for ln in invoice.lines.all():
+        gross = line_gross(ln.quantity, ln.unit_price)
+        nets += gross - line_discount_amount(ln.discount_type, ln.discount_value, gross)
+    subtotal = _money(nets)
     discount_amount = _compute_charge_amount(
         charge_type=invoice.discount_type,
         charge_value=invoice.discount_value or Decimal("0"),
@@ -231,10 +246,15 @@ def add_invoice_line(
     skip_stock_check: bool = False,
     unit_price: Decimal | None = None,
     modifiers: list | None = None,
+    discount_type: str = "none",
+    discount_value: Decimal | None = None,
+    discount_reason: str = "",
+    order_line_id=None,
 ) -> InvoiceLine:
     """Add a line to an open bill. Direct adds (``unit_price=None``) price from the
     catalog (variant, else base). Order billing passes the order line's snapshot
-    ``unit_price`` (incl. modifiers) and its ``modifiers`` — modifiers.md § Billing."""
+    ``unit_price`` (incl. modifiers), its ``modifiers``, its item adjustment
+    (``discount_*``, line-discounts.md) and ``order_line_id`` — modifiers.md § Billing."""
     from apps.billing.locking import assert_open, lock_invoice
 
     if invoice.tenant_id != tenant.id:
@@ -273,6 +293,11 @@ def add_invoice_line(
     subtotal, tax, total = _line_amounts(
         quantity=quantity, unit_price=unit_price, tax_rate=resolved_rate
     )
+    if discount_type not in LineDiscountType.values:
+        raise ValueError("Invalid discount_type")
+    if discount_type == LineDiscountType.NONE:
+        discount_value, discount_reason = Decimal("0"), ""
+    discount_value = Decimal(discount_value or 0)
     line = InvoiceLine.objects.create(
         tenant=tenant,
         invoice=invoice,
@@ -288,9 +313,158 @@ def add_invoice_line(
         hsn_sac_code=menu_item.hsn_sac_code or "996331",
         # Modifiers share the item's tax rate + HSN/SAC; no separate tax line.
         modifiers=list(modifiers or []),
+        discount_type=discount_type,
+        discount_value=discount_value,
+        discount_reason=(discount_reason or "")[:255],
+        discount_amount=line_discount_amount(discount_type, discount_value, subtotal),
+        order_line_id=order_line_id,
     )
     recalculate_invoice(invoice)
     return line
+
+
+class LegacyInvoiceLine(ValueError):
+    """Open bill made before line-discounts: the order line has no invoice line link."""
+
+
+def _find_invoice_line_for_order_line(*, tenant: Tenant, invoice: Invoice, order_line) -> InvoiceLine:
+    """The (locked) invoice line billed from ``order_line``. Bills made before this slice
+    carry no ``order_line`` link: link it when exactly one unlinked line matches the order
+    line's item, variant, qty, price and modifiers, else refuse (discard and re-bill)."""
+    qs = InvoiceLine.objects.for_tenant(tenant).select_for_update().filter(invoice=invoice)
+    line = qs.filter(order_line_id=order_line.id).first()
+    if line is not None:
+        return line
+    candidates = [
+        ln
+        for ln in qs.filter(
+            order_line__isnull=True,
+            menu_item_id=order_line.menu_item_id,
+            variant_id=order_line.variant_id,
+            quantity=order_line.quantity,
+            unit_price=order_line.unit_price,
+        )
+        if list(ln.modifiers or []) == list(order_line.modifiers or [])
+    ]
+    if len(candidates) != 1:
+        raise LegacyInvoiceLine(
+            "This bill was made before item discounts. Discard the bill and bill again to "
+            "discount this item."
+        )
+    line = candidates[0]
+    line.order_line_id = order_line.id
+    return line
+
+
+def apply_order_line_discount_to_invoice(
+    *, tenant: Tenant, invoice: Invoice, order_line
+) -> Invoice:
+    """Mirror ``order_line``'s item adjustment onto its line on the OPEN ``invoice`` and
+    re-price the bill (line-discounts.md). The caller holds the invoice row lock (taken
+    before the order / line locks) inside its transaction. Raises ``ValueError`` when the
+    new total would fall below what was already paid."""
+    from apps.billing.locking import assert_open
+
+    if invoice.tenant_id != tenant.id or order_line.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    assert_open(invoice)
+    inv_line = _find_invoice_line_for_order_line(
+        tenant=tenant, invoice=invoice, order_line=order_line
+    )
+    inv_line.discount_type = order_line.discount_type
+    inv_line.discount_value = order_line.discount_value
+    inv_line.discount_reason = order_line.discount_reason
+    inv_line.discount_amount = line_discount_amount(
+        inv_line.discount_type,
+        inv_line.discount_value,
+        line_gross(inv_line.quantity, inv_line.unit_price),
+    )
+    inv_line.save(
+        update_fields=[
+            "discount_type",
+            "discount_value",
+            "discount_reason",
+            "discount_amount",
+            "order_line",
+            "updated_at",
+        ]
+    )
+    invoice = recalculate_invoice(invoice)
+    paid = invoice_amount_paid(invoice)
+    if paid > invoice.total:
+        raise ValueError(
+            f"New total {invoice.total} would be below the {paid} already paid. "
+            "Remove payments first."
+        )
+    return invoice
+
+
+@transaction.atomic
+def set_invoice_no_charge(*, tenant: Tenant, invoice: Invoice, reason: str) -> tuple[Invoice, dict]:
+    """Whole bill on the house (line-discounts.md): every line → ``nc`` (same reason, also on
+    their order lines), bill discount + service charge cleared, total 0. Open bills with no
+    payments only. Returns ``(invoice, summary)`` for the audit row; approval is checked by
+    the caller inside the same transaction."""
+    from apps.billing.locking import assert_open, lock_invoice
+
+    if invoice.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    reason = (reason or "").strip() if isinstance(reason, str) else ""
+    if len(reason) < REASON_MIN:
+        raise LineDiscountError("Give a reason (at least 3 characters).", "reason")
+    reason = reason[:REASON_MAX]
+    # Lock order: invoice → its lines → their order lines (close / discard lock the invoice first).
+    invoice = lock_invoice(tenant, invoice.pk)
+    assert_open(invoice)
+    if invoice_amount_paid(invoice) > 0:
+        raise ValueError(
+            "This bill already has payments. Remove payments first — a no-charge bill takes no payment."
+        )
+    lines = list(
+        InvoiceLine.objects.for_tenant(tenant)
+        .select_for_update()
+        .filter(invoice=invoice)
+        .order_by("created_at", "id")
+    )
+    if not lines:
+        raise ValueError("Add items to the bill first.")
+    gross = Decimal("0.00")
+    summary_lines = []
+    now = timezone.now()  # bulk_update skips auto_now
+    for ln in lines:
+        ln.updated_at = now
+        amount = line_gross(ln.quantity, ln.unit_price)
+        gross += amount
+        ln.discount_type = LineDiscountType.NC
+        ln.discount_value = HUNDRED
+        ln.discount_reason = reason
+        ln.discount_amount = amount
+        summary_lines.append(
+            {"name": ln.name_snapshot, "quantity": str(ln.quantity.normalize()), "amount": str(amount)}
+        )
+    InvoiceLine.objects.bulk_update(
+        lines, ["discount_type", "discount_value", "discount_reason", "discount_amount", "updated_at"]
+    )
+    invoice.discount_type = Invoice.ChargeType.NONE
+    invoice.discount_value = Decimal("0")
+    invoice.discount_reason = ""
+    invoice.service_charge_type = Invoice.ChargeType.NONE
+    invoice.service_charge_value = Decimal("0")
+    invoice.save(
+        update_fields=[
+            "discount_type",
+            "discount_value",
+            "discount_reason",
+            "service_charge_type",
+            "service_charge_value",
+            "updated_at",
+        ]
+    )
+    from apps.orders.services import apply_no_charge_to_order_lines
+
+    apply_no_charge_to_order_lines(tenant=tenant, invoice_id=invoice.id, reason=reason)
+    invoice = recalculate_invoice(invoice)
+    return invoice, {"lines": summary_lines, "gross": str(_money(gross)), "reason": reason}
 
 
 def invoice_amount_paid(invoice: Invoice) -> Decimal:

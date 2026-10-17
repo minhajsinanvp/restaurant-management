@@ -65,6 +65,27 @@ def upi_uri(*, vpa: str, payee: str, amount: Decimal, note: str) -> str:
     )
 
 
+def _line_discount(ln) -> dict | None:
+    """Item adjustment (line-discounts.md) — ``None`` when the line has none."""
+    from apps.billing.line_discounts import LineDiscountType
+
+    kind = ln.discount_type or LineDiscountType.NONE
+    if kind == LineDiscountType.NONE:
+        return None
+    if kind == LineDiscountType.PERCENT:
+        value = _rate(ln.discount_value)
+    elif kind == LineDiscountType.NC:
+        value = "100"
+    else:
+        value = _s(ln.discount_value)
+    return {
+        "type": kind,
+        "value": value,
+        "reason": ln.discount_reason or "",
+        "amount": _s(ln.discount_amount),
+    }
+
+
 def _linked_order(tenant: Tenant, invoice: Invoice):
     order = (
         Order.objects.for_tenant(tenant)
@@ -104,6 +125,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     )
     tz_name = supplier.get("timezone") or tenant.timezone or "Asia/Kolkata"
 
+    from apps.billing.selectors import invoice_is_no_charge
+
     db_lines = list(invoice.lines.all())
     lines = [
         {
@@ -117,6 +140,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             "line_total": _s(ln.line_total),  # taxable + tax (print-agent legacy)
             # modifiers.md: already inside unit_price; printed as indented "+ Name" rows.
             "modifiers": modifier_display_rows(ln.modifiers),
+            # line-discounts.md: money off this line (taxable_value is already net of it).
+            "discount": _line_discount(ln),
         }
         for ln in db_lines
     ]
@@ -229,6 +254,10 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # --- lines + money ---
         "lines": lines,
         "subtotal": _s(invoice.subtotal),
+        # Item adjustments come off before the bill discount (line-discounts.md).
+        "line_discount_amount": _s(invoice.line_discount_amount),
+        "no_charge_amount": _s(invoice.no_charge_amount),
+        "is_no_charge": invoice_is_no_charge(invoice),
         "discount_amount": _s(invoice.discount_amount),
         "discount_reason": invoice.discount_reason or "",
         "service_charge": {

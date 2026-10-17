@@ -387,6 +387,87 @@ def discard(request, invoice_id):
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
 
 
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
+def no_charge(request, invoice_id):
+    """Whole bill on the house (line-discounts.md): every line complimentary, total 0.
+    Open bill, no payments, reason ≥ 3; ``Approval.NO_CHARGE`` bound to the invoice."""
+    from apps.audit.services import record_audit
+    from apps.billing.line_discounts import LineDiscountError
+    from apps.billing.serializers import InvoiceNoChargeSerializer
+    from apps.billing.services import set_invoice_no_charge
+    from apps.core.approvals import Approval, consume_manager_approval
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    locked = _locked_response(inv, rid)
+    if locked:
+        return locked
+    ser = InvoiceNoChargeSerializer(data=request.data or {})
+    if not ser.is_valid():
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message="Give a reason (at least 3 characters).",
+                details=ser.errors,
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    def _bad(message, details=None):
+        return Response(
+            error_envelope(code="validation_error", message=message, details=details, request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        # A missing approval (403) raises out of this block and rolls everything back.
+        with transaction.atomic():
+            inv, summary = set_invoice_no_charge(
+                tenant=tenant, invoice=inv, reason=ser.validated_data.get("reason") or ""
+            )
+            approver = consume_manager_approval(request, Approval.NO_CHARGE, object_id=inv.id)
+            record_audit(
+                action="invoice.no_charge",
+                tenant=tenant,
+                actor=request.user,
+                object_type="Invoice",
+                object_id=str(inv.id),
+                request_id=rid or "",
+                payload={
+                    "number": inv.number,
+                    "lines": summary["lines"],
+                    "gross": summary["gross"],
+                    "reason": summary["reason"],
+                    "approved_by": str(approver.id),
+                },
+            )
+    except LineDiscountError as exc:
+        return _bad(str(exc), {exc.field: [str(exc)]})
+    except InvoiceNotOpen as exc:
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return _bad(str(exc))
+    inv = selectors.get_invoice(tenant, invoice_id)
+    return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+
+
 @api_view(["GET"])
 @permission_classes([tenant_permission(read=Cap.BILLING_READ)])
 def receipt(request, invoice_id):

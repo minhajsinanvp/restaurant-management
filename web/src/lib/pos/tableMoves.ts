@@ -6,7 +6,7 @@
  * These calls are online only: never queued in the offline outbox (a move decided on stale
  * data could land on a table someone else has since opened).
  */
-import { moneyUnits, unitsToMoney } from "@/lib/money";
+import { adjustmentTotals } from "@/lib/pos/lineDiscounts";
 import { isOrderActive, isOrderMerged } from "@/lib/orderStatus";
 import type { FloorRow, Order, OrderLine } from "@/lib/pos/types";
 
@@ -109,12 +109,9 @@ export function movesWholeOrder(order: Pick<Order, "lines">, lineIds: Iterable<s
   return active.length > 0 && active.every((l) => moving.has(l.id));
 }
 
-/** Sum of non-void lines, exact (decimal strings, no float drift). */
+/** Sum of non-void lines after item discounts / complimentary, exact (no float drift). */
 export function orderLinesTotal(order: Pick<Order, "lines">): string {
-  const units = order.lines
-    .filter((l) => !isVoid(l))
-    .reduce((sum, l) => sum + Math.round(moneyUnits(l.unit_price) * (Number(l.quantity) || 0)), 0);
-  return unitsToMoney(units);
+  return adjustmentTotals(order.lines).net;
 }
 
 // ---- labels -----------------------------------------------------------------------------

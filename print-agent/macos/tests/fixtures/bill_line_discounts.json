@@ -1,0 +1,166 @@
+{
+ "kind": "bill",
+ "payload": {
+  "buyer": null,
+  "lines": [
+   {
+    "name": "Chicken Biryani",
+    "amount": "220.00",
+    "discount": {
+     "type": "percent",
+     "value": "10",
+     "amount": "22.00",
+     "reason": "Regular"
+    },
+    "quantity": "1",
+    "tax_rate": "5",
+    "modifiers": [],
+    "line_total": "197.50",
+    "unit_price": "220.00",
+    "hsn_sac_code": "996331",
+    "taxable_value": "188.10"
+   },
+   {
+    "name": "Kerala fish curry",
+    "amount": "220.00",
+    "discount": {
+     "type": "nc",
+     "value": "100",
+     "amount": "220.00",
+     "reason": "Staff meal"
+    },
+    "quantity": "1",
+    "tax_rate": "5",
+    "modifiers": [],
+    "line_total": "0.00",
+    "unit_price": "220.00",
+    "hsn_sac_code": "996331",
+    "taxable_value": "0.00"
+   },
+   {
+    "name": "Lime soda",
+    "amount": "80.00",
+    "discount": {
+     "type": "fixed",
+     "value": "20.00",
+     "amount": "20.00",
+     "reason": "Birthday"
+    },
+    "quantity": "2",
+    "tax_rate": "5",
+    "modifiers": [],
+    "line_total": "59.86",
+    "unit_price": "40.00",
+    "hsn_sac_code": "996331",
+    "taxable_value": "57.00"
+   },
+   {
+    "name": "Ghee rice",
+    "amount": "180.00",
+    "discount": null,
+    "quantity": "2",
+    "tax_rate": "5",
+    "modifiers": [],
+    "line_total": "179.56",
+    "unit_price": "90.00",
+    "hsn_sac_code": "996331",
+    "taxable_value": "171.00"
+   }
+  ],
+  "total": "437.00",
+  "footer": "Thank you — visit again",
+  "legend": "",
+  "series": "",
+  "status": "closed",
+  "upi_qr": null,
+  "payments": [
+   {
+    "amount": "437.00",
+    "method": "cash",
+    "reference": ""
+   }
+  ],
+  "subtotal": "700.00",
+  "supplier": {
+   "gstin": "32ABCDE1234F1Z9",
+   "phone": "0484 2345678",
+   "legal_name": "Demo Cafe Foods LLP",
+   "state_code": "32",
+   "state_name": "Kerala",
+   "tax_regime": "regular",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "fssai_license": "11223344556677"
+  },
+  "timezone": "Asia/Kolkata",
+  "closed_at": "2026-10-17T06:54:06.800456+00:00",
+  "gst_total": "20.82",
+  "issued_at": "2026-10-17T06:54:06.800456+00:00",
+  "round_off": "0.08",
+  "shop_code": "democafe",
+  "shop_name": "Demo Cafe",
+  "amount_due": "0.00",
+  "cgst_total": "10.41",
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "igst_total": "0.00",
+  "sgst_total": "10.41",
+  "tax_amount": "20.82",
+  "amount_paid": "437.00",
+  "cgst_amount": "10.41",
+  "grand_total": "437.00",
+  "inter_state": false,
+  "sgst_amount": "10.41",
+  "table_label": "T4",
+  "tax_summary": [
+   {
+    "rate": "5",
+    "cgst_rate": "2.5",
+    "igst_rate": "0",
+    "sgst_rate": "2.5",
+    "tax_amount": "20.82",
+    "cgst_amount": "10.41",
+    "igst_amount": "0.00",
+    "sgst_amount": "10.41",
+    "taxable_value": "416.10"
+   }
+  ],
+  "is_duplicate": false,
+  "is_no_charge": false,
+  "order_number": "ORD-0083",
+  "currency_code": "INR",
+  "document_type": "tax_invoice",
+  "reprint_count": 0,
+  "taxable_value": "416.10",
+  "document_title": "TAX INVOICE",
+  "financial_year": "2627",
+  "invoice_number": "2627-0050",
+  "is_provisional": false,
+  "reverse_charge": false,
+  "service_charge": {
+   "type": "none",
+   "label": "Service charge (voluntary)",
+   "value": "0.00",
+   "amount": "0.00",
+   "applied": false
+  },
+  "amount_in_words": "Rupees Four Hundred Thirty Seven Only",
+  "discount_amount": "21.90",
+  "discount_reason": "Loyalty",
+  "issued_at_local": "17-10-2026 12:24 PM",
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "gst_rate_percent": "5.00",
+  "no_charge_amount": "220.00",
+  "tax_split_halves": true,
+  "cgst_rate_percent": "2.50",
+  "sgst_rate_percent": "2.50",
+  "line_discount_amount": "42.00",
+  "service_charge_amount": "0.00"
+ }
+}

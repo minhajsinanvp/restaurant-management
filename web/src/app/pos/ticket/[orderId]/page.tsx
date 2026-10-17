@@ -8,9 +8,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AddItemSheet } from "@/components/pos/AddItemSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosThumb } from "@/components/pos/PosThumb";
-import { BillSummary } from "@/components/pos/BillSummary";
+import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChargeButton";
+import { BillSummary, TicketSubtotal } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
@@ -24,6 +26,11 @@ import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/Reas
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
+import {
+  adjustmentTotals,
+  canAdjustLine,
+  LINE_DISCOUNT_OFFLINE_MESSAGE,
+} from "@/lib/pos/lineDiscounts";
 import { categorySampleUrl, resolveMediaUrl } from "@/lib/pos/mediaUrl";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import {
@@ -44,6 +51,7 @@ import {
   TABLE_MOVES_OFFLINE_MESSAGE,
 } from "@/lib/pos/tableMoves";
 import { usePosSession } from "@/lib/pos/usePosSession";
+import { isManagerRole } from "@/lib/roles";
 import type {
   CatalogCategory,
   Invoice,
@@ -112,6 +120,8 @@ export default function TicketPage() {
   const [helpOpen, setHelpOpen] = useState(false);
   /** Move / merge sheet (table-moves.md); online only. */
   const [moveOpen, setMoveOpen] = useState(false);
+  /** Line whose Discount / NC sheet is open (line-discounts.md); online only. */
+  const [discountLineId, setDiscountLineId] = useState<string | null>(null);
   /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
   const [qtyCut, setQtyCut] = useState<
     { id: string; name: string; from: number; to: number } | null
@@ -294,13 +304,9 @@ export default function TicketPage() {
   const currency = invoice?.currency_code || menu[0]?.currency_code || "INR";
   const money = useCallback((v: string | number | null | undefined) => formatCurrency(v, currency), [currency]);
 
-  const lineTotal = useMemo(() => {
-    if (!order) return "0.00";
-    return order.lines
-      .filter((line) => line.status !== "void")
-      .reduce((sum, line) => sum + Number(line.quantity) * Number(line.unit_price), 0)
-      .toFixed(2);
-  }, [order]);
+  // Nets: item discounts and complimentary lines already taken off (line-discounts.md).
+  const ticketTotals = useMemo(() => adjustmentTotals(order?.lines ?? []), [order]);
+  const lineTotal = ticketTotals.net;
 
   const pendingCount = useMemo(
     () => order?.lines.filter((l) => l.status === "pending").length ?? 0,
@@ -344,6 +350,12 @@ export default function TicketPage() {
     !(order.lines || []).some((l) => lineHasInvoice(l));
   // Shift / merge / move lines: active orders only; the API refuses the rest with a message.
   const canMove = !!order && isOrderActive(order.status);
+  // Discount / NC: unbilled lines or lines on the open (synced) bill; never a closed bill.
+  const openInvoiceId = invoiceOpen && invoice && invoice.number !== "OFFLINE" ? invoice.id : null;
+  const canDiscountLine = (line: Order["lines"][number]) =>
+    !!order && roleCanBill && canAdjustLine(line, { orderActive: isOrderActive(order.status), openInvoiceId });
+  const discountLine =
+    discountLineId && order ? order.lines.find((l) => l.id === discountLineId && canDiscountLine(l)) ?? null : null;
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
   const seatOptions = useMemo(() => {
@@ -1023,6 +1035,49 @@ export default function TicketPage() {
     setVoidTarget({ id: lineId, name });
   }
 
+  function openDiscountSheet(lineId: string) {
+    // Approval can't be queued, so discounts are online only (never the outbox).
+    if (!isOnline()) {
+      setError(LINE_DISCOUNT_OFFLINE_MESSAGE);
+      return;
+    }
+    setError(null);
+    setDiscountLineId(lineId);
+  }
+
+  async function onLineDiscountDone(o: Order, message: string) {
+    changeSeq.current += 1; // drop a background refresh that started before the change
+    const lineId = discountLineId;
+    setDiscountLineId(null);
+    setOrder(o);
+    setNote(message);
+    const changed = o.lines.find((l) => l.id === lineId);
+    // A line on the open bill changes the bill too: refetch it (same as after pricing).
+    if (invoice && changed?.invoice && changed.invoice === invoice.id) {
+      try {
+        await refreshInvoice(invoice.id);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Bill total could not refresh — reopen the ticket");
+      }
+    }
+  }
+
+  async function onBillNoChargeDone() {
+    if (!invoice) return;
+    changeSeq.current += 1;
+    try {
+      const [o, inv] = await Promise.all([api<Order>(`/orders/${orderId}/`), refreshInvoice(invoice.id)]);
+      setOrder(o);
+      setNote(
+        Number(inv.amount_due ?? inv.total) <= 0
+          ? "Bill is complimentary — tap Close bill (no payment needed)"
+          : `Bill updated — due ${formatCurrency(inv.amount_due ?? inv.total, inv.currency_code || currency)}`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Bill could not refresh — reopen the ticket");
+    }
+  }
+
   function closeVoidSheet() {
     if (busy) return;
     setVoidTarget(null);
@@ -1301,7 +1356,7 @@ export default function TicketPage() {
       <main className="main main--ticket">
         {error ? (
           <div
-            className={`error${error === OFFLINE_FIRED_CUT_MESSAGE || error === TABLE_MOVES_OFFLINE_MESSAGE ? " offline-block" : ""}`}
+            className={`error${error === OFFLINE_FIRED_CUT_MESSAGE || error === TABLE_MOVES_OFFLINE_MESSAGE || error === LINE_DISCOUNT_OFFLINE_MESSAGE ? " offline-block" : ""}`}
             role="alert"
           >
             {error}
@@ -1458,11 +1513,13 @@ export default function TicketPage() {
                     selectDisabled={busy || invoiceOpen}
                     canChangeQty={canVoid && !invoiceOpen}
                     canVoid={canVoid}
+                    canDiscount={canDiscountLine(line)}
                     busy={busy}
                     money={money}
                     onToggle={() => toggleLine(line.id)}
                     onQty={(next) => void changeLineQty(line.id, next)}
                     onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
+                    onDiscount={() => openDiscountSheet(line.id)}
                   />
                 );
               })}
@@ -1473,20 +1530,7 @@ export default function TicketPage() {
               </p>
             ) : null}
             {/* Once a bill exists its summary below shows the sub total — no second row. */}
-            {!invoice ? (
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginTop: "0.85rem",
-                  fontFamily: "var(--font-display), sans-serif",
-                  fontSize: "1.25rem",
-                }}
-              >
-                <span>Subtotal</span>
-                <span>{money(lineTotal)}</span>
-              </div>
-            ) : null}
+            {!invoice ? <TicketSubtotal totals={ticketTotals} money={money} /> : null}
 
             {invoice ? (
               <div style={{ marginTop: "0.85rem" }}>
@@ -1547,6 +1591,10 @@ export default function TicketPage() {
                 onScValue={setScValue}
                 onApply={() => void applyPricing()}
               />
+            ) : null}
+
+            {openInvoiceId && invoice && canPay && !billHasPayments(invoice) && !invoice.is_no_charge ? (
+              <BillNoChargeButton invoice={invoice} disabled={busy} onDone={() => void onBillNoChargeDone()} />
             ) : null}
 
             <div className="pay-methods" role="group" aria-label="Payment method">
@@ -1809,6 +1857,15 @@ export default function TicketPage() {
         >
           {isTakeaway ? "All items are voided." : "All items are voided and the table is freed."}
         </ReasonSheet>
+      ) : null}
+      {discountLine ? (
+        <LineDiscountSheet
+          line={discountLine}
+          currency={currency}
+          selfApproves={isManagerRole(session.user?.role)}
+          onClose={() => setDiscountLineId(null)}
+          onDone={(o, message) => void onLineDiscountDone(o, message)}
+        />
       ) : null}
       {moveOpen && order && canMove ? (
         <TableMoveSheet

@@ -58,7 +58,8 @@ record_audit(action="invoice.refund", actor=request.user, payload={"approved_by"
 | `reprint` | `POST /billing/invoices/<id>/reprint/`, `POST /billing/credit-notes/<id>/reprint/` | Always (non-managers) | `object_id` = invoice / credit-note id |
 | `cash_variance` | `POST /cashdesk/sessions/current/close/` | \|variance\| > threshold (day-close.md) | `object_id` = cash session id (enforced; a token for another session → 403) |
 | `open_drawer` | `POST /print-jobs/drawer/open/` `{reason}` | Always (non-managers) — manual "no sale" drawer open; audited `cash_drawer.open` (print-jobs.md) | none (token bound to shop + user + action) |
-| `no_charge` | — | No NC/complimentary flow exists yet | — |
+| `no_charge` | `POST /orders/lines/<id>/discount/` `{discount_type: "nc"}` · `POST /billing/invoices/<id>/no-charge/` | Always (non-managers) — line-discounts.md | `object_id` = line id / invoice id |
+| `discount` | `POST /orders/lines/<id>/discount/` (percent / fixed) | Turning on, switching kind, raising value (line-discounts.md) | `object_id` = line id, `amount` = value, `amount_unit` |
 
 ## Receipt original vs DUPLICATE
 Details in receipt.md. `GET …/receipt/` is read-only (previews never claim). The web Print button
@@ -69,7 +70,7 @@ and a real print goes through `POST …/reprint/` (`Approval.REPRINT` bound to t
 ## Frontend
 - `web/src/lib/managerApproval.ts` → `withManagerApproval(action, (headers) => api(..., { headers }), { objectType, objectId, amount, amountUnit, description, title, client })`.
   - Runs the call. On 403 `manager_approval_required` it opens the PIN keypad (`components/pos/ManagerPinDialog.tsx`), gets a token **bound to `objectType`/`objectId`/`amount`**, and retries once with `X-Manager-Approval`.
-  - Call sites: ticket page (void, quantity decrease, cancel, discount — discard needs no PIN), `components/bills/BillHistory.tsx` (reprint), `components/bills/RefundSheet.tsx` (refund; amount = remaining for full, typed amount, or item estimate ceil + ₹1 capped at remaining), receipt page (Print: original → `POST …/receipt/print/`; duplicate → `/reprint/`), day close (`cash_variance`, object = cash session).
+  - Call sites: ticket page (void, quantity decrease, cancel, discount — discard needs no PIN), `components/pos/LineDiscountSheet.tsx` (item discount → `discount`, NC → `no_charge`, bound to the order line), `components/pos/BillNoChargeButton.tsx` (whole-bill NC → `no_charge`, bound to the invoice), `components/bills/BillHistory.tsx` (reprint), `components/bills/RefundSheet.tsx` (refund; amount = remaining for full, typed amount, or item estimate ceil + ₹1 capped at remaining), receipt page (Print: original → `POST …/receipt/print/`; duplicate → `/reprint/`), day close (`cash_variance`, object = cash session).
   - `isApprovalCancelled(err)` is true when the user closed the keypad.
   - Works for POS and Admin (client picked from the URL, or `opts.client`).
 - Quantity "−" on a fired line opens a reason sheet (`VOID_REASONS`) then the PIN pad; it is online-only (the offline outbox cannot carry an approval).

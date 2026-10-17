@@ -12,9 +12,18 @@ export type ReceiptLine = {
   line_total: string;
   /** Per-unit add-ons, already inside `unit_price` (modifiers.md). Missing on an older API. */
   modifiers?: ReceiptLineModifier[];
+  /** Item adjustment (line-discounts.md); null / missing = none. `amount` is money off the line. */
+  discount?: ReceiptLineDiscount | null;
 };
 
 export type ReceiptLineModifier = { name: string; price: string };
+
+export type ReceiptLineDiscount = {
+  type: "percent" | "fixed" | "nc";
+  value: string;
+  reason: string;
+  amount: string;
+};
 
 export type ReceiptTaxRow = {
   rate: string;
@@ -64,6 +73,12 @@ export type Receipt = {
   reverse_charge: boolean;
   lines: ReceiptLine[];
   subtotal: string;
+  /** Σ percent / fixed item discounts; shown before the bill discount. Missing → 0. */
+  line_discount_amount?: string;
+  /** Σ complimentary (nc) lines. Missing → 0. */
+  no_charge_amount?: string;
+  /** Whole bill on the house → "COMPLIMENTARY — NO CHARGE" banner. */
+  is_no_charge?: boolean;
   discount_amount: string;
   discount_reason: string;
   service_charge: {

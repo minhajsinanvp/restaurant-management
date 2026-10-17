@@ -9,9 +9,10 @@ from datetime import datetime
 from decimal import Decimal
 
 from django.apps import apps as django_apps
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 
+from apps.billing.line_discounts import LineDiscountType
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
@@ -81,12 +82,20 @@ def sales_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
         n=Count("id"),
         subtotal=Coalesce(Sum("subtotal"), Decimal("0")),
         discount=Coalesce(Sum("discount_amount"), Decimal("0")),
+        item_discount=Coalesce(Sum("line_discount_amount"), Decimal("0")),
+        no_charge=Coalesce(Sum("no_charge_amount"), Decimal("0")),
         service=Coalesce(Sum("service_charge_amount"), Decimal("0")),
         tax=Coalesce(Sum("tax_amount"), Decimal("0")),
         round_off=Coalesce(Sum("round_off"), Decimal("0")),
         total=Coalesce(Sum("total"), Decimal("0")),
     )
-    discounted = closed.filter(discount_amount__gt=0).count()
+    # line-discounts.md: a bill or item (percent / fixed) discount; complimentary is "no_charge".
+    discounted = closed.filter(Q(discount_amount__gt=0) | Q(line_discount_amount__gt=0)).count()
+    no_charge_lines = (
+        InvoiceLine.objects.for_tenant(tenant)
+        .filter(invoice__in=closed, discount_type=LineDiscountType.NC)
+        .count()
+    )
 
     tax_rows = []
     for row in (
@@ -96,6 +105,7 @@ def sales_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
         .annotate(
             taxable=Coalesce(Sum("taxable_value"), Decimal("0")),
             subtotal=Coalesce(Sum("line_subtotal"), Decimal("0")),
+            line_discount=Coalesce(Sum("discount_amount"), Decimal("0")),
             cgst=Coalesce(Sum("cgst_amount"), Decimal("0")),
             sgst=Coalesce(Sum("sgst_amount"), Decimal("0")),
             igst=Coalesce(Sum("igst_amount"), Decimal("0")),
@@ -103,7 +113,9 @@ def sales_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
         )
         .order_by("tax_rate")
     ):
-        taxable = row["taxable"] if row["taxable"] else row["subtotal"]
+        # Legacy rows (before per-line GST) have no taxable value: fall back to the line nets
+        # (an all-complimentary rate group stays 0, line-discounts.md).
+        taxable = row["taxable"] if row["taxable"] else row["subtotal"] - row["line_discount"]
         tax_rows.append(
             {
                 "rate": str(row["tax_rate"]),
@@ -119,6 +131,9 @@ def sales_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
         "subtotal": _s(agg["subtotal"]),
         "discount_total": _s(agg["discount"]),
         "discounted_bills": discounted,
+        "item_discount": _s(agg["item_discount"]),
+        "no_charge": _s(agg["no_charge"]),
+        "no_charge_lines": no_charge_lines,
         "service_charge_total": _s(agg["service"]),
         "tax_total": _s(agg["tax"]),
         "round_off_total": _s(agg["round_off"]),

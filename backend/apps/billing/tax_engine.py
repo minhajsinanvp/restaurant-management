@@ -1,11 +1,14 @@
 """GST tax engine — pure maths, no DB. Contract: docs/v2/types/billing.md § Tax maths.
 
-1. Each line: ``line_subtotal = qty × unit_price`` (2 dp, ROUND_HALF_UP).
-2. Bill discount is allocated to lines in proportion to ``line_subtotal``; the
-   service charge (taxable at the line's own rate) in proportion to the
+1. Each line: ``line_subtotal = qty × unit_price`` (2 dp, ROUND_HALF_UP); its item
+   adjustment (line-discounts.md: percent / fixed / complimentary) gives
+   ``net = line_subtotal − line discount``.
+2. Bill discount (capped at Σ nets) is allocated to lines in proportion to their
+   ``net``; the service charge (taxable at the line's own rate) in proportion to the
    post-discount value. Allocations are exact to the paisa (remainder paise go to
    the largest lines first, ties by position).
-3. ``taxable_value = line_subtotal − discount share + service share``.
+3. ``taxable_value = net − discount share + service share``. With no item
+   adjustments ``net == line_subtotal`` and the maths is exactly the pre-slice one.
 4. Intra-state: CGST = SGST = round(taxable × rate/2 %). Inter-state: IGST =
    round(taxable × rate %). Non-GST currency: a single tax = round(taxable × rate %).
    Composition: no tax at all.
@@ -50,6 +53,7 @@ def allocate(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
 class LineInput:
     subtotal: Decimal  # qty × unit_price, 2 dp
     rate: Decimal  # combined GST %, e.g. 5.00
+    discount: Decimal = ZERO  # item adjustment money (line-discounts.md), ≤ subtotal
 
 
 @dataclass
@@ -66,6 +70,11 @@ class LineTax:
     sgst_amount: Decimal = ZERO
     igst_amount: Decimal = ZERO
     other_tax: Decimal = ZERO  # non-GST (VAT) countries
+    line_discount: Decimal = ZERO  # item adjustment (line-discounts.md)
+
+    @property
+    def net(self) -> Decimal:
+        return self.subtotal - self.line_discount
 
     @property
     def tax(self) -> Decimal:
@@ -79,8 +88,9 @@ class LineTax:
 @dataclass
 class BillTax:
     lines: list[LineTax] = field(default_factory=list)
-    subtotal: Decimal = ZERO
-    discount_amount: Decimal = ZERO
+    subtotal: Decimal = ZERO  # gross Σ line_subtotal
+    line_discount_amount: Decimal = ZERO  # Σ item adjustments (all kinds)
+    discount_amount: Decimal = ZERO  # bill discount, on Σ nets
     service_charge_amount: Decimal = ZERO
     taxable_value: Decimal = ZERO
     cgst_amount: Decimal = ZERO
@@ -108,19 +118,27 @@ def compute_bill(
 ) -> BillTax:
     subtotals = [money(ln.subtotal) for ln in lines]
     subtotal = money(sum(subtotals, Decimal("0")))
-    discount_amount = min(money(discount_amount), subtotal) if subtotal > 0 else ZERO
-    service_charge_amount = money(service_charge_amount) if subtotal > 0 else ZERO
+    # Item adjustments come off each line first (clamped to 0..line); the bill discount and
+    # service charge then work on the nets. No adjustments → nets == subtotals (unchanged).
+    line_discounts = [
+        min(max(money(getattr(ln, "discount", ZERO) or ZERO), ZERO), max(sub, ZERO))
+        for ln, sub in zip(lines, subtotals)
+    ]
+    nets = [sub - ld for sub, ld in zip(subtotals, line_discounts)]
+    net_total = money(sum(nets, Decimal("0")))
+    discount_amount = min(money(discount_amount), net_total) if net_total > 0 else ZERO
+    service_charge_amount = money(service_charge_amount) if net_total > 0 else ZERO
 
-    disc_shares = allocate(discount_amount, subtotals)
-    after_disc = [s - d for s, d in zip(subtotals, disc_shares)]
+    disc_shares = allocate(discount_amount, nets)
+    after_disc = [n - d for n, d in zip(nets, disc_shares)]
     svc_shares = allocate(service_charge_amount, after_disc)
     # Nothing left after discount (100 % off) → no base to carry a service charge;
     # keep the header equal to Σ line shares so totals reconcile.
     service_charge_amount = money(sum(svc_shares, Decimal("0")))
 
     out: list[LineTax] = []
-    for ln, sub, d, s in zip(lines, subtotals, disc_shares, svc_shares):
-        taxable = money(sub - d + s)
+    for ln, sub, ld, net, d, s in zip(lines, subtotals, line_discounts, nets, disc_shares, svc_shares):
+        taxable = money(net - d + s)
         rate = Decimal(ln.rate or 0)
         lt = LineTax(
             subtotal=sub,
@@ -128,6 +146,7 @@ def compute_bill(
             discount_share=d,
             service_share=s,
             taxable_value=taxable,
+            line_discount=ld,
         )
         if collect_tax and rate > 0:
             if not gst:
@@ -145,6 +164,7 @@ def compute_bill(
 
     bill = BillTax(lines=out)
     bill.subtotal = subtotal
+    bill.line_discount_amount = money(sum(line_discounts, Decimal("0")))
     bill.discount_amount = discount_amount
     bill.service_charge_amount = service_charge_amount
     bill.taxable_value = money(sum((x.taxable_value for x in out), Decimal("0")))

@@ -4,7 +4,8 @@
 
 Fixtures in tests/fixtures/ are real payloads from the democafe dev shop
 (billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue,
-table move slips from orders.table_moves — generated in a rolled-back transaction).
+table move slips from orders.table_moves, item discounts / complimentary bills and the
+Z report with their totals — generated in a rolled-back transaction).
 """
 from __future__ import annotations
 
@@ -58,6 +59,7 @@ ALL = [
     "bill_gst", "bill_igst", "bill_composition", "bill_duplicate", "bill_prebill",
     "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
     "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
+    "bill_line_discounts", "bill_no_charge", "z_report_discounts",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -448,6 +450,92 @@ class ModifierTests(unittest.TestCase):
         self.assertNotIn("  + ", text(j))
         j["payload"]["lines"][0]["modifiers"] = ["", None, "Egg"]
         self.assertEqual(text(j).count("  + "), 1)
+
+
+class LineDiscountTests(unittest.TestCase):
+    """Agent 0.5.0 — line-discounts.md: adjustment row under the item, totals rows before the
+    bill discount, COMPLIMENTARY - NO CHARGE banner, Z report keys."""
+
+    def test_adjustment_row_under_each_item(self):
+        for cols in (COLS_58, COLS_80):
+            with self.subTest(cols=cols):
+                lines = text(job("bill_line_discounts"), cols=cols).splitlines()
+                k = next(j for j, ln in enumerate(lines) if ln.startswith("  Complimentary"))
+                nc = lines[k]
+                self.assertTrue(nc.endswith("-220.00"))
+                self.assertEqual(len(nc), cols)
+                if cols == COLS_80:
+                    self.assertTrue(nc.startswith("  Complimentary (Staff meal)"))
+                else:  # 58 mm: the reason moves to its own row
+                    self.assertEqual(lines[k + 1], "    (Staff meal)")
+                pct = next(ln for ln in lines if "Discount 10% (Regular)" in ln)
+                self.assertTrue(pct.startswith("  ") and pct.endswith("-22.00"))
+                fixed = next(ln for ln in lines if "Discount (Birthday)" in ln)
+                self.assertTrue(fixed.endswith("-20.00"))
+                # under its own item, after the qty x rate detail (58) / item row (80)
+                i = lines.index(pct)
+                item_row = next(j for j in range(i, -1, -1) if lines[j].startswith("Chicken Biryani"))
+                self.assertLessEqual(i - item_row, 2)
+                # an undiscounted line prints no adjustment
+                g = next(j for j, ln in enumerate(lines) if ln.startswith("Ghee rice"))
+                self.assertNotIn("Discount", " ".join(lines[g:g + 2]))
+
+    def test_totals_rows_come_before_the_bill_discount(self):
+        t = text(job("bill_line_discounts"))
+        lines = t.splitlines()
+
+        def at(prefix):
+            return next(i for i, ln in enumerate(lines) if ln.startswith(prefix))
+
+        order = [at(x) for x in ("Subtotal", "Item discounts", "Complimentary", "Discount (Loyalty)",
+                                 "Taxable value", "GRAND TOTAL")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(order[1:4], [order[0] + 1, order[0] + 2, order[0] + 3])
+        self.assertTrue(lines[order[1]].endswith("-42.00"))
+        self.assertTrue(lines[order[2]].endswith("-220.00"))
+        self.assertNotIn("COMPLIMENTARY - NO CHARGE", t)
+
+    def test_no_charge_banner_and_zero_total(self):
+        doc = build_job(job("bill_no_charge"))
+        banner = next(op for op in doc.ops if op[0] == "text" and op[1] == "COMPLIMENTARY - NO CHARGE")
+        self.assertEqual((banner[2], banner[3], banner[4]), ("c", True, "tall"))
+        t = to_text(doc)
+        self.assertEqual(t.splitlines()[0].strip(), "COMPLIMENTARY - NO CHARGE")
+        self.assertIn("Rupees Zero Only", t)
+        grand = next(ln for ln in t.splitlines() if ln.startswith("GRAND TOTAL"))
+        self.assertTrue(grand.endswith("0.00"))
+        self.assertEqual(t.count("    (Owner's guest)"), 2)  # reason row under each item (58 mm)
+        self.assertEqual(to_text(build_job(job("bill_no_charge"), cols=COLS_80)).count(
+            "Complimentary (Owner's guest)"), 2)
+        self.assertNotIn("Balance due", t)
+
+    def test_old_and_odd_payloads(self):
+        for name in ("bill_gst", "bill_modifiers", "bill_prebill"):
+            with self.subTest(name=name):
+                t = text(job(name))
+                self.assertNotIn("Item discounts", t)
+                self.assertNotIn("Complimentary", t)
+        j = copy.deepcopy(job("bill_gst"))
+        j["payload"]["lines"][0]["discount"] = {"type": "bogus", "amount": "5.00"}
+        j["payload"]["lines"][1 if len(j["payload"]["lines"]) > 1 else 0]["discount"] = "nc"
+        self.assertNotIn("-5.00", text(j))
+        j = copy.deepcopy(job("bill_line_discounts"))
+        j["payload"]["lines"][1]["discount"]["reason"] = "Guest complained the curry was cold " * 3
+        for cols in (COLS_58, COLS_80):
+            doc = build_job(j, cols=cols)
+            assert_fits(self, doc)
+            self.assertIn("-220.00", to_text(doc))
+        j["payload"]["lines"][1]["discount"]["reason"] = ""
+        self.assertIn("  Complimentary ", text(j))
+
+    def test_z_report_prints_item_discount_and_complimentary(self):
+        t = text(job("z_report_discounts"))
+        for needle in ("Discounted bills", "Bill discounts", "Item discounts", "Complimentary (3 items)",
+                       "590.00", "42.00", "NET SALES"):
+            self.assertIn(needle, t)
+        old = text(job("z_report"))
+        self.assertIn("Discounts (1 bills)", old)
+        self.assertNotIn("Item discounts", old)
 
 
 class TableMoveTests(unittest.TestCase):

@@ -90,6 +90,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Void: `POST /orders/lines/<id>/void/` `{ reason }` + AuditLog
 - Modifiers: `POST /orders/<id>/lines/` `modifier_option_ids` → `OrderLine.modifiers` snapshot, `unit_price` incl. options; bill copies the snapshot price + `modifiers` to `InvoiceLine` (no catalog re-pricing); KDS lines get names, KOT `lines[].modifiers` (agent 0.5.0)
 - Table moves: `POST /orders/<id>/move-table/` · `merge/` · `move-lines/` (`orders/table_moves.py`); status `merged` + `merged_into`, `OrderTable` links joined tables (stay occupied, label "T8+T9", released when the order closes); `Order.CLOSED_STATUSES` is the only closed check; fired lines that change table print a `kot_move` slip (agent 0.5.0 only). Types `table-moves.md`
+- Item discounts / NC: `POST /orders/lines/<id>/discount/` (percent / fixed / nc on `OrderLine`, copied to `InvoiceLine` via `order_line`, mirrored while the bill is open) and `POST /billing/invoices/<id>/no-charge/` (whole bill → ₹0); `Approval.DISCOUNT` / `NO_CHARGE` bound to line / invoice; bill discount applies on line nets (`tax_engine.compute_bill` `LineInput.discount`). Types `line-discounts.md`
 
 ## Tables
 

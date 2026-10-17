@@ -1,0 +1,119 @@
+{
+ "kind": "bill",
+ "payload": {
+  "buyer": null,
+  "lines": [
+   {
+    "name": "Kerala meals",
+    "amount": "320.00",
+    "discount": {
+     "type": "nc",
+     "value": "100",
+     "amount": "320.00",
+     "reason": "Owner's guest"
+    },
+    "quantity": "2",
+    "tax_rate": "5",
+    "modifiers": [],
+    "line_total": "0.00",
+    "unit_price": "160.00",
+    "hsn_sac_code": "996331",
+    "taxable_value": "0.00"
+   },
+   {
+    "name": "Tender coconut",
+    "amount": "50.00",
+    "discount": {
+     "type": "nc",
+     "value": "100",
+     "amount": "50.00",
+     "reason": "Owner's guest"
+    },
+    "quantity": "1",
+    "tax_rate": "5",
+    "modifiers": [],
+    "line_total": "0.00",
+    "unit_price": "50.00",
+    "hsn_sac_code": "996331",
+    "taxable_value": "0.00"
+   }
+  ],
+  "total": "0.00",
+  "footer": "Thank you — visit again",
+  "legend": "",
+  "series": "",
+  "status": "closed",
+  "upi_qr": null,
+  "payments": [],
+  "subtotal": "370.00",
+  "supplier": {
+   "gstin": "32ABCDE1234F1Z9",
+   "phone": "0484 2345678",
+   "legal_name": "Demo Cafe Foods LLP",
+   "state_code": "32",
+   "state_name": "Kerala",
+   "tax_regime": "regular",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "fssai_license": "11223344556677"
+  },
+  "timezone": "Asia/Kolkata",
+  "closed_at": "2026-10-17T06:54:07.590068+00:00",
+  "gst_total": "0.00",
+  "issued_at": "2026-10-17T06:54:07.590068+00:00",
+  "round_off": "0.00",
+  "shop_code": "democafe",
+  "shop_name": "Demo Cafe",
+  "amount_due": "0.00",
+  "cgst_total": "0.00",
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "igst_total": "0.00",
+  "sgst_total": "0.00",
+  "tax_amount": "0.00",
+  "amount_paid": "0.00",
+  "cgst_amount": null,
+  "grand_total": "0.00",
+  "inter_state": false,
+  "sgst_amount": null,
+  "table_label": "Takeaway",
+  "tax_summary": [],
+  "is_duplicate": false,
+  "is_no_charge": true,
+  "order_number": "ORD-0084",
+  "currency_code": "INR",
+  "document_type": "tax_invoice",
+  "reprint_count": 0,
+  "taxable_value": "0.00",
+  "document_title": "TAX INVOICE",
+  "financial_year": "2627",
+  "invoice_number": "2627-0051",
+  "is_provisional": false,
+  "reverse_charge": false,
+  "service_charge": {
+   "type": "none",
+   "label": "Service charge (voluntary)",
+   "value": "0.00",
+   "amount": "0.00",
+   "applied": false
+  },
+  "amount_in_words": "Rupees Zero Only",
+  "discount_amount": "0.00",
+  "discount_reason": "",
+  "issued_at_local": "17-10-2026 12:24 PM",
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "gst_rate_percent": "0.00",
+  "no_charge_amount": "370.00",
+  "tax_split_halves": false,
+  "cgst_rate_percent": null,
+  "sgst_rate_percent": null,
+  "line_discount_amount": "0.00",
+  "service_charge_amount": "0.00"
+ }
+}

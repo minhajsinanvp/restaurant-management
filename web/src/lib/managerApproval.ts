@@ -28,8 +28,9 @@
  *      object and approved ceiling you pass in `opts`).
  *
  * Binding is REQUIRED server-side for refund, reprint, discard_invoice, discount,
- * void_line and cancel_order: pass `objectId` (the invoice / order / line id) — and
- * `amount` for refund (money) and discount (`amountUnit: "percent"` for % discounts).
+ * no_charge, void_line and cancel_order: pass `objectId` (the invoice / order / line id) —
+ * and `amount` for refund (money) and discount (`amountUnit: "percent"` for % discounts).
+ * Item discount / NC (line-discounts.md): `lib/pos/lineDiscounts.ts#lineDiscountApproval`.
  * A token for bill A is rejected on bill B; a ₹50 refund token is rejected for ₹5000.
  *
  * Pass every header you get to your api client's `headers` option (both `lib/pos/api.ts`

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.billing.line_discounts import LineDiscountError
+from apps.billing.locking import InvoiceNotOpen, conflict_response
 from apps.catalog.modifier_services import ModifierSelectionError
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.billing_permissions import bill_permission_denied_response
@@ -12,6 +15,7 @@ from apps.orders import selectors
 from apps.orders.serializers import (
     BillOrderSerializer,
     KdsOrderSerializer,
+    LineDiscountSerializer,
     LineQuantitySerializer,
     LineSeatSerializer,
     LineStatusSerializer,
@@ -28,10 +32,12 @@ from apps.orders.services import (
     add_order_line,
     cancel_order,
     create_invoice_from_order,
+    guard_and_audit_line_discount,
     line_needs_void_approval,
     order_needs_cancel_approval,
     create_order,
     send_to_kitchen,
+    set_line_discount,
     set_line_quantity,
     line_qty_change_needs_approval,
     set_line_seat,
@@ -484,6 +490,52 @@ def line_quantity(request, line_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     order = selectors.get_order(tenant, line.order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
+def line_discount(request, line_id):
+    """Item discount / complimentary (line-discounts.md). Same rights as bill pricing
+    (``Cap.BILLING_WRITE`` + ``waiters_can_bill``); approval + audit in one transaction."""
+    rid = getattr(request, "request_id", None)
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+    line = selectors.get_line(tenant, line_id)
+    if line is None:
+        return Response(
+            error_envelope(code="not_found", message="Order line not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    data, err = _move_input(request, LineDiscountSerializer, rid)
+    if err:
+        return err
+    try:
+        # A missing approval (403) raises out of this block and rolls the change back.
+        with transaction.atomic():
+            change = set_line_discount(
+                tenant=tenant,
+                line=line,
+                discount_type=data["discount_type"],
+                discount_value=data.get("discount_value"),
+                reason=data.get("reason") or "",
+            )
+            guard_and_audit_line_discount(request, change)
+    except LineDiscountError as exc:
+        return _move_error(str(exc), rid, {exc.field: [str(exc)]})
+    except InvoiceNotOpen as exc:
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return _move_error(str(exc), rid)
+    order = selectors.get_order(tenant, change.line.order_id)
     return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
 
 

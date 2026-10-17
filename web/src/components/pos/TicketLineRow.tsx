@@ -1,14 +1,17 @@
 "use client";
 
 import { lineModifierNames, nameWithModifiers } from "@/lib/lineModifiers";
+import { lineDiscountLabel, lineDiscountOf, lineGross, lineNet } from "@/lib/pos/lineDiscounts";
 import type { Order } from "@/lib/pos/types";
 
 type Line = Order["lines"][number];
 
 /**
  * One line on the ticket check: select box (48px hit area), name + status, qty stepper,
- * void button, price; modifiers under the name ("+ Extra cheese"). Presentational — the
- * ticket page owns the rules.
+ * discount / NC button, void button, price; modifiers under the name ("+ Extra cheese");
+ * an item adjustment shows as a chip ("Complimentary", "−10 %") with the gross struck
+ * through next to the net (line-discounts.md § POS UI). Presentational — the ticket page
+ * owns the rules.
  */
 export function TicketLineRow({
   line,
@@ -17,11 +20,13 @@ export function TicketLineRow({
   selectDisabled,
   canChangeQty,
   canVoid,
+  canDiscount = false,
   busy,
   money,
   onToggle,
   onQty,
   onVoid,
+  onDiscount,
 }: {
   line: Line;
   selectable: boolean;
@@ -29,14 +34,20 @@ export function TicketLineRow({
   selectDisabled: boolean;
   canChangeQty: boolean;
   canVoid: boolean;
+  /** Unbilled or on the open bill, order active, role may bill (page decides). */
+  canDiscount?: boolean;
   busy: boolean;
   money: (v: string | number | null | undefined) => string;
   onToggle: () => void;
   onQty: (next: number) => void;
   onVoid: () => void;
+  onDiscount?: () => void;
 }) {
   const onBill = Boolean(line.invoice);
   const voided = line.status === "void";
+  const adj = lineDiscountOf(line);
+  const adjusted = !voided && adj.type !== "none";
+  const gross = lineGross(line);
   const qtyNum = Math.max(1, Math.round(Number(line.quantity)) || 1);
   const name = line.name_snapshot;
   const mods = lineModifierNames(line.modifiers);
@@ -65,6 +76,14 @@ export function TicketLineRow({
                   + {m}
                 </span>
               ))}
+            </span>
+          ) : null}
+          {adjusted ? (
+            <span className="ticket-line-adj-row">
+              <span className={`ticket-line-adj${adj.type === "nc" ? " is-nc" : ""}`}>
+                {lineDiscountLabel(adj, money)}
+              </span>
+              {adj.reason ? <span className="ticket-line-adj-reason">{adj.reason}</span> : null}
             </span>
           ) : null}
           <span className="ticket-line-meta">
@@ -103,6 +122,32 @@ export function TicketLineRow({
         ) : (
           <span className="ticket-line-qty-fallback">{Number(line.quantity)}×</span>
         )}
+        {canDiscount && onDiscount ? (
+          <button
+            type="button"
+            className={`btn btn-line-disc${adjusted ? " is-set" : ""}`}
+            disabled={busy}
+            title="Discount / complimentary"
+            aria-label={`Discount or complimentary for ${fullName}`}
+            onClick={onDiscount}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+              <line x1="7" y1="7" x2="7.01" y2="7" />
+            </svg>
+          </button>
+        ) : null}
         {canVoid ? (
           <button
             type="button"
@@ -133,7 +178,20 @@ export function TicketLineRow({
         ) : (
           <span className="ticket-line-void-spacer" aria-hidden="true" />
         )}
-        <strong className="ticket-line-price">{money(Number(line.quantity) * Number(line.unit_price))}</strong>
+        {adjusted ? (
+          <span className="ticket-line-price ticket-line-price--adjusted">
+            <s className="ticket-line-gross">
+              <span className="sr-only">was </span>
+              {money(gross)}
+            </s>
+            <strong>
+              <span className="sr-only">now </span>
+              {money(lineNet(line))}
+            </strong>
+          </span>
+        ) : (
+          <strong className="ticket-line-price">{money(gross)}</strong>
+        )}
       </span>
     </li>
   );

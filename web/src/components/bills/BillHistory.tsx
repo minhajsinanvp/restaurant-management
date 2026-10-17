@@ -23,6 +23,7 @@ import {
 import { formatDateTime } from "@/lib/datetime";
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
+import { lineDiscountOf, lineGross, lineNet, receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
 
 import { RefundSheet } from "./RefundSheet";
 
@@ -167,6 +168,7 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
               {formatDateTime(selected.closed_at || selected.created_at)} ·{" "}
               <span className={`bh-status bh-status--${selected.status}`}>{STATUS_LABEL[selected.status]}</span>
               {selected.buyer_name ? ` · ${selected.buyer_name}` : ""}
+              {selected.is_no_charge ? " · Complimentary (no charge)" : ""}
             </p>
           </div>
           <button
@@ -191,20 +193,41 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
             </tr>
           </thead>
           <tbody>
-            {selected.lines.map((ln) => (
-              <tr key={ln.id}>
-                <td>
-                  {ln.name_snapshot}
-                  {lineModifierNames(ln.modifiers).map((m, mi) => (
-                    <div key={`${m}-${mi}`} className="bh-mod">
-                      + {m}
-                    </div>
-                  ))}
-                </td>
-                <td>{Number(ln.quantity)}</td>
-                <td>{formatAmount(Number(ln.quantity) * Number(ln.unit_price), cur)}</td>
-              </tr>
-            ))}
+            {selected.lines.map((ln) => {
+              const adj = lineDiscountOf(ln);
+              return (
+                <tr key={ln.id}>
+                  <td>
+                    {ln.name_snapshot}
+                    {lineModifierNames(ln.modifiers).map((m, mi) => (
+                      <div key={`${m}-${mi}`} className="bh-mod">
+                        + {m}
+                      </div>
+                    ))}
+                    {adj.type !== "none" ? (
+                      <div className={`bh-adj${adj.type === "nc" ? " is-nc" : ""}`}>
+                        {receiptDiscountLabel(adj)} −{formatAmount(adj.amount, cur)}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td>{Number(ln.quantity)}</td>
+                  <td>
+                    {adj.type !== "none" ? (
+                      <>
+                        <s className="bh-gross">
+                          <span className="bh-sr">was </span>
+                          {formatAmount(lineGross(ln), cur)}
+                        </s>{" "}
+                        <span className="bh-sr">now </span>
+                        {formatAmount(lineNet(ln), cur)}
+                      </>
+                    ) : (
+                      formatAmount(lineGross(ln), cur)
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {/* Same rows as the printed bill, so the figures add up to the total. */}
@@ -213,6 +236,18 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
             <dt>Sub total</dt>
             <dd>{formatAmount(selected.subtotal, cur)}</dd>
           </div>
+          {Number(selected.line_discount_amount || 0) > 0 ? (
+            <div>
+              <dt>Item discounts</dt>
+              <dd>−{formatAmount(selected.line_discount_amount, cur)}</dd>
+            </div>
+          ) : null}
+          {Number(selected.no_charge_amount || 0) > 0 ? (
+            <div>
+              <dt>Complimentary</dt>
+              <dd>−{formatAmount(selected.no_charge_amount, cur)}</dd>
+            </div>
+          ) : null}
           {Number(selected.discount_amount || 0) > 0 ? (
             <div>
               <dt>Discount{selected.discount_reason ? ` · ${selected.discount_reason}` : ""}</dt>
@@ -290,7 +325,13 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
                 className="bh-btn bh-btn--danger"
                 disabled={detailBusy || remaining <= 0}
                 onClick={() => setRefundOpen(true)}
-                title={remaining <= 0 ? "Already fully credited" : undefined}
+                title={
+                  remaining > 0
+                    ? undefined
+                    : selected.is_no_charge
+                      ? "Complimentary bill: nothing to refund"
+                      : "Already fully credited"
+                }
               >
                 Refund / credit note
               </button>

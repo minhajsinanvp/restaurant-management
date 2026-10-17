@@ -51,8 +51,12 @@ Receipt {
   place_of_supply: { state_code, state_name } | null
   inter_state: bool               # true → IGST
   reverse_charge: false
-  lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price) }]
-  subtotal, discount_amount, discount_reason
+  lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price),
+            discount: { type: "percent"|"fixed"|"nc", value ("10" | "50.00" | "100"), reason, amount } | null (line-discounts.md; taxable_value is already net of it) }]
+  subtotal                        # gross Σ amount
+  line_discount_amount, no_charge_amount   # item discounts / complimentary, before the bill discount
+  is_no_charge: bool              # whole bill complimentary → "COMPLIMENTARY - NO CHARGE" banner
+  discount_amount, discount_reason
   service_charge: { applied, label: "Service charge (voluntary)", type, value, amount }
   service_charge_amount           # legacy
   taxable_value
@@ -87,3 +91,5 @@ Receipt {
 (SAC once when uniform), per-rate CGST/SGST or IGST table, round off, double-height GRAND
 TOTAL, words, payments, UPI QR (native ESC/POS `GS ( k`, with the VPA as text fallback),
 legend, reverse charge, FSSAI, footer. Payloads without the new keys print the legacy layout.
+Agent 0.5.0 also prints item adjustments under the line, "Item discounts" / "Complimentary"
+totals rows and the `COMPLIMENTARY - NO CHARGE` banner (line-discounts.md).

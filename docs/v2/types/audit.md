@@ -18,6 +18,8 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `order.merge` | orders/table_moves.py | number, table_label (after), sources[{number, table_label, lines (count moved)}] |
 | `order.move_lines` | orders/table_moves.py | from, to (order numbers), to_order_id, from_table, to_table, new_order, lines[{name, quantity, status}] |
 | `invoice.pricing` | billing/controls.py | changed, before/after (discount + service charge), approved_by |
+| `order.line.discount` | orders/services.py `guard_and_audit_line_discount` (line-discounts.md) | order_id, invoice_id, name, quantity, before{type,value,amount}, after{type,value,amount}, reason, approved_by ("" when free) |
+| `invoice.no_charge` | billing/views.py `no_charge` (line-discounts.md) | number, lines[{name, quantity, amount}], gross, reason, approved_by |
 | `invoice.payment` | billing/controls.py | method, amount, tip_amount, reference |
 | `invoice.close` | billing/controls.py | number, total, tax_amount, discount_amount |
 | `catalog.item.update` / `catalog.variant.update` | catalog views | before/after of price, name, active, tax profile, category |

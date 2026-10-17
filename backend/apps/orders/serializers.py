@@ -23,6 +23,11 @@ class OrderLineSerializer(serializers.ModelSerializer):
             "invoice",
             "void_reason",
             "modifiers",
+            # Item adjustment (line-discounts.md)
+            "discount_type",
+            "discount_value",
+            "discount_reason",
+            "discount_amount",
             "created_at",
         )
         read_only_fields = fields
@@ -130,6 +135,21 @@ class LineQuantitySerializer(serializers.Serializer):
     )
     # Required (≥3 chars) only when lowering a line already sent to the kitchen.
     reason = serializers.CharField(required=False, allow_blank=True, max_length=255)
+
+
+class LineDiscountSerializer(serializers.Serializer):
+    """``POST /orders/lines/<id>/discount/`` (line-discounts.md). Kind / range / reason rules
+    live in ``billing.line_discounts.clean_line_discount`` (staff-readable messages)."""
+
+    discount_type = serializers.CharField(
+        max_length=16,
+        error_messages={"required": "Pick none, percent, fixed or nc (complimentary).",
+                        "blank": "Pick none, percent, fixed or nc (complimentary)."},
+    )
+    discount_value = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=32
+    )
+    reason = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=1000)
 
 
 class LineVoidSerializer(serializers.Serializer):

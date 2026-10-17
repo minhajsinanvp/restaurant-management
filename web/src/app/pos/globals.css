@@ -1948,3 +1948,288 @@ button {
 .ticket-check__status {
   overflow-wrap: anywhere;
 }
+
+/* ---- Complimentary (NC) + item discounts (docs/v2/types/line-discounts.md § POS UI) ---- */
+
+/* Ticket line: Discount / NC action (48px, beside void). Filled once the line has one. */
+.btn-line-disc {
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
+  min-width: var(--tap);
+  padding: 0;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid rgba(18, 20, 15, 0.3);
+}
+
+.btn-line-disc:hover:not(:disabled) {
+  border-color: var(--mint);
+}
+
+.btn-line-disc.is-set {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: #fff;
+}
+
+/* "Complimentary" / "−10 %" chip under the dish name, reason beside it. */
+.ticket-line-adj-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+  min-width: 0;
+}
+
+.ticket-line-adj {
+  display: inline-block;
+  flex: 0 0 auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #dff3ec;
+  color: #1f5a4d;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ticket-line-adj.is-nc {
+  background: #fbe3d6;
+  color: #8b2d0b;
+}
+
+.ticket-line-adj-reason {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* Struck gross over the net. */
+.ticket-line-price--adjusted {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.ticket-line-gross {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: #5c5f56;
+}
+
+/* Ticket subtotal (no bill yet): Items / Item discounts / Complimentary, then the net. */
+.ticket-subtotal {
+  margin-top: 0.85rem;
+}
+
+.ticket-subtotal__rows li {
+  padding: 0.3rem 0;
+  font-size: 0.95rem;
+}
+
+.ticket-subtotal__total {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.25rem;
+}
+
+/* Open bill: No charge (whole bill). */
+.bill-nc-btn {
+  width: 100%;
+  min-height: var(--tap);
+  margin-top: 0.5rem;
+}
+
+.bill-nc-error {
+  margin: 0.4rem 0 0;
+}
+
+.bill-nc-row strong {
+  color: #8b2d0b;
+}
+
+/* Discount / NC sheet. */
+.ld-sheet {
+  width: min(30rem, 100%);
+}
+
+.ld-title {
+  margin: 0 0 0.2rem;
+}
+
+.ld-sub {
+  margin: 0 0 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.ld-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.6rem;
+}
+
+.ld-current__reason {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.ld-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.ld-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-height: 56px;
+  padding: 0.35rem;
+  letter-spacing: 0.02em;
+}
+
+.ld-tab__short {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.ld-tab__long {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.ld-label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ld-value,
+.ld-reason {
+  margin-bottom: 0.75rem;
+}
+
+.ld-value-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ld-affix {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.ld-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.ld-value-row .ld-input {
+  flex: 0 1 10rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.ld-input:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.ld-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.ld-quick__chip {
+  min-width: 3.5rem;
+}
+
+.ld-quick__chip[aria-pressed="true"] {
+  border-color: var(--mint);
+  background: var(--mint);
+  color: #fff;
+}
+
+.ld-note {
+  margin: 0 0 0.75rem;
+}
+
+.ld-preview {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0 0 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.7);
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.15rem;
+}
+
+.ld-preview__amounts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.ld-preview__gross {
+  font-size: 0.9rem;
+  color: #5c5f56;
+}
+
+.ld-hint {
+  margin: 0 0 0.5rem;
+}
+
+.ld-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.ld-actions .btn {
+  flex: 1 1 auto;
+  min-height: var(--tap);
+}
+
+.ld-actions .btn-primary {
+  flex: 2 1 10rem;
+}
+
+.ld-sheet .add-sheet-error {
+  margin: 0 0 0.5rem;
+}

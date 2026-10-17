@@ -2,7 +2,7 @@
 
 Contracts: docs/v2/types/receipt.md (bill), credit-notes.md (credit note),
 day-close.md (Z / X report), print-jobs.md (KOT per station, drawer kick, job kinds),
-table-moves.md (table move slip).
+table-moves.md (table move slip), line-discounts.md (item discounts / complimentary).
 
 Rules:
 - Print only server values. Never compute tax or totals here.
@@ -194,6 +194,44 @@ def _modifier_lines(d: "Doc", row: dict, *, prices: bool, size: str = "n",
         label = f"{name} ({price})" if prices and price else name
         for text in _plus_rows(label, d.cols):
             d.line(text, size=size)
+
+
+# Item adjustments (agent 0.5.0, docs/v2/types/line-discounts.md): bill lines carry
+# ``discount: {type, value, reason, amount} | null``. Older servers send no key.
+_LINE_DISCOUNT_KINDS = ("nc", "percent", "fixed")
+
+
+def _line_discount_row(row: dict) -> tuple[str, str, str] | None:
+    """('Complimentary', 'Staff meal', '-250.00') / ('Discount 10%', 'Regular', '-25.00')."""
+    disc = row.get("discount") if isinstance(row, dict) else None
+    if not isinstance(disc, dict):
+        return None
+    kind = _txt(disc.get("type")).lower()
+    if kind not in _LINE_DISCOUNT_KINDS:
+        return None
+    if kind == "nc":
+        base = "Complimentary"
+    elif kind == "percent":
+        base = f"Discount {_rate(disc.get('value'))}%"
+    else:
+        base = "Discount"
+    return base, _txt(disc.get("reason")), f"-{_money(disc.get('amount'))}"
+
+
+def _line_discount_lines(d: "Doc", row: dict) -> None:
+    """'  Complimentary (Staff meal)    -250.00' under the item. When that does not fit, the
+    kind + amount stay on the row and '(reason)' wraps below it, indented."""
+    adj = _line_discount_row(row)
+    if not adj:
+        return
+    base, reason, value = adj
+    w, pad = d.cols, "  "
+    room = w - len(pad) - len(value) - 1
+    full = f"{base} ({reason})" if reason else base
+    first, rest = (full, "") if len(full) <= room else (base[:room], f"({reason})" if reason else "")
+    d.line((pad + first).ljust(w - len(value)) + value)
+    for part in _wrap(rest, w - 4):
+        d.line("    " + part)
 
 
 # --- document model ---------------------------------------------------------
@@ -473,6 +511,7 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
             _modifier_lines(d, ln, prices=True)
             if extra:
                 d.line("  " + extra)
+            _line_discount_lines(d, ln)  # 0.5.0: '  Complimentary (reason)   -250.00'
             continue
 
         if rate is None and not has_new:
@@ -488,6 +527,7 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
             d.line(detail)
             if extra:
                 d.line("  " + extra)
+        _line_discount_lines(d, ln)  # 0.5.0: '  Discount 10% (Regular)   -25.00'
 
 
 def _bill_tax_section(d: Doc, p: dict) -> None:
@@ -528,7 +568,9 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
         n = p.get("reprint_count")
         if n:
             d.text(f"Reprint {n}", align="c")
-    if status == "void" or p.get("is_duplicate"):
+    if p.get("is_no_charge"):  # 0.5.0: whole bill on the house (line-discounts.md)
+        d.banner("COMPLIMENTARY - NO CHARGE")
+    if status == "void" or p.get("is_duplicate") or p.get("is_no_charge"):
         d.blank()
 
     supplier = p.get("supplier")
@@ -573,6 +615,11 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
 
     # --- money (server values only) ---
     d.row("Subtotal", _money(p.get("subtotal")))
+    # 0.5.0: item adjustments come off before the bill discount (line-discounts.md)
+    if _nonzero(p.get("line_discount_amount")):
+        d.row("Item discounts", f"-{_money(p.get('line_discount_amount'))}")
+    if _nonzero(p.get("no_charge_amount")):
+        d.row("Complimentary", f"-{_money(p.get('no_charge_amount'))}")
     if _nonzero(p.get("discount_amount")):
         reason = _txt(p.get("discount_reason"))
         d.row(f"Discount ({reason})" if reason else "Discount", f"-{_money(p.get('discount_amount'))}")
@@ -794,10 +841,19 @@ def build_z_report(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
     d.text("SALES", bold=True)
     d.row("Bills", _txt(sales.get("bills")) or "0")
     d.row("Subtotal", _money(sales.get("subtotal")))
-    disc_label = "Discounts"
-    if sales.get("discounted_bills"):
-        disc_label = f"Discounts ({_txt(sales.get('discounted_bills'))} bills)"
-    d.row(disc_label, _money(sales.get("discount_total")))
+    if "item_discount" in sales or "no_charge" in sales:
+        # 0.5.0 (line-discounts.md): discounted_bills = bills with a bill or item discount
+        d.row("Discounted bills", _txt(sales.get("discounted_bills")) or "0")
+        d.row("Bill discounts", _money(sales.get("discount_total")))
+        d.row("Item discounts", _money(sales.get("item_discount")))
+        n = _txt(sales.get("no_charge_lines"))
+        d.row(f"Complimentary ({n} items)" if n and n != "0" else "Complimentary",
+              _money(sales.get("no_charge")))
+    else:  # Z reports from older servers (immutable snapshots reprint as issued)
+        disc_label = "Discounts"
+        if sales.get("discounted_bills"):
+            disc_label = f"Discounts ({_txt(sales.get('discounted_bills'))} bills)"
+        d.row(disc_label, _money(sales.get("discount_total")))
     d.row("Service charge", _money(sales.get("service_charge_total")))
     d.row("Tax", _money(sales.get("tax_total")))
     d.row("Round off", _money(sales.get("round_off_total")))

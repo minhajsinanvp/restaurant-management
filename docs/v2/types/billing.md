@@ -18,8 +18,11 @@ Invoice {
   status: InvoiceStatus
   client_uuid: UUID | null    # offline idempotency key (sync)
   currency_code: string
-  subtotal: Decimal           # sum of line nets before tax
-  discount_type / discount_value / discount_amount / discount_reason
+  subtotal: Decimal           # Σ line qty × unit_price (gross, before item adjustments)
+  line_discount_amount: Decimal   # Σ percent/fixed item discounts (line-discounts.md)
+  no_charge_amount: Decimal       # Σ complimentary (nc) lines (line-discounts.md)
+  is_no_charge: bool              # API only: total 0 and every line nc
+  discount_type / discount_value / discount_amount / discount_reason   # bill discount, on Σ line nets
   service_charge_type / service_charge_value / service_charge_amount
   tax_amount: Decimal         # Σ line GST (CGST+SGST+IGST)
   round_off: Decimal          # grand total − exact total (signed, INR only)
@@ -62,8 +65,11 @@ InvoiceLine {
                               # (modifiers.md); [] when none; immutable once closed
   tax_rate: Decimal           # percent, e.g. 5.00 for 5% GST
   line_subtotal: Decimal      # qty * unit_price
+  discount_type / discount_value / discount_reason / discount_amount   # item adjustment copied
+                              # from the order line (line-discounts.md); "none" by default
+  order_line: UUID | null     # order line it was billed from (null for direct lines/)
   hsn_sac_code: string        # from MenuItem.hsn_sac_code (default 996331), set on add / at close
-  taxable_value: Decimal      # line_subtotal − discount share + service-charge share
+  taxable_value: Decimal      # line_subtotal − item adjustment − discount share + service-charge share
   cgst_rate / sgst_rate / igst_rate: Decimal
   cgst_amount / sgst_amount / igst_amount: Decimal
   line_tax: Decimal           # cgst + sgst + igst (or single VAT for non-INR)
@@ -76,11 +82,11 @@ Tax model (India): rate from **TaxProfile** slabs (`docs/v2/types/tax-profile.md
 ## Tax maths (GST) — `apps/billing/tax_engine.py`, `apps/billing/legal.py`
 
 All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pricing, buyer, pay, close).
-1. `line_subtotal = qty × unit_price`; `subtotal = Σ line_subtotal`.
-2. `discount_amount` (percent of subtotal or fixed, capped at subtotal). It is allocated to lines in proportion to `line_subtotal`.
+1. `line_subtotal = qty × unit_price`; `subtotal = Σ line_subtotal`. Item adjustment (line-discounts.md): `net = line_subtotal − line discount_amount` (percent / fixed capped at the line / nc = whole line).
+2. `discount_amount` (percent of Σ nets or fixed, capped at Σ nets). It is allocated to lines in proportion to their `net`. With no item adjustments `net = line_subtotal` (unchanged maths).
 3. `service_charge_amount` (percent of the post-discount amount, or fixed). It is allocated in proportion to each line's post-discount value and taxed at that line's own rate.
 4. Allocations are exact to the paisa: remainder paise go to the largest fractional share, then the largest line, then by position.
-5. `taxable_value = line_subtotal − discount share + service share`.
+5. `taxable_value = net − discount share + service share` (an nc line: 0, no GST).
 6. Tax per line:
    - **Intra-state:** `CGST = SGST = round(taxable × rate/2 %)`.
    - **Inter-state:** used when the place of supply (explicit override only — never the buyer GSTIN) differs from the supplier state. `IGST = round(taxable × rate %)`.
@@ -199,6 +205,7 @@ Refunds and corrections go through credit notes. See **credit-notes.md**.
 - `POST /api/v1/billing/invoices/<id>/buyer/` — B2B buyer details + place of supply (open only)
 - `GET  /api/v1/billing/invoices/<id>/receipt/` — GST receipt payload (receipt.md)
 - `POST /api/v1/billing/invoices/<id>/discard/` — void unpaid open bill
+- `POST /api/v1/billing/invoices/<id>/no-charge/` — whole bill complimentary (line-discounts.md)
 
 ## Close behaviour
 

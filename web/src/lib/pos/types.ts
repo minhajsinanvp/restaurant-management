@@ -53,7 +53,25 @@ export type MenuItem = {
   modifier_groups?: MenuModifierGroup[];
 };
 
-export type OrderLine = {
+/** Item adjustment kind (line-discounts.md): `nc` = complimentary (100 % off). */
+export type LineDiscountType = "none" | "percent" | "fixed" | "nc";
+
+/**
+ * Item adjustment on an order line / invoice line (line-discounts.md § Fields). Every field
+ * is optional: an older API (or a cached order) without them means no adjustment.
+ */
+export type LineDiscountFields = {
+  /** Default "none". */
+  discount_type?: LineDiscountType;
+  /** Percent or money; "100" for nc; "0" for none. */
+  discount_value?: string;
+  /** Why (≥ 3 chars) — required unless none. */
+  discount_reason?: string;
+  /** Server-computed money off the whole line, capped at qty × unit_price. */
+  discount_amount?: string;
+};
+
+export type OrderLine = LineDiscountFields & {
   id: string;
   name_snapshot: string;
   quantity: string;
@@ -146,4 +164,10 @@ export type Invoice = {
   buyer_address?: string;
   buyer_phone?: string;
   place_of_supply_state?: string;
+  /** Σ discount_amount of percent / fixed lines (line-discounts.md). Missing → 0. */
+  line_discount_amount?: string;
+  /** Σ discount_amount of complimentary (nc) lines. Missing → 0. */
+  no_charge_amount?: string;
+  /** Total 0 and every line nc (whole bill on the house). */
+  is_no_charge?: boolean;
 };

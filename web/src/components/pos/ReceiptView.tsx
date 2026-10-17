@@ -1,8 +1,11 @@
 "use client";
 
+import { Fragment } from "react";
+
 import { QrCode } from "@/components/QrCode";
 import { isPricedModifier, lineModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
+import { receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
 import { formatAmount, type Receipt } from "@/lib/receipt";
 
 import "@/styles/receipt.css";
@@ -30,6 +33,8 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
   const isBos = r.document_type === "bill_of_supply";
   const showIgst = r.inter_state || Number(r.igst_total) > 0;
   const discount = Number(r.discount_amount || 0);
+  const itemDiscount = Number(r.line_discount_amount || 0);
+  const noCharge = Number(r.no_charge_amount || 0);
   const roundOff = Number(r.round_off || 0);
 
   return (
@@ -56,6 +61,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
       </header>
 
       <div className="rcpt-title">{r.document_title}</div>
+      {r.is_no_charge ? <div className="rcpt-nc">COMPLIMENTARY — NO CHARGE</div> : null}
 
       <dl className="rcpt-meta">
         <div>
@@ -115,25 +121,34 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
         </thead>
         <tbody>
           {r.lines.map((ln, i) => (
-            <tr key={`${ln.name}-${i}`}>
-              <td>
-                {ln.name}
-                {/* Indented "+ Name" rows; price only when > 0 (already inside Rate). */}
-                {lineModifiers(ln.modifiers).map((m, mi) => (
-                  <div key={`${m.name}-${mi}`} className="rcpt-mod">
-                    + {m.name}
-                    {isPricedModifier(m.price) ? <span className="rcpt-mod-price"> {money(m.price)}</span> : null}
+            <Fragment key={`${ln.name}-${i}`}>
+              <tr>
+                <td>
+                  {ln.name}
+                  {/* Indented "+ Name" rows; price only when > 0 (already inside Rate). */}
+                  {lineModifiers(ln.modifiers).map((m, mi) => (
+                    <div key={`${m.name}-${mi}`} className="rcpt-mod">
+                      + {m.name}
+                      {isPricedModifier(m.price) ? <span className="rcpt-mod-price"> {money(m.price)}</span> : null}
+                    </div>
+                  ))}
+                  <div className="rcpt-sub">
+                    {ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : ""}
+                    {ln.tax_rate != null ? ` · GST ${pct(ln.tax_rate)}%` : ""}
                   </div>
-                ))}
-                <div className="rcpt-sub">
-                  {ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : ""}
-                  {ln.tax_rate != null ? ` · GST ${pct(ln.tax_rate)}%` : ""}
-                </div>
-              </td>
-              <td>{qty(ln.quantity)}</td>
-              <td>{formatAmount(ln.unit_price)}</td>
-              <td>{formatAmount(ln.amount)}</td>
-            </tr>
+                </td>
+                <td>{qty(ln.quantity)}</td>
+                <td>{formatAmount(ln.unit_price)}</td>
+                <td>{formatAmount(ln.amount)}</td>
+              </tr>
+              {/* Item adjustment under the line, e.g. "Complimentary (Staff meal)  −250.00". */}
+              {ln.discount ? (
+                <tr className="rcpt-adj">
+                  <td colSpan={3}>{receiptDiscountLabel(ln.discount)}</td>
+                  <td>−{formatAmount(ln.discount.amount)}</td>
+                </tr>
+              ) : null}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -143,6 +158,18 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
           <span>Sub total</span>
           <span>{money(r.subtotal)}</span>
         </div>
+        {itemDiscount > 0 ? (
+          <div>
+            <span>Item discounts</span>
+            <span>−{money(r.line_discount_amount)}</span>
+          </div>
+        ) : null}
+        {noCharge > 0 ? (
+          <div>
+            <span>Complimentary</span>
+            <span>−{money(r.no_charge_amount)}</span>
+          </div>
+        ) : null}
         {discount > 0 ? (
           <div>
             <span>Discount{r.discount_reason ? ` (${r.discount_reason})` : ""}</span>

@@ -22,6 +22,17 @@ def get_invoice(tenant: Tenant, invoice_id: UUID) -> Invoice | None:
     )
 
 
+def invoice_is_no_charge(invoice: Invoice) -> bool:
+    """Whole bill on the house (line-discounts.md): total 0 and every line complimentary.
+    Reads ``invoice.lines.all()`` (prefetched by ``get_invoice``)."""
+    from apps.billing.line_discounts import LineDiscountType
+
+    if invoice.total != 0:
+        return False
+    lines = list(invoice.lines.all())
+    return bool(lines) and all(ln.discount_type == LineDiscountType.NC for ln in lines)
+
+
 HISTORY_DEFAULT_LIMIT = 50
 HISTORY_MAX_LIMIT = 200
 

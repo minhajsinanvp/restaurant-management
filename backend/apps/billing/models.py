@@ -1,9 +1,12 @@
 """Billing models — see docs/v2/types/billing.md."""
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.db import models
 from django.db.models.functions import Coalesce
 
+from apps.billing.line_discounts import LineDiscountType
 from apps.core.models import TenantAwareModel
 
 
@@ -49,6 +52,15 @@ class Invoice(TenantAwareModel):
     service_charge_amount = models.DecimalField(
         max_digits=12, decimal_places=2, default=0
     )
+    # Item adjustments (line-discounts.md), recomputed with the bill: Σ line discount_amount
+    # of percent/fixed lines, and of complimentary (nc) lines. ``subtotal`` stays gross.
+    line_discount_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
+    no_charge_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
+
     class DocumentType(models.TextChoices):
         TAX_INVOICE = "tax_invoice", "Tax invoice"
         BILL_OF_SUPPLY = "bill_of_supply", "Bill of supply"
@@ -132,6 +144,30 @@ class InvoiceLine(TenantAwareModel):
     igst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     # Modifier snapshot copied from the order line (modifiers.md); inside unit_price.
     modifiers = models.JSONField(default=list, blank=True, db_default=[])
+    # Item adjustment copied from the order line (line-discounts.md); mirrored while the bill
+    # is open, frozen at close. ``taxable_value`` is net of ``discount_amount``.
+    discount_type = models.CharField(
+        max_length=16,
+        choices=LineDiscountType.choices,
+        default=LineDiscountType.NONE,
+        db_default=LineDiscountType.NONE.value,
+    )
+    discount_value = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
+    discount_reason = models.CharField(max_length=255, blank=True, default="", db_default="")
+    discount_amount = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
+    )
+    # The order line this was billed from (null: direct ``POST lines/`` or billed before
+    # line-discounts). Lets an item adjustment on an open bill find its invoice line.
+    order_line = models.ForeignKey(
+        "orders.OrderLine",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="invoice_lines",
+    )
 
     class Meta:
         ordering = ["created_at"]

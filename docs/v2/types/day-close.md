@@ -53,8 +53,9 @@ Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_RE
 ```
 { kind: "x"|"z", number?, generated_at, timezone, currency_code, shop{name,slug}, branch{id,code,name},
   session{id,business_date,terminal_label,opened_at,opened_by,period_end},
-  sales{bills, subtotal, discount_total, discounted_bills, service_charge_total, tax_total,
-        round_off_total, net_sales, tax_by_rate[{rate,taxable,cgst,sgst,igst,tax}]},
+  sales{bills, subtotal, discount_total, discounted_bills, item_discount, no_charge, no_charge_lines,
+        service_charge_total, tax_total, round_off_total, net_sales,
+        tax_by_rate[{rate,taxable,cgst,sgst,igst,tax}]},
   payments{cash|upi|card:{amount,tips,count}}, payments_total,
   refunds{cash|upi|card:{amount,count}}, refunds_total,
   voids{lines, quantity, value, cancelled_orders},
@@ -64,6 +65,10 @@ Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_RE
          variance_approved_by, force_closed, force_close_reason, force_approved_by, notes} }
 ```
 Money values are strings with 2 decimals.
+- `subtotal` is gross; `discount_total` = bill discounts; `item_discount` = percent/fixed item
+  discounts; `no_charge` = complimentary value, `no_charge_lines` = count of nc lines;
+  `discounted_bills` = bills with a bill or item discount (line-discounts.md). Z reports issued
+  before these keys keep their snapshot (agent prints the old "Discounts (n bills)" row).
 
 ## Audit actions
 `cashdesk.session.open` · `cashdesk.pay_in` · `cashdesk.pay_out` · `cashdesk.session.close`

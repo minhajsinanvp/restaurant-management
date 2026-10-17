@@ -1,7 +1,8 @@
 "use client";
 
+import type { AdjustmentTotals } from "@/lib/pos/lineDiscounts";
 import type { Invoice } from "@/lib/pos/types";
-import { formatCurrency } from "@/lib/money";
+import { formatCurrency, moneyUnits } from "@/lib/money";
 
 /** "5.00" → "5" */
 function pct(v: string | null | undefined): string {
@@ -25,6 +26,8 @@ export function BillSummary({
 }) {
   const currency = invoice.currency_code || "INR";
   const money = (v: string | number | null | undefined) => formatCurrency(v, currency);
+  const itemDiscount = Number(invoice.line_discount_amount || 0);
+  const noCharge = Number(invoice.no_charge_amount || 0);
   const discount = Number(invoice.discount_amount || 0);
   const service = Number(invoice.service_charge_amount || 0);
   const tax = Number(invoice.tax_amount || 0);
@@ -36,10 +39,29 @@ export function BillSummary({
 
   return (
     <ul className="lines" style={{ marginTop: "0.45rem" }}>
+      {invoice.is_no_charge ? (
+        <li className="bill-nc-row">
+          <strong>Complimentary — no charge</strong>
+          <span />
+        </li>
+      ) : null}
       <li>
         <span className="muted">Sub total</span>
         <span>{money(invoice.subtotal)}</span>
       </li>
+      {/* Item adjustments come before the bill discount (line-discounts.md § Bill math). */}
+      {itemDiscount > 0 ? (
+        <li>
+          <span className="muted">Item discounts</span>
+          <span>−{money(itemDiscount)}</span>
+        </li>
+      ) : null}
+      {noCharge > 0 ? (
+        <li>
+          <span className="muted">Complimentary</span>
+          <span>−{money(noCharge)}</span>
+        </li>
+      ) : null}
       {discount > 0 ? (
         <li>
           <span className="muted">
@@ -54,7 +76,7 @@ export function BillSummary({
           <span>+{money(service)}</span>
         </li>
       ) : null}
-      {!isBos && (discount > 0 || service > 0) ? (
+      {!isBos && (discount > 0 || service > 0 || itemDiscount > 0 || noCharge > 0) ? (
         <li>
           <span className="muted">Taxable value</span>
           <span>{money(invoice.taxable_value ?? invoice.subtotal)}</span>
@@ -120,5 +142,51 @@ export function BillSummary({
         <strong>{money(due)}</strong>
       </li>
     </ul>
+  );
+}
+
+/**
+ * Ticket subtotal before a bill exists: the net of every non-void line (item discounts and
+ * complimentary lines already taken off). With adjustments it shows Items / Item discounts /
+ * Complimentary rows above it, so the cashier sees what was given away.
+ */
+export function TicketSubtotal({
+  totals,
+  money,
+}: {
+  totals: AdjustmentTotals;
+  money: (v: string | number | null | undefined) => string;
+}) {
+  const item = moneyUnits(totals.itemDiscount);
+  const nc = moneyUnits(totals.noCharge);
+  return (
+    <div className="ticket-subtotal">
+      {item > 0 || nc > 0 ? (
+        <ul className="lines ticket-subtotal__rows">
+          <li>
+            <span className="muted">Items</span>
+            <span>{money(totals.gross)}</span>
+          </li>
+          {item > 0 ? (
+            <li>
+              <span className="muted">Item discounts</span>
+              <span>−{money(totals.itemDiscount)}</span>
+            </li>
+          ) : null}
+          {nc > 0 ? (
+            <li>
+              <span className="muted">
+                Complimentary ({totals.ncLines} item{totals.ncLines === 1 ? "" : "s"})
+              </span>
+              <span>−{money(totals.noCharge)}</span>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+      <div className="ticket-subtotal__total">
+        <span>Subtotal</span>
+        <span>{money(totals.net)}</span>
+      </div>
+    </div>
   );
 }

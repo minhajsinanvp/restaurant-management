@@ -1,0 +1,172 @@
+{
+ "kind": "z_report",
+ "payload": {
+  "kind": "z",
+  "generated_at": "2026-10-17T06:54:07.648773+00:00",
+  "timezone": "Asia/Kolkata",
+  "currency_code": "INR",
+  "shop": {
+   "name": "Demo Cafe",
+   "slug": "democafe"
+  },
+  "branch": {
+   "id": "a4668e5a-b27e-4d9f-be3f-deef4da5948f",
+   "code": "main",
+   "name": "Demo Cafe"
+  },
+  "session": {
+   "id": "d605cc44-7ad8-48b8-a3c7-eb5257d24247",
+   "business_date": "2026-10-17",
+   "terminal_label": "",
+   "opened_at": "2026-10-17T06:54:04.565746+00:00",
+   "opened_by": "owner",
+   "period_end": "2026-10-17T06:54:07.634948+00:00"
+  },
+  "sales": {
+   "bills": 2,
+   "subtotal": "1070.00",
+   "discount_total": "21.90",
+   "discounted_bills": 1,
+   "item_discount": "42.00",
+   "no_charge": "590.00",
+   "no_charge_lines": 3,
+   "service_charge_total": "0.00",
+   "tax_total": "20.82",
+   "round_off_total": "0.08",
+   "net_sales": "437.00",
+   "tax_by_rate": [
+    {
+     "rate": "5.00",
+     "taxable": "416.10",
+     "cgst": "10.41",
+     "sgst": "10.41",
+     "igst": "0.00",
+     "tax": "20.82"
+    }
+   ]
+  },
+  "payments": {
+   "cash": {
+    "amount": "437.00",
+    "tips": "0.00",
+    "count": 1
+   },
+   "upi": {
+    "amount": "0.00",
+    "tips": "0.00",
+    "count": 0
+   },
+   "card": {
+    "amount": "0.00",
+    "tips": "0.00",
+    "count": 0
+   }
+  },
+  "payments_total": "437.00",
+  "refunds": {
+   "cash": {
+    "amount": "0.00",
+    "count": 0
+   },
+   "upi": {
+    "amount": "0.00",
+    "count": 0
+   },
+   "card": {
+    "amount": "0.00",
+    "count": 0
+   }
+  },
+  "refunds_total": "0.00",
+  "voids": {
+   "lines": 0,
+   "quantity": "0",
+   "value": "0.00",
+   "cancelled_orders": 0
+  },
+  "cash": {
+   "opening_float": "1000.00",
+   "cash_sales": "437.00",
+   "cash_tips": "0.00",
+   "pay_ins": "0.00",
+   "pay_outs": "0.00",
+   "cash_refunds": "0.00",
+   "expected_cash": "1437.00"
+  },
+  "cash_movements": [],
+  "open_bills_count": 8,
+  "open_bills": [
+   {
+    "id": "5d05e3cd-52b2-4c5b-81e1-3ed61e597dc7",
+    "number": "2627-0003",
+    "total": "336.00",
+    "created_at": "2026-09-08T09:18:10.256144+00:00"
+   },
+   {
+    "id": "29df4d0c-22a8-48fb-9000-f74f7ae8090c",
+    "number": "2627-0004",
+    "total": "336.00",
+    "created_at": "2026-09-08T09:19:30.814242+00:00"
+   },
+   {
+    "id": "0a5ca0a6-4a0d-4803-96c5-3e0da0a6905e",
+    "number": "2627-0006",
+    "total": "378.00",
+    "created_at": "2026-09-08T09:20:50.731620+00:00"
+   },
+   {
+    "id": "81167789-fd90-47c1-9c4d-17b399885a29",
+    "number": "2627-0008",
+    "total": "756.00",
+    "created_at": "2026-09-08T10:07:59.730180+00:00"
+   },
+   {
+    "id": "1f999698-1fec-4e42-92f4-73a0cb635252",
+    "number": "2627-0009",
+    "total": "1218.00",
+    "created_at": "2026-09-08T10:09:39.869560+00:00"
+   },
+   {
+    "id": "5663a121-0969-4317-ba46-27861d2c96a5",
+    "number": "OPEN-5663A1210969",
+    "total": "913.00",
+    "created_at": "2026-10-13T18:56:05.185764+00:00"
+   },
+   {
+    "id": "7efd06e1-504d-4c98-bc1f-6efbc2396e8e",
+    "number": "OPEN-7EFD06E1504D",
+    "total": "53.00",
+    "created_at": "2026-10-13T19:18:35.959039+00:00"
+   },
+   {
+    "id": "d34e8c16-c887-4387-9348-d603f9e46247",
+    "number": "OPEN-D34E8C16C887",
+    "total": "53.00",
+    "created_at": "2026-10-13T19:18:59.365198+00:00"
+   }
+  ],
+  "open_orders_count": 6,
+  "close": {
+   "closed_at": "2026-10-17T06:54:07.634948+00:00",
+   "closed_by": "owner",
+   "counted_cash": "1437.00",
+   "denominations": {
+    "500": 2
+   },
+   "expected_cash": "1437.00",
+   "variance": "0.00",
+   "variance_approved_by": "",
+   "force_closed": true,
+   "force_close_reason": "Fixture",
+   "force_approved_by": "owner",
+   "notes": ""
+  },
+  "number": 3,
+  "local_times": {
+   "opened_at": "17-10-2026 12:24 PM",
+   "period_end": "17-10-2026 12:24 PM",
+   "closed_at": "17-10-2026 12:24 PM",
+   "generated_at": "17-10-2026 12:24 PM"
+  }
+ }
+}

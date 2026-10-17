@@ -25,6 +25,8 @@ export function DayReportView({ report, duplicate = false }: { report: DayReport
   const m = (v: string | null | undefined) => money(v, cur);
   const close = report.close;
   const variance = close ? Number(close.variance) : 0;
+  const hasItemKeys =
+    report.sales.item_discount != null || report.sales.no_charge != null || report.sales.no_charge_lines != null;
   return (
     <div className="dc-receipt" aria-label={report.kind === "z" ? "Z report" : "X report"}>
       {/* 80 mm thermal page; inline so the size never leaks into other pages' print. */}
@@ -47,7 +49,20 @@ export function DayReportView({ report, duplicate = false }: { report: DayReport
         <div className="dc-sec-title">Sales</div>
         <Row label="Bills closed" value={String(report.sales.bills)} />
         <Row label="Gross (before discount)" value={m(report.sales.subtotal)} />
-        <Row label={`Discounts (${report.sales.discounted_bills})`} value={`-${m(report.sales.discount_total)}`} />
+        {/* Item adjustments (line-discounts.md) come before the bill discount; older reports lack them. */}
+        {hasItemKeys ? (
+          <>
+            <Row label="Item discounts" value={`-${m(report.sales.item_discount ?? "0")}`} />
+            <Row
+              label={`Complimentary (${report.sales.no_charge_lines ?? 0} item${report.sales.no_charge_lines === 1 ? "" : "s"})`}
+              value={`-${m(report.sales.no_charge ?? "0")}`}
+            />
+            <Row label="Bill discounts" value={`-${m(report.sales.discount_total)}`} />
+            <Row label="Bills with a discount" value={String(report.sales.discounted_bills)} />
+          </>
+        ) : (
+          <Row label={`Discounts (${report.sales.discounted_bills})`} value={`-${m(report.sales.discount_total)}`} />
+        )}
         <Row label="Service charge" value={m(report.sales.service_charge_total)} />
         <Row label="Tax" value={m(report.sales.tax_total)} />
         <Row label="Round off" value={m(report.sales.round_off_total)} />

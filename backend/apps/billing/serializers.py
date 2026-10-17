@@ -28,6 +28,12 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
             "sgst_amount",
             "igst_amount",
             "modifiers",
+            # Item adjustment copied from the order line (line-discounts.md)
+            "discount_type",
+            "discount_value",
+            "discount_reason",
+            "discount_amount",
+            "order_line",
         )
         read_only_fields = fields
 
@@ -55,6 +61,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
     igst_amount = serializers.SerializerMethodField()
     service_charge_applied = serializers.SerializerMethodField()
     service_charge_label = serializers.SerializerMethodField()
+    is_no_charge = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -65,6 +72,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "client_uuid",
             "currency_code",
             "subtotal",
+            "line_discount_amount",
+            "no_charge_amount",
+            "is_no_charge",
             "discount_type",
             "discount_value",
             "discount_amount",
@@ -166,6 +176,17 @@ class InvoiceSerializer(serializers.ModelSerializer):
         from apps.billing.receipt import SERVICE_CHARGE_LABEL
 
         return SERVICE_CHARGE_LABEL
+
+    def get_is_no_charge(self, obj: Invoice) -> bool:
+        from apps.billing.selectors import invoice_is_no_charge
+
+        return invoice_is_no_charge(obj)
+
+
+class InvoiceNoChargeSerializer(serializers.Serializer):
+    """``POST /billing/invoices/<id>/no-charge/`` — reason rules in ``set_invoice_no_charge``."""
+
+    reason = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=1000)
 
 
 class InvoiceCreateSerializer(serializers.Serializer):

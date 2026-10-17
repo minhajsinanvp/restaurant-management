@@ -11,7 +11,8 @@ Staff apply **discount** and/or **service charge** on an **open** invoice.
 Order of math:
 
 1. `subtotal` = sum of line nets (qty × price, before tax) — unchanged snapshot of items
-2. `discount_amount` from type/value (capped at subtotal)
+   (item adjustments come off first: the discount works on Σ line nets — line-discounts.md)
+2. `discount_amount` from type/value (capped at subtotal, i.e. at Σ line nets)
 3. `service_charge_amount` from type/value (on **after-discount** base when %)
 4. `tax_amount` = taxable × weighted line tax rate  
    `taxable = subtotal − discount_amount + service_charge_amount`  
@@ -96,5 +97,5 @@ amount it happens to compute to at that moment. Code: `billing/controls.py`
 
 ## Out of this slice
 
-- Line-level discounts, coupon codes, complimentary items
+- Coupon codes (line-level discounts + complimentary/NC: `line-discounts.md`, which also changes step 1–2 of the math: bill discount applies to line nets)
 - Tips / overpay

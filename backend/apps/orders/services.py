@@ -1,12 +1,20 @@
 """Orders write logic — see docs/v2/types/orders.md."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Max
+from django.utils import timezone
 
+from apps.billing.line_discounts import (
+    LineDiscountType,
+    clean_line_discount,
+    line_discount_amount,
+    line_gross,
+)
 from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Branch, Tenant
@@ -506,7 +514,12 @@ def set_line_quantity(
     )
     before_qty = line.quantity
     line.quantity = qty
-    line.save(update_fields=["quantity", "updated_at"])
+    # Item adjustment follows qty (line-discounts.md): percent / nc scale with the line,
+    # fixed keeps its money amount but is capped at the new line value.
+    line.discount_amount = line_discount_amount(
+        line.discount_type, line.discount_value, line_gross(qty, line.unit_price)
+    )
+    line.save(update_fields=["quantity", "discount_amount", "updated_at"])
 
     if needs_approval:
         from apps.audit.services import record_audit
@@ -530,6 +543,180 @@ def set_line_quantity(
             },
         )
     return line
+
+
+# --- item adjustments (line-discounts.md) ---------------------------------------------
+
+_DISCOUNT_FIELDS = ("discount_type", "discount_value", "discount_reason", "discount_amount")
+
+
+def line_discount_snapshot(line: OrderLine) -> dict:
+    return {
+        "type": line.discount_type,
+        "value": str(Decimal(line.discount_value or 0).quantize(Decimal("0.01"))),
+        "amount": str(Decimal(line.discount_amount or 0).quantize(Decimal("0.01"))),
+        "reason": line.discount_reason or "",
+    }
+
+
+@dataclass
+class LineDiscountChange:
+    """Result of ``set_line_discount``: the locked line, its open invoice (if any) and the
+    before / after snapshots the view uses for approval + audit."""
+
+    line: OrderLine
+    invoice: object
+    before: dict
+    after: dict
+
+    @property
+    def changed(self) -> bool:
+        return self.before != self.after
+
+
+_REFRESH_MSG = "This item's bill just changed. Refresh and try again."
+
+
+def _lock_line_invoice(tenant: Tenant, line: OrderLine):
+    """Lock the open bill a line sits on (if any) BEFORE the order / line locks — close and
+    discard lock the invoice first, so this order cannot deadlock with them. Returns the
+    locked invoice (any status) or None. The line's ``invoice_id`` is re-read under the
+    invoice lock; a discard that unlinked it meanwhile is followed."""
+    from apps.billing.locking import lock_invoice
+
+    lines = OrderLine.objects.for_tenant(tenant).filter(pk=line.pk)
+    for _ in range(3):
+        invoice_id = lines.values_list("invoice_id", flat=True).first()
+        if invoice_id is None:
+            return None
+        invoice = lock_invoice(tenant, invoice_id)
+        if lines.values_list("invoice_id", flat=True).first() == invoice_id:
+            return invoice
+    raise ValueError(_REFRESH_MSG)
+
+
+@transaction.atomic
+def set_line_discount(
+    *,
+    tenant: Tenant,
+    line: OrderLine,
+    discount_type: str,
+    discount_value=None,
+    reason: str = "",
+) -> LineDiscountChange:
+    """Set / change / remove an item adjustment (``percent`` / ``fixed`` / ``nc`` / ``none``).
+
+    Validation (``LineDiscountError``) runs first. The line must be non-void, its order
+    active, and not on a closed bill (``InvoiceNotOpen`` → 409). On an open bill the invoice
+    line is mirrored and the bill re-priced in this transaction (refused below the amount
+    paid). Manager approval + audit are the caller's job (``guard_and_audit_line_discount``),
+    inside the same transaction so a missing approval rolls everything back.
+    """
+    from apps.billing.locking import assert_open
+    from apps.billing.services import apply_order_line_discount_to_invoice
+
+    if line.tenant_id != tenant.id:
+        raise ValueError("Line tenant mismatch")
+    kind, value, reason = clean_line_discount(discount_type, discount_value, reason)
+    invoice = _lock_line_invoice(tenant, line)
+    if invoice is not None:
+        assert_open(invoice)  # closed bill → 409 invoice_closed (credit note instead)
+    line = _lock_line_with_order(line)
+    if line.invoice_id != (invoice.id if invoice is not None else None):
+        raise ValueError(_REFRESH_MSG)
+    if line.status == OrderLine.Status.VOID:
+        raise ValueError("This item is void.")
+    if line.order.status not in Order.ACTIVE_STATUSES:
+        raise ValueError(
+            f"{line.order.number} is {line.order.get_status_display().lower()} — "
+            "items can't be discounted."
+        )
+    before = line_discount_snapshot(line)
+    line.discount_type = kind
+    line.discount_value = value
+    line.discount_reason = reason
+    line.discount_amount = line_discount_amount(kind, value, line_gross(line.quantity, line.unit_price))
+    after = line_discount_snapshot(line)
+    if before == after:
+        return LineDiscountChange(line, invoice, before, after)
+    line.save(update_fields=[*_DISCOUNT_FIELDS, "updated_at"])
+    if invoice is not None:
+        invoice = apply_order_line_discount_to_invoice(tenant=tenant, invoice=invoice, order_line=line)
+    return LineDiscountChange(line, invoice, before, after)
+
+
+def guard_and_audit_line_discount(request, change: LineDiscountChange) -> None:
+    """Approval + audit for an item adjustment. Call inside the ``set_line_discount``
+    transaction: raising ``ManagerApprovalRequired`` rolls the change back.
+
+    Turning an adjustment on, switching kind or raising the value needs
+    ``Approval.NO_CHARGE`` (nc) / ``Approval.DISCOUNT`` (percent: amount_unit percent; fixed:
+    money) bound to the line; removing, lowering and reason-only edits are free. Owners /
+    managers self-approve. Every change is audited ``order.line.discount``.
+    """
+    from apps.audit.services import record_audit
+    from apps.billing.line_discounts import amount_unit, approval_action
+    from apps.core.approvals import Approval, consume_manager_approval
+
+    if not change.changed:
+        return
+    line = change.line
+    action = approval_action(
+        change.before["type"], change.before["value"], change.after["type"], change.after["value"]
+    )
+    approver = None
+    if action == Approval.NO_CHARGE:
+        approver = consume_manager_approval(request, action, object_id=line.id)
+    elif action == Approval.DISCOUNT:
+        approver = consume_manager_approval(
+            request,
+            action,
+            object_id=line.id,
+            amount=line.discount_value,
+            amount_unit=amount_unit(line.discount_type),
+        )
+    user = getattr(request, "user", None)
+    record_audit(
+        action="order.line.discount",
+        tenant=line.tenant,
+        actor=user if user is not None and user.is_authenticated else None,
+        object_type="OrderLine",
+        object_id=str(line.id),
+        request_id=getattr(request, "request_id", "") or "",
+        payload={
+            "order_id": str(line.order_id),
+            "invoice_id": str(line.invoice_id) if line.invoice_id else "",
+            "name": line.name_snapshot,
+            "quantity": str(line.quantity.normalize()),
+            "before": {k: change.before[k] for k in ("type", "value", "amount")},
+            "after": {k: change.after[k] for k in ("type", "value", "amount")},
+            "reason": change.after["reason"] or change.before["reason"],
+            "approved_by": str(approver.id) if approver else "",
+        },
+    )
+
+
+def apply_no_charge_to_order_lines(*, tenant: Tenant, invoice_id, reason: str) -> int:
+    """Whole-bill no charge (billing ``set_invoice_no_charge``): every non-void order line
+    on that bill → ``nc`` with the same reason, so a discard + re-bill keeps it. The caller
+    already holds the invoice lock (lock order invoice → lines)."""
+    lines = list(
+        OrderLine.objects.for_tenant(tenant)
+        .select_for_update()
+        .filter(invoice_id=invoice_id)
+        .exclude(status=OrderLine.Status.VOID)
+        .order_by("id")
+    )
+    now = timezone.now()  # bulk_update skips auto_now
+    for line in lines:
+        line.discount_type = LineDiscountType.NC
+        line.discount_value = Decimal("100")
+        line.discount_reason = reason
+        line.discount_amount = line_gross(line.quantity, line.unit_price)
+        line.updated_at = now
+    if lines:
+        OrderLine.objects.bulk_update(lines, [*_DISCOUNT_FIELDS, "updated_at"])
+    return len(lines)
 
 
 @transaction.atomic
@@ -610,6 +797,11 @@ def create_invoice_from_order(
             skip_stock_check=True,
             unit_price=line.unit_price,
             modifiers=list(line.modifiers or []),
+            # The item adjustment travels with the line (line-discounts.md).
+            discount_type=line.discount_type,
+            discount_value=line.discount_value,
+            discount_reason=line.discount_reason,
+            order_line_id=line.id,
         )
         line.invoice = invoice
         line.save(update_fields=["invoice", "updated_at"])

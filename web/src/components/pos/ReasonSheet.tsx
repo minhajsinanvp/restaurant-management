@@ -11,6 +11,8 @@ import { useDialog } from "@/lib/useDialog";
 export const VOID_REASONS = ["Wrong item", "Customer changed mind", "Kitchen error", "Duplicate entry", "Item unavailable"];
 export const CANCEL_REASONS = ["Customer left", "Wrong table / order", "Duplicate order", "Kitchen cannot serve", "Test order"];
 export const DISCOUNT_REASONS = ["Regular customer", "Staff meal", "Service recovery", "Promotion", "Manager goodwill"];
+/** Complimentary / no charge (line-discounts.md): one dish or a whole bill on the house. */
+export const NC_REASONS = ["Staff meal", "Owner's guest", "Guest complaint", "Kitchen error", "Tasting / promo"];
 export const CASH_REASONS = ["Change float top-up", "Supplier payment", "Petty expense", "Owner withdrawal", "Bank deposit"];
 
 /**

@@ -8,14 +8,16 @@ from decimal import Decimal
 
 from django.db import transaction
 
+from apps.billing.line_discounts import LineDiscountType, line_discount_amount
 from apps.billing.models import Invoice, InvoiceLine
-from apps.billing.tax_engine import LineInput, compute_bill, money
+from apps.billing.tax_engine import ZERO, LineInput, compute_bill, money
 from apps.core import gst
 from apps.core.models import Tenant
 from apps.core.shop_profile import resolve_supplier
 
 LINE_TAX_FIELDS = [
     "line_subtotal",
+    "discount_amount",
     "line_tax",
     "line_total",
     "taxable_value",
@@ -78,13 +80,21 @@ def tax_context(invoice: Invoice) -> dict:
 
 
 def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amount: Decimal) -> Invoice:
-    """Recompute every line's taxable value + GST split and the invoice totals; save."""
+    """Recompute every line's item adjustment, taxable value + GST split and the invoice
+    totals; save. ``discount_amount`` is the bill discount, already sized on Σ line nets
+    (``services.recalculate_invoice``)."""
     ctx = tax_context(invoice)
     lines = list(invoice.lines.all().order_by("created_at", "id"))
     for ln in lines:
         ln.line_subtotal = money(ln.quantity * ln.unit_price)
+        ln.discount_amount = line_discount_amount(
+            ln.discount_type, ln.discount_value, ln.line_subtotal
+        )
     bill = compute_bill(
-        lines=[LineInput(subtotal=ln.line_subtotal, rate=ln.tax_rate) for ln in lines],
+        lines=[
+            LineInput(subtotal=ln.line_subtotal, rate=ln.tax_rate, discount=ln.discount_amount)
+            for ln in lines
+        ],
         discount_amount=discount_amount,
         service_charge_amount=service_charge_amount,
         inter_state=ctx["inter_state"],
@@ -106,6 +116,16 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
         InvoiceLine.objects.bulk_update(lines, LINE_TAX_FIELDS)
 
     invoice.subtotal = bill.subtotal
+    invoice.line_discount_amount = money(
+        sum(
+            (ln.discount_amount for ln in lines
+             if ln.discount_type in (LineDiscountType.PERCENT, LineDiscountType.FIXED)),
+            ZERO,
+        )
+    )
+    invoice.no_charge_amount = money(
+        sum((ln.discount_amount for ln in lines if ln.discount_type == LineDiscountType.NC), ZERO)
+    )
     invoice.discount_amount = bill.discount_amount
     invoice.service_charge_amount = bill.service_charge_amount
     invoice.tax_amount = bill.tax_amount
@@ -115,6 +135,8 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
     invoice.save(
         update_fields=[
             "subtotal",
+            "line_discount_amount",
+            "no_charge_amount",
             "discount_amount",
             "service_charge_amount",
             "tax_amount",

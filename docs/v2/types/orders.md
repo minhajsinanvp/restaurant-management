@@ -46,6 +46,10 @@ OrderLine {
   seat: string                # optional seat/guest label — split bill
   invoice_id: UUID | null     # set when line billed (partial OK)
   void_reason: string         # set when voided — see void-line.md
+  discount_type: "none" | "percent" | "fixed" | "nc"   # item adjustment (line-discounts.md)
+  discount_value: Decimal     # percent or money; 100 for nc; 0 for none
+  discount_reason: string
+  discount_amount: Decimal    # money off the line (recomputed on qty change), ≤ qty × unit_price
 }
 ```
 
@@ -72,6 +76,7 @@ OrderLine {
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)
 - `POST /api/v1/orders/lines/<id>/void/` — `{ reason }` (see `void-line.md`)
 - `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`
+- `POST /api/v1/orders/lines/<id>/discount/` — item discount / complimentary (see `line-discounts.md`)
 - `POST /api/v1/orders/lines/<id>/quantity/` — `{ quantity, reason? }` (unbilled active lines; stock-checked). Lowering qty on a line already fired (status ≠ `pending`) is a partial void: `reason` ≥ 3 chars + `Approval.VOID_LINE` bound to the line (manager-approval.md).
 - `GET /api/v1/orders/kds/` — kitchen queue
 - `POST /api/v1/orders/<id>/move-table/`, `.../merge/`, `.../move-lines/` — shift / merge / move lines (see `table-moves.md`)

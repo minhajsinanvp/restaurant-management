@@ -65,7 +65,14 @@ export type DayReport = {
     bills: number;
     subtotal: string;
     discount_total: string;
+    /** Bills with a bill or item discount (line-discounts.md). */
     discounted_bills: number;
+    /** Σ percent / fixed item discounts. Missing on an older API / old Z report. */
+    item_discount?: string;
+    /** Σ complimentary (nc) line value. */
+    no_charge?: string;
+    /** Count of complimentary lines. */
+    no_charge_lines?: number;
     service_charge_total: string;
     tax_total: string;
     round_off_total: string;
