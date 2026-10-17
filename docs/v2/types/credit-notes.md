@@ -26,7 +26,7 @@ with their own number series `CN2627-0001` (see invoice-numbering.md).
 ## API (prefix `/api/v1/billing/`)
 | Method | Path | Cap | Notes |
 |---|---|---|---|
-| GET | `invoices/<id>/credit-notes/` | billing.history | `{credit_notes[], lines[{invoice_line_id,name,quantity,unit_price,line_total,credited_quantity,remaining_quantity,remaining_total}], credited_total, remaining_total}` |
+| GET | `invoices/<id>/credit-notes/` | billing.history | `{credit_notes[], lines[{invoice_line_id,name,quantity,unit_price,line_total,credited_quantity,remaining_quantity,remaining_total,modifiers[{name,price}]}], credited_total, remaining_total}` |
 | POST | `invoices/<id>/credit-notes/` | billing.refund + Approval.REFUND | body below → 201 `CreditNote` |
 | GET | `credit-notes/?invoice=&from=&to=&q=&branch=&limit=&offset=` | billing.history | newest first; `meta {count, limit, offset, next_offset}` |
 | GET | `credit-notes/<id>/` | billing.history | `CreditNote` |
@@ -47,7 +47,9 @@ CreditNote {
   taxable_total, cgst_total, sgst_total, igst_total, tax_total, round_off, total,
   issued_at, reprint_count, created_by, created_by_name, approved_by, approved_by_name,
   lines[{ id, invoice_line, name_snapshot, hsn_sac_code, quantity, unit_price, taxable_value,
-          cgst_rate, sgst_rate, igst_rate, cgst_amount, sgst_amount, igst_amount, line_total }]
+          cgst_rate, sgst_rate, igst_rate, cgst_amount, sgst_amount, igst_amount, line_total,
+          modifiers[{ option_id, group_id, group_name, name, price }] }]   # copied from the invoice
+                                                                          # line, display only (modifiers.md)
 }
 
 Receipt {
@@ -61,7 +63,7 @@ Receipt {
   inter_state: bool,                                  # IGST reversed / PoS ≠ supplier state
   mode, reason_code, reason_label, reason_note, refund_method, refund_method_label, restock,
   lines[{name, hsn_sac_code, quantity, unit_price, taxable_value, cgst_rate, sgst_rate, igst_rate,
-         cgst_amount, sgst_amount, igst_amount, line_total, value_only}],
+         cgst_amount, sgst_amount, igst_amount, line_total, value_only, modifiers[{name, price}]}],
   tax_summary[{rate_percent, taxable_value, cgst_amount, sgst_amount, igst_amount}],
   taxable_total, cgst_total, sgst_total, igst_total, tax_total, round_off, total,
   created_by, approved_by

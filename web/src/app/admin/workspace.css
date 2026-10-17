@@ -680,6 +680,137 @@
 .admin-menu-workspace[data-menu-tab="variants"] .admin-menu-editor {
   display: none;
 }
+
+.admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-categories,
+.admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-items,
+.admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-editor,
+.admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-variants {
+  display: none;
+}
+
+/* Menu → Modifiers (docs/v2/types/modifiers.md § Admin UI). */
+.admin-modifier-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.admin-modifier-grid .admin-entity-card-top { align-items: flex-start; }
+/* Rule label is a sentence ("Optional · up to 3"); the shared subtitle capitalizes every word. */
+.admin-modifier-grid .admin-entity-card-subtitle { text-transform: none; }
+.admin-modifier-option-list {
+  margin: .35rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: .2rem;
+  font-size: .85rem;
+  color: #31493c;
+}
+.admin-modifier-option-list li { overflow-wrap: anywhere; }
+.admin-modifier-choice {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: .35rem;
+}
+.admin-modifier-choice legend {
+  padding: 0;
+  margin-bottom: .35rem;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.admin-modifier-choice label,
+.admin-item-modifier-row {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.admin-modifier-choice input,
+.admin-item-modifier-row input {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 auto;
+  accent-color: var(--teal);
+}
+.admin-modifier-options-edit {
+  margin: 1.25rem 0 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.admin-modifier-options-edit legend,
+.admin-modifier-options-edit h3 {
+  margin: 0 0 .35rem;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.admin-modifier-option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 9rem) auto auto;
+  gap: .5rem;
+  align-items: end;
+}
+.admin-modifier-option-row .field { margin-bottom: .6rem; }
+.admin-modifier-option-row > .admin-action { margin-bottom: .6rem; min-height: 44px; }
+.admin-modifier-add { grid-template-columns: minmax(0, 1fr) minmax(90px, 9rem) auto; }
+.admin-modifier-hint { margin: .5rem 0 0; color: #926325; opacity: 1; }
+.admin-modifier-removed { margin-top: 1rem; }
+.admin-modifier-removed h4 { margin: 0 0 .35rem; font-size: .85rem; }
+.admin-modifier-removed ul { margin: 0; padding: 0; list-style: none; }
+.admin-modifier-removed li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.admin-item-modifiers {
+  margin: 0 0 1rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.admin-item-modifiers legend {
+  padding: 0 .3rem;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.admin-item-modifiers-hint { margin: 0 0 .4rem; font-size: .85rem; }
+.admin-item-modifier-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.admin-item-modifier-order {
+  flex: 0 0 auto;
+  padding: .1rem .5rem;
+  border-radius: 999px;
+  background: var(--teal);
+  color: #fff;
+  font-size: .78rem;
+  font-weight: 700;
+}
+.admin-item-modifiers .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 560px) {
+  .admin-modifier-option-row,
+  .admin-modifier-add {
+    grid-template-columns: minmax(0, 1fr) minmax(84px, 7rem);
+  }
+  .admin-modifier-option-row > .admin-action { justify-self: start; }
+}
 .admin-shell .admin-workbench .admin-menu-categories, .admin-shell .admin-workbench .admin-menu-items { border-top: 0; }
 .admin-menu-categories ul > li { padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .admin-menu-categories ul > li strong { flex: 1 1 auto; font-size: .85rem; }
@@ -2015,3 +2146,18 @@
   inset: 0;
   border-radius: inherit;
 }
+
+/* Admin → Printer: agent too old for KOT modifiers (modifiers.md § Kitchen). */
+.admin-agent-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  margin: .5rem 0 .75rem;
+  padding: .65rem .8rem;
+  border: 1px solid #ead3a4;
+  border-radius: 8px;
+  background: #fbefd9;
+  color: #6e4a17;
+  font-size: .88rem;
+}
+.admin-agent-warning svg { flex: 0 0 auto; width: 18px; height: 18px; margin-top: .1rem; }

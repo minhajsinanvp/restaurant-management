@@ -6,6 +6,7 @@
  * tenant and branch headers stay with that surface.
  */
 
+import type { LineModifier } from "./lineModifiers";
 import { formatCurrency } from "./money";
 import { isProvisionalNumber } from "./receipt";
 
@@ -20,8 +21,11 @@ export type BillLine = {
   id: string;
   name_snapshot: string;
   quantity: string;
+  /** Incl. modifier prices. */
   unit_price: string;
   line_total: string;
+  /** Invoice line snapshot (modifiers.md § Billing). Missing on an older API. */
+  modifiers?: LineModifier[];
 };
 
 export type BillPayment = { id: string; method: string; amount: string; reference: string };
@@ -93,6 +97,8 @@ export type RemainingLine = {
   credited_quantity: string;
   remaining_quantity: string;
   remaining_total: string;
+  /** `{ name, price }` (credit-notes.md); tells same-dish lines apart. Missing on an older API. */
+  modifiers?: LineModifier[];
 };
 
 export type InvoiceCredit = {
@@ -151,6 +157,8 @@ export type CreditNoteReceipt = {
     igst_amount: string;
     line_total: string;
     value_only: boolean;
+    /** Copied from the invoice line for display (modifiers.md § Billing). */
+    modifiers?: LineModifier[];
   }[];
   tax_summary: {
     rate_percent: string;

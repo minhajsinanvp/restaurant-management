@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.4.0"
+AGENT_VERSION = "0.5.0"
 
 
 @dataclass

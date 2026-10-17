@@ -1,0 +1,151 @@
+{
+ "kind": "bill",
+ "payload": {
+  "shop_name": "Demo Cafe",
+  "shop_code": "democafe",
+  "currency_code": "INR",
+  "document_type": "tax_invoice",
+  "document_title": "TAX INVOICE",
+  "is_provisional": false,
+  "invoice_number": "2627-0047",
+  "series": "",
+  "financial_year": "2627",
+  "status": "closed",
+  "is_duplicate": false,
+  "reprint_count": 0,
+  "closed_at": "2026-10-17T05:02:14.762429+00:00",
+  "issued_at": "2026-10-17T05:02:14.762429+00:00",
+  "issued_at_local": "17-10-2026 10:32 AM",
+  "timezone": "Asia/Kolkata",
+  "table_label": "T3",
+  "order_number": "ORD-0079",
+  "supplier": {
+   "legal_name": "Demo Cafe Foods LLP",
+   "trade_name": "Demo Cafe",
+   "branch_name": "",
+   "gstin": "32ABCDE1234F1Z9",
+   "fssai_license": "11223344556677",
+   "address_lines": [
+    "12 Marine Drive",
+    "Kochi - 682031"
+   ],
+   "state_code": "32",
+   "state_name": "Kerala",
+   "phone": "0484 2345678",
+   "tax_regime": "regular"
+  },
+  "buyer": null,
+  "place_of_supply": {
+   "state_code": "32",
+   "state_name": "Kerala"
+  },
+  "inter_state": false,
+  "reverse_charge": false,
+  "lines": [
+   {
+    "name": "Dosa (Masala)",
+    "hsn_sac_code": "996331",
+    "quantity": "2",
+    "unit_price": "110.00",
+    "amount": "220.00",
+    "taxable_value": "220.00",
+    "tax_rate": "5",
+    "line_total": "231.00",
+    "modifiers": [
+     {
+      "name": "Medium spice",
+      "price": "0.00"
+     },
+     {
+      "name": "Extra cheese",
+      "price": "20.00"
+     },
+     {
+      "name": "Extra chutney",
+      "price": "0.00"
+     }
+    ]
+   },
+   {
+    "name": "Chicken roast (Half)",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "130.00",
+    "amount": "130.00",
+    "taxable_value": "130.00",
+    "tax_rate": "5",
+    "line_total": "136.50",
+    "modifiers": [
+     {
+      "name": "Extra spicy",
+      "price": "0.00"
+     }
+    ]
+   },
+   {
+    "name": "Banana chips",
+    "hsn_sac_code": "996331",
+    "quantity": "1",
+    "unit_price": "40.00",
+    "amount": "40.00",
+    "taxable_value": "40.00",
+    "tax_rate": "5",
+    "line_total": "42.00",
+    "modifiers": []
+   }
+  ],
+  "subtotal": "390.00",
+  "discount_amount": "0.00",
+  "discount_reason": "",
+  "service_charge": {
+   "applied": false,
+   "label": "Service charge (voluntary)",
+   "type": "none",
+   "value": "0.00",
+   "amount": "0.00"
+  },
+  "service_charge_amount": "0.00",
+  "taxable_value": "390.00",
+  "tax_summary": [
+   {
+    "rate": "5",
+    "taxable_value": "390.00",
+    "cgst_rate": "2.5",
+    "cgst_amount": "9.75",
+    "sgst_rate": "2.5",
+    "sgst_amount": "9.75",
+    "igst_rate": "0",
+    "igst_amount": "0.00",
+    "tax_amount": "19.50"
+   }
+  ],
+  "cgst_total": "9.75",
+  "sgst_total": "9.75",
+  "igst_total": "0.00",
+  "tax_amount": "19.50",
+  "round_off": "0.50",
+  "total": "410.00",
+  "grand_total": "410.00",
+  "amount_in_words": "Rupees Four Hundred Ten Only",
+  "amount_paid": "410.00",
+  "amount_due": "0.00",
+  "payments": [
+   {
+    "method": "cash",
+    "amount": "410.00",
+    "reference": ""
+   }
+  ],
+  "gst_total": "19.50",
+  "gst_rate_percent": "5.00",
+  "tax_split_halves": true,
+  "cgst_rate_percent": "2.50",
+  "sgst_rate_percent": "2.50",
+  "cgst_amount": "9.75",
+  "sgst_amount": "9.75",
+  "fssai_line": "FSSAI Lic. No. 11223344556677",
+  "legend": "",
+  "footer": "Thank you — visit again",
+  "upi_qr": null
+ }
+}

@@ -130,6 +130,8 @@ class InvoiceLine(TenantAwareModel):
     cgst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     sgst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     igst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # Modifier snapshot copied from the order line (modifiers.md); inside unit_price.
+    modifiers = models.JSONField(default=list, blank=True, db_default=[])
 
     class Meta:
         ordering = ["created_at"]

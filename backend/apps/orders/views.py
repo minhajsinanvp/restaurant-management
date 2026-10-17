@@ -4,12 +4,14 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.catalog.modifier_services import ModifierSelectionError
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
 from apps.orders import selectors
 from apps.orders.serializers import (
     BillOrderSerializer,
+    KdsOrderSerializer,
     LineQuantitySerializer,
     LineSeatSerializer,
     LineStatusSerializer,
@@ -174,7 +176,7 @@ def kds(request):
     qs = selectors.kds_queue(tenant, branch=getattr(request, "branch", None))
     return Response(
         envelope(
-            data=OrderSerializer(qs, many=True).data,
+            data=KdsOrderSerializer(qs, many=True).data,
             request_id=getattr(request, "request_id", None),
         )
     )
@@ -215,11 +217,23 @@ def add_line(request, order_id):
             variant=variant,
             kitchen_note=data.get("kitchen_note", ""),
             seat=data.get("seat", ""),
+            modifier_option_ids=data.get("modifier_option_ids") or [],
         )
     except (MenuItem.DoesNotExist, MenuItemVariant.DoesNotExist):
         return Response(
             error_envelope(code="not_found", message="Menu item/variant not found", request_id=rid),
             status=status.HTTP_404_NOT_FOUND,
+        )
+    except ModifierSelectionError as exc:
+        # modifiers.md: 400 validation_error, message names the group.
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=str(exc),
+                details={"modifier_option_ids": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
         )
     except ValueError as exc:
         return Response(

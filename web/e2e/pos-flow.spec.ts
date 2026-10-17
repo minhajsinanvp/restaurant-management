@@ -27,10 +27,11 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
   await expect(heading).toBeVisible();
   const orderNumber = ((await heading.textContent()) || "").trim();
 
-  // Single-size menu item (no size picker), e.g. "Tender coconut ₹50.00 · One".
+  // Single-size menu item (no size picker, no modifier groups — a required group would keep
+  // Add disabled), e.g. "Tender coconut ₹50.00 · One".
   const item = main
     .getByRole("button", { name: /\d+\.\d{2} · / })
-    .filter({ hasNotText: /pick size/i })
+    .filter({ hasNotText: /pick size|options/i })
     .first();
   await item.click();
   const addDialog = page.getByRole("dialog");

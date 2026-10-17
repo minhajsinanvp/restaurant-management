@@ -45,6 +45,7 @@ class CreditNoteLineSerializer(serializers.ModelSerializer):
             "sgst_amount",
             "igst_amount",
             "line_total",
+            "modifiers",
         )
         read_only_fields = fields
 

@@ -31,6 +31,47 @@ export type MenuItem = {
   is_active: boolean;
   image_url?: string | null;
   variants: MenuItemVariant[];
+  /**
+   * Groups linked to the item, link order (modifiers.md). Only active groups with ≥1 active
+   * option are listed. Missing on an older API → treat as [].
+   */
+  modifier_groups?: MenuItemModifierGroup[];
+  /** Every linked group id in link order, incl. inactive/empty groups (admin PUT round-trip). */
+  modifier_group_ids?: string[];
+};
+
+/** Modifier group as embedded on a menu item (POS shape). */
+export type MenuItemModifierGroup = {
+  id: string;
+  name: string;
+  min_select: number;
+  max_select: number;
+  options: { id: string; name: string; price: string }[];
+};
+
+/** `GET /catalog/modifier-groups/?include_inactive=1` row (modifiers.md § Catalog API). */
+export type ModifierGroup = {
+  id: string;
+  name: string;
+  /** 0 = optional; ≥1 = required. */
+  min_select: number;
+  /** ≥1 and ≥ min_select; 1 = single choice. */
+  max_select: number;
+  is_active: boolean;
+  sort_order: number;
+  options: ModifierOption[];
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type ModifierOption = {
+  id: string;
+  group_id: string;
+  name: string;
+  /** Per unit, ≥ 0; "0.00" = free choice. */
+  price: string;
+  is_active: boolean;
+  sort_order: number;
 };
 
 export type TaxProfile = {

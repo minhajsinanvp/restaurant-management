@@ -138,6 +138,15 @@
   color: #222;
 }
 
+/* Modifier rows under an item: "+ Extra cheese ₹20.00" (modifiers.md § Billing). */
+.rcpt-mod {
+  padding-left: 1.5mm;
+}
+
+.rcpt-mod-price {
+  white-space: nowrap;
+}
+
 .rcpt-totals {
   padding: 1.2mm 0;
 }

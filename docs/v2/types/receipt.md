@@ -51,7 +51,7 @@ Receipt {
   place_of_supply: { state_code, state_name } | null
   inter_state: bool               # true → IGST
   reverse_charge: false
-  lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax) }]
+  lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price) }]
   subtotal, discount_amount, discount_reason
   service_charge: { applied, label: "Service charge (voluntary)", type, value, amount }
   service_charge_amount           # legacy

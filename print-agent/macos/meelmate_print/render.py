@@ -154,6 +154,47 @@ def _state(name: Any, code: Any) -> str:
     return name or code
 
 
+# Modifiers (agent 0.5.0, docs/v2/types/modifiers.md): KOT sends names, bills
+# [{name, price}]. Older servers send no key -> nothing printed.
+KOT_MAX_MODIFIERS = 12
+KOT_MODIFIER_MAX_LEN = 40
+
+
+def _modifiers(row: dict) -> list[tuple[str, str]]:
+    """[(name, price or "")] from a line's ``modifiers`` (strings or {name, price})."""
+    raw = row.get("modifiers") if isinstance(row, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for m in raw:
+        if isinstance(m, dict):
+            name, price = _txt(m.get("name")), m.get("price")
+        else:
+            name, price = _txt(m), None
+        if name:
+            out.append((name, _money(price) if _nonzero(price) else ""))
+    return out
+
+
+def _plus_rows(label: str, cols: int) -> list[str]:
+    """'  + Name' (wrapped, continuation indented under the name)."""
+    parts = _wrap(label, cols - 4) or [""]
+    return ["  + " + parts[0]] + ["    " + p for p in parts[1:]]
+
+
+def _modifier_lines(d: "Doc", row: dict, *, prices: bool, size: str = "n",
+                    limit: int | None = None, max_len: int | None = None) -> None:
+    mods = _modifiers(row)
+    if limit:
+        mods = mods[:limit]
+    for name, price in mods:
+        if max_len:
+            name = name[:max_len]
+        label = f"{name} ({price})" if prices and price else name
+        for text in _plus_rows(label, d.cols):
+            d.line(text, size=size)
+
+
 # --- document model ---------------------------------------------------------
 
 class Doc:
@@ -428,6 +469,7 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
                        (_money(rate) if rate is not None else "", 10, "r"), (amount, 11, "r")])
             for rest in parts[1:]:
                 d.line("  " + rest)
+            _modifier_lines(d, ln, prices=True)
             if extra:
                 d.line("  " + extra)
             continue
@@ -437,6 +479,7 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
             d.row(f"{qty} x {name}", amount)
             continue
         d.row(name, amount)
+        _modifier_lines(d, ln, prices=True)  # already inside the rate (never re-added)
         detail = f"  {qty} x {_money(rate)}" if rate is not None else f"  Qty {qty}"
         if extra and len(detail) + 2 + len(extra) <= d.cols:
             d.line(f"{detail}  {extra}")
@@ -653,8 +696,10 @@ def build_credit_note(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
                        (_money(ln.get("taxable_value")), 11, "r")])
             for rest in parts[1:]:
                 d.line("  " + rest)
+            _modifier_lines(d, ln, prices=True)
         else:
             d.row(name, _money(ln.get("taxable_value")))
+            _modifier_lines(d, ln, prices=True)
             if not value_only:
                 d.line(f"  {qty} x {_money(ln.get('unit_price'))}")
         notes = []
@@ -886,7 +931,7 @@ def resolve_kot_layout(kot_layout: Any, station_code: Any = "") -> dict:
 
 def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None = None) -> Doc:
     """KOT: station header, banner (ADD-ON / CANCEL), order + KOT no, tall table, items +
-    qty, notes. ``layout`` = resolved per-station options (``resolve_kot_layout``)."""
+    qty, modifiers ("  + Name", 0.5.0), notes. ``layout`` = resolved per-station options (``resolve_kot_layout``)."""
     lay = layout or resolve_kot_layout(None)
     d = Doc(cols)
     d.spacing(20)
@@ -933,6 +978,9 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
         d.line(parts[0].ljust(d.cols - len(qty_s)) + qty_s, bold=True, size=size)
         for rest in parts[1:]:
             d.line("  " + rest, size=size)
+        # "  + Extra cheese" per modifier, item size (kitchen reads them across the pass)
+        _modifier_lines(d, row, prices=False, size=size,
+                        limit=KOT_MAX_MODIFIERS, max_len=KOT_MODIFIER_MAX_LEN)
         note = _txt(row.get("kitchen_note"))[:40] if lay["show_notes"] else ""
         if note:
             for chunk in _wrap(f"> {note}", d.cols - 2):

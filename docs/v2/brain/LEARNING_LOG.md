@@ -914,3 +914,22 @@ Ops
 - [WORKAROUND] Tests that provision a tenant copied the ~8 MB demo menu images into `backend/media/catalog/<tenant_id>/` on every run: 8,098 orphan folders / 67 GB on the dev machine, disk at 99%, and Docker Desktop stopped. `MeelmateTestRunner` now uses a temporary `MEDIA_ROOT` and deletes it.
 
 Verification (lead): backend 425 tests OK; web typecheck/lint (0 warnings)/223 unit tests/production build; browser on the production build: legacy admin token upgraded, read-only mode message on a lapsed trial, SW update toast, floor → item (keyboard) → F2 KOT → F4 bill (CGST/SGST 2.5%) → F8 cash → tax invoice 2627-0046 in IST, idempotency records stored for every step, KDS chime controls + forward-only, printer stations CRUD + in-app confirm, phone layout without horizontal scroll.
+
+## 2026-10-17 — Phase 3 #1 slice 1: menu modifiers / add-ons (BE + FE agents in parallel)
+
+Pilot client answers (same day): Windows counter, no Swiggy/Zomato (Phase 3 #4 dropped for the pilot), kitchen reads Malayalam + English, no bar, very low turnover, regular GST 5%. Contract: `types/modifiers.md`.
+
+- [DECISION] Reusable `ModifierGroup` (min/max select) → `ModifierOption` (price ≥ 0) linked to items via `MenuItemModifierGroup` (link order = POS order). Soft delete; re-adding a name reactivates. Writes owner/manager only, audited `catalog.modifier.*`.
+- [DECISION] `OrderLine.modifiers` / `InvoiceLine.modifiers` / `CreditNoteLine.modifiers` are JSON snapshots `{option_id, group_id, group_name, name, price}`; line `unit_price` = variant/base + Σ option price; `name_snapshot` never includes modifiers. Modifiers share the item's GST rate + SAC (no separate tax line).
+- [DECISION] Order billing now uses `OrderLine.unit_price` (the snapshot, as `orders.md` always said); `add_invoice_line` reads the catalog only for direct invoice lines. Before this, bills silently re-read the current menu price.
+- [DECISION] Item payload carries `modifier_groups` (POS: active groups with ≥1 active option) and `modifier_group_ids` (every link, so the admin PUT round-trip doesn't drop links to removed/empty groups).
+- [DECISION] `/orders/kds/` uses `KdsOrderSerializer` (`modifiers: string[]`); `/orders/` lines carry full snapshot objects. KOT `lines[].modifiers` (≤12 × 40 chars) incl. CANCEL KOTs; agent 0.5.0 prints `  + Name`; older agents ignore it → admin Printer page warns when modifiers exist and an agent reports < 0.5.0.
+- [DECISION] No offline-replay leniency: an option deactivated while offline fails the replay with the group-named message.
+- [CODE_FACT] New NOT NULL JSON columns use `db_default=[]` (Postgres `ADD COLUMN … DEFAULT '[]'::jsonb NOT NULL`, instant) so pre-deploy code keeps inserting while `migrate` runs.
+- [CODE_FACT] Name uniqueness `UniqueConstraint(F("tenant"), Lower("name"))` / `(F("group"), Lower("name"))`; services check `name__iexact` and map an `IntegrityError` race to 400.
+- [CODE_FACT] Web: `lib/lineModifiers.ts` normalises line modifiers on every surface (missing / `string[]` / objects); `lib/money.ts` gained decimal-safe `addMoney` / `multiplyMoney` (integer 1/10 000 units) — use them instead of `Number()` sums.
+- [CODE_FACT] POS picker = native radio (max 1, plus "None" when optional) / checkbox chips in `<fieldset>`; Add disabled with the same wording as the API ("Choose Spice level"). Multi-size items apply the chosen modifiers to every size in that sheet.
+- [WORKAROUND] From the host use `localhost:8000` for the dev API; `127.0.0.1:8000` is another project's runserver. `.claude/launch.json` has `web-dev-local` pointing there.
+- [WORKAROUND] E2E smoke skips menu tiles marked "options" (demo dosa / chicken roast / beef fry have a required group).
+
+Verification (lead): backend 453 tests OK (`backend_checks.sh` all gates), print agent 48 OK, web lint 0 / typecheck / 255 unit tests. Browser (dev, democafe, e2e users): Dosa sheet blocks Add with "Choose Spice level" → Masala + Medium spice + Extra cheese + Egg ×2 = ₹125 each / ₹250 → ticket shows `+` rows → KOT payload + 0.5.0 58 mm render show the modifiers → KDS card shows them → bill CGST/SGST 2.5% + round-off = ₹263 → tax invoice 2627-0047 lists modifiers (priced ones with amount). Admin Modifiers tab renders both demo groups.

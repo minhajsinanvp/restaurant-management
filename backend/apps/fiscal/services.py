@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from apps.billing.locking import IdempotencyConflict, InvoiceNotClosed, lock_invoice
 from apps.billing.models import Invoice, InvoiceLine
+from apps.catalog.modifier_services import modifier_display_rows
 from apps.core.models import Tenant, User
 from apps.fiscal.models import CreditNote, CreditNoteLine, DocKind
 from apps.fiscal.numbering import next_document_number
@@ -140,6 +141,7 @@ def remaining_for_invoice(invoice: Invoice) -> dict:
                 "credited_quantity": str(prev.get("quantity", Decimal("0"))),
                 "remaining_quantity": str(max(remaining_qty, Decimal("0"))),
                 "remaining_total": str(max(_money(remaining_total), ZERO)),
+                "modifiers": modifier_display_rows(line.modifiers),
             }
         )
     total_left = max(_money(invoice.total - credited_total(invoice)), ZERO)
@@ -378,6 +380,7 @@ def create_credit_note(
             sgst_amount=values["sgst_amount"],
             igst_amount=values["igst_amount"],
             line_total=values["line_total"],
+            modifiers=list(line.modifiers or []),  # display only (modifiers.md)
         )
         if restock and qty > 0:
             from apps.inventory.services import restock_for_menu_return

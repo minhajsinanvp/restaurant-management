@@ -22,9 +22,22 @@ class OrderLineSerializer(serializers.ModelSerializer):
             "seat",
             "invoice",
             "void_reason",
+            "modifiers",
             "created_at",
         )
         read_only_fields = fields
+
+
+class KdsOrderLineSerializer(OrderLineSerializer):
+    """KDS line: ``modifiers`` is the list of option names in snapshot order (modifiers.md
+    § Kitchen) instead of the full snapshot objects."""
+
+    modifiers = serializers.SerializerMethodField()
+
+    def get_modifiers(self, obj: OrderLine) -> list[str]:
+        from apps.catalog.modifier_services import modifier_names
+
+        return modifier_names(obj.modifiers)
 
 
 class OrderSerializer(serializers.ModelSerializer):
@@ -56,6 +69,10 @@ class OrderSerializer(serializers.ModelSerializer):
         return int(table.capacity)
 
 
+class KdsOrderSerializer(OrderSerializer):
+    lines = KdsOrderLineSerializer(many=True, read_only=True)
+
+
 class OrderCreateSerializer(serializers.Serializer):
     table_id = serializers.UUIDField(required=False, allow_null=True)
     table_label = serializers.CharField(required=False, allow_blank=True, default="")
@@ -71,6 +88,10 @@ class OrderLineCreateSerializer(serializers.Serializer):
         required=False, allow_blank=True, default="", max_length=40
     )
     seat = serializers.CharField(required=False, allow_blank=True, default="")
+    # modifiers.md § Ordering — validated against the item's groups in add_order_line.
+    modifier_option_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, default=list, max_length=200
+    )
 
 
 class LineStatusSerializer(serializers.Serializer):

@@ -7,6 +7,17 @@ from rest_framework.response import Response
 from apps.audit.services import audit_request, snapshot
 from apps.catalog import selectors
 from apps.catalog.models import Category
+from apps.catalog.modifier_services import (
+    ModifierError,
+    add_modifier_option,
+    create_modifier_group,
+    deactivate_modifier_group,
+    deactivate_modifier_option,
+    item_group_ids,
+    set_item_modifier_groups,
+    update_modifier_group,
+    update_modifier_option,
+)
 from apps.catalog.serializers import (
     CategoryCreateSerializer,
     CategoryImageUploadSerializer,
@@ -17,6 +28,13 @@ from apps.catalog.serializers import (
     MenuItemSerializer,
     MenuItemUpdateSerializer,
     MenuItemVariantSerializer,
+    ItemModifierGroupsSerializer,
+    ModifierGroupCreateSerializer,
+    ModifierGroupSerializer,
+    ModifierGroupUpdateSerializer,
+    ModifierOptionInputSerializer,
+    ModifierOptionSerializer,
+    ModifierOptionUpdateSerializer,
     VariantCreateSerializer,
     VariantUpdateSerializer,
 )
@@ -43,6 +61,9 @@ from apps.core.roles import Cap
 # Audited on update (price changes need before/after — docs/v2/types/audit.md).
 _ITEM_AUDIT_FIELDS = ("name", "base_price", "is_active", "tax_profile_id", "category_id")
 _VARIANT_AUDIT_FIELDS = ("name", "price", "is_active")
+# Modifier changes are audited like item price changes (modifiers.md, audit.md).
+_MOD_GROUP_AUDIT_FIELDS = ("name", "min_select", "max_select", "is_active", "sort_order")
+_MOD_OPTION_AUDIT_FIELDS = ("name", "price", "is_active", "sort_order")
 
 
 def _category_data(cat, request):
@@ -518,3 +539,260 @@ def variant_detail(request, variant_id):
     return Response(
         envelope(data=MenuItemVariantSerializer(variant).data, request_id=rid)
     )
+
+
+# --- modifiers (docs/v2/types/modifiers.md) ---------------------------------------------
+
+
+def _modifier_error(exc, rid):
+    return Response(
+        error_envelope(code="validation_error", message=str(exc), request_id=rid),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _flag(request, name: str) -> bool:
+    return (request.query_params.get(name) or "").strip().lower() in ("1", "true", "yes")
+
+
+def _group_data(request, tenant, group_id):
+    """Group payload; options active only unless ``?include_inactive=1`` (modifiers.md)."""
+    group = selectors.get_modifier_group(
+        tenant, group_id, include_inactive_options=_flag(request, "include_inactive")
+    )
+    return ModifierGroupSerializer(group).data
+
+
+@api_view(["GET", "POST"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def modifier_groups(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        qs = selectors.list_modifier_groups(
+            tenant, include_inactive=_flag(request, "include_inactive")
+        )
+        return Response(
+            envelope(data=ModifierGroupSerializer(qs, many=True).data, request_id=rid)
+        )
+
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    ser = ModifierGroupCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        group = create_modifier_group(
+            tenant=tenant,
+            name=data["name"],
+            min_select=data.get("min_select", 0),
+            max_select=data.get("max_select", 1),
+            sort_order=data.get("sort_order", 0),
+            options=data.get("options") or [],
+        )
+    except ModifierError as exc:
+        return _modifier_error(exc, rid)
+    payload = _group_data(request, tenant, group.id)
+    audit_request(
+        request,
+        action="catalog.modifier.group.create",
+        object_type="ModifierGroup",
+        object_id=group.id,
+        payload={
+            "name": group.name,
+            "min_select": group.min_select,
+            "max_select": group.max_select,
+            "reactivated": bool(getattr(group, "reactivated", False)),
+            "options": [{"name": o["name"], "price": o["price"]} for o in payload["options"]],
+        },
+    )
+    return Response(envelope(data=payload, request_id=rid), status=status.HTTP_201_CREATED)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def modifier_group_detail(request, group_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    group = selectors.get_modifier_group(tenant, group_id)
+    if group is None:
+        return Response(
+            error_envelope(code="not_found", message="Modifier group not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    before = snapshot(group, _MOD_GROUP_AUDIT_FIELDS)
+    if request.method == "DELETE":
+        fields = {"is_active": False}
+    else:
+        ser = ModifierGroupUpdateSerializer(data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        fields = dict(ser.validated_data)
+        if not fields:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="No fields to update", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+    try:
+        group = update_modifier_group(tenant=tenant, group=group, fields=fields)
+    except ModifierError as exc:
+        return _modifier_error(exc, rid)
+    audit_request(
+        request,
+        action="catalog.modifier.group.update",
+        object_type="ModifierGroup",
+        object_id=group.id,
+        payload={"name": group.name},
+        before=before,
+        after=snapshot(group, _MOD_GROUP_AUDIT_FIELDS),
+        only_if_changed=True,
+    )
+    return Response(envelope(data=_group_data(request, tenant, group.id), request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def modifier_group_options(request, group_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    group = selectors.get_modifier_group(tenant, group_id)
+    if group is None:
+        return Response(
+            error_envelope(code="not_found", message="Modifier group not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    ser = ModifierOptionInputSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        option = add_modifier_option(
+            tenant=tenant,
+            group=group,
+            name=data["name"],
+            price=data.get("price"),
+            sort_order=data.get("sort_order"),
+        )
+    except ModifierError as exc:
+        return _modifier_error(exc, rid)
+    audit_request(
+        request,
+        action="catalog.modifier.option.create",
+        object_type="ModifierOption",
+        object_id=option.id,
+        payload={
+            "group_id": str(group.id),
+            "group_name": group.name,
+            "name": option.name,
+            "price": f"{option.price:.2f}",
+            "reactivated": bool(getattr(option, "reactivated", False)),
+        },
+    )
+    return Response(
+        envelope(data=ModifierOptionSerializer(option).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def modifier_option_detail(request, option_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    option = selectors.get_modifier_option(tenant, option_id)
+    if option is None:
+        return Response(
+            error_envelope(code="not_found", message="Modifier option not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    before = snapshot(option, _MOD_OPTION_AUDIT_FIELDS)
+    if request.method == "DELETE":
+        fields = {"is_active": False}
+    else:
+        ser = ModifierOptionUpdateSerializer(data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        fields = dict(ser.validated_data)
+        if not fields:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="No fields to update", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+    try:
+        option = update_modifier_option(tenant=tenant, option=option, fields=fields)
+    except ModifierError as exc:
+        return _modifier_error(exc, rid)
+    audit_request(
+        request,
+        action="catalog.modifier.option.update",
+        object_type="ModifierOption",
+        object_id=option.id,
+        payload={"group_id": str(option.group_id), "name": option.name},
+        before=before,
+        after=snapshot(option, _MOD_OPTION_AUDIT_FIELDS),
+        only_if_changed=True,
+    )
+    return Response(envelope(data=ModifierOptionSerializer(option).data, request_id=rid))
+
+
+@api_view(["PUT"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def item_modifier_groups(request, item_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    item = selectors.get_menu_item(tenant, item_id)
+    if item is None:
+        return Response(
+            error_envelope(code="not_found", message="Menu item not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    ser = ItemModifierGroupsSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    before = item_group_ids(tenant, item)
+    try:
+        after = set_item_modifier_groups(
+            tenant=tenant, item=item, group_ids=ser.validated_data["group_ids"]
+        )
+    except ModifierError as exc:
+        return _modifier_error(exc, rid)
+    if before != after:
+        audit_request(
+            request,
+            action="catalog.modifier.item_groups",
+            object_type="MenuItem",
+            object_id=item.id,
+            payload={"name": item.name},
+            before={"group_ids": ",".join(before)},
+            after={"group_ids": ",".join(after)},
+        )
+    item = selectors.get_menu_item(tenant, item_id)
+    return Response(envelope(data=_item_data(item, request), request_id=rid))

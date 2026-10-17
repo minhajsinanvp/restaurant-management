@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from apps.catalog.models import Category, MenuItem, MenuItemVariant
+from apps.catalog.models import (
+    Category,
+    MenuItem,
+    MenuItemModifierGroup,
+    MenuItemVariant,
+    ModifierGroup,
+    ModifierOption,
+)
 
 
 class MenuItemVariantInline(admin.TabularInline):
@@ -42,3 +49,22 @@ class MenuItemAdmin(admin.ModelAdmin):
 @admin.register(MenuItemVariant)
 class MenuItemVariantAdmin(admin.ModelAdmin):
     list_display = ("name", "item", "price", "currency_code", "is_active")
+
+
+class ModifierOptionInline(admin.TabularInline):
+    model = ModifierOption
+    extra = 0
+    fields = ("name", "price", "sort_order", "is_active")
+
+
+@admin.register(ModifierGroup)
+class ModifierGroupAdmin(admin.ModelAdmin):
+    list_display = ("name", "tenant", "min_select", "max_select", "is_active", "sort_order")
+    list_filter = ("is_active",)
+    search_fields = ("name",)
+    inlines = [ModifierOptionInline]
+
+
+@admin.register(MenuItemModifierGroup)
+class MenuItemModifierGroupAdmin(admin.ModelAdmin):
+    list_display = ("item", "group", "tenant", "sort_order")

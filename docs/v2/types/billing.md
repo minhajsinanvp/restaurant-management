@@ -56,7 +56,10 @@ InvoiceLine {
   variant_id: UUID | null
   name_snapshot: string       # frozen name at sale time
   quantity: Decimal
-  unit_price: Decimal         # from variant.price or item.base_price
+  unit_price: Decimal         # order-billed lines: the order line's snapshot unit_price (incl.
+                              # modifiers); direct POST lines/: variant.price or item.base_price
+  modifiers: Array<{ option_id, group_id, group_name, name, price }>  # copied from the order line
+                              # (modifiers.md); [] when none; immutable once closed
   tax_rate: Decimal           # percent, e.g. 5.00 for 5% GST
   line_subtotal: Decimal      # qty * unit_price
   hsn_sac_code: string        # from MenuItem.hsn_sac_code (default 996331), set on add / at close

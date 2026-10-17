@@ -1,23 +1,36 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { ModifierPicker } from "@/components/pos/ModifierPicker";
+import { addMoney, moneyUnits, multiplyMoney } from "@/lib/money";
+import {
+  isRequiredGroup,
+  itemModifierGroups,
+  modifiersTotal,
+  orderedOptionIds,
+  validateSelection,
+  type ModifierSelection,
+} from "@/lib/pos/modifiers";
 import type { MenuItem } from "@/lib/pos/types";
 import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
-import { useDialog } from "@/lib/useDialog";
+import { DIALOG_PRIMARY_ATTR, useDialog } from "@/lib/useDialog";
 
 /** Quantity key for a plain / one-size item (multi-size items key by variant id). */
 export const SINGLE_QTY_KEY = "_";
 
 /**
- * Add-item sheet: qty stepper (+ quick 1–6 chips) for plain items, or a stepper per size.
- * Keyboard: Enter adds, Esc cancels, 1–9 set the quantity and +/− change it (plain items).
+ * Add-item sheet: modifier groups (if the item has any), then a qty stepper (+ quick 1–6
+ * chips) for plain items, or a stepper per size. The chosen modifiers apply to every size.
+ * Keyboard: Enter adds (also from a modifier chip) once every required group is picked,
+ * Esc cancels, 1–9 set the quantity and +/− change it (plain items), arrows/Space pick chips.
  */
 export function AddItemSheet({
   item,
   qtys,
   busy,
   money,
+  error,
   onSetQty,
   onConfirm,
   onCancel,
@@ -26,24 +39,52 @@ export function AddItemSheet({
   qtys: Record<string, number>;
   busy: boolean;
   money: (v: string | number | null | undefined) => string;
+  /** Last add error (e.g. the API rejected a stale modifier) — shown inside the sheet. */
+  error?: string | null;
   onSetQty: (key: string, qty: number) => void;
-  onConfirm: () => void;
+  /** Called with `modifier_option_ids` in server order ([] when the item has none). */
+  onConfirm: (modifierOptionIds: string[]) => void;
   onCancel: () => void;
 }) {
   const titleId = useId();
+  const reasonId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const firstPlusRef = useRef<HTMLButtonElement>(null);
+  const firstChipRef = useRef<HTMLInputElement>(null);
   const multi = item.variants.length > 1;
-  useDialog(sheetRef, onCancel, { initialFocus: multi ? firstPlusRef : addRef, canClose: !busy });
+
+  const groups = useMemo(() => itemModifierGroups(item), [item]);
+  const [selection, setSelection] = useState<ModifierSelection>({});
+  const check = useMemo(() => validateSelection(groups, selection), [groups, selection]);
+  const extra = useMemo(() => modifiersTotal(groups, selection), [groups, selection]);
+  const extraPriced = moneyUnits(extra) > 0;
+
+  // Initial focus (read once by useDialog): the first required group when there is one,
+  // so arrows pick straight away; otherwise the first size stepper / the Add button.
+  const [focusGroupId] = useState(() => groups.find(isRequiredGroup)?.id ?? null);
+  useDialog(sheetRef, onCancel, {
+    initialFocus: focusGroupId ? firstChipRef : multi ? firstPlusRef : addRef,
+    canClose: !busy,
+  });
   const backdrop = useBackdropDismiss(onCancel, !busy);
 
   const single = qtys[SINGLE_QTY_KEY] ?? 1;
   const total = multi
     ? item.variants.reduce((sum, v) => sum + (qtys[v.id] ?? 0), 0)
     : qtys[SINGLE_QTY_KEY] ?? 0;
+  const canAdd = !busy && total >= 1 && check.valid;
+  // Top-down like the sheet: modifier groups first, then sizes.
+  const reason = busy ? null : check.message ?? (multi && total < 1 ? "Set quantity on at least one size" : null);
 
-  // Number keys for fast counter entry (plain items only; no text fields in this sheet).
+  const singlePrice = item.variants.length === 1 ? item.variants[0].price : item.base_price;
+  const unitPrice = addMoney(singlePrice, extra);
+  const previewTotal = multi
+    ? addMoney(...item.variants.map((v) => multiplyMoney(addMoney(v.price, extra), qtys[v.id] ?? 0)))
+    : multiplyMoney(unitPrice, single);
+
+  // Number keys for fast counter entry (plain items only; no text fields in this sheet), and
+  // Enter on a modifier chip (native radios/checkboxes ignore Enter; useDialog skips them).
   const keyState = useRef({ multi, single, busy, onSetQty });
   useEffect(() => {
     keyState.current = { multi, single, busy, onSetQty };
@@ -51,11 +92,21 @@ export function AddItemSheet({
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const st = keyState.current;
-      if (st.multi || st.busy || e.defaultPrevented) return;
+      if (st.busy || e.defaultPrevented) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const root = sheetRef.current;
       const target = e.target as Node | null;
       if (root && target && target !== document.body && !root.contains(target)) return;
+      if (e.key === "Enter") {
+        if (e.repeat || e.shiftKey || !root) return;
+        const chip = target instanceof HTMLInputElement && target.closest("[data-mod-picker]");
+        if (!chip) return;
+        e.preventDefault();
+        const primary = root.querySelector<HTMLButtonElement>(`[${DIALOG_PRIMARY_ATTR}]`);
+        if (primary && !primary.disabled) primary.click();
+        return;
+      }
+      if (st.multi) return;
       if (/^[1-9]$/.test(e.key)) {
         e.preventDefault();
         st.onSetQty(SINGLE_QTY_KEY, Number(e.key));
@@ -71,6 +122,14 @@ export function AddItemSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const hint = groups.length
+    ? multi
+      ? "Choose options, then set qty per size (options apply to every size)"
+      : "Choose options, then set quantity"
+    : multi
+      ? "Set qty per size (Half and Full are separate)"
+      : "Set quantity, then add";
+
   return (
     <div className="variant-sheet-backdrop" role="presentation" {...backdrop}>
       <div
@@ -85,8 +144,18 @@ export function AddItemSheet({
           {item.name}
         </h2>
         <p className="muted" style={{ marginTop: "-0.35rem" }}>
-          {multi ? "Set qty per size (Half and Full are separate)" : "Set quantity, then add"}
+          {hint}
         </p>
+        <ModifierPicker
+          groups={groups}
+          selection={selection}
+          errors={check.errors}
+          disabled={busy}
+          money={money}
+          focusGroupId={focusGroupId}
+          firstInputRef={firstChipRef}
+          onChange={setSelection}
+        />
         {multi ? (
           <div className="variant-choices">
             {item.variants.map((v, idx) => {
@@ -95,7 +164,10 @@ export function AddItemSheet({
                 <div key={v.id} className="variant-qty-row">
                   <div className="variant-qty-meta">
                     <span>{v.name}</span>
-                    <strong>{money(v.price)}</strong>
+                    <strong>
+                      {money(extraPriced ? addMoney(v.price, extra) : v.price)}
+                      {extraPriced ? <span className="variant-qty-incl"> incl. options</span> : null}
+                    </strong>
                   </div>
                   <div className="qty-row qty-row--inline" role="group" aria-label={`${v.name} quantity`}>
                     <button
@@ -171,24 +243,50 @@ export function AddItemSheet({
             </div>
           </>
         )}
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.85rem" }}>
-          <button type="button" className="btn btn-ghost" style={{ flex: 1 }} disabled={busy} onClick={onCancel}>
-            Cancel
-          </button>
-          <button
-            ref={addRef}
-            type="button"
-            className="btn btn-primary"
-            style={{ flex: 1 }}
-            disabled={busy || total < 1}
-            onClick={onConfirm}
-            data-dialog-primary
-          >
-            Add{total > 0 ? ` ${total}×` : ""}
-            <span className="kbd-hint" aria-hidden="true">
-              Enter
-            </span>
-          </button>
+        <div className={groups.length ? "add-sheet-footer is-sticky" : "add-sheet-footer"}>
+          {groups.length ? (
+            <p className="add-sheet-preview" aria-live="polite">
+              {multi ? (
+                <span>{total > 0 ? `${total} item${total === 1 ? "" : "s"}` : "No sizes yet"}</span>
+              ) : (
+                <span>
+                  {money(unitPrice)} × {single}
+                  {extraPriced ? <span className="muted"> (incl. {money(extra)} options)</span> : null}
+                </span>
+              )}
+              <strong>{money(previewTotal)}</strong>
+            </p>
+          ) : null}
+          {error ? (
+            <div className="add-sheet-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {reason && groups.length ? (
+            <p id={reasonId} className="add-sheet-reason" role="status">
+              {reason}
+            </p>
+          ) : null}
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button type="button" className="btn btn-ghost" style={{ flex: 1 }} disabled={busy} onClick={onCancel}>
+              Cancel
+            </button>
+            <button
+              ref={addRef}
+              type="button"
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              disabled={!canAdd}
+              aria-describedby={reason && groups.length ? reasonId : undefined}
+              onClick={() => onConfirm(orderedOptionIds(groups, selection))}
+              data-dialog-primary
+            >
+              Add{total > 0 ? ` ${total}×` : ""}
+              <span className="kbd-hint" aria-hidden="true">
+                Enter
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

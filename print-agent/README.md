@@ -14,12 +14,13 @@ cd print-agent/macos
 
 Cafe: unzip → Applications → right-click Open → Test Print → Start.
 
-## What it prints (agent 0.4.0)
+## What it prints (agent 0.5.0)
 
 Job kinds `bill` (GST Tax Invoice / Bill of Supply / Pre-bill, Rule 46 layout),
 `credit_note`, `z_report`, `kot` (new / ADD-ON / CANCEL, with a station header such as
 `BAR`) and `drawer_kick` (cash drawer pulse, no paper). 58 mm = 32 columns,
-80 mm = 48 columns. UPI QR on open bills via the printer's native QR command
+80 mm = 48 columns. Modifiers (0.5.0) print as `  + Extra cheese` under the item on
+KOTs, and with their price on bills / credit notes. UPI QR on open bills via the printer's native QR command
 (`print_qr: false` to turn off). Layout: `macos/meelmate_print/render.py`;
 contract: `docs/v2/types/print-agent.md`, `receipt.md`, `print-jobs.md`.
 

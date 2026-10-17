@@ -162,6 +162,8 @@ class CreditNoteLine(TenantAwareModel):
     sgst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     igst_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     line_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # Copied from the invoice line for display (modifiers.md § Billing).
+    modifiers = models.JSONField(default=list, blank=True, db_default=[])
 
     class Meta:
         ordering = ["created_at"]

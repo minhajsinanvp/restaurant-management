@@ -1,0 +1,47 @@
+{
+ "kind": "kot",
+ "payload": {
+  "lines": [
+   {
+    "name": "Dosa (Masala)",
+    "seat": "A",
+    "quantity": "2",
+    "cancelled": false,
+    "modifiers": [
+     "Medium spice",
+     "Extra cheese",
+     "Extra chutney"
+    ],
+    "kitchen_note": "Crispy"
+   },
+   {
+    "name": "Chicken roast (Half)",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "modifiers": [
+     "Extra spicy"
+    ],
+    "kitchen_note": ""
+   },
+   {
+    "name": "Banana chips",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "modifiers": [],
+    "kitchen_note": ""
+   }
+  ],
+  "reason": "",
+  "kot_seq": 1,
+  "sent_at": "2026-10-17T05:02:14.636921+00:00",
+  "is_addon": false,
+  "kot_type": "new",
+  "table_label": "T3",
+  "order_number": "ORD-0079",
+  "station_code": "",
+  "station_name": "",
+  "sent_at_local": "10:32 AM"
+ }
+}

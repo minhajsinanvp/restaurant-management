@@ -1,12 +1,14 @@
 "use client";
 
+import { lineModifierNames, nameWithModifiers } from "@/lib/lineModifiers";
 import type { Order } from "@/lib/pos/types";
 
 type Line = Order["lines"][number];
 
 /**
  * One line on the ticket check: select box (48px hit area), name + status, qty stepper,
- * void button, price. Presentational — the ticket page owns the rules.
+ * void button, price; modifiers under the name ("+ Extra cheese"). Presentational — the
+ * ticket page owns the rules.
  */
 export function TicketLineRow({
   line,
@@ -37,6 +39,9 @@ export function TicketLineRow({
   const voided = line.status === "void";
   const qtyNum = Math.max(1, Math.round(Number(line.quantity)) || 1);
   const name = line.name_snapshot;
+  const mods = lineModifierNames(line.modifiers);
+  // Same dish with different modifiers = separate lines; labels must tell them apart.
+  const fullName = nameWithModifiers(name, line.modifiers);
 
   return (
     <li style={voided ? { opacity: 0.55, textDecoration: "line-through" } : undefined}>
@@ -44,15 +49,24 @@ export function TicketLineRow({
         {selectable ? (
           <label className="ticket-line-check">
             <input type="checkbox" checked={selected} disabled={selectDisabled} onChange={onToggle} />
-            <span className="sr-only">Select {name}</span>
+            <span className="sr-only">Select {fullName}</span>
           </label>
         ) : (
           <span className="ticket-line-check muted" aria-hidden="true">
             {onBill ? "·" : ""}
           </span>
         )}
-        <span className="ticket-line-copy" title={name}>
+        <span className="ticket-line-copy" title={fullName}>
           <span className="ticket-line-name">{name}</span>
+          {mods.length ? (
+            <span className="ticket-line-mods">
+              {mods.map((m, i) => (
+                <span key={`${m}-${i}`} className="ticket-line-mod">
+                  + {m}
+                </span>
+              ))}
+            </span>
+          ) : null}
           <span className="ticket-line-meta">
             {line.status}
             {line.seat ? ` · seat ${line.seat}` : ""}
@@ -63,12 +77,12 @@ export function TicketLineRow({
       </span>
       <span className="ticket-line-actions">
         {canChangeQty ? (
-          <div className="qty-row qty-row--inline qty-row--ticket" role="group" aria-label={`${name} quantity`}>
+          <div className="qty-row qty-row--inline qty-row--ticket" role="group" aria-label={`${fullName} quantity`}>
             <button
               type="button"
               className="qty-step"
               disabled={busy || qtyNum <= 1}
-              aria-label={`Decrease ${name} quantity`}
+              aria-label={`Decrease ${fullName} quantity`}
               onClick={() => onQty(qtyNum - 1)}
             >
               −
@@ -80,7 +94,7 @@ export function TicketLineRow({
               type="button"
               className="qty-step"
               disabled={busy || qtyNum >= 99}
-              aria-label={`Increase ${name} quantity`}
+              aria-label={`Increase ${fullName} quantity`}
               onClick={() => onQty(qtyNum + 1)}
             >
               +
@@ -95,7 +109,7 @@ export function TicketLineRow({
             className="btn btn-void"
             disabled={busy}
             title="Void line"
-            aria-label={`Void ${name}`}
+            aria-label={`Void ${fullName}`}
             onClick={onVoid}
           >
             <svg

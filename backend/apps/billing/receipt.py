@@ -13,6 +13,7 @@ from apps.billing.amount_words import rupees_in_words
 from apps.billing.legal import effective_place_of_supply, invoice_supplier, is_gst_currency
 from apps.billing.models import Invoice
 from apps.billing.tax_engine import rate_summary
+from apps.catalog.modifier_services import modifier_display_rows
 from apps.core import gst
 from apps.core.models import Tenant
 from apps.core.tax_services import invoice_tax_display
@@ -114,6 +115,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             "taxable_value": _s(ln.taxable_value),
             "tax_rate": None if composition else _rate(ln.tax_rate),
             "line_total": _s(ln.line_total),  # taxable + tax (print-agent legacy)
+            # modifiers.md: already inside unit_price; printed as indented "+ Name" rows.
+            "modifiers": modifier_display_rows(ln.modifiers),
         }
         for ln in db_lines
     ]

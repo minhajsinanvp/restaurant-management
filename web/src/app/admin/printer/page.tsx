@@ -9,10 +9,12 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
+import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import {
   STATION_AGENT_VERSION,
+  modifierAgentWarning,
   printJobLabel,
   routingWarnings,
   versionAtLeast,
@@ -76,6 +78,8 @@ export default function PrinterPage() {
   const [stationDraft, setStationDraft] = useState<StationDraft | null>(null);
   const [assigning, setAssigning] = useState<PrintAgent | null>(null);
   const [assignIds, setAssignIds] = useState<Record<string, boolean>>({});
+  /** Live modifier groups (for the agent ≥ 0.5.0 warning); 0 until known or if unavailable. */
+  const [modifierGroupCount, setModifierGroupCount] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -113,6 +117,14 @@ export default function PrinterPage() {
     return () => window.clearInterval(id);
   }, [load, router, session.ready, session.token]);
 
+  // Once per visit — the menu rarely changes while this page is open (no 10 s polling).
+  useEffect(() => {
+    if (!session.ready || !session.token) return;
+    listModifierGroups()
+      .then((groups) => setModifierGroupCount(liveModifierGroups(groups).length))
+      .catch(() => setModifierGroupCount(0));
+  }, [session.ready, session.token]);
+
   const selectedIds = useMemo(
     () => Object.keys(selected).filter((id) => selected[id]),
     [selected],
@@ -120,6 +132,10 @@ export default function PrinterPage() {
   const branches: BranchPrintSettings[] = settings?.branches || [];
   const multiBranch = branches.length > 1;
   const warnings = useMemo(() => routingWarnings(stations, agents || []), [stations, agents]);
+  const modifierWarning = useMemo(
+    () => modifierAgentWarning(agents || [], modifierGroupCount),
+    [agents, modifierGroupCount],
+  );
   const stationName = useMemo(() => {
     const map = new Map(stations.map((s) => [s.id, s.name]));
     return (id: string) => map.get(id) || "?";
@@ -279,6 +295,11 @@ export default function PrinterPage() {
               ? `Live · ${onlineCount} agent${onlineCount === 1 ? "" : "s"}`
               : "Offline"}
         </h2>
+        {modifierWarning ? (
+          <p className="admin-agent-warning" role="note">
+            <AdminIcon name="warning" /> {modifierWarning}
+          </p>
+        ) : null}
         {!agents ? (
           <p className="muted">Loading…</p>
         ) : agents.length === 0 ? (

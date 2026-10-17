@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from decimal import Decimal
 
+from apps.catalog.modifier_services import modifier_display_rows
 from apps.core import gst
 from apps.fiscal.models import CreditNote
 
@@ -137,6 +138,7 @@ def build_credit_note_receipt(note: CreditNote) -> dict:
                 "igst_amount": _s(ln.igst_amount),
                 "line_total": _s(ln.line_total),
                 "value_only": ln.quantity == 0,
+                "modifiers": modifier_display_rows(ln.modifiers),
             }
             for ln in lines
         ],

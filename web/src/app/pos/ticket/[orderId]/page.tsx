@@ -14,6 +14,7 @@ import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
+import { nameWithModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
 import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
 import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
@@ -364,7 +365,7 @@ export default function TicketPage() {
     setPickQtys((prev) => ({ ...prev, [key]: qty }));
   }
 
-  async function confirmAdd() {
+  async function confirmAdd(modifierOptionIds: string[] = []) {
     if (!pickItem || !order) return;
     const item = pickItem;
 
@@ -410,6 +411,8 @@ export default function TicketPage() {
             variant_id: entry.variant?.id ?? null,
             quantity: String(entry.qty),
             seat: seatPick,
+            // Same modifiers on every size added from this sheet (modifiers.md § POS UI).
+            ...(modifierOptionIds.length ? { modifier_option_ids: modifierOptionIds } : {}),
           },
           kind: "order.add_line",
         });
@@ -1355,6 +1358,7 @@ export default function TicketPage() {
                     <span className="menu-tile__name">{item.name}</span>
                     <span className="menu-tile__meta">
                       {item.variants.length > 1 ? "pick size · " : ""}
+                      {item.modifier_groups?.length ? "options · " : ""}
                       {priceHint(item)}
                     </span>
                   </button>
@@ -1392,7 +1396,7 @@ export default function TicketPage() {
                     money={money}
                     onToggle={() => toggleLine(line.id)}
                     onQty={(next) => void changeLineQty(line.id, next)}
-                    onVoid={() => openVoidSheet(line.id, line.name_snapshot)}
+                    onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
                   />
                 );
               })}
@@ -1670,8 +1674,9 @@ export default function TicketPage() {
           qtys={pickQtys}
           busy={busy}
           money={money}
+          error={error}
           onSetQty={setVariantQty}
-          onConfirm={() => void confirmAdd()}
+          onConfirm={(modifierIds) => void confirmAdd(modifierIds)}
           onCancel={closeAddSheet}
         />
       ) : null}

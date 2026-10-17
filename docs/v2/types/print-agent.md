@@ -67,7 +67,19 @@ kot_layout:            # per station; "default" applies to all
   kitchen: {big_items: true}
 ```
 
-## Rendering (agent 0.4.0)
+## Modifiers (agent 0.5.0, 2026-10-17)
+
+- KOT `lines[].modifiers: string[]` → one `  + Name` row per modifier under the item, before the
+  kitchen note (max 12, each cut at 40 chars, wrapped rows indented). Same size as the item line
+  (`big_items`), not bold. CANCEL KOTs print them too.
+- Bill / credit note `lines[].modifiers: [{name, price}]` → `  + Name` under the item name, with
+  ` (20.00)` when price > 0. Display only: the line rate/amount already include them.
+- Older agents ignore the key (the KOT shows the dish without its options), so a shop with active
+  modifier groups must run ≥ 0.5.0 (`modifiers.md`; admin Printer page warns from heartbeats).
+- Fixtures `kot_modifiers.json`, `bill_modifiers.json` (real democafe payloads, generated in a
+  rolled-back transaction).
+
+## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
 bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server values**
@@ -75,10 +87,10 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 
 | Job kind | Layout |
 |---|---|
-| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %), subtotal, discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
-| `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
+| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0), subtotal, discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
+| `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
 | `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales, GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
-| `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), seat (`show_seat`), kitchen note (`show_notes`), reason; `copies` 1–3 |
+| `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note (`show_notes`), reason; `copies` 1–3 |
 | `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
 
 - **Columns:** 58 mm = 32, 80 mm = 48 (`paper:` in config; `cols:` overrides, e.g. 42).

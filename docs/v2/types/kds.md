@@ -21,6 +21,8 @@ KdsApp {
 1. **Login** — on `{slug}.meelmate.in/kds`: username + password. On apex: shop code + username + password
 2. **Board** — poll `GET /api/v1/orders/kds/`
    - Ticket cards: table + order number + active lines
+   - Line `modifiers: string[]` — option names in snapshot order (`modifiers.md`; `/orders/` lines carry
+     the full snapshot objects instead). Shown under the item, one per row.
    - Bump line: `POST /api/v1/orders/lines/<id>/status/` `{ status }`
    - Flow: `preparing` → `ready` → `served` (forward-only; see below)
    - Hide `void` / ignore already `served` on board (optional show served dimmed)

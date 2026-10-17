@@ -35,6 +35,9 @@ Paper width / QR: set `paper: 58|80` and `print_qr` in `config.yaml` (see macOS 
 Stations / cash drawer (0.4.0): `stations: [kitchen]`, `cash_drawer: true|false`, `kot_layout`
 — same keys as the macOS config (see `config.example.yaml`). Drawer kicks are raw ESC/POS
 bytes, so they work over USB (WinUSB) and network the same way.
+Modifiers (0.5.0): nothing to configure — copy the current `macos/meelmate_print` source
+(version comes from `meelmate_print/config.py`, `AGENT_VERSION`). Shops with modifier groups need
+an agent built from 0.5.0+ source.
 Preview without a printer: `meelmate-print.exe --preview payload.json --width 80`.
 
 Do not build Windows from this Mac — build on Windows.

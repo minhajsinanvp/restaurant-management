@@ -13,6 +13,7 @@ import {
   type CreditNoteReceipt,
 } from "@/lib/bills";
 import { formatDateTime } from "@/lib/datetime";
+import { isPricedModifier, lineModifiers } from "@/lib/lineModifiers";
 
 const WIDTH_KEY = "meelmate.creditNote.paper";
 
@@ -189,6 +190,12 @@ export function CreditNoteSlip({
                 <tr key={`${ln.name}-${i}`}>
                   <td>
                     {ln.name}
+                    {lineModifiers(ln.modifiers).map((m, mi) => (
+                      <div key={`${m.name}-${mi}`} className="cn-small cn-mod">
+                        + {m.name}
+                        {isPricedModifier(m.price) ? ` ${formatAmount(m.price, cur)}` : ""}
+                      </div>
+                    ))}
                     <div className="cn-small">
                       {ln.hsn_sac_code ? `HSN/SAC ${ln.hsn_sac_code} · ` : ""}
                       Taxable {formatAmount(ln.taxable_value, cur)}

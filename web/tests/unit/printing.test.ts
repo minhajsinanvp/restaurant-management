@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MODIFIER_AGENT_VERSION,
+  modifierAgentWarning,
   printJobKindLabel,
   printJobLabel,
   routingWarnings,
@@ -119,5 +121,31 @@ describe("routingWarnings", () => {
     expect(warnings.some((w) => w.startsWith("No receipt station"))).toBe(true);
     expect(warnings.some((w) => w.startsWith("No default kitchen station"))).toBe(true);
     expect(warnings.some((w) => w.includes("No agent prints Bar"))).toBe(true);
+  });
+});
+
+describe("modifierAgentWarning", () => {
+  it("is quiet without live modifier groups or when every agent is on 0.5.0+", () => {
+    expect(modifierAgentWarning([agent({ agent_version: "0.4.0" })], 0)).toBeNull();
+    expect(
+      modifierAgentWarning([agent({ agent_version: "0.5.0" }), agent({ agent_version: "0.6.1" })], 2),
+    ).toBeNull();
+    expect(modifierAgentWarning([], 3)).toBeNull();
+  });
+
+  it("names every older or unknown-version agent", () => {
+    const msg = modifierAgentWarning(
+      [
+        agent({ agent_id: "counter", agent_version: "0.4.2" }),
+        agent({ agent_id: "bar", agent_version: "" }),
+        agent({ agent_id: "grill-pc", agent_version: "0.5.0" }),
+      ],
+      1,
+    );
+    expect(MODIFIER_AGENT_VERSION).toBe("0.5.0");
+    expect(msg).toContain("counter (v0.4.2)");
+    expect(msg).toContain("bar (version unknown)");
+    expect(msg).not.toContain("grill-pc");
+    expect(msg).toContain("until the agent is updated to 0.5.0");
   });
 });

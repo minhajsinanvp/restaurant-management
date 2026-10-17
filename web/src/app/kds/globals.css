@@ -153,6 +153,23 @@ button {
   font-size: 0.85rem;
 }
 
+/* Modifiers (modifiers.md § Kitchen): one per row under the dish, readable from the pass. */
+.line .mods {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 0.35rem;
+  border-left: 3px solid var(--prep);
+}
+
+.line .mods li {
+  padding: 0.05rem 0 0.05rem 0.4rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .bump {
   flex: 1 1 auto;
   min-height: var(--tap-kitchen);

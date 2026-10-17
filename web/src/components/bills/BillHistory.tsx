@@ -21,6 +21,7 @@ import {
   type InvoiceCredit,
 } from "@/lib/bills";
 import { formatDateTime } from "@/lib/datetime";
+import { lineModifierNames } from "@/lib/lineModifiers";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 
 import { RefundSheet } from "./RefundSheet";
@@ -192,7 +193,14 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
           <tbody>
             {selected.lines.map((ln) => (
               <tr key={ln.id}>
-                <td>{ln.name_snapshot}</td>
+                <td>
+                  {ln.name_snapshot}
+                  {lineModifierNames(ln.modifiers).map((m, mi) => (
+                    <div key={`${m}-${mi}`} className="bh-mod">
+                      + {m}
+                    </div>
+                  ))}
+                </td>
                 <td>{Number(ln.quantity)}</td>
                 <td>{formatAmount(Number(ln.quantity) * Number(ln.unit_price), cur)}</td>
               </tr>

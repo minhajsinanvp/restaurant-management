@@ -79,7 +79,7 @@ DUPLICATE. Net: at most one original is ever issued.
   kot_seq: int                        # 1, 2, 3 … per order (all KOTs incl. cancel)
   sent_at: ISO datetime, sent_at_local: "07:45 PM"   # tenant TZ
   reason: string                      # cancel only (void / cancel reason)
-  lines: Array<{ name, quantity ("2", normalised), seat, kitchen_note (max 40), cancelled: bool }>
+  lines: Array<{ name, quantity ("2", normalised), seat, kitchen_note (max 40), modifiers: string[] (max 12 × 40; agent ≥ 0.5.0 prints them — modifiers.md), cancelled: bool }>
 }
 ```
 

@@ -23,6 +23,7 @@ from meelmate_print.render import (  # noqa: E402
     COLS_80,
     Doc,
     build_job,
+    build_kot,
     escpos_drawer,
     escpos_qr,
     paper_cols,
@@ -54,6 +55,7 @@ def assert_fits(tc: unittest.TestCase, doc: Doc) -> None:
 ALL = [
     "bill_gst", "bill_igst", "bill_composition", "bill_duplicate", "bill_prebill",
     "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
+    "kot_modifiers", "bill_modifiers",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -365,6 +367,87 @@ class DrawerKickTests(unittest.TestCase):
         self.assertEqual(preview_mod.guess_kind(job("drawer_cash")["payload"]), "drawer_kick")
 
 
+class ModifierTests(unittest.TestCase):
+    """Agent 0.5.0 — modifiers.md: '  + Name' under the item (KOT), with price on bills."""
+
+    def test_kot_prints_modifiers_under_item_before_note(self):
+        out = text(job("kot_modifiers"))
+        lines = out.splitlines()
+        i = next(n for n, ln in enumerate(lines) if ln.startswith("1 Dosa (Masala) [A]"))
+        self.assertEqual(lines[i + 1:i + 5], [
+            "  + Medium spice", "  + Extra cheese", "  + Extra chutney", "  > Crispy",
+        ])
+        self.assertIn("  + Extra spicy", out)
+        # a line without modifiers prints nothing extra
+        j = next(n for n, ln in enumerate(lines) if ln.startswith("3 Banana chips"))
+        self.assertTrue(lines[j + 1].startswith("----"))
+        self.assertNotIn("(0.00)", out)
+
+    def test_kot_modifiers_follow_big_items_and_fit(self):
+        j = job("kot_modifiers")
+        layout = resolve_kot_layout({"default": {"big_items": True}})
+        doc = build_kot(j["payload"], cols=COLS_58, layout=layout)
+        mods = [op for op in doc.ops if op[0] == "text" and op[1].startswith("  + ")]
+        self.assertTrue(mods)
+        self.assertTrue(all(op[4] == "tall" and not op[3] for op in mods))  # tall, not bold
+        assert_fits(self, doc)
+
+    def test_cancel_kot_keeps_modifiers(self):
+        j = copy.deepcopy(job("kot_cancel"))
+        j["payload"]["lines"][0]["modifiers"] = ["Mild spice", "Egg"]
+        out = text(j)
+        self.assertIn("*** CANCEL KOT ***", out)
+        self.assertIn("  + Mild spice", out)
+        self.assertIn("  + Egg", out)
+
+    def test_kot_modifier_limits_and_wrapping(self):
+        j = copy.deepcopy(job("kot_new"))
+        j["payload"]["lines"][0]["modifiers"] = [f"Topping {i:02d} " + "x" * 60 for i in range(15)]
+        for cols in (COLS_58, COLS_80):
+            doc = build_job(j, cols=cols)
+            assert_fits(self, doc)
+            out = to_text(doc)
+            self.assertEqual(out.count("  + Topping"), 12)  # max 12 per line
+            self.assertNotIn("Topping 12", out)
+            # names are cut at 40 chars ("Topping NN " + 29 x); wrapped rows continue
+            # indented under the name
+            joined = out.replace("\n    ", "")
+            self.assertIn("x" * 29, joined)
+            self.assertNotIn("x" * 30, joined)
+
+    def test_bill_modifiers_with_price_only_when_positive(self):
+        for cols in (COLS_58, COLS_80):
+            out = text(job("bill_modifiers"), cols=cols)
+            self.assertIn("  + Extra cheese (20.00)", out)
+            self.assertIn("  + Medium spice\n", out)
+            self.assertIn("  + Extra chutney\n", out)
+            self.assertNotIn("(0.00)", out)
+            # amounts come from the server only (rate already includes the add-ons)
+            self.assertIn("220.00", out)
+        narrow = text(job("bill_modifiers")).splitlines()
+        i = narrow.index("  + Medium spice")
+        self.assertTrue(narrow[i - 1].startswith("Dosa (Masala)"))
+        self.assertEqual(narrow[i + 3], "  2 x 110.00")
+
+    def test_credit_note_prints_modifiers(self):
+        j = copy.deepcopy(job("credit_note"))
+        j["payload"]["lines"][0]["modifiers"] = [{"name": "Extra cheese", "price": "20.00"}]
+        for cols in (COLS_58, COLS_80):
+            doc = build_job(j, cols=cols)
+            assert_fits(self, doc)
+            self.assertIn("  + Extra cheese (20.00)", to_text(doc))
+
+    def test_old_payloads_without_modifiers_unchanged(self):
+        for name in ("kot_new", "bill_gst", "credit_note"):
+            with self.subTest(name=name):
+                self.assertNotIn("  + ", text(job(name)))
+        j = copy.deepcopy(job("kot_new"))
+        j["payload"]["lines"][0]["modifiers"] = None
+        self.assertNotIn("  + ", text(j))
+        j["payload"]["lines"][0]["modifiers"] = ["", None, "Egg"]
+        self.assertEqual(text(j).count("  + "), 1)
+
+
 class AgentConfigTests(unittest.TestCase):
     def _cfg(self, body: str):
         try:
@@ -409,7 +492,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "0.4.0")
+        self.assertEqual(AGENT_VERSION, "0.5.0")
 
 
 class PreviewCliTests(unittest.TestCase):

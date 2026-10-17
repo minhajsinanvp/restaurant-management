@@ -629,3 +629,94 @@ def clear_kerala_cafe(tenant: Tenant) -> dict:
         "suppliers": suppliers,
         "staff": staff,
     }
+
+
+# --- demo modifiers (bootstrap_pos_demo only — not every trial shop) -------------------
+
+DEMO_MODIFIER_GROUPS: list[dict] = [
+    {
+        "name": "Spice level",
+        "min_select": 1,
+        "max_select": 1,
+        "sort_order": 1,
+        "options": [("Mild spice", "0.00"), ("Medium spice", "0.00"), ("Extra spicy", "0.00")],
+    },
+    {
+        "name": "Add-ons",
+        "min_select": 0,
+        "max_select": 3,
+        "sort_order": 2,
+        "options": [("Extra cheese", "20.00"), ("Egg", "15.00"), ("Extra chutney", "0.00")],
+    },
+]
+# menu slug → group names (link order). Multi-size items only, so the e2e smoke's
+# single-size pick is never blocked by a required group.
+DEMO_MODIFIER_LINKS: dict[str, list[str]] = {
+    "dosa": ["Spice level", "Add-ons"],
+    "idli-sambar": ["Add-ons"],
+    "chicken-roast": ["Spice level"],
+    "beef-fry": ["Spice level"],
+}
+
+
+def seed_demo_modifiers(tenant: Tenant) -> dict:
+    """Idempotent: creates the demo groups/options/links that are missing. Groups or
+    options the shop already has (even edited or deactivated) are left as they are."""
+    from apps.catalog.models import (
+        MODIFIER_MAX_GROUPS_PER_ITEM,
+        MenuItemModifierGroup,
+        ModifierGroup,
+        ModifierOption,
+    )
+    from apps.catalog.modifier_services import create_modifier_group
+
+    groups_added = options_added = links_added = 0
+    by_name: dict[str, ModifierGroup] = {}
+    for spec in DEMO_MODIFIER_GROUPS:
+        group = ModifierGroup.objects.for_tenant(tenant).filter(name__iexact=spec["name"]).first()
+        if group is None:
+            group = create_modifier_group(
+                tenant=tenant,
+                name=spec["name"],
+                min_select=spec["min_select"],
+                max_select=spec["max_select"],
+                sort_order=spec["sort_order"],
+                options=[
+                    {"name": n, "price": p, "sort_order": i}
+                    for i, (n, p) in enumerate(spec["options"])
+                ],
+            )
+            groups_added += 1
+            options_added += len(spec["options"])
+        elif group.is_active:
+            for i, (n, p) in enumerate(spec["options"]):
+                if not ModifierOption.objects.for_tenant(tenant).filter(
+                    group=group, name__iexact=n
+                ).exists():
+                    ModifierOption.objects.create(
+                        tenant=tenant, group=group, name=n, price=Decimal(p), sort_order=i
+                    )
+                    options_added += 1
+        by_name[spec["name"]] = group
+
+    for slug, names in DEMO_MODIFIER_LINKS.items():
+        item = MenuItem.objects.for_tenant(tenant).filter(slug=slug).first()
+        if item is None:
+            continue
+        links = MenuItemModifierGroup.objects.for_tenant(tenant).filter(item=item)
+        linked = set(links.values_list("group_id", flat=True))
+        next_pos = links.count()
+        for name in names:
+            group = by_name.get(name)
+            if group is None or group.id in linked or next_pos >= MODIFIER_MAX_GROUPS_PER_ITEM:
+                continue
+            MenuItemModifierGroup.objects.create(
+                tenant=tenant, item=item, group=group, sort_order=next_pos
+            )
+            next_pos += 1
+            links_added += 1
+    return {
+        "modifier_groups_added": groups_added,
+        "modifier_options_added": options_added,
+        "modifier_links_added": links_added,
+    }

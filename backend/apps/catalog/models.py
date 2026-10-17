@@ -2,8 +2,16 @@
 from __future__ import annotations
 
 from django.db import models
+from django.db.models import F, Q
+from django.db.models.functions import Lower
 
 from apps.core.models import TenantAwareModel
+
+# Modifier limits — docs/v2/types/modifiers.md § Model
+MODIFIER_MAX_SELECT = 20
+MODIFIER_MAX_OPTIONS_PER_GROUP = 30
+MODIFIER_MAX_GROUPS_PER_ITEM = 10
+MODIFIER_NAME_MAX = 64
 
 
 def category_image_upload_to(instance: "Category", filename: str) -> str:
@@ -110,3 +118,78 @@ class MenuItemVariant(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.item.slug}:{self.name}"
+
+
+class ModifierGroup(TenantAwareModel):
+    """Reusable set of choices ("Spice level", "Add-ons") — modifiers.md."""
+
+    name = models.CharField(max_length=MODIFIER_NAME_MAX)
+    min_select = models.PositiveSmallIntegerField(default=0)  # 0 = optional
+    max_select = models.PositiveSmallIntegerField(default=1)  # 1 = single choice
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        constraints = [
+            # Case-insensitive per tenant; soft-deleted rows keep the name (re-add reactivates).
+            models.UniqueConstraint(
+                F("tenant"), Lower("name"), name="catalog_modgroup_tenant_name_ci_uniq"
+            ),
+            models.CheckConstraint(
+                condition=Q(max_select__gte=1)
+                & Q(max_select__lte=MODIFIER_MAX_SELECT)
+                & Q(min_select__lte=F("max_select")),
+                name="catalog_modgroup_select_range",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant_id}:{self.name}"
+
+
+class ModifierOption(TenantAwareModel):
+    group = models.ForeignKey(
+        ModifierGroup, on_delete=models.CASCADE, related_name="options"
+    )
+    name = models.CharField(max_length=MODIFIER_NAME_MAX)
+    price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                F("group"), Lower("name"), name="catalog_modoption_group_name_ci_uniq"
+            ),
+            models.CheckConstraint(
+                condition=Q(price__gte=0), name="catalog_modoption_price_gte_0"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class MenuItemModifierGroup(TenantAwareModel):
+    """Item opts in to a group; ``sort_order`` = display order on that item."""
+
+    item = models.ForeignKey(
+        MenuItem, on_delete=models.CASCADE, related_name="modifier_group_links"
+    )
+    group = models.ForeignKey(
+        ModifierGroup, on_delete=models.CASCADE, related_name="item_links"
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["item", "group"], name="catalog_item_modgroup_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.item_id}:{self.group_id}"

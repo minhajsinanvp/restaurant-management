@@ -50,6 +50,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Menu item optional image: `POST/DELETE .../items/<id>/image/` (multipart); `image_url` on item payloads
 - Kerala/sample seed attaches bundled category PNGs from `apps/core/seed_assets/categories/`
 - Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
+- Modifiers: `ModifierGroup` / `ModifierOption` / `MenuItemModifierGroup` (`modifier_services.py`); `/catalog/modifier-groups/…`, `/modifier-options/<id>/`, `PUT /items/<id>/modifier-groups/`; items carry `modifier_groups` (POS: active, non-empty) + `modifier_group_ids` (every link, admin), prefetched. Types `modifiers.md`
 - Media: `MEDIA_ROOT` / `MEDIA_URL=/media/` (local FileSystemStorage; Django `serve()` for `/media/` even when `DEBUG=False` — staging until S3/Caddy)
 
 ## Inventory
@@ -87,6 +88,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/orders.md`, `docs/v2/types/split-bill.md`, `docs/v2/types/void-line.md`
 - `table` FK + `table_label` snapshot; `OrderLine.seat` + `OrderLine.invoice` + `void_reason`
 - Void: `POST /orders/lines/<id>/void/` `{ reason }` + AuditLog
+- Modifiers: `POST /orders/<id>/lines/` `modifier_option_ids` → `OrderLine.modifiers` snapshot, `unit_price` incl. options; bill copies the snapshot price + `modifiers` to `InvoiceLine` (no catalog re-pricing); KDS lines get names, KOT `lines[].modifiers` (agent 0.5.0)
 
 ## Tables
 

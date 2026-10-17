@@ -1,3 +1,5 @@
+import type { LineModifier } from "@/lib/lineModifiers";
+
 export type FloorRow = {
   table: {
     id: string;
@@ -18,6 +20,21 @@ export type CatalogCategory = {
   image_url?: string | null;
 };
 
+/** One choice in a modifier group (modifiers.md). `price` is per unit; "0.00" = free. */
+export type MenuModifierOption = { id: string; name: string; price: string };
+
+/**
+ * A modifier group on a menu item, in the item's link order. `min_select` 0 = optional,
+ * ≥1 = required; `max_select` 1 = single choice (radio).
+ */
+export type MenuModifierGroup = {
+  id: string;
+  name: string;
+  min_select: number;
+  max_select: number;
+  options: MenuModifierOption[];
+};
+
 export type MenuItem = {
   id: string;
   name: string;
@@ -27,13 +44,18 @@ export type MenuItem = {
   is_veg: boolean | null;
   image_url?: string | null;
   variants: { id: string; name: string; price: string }[];
+  /** Active groups with ≥1 active option. Missing on an older API or cached menu → treat as []. */
+  modifier_groups?: MenuModifierGroup[];
 };
 
 export type OrderLine = {
   id: string;
   name_snapshot: string;
   quantity: string;
+  /** Snapshot incl. modifier prices. */
   unit_price: string;
+  /** Chosen modifiers (snapshot, link order). Missing on an older API → []. */
+  modifiers?: LineModifier[];
   status: string;
   seat?: string;
   invoice?: string | null;

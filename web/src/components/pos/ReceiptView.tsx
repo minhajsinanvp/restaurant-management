@@ -1,6 +1,7 @@
 "use client";
 
 import { QrCode } from "@/components/QrCode";
+import { isPricedModifier, lineModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
 import { formatAmount, type Receipt } from "@/lib/receipt";
 
@@ -117,6 +118,13 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
             <tr key={`${ln.name}-${i}`}>
               <td>
                 {ln.name}
+                {/* Indented "+ Name" rows; price only when > 0 (already inside Rate). */}
+                {lineModifiers(ln.modifiers).map((m, mi) => (
+                  <div key={`${m.name}-${mi}`} className="rcpt-mod">
+                    + {m.name}
+                    {isPricedModifier(m.price) ? <span className="rcpt-mod-price"> {money(m.price)}</span> : null}
+                  </div>
+                ))}
                 <div className="rcpt-sub">
                   {ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : ""}
                   {ln.tax_rate != null ? ` · GST ${pct(ln.tax_rate)}%` : ""}

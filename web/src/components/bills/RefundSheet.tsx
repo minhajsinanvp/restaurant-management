@@ -14,6 +14,7 @@ import {
   type RefundMode,
   type RefundReason,
 } from "@/lib/bills";
+import { nameWithModifiers } from "@/lib/lineModifiers";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
@@ -175,7 +176,7 @@ export function RefundSheet({
             {refundable.map((l) => (
               <label key={l.invoice_line_id} className="bh-qty-row">
                 <span>
-                  {l.name}
+                  {nameWithModifiers(l.name, l.modifiers)}
                   <small className="bh-muted">
                     {" "}
                     · up to {Number(l.remaining_quantity)} ·{" "}
@@ -189,7 +190,7 @@ export function RefundSheet({
                   max={Number(l.remaining_quantity)}
                   step="1"
                   value={qty[l.invoice_line_id] ?? ""}
-                  aria-label={`Quantity to refund for ${l.name}`}
+                  aria-label={`Quantity to refund for ${nameWithModifiers(l.name, l.modifiers)}`}
                   onChange={(e) =>
                     setQty((prev) => ({ ...prev, [l.invoice_line_id]: e.target.value }))
                   }

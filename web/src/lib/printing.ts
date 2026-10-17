@@ -75,6 +75,9 @@ export type PrintSettings = {
 /** Agent version that understands stations + drawer kicks. */
 export const STATION_AGENT_VERSION = "0.4.0";
 
+/** Agent version that prints KOT `modifiers` ("  + Extra cheese"); older agents drop them. */
+export const MODIFIER_AGENT_VERSION = "0.5.0";
+
 const KIND_LABELS: Record<string, string> = {
   bill: "Bill",
   kot: "KOT",
@@ -198,4 +201,22 @@ export function routingWarnings(stations: PrintStation[], agents: PrintAgent[]):
     out.push(`No agent prints ${idle.map((s) => s.name).join(", ")} — assign one below.`);
   }
   return out;
+}
+
+/**
+ * Admin → Printer: agents whose last heartbeat reports a version below 0.5.0 silently drop
+ * modifiers from KOTs (modifiers.md § Kitchen). Only matters once the shop has live modifier
+ * groups. Returns null when there is nothing to warn about.
+ */
+export function modifierAgentWarning(
+  agents: Pick<PrintAgent, "agent_id" | "agent_version">[],
+  liveModifierGroups: number,
+): string | null {
+  if (liveModifierGroups <= 0) return null;
+  const old = agents.filter((a) => !versionAtLeast(a.agent_version, MODIFIER_AGENT_VERSION));
+  if (old.length === 0) return null;
+  const names = old
+    .map((a) => (a.agent_version ? `${a.agent_id} (v${a.agent_version})` : `${a.agent_id} (version unknown)`))
+    .join(", ");
+  return `Modifiers won't print on KOTs from ${names} until the agent is updated to ${MODIFIER_AGENT_VERSION}. The kitchen would miss choices like spice level and add-ons.`;
 }

@@ -27,6 +27,7 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
             "cgst_amount",
             "sgst_amount",
             "igst_amount",
+            "modifiers",
         )
         read_only_fields = fields
 

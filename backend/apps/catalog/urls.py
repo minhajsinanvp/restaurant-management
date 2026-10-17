@@ -31,4 +31,26 @@ urlpatterns = [
         views.variant_detail,
         name="catalog-variant-detail",
     ),
+    # Modifiers / add-ons — docs/v2/types/modifiers.md
+    path(
+        "items/<uuid:item_id>/modifier-groups/",
+        views.item_modifier_groups,
+        name="catalog-item-modifier-groups",
+    ),
+    path("modifier-groups/", views.modifier_groups, name="catalog-modifier-groups"),
+    path(
+        "modifier-groups/<uuid:group_id>/",
+        views.modifier_group_detail,
+        name="catalog-modifier-group-detail",
+    ),
+    path(
+        "modifier-groups/<uuid:group_id>/options/",
+        views.modifier_group_options,
+        name="catalog-modifier-group-options",
+    ),
+    path(
+        "modifier-options/<uuid:option_id>/",
+        views.modifier_option_detail,
+        name="catalog-modifier-option-detail",
+    ),
 ]

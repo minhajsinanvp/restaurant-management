@@ -109,7 +109,13 @@ def add_order_line(
     variant: MenuItemVariant | None = None,
     kitchen_note: str = "",
     seat: str = "",
+    modifier_option_ids: list | None = None,
 ) -> OrderLine:
+    """Add a pending line. ``modifier_option_ids`` are validated against the item's
+    modifier groups (``ModifierSelectionError``, a ``ValueError``); the line stores the
+    snapshot in ``modifiers`` and ``unit_price`` = variant/base + Σ option price."""
+    from apps.catalog.modifier_services import resolve_line_modifiers
+
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
     if order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
@@ -118,6 +124,10 @@ def add_order_line(
         raise ValueError("Menu item tenant mismatch")
     if variant and variant.item_id != menu_item.id:
         raise ValueError("Variant does not belong to menu item")
+
+    modifiers, modifiers_total = resolve_line_modifiers(
+        tenant=tenant, menu_item=menu_item, option_ids=modifier_option_ids
+    )
 
     assert_menu_qty_available(
         tenant=tenant, menu_item=menu_item, quantity=quantity
@@ -129,6 +139,8 @@ def add_order_line(
     else:
         unit_price = menu_item.base_price
         name = menu_item.name
+    # name_snapshot stays the item (+ variant) name; modifiers are never folded into it.
+    unit_price = unit_price + modifiers_total
 
     line = OrderLine.objects.create(
         tenant=tenant,
@@ -138,6 +150,7 @@ def add_order_line(
         name_snapshot=name,
         quantity=quantity,
         unit_price=unit_price,
+        modifiers=modifiers,
         kitchen_note=(kitchen_note or "").strip()[:40],
         seat=(seat or "").strip()[:32],
         status=OrderLine.Status.PENDING,
@@ -562,6 +575,8 @@ def create_invoice_from_order(
         client_uuid=client_uuid,
     )
     for line in lines:
+        # Bill at the order line's snapshot price (incl. modifiers) — never re-read the
+        # catalog price (orders.md / modifiers.md § Billing).
         add_invoice_line(
             tenant=tenant,
             invoice=invoice,
@@ -570,6 +585,8 @@ def create_invoice_from_order(
             tax_rate=tax_rate,
             variant=line.variant,
             skip_stock_check=True,
+            unit_price=line.unit_price,
+            modifiers=list(line.modifiers or []),
         )
         line.invoice = invoice
         line.save(update_fields=["invoice", "updated_at"])

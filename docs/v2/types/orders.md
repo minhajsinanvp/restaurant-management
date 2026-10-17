@@ -39,7 +39,8 @@ OrderLine {
   variant_id: UUID | null
   name_snapshot: string
   quantity: Decimal
-  unit_price: Decimal         # snapshot for later bill
+  unit_price: Decimal         # snapshot for later bill (incl. modifier prices)
+  modifiers: Array<{ option_id, group_id, group_name, name, price }>  # modifiers.md; [] when none
   status: OrderLineStatus
   kitchen_note: string        # "less spicy"
   seat: string                # optional seat/guest label — split bill
@@ -64,7 +65,7 @@ OrderLine {
 - `GET/POST /api/v1/orders/`
   - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled)
 - `GET /api/v1/orders/<id>/`
-- `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note? }` (`quantity` default 1)
+- `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1; modifiers validated per `modifiers.md`)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
 - `POST /api/v1/orders/<id>/cancel/` `{ reason }` (required, ≥3 chars) — cancel + release table. Needs manager approval `cancel_order` when any line was fired to kitchen (manager-approval.md). Audited `order.cancel`.
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)

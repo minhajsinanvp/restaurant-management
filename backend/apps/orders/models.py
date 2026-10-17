@@ -106,6 +106,10 @@ class OrderLine(TenantAwareModel):
         related_name="order_lines",
     )
     void_reason = models.CharField(max_length=255, blank=True, default="")
+    # Chosen modifier options, snapshotted at add time (modifiers.md):
+    # [{option_id, group_id, group_name, name, price}] — ``unit_price`` already includes them.
+    # db_default keeps inserts from pre-migration code working during a rolling deploy.
+    modifiers = models.JSONField(default=list, blank=True, db_default=[])
 
     class Meta:
         ordering = ["created_at"]

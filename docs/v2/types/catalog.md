@@ -107,7 +107,7 @@ Inactive variants omitted from item list payloads. Re-adding same name reactivat
 
 ## Out of this slice
 
-- Kitchen station routing, modifiers/addons tree
+- Modifiers / add-ons: see `modifiers.md` (items gain `modifier_groups` + `modifier_group_ids`)
 - Bundled default images for every menu item (upload or future seed pack)
 - Object storage (S3) for media — filesystem OK for local/staging
 - Hard delete / purge inactive

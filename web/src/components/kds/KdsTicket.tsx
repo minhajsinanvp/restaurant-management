@@ -1,9 +1,13 @@
 "use client";
 
 import type { Order, OrderLine } from "@/lib/kds/types";
+import { lineModifierNames } from "@/lib/lineModifiers";
 import { kdsStatusLabel, nextKdsStatus, recallKdsStatus } from "@/lib/ui/kdsFlow";
 
-/** One kitchen ticket card. Lines only offer forward bumps; managers also get Recall. */
+/**
+ * One kitchen ticket card. Lines only offer forward bumps; managers also get Recall.
+ * Modifiers sit under the dish, one per row, big enough to read across the kitchen.
+ */
 export function KdsTicket({
   order,
   lines,
@@ -46,6 +50,8 @@ export function KdsTicket({
         const back = canRecall && line.status === "ready" ? recallKdsStatus(line.status) : null;
         const addon = isAddon(line);
         const busy = busyLine === line.id;
+        const mods = lineModifierNames(line.modifiers);
+        const withMods = `${line.name_snapshot}${mods.length ? ` (${mods.join(", ")})` : ""}`;
         return (
           <div
             key={line.id}
@@ -58,6 +64,13 @@ export function KdsTicket({
               </span>
               <span className={`line-status is-${line.status}`}>{kdsStatusLabel(line.status)}</span>
             </div>
+            {mods.length ? (
+              <ul className="mods" aria-label={`Modifiers for ${line.name_snapshot}`}>
+                {mods.map((m, i) => (
+                  <li key={`${m}-${i}`}>+ {m}</li>
+                ))}
+              </ul>
+            ) : null}
             {line.kitchen_note ? <div className="note">{line.kitchen_note}</div> : null}
             {nxt || back ? (
               <div className="line-actions">
@@ -67,7 +80,7 @@ export function KdsTicket({
                     className="bump bump-recall"
                     disabled={busy || disabled}
                     onClick={() => onRecall(line)}
-                    aria-label={`Recall ${line.name_snapshot} to preparing`}
+                    aria-label={`Recall ${withMods} to preparing`}
                   >
                     Recall
                   </button>
@@ -78,7 +91,7 @@ export function KdsTicket({
                     className={`bump ${line.status === "ready" ? "bump-ready" : "bump-prep"}`}
                     disabled={busy || disabled}
                     onClick={() => onBump(line)}
-                    aria-label={`${bumpLabel(line.status)}: ${Number(line.quantity)}× ${line.name_snapshot}`}
+                    aria-label={`${bumpLabel(line.status)}: ${Number(line.quantity)}× ${withMods}`}
                   >
                     {busy ? "Saving…" : bumpLabel(line.status)}
                   </button>

@@ -1,4 +1,4 @@
-"""Seed a demo cafe for local POS: tenant, feature flag, floor tables."""
+"""Seed a demo cafe for local POS: tenant, feature flag, floor tables, demo modifiers."""
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
@@ -95,9 +95,16 @@ class Command(BaseCommand):
             )
             created += 1
 
+        # Demo modifiers (modifiers.md § Demo seed) — idempotent.
+        from apps.core.demo_seed import seed_demo_modifiers
+
+        mods = seed_demo_modifiers(tenant)
+
         self.stdout.write(
             self.style.SUCCESS(
-                f"POS demo ready. tables_added={created}\n"
+                f"POS demo ready. tables_added={created} "
+                f"modifier_groups_added={mods['modifier_groups_added']} "
+                f"modifier_links_added={mods['modifier_links_added']}\n"
                 f"  slug={slug}\n"
                 f"  username=owner\n"
                 f"  email=owner@democafe.test\n"

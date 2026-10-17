@@ -1,8 +1,20 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
-from apps.catalog.models import Category, MenuItem, MenuItemVariant
+from apps.catalog.models import (
+    MODIFIER_MAX_GROUPS_PER_ITEM,
+    MODIFIER_MAX_OPTIONS_PER_GROUP,
+    MODIFIER_MAX_SELECT,
+    MODIFIER_NAME_MAX,
+    Category,
+    MenuItem,
+    MenuItemVariant,
+    ModifierGroup,
+    ModifierOption,
+)
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -75,6 +87,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
     )
     tax_rate = serializers.SerializerMethodField()
     image_url = serializers.SerializerMethodField()
+    modifier_groups = serializers.SerializerMethodField()
+    modifier_group_ids = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -95,10 +109,55 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "image_url",
             "print_station",
             "variants",
+            "modifier_groups",
+            "modifier_group_ids",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "slug", "image_url", "created_at", "updated_at")
+
+    @staticmethod
+    def _modifier_links(obj: MenuItem):
+        """All links in display order — ``selectors._item_modifier_links_prefetch`` attr, or a
+        query when the item was loaded without it."""
+        links = getattr(obj, "all_modifier_links", None)
+        if links is None:
+            links = list(
+                obj.modifier_group_links.select_related("group").order_by(
+                    "sort_order", "created_at"
+                )
+            )
+            obj.all_modifier_links = links
+        return links
+
+    def get_modifier_group_ids(self, obj: MenuItem) -> list[str]:
+        """Every linked group id in link order, incl. inactive / empty groups — the admin
+        item editor PUTs the full list back (modifiers.md)."""
+        return [str(link.group_id) for link in self._modifier_links(obj)]
+
+    def get_modifier_groups(self, obj: MenuItem) -> list[dict]:
+        """Active groups with ≥1 active option, in link order (modifiers.md, POS shape)."""
+        out = []
+        for link in self._modifier_links(obj):
+            group = link.group
+            if not group.is_active:
+                continue
+            options = getattr(group, "active_options", None)
+            if options is None:
+                options = group.options.filter(is_active=True).order_by("sort_order", "name")
+            opts = [{"id": str(o.id), "name": o.name, "price": f"{o.price:.2f}"} for o in options]
+            if not opts:
+                continue
+            out.append(
+                {
+                    "id": str(group.id),
+                    "name": group.name,
+                    "min_select": group.min_select,
+                    "max_select": group.max_select,
+                    "options": opts,
+                }
+            )
+        return out
 
     def get_tax_rate(self, obj: MenuItem) -> str:
         from apps.core.tax_services import resolve_tax_rate
@@ -158,3 +217,93 @@ class VariantUpdateSerializer(serializers.Serializer):
     )
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+
+
+# --- modifiers (modifiers.md) ----------------------------------------------------------
+
+
+class ModifierOptionSerializer(serializers.ModelSerializer):
+    tenant_id = serializers.UUIDField(read_only=True)
+    group_id = serializers.UUIDField(read_only=True)
+
+    class Meta:
+        model = ModifierOption
+        fields = ("id", "tenant_id", "group_id", "name", "price", "is_active", "sort_order")
+        read_only_fields = fields
+
+
+class ModifierGroupSerializer(serializers.ModelSerializer):
+    tenant_id = serializers.UUIDField(read_only=True)
+    options = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ModifierGroup
+        fields = (
+            "id",
+            "tenant_id",
+            "name",
+            "min_select",
+            "max_select",
+            "is_active",
+            "sort_order",
+            "options",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_options(self, obj: ModifierGroup) -> list[dict]:
+        options = getattr(obj, "listed_options", None)
+        if options is None:
+            options = obj.options.filter(is_active=True).order_by("sort_order", "name")
+        return ModifierOptionSerializer(options, many=True).data
+
+
+class ModifierOptionInputSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=MODIFIER_NAME_MAX)
+    price = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0"), required=False, default=Decimal("0")
+    )
+    # Omitted → after the existing options (inline: payload order).
+    sort_order = serializers.IntegerField(required=False, min_value=0)
+
+
+class ModifierGroupCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=MODIFIER_NAME_MAX)
+    min_select = serializers.IntegerField(
+        required=False, default=0, min_value=0, max_value=MODIFIER_MAX_SELECT
+    )
+    max_select = serializers.IntegerField(
+        required=False, default=1, min_value=1, max_value=MODIFIER_MAX_SELECT
+    )
+    sort_order = serializers.IntegerField(required=False, default=0, min_value=0)
+    options = ModifierOptionInputSerializer(
+        many=True, required=False, max_length=MODIFIER_MAX_OPTIONS_PER_GROUP
+    )
+
+
+class ModifierGroupUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=MODIFIER_NAME_MAX, required=False)
+    min_select = serializers.IntegerField(
+        required=False, min_value=0, max_value=MODIFIER_MAX_SELECT
+    )
+    max_select = serializers.IntegerField(
+        required=False, min_value=1, max_value=MODIFIER_MAX_SELECT
+    )
+    sort_order = serializers.IntegerField(required=False, min_value=0)
+    is_active = serializers.BooleanField(required=False)
+
+
+class ModifierOptionUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=MODIFIER_NAME_MAX, required=False)
+    price = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0"), required=False
+    )
+    sort_order = serializers.IntegerField(required=False, min_value=0)
+    is_active = serializers.BooleanField(required=False)
+
+
+class ItemModifierGroupsSerializer(serializers.Serializer):
+    group_ids = serializers.ListField(
+        child=serializers.UUIDField(), allow_empty=True, max_length=MODIFIER_MAX_GROUPS_PER_ITEM
+    )

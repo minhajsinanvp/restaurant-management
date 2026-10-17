@@ -116,10 +116,10 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 
 ### Phase 3: Client handover + growth (order from [audits/COMPETITIVE_2026-10-17.md](audits/COMPETITIVE_2026-10-17.md))
 Start the slow external steps now: entity/D-U-N-S, UrbanPiper partner email, Meta business verification, lawyer review of legal pages.
-- [ ] 1. **Run the floor** (handover blocker): menu modifier/add-on groups (priced, on KOT, optional recipe deduction) + preset kitchen notes; table shift/merge/move lines; NC/complimentary + item discount with reason + PIN; packing charge; takeaway tokens. Split the ticket page as part of it.
+- [ ] 1. **Run the floor** (handover blocker): ~~menu modifier/add-on groups (priced, on KOT)~~ _(2026-10-17, `modifiers.md`; recipe deduction per option still open)_ + preset kitchen notes; table shift/merge/move lines; NC/complimentary + item discount with reason + PIN; packing charge; takeaway tokens. Split the ticket page as part of it.
 - [ ] 2. **Print anywhere** (handover blocker): Windows agent build + installer tested on hardware, LAN-first setup, certified hardware kit; CANCEL slip for partial qty void.
 - [ ] 3. **Month-end for the accountant** (legal): sales + credit-note registers, GST by rate, HSN B2B/B2C (Table 12), documents issued (Table 13), GSTR-1 CSVs; then Tally XML export.
-- [ ] 4. **Channels** (legal if the client uses aggregators): order channels, per-channel prices, Sec 9(5) ECO orders off the tax-invoice series, commission/payout, Table 14(b). Model on UrbanPiper data.
+- [ ] 4. _(Not needed for the pilot: no Swiggy/Zomato, 2026-10-17.)_ **Channels** (legal if the client uses aggregators): order channels, per-channel prices, Sec 9(5) ECO orders off the tax-invoice series, commission/payout, Table 14(b). Model on UrbanPiper data.
 - [ ] 5. **Launch kit:** Privacy, Terms (with DPA), Refund, Contact, Pricing, About; SEO basics; bulk menu/stock import + receipt logo; owner 2FA; support runbook.
 - [ ] 6. **Customer & e-bill:** DPDP consent capture, signed receipt link, `wa.me` share, phone/delivery orders; automatic WhatsApp once Meta/BSP is ready.
 - [ ] 7. **Money in:** opt-in Razorpay dynamic UPI QR + webhooks + settlement; MeelMate subscriptions (read-only mode already exists).

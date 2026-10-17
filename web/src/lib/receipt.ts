@@ -10,7 +10,11 @@ export type ReceiptLine = {
   /** Combined GST % ("5"); null on a Bill of Supply. */
   tax_rate: string | null;
   line_total: string;
+  /** Per-unit add-ons, already inside `unit_price` (modifiers.md). Missing on an older API. */
+  modifiers?: ReceiptLineModifier[];
 };
+
+export type ReceiptLineModifier = { name: string; price: string };
 
 export type ReceiptTaxRow = {
   rate: string;

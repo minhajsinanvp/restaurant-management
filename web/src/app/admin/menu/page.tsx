@@ -9,10 +9,14 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
+import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsField";
+import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
+import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
 import { currencySymbol, formatCurrency } from "@/lib/money";
+import { isManagerRole } from "@/lib/roles";
 import { tenantCurrency } from "@/lib/tenantLocale";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 import { stationCodeOptions, type PrintStation } from "@/lib/printing";
@@ -20,7 +24,7 @@ import { stationCodeOptions, type PrintStation } from "@/lib/printing";
 const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "Large"];
 const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
 
-type MenuTab = "items" | "categories" | "variants";
+type MenuTab = "items" | "categories" | "variants" | "modifiers";
 
 function loadStoredVariantNames(): string[] {
   if (typeof window === "undefined") return [];
@@ -86,6 +90,15 @@ export default function MenuPage() {
   const [itemImageFile, setItemImageFile] = useState<File | null>(null);
   const [itemImagePreview, setItemImagePreview] = useState<string | null>(null);
   const [itemClearImage, setItemClearImage] = useState(false);
+  // Modifier groups on the item being edited, in POS order (modifiers.md § Admin UI).
+  const [itemGroupIds, setItemGroupIds] = useState<string[]>([]);
+  const [itemGroupIdsSaved, setItemGroupIdsSaved] = useState<string[]>([]);
+  const modifiers = useModifierGroups(session.ready && Boolean(session.token));
+  const activeModifierGroups = useMemo(
+    () => (modifiers.groups ?? []).filter((g) => g.is_active),
+    [modifiers.groups],
+  );
+  const canEditMenu = isManagerRole(session.user?.role);
 
   const [variantItemId, setVariantItemId] = useState("");
   const [variantName, setVariantName] = useState("");
@@ -152,6 +165,8 @@ export default function MenuPage() {
     setItemImageFile(null);
     setItemImagePreview(null);
     setItemClearImage(false);
+    setItemGroupIds([]);
+    setItemGroupIdsSaved([]);
     setItemFormOpen(false);
   }
 
@@ -301,6 +316,9 @@ export default function MenuPage() {
         formData.append("image", itemImageFile);
         await apiUpload(`/catalog/items/${itemId}/image/`, { formData });
       }
+      if (itemId && !sameIds(itemGroupIds, itemGroupIdsSaved)) {
+        await setItemModifierGroups(itemId, itemGroupIds);
+      }
 
       resetItemForm();
       await load();
@@ -321,6 +339,10 @@ export default function MenuPage() {
     setItemImageFile(null);
     setItemImagePreview(item.image_url || null);
     setItemClearImage(false);
+    // Every link (incl. removed/empty groups) so the PUT on save doesn't drop hidden ones.
+    const linked = item.modifier_group_ids ?? (item.modifier_groups ?? []).map((g) => g.id);
+    setItemGroupIds(linked);
+    setItemGroupIdsSaved(linked);
     setItemFormOpen(true);
   }
 
@@ -333,6 +355,8 @@ export default function MenuPage() {
     setItemImageFile(null);
     setItemImagePreview(null);
     setItemClearImage(false);
+    setItemGroupIds([]);
+    setItemGroupIdsSaved([]);
     setItemFormOpen(true);
     setMenuTab("items");
   }
@@ -475,6 +499,7 @@ export default function MenuPage() {
           { id: "items", label: "Items", count: items.length },
           { id: "categories", label: "Categories", count: categories.length },
           { id: "variants", label: "Variants", count: variantNameOptions.length },
+          { id: "modifiers", label: "Modifiers", count: activeModifierGroups.length },
         ]}
       />
       <div className="admin-menu-workspace" data-menu-tab={menuTab}>
@@ -611,6 +636,11 @@ export default function MenuPage() {
                       <span className="admin-entity-card-subtitle">{item.category_name}</span>
                       <span className="admin-entity-card-meta">{priceLabel}</span>
                       <span className="admin-entity-card-meta">Tax {item.tax_rate ?? "—"}%</span>
+                      {item.modifier_groups?.length ? (
+                        <span className="admin-entity-card-meta">
+                          Asks: {item.modifier_groups.map((g) => g.name).join(", ")}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="admin-entity-card-actions">
                       <AdminAction
@@ -825,6 +855,18 @@ export default function MenuPage() {
             </div>
           </form>
         </section>
+        {menuTab === "modifiers" ? (
+          <ModifierGroupsPanel
+            groups={modifiers.groups}
+            loadError={modifiers.error}
+            currency={tenantCurrency()}
+            canEdit={canEditMenu}
+            onReload={() => void modifiers.reload()}
+            onChanged={async () => {
+              await Promise.all([modifiers.reload(), load()]);
+            }}
+          />
+        ) : null}
       </div>
 
       <AdminDrawer
@@ -999,6 +1041,14 @@ export default function MenuPage() {
               ))}
             </select>
           </div>
+          {activeModifierGroups.length > 0 ? (
+            <ItemModifierGroupsField
+              groups={activeModifierGroups}
+              value={itemGroupIds}
+              disabled={busy || !canEditMenu}
+              onChange={setItemGroupIds}
+            />
+          ) : null}
           <div className="field">
             <label id="item-image-label" htmlFor="item-image">Image (optional)</label>
             <div className="admin-image-field" role="group" aria-labelledby="item-image-label">

@@ -229,7 +229,12 @@ def add_invoice_line(
     tax_rate: Decimal | None = None,
     variant: MenuItemVariant | None = None,
     skip_stock_check: bool = False,
+    unit_price: Decimal | None = None,
+    modifiers: list | None = None,
 ) -> InvoiceLine:
+    """Add a line to an open bill. Direct adds (``unit_price=None``) price from the
+    catalog (variant, else base). Order billing passes the order line's snapshot
+    ``unit_price`` (incl. modifiers) and its ``modifiers`` — modifiers.md § Billing."""
     from apps.billing.locking import assert_open, lock_invoice
 
     if invoice.tenant_id != tenant.id:
@@ -248,11 +253,16 @@ def add_invoice_line(
         )
 
     if variant:
-        unit_price = variant.price
+        catalog_price = variant.price
         name = f"{menu_item.name} ({variant.name})"
     else:
-        unit_price = menu_item.base_price
+        catalog_price = menu_item.base_price
         name = menu_item.name
+    if unit_price is None:
+        unit_price = catalog_price
+    unit_price = _money(Decimal(unit_price))
+    if unit_price < 0:
+        raise ValueError("unit_price must be ≥ 0")
 
     from apps.core.tax_services import resolve_tax_rate
 
@@ -276,6 +286,8 @@ def add_invoice_line(
         line_tax=tax,
         line_total=total,
         hsn_sac_code=menu_item.hsn_sac_code or "996331",
+        # Modifiers share the item's tax rate + HSN/SAC; no separate tax line.
+        modifiers=list(modifiers or []),
     )
     recalculate_invoice(invoice)
     return line

@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.billing.models import Invoice
+from apps.catalog.modifier_services import modifier_names
 from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
@@ -213,6 +214,8 @@ def _qty(value) -> str:
 KOT_NEW = "new"
 KOT_ADDON = "addon"
 KOT_CANCEL = "cancel"
+KOT_MAX_MODIFIERS = 12  # print-jobs.md / modifiers.md
+KOT_MODIFIER_MAX_LEN = 40
 _FIRED = (OrderLine.Status.PREPARING, OrderLine.Status.READY, OrderLine.Status.SERVED)
 
 
@@ -283,6 +286,12 @@ def enqueue_kot_jobs(
                     "quantity": _qty(line.quantity),
                     "seat": getattr(line, "seat", "") or "",
                     "kitchen_note": (line.kitchen_note or "")[:40],
+                    # Option names (≤12 × 40 chars); agent ≥ 0.5.0 prints "  + Name".
+                    "modifiers": modifier_names(
+                        getattr(line, "modifiers", None),
+                        max_items=KOT_MAX_MODIFIERS,
+                        max_len=KOT_MODIFIER_MAX_LEN,
+                    ),
                     "cancelled": cancelled,
                 }
                 for line in group
