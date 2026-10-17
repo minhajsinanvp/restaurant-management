@@ -49,6 +49,8 @@ class FloorTableSerializer(serializers.Serializer):
     table = TableSerializer()
     current_order_id = serializers.UUIDField(allow_null=True)
     current_order_number = serializers.CharField(allow_null=True)
+    joined_with = serializers.ListField(child=serializers.CharField())  # table-moves.md
+    is_linked = serializers.BooleanField()
 
 
 class ReservationSerializer(serializers.ModelSerializer):

@@ -1,0 +1,38 @@
+{
+ "kind": "kot_move",
+ "payload": {
+  "lines": [
+   {
+    "name": "Dosa (Masala)",
+    "seat": "A",
+    "quantity": "2",
+    "modifiers": [
+     "Medium spice",
+     "Extra cheese",
+     "Extra chutney"
+    ]
+   },
+   {
+    "name": "Chicken roast (Half)",
+    "seat": "",
+    "quantity": "1",
+    "modifiers": [
+     "Extra spicy"
+    ]
+   },
+   {
+    "name": "Lime soda",
+    "seat": "",
+    "quantity": "1",
+    "modifiers": []
+   }
+  ],
+  "sent_at": "2026-10-17T06:03:48.738324+00:00",
+  "to_table": "T8",
+  "from_table": "T7",
+  "order_number": "ORD-0080",
+  "station_code": "",
+  "station_name": "",
+  "sent_at_local": "11:33 AM"
+ }
+}

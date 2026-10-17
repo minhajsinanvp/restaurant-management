@@ -44,7 +44,9 @@ export function diffKitchenQueue(prev: KitchenSeen | null, orders: KitchenOrderL
     if (fired.length === 0) continue;
     orderIds.add(order.id);
     const known = !!prev?.orders.has(order.id);
-    if (prev && !known) newTickets.push(order.id);
+    // Lines keep their id when moved to another ticket (table-moves.md): a ticket whose fired
+    // lines were all announced already (merge / move items) is not a new KOT — no chime.
+    if (prev && !known && fired.some((l) => !prev.lines.has(l.id))) newTickets.push(order.id);
     for (const l of fired) {
       if (prev && known && !prev.lines.has(l.id)) addonLines.push(l.id);
       lineIds.add(l.id);

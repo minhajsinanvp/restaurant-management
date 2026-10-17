@@ -11,11 +11,14 @@ import { PosThumb } from "@/components/pos/PosThumb";
 import { BillSummary } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import { MergedTicketView } from "@/components/pos/MergedTicketView";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
+import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
 import { nameWithModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
+import { isOrderActive, isOrderClosed, isOrderMerged } from "@/lib/orderStatus";
 import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
 import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
@@ -28,13 +31,18 @@ import {
   type InvoiceResolved,
 } from "@/lib/pos/offline/invoiceResolved";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
-import { newClientUuid } from "@/lib/pos/offline/outbox";
+import { listOutboxJobs, newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   invoiceLockedMessage,
   isInvoiceLocked,
   paymentAttemptKey,
   settlePaymentAttempt,
 } from "@/lib/pos/payments";
+import {
+  outboxJobsForOrder,
+  pendingSyncMessage,
+  TABLE_MOVES_OFFLINE_MESSAGE,
+} from "@/lib/pos/tableMoves";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type {
   CatalogCategory,
@@ -72,6 +80,7 @@ const ORDER_STATUS_LABEL: Record<string, string> = {
   billed: "Billed",
   closed: "Closed",
   cancelled: "Cancelled",
+  merged: "Merged",
 };
 
 export default function TicketPage() {
@@ -101,6 +110,8 @@ export default function TicketPage() {
   );
   const [cancelSheetOpen, setCancelSheetOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  /** Move / merge sheet (table-moves.md); online only. */
+  const [moveOpen, setMoveOpen] = useState(false);
   /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
   const [qtyCut, setQtyCut] = useState<
     { id: string; name: string; from: number; to: number } | null
@@ -253,7 +264,7 @@ export default function TicketPage() {
 
   usePolling(softRefresh, {
     intervalMs: TICKET_POLL_MS,
-    enabled: session.ready && !!session.token && !!order,
+    enabled: session.ready && !!session.token && !!order && !isOrderMerged(order.status),
     immediate: false,
   });
 
@@ -298,21 +309,23 @@ export default function TicketPage() {
 
   // Partial bills OK; ticket done only when order fully billed + last invoice closed (or cancelled).
   const cancelled = order?.status === "cancelled";
-  const fullyBilled = order?.status === "billed";
+  // Merged = its lines live on another ticket now. Closed = billed, cancelled or merged.
+  const merged = isOrderMerged(order?.status);
+  const closed = isOrderClosed(order?.status);
   const invoiceOpen = invoice?.status === "open";
   const unbilledLines = useMemo(
     () => (order?.lines || []).filter((l) => l.status !== "void" && !lineHasInvoice(l)),
     [order],
   );
-  const canSendKitchen =
-    !!order && !cancelled && !fullyBilled && pendingCount > 0;
-  const canAdd = !!order && !cancelled && !fullyBilled;
+  const canSendKitchen = !!order && !closed && pendingCount > 0;
+  const canAdd = !!order && !closed;
   // New bill only when no open invoice (finish pay first)
   const roleCanBill =
     session.user?.role !== "waiter" || waitersCanBill;
   const canBillSelection =
     !!order &&
     !cancelled &&
+    !merged &&
     !invoiceOpen &&
     unbilledLines.length > 0 &&
     selectedIds.size > 0 &&
@@ -320,15 +333,17 @@ export default function TicketPage() {
   const canBillAll =
     !!order &&
     !cancelled &&
+    !merged &&
     !invoiceOpen &&
     unbilledLines.length > 0 &&
     roleCanBill;
-  const canPay = !!invoice && invoiceOpen && !cancelled && roleCanBill;
+  const canPay = !!invoice && invoiceOpen && !cancelled && !merged && roleCanBill;
   const canCancel =
     !!order &&
-    !cancelled &&
-    !fullyBilled &&
+    !closed &&
     !(order.lines || []).some((l) => lineHasInvoice(l));
+  // Shift / merge / move lines: active orders only; the API refuses the rest with a message.
+  const canMove = !!order && isOrderActive(order.status);
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
   const seatOptions = useMemo(() => {
@@ -586,6 +601,48 @@ export default function TicketPage() {
   function cancelTicket() {
     if (!order) return;
     setCancelSheetOpen(true);
+  }
+
+  async function openMoveSheet() {
+    if (!order || busy) return;
+    // Online only: a move decided offline could land on a table someone has since opened.
+    if (!isOnline()) {
+      setError(TABLE_MOVES_OFFLINE_MESSAGE);
+      return;
+    }
+    // Queued changes for this ticket replay against the old order; let them land first.
+    const waiting = outboxJobsForOrder(await listOutboxJobs().catch(() => []), order);
+    if (waiting.length > 0) {
+      setError(pendingSyncMessage(waiting.length));
+      return;
+    }
+    setError(null);
+    setMoveOpen(true);
+  }
+
+  function onTableMoveDone(outcome: TableMoveOutcome) {
+    changeSeq.current += 1; // drop any background refresh that started before the move
+    setMoveOpen(false);
+    setError(null);
+    if (outcome.kind === "move_lines") {
+      if (outcome.navigateTo) {
+        // Every item left: this ticket is now merged into the target — continue there.
+        router.push(outcome.navigateTo);
+        return;
+      }
+      setOrder(outcome.from);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of outcome.movedLineIds) next.delete(id);
+        return next;
+      });
+      setNote(outcome.message);
+      return;
+    }
+    // Shift / merge: the API returns this order, refreshed (new label, merged lines).
+    setOrder(outcome.order);
+    setSelectedIds(new Set());
+    setNote(outcome.message);
   }
 
   async function confirmCancelTicket(reason: string) {
@@ -1208,6 +1265,11 @@ export default function TicketPage() {
           : null;
   const activeLineCount = (order?.lines || []).filter((l) => l.status !== "void").length;
 
+  // Stale tab on a merged order: read-only, with a link to the ticket that holds the items.
+  if (order && merged) {
+    return <MergedTicketView order={order} slug={session.ready ? session.slug || "—" : "…"} />;
+  }
+
   return (
     <div className="app-shell">
       <OfflineBanner />
@@ -1238,7 +1300,10 @@ export default function TicketPage() {
       </header>
       <main className="main main--ticket">
         {error ? (
-          <div className={`error${error === OFFLINE_FIRED_CUT_MESSAGE ? " offline-block" : ""}`} role="alert">
+          <div
+            className={`error${error === OFFLINE_FIRED_CUT_MESSAGE || error === TABLE_MOVES_OFFLINE_MESSAGE ? " offline-block" : ""}`}
+            role="alert"
+          >
             {error}
           </div>
         ) : null}
@@ -1371,7 +1436,8 @@ export default function TicketPage() {
             <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
               {order?.number || "Ticket"}
             </h2>
-            <p className="muted">
+            <p className="muted ticket-check__status">
+              {order ? `${seatLabel} · ` : ""}
               Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
             </p>
             {order && activeLineCount === 0 ? (
@@ -1382,7 +1448,7 @@ export default function TicketPage() {
                 const onBill = lineHasInvoice(line);
                 const voided = line.status === "void";
                 // Show for any unbilled active line — open invoice on other lines OK
-                const canVoid = !voided && !onBill && !cancelled && !fullyBilled;
+                const canVoid = !voided && !onBill && !closed;
                 return (
                   <TicketLineRow
                     key={line.id}
@@ -1627,6 +1693,11 @@ export default function TicketPage() {
                   Discard bill
                 </button>
               ) : null}
+              {canMove ? (
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void openMoveSheet()}>
+                  Move / merge
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-danger"
@@ -1738,6 +1809,15 @@ export default function TicketPage() {
         >
           {isTakeaway ? "All items are voided." : "All items are voided and the table is freed."}
         </ReasonSheet>
+      ) : null}
+      {moveOpen && order && canMove ? (
+        <TableMoveSheet
+          order={order}
+          initialLineIds={selectedIds}
+          money={money}
+          onClose={() => setMoveOpen(false)}
+          onDone={onTableMoveDone}
+        />
       ) : null}
       {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
     </div>

@@ -77,6 +77,10 @@ class PrintJob(TenantAwareModel):
         CREDIT_NOTE = "credit_note", "Credit note"
         Z_REPORT = "z_report", "Z report"
         DRAWER_KICK = "drawer_kick", "Drawer kick"
+        # Table move slip (table-moves.md). Agents >= 0.5.0 only: never in LEGACY_AGENT_KINDS,
+        # only claimed by an agent that lists it in ``kinds=`` (older agents would print an
+        # unknown KOT type as a NEW KOT and the kitchen would cook it again).
+        KOT_MOVE = "kot_move", "KOT table move"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

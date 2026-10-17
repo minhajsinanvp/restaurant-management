@@ -9,7 +9,7 @@ Links to Tables via optional `table` FK; `table_label` still snapshotted for KDS
 ## Order
 
 ```
-OrderStatus = "open" | "in_kitchen" | "ready" | "served" | "billed" | "cancelled"
+OrderStatus = "open" | "in_kitchen" | "ready" | "served" | "billed" | "cancelled" | "merged"  # merged: table-moves.md
 
 Order {
   id: UUID
@@ -57,13 +57,14 @@ OrderLine {
 2. Guest orders more → add lines (`pending`) → **send kitchen again** (fire-new: only pending lines)
 3. KDS: bump line preparing → ready; order → ready when all active lines ready/served
 4. **Cancel** (before bill) → status `cancelled`, release table if idle
-5. **Bill:** create Invoice from order lines (full or split by `line_ids` / `seat`) → lines get `invoice_id`; order `billed` only when all active lines billed + free table
+5. **Bill:** create Invoice from order lines (full or split by `line_ids` / `seat`) → lines get `invoice_id`; order `billed` only when all active lines billed + free table (primary and linked)
 6. Stock deduct on **invoice close** (Billing), not on kitchen send
+7. **Move / merge** (table-moves.md): shift to a free table, merge tickets (source → `merged`, `merged_into`, tables joined as `linked_tables`), move lines. `Order.CLOSED_STATUSES = (billed, cancelled, merged)` — adding lines, sending, billing, voiding refuse a closed order
 
 ## API
 
 - `GET/POST /api/v1/orders/`
-  - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled)
+  - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled/merged)
 - `GET /api/v1/orders/<id>/`
 - `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1; modifiers validated per `modifiers.md`)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
@@ -73,6 +74,7 @@ OrderLine {
 - `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`
 - `POST /api/v1/orders/lines/<id>/quantity/` — `{ quantity, reason? }` (unbilled active lines; stock-checked). Lowering qty on a line already fired (status ≠ `pending`) is a partial void: `reason` ≥ 3 chars + `Approval.VOID_LINE` bound to the line (manager-approval.md).
 - `GET /api/v1/orders/kds/` — kitchen queue
+- `POST /api/v1/orders/<id>/move-table/`, `.../merge/`, `.../move-lines/` — shift / merge / move lines (see `table-moves.md`)
 - `POST /api/v1/orders/<id>/bill/` — optional `{ line_ids?, seat?, client_uuid? }` (offline idempotent; see `split-bill.md`, `offline.md`)
 
 ## Out of this slice

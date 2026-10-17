@@ -21,6 +21,7 @@ import {
   type OpenedTicket,
 } from "@/lib/pos/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/pos/offline/pendingTables";
+import { floorJoin } from "@/lib/pos/tableMoves";
 import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
 import { staffLabel } from "@/lib/staffLabel";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
@@ -644,6 +645,8 @@ export default function FloorPage() {
                 row.table.status === "reserved" &&
                 !row.current_order_id &&
                 holdStillActive(hold);
+              // Joined by a merge: primary and linked tables open the same ticket.
+              const join = floorJoin(row);
               return (
                 <button
                   key={row.table.id}
@@ -663,7 +666,14 @@ export default function FloorPage() {
                   <div className="code">{row.table.code}</div>
                   <div className="muted">{row.table.display_name}</div>
                   <div className="muted">{row.table.capacity} seats</div>
-                  {row.current_order_number ? (
+                  {join ? (
+                    <>
+                      <div className="joined" style={{ fontWeight: 600 }}>
+                        {join.order}
+                      </div>
+                      <div className="joined muted">{join.withTables}</div>
+                    </>
+                  ) : row.current_order_number ? (
                     <div style={{ fontWeight: 600 }}>{row.current_order_number}</div>
                   ) : null}
                   {reservedLocked && hold ? (

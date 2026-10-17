@@ -933,3 +933,19 @@ Pilot client answers (same day): Windows counter, no Swiggy/Zomato (Phase 3 #4 d
 - [WORKAROUND] E2E smoke skips menu tiles marked "options" (demo dosa / chicken roast / beef fry have a required group).
 
 Verification (lead): backend 453 tests OK (`backend_checks.sh` all gates), print agent 48 OK, web lint 0 / typecheck / 255 unit tests. Browser (dev, democafe, e2e users): Dosa sheet blocks Add with "Choose Spice level" → Masala + Medium spice + Extra cheese + Egg ×2 = ₹125 each / ₹250 → ticket shows `+` rows → KOT payload + 0.5.0 58 mm render show the modifiers → KDS card shows them → bill CGST/SGST 2.5% + round-off = ₹263 → tax invoice 2627-0047 lists modifiers (priced ones with amount). Admin Modifiers tab renders both demo groups.
+
+## 2026-10-17 — Phase 3 #1 slice 2: table shift / merge / move lines (BE + FE agents in parallel)
+
+Contract: `types/table-moves.md`.
+
+- [DECISION] Three endpoints (`Cap.ORDERS_WRITE`, `@idempotent`, audited, no PIN): `move-table` (shift; target must be free), `merge` (sources → status `merged` + `merged_into`, their tables become `OrderTable` links that stay occupied, label "T8+T9"), `move-lines` (to an order or a free table, which opens a new order; emptying the source merges it and frees its tables).
+- [DECISION] `Order.CLOSED_STATUSES` (billed, cancelled, merged) / `ACTIVE_STATUSES` are the only status lists; web mirrors them in `lib/orderStatus.ts`. Merged orders don't count as cancellations in day close.
+- [DECISION] Lines on any invoice never move; orders with a closed bill can't be shifted/merged (receipts read `table_label`/`number` live — a closed invoice must reprint identically).
+- [DECISION] Fired lines that change table print `kot_move` ("TABLE MOVE T7 -> T8 … do not cook again") as a separate job kind claimable only via explicit `kinds=` (agent 0.5.0). Agents before 0.5.0 render unknown `kot_type` as a NEW KOT, so a move must never be a `kot` job. Merge prints nothing (joined tables keep their food).
+- [DECISION] POS moves are online-only and blocked while the ticket has unsynced outbox jobs; one `Idempotency-Key` per picked target.
+- [CODE_FACT] Lock order is orders → tables → lines everywhere: `orders.table_moves` locks orders in id order; `services._lock_line_with_order` makes KDS bump / void / qty change lock the line's current order first, then the line, and follow a line a merge just moved (views now use the returned line). Fixed a bump-vs-merge deadlock found in review.
+- [CODE_FACT] A table is busy when it is the primary or a linked table of an active order (`tables.services.active_orders_on_tables`); closing an order calls `release_order_tables_if_idle`. Floor snapshot is now a fixed 3 queries (was one per table).
+- [CODE_FACT] Lines move with `QuerySet.update(order=…)` (no `updated_at` bump), so moved void lines don't reappear in the day's void report. Line ids survive moves, so the KDS doesn't chime for merged/moved lines.
+- [WORKAROUND] A production service worker left on `localhost:3000` (from a `web-prod` run) keeps serving old JS to `npm run dev` — the new "Move / merge" button was missing until the SW was unregistered and caches cleared (DevTools → Application, or `navigator.serviceWorker.getRegistrations()`).
+
+Verification (lead): backend 489 tests OK (`backend_checks.sh` all gates), print agent 54 OK, web lint 0 / typecheck / 288 unit tests. Browser (dev, democafe, e2e cashier): ORD-0080 on T7 (2 lines fired) → Move table T8 (confirm copy, T7 free, T8 occupied, `kot_move` T7→T8 rendered by agent 0.5.0, audit row) → ORD-0081 on T9 merged in (label "T8+T9", floor "Joined · ORD-0080 / with T9", old ticket shows "Merged into ORD-0080") → 1 fired line moved to free table 10 (new ORD-0082, `kot_move` "T8+T9 → 10, now on ORD-0082") → both billed: T8, T9, 10 all free. Sheet at 375 px: no horizontal scroll, 48 px targets.

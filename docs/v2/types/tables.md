@@ -57,7 +57,7 @@ Party size vs `capacity`: soft warn only — see `reservations.md` hold window (
 - `GET/POST /api/v1/tables/`
 - `PATCH /api/v1/tables/<id>/` — code / name / capacity / sort_order / is_active
 - `DELETE /api/v1/tables/<id>/` — soft-deactivate (refuses if open ticket)
-- `GET /api/v1/tables/floor/` — tables + current open order id/number if any
+- `GET /api/v1/tables/floor/` — tables + current open order id/number if any (+ `joined_with`, `is_linked` — table-moves.md)
 - `POST /api/v1/tables/<id>/status/` — `{ status }`
 - `GET/POST /api/v1/tables/reservations/`
 - `POST /api/v1/tables/reservations/<id>/status/` — seated | cancelled | no_show
@@ -71,4 +71,4 @@ See `docs/v2/types/reservations.md` for UI + rules.
 
 ## Out of this slice
 
-- Visual floor editor, merge/split tables, waitlist UI
+- Visual floor editor, split/unjoin tables, waitlist UI (shift + merge: `table-moves.md`)

@@ -14,6 +14,13 @@ class Order(TenantAwareModel):
         SERVED = "served", "Served"
         BILLED = "billed", "Billed"
         CANCELLED = "cancelled", "Cancelled"
+        # Lines moved into another order (table-moves.md); closed like billed/cancelled.
+        MERGED = "merged", "Merged"
+
+    #: Ticket still on the floor / in the kitchen. Use these two tuples for every
+    #: "is this order open/closed?" check (never a hand-written status list).
+    ACTIVE_STATUSES = (Status.OPEN, Status.IN_KITCHEN, Status.READY, Status.SERVED)
+    CLOSED_STATUSES = (Status.BILLED, Status.CANCELLED, Status.MERGED)
 
     number = models.CharField(max_length=32)
     status = models.CharField(
@@ -43,6 +50,14 @@ class Order(TenantAwareModel):
         on_delete=models.SET_NULL,
         related_name="orders",
     )
+    # Set with status ``merged``: the order that received this one's lines (table-moves.md).
+    merged_into = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="merged_orders",
+    )
 
     class Meta:
         ordering = ["-created_at"]
@@ -68,6 +83,36 @@ class Order(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.tenant.slug}:{self.number}"
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in self.ACTIVE_STATUSES
+
+
+class OrderTable(TenantAwareModel):
+    """A table joined into an order by a merge (table-moves.md). The table stays occupied
+    while the order is active; ``Order.table`` remains the primary table. Rows are kept
+    after the order closes (history) — busy checks only look at active orders."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="table_links")
+    table = models.ForeignKey(
+        "tables.Table", on_delete=models.CASCADE, related_name="order_links"
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order", "table"], name="orders_ordertable_order_table_uniq"
+            ),
+        ]
+        # "is this table busy?" — floor snapshot, occupy / release, current_order_for_table.
+        indexes = [
+            models.Index(fields=["tenant", "table"], name="ord_ordertable_t_table"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.order_id}:{self.table_id}"
 
 
 class OrderLine(TenantAwareModel):

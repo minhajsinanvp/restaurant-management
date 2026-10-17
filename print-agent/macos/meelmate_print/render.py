@@ -1,7 +1,8 @@
 """Map PrintJob payload -> ESC/POS bytes (or a plain-text preview).
 
 Contracts: docs/v2/types/receipt.md (bill), credit-notes.md (credit note),
-day-close.md (Z / X report), print-jobs.md (KOT per station, drawer kick, job kinds).
+day-close.md (Z / X report), print-jobs.md (KOT per station, drawer kick, job kinds),
+table-moves.md (table move slip).
 
 Rules:
 - Print only server values. Never compute tax or totals here.
@@ -1002,6 +1003,58 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
     return d
 
 
+# --- table move slip (agent 0.5.0, table-moves.md) ---------------------------
+
+def build_kot_move(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None = None) -> Doc:
+    """Food already being cooked changed table: station header, ``** TABLE MOVE **``,
+    ``T3 -> T5`` (double size), order number + time, the moved lines (qty, seat,
+    modifiers) and ``Deliver to T5 - do not cook again``. Never a KOT: nothing to cook."""
+    lay = layout or resolve_kot_layout(None)
+    d = Doc(cols)
+    d.spacing(20)
+    station = _txt(p.get("station_name"))
+    if station and lay["show_station"]:
+        d.text(station.upper(), align="c", bold=True, size="big")
+    d.banner("** TABLE MOVE **")
+    src = _txt(p.get("from_table")) or "Takeaway"
+    dst = _txt(p.get("to_table")) or "Takeaway"
+    d.text(f"{src} -> {dst}", align="c", bold=True, size="big")
+
+    order = _txt(p.get("order_number"))
+    d.row(f"Kot No {order}" if order else "Kot No", _txt(p.get("sent_at_local")))
+    to_order = _txt(p.get("to_order_number"))
+    if to_order and to_order != order:
+        d.text(f"Now on {to_order}")
+
+    name_w = d.cols - 6
+    d.rule()
+    d.row("# Item", "Qty", bold=True)
+    d.rule()
+    total_qty = Decimal("0")
+    size = "tall" if lay["big_items"] else "n"
+    for i, row in enumerate([r for r in (p.get("lines") or []) if isinstance(r, dict)], 1):
+        qty = _qty(row.get("quantity"))
+        total_qty += _dec(qty) or Decimal("1")
+        name = _txt(row.get("name"))
+        seat = _txt(row.get("seat"))
+        if seat and lay["show_seat"]:
+            name = f"{name} [{seat}]"
+        parts = _wrap(f"{i} {name}", name_w) or [f"{i}"]
+        d.line(parts[0].ljust(d.cols - len(qty)) + qty, bold=True, size=size)
+        for rest in parts[1:]:
+            d.line("  " + rest, size=size)
+        _modifier_lines(d, row, prices=False, size=size,
+                        limit=KOT_MAX_MODIFIERS, max_len=KOT_MODIFIER_MAX_LEN)
+    d.rule()
+    d.row("Moved Qty", f"{total_qty.normalize():f}" if total_qty else "0", bold=True)
+    d.text(f"Deliver to {dst} - do not cook again", align="c", bold=True)
+    d.spacing(None)
+    d.cut()
+    if lay["copies"] > 1:
+        d.ops = d.ops * lay["copies"]
+    return d
+
+
 # --- cash drawer ------------------------------------------------------------
 
 def build_drawer_kick(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
@@ -1023,6 +1076,7 @@ def build_drawer_kick(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
 BUILDERS = {
     "bill": build_bill,
     "kot": build_kot,
+    "kot_move": build_kot_move,
     "credit_note": build_credit_note,
     "z_report": build_z_report,
     "drawer_kick": build_drawer_kick,
@@ -1034,14 +1088,17 @@ def build_job(
 ) -> Doc:
     kind = (job.get("kind") or "").lower()
     payload = job.get("payload") or {}
-    if kind == "kot":
+    if kind in ("kot", "kot_move"):
         station = payload.get("station_code") or job.get("station_code") or ""
-        return build_kot(payload, cols=cols, qr=qr, layout=resolve_kot_layout(kot_layout, station))
+        build = build_kot_move if kind == "kot_move" else build_kot
+        return build(payload, cols=cols, qr=qr, layout=resolve_kot_layout(kot_layout, station))
     builder = BUILDERS.get(kind)
     if builder is None:
         # Server may send a kind this agent build does not know yet.
         if payload.get("document_title") == "CREDIT NOTE":
             builder = build_credit_note
+        elif "from_table" in payload and "to_table" in payload:
+            builder = build_kot_move
         elif payload.get("kind") in ("z", "x") and "sales" in payload:
             builder = build_z_report
     if builder is None:
@@ -1069,6 +1126,10 @@ def render_bill(p: dict[str, Any], cols: int = COLS_58, qr: bool = True) -> byte
 
 def render_kot(p: dict[str, Any], cols: int = COLS_58, layout: dict | None = None) -> bytes:
     return to_escpos(build_kot(p, cols=cols, layout=layout))
+
+
+def render_kot_move(p: dict[str, Any], cols: int = COLS_58, layout: dict | None = None) -> bytes:
+    return to_escpos(build_kot_move(p, cols=cols, layout=layout))
 
 
 def render_drawer_kick(p: dict[str, Any]) -> bytes:

@@ -26,7 +26,7 @@ POS / API
 
 | Layer | Stays stable | Changes per hardware |
 |---|---|---|
-| `PrintJob` payload (bill / kot / credit_note / z_report / drawer_kick JSON) | yes | no |
+| `PrintJob` payload (bill / kot / kot_move / credit_note / z_report / drawer_kick JSON) | yes | no |
 | ESC/POS layout (`render.py`) | 58 mm (32 cols) + 80 mm (48 cols, Font A) | Star/ZPL later |
 | Profile (USB ids, BT port/baud, cut, cols) | Food Chow lab defaults | new yaml / named profile |
 | Transport (`usb` / `bluetooth` / `auto` / `dry-run`) | interface | OS serial path |
@@ -45,7 +45,8 @@ bluetooth: SPP /dev/cu.BlueToothPrinter baud 9600, PIN 1234
 
 ## Stations, claim and drawer (agent 0.4.0)
 
-- **Poll** `GET /print-jobs/?status=pending&agent_id=<id>&stations=<codes>&branch=<code>&kinds=bill,kot,credit_note,z_report[,drawer_kick]`.
+- **Poll** `GET /print-jobs/?status=pending&agent_id=<id>&stations=<codes>&branch=<code>&kinds=bill,kot,kot_move,credit_note,z_report[,drawer_kick]`
+  (`kot_move` from 0.5.0 — see "Table moves").
   The server **claims** what it returns (`pending → printing`), so two agents never print the same
   job. The agent still acks `printing` → `printed` / `failed` as before.
 - **Stations** (`stations:` in config, or assigned in Admin → Printer, which wins): the agent only
@@ -79,6 +80,19 @@ kot_layout:            # per station; "default" applies to all
 - Fixtures `kot_modifiers.json`, `bill_modifiers.json` (real democafe payloads, generated in a
   rolled-back transaction).
 
+## Table moves (agent 0.5.0, 2026-10-17)
+
+- New job kind `kot_move` (table-moves.md, payload in print-jobs.md § KOT_MOVE): food already
+  being cooked changed table. The agent asks for it in `kinds=`; the server never sends it to an
+  agent that does not (agents < 0.5.0 would print an unknown KOT type as a NEW KOT and the
+  kitchen would cook it again).
+- Prints: station header (like a KOT), `** TABLE MOVE **`, `T3 -> T5` (double size, bold),
+  `Kot No <order>` + time, `Now on <ticket>` when the lines landed on another ticket, the lines
+  (qty, `[seat]`, `  + modifier`), `Moved Qty`, footer `Deliver to T5 - do not cook again`.
+  Uses the station's `kot_layout` (header, big items, seat, copies).
+- Fixtures `kot_move.json` (shift, unrouted) and `kot_move_bar.json` (move lines, bar station),
+  real democafe payloads generated in a rolled-back transaction.
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -91,6 +105,7 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
 | `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales, GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
 | `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note (`show_notes`), reason; `copies` 1–3 |
+| `kot_move` | station header, `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
 | `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
 
 - **Columns:** 58 mm = 32, 80 mm = 48 (`paper:` in config; `cols:` overrides, e.g. 42).
@@ -112,7 +127,7 @@ python -m meelmate_print.preview payload.json --width 80 --escpos out.bin   # ra
 ```
 
 Accepts a full PrintJob, an API envelope (`{"data": …}`) or a bare payload (kind guessed,
-or `--kind bill|kot|credit_note|z_report|drawer_kick`). Works in the built binary too.
+or `--kind bill|kot|kot_move|credit_note|z_report|drawer_kick`). Works in the built binary too.
 `--config config.yaml` (or the agent's own config with `python -m meelmate_print --preview`)
 applies its per-station `kot_layout`.
 
@@ -124,6 +139,7 @@ cd print-agent/macos && python3 -m unittest discover -s tests -v
 
 Fixtures in `tests/fixtures/` are real democafe payloads (GST, IGST override, composition,
 duplicate, pre-bill with UPI, credit note, Z report, KOT new/add-on/cancel, station KOT `kot_bar`,
+modifiers `kot_modifiers` / `bill_modifiers`, table moves `kot_move` / `kot_move_bar`,
 drawer kicks `drawer_cash` / `drawer_no_sale`). Stdlib only (config tests skip without PyYAML).
 
 ## Config (`print-agent/macos/config.yaml`)

@@ -4,18 +4,14 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models import Branch, Tenant
-from apps.orders.models import Order
+from apps.orders.models import Order, OrderTable
 from apps.tables.models import Reservation, Table
 
-ACTIVE_ORDER_STATUSES = (
-    Order.Status.OPEN,
-    Order.Status.IN_KITCHEN,
-    Order.Status.READY,
-    Order.Status.SERVED,
-)
+ACTIVE_ORDER_STATUSES = Order.ACTIVE_STATUSES
 
 # Common restaurant practice (OpenTable / NRA-style defaults).
 HOLD_BEFORE_MINUTES = 15
@@ -130,13 +126,27 @@ def set_table_status(*, tenant: Tenant, table: Table, status: str) -> Table:
     return table
 
 
-def current_order_for_table(tenant: Tenant, table: Table) -> Order | None:
-    return (
-        Order.objects.for_tenant(tenant)
-        .filter(table=table, status__in=ACTIVE_ORDER_STATUSES)
-        .order_by("-created_at")
-        .first()
+def _on_table_q(tenant: Tenant, table_ids) -> Q:
+    """Orders whose primary table is in ``table_ids`` or that have one of them joined in
+    (``OrderTable``, table-moves.md)."""
+    linked = OrderTable.objects.for_tenant(tenant).filter(table_id__in=table_ids)
+    return Q(table_id__in=table_ids) | Q(pk__in=linked.values("order_id"))
+
+
+def active_orders_on_tables(tenant: Tenant, table_ids):
+    """Active orders on any of ``table_ids`` — as the primary table or a linked one."""
+    return Order.objects.for_tenant(tenant).filter(
+        _on_table_q(tenant, list(table_ids)), status__in=ACTIVE_ORDER_STATUSES
     )
+
+
+def current_order_for_table(tenant: Tenant, table: Table) -> Order | None:
+    """Newest active order on ``table`` (primary or linked)."""
+    return active_orders_on_tables(tenant, [table.id]).order_by("-created_at").first()
+
+
+def table_is_busy(tenant: Tenant, table: Table) -> bool:
+    return active_orders_on_tables(tenant, [table.id]).exists()
 
 
 @transaction.atomic
@@ -157,12 +167,7 @@ def release_table_if_idle(*, tenant: Tenant, table: Table | None) -> None:
         return
     if table.tenant_id != tenant.id:
         return
-    still_busy = (
-        Order.objects.for_tenant(tenant)
-        .filter(table=table, status__in=ACTIVE_ORDER_STATUSES)
-        .exists()
-    )
-    if still_busy:
+    if table_is_busy(tenant, table):  # primary or linked table of another active order
         return
     if table.status == Table.Status.BLOCKED:
         return
@@ -174,6 +179,29 @@ def release_table_if_idle(*, tenant: Tenant, table: Table | None) -> None:
         return
     table.status = Table.Status.FREE
     table.save(update_fields=["status", "updated_at"])
+
+
+def order_table_ids(order: Order) -> list:
+    """Primary table first, then tables joined in by a merge (link order)."""
+    ids = [order.table_id] if order.table_id else []
+    for tid in (
+        OrderTable.objects.filter(tenant_id=order.tenant_id, order_id=order.pk)
+        .order_by("created_at")
+        .values_list("table_id", flat=True)
+    ):
+        if tid not in ids:
+            ids.append(tid)
+    return ids
+
+
+def release_order_tables_if_idle(*, tenant: Tenant, order: Order) -> None:
+    """After ``order`` closed (billed / cancelled / merged): free its primary and linked
+    tables unless another active order still sits on them (reservation holds unchanged)."""
+    ids = order_table_ids(order)
+    if not ids:
+        return
+    for table in Table.objects.for_tenant(tenant).filter(pk__in=ids).order_by("id"):
+        release_table_if_idle(tenant=tenant, table=table)
 
 
 def reservation_hold_bounds(starts_at):

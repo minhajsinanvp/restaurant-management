@@ -2,18 +2,31 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from django.db.models import Prefetch
+
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
-from apps.orders.models import Order, OrderLine
+from apps.orders.models import Order, OrderLine, OrderTable
 
 
 #: ``GET /orders/`` without ``active=1`` / ``limit`` returns at most this many (newest first).
 ORDERS_HISTORY_CAP = 200
 
-#: Non-terminal statuses (``active=1``). Listed positively so ``(tenant, status, …)`` indexes apply.
-ACTIVE_ORDER_STATUSES = tuple(
-    s for s in Order.Status.values if s not in (Order.Status.BILLED, Order.Status.CANCELLED)
-)
+#: Non-terminal statuses (``active=1``; excludes billed / cancelled / merged). Listed
+#: positively so ``(tenant, status, …)`` indexes apply.
+ACTIVE_ORDER_STATUSES = Order.ACTIVE_STATUSES
+
+
+def with_order_relations(qs):
+    """Everything ``OrderSerializer`` reads, without N+1: table, merged-into number,
+    lines and linked tables (table-moves.md)."""
+    return qs.select_related("table", "merged_into").prefetch_related(
+        "lines",
+        Prefetch(
+            "table_links",
+            queryset=OrderTable.objects.select_related("table").order_by("created_at"),
+        ),
+    )
 
 
 def list_orders(
@@ -24,7 +37,7 @@ def list_orders(
     active: bool | None = None,
     branch: Branch | None = None,
 ):
-    qs = Order.objects.for_tenant(tenant).select_related("table").prefetch_related("lines")
+    qs = with_order_relations(Order.objects.for_tenant(tenant))
     qs = scope_to_branch(qs, branch)
     if status:
         qs = qs.filter(status=status)
@@ -38,13 +51,7 @@ def list_orders(
 
 
 def get_order(tenant: Tenant, order_id: UUID) -> Order | None:
-    return (
-        Order.objects.for_tenant(tenant)
-        .select_related("table")
-        .prefetch_related("lines")
-        .filter(pk=order_id)
-        .first()
-    )
+    return with_order_relations(Order.objects.for_tenant(tenant)).filter(pk=order_id).first()
 
 
 def kds_queue(tenant: Tenant, *, branch: Branch | None = None):
@@ -66,11 +73,10 @@ def kds_queue(tenant: Tenant, *, branch: Branch | None = None):
         .values_list("id", flat=True)
     )
     qs = (
-        Order.objects.for_tenant(tenant)
+        with_order_relations(Order.objects.for_tenant(tenant))
         .filter(pk__in=fired_ids | live_ids)
-        .exclude(status=Order.Status.CANCELLED)
-        .select_related("table")
-        .prefetch_related("lines")
+        # merged orders hold only void lines; their lines show on the target ticket
+        .exclude(status__in=[Order.Status.CANCELLED, Order.Status.MERGED])
         .order_by("created_at")
     )
     return scope_to_branch(qs, branch)

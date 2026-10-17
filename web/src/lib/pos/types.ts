@@ -9,8 +9,13 @@ export type FloorRow = {
     capacity: number;
     status: "free" | "occupied" | "reserved" | "blocked";
   };
+  /** On a linked table (`is_linked`), the order it is joined into (table-moves.md). */
   current_order_id: string | null;
   current_order_number: string | null;
+  /** Other table codes on the same order ("T4"); [] or missing when not joined (older API). */
+  joined_with?: string[];
+  /** This table is a linked (not primary) table of `current_order_id`. */
+  is_linked?: boolean;
 };
 
 export type CatalogCategory = {
@@ -62,16 +67,38 @@ export type OrderLine = {
   void_reason?: string;
 };
 
+/** `merged` = lines moved into another order (table-moves.md); closed like billed/cancelled. */
+export type OrderStatus =
+  | "open"
+  | "in_kitchen"
+  | "ready"
+  | "served"
+  | "billed"
+  | "cancelled"
+  | "merged";
+
+/** A table joined into an order by a merge (stays occupied). */
+export type LinkedTable = { id: string; code: string };
+
 export type Order = {
   id: string;
   number: string;
+  /** An `OrderStatus`; typed as string so an unknown future status never breaks parsing. */
   status: string;
   table: string | null;
+  /** Primary table code, then linked codes, joined with "+" ("T4+T3"). */
   table_label: string;
   /** Table seat count when dine-in; null for takeaway. */
   table_capacity?: number | null;
   invoice: string | null;
   lines: OrderLine[];
+  /** Target order when `status === "merged"` (missing on an older API). */
+  merged_into?: string | null;
+  /** Same, if the API spells it with the model's `_id` suffix. */
+  merged_into_id?: string | null;
+  merged_into_number?: string | null;
+  /** Tables joined into this order by a merge; [] or missing when none. */
+  linked_tables?: LinkedTable[];
 };
 
 export type InvoicePayment = {

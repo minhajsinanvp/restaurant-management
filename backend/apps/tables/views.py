@@ -153,6 +153,8 @@ def floor(request):
             "table": TableSerializer(row["table"]).data,
             "current_order_id": row["current_order_id"],
             "current_order_number": row["current_order_number"],
+            "joined_with": row["joined_with"],
+            "is_linked": row["is_linked"],
         }
         for row in snap
     ]

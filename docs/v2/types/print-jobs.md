@@ -7,7 +7,7 @@ Feature key: `hardware.print` (agent/device APIs). Enqueue from billing/orders e
 ## PrintJob
 
 ```
-PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick"
+PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick" | "kot_move"  # kot_move: table-moves.md, agents ≥ 0.5.0 only
 PrintJobStatus = "pending" | "printing" | "printed" | "failed" | "cancelled"
 
 PrintJob {
@@ -94,6 +94,26 @@ DUPLICATE. Net: at most one original is ever issued.
   KOT, or holds earlier fired lines of this order). With no stations it is per order, as before.
 - Extra keys: `station_code`, `station_name` (`""` when the shop has no stations).
 - Not yet: reduced quantity on a fired line (partial void) does not print a cancel KOT.
+
+### KOT_MOVE payload (table-moves.md)
+
+```
+{
+  order_number: string                 # the ticket the kitchen is cooking from
+  from_table: string, to_table: string # labels ("T3" → "T5", "T4+T3" → "T6", "Takeaway" → "T5")
+  sent_at: ISO datetime, sent_at_local: "07:45 PM"
+  station_code: string, station_name: string   # "" when the shop has no stations
+  lines: Array<{ name, quantity ("2"), seat, modifiers: string[] (max 12 × 40) }>
+  to_order_number?: string             # move lines: the ticket the lines landed on
+}
+```
+
+- Shift (`move-table`) and move lines whose table label changes, for moved lines still to deliver
+  (`preparing` / `ready`); one job per station (KOT routing). Merge prints nothing.
+- Gated by `Tenant.print_kot_on_send`. `order_id` = the order the lines are on now.
+- **Only claimed by agents that list `kot_move` in `kinds=`** (agent ≥ 0.5.0). Agents without
+  `kinds=` (< 0.4.0) or 0.4.x (`kinds=bill,kot,credit_note,z_report[,drawer_kick]`) never get it:
+  an older agent would print an unknown `kot_type` as a NEW KOT and the kitchen would cook it again.
 
 ### CREDIT_NOTE payload
 

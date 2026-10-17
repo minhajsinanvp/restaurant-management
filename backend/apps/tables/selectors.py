@@ -3,10 +3,13 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from django.db.models import Prefetch
+
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
+from apps.orders.models import OrderTable
 from apps.tables.models import Reservation, Table
-from apps.tables.services import current_order_for_table
+from apps.tables.services import active_orders_on_tables
 
 
 def list_tables(
@@ -23,14 +26,46 @@ def list_tables(
 
 
 def floor_snapshot(tenant: Tenant, *, branch: Branch | None = None) -> list[dict]:
+    """Tables + the newest active order on each (primary **or** linked table, table-moves.md).
+
+    ``joined_with`` = the order's other table codes (primary first), ``is_linked`` = this
+    table was joined into the order by a merge. Three queries regardless of table count.
+    """
+    tables = list(list_tables(tenant, branch=branch))
+    orders = (
+        active_orders_on_tables(tenant, [t.id for t in tables])
+        .select_related("table")
+        .prefetch_related(
+            Prefetch(
+                "table_links",
+                queryset=OrderTable.objects.select_related("table").order_by("created_at"),
+            )
+        )
+        .order_by("created_at", "id")
+    )
+    by_table: dict = {}
+    codes_by_order: dict = {}
+    for order in orders:  # oldest first, so the newest order on a table wins
+        codes = []
+        if order.table_id:
+            by_table[order.table_id] = order
+            codes.append((order.table_id, order.table.code))
+        for link in order.table_links.all():
+            by_table[link.table_id] = order
+            if all(tid != link.table_id for tid, _ in codes):
+                codes.append((link.table_id, link.table.code))
+        codes_by_order[order.id] = codes
     rows = []
-    for table in list_tables(tenant, branch=branch):
-        order = current_order_for_table(tenant, table)
+    for table in tables:
+        order = by_table.get(table.id)
+        codes = codes_by_order.get(order.id, []) if order else []
         rows.append(
             {
                 "table": table,
                 "current_order_id": order.id if order else None,
                 "current_order_number": order.number if order else None,
+                "joined_with": [code for tid, code in codes if tid != table.id],
+                "is_linked": bool(order and order.table_id != table.id),
             }
         )
     return rows

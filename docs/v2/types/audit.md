@@ -14,6 +14,9 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 |---|---|---|
 | `order.line.void` | orders services | name, quantity, reason, was_status, approved_by |
 | `order.cancel` | orders services | number, reason, lines[], approved_by |
+| `order.move_table` | orders/table_moves.py (table-moves.md) | number, from_table, to_table (labels), from_table_id, to_table_id |
+| `order.merge` | orders/table_moves.py | number, table_label (after), sources[{number, table_label, lines (count moved)}] |
+| `order.move_lines` | orders/table_moves.py | from, to (order numbers), to_order_id, from_table, to_table, new_order, lines[{name, quantity, status}] |
 | `invoice.pricing` | billing/controls.py | changed, before/after (discount + service charge), approved_by |
 | `invoice.payment` | billing/controls.py | method, amount, tip_amount, reference |
 | `invoice.close` | billing/controls.py | number, total, tax_amount, discount_amount |

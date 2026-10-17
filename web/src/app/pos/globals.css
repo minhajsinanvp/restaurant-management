@@ -1648,3 +1648,303 @@ button {
   display: block;
   overflow-wrap: anywhere;
 }
+
+/* ---- Table moves: Move / merge sheet (docs/v2/types/table-moves.md § POS UI) ---- */
+.tm-sheet {
+  width: min(36rem, 100%);
+}
+
+.tm-sheet .tm-title {
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.tm-sub {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.tm-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.tm-tabs .pay-chip {
+  flex: 1 1 auto;
+  font-size: 0.85rem;
+  letter-spacing: 0.03em;
+}
+
+.tm-offline {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 4px solid var(--chili);
+  border-radius: 3px;
+  background: #fbe9c9;
+  color: #4a3200;
+  font-weight: 600;
+}
+
+.tm-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tm-empty {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.tm-section {
+  min-width: 0;
+}
+
+.tm-heading {
+  margin: 0.85rem 0 0.45rem;
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+}
+
+.tm-section > .tm-heading:first-child,
+.tm-items-head .tm-heading {
+  margin-top: 0.25rem;
+}
+
+.tm-hint {
+  margin: 0 0 0.5rem;
+}
+
+.tm-tables,
+.tm-tickets,
+.tm-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tm-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.tm-table,
+.tm-ticket {
+  appearance: none;
+  width: 100%;
+  min-height: var(--tap);
+  border: 1px solid rgba(18, 20, 15, 0.22);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.tm-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  height: 100%;
+  padding: 0.55rem 0.7rem;
+}
+
+.tm-table[data-reserved] {
+  border-left: 4px solid var(--reserved);
+}
+
+.tm-table__code {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+
+.tm-table__meta {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.tm-table__hint {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #6b4d0c;
+}
+
+.tm-tickets {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.tm-ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 0.75rem;
+  row-gap: 0.1rem;
+  align-items: center;
+  padding: 0.55rem 0.8rem;
+}
+
+.tm-ticket__place {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tm-ticket__meta {
+  grid-row: 2;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.tm-ticket__total {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-table:hover:not(:disabled),
+.tm-ticket:hover:not(:disabled) {
+  border-color: var(--mint);
+}
+
+.tm-table:disabled,
+.tm-ticket:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tm-table:focus-visible,
+.tm-ticket:focus-visible,
+.tm-line:focus-within {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.tm-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tm-all {
+  min-height: var(--tap);
+  padding: 0.4rem 0.8rem;
+  font-size: 0.88rem;
+}
+
+.tm-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+/* The whole row is the 48px tap target (a <label> around the checkbox). */
+.tm-line {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: var(--tap);
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.tm-line input {
+  flex: 0 0 auto;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0;
+  accent-color: var(--mint);
+  cursor: inherit;
+}
+
+.tm-line__copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tm-line__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tm-line__meta {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.tm-lines .is-disabled .tm-line {
+  background: rgba(18, 20, 15, 0.05);
+  color: rgba(18, 20, 15, 0.6);
+  cursor: not-allowed;
+}
+
+.tm-footer {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.tm-footer .btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.tm-detail {
+  margin: 0.4rem 0;
+  line-height: 1.4;
+}
+
+.tm-confirm .add-sheet-error,
+.tm-confirm .tm-offline {
+  margin-top: 0.75rem;
+}
+
+/* Ticket opened on a merged order (stale tab): where its items went. */
+.merged-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-width: 36rem;
+}
+
+.merged-notice h1 {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  letter-spacing: 0.03em;
+}
+
+.merged-notice p {
+  margin: 0;
+}
+
+.merged-notice .btn {
+  align-self: flex-start;
+}
+
+/* Floor tile of a joined table: "Joined · ORD-0042" / "with T4". */
+.table-tile .joined {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.ticket-check__status {
+  overflow-wrap: anywhere;
+}

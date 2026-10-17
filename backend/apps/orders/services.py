@@ -13,7 +13,7 @@ from apps.core.models import Branch, Tenant
 from apps.inventory.services import assert_menu_qty_available
 from apps.orders.models import Order, OrderLine
 from apps.tables.models import Table
-from apps.tables.services import occupy_table, release_table_if_idle
+from apps.tables.services import occupy_table, release_order_tables_if_idle
 
 
 def _next_order_number(tenant: Tenant) -> str:
@@ -32,11 +32,7 @@ def _next_order_number(tenant: Tenant) -> str:
 
 def _refresh_order_status_from_lines(order: Order) -> Order:
     """When in kitchen flow, bump order to ready if all non-void lines are ready/served."""
-    if order.status in (
-        Order.Status.BILLED,
-        Order.Status.CANCELLED,
-        Order.Status.OPEN,
-    ):
+    if order.status in Order.CLOSED_STATUSES or order.status == Order.Status.OPEN:
         return order
     active = order.lines.exclude(status=OrderLine.Status.VOID)
     if not active.exists():
@@ -57,6 +53,26 @@ def _refresh_order_status_from_lines(order: Order) -> Order:
         order.status = Order.Status.READY
     order.save(update_fields=["status", "updated_at"])
     return order
+
+
+def _lock_line_with_order(line: OrderLine) -> OrderLine:
+    """Lock the line's order, then the line, and return a fresh line on that order.
+
+    Table moves lock orders before lines (``table_moves.py``); taking the same order here
+    means a KDS bump / void / qty change racing a merge waits instead of deadlocking. While
+    the order lock is held nothing can move the line off it, so the line's ``order_id`` is
+    re-read after locking and followed if a merge moved it just before.
+    """
+    order_id = line.order_id
+    for _ in range(3):
+        order = Order.objects.select_for_update().get(pk=order_id)
+        current = OrderLine.objects.only("order_id").get(pk=line.pk).order_id
+        if current == order.id:
+            fresh = OrderLine.objects.select_for_update().get(pk=line.pk)
+            fresh.order = order
+            return fresh
+        order_id = current
+    raise ValueError("This item was just moved to another ticket. Refresh and try again.")
 
 
 @transaction.atomic
@@ -118,7 +134,10 @@ def add_order_line(
 
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
-    if order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+    # Status under a row lock: a concurrent merge / move (table-moves.md) must not leave a
+    # new line on an order that just closed.
+    order.status = Order.objects.select_for_update().only("status").get(pk=order.pk).status
+    if order.status in Order.CLOSED_STATUSES:
         raise ValueError("Cannot add lines to this order")
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item tenant mismatch")
@@ -173,7 +192,8 @@ def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
     """
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
-    if order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+    order.status = Order.objects.select_for_update().only("status").get(pk=order.pk).status
+    if order.status in Order.CLOSED_STATUSES:
         raise ValueError("Cannot send a closed order to kitchen")
     pending = list(
         order.lines.filter(status=OrderLine.Status.PENDING).select_related("menu_item")
@@ -224,6 +244,8 @@ def cancel_order(
         raise ValueError("Order tenant mismatch")
     if order.status == Order.Status.BILLED:
         raise ValueError("Cannot cancel a billed order")
+    if order.status == Order.Status.MERGED:
+        raise ValueError("Cannot cancel a merged order")
     if order.status == Order.Status.CANCELLED:
         return order
     if order.invoice_id:
@@ -250,7 +272,7 @@ def cancel_order(
     enqueue_cancel_kot_if_fired(
         tenant=tenant, order=order, lines=fired_lines, reason=reason or "Order cancelled"
     )
-    release_table_if_idle(tenant=tenant, table=order.table)
+    release_order_tables_if_idle(tenant=tenant, order=order)
 
     from apps.audit.services import record_audit
 
@@ -308,20 +330,18 @@ def set_line_status(
     """
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
-    # A billed (paid) order stays on the KDS until its lines are served — pay-first
-    # cafés close the bill before the food is ready (kds.md).
-    if line.order.status == Order.Status.CANCELLED:
-        raise ValueError("Order is cancelled")
     if status == OrderLine.Status.VOID:
         raise ValueError("Use void endpoint with a reason")
     if status not in OrderLine.Status.values:
         raise ValueError("Invalid line status")
     # Read the current status under a row lock: two kitchen screens bumping the same
     # line must not let a stale screen move it backwards.
-    current = (
-        OrderLine.objects.select_for_update().only("status").get(pk=line.pk).status
-    )
-    line.status = current
+    line = _lock_line_with_order(line)
+    # A billed (paid) order stays on the KDS until its lines are served — pay-first
+    # cafés close the bill before the food is ready (kds.md).
+    if line.order.status in (Order.Status.CANCELLED, Order.Status.MERGED):
+        raise ValueError(f"Order is {line.order.status}")
+    current = line.status
     if current == OrderLine.Status.VOID:
         raise ValueError("Line is void")
     if status == current:
@@ -372,7 +392,8 @@ def void_order_line(
 ) -> OrderLine:
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
-    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+    line = _lock_line_with_order(line)
+    if line.order.status in Order.CLOSED_STATUSES:
         raise ValueError("Cannot void lines on a closed order")
     was_status = line.status
     if line.status == OrderLine.Status.VOID:
@@ -423,7 +444,7 @@ def void_order_line(
 def set_line_seat(*, tenant: Tenant, line: OrderLine, seat: str) -> OrderLine:
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
-    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+    if line.order.status in Order.CLOSED_STATUSES:
         raise ValueError("Order is closed")
     if line.invoice_id:
         raise ValueError("Cannot change seat on a billed line")
@@ -456,8 +477,8 @@ def set_line_quantity(
     """Change qty on an unbilled active line (POS +/-). Fired-line decreases: see above."""
     if line.tenant_id != tenant.id:
         raise ValueError("Line tenant mismatch")
-    line = OrderLine.objects.select_for_update().select_related("order").get(pk=line.pk)
-    if line.order.status in (Order.Status.BILLED, Order.Status.CANCELLED):
+    line = _lock_line_with_order(line)
+    if line.order.status in Order.CLOSED_STATUSES:
         raise ValueError("Order is closed")
     if line.status == OrderLine.Status.VOID:
         raise ValueError("Cannot change qty on a voided line")
@@ -535,6 +556,8 @@ def create_invoice_from_order(
         raise ValueError("Cannot bill cancelled order")
     if order.status == Order.Status.BILLED:
         raise ValueError("Order already fully billed")
+    if order.status == Order.Status.MERGED:
+        raise ValueError("Order was merged into another ticket — bill that one")
 
     if client_uuid:
         from apps.billing.models import Invoice
@@ -597,10 +620,31 @@ def create_invoice_from_order(
     return order
 
 
-def try_finalize_order_after_invoice_close(*, tenant: Tenant, invoice) -> None:
-    """Mark order billed + free table only when every line is invoiced and all invoices closed."""
+def finalize_order_if_fully_billed(*, tenant: Tenant, order: Order) -> bool:
+    """Mark ``order`` billed + free its tables (primary and linked) when every active line
+    is invoiced and none of those invoices is still open. Returns True when it closed."""
     from apps.billing.models import Invoice
 
+    if order.status in Order.CLOSED_STATUSES:
+        return False
+    active = order.lines.exclude(status=OrderLine.Status.VOID)
+    if active.filter(invoice__isnull=True).exists():
+        return False
+    inv_ids = list(
+        active.exclude(invoice_id__isnull=True).values_list("invoice_id", flat=True).distinct()
+    )
+    if not inv_ids:
+        return False
+    if Invoice.objects.filter(id__in=inv_ids, status=Invoice.Status.OPEN).exists():
+        return False
+    order.status = Order.Status.BILLED
+    order.save(update_fields=["status", "updated_at"])
+    release_order_tables_if_idle(tenant=tenant, order=order)
+    return True
+
+
+def try_finalize_order_after_invoice_close(*, tenant: Tenant, invoice) -> None:
+    """Mark order billed + free table only when every line is invoiced and all invoices closed."""
     order_ids = set(
         OrderLine.objects.for_tenant(tenant)
         .filter(invoice=invoice)
@@ -618,25 +662,6 @@ def try_finalize_order_after_invoice_close(*, tenant: Tenant, invoice) -> None:
             .filter(pk=order_id)
             .first()
         )
-        if order is None or order.status in (
-            Order.Status.BILLED,
-            Order.Status.CANCELLED,
-        ):
+        if order is None or order.status in Order.CLOSED_STATUSES:
             continue
-        active = order.lines.exclude(status=OrderLine.Status.VOID)
-        if active.filter(invoice__isnull=True).exists():
-            continue
-        inv_ids = list(
-            active.exclude(invoice_id__isnull=True)
-            .values_list("invoice_id", flat=True)
-            .distinct()
-        )
-        if not inv_ids:
-            continue
-        if Invoice.objects.filter(
-            id__in=inv_ids, status=Invoice.Status.OPEN
-        ).exists():
-            continue
-        order.status = Order.Status.BILLED
-        order.save(update_fields=["status", "updated_at"])
-        release_table_if_idle(tenant=tenant, table=order.table)
+        finalize_order_if_fully_billed(tenant=tenant, order=order)

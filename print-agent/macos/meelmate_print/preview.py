@@ -24,6 +24,8 @@ def guess_kind(payload: dict) -> str:
         return "credit_note"
     if "sales" in payload and payload.get("kind") in ("x", "z"):
         return "z_report"
+    if "from_table" in payload and "to_table" in payload:
+        return "kot_move"
     if "invoice_number" in payload or "grand_total" in payload or "total" in payload:
         return "bill"
     return "kot"
@@ -64,7 +66,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cols", type=int, default=None, help="Override columns")
     parser.add_argument(
         "--kind",
-        choices=["bill", "kot", "credit_note", "z_report", "drawer_kick"],
+        choices=["bill", "kot", "kot_move", "credit_note", "z_report", "drawer_kick"],
         default=None,
     )
     parser.add_argument("--escpos", default=None, help="Also write raw ESC/POS bytes here")

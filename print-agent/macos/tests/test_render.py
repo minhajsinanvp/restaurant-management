@@ -3,7 +3,8 @@
     python -m unittest discover -s tests -v
 
 Fixtures in tests/fixtures/ are real payloads from the democafe dev shop
-(billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue).
+(billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue,
+table move slips from orders.table_moves — generated in a rolled-back transaction).
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from meelmate_print.render import (  # noqa: E402
     Doc,
     build_job,
     build_kot,
+    build_kot_move,
     escpos_drawer,
     escpos_qr,
     paper_cols,
@@ -55,7 +57,7 @@ def assert_fits(tc: unittest.TestCase, doc: Doc) -> None:
 ALL = [
     "bill_gst", "bill_igst", "bill_composition", "bill_duplicate", "bill_prebill",
     "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
-    "kot_modifiers", "bill_modifiers",
+    "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -448,6 +450,79 @@ class ModifierTests(unittest.TestCase):
         self.assertEqual(text(j).count("  + "), 1)
 
 
+class TableMoveTests(unittest.TestCase):
+    """Agent 0.5.0 — table-moves.md: a move slip, never a KOT (nothing to cook)."""
+
+    def test_move_slip_layout(self):
+        doc = build_job(job("kot_move"))
+        texts = [op for op in doc.ops if op[0] == "text"]
+        self.assertEqual(texts[0][1], "** TABLE MOVE **")  # no station on an unrouted job
+        self.assertTrue(texts[0][3])  # bold banner
+        move = next(op for op in texts if "->" in op[1])
+        self.assertEqual((move[1], move[2], move[3], move[4]), ("T7 -> T8", "c", True, "big"))
+        t = to_text(build_job(job("kot_move"), cols=COLS_80))
+        lines = t.splitlines()
+        self.assertTrue(any(l.startswith("Kot No ORD-0080") and l.endswith("11:33 AM") for l in lines))
+        self.assertTrue(any(l.startswith("1 Dosa (Masala) [A]") and l.endswith("2") for l in lines))
+        self.assertIn("  + Medium spice", lines)
+        self.assertIn("  + Extra spicy", lines)
+        self.assertTrue(any(l.startswith("Moved Qty") and l.endswith("4") for l in lines))
+        self.assertIn("Deliver to T8 - do not cook again", t)
+        for kot_word in ("ADD-ON", "CANCEL", "Table T8", "Total Qty", "Now on"):
+            self.assertNotIn(kot_word, t)
+        self.assertEqual(sum(1 for op in doc.ops if op[0] == "cut"), 1)
+
+    def test_station_header_and_new_ticket_number(self):
+        doc = build_job(job("kot_move_bar"))
+        first = next(op for op in doc.ops if op[0] == "text")
+        self.assertEqual((first[1], first[4]), ("BAR", "big"))
+        t = text(job("kot_move_bar"))
+        self.assertIn("** TABLE MOVE **", t.splitlines()[1])
+        self.assertIn("Now on ORD-0081", t)
+        self.assertTrue(any(l.startswith("1 Lime soda") for l in t.splitlines()))
+
+    def test_station_layout_applies(self):
+        layout = {"bar": {"big_items": True, "show_station": False, "copies": 2}}
+        doc = build_job(job("kot_move_bar"), kot_layout=layout)
+        assert_fits(self, doc)
+        self.assertEqual(next(op for op in doc.ops if op[0] == "text")[1], "** TABLE MOVE **")
+        items = [op for op in doc.ops if op[0] == "text" and op[1].startswith("1 Lime")]
+        self.assertTrue(items and all(op[4] == "tall" for op in items))
+        self.assertEqual(sum(1 for op in doc.ops if op[0] == "cut"), 2)
+
+    def test_long_joined_labels_and_missing_fields_fit(self):
+        p = {"from_table": "T10+T11+T12+T13", "to_table": "Terrace-22+T14", "lines": [
+            {"name": "Kerala meals " * 4, "quantity": "1.500", "seat": "B",
+             "modifiers": ["x" * 70] * 14},
+        ]}
+        for cols in (COLS_58, COLS_80):
+            doc = build_kot_move(p, cols=cols)
+            assert_fits(self, doc)
+        t = text({"kind": "kot_move", "payload": p})
+        self.assertIn("Moved Qty", t)
+        self.assertEqual(t.count("  + "), 12)
+        bare = build_kot_move({})
+        big = [op[1] for op in bare.ops if op[0] == "text" and op[4] == "big"]
+        self.assertEqual(" ".join(big), "Takeaway -> Takeaway")  # wrapped at 16 big cols
+        self.assertIn("Deliver to Takeaway", to_text(bare))
+
+    def test_escpos_big_move_line(self):
+        data = render_job(job("kot_move"))
+        self.assertIn(b"\x1b\x61\x01\x1b\x45\x01\x1d\x21\x11T7 -> T8\n", data)
+
+    def test_guess_and_preview(self):
+        self.assertEqual(preview_mod.guess_kind(job("kot_move")["payload"]), "kot_move")
+        j = job("kot_move")
+        j["kind"] = "some_future_kind"
+        self.assertIn("** TABLE MOVE **", text(j))
+        tmp = FIX.parent / "_tmp_move.json"
+        try:
+            tmp.write_text(json.dumps(job("kot_move")["payload"]), encoding="utf-8")
+            self.assertIn("Deliver to T8", preview_mod.preview(tmp, width=80))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 class AgentConfigTests(unittest.TestCase):
     def _cfg(self, body: str):
         try:
@@ -477,7 +552,7 @@ class AgentConfigTests(unittest.TestCase):
         params = PrintApi(cfg).poll_params(limit=5)
         self.assertEqual(params["agent_id"], "bar-pc")
         self.assertEqual(params["stations"], "kitchen,bar")
-        self.assertEqual(params["kinds"], "bill,kot,credit_note,z_report")  # drawer off
+        self.assertEqual(params["kinds"], "bill,kot,kot_move,credit_note,z_report")  # drawer off
         self.assertEqual(params["status"], "pending")
 
     def test_defaults_are_catch_all_with_drawer(self):
@@ -485,6 +560,8 @@ class AgentConfigTests(unittest.TestCase):
         self.assertEqual(cfg.stations, [])
         self.assertTrue(cfg.cash_drawer)
         self.assertIn("drawer_kick", cfg.job_kinds())
+        # 0.5.0 asks for table move slips; the server sends them to no one else
+        self.assertIn("kot_move", cfg.job_kinds())
 
     def test_version(self):
         try:

@@ -16,6 +16,9 @@ from apps.orders.serializers import (
     LineSeatSerializer,
     LineStatusSerializer,
     LineVoidSerializer,
+    MergeOrdersSerializer,
+    MoveLinesSerializer,
+    MoveTableSerializer,
     OrderCancelSerializer,
     OrderCreateSerializer,
     OrderLineCreateSerializer,
@@ -35,6 +38,8 @@ from apps.orders.services import (
     set_line_status,
     void_order_line,
 )
+from apps.orders.models import Order
+from apps.orders.table_moves import merge_orders, move_order_lines, move_order_table
 from apps.tables.models import Table
 from apps.core.approvals import Approval, consume_manager_approval
 from apps.core.permissions import tenant_permission
@@ -336,7 +341,7 @@ def line_status(request, line_id):
     ser = LineStatusSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     try:
-        set_line_status(
+        line = set_line_status(
             tenant=tenant,
             line=line,
             status=ser.validated_data["status"],
@@ -377,7 +382,7 @@ def line_void(request, line_id):
     if line_needs_void_approval(line):
         approver = consume_manager_approval(request, Approval.VOID_LINE, object_id=line.id)
     try:
-        void_order_line(
+        line = void_order_line(
             tenant=tenant,
             line=line,
             reason=ser.validated_data["reason"],
@@ -464,7 +469,7 @@ def line_quantity(request, line_id):
             )
         approver = consume_manager_approval(request, Approval.VOID_LINE, object_id=line.id)
     try:
-        set_line_quantity(
+        line = set_line_quantity(
             tenant=tenant,
             line=line,
             quantity=quantity,
@@ -523,3 +528,149 @@ def bill_order(request, order_id):
         )
     order = selectors.get_order(tenant, order_id)
     return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+# --- table moves (table-moves.md) ---------------------------------------------------
+# Cap.ORDERS_WRITE (floor roles), no manager PIN (no money changes), audited in the
+# service. Idempotency-Key honoured like the other POS mutations; never queued offline.
+
+
+def _move_error(message: str, rid, details=None):
+    """400 ``validation_error`` with a staff-readable message (table-moves.md § Errors)."""
+    return Response(
+        error_envelope(code="validation_error", message=message, details=details, request_id=rid),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _first_error(errors) -> str:
+    """First message out of DRF ``serializer.errors`` (staff-readable)."""
+    if isinstance(errors, dict):
+        for value in errors.values():
+            msg = _first_error(value)
+            if msg:
+                return msg
+    elif isinstance(errors, (list, tuple)):
+        for value in errors:
+            msg = _first_error(value)
+            if msg:
+                return msg
+    elif errors:
+        return str(errors)
+    return ""
+
+
+def _move_input(request, serializer_class, rid):
+    ser = serializer_class(data=request.data or {})
+    if not ser.is_valid():
+        return None, _move_error(_first_error(ser.errors) or "Validation failed", rid, ser.errors)
+    return ser.validated_data, None
+
+
+def _move_order_or_error(request, order_id, rid):
+    """(tenant, ``<id>`` order, None) or (…, error response); 404 when not in this shop."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return None, None, err
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return None, None, auth_err
+    order = Order.objects.for_tenant(tenant).filter(pk=order_id).first()
+    if order is None:
+        return tenant, None, Response(
+            error_envelope(code="not_found", message="Order not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return tenant, order, None
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def move_table(request, order_id):
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, MoveTableSerializer, rid)
+    if err:
+        return err
+    table = Table.objects.for_tenant(tenant).filter(pk=data["table_id"]).first()
+    if table is None:
+        return _move_error("Table not found.", rid, {"table_id": ["not found"]})
+    try:
+        move_order_table(
+            tenant=tenant, order=order, table=table, actor=request.user, request_id=rid or ""
+        )
+    except ValueError as exc:  # TableMoveError and the table services' refusals
+        return _move_error(str(exc), rid)
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def merge(request, order_id):
+    rid = getattr(request, "request_id", None)
+    tenant, target, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, MergeOrdersSerializer, rid)
+    if err:
+        return err
+    ids = list(data["order_ids"])
+    found = set(Order.objects.for_tenant(tenant).filter(pk__in=ids).values_list("id", flat=True))
+    if len(found) != len(set(ids)):
+        return _move_error("Some tickets were not found.", rid, {"order_ids": ["not found"]})
+    try:
+        merge_orders(
+            tenant=tenant, target=target, source_ids=ids, actor=request.user, request_id=rid or ""
+        )
+    except ValueError as exc:
+        return _move_error(str(exc), rid)
+    target = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(target).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def move_lines(request, order_id):
+    rid = getattr(request, "request_id", None)
+    tenant, source, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, MoveLinesSerializer, rid)
+    if err:
+        return err
+    to_order = to_table = None
+    if data.get("to_order_id"):
+        to_order = Order.objects.for_tenant(tenant).filter(pk=data["to_order_id"]).first()
+        if to_order is None:
+            return _move_error("Ticket not found.", rid, {"to_order_id": ["not found"]})
+    else:
+        to_table = Table.objects.for_tenant(tenant).filter(pk=data["to_table_id"]).first()
+        if to_table is None:
+            return _move_error("Table not found.", rid, {"to_table_id": ["not found"]})
+    try:
+        source, target = move_order_lines(
+            tenant=tenant,
+            source=source,
+            line_ids=list(data["line_ids"]),
+            to_order=to_order,
+            to_table=to_table,
+            actor=request.user,
+            request_id=rid or "",
+        )
+    except ValueError as exc:
+        return _move_error(str(exc), rid)
+    return Response(
+        envelope(
+            data={
+                "from_order": OrderSerializer(selectors.get_order(tenant, source.id)).data,
+                "to_order": OrderSerializer(selectors.get_order(tenant, target.id)).data,
+            },
+            request_id=rid,
+        )
+    )

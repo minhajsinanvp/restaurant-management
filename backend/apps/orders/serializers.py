@@ -43,6 +43,10 @@ class KdsOrderLineSerializer(OrderLineSerializer):
 class OrderSerializer(serializers.ModelSerializer):
     lines = OrderLineSerializer(many=True, read_only=True)
     table_capacity = serializers.SerializerMethodField()
+    # table-moves.md — load with ``selectors.with_order_relations`` (no N+1).
+    linked_tables = serializers.SerializerMethodField()
+    merged_into_id = serializers.UUIDField(read_only=True, allow_null=True)
+    merged_into_number = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -53,6 +57,10 @@ class OrderSerializer(serializers.ModelSerializer):
             "table",
             "table_label",
             "table_capacity",
+            "linked_tables",
+            "merged_into",
+            "merged_into_id",
+            "merged_into_number",
             "client_uuid",
             "notes",
             "invoice",
@@ -67,6 +75,20 @@ class OrderSerializer(serializers.ModelSerializer):
         if table is None:
             return None
         return int(table.capacity)
+
+    def get_linked_tables(self, obj: Order) -> list[dict]:
+        links = sorted(obj.table_links.all(), key=lambda link: link.created_at)
+        return [
+            {"id": str(link.table_id), "code": link.table.code}
+            for link in links
+            if link.table_id != obj.table_id
+        ]
+
+    def get_merged_into_number(self, obj: Order) -> str | None:
+        if not obj.merged_into_id:
+            return None
+        target = obj.merged_into
+        return target.number if target is not None else None
 
 
 class KdsOrderSerializer(OrderSerializer):
@@ -124,3 +146,58 @@ class BillOrderSerializer(serializers.Serializer):
     )
     seat = serializers.CharField(required=False, allow_blank=True)
     client_uuid = serializers.UUIDField(required=False, allow_null=True)
+
+
+# --- table moves (table-moves.md) ---------------------------------------------------
+
+class MoveTableSerializer(serializers.Serializer):
+    table_id = serializers.UUIDField(
+        error_messages={"required": "Pick a table.", "null": "Pick a table.", "invalid": "Pick a table."}
+    )
+
+
+class MergeOrdersSerializer(serializers.Serializer):
+    order_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=5,
+        error_messages={
+            "required": "Pick 1 to 5 tickets to merge.",
+            "min_length": "Pick 1 to 5 tickets to merge.",
+            "max_length": "Pick 1 to 5 tickets to merge.",
+            "empty": "Pick 1 to 5 tickets to merge.",
+        },
+    )
+
+    def validate_order_ids(self, value):
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("Each ticket can be merged only once.")
+        return value
+
+
+class MoveLinesSerializer(serializers.Serializer):
+    line_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        min_length=1,
+        max_length=200,
+        error_messages={
+            "required": "Pick the items to move.",
+            "min_length": "Pick the items to move.",
+            "empty": "Pick the items to move.",
+            "max_length": "Move at most 200 items at a time.",
+        },
+    )
+    to_order_id = serializers.UUIDField(required=False, allow_null=True)
+    to_table_id = serializers.UUIDField(required=False, allow_null=True)
+
+    def validate_line_ids(self, value):
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("Each item can be picked only once.")
+        return value
+
+    def validate(self, attrs):
+        if bool(attrs.get("to_order_id")) == bool(attrs.get("to_table_id")):
+            raise serializers.ValidationError(
+                "Pick either a ticket or a free table to move the items to."
+            )
+        return attrs

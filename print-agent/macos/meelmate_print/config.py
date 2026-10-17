@@ -63,8 +63,9 @@ class AgentConfig:
     kot_layout: dict = field(default_factory=dict)
 
     def job_kinds(self) -> list[str]:
-        """Kinds this agent asks the server for (``kinds=`` on the poll)."""
-        kinds = ["bill", "kot", "credit_note", "z_report"]
+        """Kinds this agent asks the server for (``kinds=`` on the poll). ``kot_move``
+        (0.5.0, table-moves.md) is only ever sent to agents that list it here."""
+        kinds = ["bill", "kot", "kot_move", "credit_note", "z_report"]
         if self.cash_drawer:
             kinds.append("drawer_kick")
         return kinds

@@ -1,0 +1,23 @@
+{
+ "kind": "kot_move",
+ "station_code": "bar",
+ "station_name": "Bar",
+ "payload": {
+  "lines": [
+   {
+    "name": "Lime soda",
+    "seat": "",
+    "quantity": "1",
+    "modifiers": []
+   }
+  ],
+  "sent_at": "2026-10-17T06:03:48.764381+00:00",
+  "to_table": "T9",
+  "from_table": "T8",
+  "order_number": "ORD-0080",
+  "station_code": "bar",
+  "station_name": "Bar",
+  "sent_at_local": "11:33 AM",
+  "to_order_number": "ORD-0081"
+ }
+}

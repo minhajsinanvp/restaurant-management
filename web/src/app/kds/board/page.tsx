@@ -11,6 +11,7 @@ import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
+import { isOrderMerged } from "@/lib/orderStatus";
 import { isManagerRole } from "@/lib/roles";
 import { staffLabel } from "@/lib/staffLabel";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
@@ -158,7 +159,9 @@ export default function BoardPage() {
   }
 
   // Tickets stay until every line is served/voided — even after the bill is paid (kds.md).
+  // A merged order's lines live on its target ticket (table-moves.md): never show the source.
   const visibleOrders = orders
+    .filter((order) => !isOrderMerged(order.status))
     .map((order) => ({
       order,
       lines: order.lines.filter((l) => l.status !== "void" && l.status !== "served"),

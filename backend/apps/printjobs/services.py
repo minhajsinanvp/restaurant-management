@@ -22,7 +22,8 @@ from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, Pri
 ONLINE_WINDOW_SECONDS = 45
 # A claimed (printing) job is in an agent's hands; give it this long before auto-failing.
 PRINTING_GRACE_SECONDS = 120
-# Kinds an agent that does not send ``kinds=`` (< 0.4.0) can render.
+# Kinds an agent that does not send ``kinds=`` (< 0.4.0) can render. Never add
+# ``drawer_kick`` or ``kot_move`` here: those go only to agents that ask for them.
 LEGACY_AGENT_KINDS = (
     PrintJob.Kind.BILL,
     PrintJob.Kind.KOT,
@@ -337,6 +338,77 @@ def enqueue_cancel_kot_if_fired(
     return enqueue_kot_if_enabled(
         tenant=tenant, order=order, lines=fired, kot_type=KOT_CANCEL, reason=reason
     )
+
+
+#: Fired lines the kitchen still has to deliver — a table move slip lists only these.
+_TO_DELIVER = (OrderLine.Status.PREPARING, OrderLine.Status.READY)
+
+
+def enqueue_kot_move_jobs(
+    *,
+    tenant: Tenant,
+    order: Order,
+    lines: list[OrderLine],
+    from_table: str,
+    to_table: str,
+    order_number: str | None = None,
+    to_order_number: str | None = None,
+) -> list[PrintJob]:
+    """Table move slip(s): one ``kot_move`` job per station that holds a moved line still
+    to deliver (``preparing`` / ``ready``), same routing as KOTs (table-moves.md § Printing).
+
+    ``order`` = the order the lines now belong to (routing branch + job link).
+    ``order_number`` = the ticket the kitchen is cooking from (defaults to ``order``'s).
+    Nothing when ``print_kot_on_send`` is off, no line is still to deliver, or the label
+    did not change. Never a ``kot`` job: agents < 0.5.0 would print it as a NEW KOT.
+    """
+    if not getattr(tenant, "print_kot_on_send", True):
+        return []
+    from_table = (from_table or "").strip() or "Takeaway"
+    to_table = (to_table or "").strip() or "Takeaway"
+    if from_table == to_table:
+        return []
+    lines = [line for line in lines if line.status in _TO_DELIVER]
+    if not lines:
+        return []
+    now = timezone.now()
+    number = order_number or order.number
+    jobs: list[PrintJob] = []
+    for station, group in route_kot_lines(tenant, order, lines):
+        payload = {
+            "order_number": number,
+            "from_table": from_table,
+            "to_table": to_table,
+            "sent_at": now,
+            "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
+            "station_code": station.code if station else "",
+            "station_name": station.name if station else "",
+            "lines": [
+                {
+                    "name": line.name_snapshot,
+                    "quantity": _qty(line.quantity),
+                    "seat": getattr(line, "seat", "") or "",
+                    "modifiers": modifier_names(
+                        getattr(line, "modifiers", None),
+                        max_items=KOT_MAX_MODIFIERS,
+                        max_len=KOT_MODIFIER_MAX_LEN,
+                    ),
+                }
+                for line in group
+            ],
+        }
+        if to_order_number and to_order_number != number:
+            payload["to_order_number"] = to_order_number
+        jobs.append(
+            enqueue_print_job(
+                tenant=tenant,
+                kind=PrintJob.Kind.KOT_MOVE,
+                payload=payload,
+                order=order,
+                station=station,
+            )
+        )
+    return jobs
 
 
 def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:

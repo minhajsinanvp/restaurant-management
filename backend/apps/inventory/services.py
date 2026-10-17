@@ -744,7 +744,8 @@ def reserved_stock_qty(
         OrderLine.objects.for_tenant(tenant)
         .exclude(status=OrderLine.Status.VOID)
         .exclude(pk__in=exclude_order_line_ids)
-        .exclude(order__status=Order.Status.CANCELLED)
+        # merged orders keep only void lines (table-moves.md); listed for clarity
+        .exclude(order__status__in=(Order.Status.CANCELLED, Order.Status.MERGED))
         .select_related("order", "order__invoice")
     )
     for line in lines:
