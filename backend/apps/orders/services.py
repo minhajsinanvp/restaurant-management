@@ -19,7 +19,7 @@ from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Branch, Tenant
 from apps.inventory.services import assert_menu_qty_available
-from apps.orders.models import Order, OrderLine
+from apps.orders.models import KITCHEN_NOTE_MAX, Order, OrderLine
 from apps.tables.models import Table
 from apps.tables.services import occupy_table, release_order_tables_if_idle
 
@@ -61,6 +61,12 @@ def _refresh_order_status_from_lines(order: Order) -> Order:
         order.status = Order.Status.READY
     order.save(update_fields=["status", "updated_at"])
     return order
+
+
+def normalize_kitchen_note(value) -> str:
+    """Line kitchen note (kitchen-notes.md § Line note): trim, collapse runs of whitespace
+    (incl. newlines / tabs) to one space, cut at ``KITCHEN_NOTE_MAX`` (80) characters."""
+    return " ".join(str(value or "").split())[:KITCHEN_NOTE_MAX].rstrip()
 
 
 def _lock_line_with_order(line: OrderLine) -> OrderLine:
@@ -178,7 +184,7 @@ def add_order_line(
         quantity=quantity,
         unit_price=unit_price,
         modifiers=modifiers,
-        kitchen_note=(kitchen_note or "").strip()[:40],
+        kitchen_note=normalize_kitchen_note(kitchen_note),
         seat=(seat or "").strip()[:32],
         status=OrderLine.Status.PENDING,
     )
@@ -458,6 +464,35 @@ def set_line_seat(*, tenant: Tenant, line: OrderLine, seat: str) -> OrderLine:
         raise ValueError("Cannot change seat on a billed line")
     line.seat = (seat or "").strip()[:32]
     line.save(update_fields=["seat", "updated_at"])
+    return line
+
+
+#: Contract message (kitchen-notes.md): the kitchen already has the KOT with the old note.
+LINE_NOTE_FIRED_MSG = "Already sent to the kitchen — tell the kitchen or void and re-add."
+
+
+@transaction.atomic
+def set_line_kitchen_note(*, tenant: Tenant, line: OrderLine, kitchen_note: str) -> OrderLine:
+    """Edit the kitchen note of a **pending** line (not yet sent). Fired, void and
+    closed-order lines are refused. Not audited: no money and no kitchen effect yet
+    (the KOT prints when the line is sent)."""
+    if line.tenant_id != tenant.id:
+        raise ValueError("Line tenant mismatch")
+    note = normalize_kitchen_note(kitchen_note)
+    line = _lock_line_with_order(line)
+    order = line.order
+    if order.status in Order.CLOSED_STATUSES:
+        raise ValueError(
+            f"{order.number} is {order.get_status_display().lower()} — "
+            "the note can't be changed."
+        )
+    if line.status == OrderLine.Status.VOID:
+        raise ValueError("This item is void.")
+    if line.status != OrderLine.Status.PENDING:
+        raise ValueError(LINE_NOTE_FIRED_MSG)
+    if line.kitchen_note != note:
+        line.kitchen_note = note
+        line.save(update_fields=["kitchen_note", "updated_at"])
     return line
 
 

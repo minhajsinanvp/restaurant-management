@@ -110,6 +110,22 @@ kot_layout:            # per station; "default" applies to all
 - Fixtures `bill_line_discounts.json`, `bill_no_charge.json`, `z_report_discounts.json` (real
   democafe payloads, generated in a rolled-back transaction).
 
+## Kitchen notes (agent 0.5.0, 2026-10-17)
+
+- KOT / ADD-ON / CANCEL `lines[].kitchen_note` is now up to **80** chars (kitchen-notes.md; the
+  POS builds `Less spicy, No onion · for kid`). The agent prints all of it under the item, after
+  the modifiers: `  > Less spicy, No onion - for kid`, wrapped, continuation rows indented under
+  the note text (`    kid`). ASCII only: `·` prints as `-` (raster Malayalam is a follow-up).
+  The note is cut at 80 server characters before transliteration, so nothing at the end is lost.
+- The note now uses the item line size (`big_items` → double height, like modifiers); it was
+  always normal size. `show_notes: false` still hides it.
+- Table move slips (`kot_move`) print the moved line's note the same way (new
+  `lines[].kitchen_note` key; payloads without it print as before).
+- Agents < 0.5.0 keep printing the first 40 chars of a note (they cut it); upgrade so the kitchen
+  sees the whole note.
+- Fixture `kot_notes.json` (real democafe payload with a 30 and a 73 char note, generated in a
+  rolled-back transaction).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -121,8 +137,8 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 | `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
 | `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales (bill / item discounts, complimentary — 0.5.0), GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
-| `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note (`show_notes`), reason; `copies` 1–3 |
-| `kot_move` | station header, `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
+| `kot` | station header (double size, e.g. `BAR`; `show_station`), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note `  > note` (≤ 80 wrapped, item size — 0.5.0; `show_notes`), reason; `copies` 1–3 |
+| `kot_move` | station header, `** TABLE MOVE **`, `T3 -> T5` (double size), `Kot No <order>` + time, `Now on <ticket>` (move lines), items + qty + seat + modifiers + kitchen note, `Moved Qty`, `Deliver to T5 - do not cook again`; station `kot_layout` applies (0.5.0) |
 | `drawer_kick` | no paper: `ESC p` pulse only. Preview prints `[OPEN DRAWER pin 2 100/500ms]` + why (cash payment / no sale + reason) |
 
 - **Columns:** 58 mm = 32, 80 mm = 48 (`paper:` in config; `cols:` overrides, e.g. 42).

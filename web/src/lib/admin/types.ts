@@ -1,3 +1,6 @@
+/** Preset kitchen note (kitchen-notes.md) — same shape on admin and POS. */
+export type { KitchenNote } from "@/lib/pos/types";
+
 export type TableRow = {
   id: string;
   code: string;

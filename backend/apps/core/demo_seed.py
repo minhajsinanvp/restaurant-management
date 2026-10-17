@@ -720,3 +720,64 @@ def seed_demo_modifiers(tenant: Tenant) -> dict:
         "modifier_options_added": options_added,
         "modifier_links_added": links_added,
     }
+
+
+# --- demo kitchen notes (kitchen-notes.md § Demo seed; bootstrap_pos_demo only) --------
+
+# (text, category slugs) — [] = offered on every item.
+DEMO_KITCHEN_NOTES: list[tuple[str, list[str]]] = [
+    ("Less spicy", []),
+    ("Extra spicy", []),
+    ("No onion", []),
+    ("No coconut", []),
+    ("Parcel", []),
+    ("No ice", ["beverages", "desserts"]),
+    ("Less sugar", ["beverages", "desserts"]),
+]
+
+
+def _demo_note_categories(tenant: Tenant, keys: list[str]) -> list:
+    """Categories by slug, falling back to a case-insensitive name match (a shop that
+    renamed "Beverages" keeps its slug; a hand-made "Desserts" may have another slug).
+    Keys that match nothing are skipped."""
+    found = []
+    for key in keys:
+        cat = (
+            Category.objects.for_tenant(tenant).filter(slug=slugify(key)).first()
+            or Category.objects.for_tenant(tenant).filter(name__iexact=key).first()
+        )
+        if cat is not None and cat not in found:
+            found.append(cat)
+    return found
+
+
+def seed_demo_kitchen_notes(tenant: Tenant) -> dict:
+    """Idempotent: creates the demo presets that are missing. Presets the shop already has
+    (same text, any case — even edited, re-scoped or removed) are left as they are."""
+    from apps.catalog.kitchen_note_services import KitchenNoteError, create_kitchen_note
+    from apps.catalog.models import KITCHEN_NOTE_MAX_ACTIVE, KitchenNote
+
+    added = 0
+    for i, (text, keys) in enumerate(DEMO_KITCHEN_NOTES):
+        if KitchenNote.objects.for_tenant(tenant).filter(text__iexact=text).exists():
+            continue
+        if (
+            KitchenNote.objects.for_tenant(tenant).filter(is_active=True).count()
+            >= KITCHEN_NOTE_MAX_ACTIVE
+        ):
+            break
+        categories = _demo_note_categories(tenant, keys)
+        if keys and not categories:
+            continue  # scoped preset without its categories would show on every item
+        try:
+            create_kitchen_note(
+                tenant=tenant,
+                text=text,
+                category_ids=[c.id for c in categories],
+                sort_order=i,
+            )
+        except KitchenNoteError:
+            continue
+        added += 1
+    return {"kitchen_notes_added": added}
+

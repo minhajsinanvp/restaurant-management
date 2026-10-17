@@ -648,7 +648,10 @@ class KotMoveTests(_Floor):
                 {"order_number", "from_table", "to_table", "sent_at", "sent_at_local",
                  "station_code", "station_name", "lines"},
             )
-            self.assertEqual(set(job.payload["lines"][0]), {"name", "quantity", "seat", "modifiers"})
+            self.assertEqual(
+                set(job.payload["lines"][0]),
+                {"name", "quantity", "seat", "kitchen_note", "modifiers"},  # note: kitchen-notes.md
+            )
 
     def test_no_slip_when_kot_printing_is_off_or_nothing_to_deliver(self):
         order, (line,) = self.order_at("T3")

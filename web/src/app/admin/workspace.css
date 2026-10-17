@@ -684,9 +684,56 @@
 .admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-categories,
 .admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-items,
 .admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-editor,
-.admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-variants {
+.admin-menu-workspace[data-menu-tab="modifiers"] .admin-menu-variants,
+.admin-menu-workspace[data-menu-tab="notes"] .admin-menu-categories,
+.admin-menu-workspace[data-menu-tab="notes"] .admin-menu-items,
+.admin-menu-workspace[data-menu-tab="notes"] .admin-menu-editor,
+.admin-menu-workspace[data-menu-tab="notes"] .admin-menu-variants {
   display: none;
 }
+
+/* Menu → Kitchen notes (docs/v2/types/kitchen-notes.md § Admin UI). 48px targets. */
+.admin-kitchen-note-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.admin-kitchen-note-grid .admin-entity-card { min-height: 0; }
+.admin-kitchen-note-grid .admin-entity-card-top { align-items: flex-start; }
+/* Scope is a list of category names; the shared subtitle capitalizes every word. */
+.admin-kitchen-note-grid .admin-entity-card-subtitle { text-transform: none; }
+.admin-shell .admin-menu-kitchen-notes .admin-action { min-width: 48px; min-height: 48px; }
+.admin-menu-kitchen-notes .field input { min-height: 48px; }
+.admin-kitchen-note-hint { font-size: .85rem; }
+.admin-kitchen-note-cats {
+  min-width: 0;
+  margin: 0 0 1rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.admin-kitchen-note-cats legend {
+  padding: 0 .3rem;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.admin-kitchen-note-cats > .admin-kitchen-note-hint { margin: 0 0 .4rem; }
+.admin-kitchen-note-cat {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 48px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.admin-kitchen-note-cat input {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 auto;
+  accent-color: var(--teal);
+}
+.admin-kitchen-note-summary { margin: .5rem 0; font-size: .85rem; overflow-wrap: anywhere; }
+.admin-kitchen-note-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
 
 /* Menu → Modifiers (docs/v2/types/modifiers.md § Admin UI). */
 .admin-modifier-grid {

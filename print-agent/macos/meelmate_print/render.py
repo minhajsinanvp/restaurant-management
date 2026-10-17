@@ -159,6 +159,9 @@ def _state(name: Any, code: Any) -> str:
 # [{name, price}]. Older servers send no key -> nothing printed.
 KOT_MAX_MODIFIERS = 12
 KOT_MODIFIER_MAX_LEN = 40
+# Kitchen notes (agent 0.5.0, docs/v2/types/kitchen-notes.md): up to 80 chars, wrapped
+# ("Less spicy, No onion · for kid"). Agents < 0.5.0 printed the first 40.
+KOT_NOTE_MAX_LEN = 80
 
 
 def _modifiers(row: dict) -> list[tuple[str, str]]:
@@ -181,6 +184,19 @@ def _plus_rows(label: str, cols: int) -> list[str]:
     """'  + Name' (wrapped, continuation indented under the name)."""
     parts = _wrap(label, cols - 4) or [""]
     return ["  + " + parts[0]] + ["    " + p for p in parts[1:]]
+
+
+def _note_lines(d: "Doc", row: dict, *, size: str = "n") -> None:
+    """'  > Less spicy, No onion - for kid' under the item (max 80 chars); wrapped rows
+    continue indented under the note text. Same size as the item line (``big_items``)."""
+    raw = row.get("kitchen_note") if isinstance(row, dict) else None
+    # Cut the server text (80 chars) before ASCII transliteration ("·" -> "-", "₹" -> "Rs.").
+    note = _txt(str(raw)[:KOT_NOTE_MAX_LEN]) if raw not in (None, "") else ""
+    if not note:
+        return
+    parts = _wrap(note, d.cols - 4) or [""]
+    for text in ["  > " + parts[0]] + ["    " + p for p in parts[1:]]:
+        d.line(text, size=size)
 
 
 def _modifier_lines(d: "Doc", row: dict, *, prices: bool, size: str = "n",
@@ -988,7 +1004,8 @@ def resolve_kot_layout(kot_layout: Any, station_code: Any = "") -> dict:
 
 def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None = None) -> Doc:
     """KOT: station header, banner (ADD-ON / CANCEL), order + KOT no, tall table, items +
-    qty, modifiers ("  + Name", 0.5.0), notes. ``layout`` = resolved per-station options (``resolve_kot_layout``)."""
+    qty, modifiers ("  + Name", 0.5.0), kitchen note ("  > note", ≤ 80 wrapped, 0.5.0).
+    ``layout`` = resolved per-station options (``resolve_kot_layout``)."""
     lay = layout or resolve_kot_layout(None)
     d = Doc(cols)
     d.spacing(20)
@@ -1038,10 +1055,8 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
         # "  + Extra cheese" per modifier, item size (kitchen reads them across the pass)
         _modifier_lines(d, row, prices=False, size=size,
                         limit=KOT_MAX_MODIFIERS, max_len=KOT_MODIFIER_MAX_LEN)
-        note = _txt(row.get("kitchen_note"))[:40] if lay["show_notes"] else ""
-        if note:
-            for chunk in _wrap(f"> {note}", d.cols - 2):
-                d.line("  " + chunk)
+        if lay["show_notes"]:
+            _note_lines(d, row, size=size)
         if row.get("cancelled") and kot_type != "cancel":
             d.line("  ** CANCELLED **")
 
@@ -1064,7 +1079,8 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
 def build_kot_move(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None = None) -> Doc:
     """Food already being cooked changed table: station header, ``** TABLE MOVE **``,
     ``T3 -> T5`` (double size), order number + time, the moved lines (qty, seat,
-    modifiers) and ``Deliver to T5 - do not cook again``. Never a KOT: nothing to cook."""
+    modifiers, kitchen note) and ``Deliver to T5 - do not cook again``. Never a KOT:
+    nothing to cook."""
     lay = layout or resolve_kot_layout(None)
     d = Doc(cols)
     d.spacing(20)
@@ -1101,6 +1117,8 @@ def build_kot_move(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict |
             d.line("  " + rest, size=size)
         _modifier_lines(d, row, prices=False, size=size,
                         limit=KOT_MAX_MODIFIERS, max_len=KOT_MODIFIER_MAX_LEN)
+        if lay["show_notes"]:
+            _note_lines(d, row, size=size)
     d.rule()
     d.row("Moved Qty", f"{total_qty.normalize():f}" if total_qty else "0", bold=True)
     d.text(f"Deliver to {dst} - do not cook again", align="c", bold=True)

@@ -8,6 +8,10 @@ from django.db import models
 from apps.billing.line_discounts import LineDiscountType
 from apps.core.models import TenantAwareModel
 
+# Line kitchen note ("Less spicy, No onion · for kid") — kitchen-notes.md § Line note.
+# New notes are normalised and cut to this many characters; the column stays 255.
+KITCHEN_NOTE_MAX = 80
+
 
 class Order(TenantAwareModel):
     class Status(models.TextChoices):
@@ -143,7 +147,7 @@ class OrderLine(TenantAwareModel):
     status = models.CharField(
         max_length=16, choices=Status.choices, default=Status.PENDING
     )
-    kitchen_note = models.CharField(max_length=255, blank=True, default="")
+    kitchen_note = models.CharField(max_length=255, blank=True, default="")  # ≤ KITCHEN_NOTE_MAX
     # Optional seat / guest label for split-bill (software)
     seat = models.CharField(max_length=32, blank=True, default="")
     invoice = models.ForeignKey(

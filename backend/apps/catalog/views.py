@@ -6,6 +6,12 @@ from rest_framework.response import Response
 
 from apps.audit.services import audit_request, snapshot
 from apps.catalog import selectors
+from apps.catalog.kitchen_note_services import (
+    KitchenNoteError,
+    create_kitchen_note,
+    note_category_ids,
+    update_kitchen_note,
+)
 from apps.catalog.models import Category
 from apps.catalog.modifier_services import (
     ModifierError,
@@ -29,6 +35,9 @@ from apps.catalog.serializers import (
     MenuItemUpdateSerializer,
     MenuItemVariantSerializer,
     ItemModifierGroupsSerializer,
+    KitchenNoteCreateSerializer,
+    KitchenNoteSerializer,
+    KitchenNoteUpdateSerializer,
     ModifierGroupCreateSerializer,
     ModifierGroupSerializer,
     ModifierGroupUpdateSerializer,
@@ -64,6 +73,8 @@ _VARIANT_AUDIT_FIELDS = ("name", "price", "is_active")
 # Modifier changes are audited like item price changes (modifiers.md, audit.md).
 _MOD_GROUP_AUDIT_FIELDS = ("name", "min_select", "max_select", "is_active", "sort_order")
 _MOD_OPTION_AUDIT_FIELDS = ("name", "price", "is_active", "sort_order")
+# Preset kitchen notes (kitchen-notes.md, audit.md); category_ids joined with ",".
+_KITCHEN_NOTE_AUDIT_FIELDS = ("text", "is_active", "sort_order")
 
 
 def _category_data(cat, request):
@@ -796,3 +807,110 @@ def item_modifier_groups(request, item_id):
         )
     item = selectors.get_menu_item(tenant, item_id)
     return Response(envelope(data=_item_data(item, request), request_id=rid))
+
+
+# --- preset kitchen notes (docs/v2/types/kitchen-notes.md) ------------------------------
+
+
+def _note_audit_snapshot(note) -> dict[str, str]:
+    return {
+        **snapshot(note, _KITCHEN_NOTE_AUDIT_FIELDS),
+        "category_ids": ",".join(note_category_ids(note)),
+    }
+
+
+def _note_data(tenant, note_id):
+    return KitchenNoteSerializer(selectors.get_kitchen_note(tenant, note_id)).data
+
+
+@api_view(["GET", "POST"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def kitchen_notes(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    if request.method == "GET":
+        qs = selectors.list_kitchen_notes(
+            tenant, include_inactive=_flag(request, "include_inactive")
+        )
+        return Response(envelope(data=KitchenNoteSerializer(qs, many=True).data, request_id=rid))
+
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    ser = KitchenNoteCreateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        note = create_kitchen_note(
+            tenant=tenant,
+            text=data["text"],
+            category_ids=data.get("category_ids") or [],
+            sort_order=data.get("sort_order"),
+        )
+    except KitchenNoteError as exc:
+        return _modifier_error(exc, rid)
+    payload = _note_data(tenant, note.id)
+    audit_request(
+        request,
+        action="catalog.kitchen_note.create",
+        object_type="KitchenNote",
+        object_id=note.id,
+        payload={
+            "text": note.text,
+            "category_ids": payload["category_ids"],
+            "sort_order": note.sort_order,
+            "reactivated": bool(getattr(note, "reactivated", False)),
+        },
+    )
+    return Response(envelope(data=payload, request_id=rid), status=status.HTTP_201_CREATED)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def kitchen_note_detail(request, note_id):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    note = selectors.get_kitchen_note(tenant, note_id)
+    if note is None:
+        return Response(
+            error_envelope(code="not_found", message="Kitchen note not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    before = _note_audit_snapshot(note)
+    if request.method == "DELETE":
+        fields = {"is_active": False}
+    else:
+        ser = KitchenNoteUpdateSerializer(data=request.data, partial=True)
+        ser.is_valid(raise_exception=True)
+        fields = dict(ser.validated_data)
+        if not fields:
+            return Response(
+                error_envelope(
+                    code="validation_error", message="No fields to update", request_id=rid
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+    try:
+        note = update_kitchen_note(tenant=tenant, note=note, fields=fields)
+    except KitchenNoteError as exc:
+        return _modifier_error(exc, rid)
+    audit_request(
+        request,
+        action="catalog.kitchen_note.update",
+        object_type="KitchenNote",
+        object_id=note.id,
+        payload={"text": note.text},
+        before=before,
+        after=_note_audit_snapshot(note),
+        only_if_changed=True,
+    )
+    return Response(envelope(data=_note_data(tenant, note.id), request_id=rid))

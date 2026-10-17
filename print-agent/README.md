@@ -22,7 +22,8 @@ Job kinds `bill` (GST Tax Invoice / Bill of Supply / Pre-bill, Rule 46 layout),
 80 mm = 48 columns. Modifiers (0.5.0) print as `  + Extra cheese` under the item on
 KOTs, and with their price on bills / credit notes. Table moves (0.5.0): `kot_move`
 slips (`** TABLE MOVE **`, `T3 -> T5`, the moved items, "Deliver to T5 - do not cook
-again"); only agents that ask for `kot_move` get them. UPI QR on open bills via the printer's native QR command
+again"); only agents that ask for `kot_move` get them. Kitchen notes (0.5.0) print whole
+(up to 80 chars, wrapped) as `  > Less spicy, No onion - for kid` on KOTs and move slips. UPI QR on open bills via the printer's native QR command
 (`print_qr: false` to turn off). Layout: `macos/meelmate_print/render.py`;
 contract: `docs/v2/types/print-agent.md`, `receipt.md`, `print-jobs.md`.
 

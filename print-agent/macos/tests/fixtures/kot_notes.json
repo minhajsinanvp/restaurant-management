@@ -1,0 +1,43 @@
+{
+ "kind": "kot",
+ "payload": {
+  "lines": [
+   {
+    "name": "Dosa (Masala)",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "modifiers": [
+     "Mild spice"
+    ],
+    "kitchen_note": "Less spicy, No onion · for kid"
+   },
+   {
+    "name": "Chicken Biryani",
+    "seat": "B",
+    "quantity": "2",
+    "cancelled": false,
+    "modifiers": [],
+    "kitchen_note": "No coconut, Extra spicy, Parcel · pack the raita and salad separately pls"
+   },
+   {
+    "name": "Chicken Biryani",
+    "seat": "",
+    "quantity": "1",
+    "cancelled": false,
+    "modifiers": [],
+    "kitchen_note": ""
+   }
+  ],
+  "reason": "",
+  "kot_seq": 1,
+  "sent_at": "2026-10-17T07:25:10.323226+00:00",
+  "is_addon": false,
+  "kot_type": "new",
+  "table_label": "T4",
+  "order_number": "ORD-0085",
+  "station_code": "",
+  "station_name": "",
+  "sent_at_local": "12:55 PM"
+ }
+}

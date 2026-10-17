@@ -5,7 +5,8 @@
 Fixtures in tests/fixtures/ are real payloads from the democafe dev shop
 (billing.receipt.build_receipt, fiscal credit note, cashdesk Z snapshot, KOT enqueue,
 table move slips from orders.table_moves, item discounts / complimentary bills and the
-Z report with their totals — generated in a rolled-back transaction).
+Z report with their totals, a KOT with long kitchen notes — generated in a rolled-back
+transaction).
 """
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ ALL = [
     "bill_gst", "bill_igst", "bill_composition", "bill_duplicate", "bill_prebill",
     "credit_note", "z_report", "kot_new", "kot_addon", "kot_cancel", "kot_bar",
     "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
-    "bill_line_discounts", "bill_no_charge", "z_report_discounts",
+    "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -450,6 +451,97 @@ class ModifierTests(unittest.TestCase):
         self.assertNotIn("  + ", text(j))
         j["payload"]["lines"][0]["modifiers"] = ["", None, "Egg"]
         self.assertEqual(text(j).count("  + "), 1)
+
+
+class KitchenNoteTests(unittest.TestCase):
+    """Agent 0.5.0 — kitchen-notes.md: notes up to 80 chars, wrapped, '  > ' prefix."""
+
+    NOTE_80 = "Less spicy, No onion, No coconut, Extra spicy · for the kid at the window seat 2"
+
+    def _note_rows(self, out: str) -> list[str]:
+        lines = out.splitlines()
+        i = next(n for n, ln in enumerate(lines) if ln.startswith("  > "))
+        rows = [lines[i]]
+        for ln in lines[i + 1:]:
+            if not ln.startswith("    "):
+                break
+            rows.append(ln)
+        return rows
+
+    def test_real_payload_wraps_under_the_item(self):
+        narrow = text(job("kot_notes")).splitlines()
+        i = next(n for n, ln in enumerate(narrow) if ln.startswith("1 Dosa (Masala)"))
+        self.assertEqual(narrow[i + 1:i + 4], [
+            "  + Mild spice", "  > Less spicy, No onion - for", "    kid",  # "·" -> "-" (ASCII)
+        ])
+        j = next(n for n, ln in enumerate(narrow) if ln.startswith("2 Chicken Biryani [B]"))
+        self.assertEqual(narrow[j + 1:j + 4], [
+            "  > No coconut, Extra spicy,", "    Parcel - pack the raita and", "    salad separately pls",
+        ])
+        k = next(n for n, ln in enumerate(narrow) if ln.startswith("3 Chicken Biryani"))
+        self.assertTrue(narrow[k + 1].startswith("----"))  # no note -> nothing printed
+        wide = text(job("kot_notes"), cols=COLS_80)
+        self.assertIn("  > Less spicy, No onion - for kid\n", wide)
+
+    def test_80_chars_print_whole_and_fit(self):
+        j = copy.deepcopy(job("kot_new"))
+        j["payload"]["lines"][0]["kitchen_note"] = self.NOTE_80
+        for cols in (COLS_58, COLS_80):
+            with self.subTest(cols=cols):
+                doc = build_job(j, cols=cols)
+                assert_fits(self, doc)
+                rows = self._note_rows(to_text(doc))
+                self.assertGreater(len(rows), 1)  # wrapped
+                joined = " ".join(r[4:] for r in rows)
+                self.assertEqual(joined, self.NOTE_80.replace("·", "-"))  # nothing cut at 40
+
+    def test_longer_than_80_is_cut_and_old_40_cut_is_gone(self):
+        j = copy.deepcopy(job("kot_new"))
+        j["payload"]["lines"][0]["kitchen_note"] = "a" * 60 + "b" * 20 + "CUT"
+        out = text(j, cols=COLS_80)
+        joined = "".join(r[4:] for r in self._note_rows(out))
+        self.assertEqual(joined, "a" * 60 + "b" * 20)
+        self.assertNotIn("CUT", out)
+        # transliteration expands after the 80-char cut, never loses the end of the note
+        j["payload"]["lines"][0]["kitchen_note"] = "Rs" + "₹" * 77 + "!"
+        joined = "".join(r[4:] for r in self._note_rows(text(j, cols=COLS_80)))
+        self.assertTrue(joined.endswith("Rs.!"))
+
+    def test_note_follows_big_items_and_show_notes(self):
+        j = copy.deepcopy(job("kot_notes"))
+        doc = build_kot(j["payload"], cols=COLS_58, layout=resolve_kot_layout({"default": {"big_items": True}}))
+        notes = [op for op in doc.ops if op[0] == "text" and op[1].startswith(("  > ", "    "))]
+        self.assertTrue(notes)
+        self.assertTrue(all(op[4] == "tall" and not op[3] for op in notes))  # tall, not bold
+        assert_fits(self, doc)
+        hidden = build_kot(j["payload"], cols=COLS_58, layout=resolve_kot_layout({"default": {"show_notes": False}}))
+        self.assertNotIn("  > ", to_text(hidden))
+        self.assertIn("  + Mild spice", to_text(hidden))
+
+    def test_cancel_and_move_slips_print_the_note(self):
+        j = copy.deepcopy(job("kot_cancel"))
+        j["payload"]["lines"][0]["kitchen_note"] = "No onion"
+        self.assertIn("  > No onion", text(j))
+        m = copy.deepcopy(job("kot_move"))
+        m["payload"]["lines"][0]["kitchen_note"] = self.NOTE_80
+        for cols in (COLS_58, COLS_80):
+            doc = build_job(m, cols=cols)
+            assert_fits(self, doc)
+            joined = " ".join(r[4:] for r in self._note_rows(to_text(doc)))
+            self.assertEqual(joined, self.NOTE_80.replace("·", "-"))
+        layout = {"default": {"show_notes": False}}
+        self.assertNotIn("  > ", to_text(build_job(m, kot_layout=layout)))
+        # move payloads from servers without the key print as before
+        self.assertNotIn("  > ", text(job("kot_move")))
+
+    def test_odd_values(self):
+        j = copy.deepcopy(job("kot_new"))
+        for value in (None, "", "   ", "\n\t"):
+            j["payload"]["lines"][0]["kitchen_note"] = value
+            with self.subTest(value=value):
+                self.assertNotIn("  > ", text(j))
+        del j["payload"]["lines"][0]["kitchen_note"]
+        self.assertNotIn("  > ", text(j))
 
 
 class LineDiscountTests(unittest.TestCase):

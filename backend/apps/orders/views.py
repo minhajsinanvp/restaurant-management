@@ -16,6 +16,7 @@ from apps.orders.serializers import (
     BillOrderSerializer,
     KdsOrderSerializer,
     LineDiscountSerializer,
+    LineNoteSerializer,
     LineQuantitySerializer,
     LineSeatSerializer,
     LineStatusSerializer,
@@ -38,6 +39,7 @@ from apps.orders.services import (
     create_order,
     send_to_kitchen,
     set_line_discount,
+    set_line_kitchen_note,
     set_line_quantity,
     line_qty_change_needs_approval,
     set_line_seat,
@@ -434,6 +436,36 @@ def line_seat(request, line_id):
             error_envelope(code="order_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
+    order = selectors.get_order(tenant, line.order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def line_note(request, line_id):
+    """Edit the kitchen note of a pending line (kitchen-notes.md). Queued offline like the
+    other pending-line edits (outbox kind ``order.line_note``); not audited."""
+    rid = getattr(request, "request_id", None)
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    line = selectors.get_line(tenant, line_id)
+    if line is None:
+        return Response(
+            error_envelope(code="not_found", message="Order line not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    data, err = _move_input(request, LineNoteSerializer, rid)
+    if err:
+        return err
+    try:
+        line = set_line_kitchen_note(tenant=tenant, line=line, kitchen_note=data["kitchen_note"])
+    except ValueError as exc:
+        return _move_error(str(exc), rid)
     order = selectors.get_order(tenant, line.order_id)
     return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
 

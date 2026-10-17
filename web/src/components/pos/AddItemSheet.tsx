@@ -2,8 +2,16 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { KitchenNotePicker } from "@/components/pos/KitchenNotePicker";
 import { ModifierPicker } from "@/components/pos/ModifierPicker";
 import { addMoney, moneyUnits, multiplyMoney } from "@/lib/money";
+import {
+  buildKitchenNote,
+  EMPTY_KITCHEN_NOTE_DRAFT,
+  kitchenNoteProblem,
+  presetsForItem,
+  type KitchenNoteDraft,
+} from "@/lib/pos/kitchenNotes";
 import {
   isRequiredGroup,
   itemModifierGroups,
@@ -12,18 +20,30 @@ import {
   validateSelection,
   type ModifierSelection,
 } from "@/lib/pos/modifiers";
-import type { MenuItem } from "@/lib/pos/types";
+import type { KitchenNote, MenuItem } from "@/lib/pos/types";
 import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
 import { DIALOG_PRIMARY_ATTR, useDialog } from "@/lib/useDialog";
 
 /** Quantity key for a plain / one-size item (multi-size items key by variant id). */
 export const SINGLE_QTY_KEY = "_";
 
+/** Typing target: number / +/− keys belong to the field, not the quantity shortcut. */
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.tagName === "TEXTAREA") return true;
+  return (
+    target instanceof HTMLInputElement &&
+    !["button", "checkbox", "radio", "submit", "reset", "file"].includes(target.type)
+  );
+}
+
 /**
- * Add-item sheet: modifier groups (if the item has any), then a qty stepper (+ quick 1–6
- * chips) for plain items, or a stepper per size. The chosen modifiers apply to every size.
- * Keyboard: Enter adds (also from a modifier chip) once every required group is picked,
- * Esc cancels, 1–9 set the quantity and +/− change it (plain items), arrows/Space pick chips.
+ * Add-item sheet: modifier groups (if the item has any), the kitchen note (preset chips +
+ * free text, kitchen-notes.md), then a qty stepper (+ quick 1–6 chips) for plain items, or a
+ * stepper per size. The chosen modifiers and the note apply to every size.
+ * Keyboard: Enter adds (also from a modifier chip or the note field) once every required
+ * group is picked, Esc cancels, 1–9 set the quantity and +/− change it (plain items, not
+ * while typing in the note field), arrows/Space pick chips.
  */
 export function AddItemSheet({
   item,
@@ -31,6 +51,7 @@ export function AddItemSheet({
   busy,
   money,
   error,
+  kitchenNotes,
   onSetQty,
   onConfirm,
   onCancel,
@@ -41,9 +62,17 @@ export function AddItemSheet({
   money: (v: string | number | null | undefined) => string;
   /** Last add error (e.g. the API rejected a stale modifier) — shown inside the sheet. */
   error?: string | null;
+  /**
+   * Every preset kitchen note (the sheet picks this item's). null / missing = older API →
+   * no Kitchen note section; [] = free text only.
+   */
+  kitchenNotes?: readonly KitchenNote[] | null;
   onSetQty: (key: string, qty: number) => void;
-  /** Called with `modifier_option_ids` in server order ([] when the item has none). */
-  onConfirm: (modifierOptionIds: string[]) => void;
+  /**
+   * Called with `modifier_option_ids` in server order ([] when the item has none) and the
+   * kitchen note (`preset1, preset2 · free text`; "" when none).
+   */
+  onConfirm: (modifierOptionIds: string[], kitchenNote: string) => void;
   onCancel: () => void;
 }) {
   const titleId = useId();
@@ -60,6 +89,12 @@ export function AddItemSheet({
   const extra = useMemo(() => modifiersTotal(groups, selection), [groups, selection]);
   const extraPriced = moneyUnits(extra) > 0;
 
+  const showNotes = Array.isArray(kitchenNotes);
+  const notePresets = useMemo(() => presetsForItem(kitchenNotes, item), [kitchenNotes, item]);
+  const [noteDraft, setNoteDraft] = useState<KitchenNoteDraft>(EMPTY_KITCHEN_NOTE_DRAFT);
+  const kitchenNote = showNotes ? buildKitchenNote(noteDraft.picked, noteDraft.text) : "";
+  const noteProblem = showNotes ? kitchenNoteProblem(kitchenNote) : null;
+
   // Initial focus (read once by useDialog): the first required group when there is one,
   // so arrows pick straight away; otherwise the first size stepper / the Add button.
   const [focusGroupId] = useState(() => groups.find(isRequiredGroup)?.id ?? null);
@@ -73,9 +108,13 @@ export function AddItemSheet({
   const total = multi
     ? item.variants.reduce((sum, v) => sum + (qtys[v.id] ?? 0), 0)
     : qtys[SINGLE_QTY_KEY] ?? 0;
-  const canAdd = !busy && total >= 1 && check.valid;
-  // Top-down like the sheet: modifier groups first, then sizes.
-  const reason = busy ? null : check.message ?? (multi && total < 1 ? "Set quantity on at least one size" : null);
+  const canAdd = !busy && total >= 1 && check.valid && !noteProblem;
+  // Top-down like the sheet: modifier groups first, then the note, then sizes.
+  const reason = busy
+    ? null
+    : check.message ?? noteProblem ?? (multi && total < 1 ? "Set quantity on at least one size" : null);
+  // Without modifier groups the old sheet shows no reason line — except for a note too long.
+  const showReason = Boolean(reason) && (groups.length > 0 || reason === noteProblem);
 
   const singlePrice = item.variants.length === 1 ? item.variants[0].price : item.base_price;
   const unitPrice = addMoney(singlePrice, extra);
@@ -83,8 +122,9 @@ export function AddItemSheet({
     ? addMoney(...item.variants.map((v) => multiplyMoney(addMoney(v.price, extra), qtys[v.id] ?? 0)))
     : multiplyMoney(unitPrice, single);
 
-  // Number keys for fast counter entry (plain items only; no text fields in this sheet), and
-  // Enter on a modifier chip (native radios/checkboxes ignore Enter; useDialog skips them).
+  // Number keys for fast counter entry (plain items only; not while typing in the note
+  // field), and Enter on a modifier chip (native radios/checkboxes ignore Enter; useDialog
+  // skips them).
   const keyState = useRef({ multi, single, busy, onSetQty });
   useEffect(() => {
     keyState.current = { multi, single, busy, onSetQty };
@@ -106,7 +146,7 @@ export function AddItemSheet({
         if (primary && !primary.disabled) primary.click();
         return;
       }
-      if (st.multi) return;
+      if (st.multi || isTextEntry(target)) return;
       if (/^[1-9]$/.test(e.key)) {
         e.preventDefault();
         st.onSetQty(SINGLE_QTY_KEY, Number(e.key));
@@ -156,6 +196,9 @@ export function AddItemSheet({
           firstInputRef={firstChipRef}
           onChange={setSelection}
         />
+        {showNotes ? (
+          <KitchenNotePicker presets={notePresets} draft={noteDraft} disabled={busy} onChange={setNoteDraft} />
+        ) : null}
         {multi ? (
           <div className="variant-choices">
             {item.variants.map((v, idx) => {
@@ -243,7 +286,7 @@ export function AddItemSheet({
             </div>
           </>
         )}
-        <div className={groups.length ? "add-sheet-footer is-sticky" : "add-sheet-footer"}>
+        <div className={groups.length || showNotes ? "add-sheet-footer is-sticky" : "add-sheet-footer"}>
           {groups.length ? (
             <p className="add-sheet-preview" aria-live="polite">
               {multi ? (
@@ -262,7 +305,7 @@ export function AddItemSheet({
               {error}
             </div>
           ) : null}
-          {reason && groups.length ? (
+          {showReason ? (
             <p id={reasonId} className="add-sheet-reason" role="status">
               {reason}
             </p>
@@ -277,8 +320,8 @@ export function AddItemSheet({
               className="btn btn-primary"
               style={{ flex: 1 }}
               disabled={!canAdd}
-              aria-describedby={reason && groups.length ? reasonId : undefined}
-              onClick={() => onConfirm(orderedOptionIds(groups, selection))}
+              aria-describedby={showReason ? reasonId : undefined}
+              onClick={() => onConfirm(orderedOptionIds(groups, selection), kitchenNote)}
               data-dialog-primary
             >
               Add{total > 0 ? ` ${total}×` : ""}

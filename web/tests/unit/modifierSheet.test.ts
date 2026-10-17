@@ -133,7 +133,7 @@ describe("AddItemSheet with modifiers", () => {
     // Enter on a chip adds once valid; ids follow group then option order, not tap order.
     key(input("o-hot"), "Enter");
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm).toHaveBeenLastCalledWith(["o-hot", "o-cheese", "o-egg"]);
+    expect(onConfirm).toHaveBeenLastCalledWith(["o-hot", "o-cheese", "o-egg"], "");
   });
 
   it("disables the remaining multi chips at max and re-enables on untick", () => {
@@ -182,7 +182,7 @@ describe("AddItemSheet with modifiers", () => {
     expect(document.querySelector(".add-sheet-preview strong")?.textContent).toBe(money("710.00"));
     expect(document.querySelector(".variant-qty-row strong")?.textContent).toContain(money("170.00"));
     click(addButton());
-    expect(onConfirm).toHaveBeenLastCalledWith(["o-mild", "o-cheese"]);
+    expect(onConfirm).toHaveBeenLastCalledWith(["o-mild", "o-cheese"], "");
   });
 
   it("an item without modifier groups keeps the old sheet and adds with []", () => {
@@ -193,7 +193,7 @@ describe("AddItemSheet with modifiers", () => {
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     act(() => dialog.focus());
     key(dialog, "Enter");
-    expect(onConfirm).toHaveBeenLastCalledWith([]);
+    expect(onConfirm).toHaveBeenLastCalledWith([], "");
   });
 
   it("shows the API error inside the sheet", () => {

@@ -24,6 +24,7 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `invoice.close` | billing/controls.py | number, total, tax_amount, discount_amount |
 | `catalog.item.update` / `catalog.variant.update` | catalog views | before/after of price, name, active, tax profile, category |
 | `catalog.modifier.group.create` / `.group.update` / `.option.create` / `.option.update` / `catalog.modifier.item_groups` | catalog views (modifiers.md) | create: name, limits / price, reactivated; update + DELETE: before/after of name, min/max, price, active, sort; item_groups: before/after `group_ids` |
+| `catalog.kitchen_note.create` / `catalog.kitchen_note.update` | catalog views (kitchen-notes.md) | create: text, category_ids, sort_order, reactivated; update + DELETE: before/after of text, is_active, sort_order, category_ids (comma-joined); no row when nothing changed. Line note edits (`POST /orders/lines/<id>/note/`) are not audited |
 | `stock.adjust` / `stock.waste` | inventory views | kind, qty_delta / qty, reason, before/after qty_on_hand |
 | `staff.create` / `staff.activate` / `staff.deactivate` / `staff.password_reset` | staff views | login_name, role |
 | `tax_profile.create` / `.update` / `.set_default` | tax views | before/after |

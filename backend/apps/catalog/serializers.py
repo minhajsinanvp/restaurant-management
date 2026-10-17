@@ -5,11 +5,13 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from apps.catalog.models import (
+    KITCHEN_NOTE_TEXT_MAX,
     MODIFIER_MAX_GROUPS_PER_ITEM,
     MODIFIER_MAX_OPTIONS_PER_GROUP,
     MODIFIER_MAX_SELECT,
     MODIFIER_NAME_MAX,
     Category,
+    KitchenNote,
     MenuItem,
     MenuItemVariant,
     ModifierGroup,
@@ -307,3 +309,68 @@ class ItemModifierGroupsSerializer(serializers.Serializer):
     group_ids = serializers.ListField(
         child=serializers.UUIDField(), allow_empty=True, max_length=MODIFIER_MAX_GROUPS_PER_ITEM
     )
+
+
+# --- preset kitchen notes (kitchen-notes.md) -------------------------------------------
+
+# Input bounds only; the service normalises whitespace, then enforces 30 chars / 40 presets.
+_NOTE_TEXT_INPUT_MAX = KITCHEN_NOTE_TEXT_MAX * 4
+_NOTE_MAX_CATEGORY_IDS = 200
+_SORT_ORDER_MAX = 1_000_000
+
+
+class KitchenNoteSerializer(serializers.ModelSerializer):
+    tenant_id = serializers.UUIDField(read_only=True)
+    category_ids = serializers.SerializerMethodField()
+
+    class Meta:
+        model = KitchenNote
+        fields = (
+            "id",
+            "tenant_id",
+            "text",
+            "category_ids",
+            "sort_order",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_category_ids(self, obj: KitchenNote) -> list[str]:
+        """Linked categories in category display order; [] = offered on every item."""
+        links = getattr(obj, "listed_category_links", None)
+        if links is None:
+            from apps.catalog.kitchen_note_services import note_category_ids
+
+            return note_category_ids(obj)
+        return [str(link.category_id) for link in links]
+
+
+class KitchenNoteCreateSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=_NOTE_TEXT_INPUT_MAX)
+    category_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        default=list,
+        allow_empty=True,
+        max_length=_NOTE_MAX_CATEGORY_IDS,
+    )
+    # Omitted → after the shop's active presets.
+    sort_order = serializers.IntegerField(
+        required=False, min_value=0, max_value=_SORT_ORDER_MAX
+    )
+
+
+class KitchenNoteUpdateSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=_NOTE_TEXT_INPUT_MAX, required=False)
+    category_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        allow_empty=True,
+        max_length=_NOTE_MAX_CATEGORY_IDS,
+    )
+    sort_order = serializers.IntegerField(
+        required=False, min_value=0, max_value=_SORT_ORDER_MAX
+    )
+    is_active = serializers.BooleanField(required=False)

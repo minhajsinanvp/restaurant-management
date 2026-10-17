@@ -174,6 +174,8 @@ class RepresentativeIsolationTests(_TwoShops):
         ("post", "/api/v1/catalog/categories/"),
         ("get", "/api/v1/catalog/modifier-groups/"),
         ("post", "/api/v1/catalog/modifier-groups/"),
+        ("get", "/api/v1/catalog/kitchen-notes/"),
+        ("post", "/api/v1/catalog/kitchen-notes/"),
         ("get", "/api/v1/tables/"),
         ("get", "/api/v1/tables/reservations/"),
         ("get", "/api/v1/reporting/day/"),

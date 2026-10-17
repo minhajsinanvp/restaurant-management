@@ -10,6 +10,10 @@
   --prep: #e6b422;
   --ready: #3ecf8e;
   --danger: #e4572e;
+  /* Kitchen notes: sky blue — apart from the yellow modifier rule and the red alerts. */
+  --note: #9ad8ff;
+  --note-bg: rgba(154, 216, 255, 0.1);
+  --note-edge: rgba(154, 216, 255, 0.5);
   --shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
 }
 
@@ -148,9 +152,29 @@ button {
   font-size: 1.05rem;
 }
 
+/* Kitchen note (kitchen-notes.md § Kitchen): italic callout with a note icon, readable from
+   the pass and never mistaken for a modifier (those hang off a solid yellow rule). */
 .line .note {
-  color: var(--danger);
-  font-size: 0.85rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px dashed var(--note-edge);
+  border-radius: 6px;
+  background: var(--note-bg);
+  color: var(--note);
+  font-size: 1.1rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.line .note-mark {
+  flex: 0 0 auto;
+  width: 1.15em;
+  height: 1.15em;
+  margin-top: 0.1em;
 }
 
 /* Modifiers (modifiers.md § Kitchen): one per row under the dish, readable from the pass. */

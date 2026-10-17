@@ -7,6 +7,8 @@ from django.db.models import Prefetch
 
 from apps.catalog.models import (
     Category,
+    KitchenNote,
+    KitchenNoteCategory,
     MenuItem,
     MenuItemModifierGroup,
     MenuItemVariant,
@@ -125,5 +127,38 @@ def get_modifier_option(tenant: Tenant, option_id: UUID) -> ModifierOption | Non
         ModifierOption.objects.for_tenant(tenant)
         .select_related("group")
         .filter(pk=option_id)
+        .first()
+    )
+
+
+# --- preset kitchen notes (kitchen-notes.md) -------------------------------------------
+
+
+def _note_category_links_prefetch():
+    """Category links in category display order as ``note.listed_category_links``."""
+    return Prefetch(
+        "category_links",
+        queryset=KitchenNoteCategory.objects.order_by(
+            "category__sort_order", "category__name", "category_id"
+        ),
+        to_attr="listed_category_links",
+    )
+
+
+def list_kitchen_notes(tenant: Tenant, *, include_inactive: bool = False):
+    """Active presets (sort_order, then text); every preset with ``include_inactive``."""
+    qs = KitchenNote.objects.for_tenant(tenant)
+    if not include_inactive:
+        qs = qs.filter(is_active=True)
+    return qs.prefetch_related(_note_category_links_prefetch()).order_by(
+        "sort_order", "text", "id"
+    )
+
+
+def get_kitchen_note(tenant: Tenant, note_id: UUID) -> KitchenNote | None:
+    return (
+        KitchenNote.objects.for_tenant(tenant)
+        .prefetch_related(_note_category_links_prefetch())
+        .filter(pk=note_id)
         .first()
     )

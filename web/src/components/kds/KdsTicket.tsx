@@ -6,7 +6,9 @@ import { kdsStatusLabel, nextKdsStatus, recallKdsStatus } from "@/lib/ui/kdsFlow
 
 /**
  * One kitchen ticket card. Lines only offer forward bumps; managers also get Recall.
- * Modifiers sit under the dish, one per row, big enough to read across the kitchen.
+ * Modifiers sit under the dish, one per row, big enough to read across the kitchen; the
+ * kitchen note (kitchen-notes.md) follows in its own italic callout with a note icon, so it
+ * never reads as another modifier.
  */
 export function KdsTicket({
   order,
@@ -71,7 +73,29 @@ export function KdsTicket({
                 ))}
               </ul>
             ) : null}
-            {line.kitchen_note ? <div className="note">{line.kitchen_note}</div> : null}
+            {line.kitchen_note?.trim() ? (
+              <div className="note">
+                <svg
+                  className="note-mark"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  <line x1="8" y1="9" x2="16" y2="9" />
+                  <line x1="8" y1="13" x2="13" y2="13" />
+                </svg>
+                <span>
+                  <span className="sr-only">Kitchen note: </span>
+                  {line.kitchen_note.trim()}
+                </span>
+              </div>
+            ) : null}
             {nxt || back ? (
               <div className="line-actions">
                 {back ? (

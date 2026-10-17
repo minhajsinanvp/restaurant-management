@@ -111,8 +111,10 @@ class OrderLineCreateSerializer(serializers.Serializer):
     menu_item_id = serializers.UUIDField()
     variant_id = serializers.UUIDField(required=False, allow_null=True)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, default=1)
+    # Normalised (trim + collapse spaces) and cut at 80 in add_order_line (kitchen-notes.md);
+    # 255 (the column) only bounds the raw input.
     kitchen_note = serializers.CharField(
-        required=False, allow_blank=True, default="", max_length=40
+        required=False, allow_blank=True, default="", max_length=255
     )
     seat = serializers.CharField(required=False, allow_blank=True, default="")
     # modifiers.md § Ordering — validated against the item's groups in add_order_line.
@@ -127,6 +129,20 @@ class LineStatusSerializer(serializers.Serializer):
 
 class LineSeatSerializer(serializers.Serializer):
     seat = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class LineNoteSerializer(serializers.Serializer):
+    """``POST /orders/lines/<id>/note/`` (kitchen-notes.md). ``""`` clears the note."""
+
+    kitchen_note = serializers.CharField(
+        allow_blank=True,
+        max_length=255,  # raw input bound; the service normalises and cuts at 80
+        error_messages={
+            "required": "Send kitchen_note (an empty note clears it).",
+            "null": "Send kitchen_note (an empty note clears it).",
+            "max_length": "Kitchen note is too long.",
+        },
+    )
 
 
 class LineQuantitySerializer(serializers.Serializer):

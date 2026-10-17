@@ -12,6 +12,7 @@ import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChar
 import { BillSummary, TicketSubtotal } from "@/components/pos/BillSummary";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
@@ -31,6 +32,7 @@ import {
   canAdjustLine,
   LINE_DISCOUNT_OFFLINE_MESSAGE,
 } from "@/lib/pos/lineDiscounts";
+import { withLineKitchenNote } from "@/lib/pos/kitchenNotes";
 import { categorySampleUrl, resolveMediaUrl } from "@/lib/pos/mediaUrl";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import {
@@ -55,6 +57,7 @@ import { isManagerRole } from "@/lib/roles";
 import type {
   CatalogCategory,
   Invoice,
+  KitchenNote,
   MenuItem,
   Order,
 } from "@/lib/pos/types";
@@ -122,6 +125,10 @@ export default function TicketPage() {
   const [moveOpen, setMoveOpen] = useState(false);
   /** Line whose Discount / NC sheet is open (line-discounts.md); online only. */
   const [discountLineId, setDiscountLineId] = useState<string | null>(null);
+  /** Kitchen-note presets (kitchen-notes.md); null = older API / never fetched → no notes UI. */
+  const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(null);
+  /** Pending line whose kitchen-note sheet is open (queued offline like qty changes). */
+  const [noteLineId, setNoteLineId] = useState<string | null>(null);
   /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
   const [qtyCut, setQtyCut] = useState<
     { id: string; name: string; from: number; to: number } | null
@@ -165,7 +172,7 @@ export default function TicketPage() {
   const load = useCallback(async () => {
     if (!orderId) return;
     try {
-      const [o, items, cats, me] = await Promise.all([
+      const [o, items, cats, me, notes] = await Promise.all([
         api<Order>(`/orders/${orderId}/`),
         api<MenuItem[]>("/catalog/items/"),
         api<CatalogCategory[]>("/catalog/categories/").catch(
@@ -174,6 +181,8 @@ export default function TicketPage() {
         api<{ waiters_can_bill?: boolean }>("/tenant/me/").catch(() => ({
           waiters_can_bill: true,
         })),
+        // Older API (404) or a hiccup → fall back to the cached presets below.
+        api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
       ]);
       setWaitersCanBill(me.waiters_can_bill !== false);
       setOrder(o);
@@ -215,7 +224,9 @@ export default function TicketPage() {
         setPayAmount("");
       }
       const cached = await loadCache();
-      await saveCache(items, cached?.floor || []);
+      const presets = Array.isArray(notes) ? notes : undefined;
+      await saveCache(items, cached?.floor || [], presets);
+      setKitchenNotes(presets ?? cached?.kitchen_notes ?? null);
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -225,6 +236,7 @@ export default function TicketPage() {
       const cached = await loadCache();
       if (cached?.menu_items?.length) {
         setMenu(cached.menu_items);
+        setKitchenNotes((prev) => prev ?? cached.kitchen_notes);
         setError("Offline — menu from cache; ticket needs reconnect to refresh");
         return;
       }
@@ -356,6 +368,8 @@ export default function TicketPage() {
     !!order && roleCanBill && canAdjustLine(line, { orderActive: isOrderActive(order.status), openInvoiceId });
   const discountLine =
     discountLineId && order ? order.lines.find((l) => l.id === discountLineId && canDiscountLine(l)) ?? null : null;
+  // Kept open if a refresh fires the line meanwhile: the server then says why it can't change.
+  const noteLine = noteLineId && order && !closed ? order.lines.find((l) => l.id === noteLineId) ?? null : null;
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
   const seatOptions = useMemo(() => {
@@ -392,7 +406,7 @@ export default function TicketPage() {
     setPickQtys((prev) => ({ ...prev, [key]: qty }));
   }
 
-  async function confirmAdd(modifierOptionIds: string[] = []) {
+  async function confirmAdd(modifierOptionIds: string[] = [], kitchenNote = "") {
     if (!pickItem || !order) return;
     const item = pickItem;
 
@@ -438,8 +452,10 @@ export default function TicketPage() {
             variant_id: entry.variant?.id ?? null,
             quantity: String(entry.qty),
             seat: seatPick,
-            // Same modifiers on every size added from this sheet (modifiers.md § POS UI).
+            // Same modifiers and note on every size added from this sheet (modifiers.md,
+            // kitchen-notes.md § POS UI); the note only when there is one.
             ...(modifierOptionIds.length ? { modifier_option_ids: modifierOptionIds } : {}),
+            ...(kitchenNote ? { kitchen_note: kitchenNote } : {}),
           },
           kind: "order.add_line",
         });
@@ -1045,6 +1061,14 @@ export default function TicketPage() {
     setDiscountLineId(lineId);
   }
 
+  function onKitchenNoteDone(saved: KitchenNoteSaved) {
+    changeSeq.current += 1; // drop a background refresh that started before the change
+    setNoteLineId(null);
+    if (saved.kind === "saved") setOrder(saved.order);
+    else setOrder((prev) => (prev ? withLineKitchenNote(prev, saved.lineId, saved.kitchenNote) : prev));
+    setNote(saved.message);
+  }
+
   async function onLineDiscountDone(o: Order, message: string) {
     changeSeq.current += 1; // drop a background refresh that started before the change
     const lineId = discountLineId;
@@ -1514,12 +1538,14 @@ export default function TicketPage() {
                     canChangeQty={canVoid && !invoiceOpen}
                     canVoid={canVoid}
                     canDiscount={canDiscountLine(line)}
+                    canEditNote={kitchenNotes !== null && !closed && line.status === "pending"}
                     busy={busy}
                     money={money}
                     onToggle={() => toggleLine(line.id)}
                     onQty={(next) => void changeLineQty(line.id, next)}
                     onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
                     onDiscount={() => openDiscountSheet(line.id)}
+                    onEditNote={() => setNoteLineId(line.id)}
                   />
                 );
               })}
@@ -1794,8 +1820,9 @@ export default function TicketPage() {
           busy={busy}
           money={money}
           error={error}
+          kitchenNotes={kitchenNotes}
           onSetQty={setVariantQty}
-          onConfirm={(modifierIds) => void confirmAdd(modifierIds)}
+          onConfirm={(modifierIds, kitchenNote) => void confirmAdd(modifierIds, kitchenNote)}
           onCancel={closeAddSheet}
         />
       ) : null}
@@ -1865,6 +1892,16 @@ export default function TicketPage() {
           selfApproves={isManagerRole(session.user?.role)}
           onClose={() => setDiscountLineId(null)}
           onDone={(o, message) => void onLineDiscountDone(o, message)}
+        />
+      ) : null}
+      {noteLine && order ? (
+        <KitchenNoteSheet
+          line={noteLine}
+          orderId={order.id}
+          kitchenNotes={kitchenNotes}
+          menuItem={menu.find((m) => m.id === noteLine.menu_item) ?? null}
+          onClose={() => setNoteLineId(null)}
+          onDone={onKitchenNoteDone}
         />
       ) : null}
       {moveOpen && order && canMove ? (

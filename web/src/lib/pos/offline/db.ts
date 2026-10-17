@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 
-import type { FloorRow, MenuItem } from "@/lib/pos/types";
+import type { FloorRow, KitchenNote, MenuItem } from "@/lib/pos/types";
 
 export type OutboxStatus = "pending" | "syncing" | "done" | "error";
 
@@ -47,6 +47,8 @@ export type CacheMeta = {
   id: string;
   menu_items: MenuItem[];
   floor: FloorRow[];
+  /** Kitchen-note presets fetched with the menu (not indexed → no schema bump). */
+  kitchen_notes?: KitchenNote[];
   cached_at: string;
 };
 

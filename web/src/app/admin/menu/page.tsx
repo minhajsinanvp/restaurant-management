@@ -10,8 +10,10 @@ import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsField";
+import { KitchenNotesPanel } from "@/components/admin/KitchenNotesPanel";
 import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
+import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
@@ -24,7 +26,7 @@ import { stationCodeOptions, type PrintStation } from "@/lib/printing";
 const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "Large"];
 const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
 
-type MenuTab = "items" | "categories" | "variants" | "modifiers";
+type MenuTab = "items" | "categories" | "variants" | "modifiers" | "notes";
 
 function loadStoredVariantNames(): string[] {
   if (typeof window === "undefined") return [];
@@ -99,6 +101,8 @@ export default function MenuPage() {
     [modifiers.groups],
   );
   const canEditMenu = isManagerRole(session.user?.role);
+  // Preset kitchen notes (kitchen-notes.md § Admin UI).
+  const kitchenNotes = useKitchenNotes(session.ready && Boolean(session.token));
 
   const [variantItemId, setVariantItemId] = useState("");
   const [variantName, setVariantName] = useState("");
@@ -500,6 +504,7 @@ export default function MenuPage() {
           { id: "categories", label: "Categories", count: categories.length },
           { id: "variants", label: "Variants", count: variantNameOptions.length },
           { id: "modifiers", label: "Modifiers", count: activeModifierGroups.length },
+          { id: "notes", label: "Kitchen notes", count: activeKitchenNoteCount(kitchenNotes.notes) },
         ]}
       />
       <div className="admin-menu-workspace" data-menu-tab={menuTab}>
@@ -865,6 +870,16 @@ export default function MenuPage() {
             onChanged={async () => {
               await Promise.all([modifiers.reload(), load()]);
             }}
+          />
+        ) : null}
+        {menuTab === "notes" ? (
+          <KitchenNotesPanel
+            notes={kitchenNotes.notes}
+            loadError={kitchenNotes.error}
+            categories={categories}
+            canEdit={canEditMenu}
+            onReload={() => void kitchenNotes.reload()}
+            onChanged={kitchenNotes.reload}
           />
         ) : null}
       </div>

@@ -177,7 +177,7 @@ Clarifications from the implementation; no change to the shapes above.
 ## Out of this slice (next)
 
 - Recipe/stock deduction per option (`ModifierOption` → stock item + qty)
-- Preset kitchen notes (tap chips → `kitchen_note`) — POS doesn't send `kitchen_note` yet
+- Preset kitchen notes (tap chips → `kitchen_note`) — shipped separately: `kitchen-notes.md`
 - Option quantity (2× extra cheese), default-selected options, category-level group assignment
 - Modifier sales report
 - RN app (`meelmate-app`) support: items with a **required** group can't be added from the RN app

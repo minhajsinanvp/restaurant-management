@@ -2233,3 +2233,208 @@ button {
 .ld-sheet .add-sheet-error {
   margin: 0 0 0.5rem;
 }
+
+/* ---- Kitchen notes (docs/v2/types/kitchen-notes.md § POS UI) ---- */
+.kn-picker {
+  min-width: 0;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.kn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.5rem;
+}
+
+/* Pills, not the square modifier chips: a note is free text for the kitchen, never priced. */
+.kn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  max-width: 100%;
+  padding: 0.4rem 0.95rem;
+  border: 1px solid rgba(18, 20, 15, 0.22);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.kn-chip:hover:not(:disabled):not([aria-pressed="true"]) {
+  border-color: var(--ink-soft);
+}
+
+.kn-chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.kn-chip[aria-pressed="true"]::before {
+  content: "✓";
+  font-weight: 800;
+}
+
+.kn-chip:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.kn-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.kn-text-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.kn-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0.45rem 0.65rem;
+  border: 1px solid rgba(18, 20, 15, 0.3);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  /* 16px: no iOS zoom on focus. */
+  font-size: 1rem;
+}
+
+.kn-input:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.kn-input[aria-invalid="true"] {
+  border-color: var(--chili);
+}
+
+.kn-counter {
+  flex: 0 0 auto;
+  min-width: 3.4rem;
+  text-align: right;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.kn-counter.is-over {
+  color: var(--chili-deep);
+  font-weight: 800;
+}
+
+/* What the kitchen gets ("> Less spicy, No onion · for kid"). */
+.kn-preview {
+  margin: 0.45rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border-left: 3px solid var(--chili);
+  border-radius: 0 4px 4px 0;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.kn-preview.is-empty {
+  border-left-color: rgba(18, 20, 15, 0.2);
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.kn-preview__mark {
+  font-style: normal;
+  font-weight: 800;
+  color: var(--chili-deep);
+}
+
+/* Note under a ticket line's name / modifiers. */
+.ticket-line-note {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--chili-deep);
+  font-size: 0.88rem;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ticket-line-note__mark {
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* Edit-note button on a pending line (same box as the discount button). */
+.btn-line-note {
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
+  min-width: var(--tap);
+  padding: 0;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid rgba(18, 20, 15, 0.3);
+}
+
+.btn-line-note:hover:not(:disabled) {
+  border-color: var(--chili);
+}
+
+.btn-line-note.is-set {
+  background: var(--chili-deep);
+  border-color: var(--chili-deep);
+  color: #fff;
+}
+
+.kn-sheet .kn-sheet__title {
+  margin: 0 0 0.2rem;
+}
+
+.kn-sheet__sub {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kn-sheet__hint {
+  margin: 0.5rem 0 0;
+}
+
+.kn-sheet .add-sheet-error {
+  margin-top: 0.5rem;
+}
+
+.kn-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.kn-sheet__actions .btn {
+  flex: 1 1 auto;
+  min-height: var(--tap);
+}
+
+.kn-sheet__actions .btn-primary {
+  flex: 2 1 10rem;
+}

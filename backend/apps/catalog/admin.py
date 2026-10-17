@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from apps.catalog.models import (
     Category,
+    KitchenNote,
     MenuItem,
     MenuItemModifierGroup,
     MenuItemVariant,
@@ -68,3 +69,12 @@ class ModifierGroupAdmin(admin.ModelAdmin):
 @admin.register(MenuItemModifierGroup)
 class MenuItemModifierGroupAdmin(admin.ModelAdmin):
     list_display = ("item", "group", "tenant", "sort_order")
+
+
+@admin.register(KitchenNote)
+class KitchenNoteAdmin(admin.ModelAdmin):
+    """Platform view; shops manage presets in /admin/menu (kitchen-notes.md)."""
+
+    list_display = ("text", "tenant", "sort_order", "is_active")
+    list_filter = ("is_active",)
+    search_fields = ("text",)

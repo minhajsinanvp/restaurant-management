@@ -15,7 +15,7 @@ from django.utils.text import slugify
 from apps.billing.models import Invoice
 from apps.catalog.modifier_services import modifier_names
 from apps.core.models import Branch, Tenant
-from apps.orders.models import Order, OrderLine
+from apps.orders.models import KITCHEN_NOTE_MAX, Order, OrderLine
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
 
 # Agent considered live if heartbeat (or station-aware poll) within this window
@@ -220,6 +220,11 @@ KOT_MODIFIER_MAX_LEN = 40
 _FIRED = (OrderLine.Status.PREPARING, OrderLine.Status.READY, OrderLine.Status.SERVED)
 
 
+def _kot_note(line: OrderLine) -> str:
+    """Line kitchen note for KOT / ADD-ON / CANCEL / move slips, ≤ ``KITCHEN_NOTE_MAX``."""
+    return (getattr(line, "kitchen_note", "") or "")[:KITCHEN_NOTE_MAX]
+
+
 def enqueue_kot_jobs(
     *,
     tenant: Tenant,
@@ -286,7 +291,8 @@ def enqueue_kot_jobs(
                     "name": line.name_snapshot,
                     "quantity": _qty(line.quantity),
                     "seat": getattr(line, "seat", "") or "",
-                    "kitchen_note": (line.kitchen_note or "")[:40],
+                    # ≤ 80 (kitchen-notes.md); agents < 0.5.0 print the first 40.
+                    "kitchen_note": _kot_note(line),
                     # Option names (≤12 × 40 chars); agent ≥ 0.5.0 prints "  + Name".
                     "modifiers": modifier_names(
                         getattr(line, "modifiers", None),
@@ -388,6 +394,7 @@ def enqueue_kot_move_jobs(
                     "name": line.name_snapshot,
                     "quantity": _qty(line.quantity),
                     "seat": getattr(line, "seat", "") or "",
+                    "kitchen_note": _kot_note(line),
                     "modifiers": modifier_names(
                         getattr(line, "modifiers", None),
                         max_items=KOT_MAX_MODIFIERS,

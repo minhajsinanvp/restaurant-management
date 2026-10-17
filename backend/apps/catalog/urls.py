@@ -53,4 +53,11 @@ urlpatterns = [
         views.modifier_option_detail,
         name="catalog-modifier-option-detail",
     ),
+    # Preset kitchen notes — docs/v2/types/kitchen-notes.md
+    path("kitchen-notes/", views.kitchen_notes, name="catalog-kitchen-notes"),
+    path(
+        "kitchen-notes/<uuid:note_id>/",
+        views.kitchen_note_detail,
+        name="catalog-kitchen-note-detail",
+    ),
 ]

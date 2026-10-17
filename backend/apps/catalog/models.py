@@ -13,6 +13,10 @@ MODIFIER_MAX_OPTIONS_PER_GROUP = 30
 MODIFIER_MAX_GROUPS_PER_ITEM = 10
 MODIFIER_NAME_MAX = 64
 
+# Preset kitchen notes — docs/v2/types/kitchen-notes.md § Preset model
+KITCHEN_NOTE_TEXT_MAX = 30
+KITCHEN_NOTE_MAX_ACTIVE = 40
+
 
 def category_image_upload_to(instance: "Category", filename: str) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
@@ -193,3 +197,49 @@ class MenuItemModifierGroup(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.item_id}:{self.group_id}"
+
+
+class KitchenNote(TenantAwareModel):
+    """Preset kitchen note ("Less spicy", "No ice") — kitchen-notes.md. Free text the POS
+    taps into ``OrderLine.kitchen_note``; never priced (modifiers are the priced choices)."""
+
+    text = models.CharField(max_length=KITCHEN_NOTE_TEXT_MAX)
+    # No rows = offered on every item; else only on items of these categories.
+    categories = models.ManyToManyField(
+        Category, through="KitchenNoteCategory", related_name="kitchen_notes", blank=True
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "text"]
+        constraints = [
+            # Case-insensitive per tenant; soft-deleted rows keep the text (re-add reactivates).
+            models.UniqueConstraint(
+                F("tenant"), Lower("text"), name="catalog_kitchennote_tenant_text_ci_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant_id}:{self.text}"
+
+
+class KitchenNoteCategory(TenantAwareModel):
+    """Category scope of a preset (tenant-scoped through row, like item ↔ modifier group)."""
+
+    note = models.ForeignKey(
+        KitchenNote, on_delete=models.CASCADE, related_name="category_links"
+    )
+    category = models.ForeignKey(
+        Category, on_delete=models.CASCADE, related_name="kitchen_note_links"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["note", "category"], name="catalog_kitchennote_category_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.note_id}:{self.category_id}"

@@ -119,7 +119,7 @@ hold the moved fired lines), only when `print_kot_on_send` is on.
 payload {
   order_number, from_table, to_table,     # labels, e.g. "T3" → "T5"
   sent_at, sent_at_local, station_code, station_name,
-  lines: Array<{ name, quantity, seat, modifiers: string[] }>
+  lines: Array<{ name, quantity, seat, kitchen_note, modifiers: string[] }>   # kitchen_note ≤ 80 (kitchen-notes.md)
   to_order_number?: string                # move lines only, when the lines landed on another ticket
 }
 ```
@@ -128,7 +128,7 @@ payload {
   render any unknown `kot_type` as a NEW KOT, so a move must never be sent as a `kot` job — the
   kitchen would cook it again.
 - Agent 0.5.0 prints: `** TABLE MOVE **`, `T3 -> T5` (large), order number + time, the lines with
-  qty and modifiers, footer `Deliver to T5 - do not cook again`. Agent version stays 0.5.0
+  qty, modifiers and kitchen note, footer `Deliver to T5 - do not cook again`. Agent version stays 0.5.0
   (unreleased; ships with modifiers). It also prints `Now on ORD-0043` when `to_order_number` is
   set, a `Moved Qty` total, and honours the station `kot_layout` (header, big items, seat, copies).
 

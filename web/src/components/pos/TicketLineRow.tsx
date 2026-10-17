@@ -1,6 +1,7 @@
 "use client";
 
 import { lineModifierNames, nameWithModifiers } from "@/lib/lineModifiers";
+import { lineKitchenNote } from "@/lib/pos/kitchenNotes";
 import { lineDiscountLabel, lineDiscountOf, lineGross, lineNet } from "@/lib/pos/lineDiscounts";
 import type { Order } from "@/lib/pos/types";
 
@@ -8,10 +9,11 @@ type Line = Order["lines"][number];
 
 /**
  * One line on the ticket check: select box (48px hit area), name + status, qty stepper,
- * discount / NC button, void button, price; modifiers under the name ("+ Extra cheese");
- * an item adjustment shows as a chip ("Complimentary", "−10 %") with the gross struck
- * through next to the net (line-discounts.md § POS UI). Presentational — the ticket page
- * owns the rules.
+ * kitchen-note button (pending lines), discount / NC button, void button, price; modifiers
+ * under the name ("+ Extra cheese"), then the kitchen note ("> Less spicy, No onion",
+ * kitchen-notes.md — read-only once fired); an item adjustment shows as a chip
+ * ("Complimentary", "−10 %") with the gross struck through next to the net
+ * (line-discounts.md § POS UI). Presentational — the ticket page owns the rules.
  */
 export function TicketLineRow({
   line,
@@ -21,12 +23,14 @@ export function TicketLineRow({
   canChangeQty,
   canVoid,
   canDiscount = false,
+  canEditNote = false,
   busy,
   money,
   onToggle,
   onQty,
   onVoid,
   onDiscount,
+  onEditNote,
 }: {
   line: Line;
   selectable: boolean;
@@ -36,12 +40,15 @@ export function TicketLineRow({
   canVoid: boolean;
   /** Unbilled or on the open bill, order active, role may bill (page decides). */
   canDiscount?: boolean;
+  /** Pending (not yet sent) line on an open order, kitchen notes supported (page decides). */
+  canEditNote?: boolean;
   busy: boolean;
   money: (v: string | number | null | undefined) => string;
   onToggle: () => void;
   onQty: (next: number) => void;
   onVoid: () => void;
   onDiscount?: () => void;
+  onEditNote?: () => void;
 }) {
   const onBill = Boolean(line.invoice);
   const voided = line.status === "void";
@@ -53,6 +60,7 @@ export function TicketLineRow({
   const mods = lineModifierNames(line.modifiers);
   // Same dish with different modifiers = separate lines; labels must tell them apart.
   const fullName = nameWithModifiers(name, line.modifiers);
+  const kitchenNote = lineKitchenNote(line);
 
   return (
     <li style={voided ? { opacity: 0.55, textDecoration: "line-through" } : undefined}>
@@ -76,6 +84,15 @@ export function TicketLineRow({
                   + {m}
                 </span>
               ))}
+            </span>
+          ) : null}
+          {kitchenNote ? (
+            <span className="ticket-line-note">
+              <span className="ticket-line-note__mark" aria-hidden="true">
+                &gt;
+              </span>{" "}
+              <span className="sr-only">Kitchen note: </span>
+              {kitchenNote}
             </span>
           ) : null}
           {adjusted ? (
@@ -122,6 +139,33 @@ export function TicketLineRow({
         ) : (
           <span className="ticket-line-qty-fallback">{Number(line.quantity)}×</span>
         )}
+        {canEditNote && onEditNote ? (
+          <button
+            type="button"
+            className={`btn btn-line-note${kitchenNote ? " is-set" : ""}`}
+            disabled={busy}
+            title={kitchenNote ? "Edit kitchen note" : "Add kitchen note"}
+            aria-label={`${kitchenNote ? "Edit" : "Add"} kitchen note for ${fullName}`}
+            onClick={onEditNote}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              <line x1="8" y1="9" x2="16" y2="9" />
+              <line x1="8" y1="13" x2="13" y2="13" />
+            </svg>
+          </button>
+        ) : null}
         {canDiscount && onDiscount ? (
           <button
             type="button"

@@ -43,6 +43,8 @@ export type MenuModifierGroup = {
 export type MenuItem = {
   id: string;
   name: string;
+  /** Category id — scopes kitchen-note presets (kitchen-notes.md). Missing on an old cached menu. */
+  category?: string;
   category_name: string;
   base_price: string;
   currency_code: string;
@@ -51,6 +53,19 @@ export type MenuItem = {
   variants: { id: string; name: string; price: string }[];
   /** Active groups with ≥1 active option. Missing on an older API or cached menu → treat as []. */
   modifier_groups?: MenuModifierGroup[];
+};
+
+/**
+ * Preset kitchen note (`GET /catalog/kitchen-notes/`, kitchen-notes.md § Preset model).
+ * `category_ids` [] = offered on every item; else only on items in those categories.
+ */
+export type KitchenNote = {
+  id: string;
+  /** "Less spicy" — unique per shop (case-insensitive), max 30 chars. */
+  text: string;
+  category_ids: string[];
+  sort_order: number;
+  is_active: boolean;
 };
 
 /** Item adjustment kind (line-discounts.md): `nc` = complimentary (100 % off). */
@@ -73,6 +88,8 @@ export type LineDiscountFields = {
 
 export type OrderLine = LineDiscountFields & {
   id: string;
+  /** Menu item id (scopes the kitchen-note presets when editing the note). */
+  menu_item?: string;
   name_snapshot: string;
   quantity: string;
   /** Snapshot incl. modifier prices. */
@@ -80,6 +97,8 @@ export type OrderLine = LineDiscountFields & {
   /** Chosen modifiers (snapshot, link order). Missing on an older API → []. */
   modifiers?: LineModifier[];
   status: string;
+  /** "Less spicy, No onion · for kid" — ≤ 80 chars (kitchen-notes.md). Missing/"" = none. */
+  kitchen_note?: string;
   seat?: string;
   invoice?: string | null;
   void_reason?: string;
