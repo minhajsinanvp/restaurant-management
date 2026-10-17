@@ -23,6 +23,13 @@ from apps.inventory.models import (
 
 logger = logging.getLogger(__name__)
 
+STOCK_FEATURE = "inventory.stock"
+
+
+def stock_tracking_on(tenant: Tenant) -> bool:
+    """Recipes only gate and move stock while the Stock module is on (plan-modules.md)."""
+    return tenant.has_feature(STOCK_FEATURE)
+
 
 def _next_receive_number(tenant: Tenant) -> str:
     from django.db.models import Max
@@ -796,10 +803,12 @@ def assert_menu_qty_available(
 ) -> None:
     """
     Block oversell: on_hand minus reserved must cover recipe needs.
-    Items with no recipe are not stock-gated.
+    Items with no recipe, or any item while the Stock module is off, are not stock-gated.
     """
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item belongs to another tenant")
+    if not stock_tracking_on(tenant):
+        return
     needs = recipe_requirements(tenant=tenant, menu_item=menu_item, quantity=quantity)
     if not needs:
         return
@@ -827,9 +836,11 @@ def deduct_for_menu_sale(
     quantity: Decimal = Decimal("1"),
     request_id: str = "",
 ) -> list[StockMovement]:
-    """Called by Billing on invoice close. Deducts from qty_on_hand."""
+    """Called by Billing on invoice close. Deducts from qty_on_hand (no-op while Stock is off)."""
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item belongs to another tenant")
+    if not stock_tracking_on(tenant):
+        return []
     movements: list[StockMovement] = []
     components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
     for comp in components.select_related("stock_item"):
@@ -903,9 +914,12 @@ def restock_for_menu_return(
     reason: str = "",
     request_id: str = "",
 ) -> list[StockMovement]:
-    """Reverse ``deduct_for_menu_sale`` for returned items (credit note with restock)."""
+    """Reverse ``deduct_for_menu_sale`` for returned items (credit note with restock).
+    No-op while Stock is off, matching the sale side."""
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item belongs to another tenant")
+    if not stock_tracking_on(tenant):
+        return []
     movements: list[StockMovement] = []
     components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
     for comp in components.select_related("stock_item"):

@@ -7,7 +7,7 @@ export type ModuleKey =
   | "tenant.branches"
   | "hr.biometric";
 
-export type ShopPreset = "small" | "big" | "custom";
+export type ShopPreset = "small" | "counter" | "big" | "custom";
 
 export type ModuleDef = {
   key: ModuleKey;
@@ -20,16 +20,18 @@ export const DEFAULT_TRIAL_DAYS = 14;
 
 export const MODULE_CATALOG: ModuleDef[] = [
   { key: "billing.pos", label: "Billing / POS", dependsOn: [], requiredInSmall: true },
-  { key: "orders.kds", label: "Simple KOT", dependsOn: ["billing.pos"], requiredInSmall: true },
-  { key: "tables.floor", label: "Tables / floor", dependsOn: ["orders.kds"], requiredInSmall: false },
+  // Kitchen screen only — KOT tickets and their print jobs are part of billing.pos.
+  { key: "orders.kds", label: "Kitchen screen (KDS)", dependsOn: ["billing.pos"], requiredInSmall: false },
+  { key: "tables.floor", label: "Tables / floor", dependsOn: ["billing.pos"], requiredInSmall: false },
   { key: "inventory.stock", label: "Stock / inventory", dependsOn: [], requiredInSmall: false },
-  { key: "hardware.print", label: "Print agent", dependsOn: ["billing.pos"], requiredInSmall: false },
+  { key: "hardware.print", label: "Printers (KOT & bill)", dependsOn: ["billing.pos"], requiredInSmall: false },
   { key: "tenant.branches", label: "Multi-branch", dependsOn: [], requiredInSmall: false },
   { key: "hr.biometric", label: "Biometric HR", dependsOn: [], requiredInSmall: false },
 ];
 
-export const PRESETS: Record<"small" | "big", ModuleKey[]> = {
+export const PRESETS: Record<Exclude<ShopPreset, "custom">, ModuleKey[]> = {
   small: ["billing.pos", "orders.kds"],
+  counter: ["billing.pos", "hardware.print"],
   big: [
     "billing.pos",
     "orders.kds",
@@ -42,8 +44,8 @@ export const PRESETS: Record<"small" | "big", ModuleKey[]> = {
 };
 
 const DEPENDENTS: Record<ModuleKey, ModuleKey[]> = {
-  "billing.pos": ["orders.kds", "hardware.print"],
-  "orders.kds": ["tables.floor"],
+  "billing.pos": ["orders.kds", "tables.floor", "hardware.print"],
+  "orders.kds": [],
   "tables.floor": [],
   "inventory.stock": [],
   "hardware.print": [],
@@ -109,13 +111,15 @@ export function applyToggle(
 
 export function inferPreset(enabled: Iterable<string>): ShopPreset {
   const keys = [...resolveFeatures(enabled)].sort().join(",");
-  if (keys === [...PRESETS.small].sort().join(",")) return "small";
-  if (keys === [...PRESETS.big].sort().join(",")) return "big";
+  for (const [code, modules] of Object.entries(PRESETS)) {
+    if (keys === [...modules].sort().join(",")) return code as ShopPreset;
+  }
   return "custom";
 }
 
 export function presetLabel(preset: string | undefined): string {
   if (preset === "small") return "Small shop";
+  if (preset === "counter") return "Counter shop";
   if (preset === "big") return "Big shop";
   if (preset === "custom") return "Custom";
   return preset || "—";

@@ -25,6 +25,7 @@ class FiscalFixture:
             name="Fiscal Cafe",
             owner_email=f"owner@{self.slug}.test",
             password="pass12345",
+            features={"billing.pos", "orders.kds", "inventory.stock"},
         )
         self.owner = User.objects.get(email=f"owner@{self.slug}.test")
         self.cashier = User.objects.create_user(

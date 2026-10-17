@@ -31,7 +31,7 @@ export function PlanModulesPanel({
   const selected = asSet(enabled);
   const preset = inferPreset(selected);
 
-  function setPreset(next: "small" | "big") {
+  function setPreset(next: keyof typeof PRESETS) {
     onChange(new Set(PRESETS[next]));
   }
 
@@ -56,6 +56,14 @@ export function PlanModulesPanel({
         />
         <AdminAction
           type="button"
+          className={`btn ${preset === "counter" ? "btn-primary" : "btn-ghost"}`}
+          icon="cash"
+          label="Counter shop"
+          showLabel
+          onClick={() => setPreset("counter")}
+        />
+        <AdminAction
+          type="button"
           className={`btn ${preset === "big" ? "btn-primary" : "btn-ghost"}`}
           icon="team"
           label="Big shop"
@@ -69,8 +77,10 @@ export function PlanModulesPanel({
         ) : null}
       </div>
       <p className="plan-modules-hint muted">
-        Small = billing, KOT, and menu (no stock). Big = all modules. Custom =
-        toggle any set; shop admin only shows enabled menus.
+        Small = billing + kitchen screen. Counter = billing + KOT/bill printers
+        (takeaway, no kitchen screen or tables). Big = all modules. Menu, staff,
+        takeaway and KOT tickets are always on; shop admin only shows enabled
+        modules.
       </p>
       <ul className="lines plan-module-list" aria-label="Plan modules">
         {MODULE_CATALOG.map((mod) => {
@@ -86,7 +96,7 @@ export function PlanModulesPanel({
                   {mod.dependsOn.length
                     ? ` · needs ${mod.dependsOn.join(", ")}`
                     : null}
-                  {mod.requiredInSmall ? " · required for small" : null}
+                  {lockSmallRequired && mod.requiredInSmall ? " · always on" : null}
                 </span>
               </div>
               <div className="plan-module-aside">

@@ -950,6 +950,20 @@ Contract: `types/table-moves.md`.
 
 Verification (lead): backend 489 tests OK (`backend_checks.sh` all gates), print agent 54 OK, web lint 0 / typecheck / 288 unit tests. Browser (dev, democafe, e2e cashier): ORD-0080 on T7 (2 lines fired) → Move table T8 (confirm copy, T7 free, T8 occupied, `kot_move` T7→T8 rendered by agent 0.5.0, audit row) → ORD-0081 on T9 merged in (label "T8+T9", floor "Joined · ORD-0080 / with T9", old ticket shows "Merged into ORD-0080") → 1 fired line moved to free table 10 (new ORD-0082, `kot_move` "T8+T9 → 10, now on ORD-0082") → both billed: T8, T9, 10 all free. Sheet at 375 px: no horizontal scroll, 48 px targets.
 
+## 2026-10-17 — Module switches 1–3: kitchen screen ≠ KOT, counter preset, Stock off ignores recipes
+
+Contract: `types/plan-modules.md`. Trigger: the pilot is menu + billing + takeaway + KOT printer, and the switches only hid screens.
+
+- [DECISION] `orders.kds` is the kitchen *screen* only (label "Kitchen screen (KDS)", was "Simple KOT"). KOT tickets and their print jobs belong to `billing.pos` (they never checked `orders.kds`). `tables.floor` now depends on `billing.pos` (was `orders.kds`), so a dine-in shop can run tables + a KOT printer without a KDS. Keys unchanged: no data migration, existing shops keep their sets.
+- [DECISION] New `counter` preset = `billing.pos` + `hardware.print`. `small` (billing + KDS) stays the default, so existing shops still infer `small`. `hardware.print` relabelled "Printers (KOT & bill)".
+- [DECISION] `orders.kds` is no longer `required_in_small`; only `billing.pos` is locked on in the new-shop form (field name kept; panel shows "always on" only where locked).
+- [DECISION] Stock off ⇒ `assert_menu_qty_available`, `deduct_for_menu_sale` and `restock_for_menu_return` are no-ops (`inventory.services.stock_tracking_on`). No back-fill when Stock comes back on; recount first. Before this, demo-seeded recipes (seeded regardless of plan) silently blocked sales in shops without the Stock module, with the Stock pages hidden.
+- [CODE_FACT] Stock-behaviour fixtures (inventory `InventoryTests`, `BillingTests`, fiscal `FiscalFixture`) now provision with `inventory.stock` on, matching their old behaviour. `provision_trial_tenant` accepts any `VALID_PRESETS` value (was a hardcoded small/big tuple).
+- [CODE_FACT] Still UI-only on the server: tables, KDS, printers, stock endpoints; `hardware.print` off does not stop print jobs being queued. Tracked as follow-ups in BRAIN §5 ("Module switches do real work").
+- [WORKAROUND] To check superadmin without the ops password, mint a temporary `AuthToken` via `manage.py shell` (`issue_token(user, device_label=…)`) and set `meelmate.ops.token` / `meelmate.ops.user` in localStorage; delete the token after. Don't run `bootstrap_ops_admin` for this: it resets the ops password.
+
+Verification (lead): backend 506 tests OK (full `manage.py test`, own test DB `test_modfix`; includes the parallel line-discount session's work in progress), web lint 0 / typecheck / 342 unit tests (new `tests/unit/planModules.test.ts`). Browser (dev, superadmin → New shop): "Counter shop" selects Billing (locked) + Printers only; turning Tables on keeps the kitchen screen off and the preset reads "Custom". Dev API `/ops/modules/` serves the new labels, dependencies and `counter` preset.
+
 ## 2026-10-17 — Phase 3 #1 slice 3: complimentary (NC) + item discounts (BE + FE agents in parallel)
 
 Contract: `types/line-discounts.md`.

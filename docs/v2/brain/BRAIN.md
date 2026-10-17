@@ -124,6 +124,7 @@ Start the slow external steps now: entity/D-U-N-S, UrbanPiper partner email, Met
 - [ ] 6. **Customer & e-bill:** DPDP consent capture, signed receipt link, `wa.me` share, phone/delivery orders; automatic WhatsApp once Meta/BSP is ready.
 - [ ] 7. **Money in:** opt-in Razorpay dynamic UPI QR + webhooks + settlement; MeelMate subscriptions (read-only mode already exists).
 - [ ] 8. **Grow:** UrbanPiper live, Malayalam POS/KDS + raster KOTs, reports v3 + owner daily summary, food cost/P&L, view-only QR menu (FSSAI fields).
+- [ ] **Module switches do real work** (pilot runs as a counter shop): ~~kitchen screen ≠ KOT, tables need billing only~~; ~~`counter` preset (billing + printers)~~; ~~Stock off ignores recipes server-side~~ _(2026-10-17, `plan-modules.md`)_; server-side endpoint gating for tables/KDS/print/stock (incl. no print jobs while Printers is off); POS opens to takeaway when Tables is off; superadmin warns before a switch-off (open table orders, recipes in use).
 - [ ] Code health: unify the 4 API clients, delete legacy `pos/ kds/ admin/`, notarised Mac agent (Apple developer account).
 
 ### Phase 4: Enterprise (later)

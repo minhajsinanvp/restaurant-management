@@ -6,7 +6,7 @@
 - `Branch` — multi-location under tenant; default `main`; types `docs/v2/types/branches.md`
 - `TenantAwareModel` — abstract; `tenant` FK + scoped manager
 - `User` — custom user; belongs to tenant; role; shop handle `login_name`; Django `username` = `{slug}__{login_name}` (email optional)
-- `Plan` / `PlanFeature` — feature keys enabled per plan (`tenant.branches` for 2nd+ shop; `inventory.stock` for stock module; presets small/big/custom)
+- `Plan` / `PlanFeature` — feature keys enabled per plan (`tenant.branches` for 2nd+ shop; `inventory.stock` for stock module — off ⇒ recipes ignored server-side; presets small/counter/big/custom; `docs/v2/types/plan-modules.md`)
 - `AuditLog` stub — actor, action, object refs, request_id
 - Sync stubs — client UUID idempotency contract only
 

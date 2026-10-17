@@ -13,6 +13,7 @@ from apps.core.plan_modules import (
     ALL_MODULE_KEYS,
     DEFAULT_TRIAL_DAYS,
     PRESET_SMALL,
+    VALID_PRESETS,
     catalog_payload,
     features_for_preset,
     infer_preset,
@@ -259,10 +260,9 @@ def provision_trial_tenant(
 
     days = parse_trial_days(trial_days)
     if features is None:
-        enabled = features_for_preset(preset) if preset in (
-            "small",
-            "big",
-        ) else features_for_preset(PRESET_SMALL)
+        enabled = features_for_preset(
+            preset if preset in VALID_PRESETS else PRESET_SMALL
+        )
     else:
         enabled = resolve_features(features)
 

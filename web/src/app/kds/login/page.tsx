@@ -95,7 +95,7 @@ export default function LoginPage() {
         rememberTenantLocale(me);
         if (!hasPlanFeature(me.features, APP_MODULE.kds)) {
           clearSession();
-          setError("Simple KOT is not enabled for this shop.");
+          setError("Kitchen screen (KDS) is not enabled for this shop.");
           return;
         }
       } catch {

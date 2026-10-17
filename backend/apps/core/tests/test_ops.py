@@ -6,7 +6,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from apps.core.models import Plan, PlanFeature, Tenant, User
-from apps.core.plan_modules import PRESETS, apply_toggle, resolve_features
+from apps.core.plan_modules import PRESETS, apply_toggle, infer_preset, resolve_features
 from apps.core.services import (
     ensure_platform_tenant,
     generate_owner_password,
@@ -266,11 +266,29 @@ class OpsAdminTests(TestCase):
             HTTP_AUTHORIZATION=f"Token {token}",
         )
         self.assertEqual(enable_tables.status_code, 200)
-        # parents auto-enabled
+        # parents auto-enabled; tables no longer need the kitchen screen
         self.assertEqual(
             set(enable_tables.data["data"]["features"]),
-            {"billing.pos", "orders.kds", "tables.floor"},
+            {"billing.pos", "tables.floor"},
         )
+
+    def test_create_counter_preset(self):
+        token = self._ops_token()
+        res = self.client.post(
+            "/api/v1/ops/tenants/",
+            {
+                "name": "Counter Cafe",
+                "slug": "countercafe",
+                "owner_username": "owner",
+                "preset": "counter",
+            },
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 201)
+        tenant = res.data["data"]["tenant"]
+        self.assertEqual(tenant["preset"], "counter")
+        self.assertEqual(set(tenant["features"]), {"billing.pos", "hardware.print"})
 
     def test_patch_trial_days(self):
         token = self._ops_token()
@@ -505,6 +523,13 @@ class PlanModulesUnitTests(TestCase):
 
     def test_enable_child_pulls_parents(self):
         selected = resolve_features(["tables.floor"])
-        self.assertEqual(
-            selected, {"billing.pos", "orders.kds", "tables.floor"}
-        )
+        self.assertEqual(selected, {"billing.pos", "tables.floor"})
+
+    def test_kitchen_screen_off_keeps_tables_and_printers(self):
+        selected = apply_toggle(PRESETS["big"], "orders.kds", False)
+        self.assertEqual(selected, set(PRESETS["big"]) - {"orders.kds"})
+
+    def test_presets_infer_back(self):
+        for code, keys in PRESETS.items():
+            self.assertEqual(infer_preset(keys), code)
+        self.assertEqual(infer_preset({"billing.pos"}), "custom")

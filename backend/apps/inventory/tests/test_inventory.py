@@ -23,6 +23,7 @@ class InventoryTests(TestCase):
             name="Inv Cafe",
             owner_email="owner@invcafe.test",
             password="pass12345",
+            features={"billing.pos", "orders.kds", "inventory.stock"},
         )
         self.client = APIClient()
         # Kerala demo seed already ships a "chicken" stock row — reuse it.
@@ -161,6 +162,41 @@ class InventoryTests(TestCase):
                 tenant=self.tenant, order=o2, menu_item=biryani, quantity=Decimal("1")
             )
         self.assertIn("Insufficient stock", str(ctx.exception))
+
+    def test_stock_module_off_ignores_recipes(self):
+        """plan-modules.md: with Stock off, recipes never block a sale or move stock."""
+        from apps.core.services import set_tenant_features
+        from apps.inventory.services import restock_for_menu_return
+        from apps.orders.services import add_order_line, create_order
+
+        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        self.chicken.qty_on_hand = Decimal("0.250")
+        self.chicken.save(update_fields=["qty_on_hand"])
+        link_recipe_component(
+            tenant=self.tenant,
+            menu_item=biryani,
+            stock_item=self.chicken,
+            qty_per_sale=Decimal("0.250"),
+        )
+        set_tenant_features(self.tenant, {"billing.pos", "orders.kds"})
+
+        for label in ("T1", "T2"):  # second plate would oversell with Stock on
+            order = create_order(tenant=self.tenant, table_label=label)
+            add_order_line(
+                tenant=self.tenant, order=order, menu_item=biryani, quantity=Decimal("1")
+            )
+        self.assertEqual(
+            deduct_for_menu_sale(tenant=self.tenant, menu_item=biryani, quantity=Decimal("2")),
+            [],
+        )
+        self.assertEqual(
+            restock_for_menu_return(
+                tenant=self.tenant, menu_item=biryani, quantity=Decimal("1")
+            ),
+            [],
+        )
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("0.250"))
 
     def test_movements_api(self):
         apply_stock_movement(

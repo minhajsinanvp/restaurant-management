@@ -12,9 +12,10 @@ MIN_TRIAL_DAYS = 1
 MAX_TRIAL_DAYS = 365
 
 PRESET_SMALL = "small"
+PRESET_COUNTER = "counter"
 PRESET_BIG = "big"
 PRESET_CUSTOM = "custom"
-VALID_PRESETS = (PRESET_SMALL, PRESET_BIG)
+VALID_PRESETS = (PRESET_SMALL, PRESET_COUNTER, PRESET_BIG)
 
 
 @dataclass(frozen=True)
@@ -31,16 +32,16 @@ MODULES: tuple[ModuleDef, ...] = (
         label="Billing / POS",
         required_in_small=True,
     ),
+    # Kitchen screen only — KOT tickets and their print jobs are part of billing.pos.
     ModuleDef(
         key="orders.kds",
-        label="Simple KOT",
+        label="Kitchen screen (KDS)",
         depends_on=("billing.pos",),
-        required_in_small=True,
     ),
     ModuleDef(
         key="tables.floor",
         label="Tables / floor",
-        depends_on=("orders.kds",),
+        depends_on=("billing.pos",),
     ),
     ModuleDef(
         key="inventory.stock",
@@ -48,7 +49,7 @@ MODULES: tuple[ModuleDef, ...] = (
     ),
     ModuleDef(
         key="hardware.print",
-        label="Print agent",
+        label="Printers (KOT & bill)",
         depends_on=("billing.pos",),
     ),
     ModuleDef(
@@ -66,6 +67,7 @@ ALL_MODULE_KEYS: tuple[str, ...] = tuple(m.key for m in MODULES)
 
 PRESETS: dict[str, frozenset[str]] = {
     PRESET_SMALL: frozenset({"billing.pos", "orders.kds"}),
+    PRESET_COUNTER: frozenset({"billing.pos", "hardware.print"}),
     PRESET_BIG: frozenset(
         {
             "billing.pos",
@@ -167,7 +169,7 @@ def features_for_preset(preset: str) -> set[str]:
 
 def infer_preset(enabled: Iterable[str]) -> str:
     keys = frozenset(k for k in enabled if k in MODULE_BY_KEY)
-    for code in (PRESET_SMALL, PRESET_BIG):
+    for code in VALID_PRESETS:
         if keys == PRESETS[code]:
             return code
     return PRESET_CUSTOM
@@ -201,7 +203,7 @@ def parse_features_payload(
         preset_raw = default_preset
 
     if preset_raw not in VALID_PRESETS and preset_raw != PRESET_CUSTOM:
-        raise ValueError("preset must be 'small', 'big', or 'custom'")
+        raise ValueError("preset must be 'small', 'counter', 'big', or 'custom'")
 
     if "features" in data and data["features"] is not None:
         raw_list = data["features"]
