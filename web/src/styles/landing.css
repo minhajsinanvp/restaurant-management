@@ -226,8 +226,8 @@
 
 .mm-landing .mm-steps {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 2.4rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.4rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -416,7 +416,7 @@
   .mm-landing .mm-note > .mm-container { grid-template-columns: 1fr; }
   .mm-landing .mm-module-grid { grid-template-columns: 1fr; }
   .mm-landing .mm-module-card:nth-child(even) { padding-left: 0; }
-  .mm-landing .mm-steps { gap: 2rem; }
+  .mm-landing .mm-steps { grid-template-columns: 1fr; gap: 2rem; }
   .mm-landing .mm-enquiry > .mm-container { grid-template-columns: 1fr; }
 }
 
