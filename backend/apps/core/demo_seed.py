@@ -568,11 +568,12 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
     }
 
 
-def clear_kerala_cafe(tenant: Tenant) -> dict:
+def clear_kerala_cafe(tenant: Tenant, *, keep_tables: bool = False) -> dict:
     """Soft-clear Kerala demo pack (menu, categories, tables, stock, recipes, demo staff).
 
     Owner account, branches, tax profiles, and real orders are left intact.
     Menu items are deactivated (not deleted) because order lines PROTECT them.
+    ``keep_tables``: leave T1–T8 active (a real shop may already seat guests on them).
     """
     recipes = RecipeComponent.objects.for_tenant(tenant).filter(
         menu_item__slug__in=ALL_KERALA_MENU_SLUGS
@@ -597,7 +598,9 @@ def clear_kerala_cafe(tenant: Tenant) -> dict:
         .update(is_active=False)
     )
     tables = (
-        Table.objects.for_tenant(tenant)
+        0
+        if keep_tables
+        else Table.objects.for_tenant(tenant)
         .filter(code__in=KERALA_TABLE_CODES, is_active=True)
         .update(is_active=False)
     )

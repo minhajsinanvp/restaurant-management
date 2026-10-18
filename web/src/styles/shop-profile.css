@@ -166,3 +166,123 @@
 .sp-tokens > .sp-hint {
   margin-top: 0.6rem;
 }
+
+/* "Public page" (shop-page.md): publish switch saves on change; content saves with its button. */
+.sp-public__intro {
+  margin: -0.25rem 0 0.85rem;
+}
+
+.sp-public__view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.85rem;
+  margin: 0.75rem 0 0;
+}
+
+.sp-public__view .btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.sp-public__view .sp-hint {
+  margin: 0;
+}
+
+.sp-public__form {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e3e9e1;
+}
+
+.sp-public__form textarea {
+  width: 100%;
+  min-height: 6.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.sp-public__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 2rem;
+}
+
+.sp-public__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 48px;
+  margin-bottom: 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sp-public__check input {
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.sp-public__accent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.sp-public__accent-row input[type="color"] {
+  width: 56px;
+  min-height: 44px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.sp-public__accent-row .btn {
+  min-height: 44px;
+}
+
+.sp-public__accent-value {
+  font-variant-numeric: tabular-nums;
+  color: #526557;
+}
+
+.sp-public :is(input, textarea, button, a):focus-visible {
+  outline: 3px solid #2f6f3e;
+  outline-offset: 2px;
+}
+
+.sp-public__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sp-public__actions .btn {
+  min-height: 44px;
+}
+
+.sp-public > .sp-error,
+.sp-public > .sp-hint[role="status"] {
+  margin-top: 0.6rem;
+}
+
+.sp-public .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

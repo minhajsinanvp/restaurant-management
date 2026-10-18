@@ -107,6 +107,11 @@ class Tenant(models.Model):
     bill_footer = models.TextField(blank=True, default="")
     upi_vpa = models.CharField(max_length=128, blank=True, default="")
     upi_payee_name = models.CharField(max_length=128, blank=True, default="")
+    # Public landing page at {slug}.meelmate.in/ (shop-page.md): enabled, tagline, about,
+    # hours, instagram, maps_url, show_prices, accent. Empty = never set (page off).
+    public_page = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, output_field=models.JSONField())
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     #: ``token_max`` bounds (takeaway-tokens.md): 0 = no wrap, else 9..9999.

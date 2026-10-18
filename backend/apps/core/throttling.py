@@ -17,6 +17,9 @@ DEFAULT_RATES = {
     "enquiry": "5/min",
     "manager_pin": "10/min",
     "handoff_redeem": "20/min",
+    # Shop landing page (shop-page.md). The caller is the web server (one IP for every
+    # shop), which caches each shop for 60 s — so this budget is shared across shops.
+    "shop_page": "600/min",
 }
 
 
@@ -49,3 +52,7 @@ class ManagerPinRateThrottle(_IpScopeThrottle):
 
 class HandoffRedeemRateThrottle(_IpScopeThrottle):
     scope = "handoff_redeem"
+
+
+class ShopPageRateThrottle(_IpScopeThrottle):
+    scope = "shop_page"

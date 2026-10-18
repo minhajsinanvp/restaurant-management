@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { CounterTokensPanel } from "@/components/admin/CounterTokensPanel";
+import { PublicPagePanel } from "@/components/admin/PublicPagePanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { isManagerRole } from "@/lib/roles";
@@ -20,6 +21,7 @@ import {
   type ShopProfileField,
   type ShopSettings,
 } from "@/lib/shopProfile";
+import { tenantSlugFromHost } from "@/lib/tenantHost";
 
 import "@/styles/shop-profile.css";
 
@@ -422,6 +424,17 @@ export default function ShopProfilePage() {
           canEdit={canEdit}
           save={(body) => api<ShopSettings>("/tenant/settings/", { method: "PATCH", body })}
           onSaved={(saved) => setSettings((prev) => (prev ? { ...prev, ...saved } : prev))}
+        />
+      ) : null}
+
+      {/* Public landing page (shop-page.md); hidden on an older API without the setting. */}
+      {settings?.public_page ? (
+        <PublicPagePanel
+          settings={settings.public_page}
+          slug={session.slug ?? tenantSlugFromHost()}
+          canEdit={canEdit}
+          save={(body) => api<ShopSettings>("/tenant/settings/", { method: "PATCH", body })}
+          onSaved={(page) => setSettings((prev) => (prev ? { ...prev, public_page: page } : prev))}
         />
       ) : null}
     </AdminShell>

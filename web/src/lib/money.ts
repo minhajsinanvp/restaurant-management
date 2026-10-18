@@ -22,6 +22,30 @@ export function formatCurrency(amount: string | number | null | undefined, curre
   return formatterFor(currency).format(Number.isFinite(n) ? n : 0);
 }
 
+const wholeFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * Menu-style money: whole amounts drop the decimals ("₹140"), others keep them ("₹140.50").
+ * Same currency handling as `formatCurrency` (falls back to a plain number on a bad code).
+ */
+export function formatMenuMoney(amount: string | number | null | undefined, currency: string): string {
+  const n = Number(amount ?? 0);
+  const value = Number.isFinite(n) ? n : 0;
+  if (!Number.isInteger(value)) return formatCurrency(value, currency);
+  const code = (currency || "INR").toUpperCase();
+  let fmt = wholeFormatters.get(code);
+  if (!fmt) {
+    const whole = { minimumFractionDigits: 0, maximumFractionDigits: 0 };
+    try {
+      fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: code, ...whole });
+    } catch {
+      fmt = new Intl.NumberFormat("en-IN", whole);
+    }
+    wholeFormatters.set(code, fmt);
+  }
+  return fmt.format(value);
+}
+
 /** Just the symbol for a currency ("₹" for INR, "AED" for AED), e.g. for field labels. */
 export function currencySymbol(currency: string): string {
   const code = (currency || "INR").toUpperCase();

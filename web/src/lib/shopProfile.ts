@@ -28,6 +28,20 @@ export type ShopProfile = {
   missing: string[];
 };
 
+/** `Tenant.public_page` (shop-page.md § Tenant field); PATCH any subset as `{ public_page }`. */
+export type PublicPageSettings = {
+  enabled: boolean;
+  tagline: string;
+  about: string;
+  hours: string;
+  /** Instagram handle without "@" (the API also accepts "@handle" or a profile URL). */
+  instagram: string;
+  maps_url: string;
+  show_prices: boolean;
+  /** "#RRGGBB", or "" for the default theme. */
+  accent: string;
+};
+
 export type ShopSettings = ShopProfile & {
   waiters_can_bill: boolean;
   /**
@@ -42,6 +56,11 @@ export type ShopSettings = ShopProfile & {
   tokens_enabled?: boolean;
   /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
   token_max?: number;
+  /**
+   * Public landing page at `{slug}.meelmate.in/` (shop-page.md), defaults filled. Missing on
+   * an older API (the admin "Public page" panel stays hidden then).
+   */
+  public_page?: PublicPageSettings;
   options: {
     tax_regimes: { value: TaxRegime; label: string; help: string }[];
     states: { code: string; name: string }[];

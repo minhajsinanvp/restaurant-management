@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { currencySymbol, formatCurrency } from "@/lib/money";
+import { currencySymbol, formatCurrency, formatMenuMoney } from "@/lib/money";
 
 describe("formatCurrency", () => {
   it("formats INR with the rupee symbol and Indian grouping", () => {
@@ -29,5 +29,19 @@ describe("currencySymbol", () => {
     expect(currencySymbol("INR")).toBe("₹");
     expect(currencySymbol("inr")).toBe("₹");
     expect(currencySymbol("AED")).toMatch(/AED|د\.إ/);
+  });
+});
+
+describe("formatMenuMoney", () => {
+  it("drops .00 on whole amounts and keeps real decimals", () => {
+    expect(formatMenuMoney("140.00", "INR")).toBe("₹140");
+    expect(formatMenuMoney("1400", "INR")).toBe("₹1,400");
+    expect(formatMenuMoney("140.50", "INR")).toBe("₹140.50");
+  });
+
+  it("uses the given currency, never a hardcoded symbol", () => {
+    expect(formatMenuMoney("10.00", "AED")).toMatch(/AED/);
+    expect(formatMenuMoney("10.00", "AED")).not.toMatch(/₹/);
+    expect(formatMenuMoney("5", "NOT-A-CODE")).toBe("5");
   });
 });

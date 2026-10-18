@@ -40,6 +40,7 @@ PUBLIC_ENDPOINTS: frozenset[str] = frozenset(
         "ops-login",
         "public-shop-resolve",
         "public-enquiry-create",
+        "public-shop-page",
     }
 )
 

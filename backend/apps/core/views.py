@@ -97,13 +97,14 @@ def tenant_settings(request):
     # Plain boolean shop switches (shop-profile.md; packing-charge.md; takeaway-tokens.md).
     flags = {k: body[k] for k in _SETTINGS_FLAGS if k in body}
     numbers = {k: body[k] for k in _SETTINGS_NUMBERS if k in body}
-    if not flags and not numbers and not profile_data:
+    has_page = "public_page" in body
+    if not flags and not numbers and not profile_data and not has_page:
         return Response(
             error_envelope(
                 code="validation_error",
                 message=(
-                    "Send waiters_can_bill, packing_charge_enabled, tokens_enabled, token_max "
-                    "and/or shop profile fields"
+                    "Send waiters_can_bill, packing_charge_enabled, tokens_enabled, token_max, "
+                    "public_page and/or shop profile fields"
                 ),
                 request_id=rid,
             ),
@@ -134,6 +135,22 @@ def tenant_settings(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         numbers[key] = value
+    page_data: dict = {}
+    if has_page:
+        from apps.core.shop_page import PageValidationError, clean_page_update
+
+        try:
+            page_data = clean_page_update(body["public_page"])
+        except PageValidationError as exc:
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=str(exc),
+                    details=exc.errors,
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     with transaction.atomic():
         if profile_data:
@@ -181,6 +198,22 @@ def tenant_settings(request):
                 after={k: _setting_str(getattr(tenant, k)) for k in changes},
                 only_if_changed=True,
             )
+        if page_data:
+            from apps.core.shop_page import apply_page_update
+
+            page_changed = apply_page_update(tenant, page_data)
+            if page_changed:
+                from apps.audit.services import record_audit
+
+                record_audit(
+                    action="tenant.public_page.update",
+                    tenant=tenant,
+                    actor=request.user,
+                    object_type="tenant",
+                    object_id=str(tenant.id),
+                    request_id=rid or "",
+                    payload={"changed": page_changed},
+                )
     return Response(envelope(data=_settings_payload(tenant), request_id=rid))
 
 
@@ -223,6 +256,7 @@ def _settings_payload(tenant) -> dict:
     profile (shop-profile.md) + form options."""
     from apps.core.gst import GST_STATES
     from apps.core.models import Tenant
+    from apps.core.shop_page import page_settings
     from apps.core.shop_profile import REGIME_HELP, tenant_profile_dict
 
     return {
@@ -233,6 +267,8 @@ def _settings_payload(tenant) -> dict:
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),
         **tenant_profile_dict(tenant),
+        # shop-page.md: public landing page at {slug}.meelmate.in/ (defaults filled).
+        "public_page": page_settings(tenant),
         "options": {
             "tax_regimes": [
                 {"value": value, "label": label, "help": REGIME_HELP.get(value, "")}
