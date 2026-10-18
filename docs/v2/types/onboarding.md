@@ -62,7 +62,7 @@ OnboardingStatus {
 - `/admin` — setup checklist while incomplete (+ **Skip to dashboard**)
 - `/admin/dashboard` — separate shop dashboard (KPI cards, top items, recent bills, low stock, quick links)
 - After `all_required_done` or dismiss, `/admin` redirects to `/admin/dashboard`
-- Nav: **Dashboard** → `/admin/dashboard` · **Setup** → `/admin`
+- Nav: **Dashboard** → `/admin/dashboard` · **Setup** → `/admin`, shown only while setup is unfinished (hidden once `all_required_done` or `dismissed`; `web/src/lib/admin/setupNav.ts`, cached per shop for the page load)
 - Dashboard data: `GET /reporting/day/` (today + 7-day) · `GET /billing/invoices/?status=closed` (recent)
 
 ## Out of this slice

@@ -1172,3 +1172,10 @@ Asked: a shop option so tax comes out of the price instead of being added on top
 - [DECISION] Receipt payload gets `prices_include_tax` and, for non-composition INR bills, `legend = "Prices are inclusive of GST"`. Deployed print agents (0.7.0) already print the legend slot, so no agent release is needed. Web POS bill panel: "Sub total (incl. GST)", "Incl. CGST/SGST" without "+", no taxable-value row. On-screen receipt: "Sub total (incl. GST)" and "GST included".
 
 Verification: backend `apps.billing` / fiscal / cashdesk / packing 161 OK + core / reporting / orders / audit / sync 376 OK (run serially: `--parallel 4` hits `OperationalError('the connection is closed')` in random core tests, which this change didn't cause); new `billing/tests/test_inclusive_tax.py` 13 OK. Web: typecheck, eslint, vitest (`inclusiveTax.test.ts` + packing + shopProfile, 40 OK). Browser (local democafe): switch saves; a ₹220 biryani billed ₹220.00 (taxable 209.52 + 5.24 + 5.24) and the receipt shows "GST included". The test bill was discarded and the switch turned back off.
+
+## 2026-10-19 — Admin sidebar: no "Setup" after setup
+
+Asked: once a shop is set up, don't show the Setup link in the Admin sidebar.
+
+- [CODE_FACT] "Setup" (`/admin`) was a static sidebar link; for a finished shop `/admin` only redirects to `/admin/dashboard`, so the link did nothing useful.
+- [DECISION] `AdminShell` asks `GET /onboarding/` once per shop per page load (`useSetupFinished`) and shows Setup only when it answers `all_required_done: false` and `dismissed: false`. Unknown or failed → hidden (the dashboard still sends an unfinished shop back to `/admin`). There is still no web UI for `POST /onboarding/restore/`.

@@ -18,6 +18,7 @@ import {
   filterAdminNavGroups,
   hasPlanFeature,
 } from "@/lib/planGates";
+import { useSetupFinished, withoutSetupLink } from "@/lib/admin/setupNav";
 import { openPosFromAdmin } from "@/lib/surfaceHandoff";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
@@ -235,12 +236,20 @@ export function AdminShell({
     !isOps && sessionReady && !!sessionToken,
   );
 
+  // "Setup" (the checklist at /admin) only while setup is unfinished (onboarding.md § UI).
+  const setupFinished = useSetupFinished(
+    !isOps && sessionReady && !!sessionToken,
+    adminSession.slug,
+  );
+
   const featureList = tenantFeatures.features;
+  const shopNavGroups =
+    setupFinished === false ? adminNavGroups : withoutSetupLink(adminNavGroups);
   const navGroups = isOps
     ? opsNavGroups
     : featureList == null
-      ? adminNavGroups
-      : filterAdminNavGroups(adminNavGroups, featureList);
+      ? shopNavGroups
+      : filterAdminNavGroups(shopNavGroups, featureList);
   const pageDescriptions = isOps ? opsPageDescriptions : adminPageDescriptions;
   const homeHref = isOps ? "/superadmin" : "/admin";
   const loginHref = isOps ? "/superadmin/login" : "/admin/login";
