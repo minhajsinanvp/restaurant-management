@@ -88,7 +88,8 @@ class PrintCopiesTests(FiscalFixture, TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(res.data["data"]["print_copies"]["copies"]["bill"], 2)
         res = owner.patch("/api/v1/print-jobs/settings/", {"print_copies": {"bill": 3}}, format="json")
-        self.assertEqual(res.status_code, 400)  # not a shop setting
+        self.assertEqual(res.status_code, 403)  # not a shop setting (printer setup is superadmin's)
+        self.assertEqual(res.data["error"]["code"], "managed_by_support")
         self.assertEqual(owner.get(self.url).status_code, 403)
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.print_copies["bill"], 2)

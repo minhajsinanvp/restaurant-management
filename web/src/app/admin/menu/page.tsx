@@ -29,7 +29,6 @@ import { fieldErrorsFrom } from "@/lib/shopProfile";
 import { isManagerRole } from "@/lib/roles";
 import { tenantCurrency } from "@/lib/tenantLocale";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
-import { stationCodeOptions, type PrintStation } from "@/lib/printing";
 
 const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "Large"];
 const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
@@ -87,9 +86,6 @@ export default function MenuPage() {
   const [catImageFile, setCatImageFile] = useState<File | null>(null);
   const [catImagePreview, setCatImagePreview] = useState<string | null>(null);
   const [catClearImage, setCatClearImage] = useState(false);
-  // KOT routing station code ("" = default kitchen) — print-jobs.md § Routing
-  const [catStation, setCatStation] = useState("");
-  const [printStations, setPrintStations] = useState<PrintStation[]>([]);
 
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
@@ -149,9 +145,6 @@ export default function MenuPage() {
       setCategories(cats);
       setItems(menu);
       setTaxProfiles(taxes);
-      api<PrintStation[]>("/print-jobs/stations/")
-        .then(setPrintStations)
-        .catch(() => setPrintStations([]));
       setItemCategory((prev) => prev || cats[0]?.id || "");
       setVariantItemId((prev) => prev || menu[0]?.id || "");
       setError(null);
@@ -203,7 +196,6 @@ export default function MenuPage() {
   function resetCatForm() {
     setEditingCatId(null);
     setCatName("");
-    setCatStation("");
     setCatImageFile(null);
     setCatImagePreview(null);
     setCatClearImage(false);
@@ -230,12 +222,12 @@ export default function MenuPage() {
       if (editingCatId) {
         await api(`/catalog/categories/${editingCatId}/`, {
           method: "PATCH",
-          body: { name: catName.trim(), print_station: catStation },
+          body: { name: catName.trim() },
         });
       } else {
         const created = await api<Category>("/catalog/categories/", {
           method: "POST",
-          body: { name: catName.trim(), sort_order: categories.length, print_station: catStation },
+          body: { name: catName.trim(), sort_order: categories.length },
         });
         categoryId = created.id;
       }
@@ -282,7 +274,6 @@ export default function MenuPage() {
     setMenuTab("categories");
     setEditingCatId(cat.id);
     setCatName(cat.name);
-    setCatStation((cat as Category & { print_station?: string }).print_station || "");
     setCatImageFile(null);
     setCatImagePreview(cat.image_url || null);
     setCatClearImage(false);
@@ -292,7 +283,6 @@ export default function MenuPage() {
   function openAddCategory() {
     setEditingCatId(null);
     setCatName("");
-    setCatStation("");
     setCatImageFile(null);
     setCatImagePreview(null);
     setCatClearImage(false);
@@ -934,29 +924,6 @@ export default function MenuPage() {
               required
             />
           </div>
-          {printStations.length > 0 || catStation ? (
-            <div className="field">
-              <label htmlFor="cat-station">KOT printer station</label>
-              <select
-                id="cat-station"
-                value={catStation}
-                onChange={(e) => setCatStation(e.target.value)}
-              >
-                <option value="">Default kitchen</option>
-                {stationCodeOptions(printStations).map((o) => (
-                  <option key={o.code} value={o.code}>
-                    {o.name}
-                  </option>
-                ))}
-                {catStation && !printStations.some((st) => st.code === catStation) ? (
-                  <option value={catStation}>{catStation} (no such station)</option>
-                ) : null}
-              </select>
-              <span className="muted" style={{ fontSize: "0.85rem" }}>
-                KOTs for this category print at this station. Manage stations in Printer.
-              </span>
-            </div>
-          ) : null}
           <div className="field">
             <label id="cat-image-label" htmlFor="cat-image">Image (optional)</label>
             <div className="admin-image-field" role="group" aria-labelledby="cat-image-label">

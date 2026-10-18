@@ -19,7 +19,8 @@ const TONE_CLASS: Record<PrinterPillTone, string> = {
 /**
  * Admin topbar printer status (print-jobs.md § POS print status, same rules as the POS pill):
  * "Printer online" · "Printer offline" (app up, printer unreachable) · "Print app offline".
- * "Set up printer" when the shop has no agent yet. Links to Admin → Printer.
+ * "No printer yet" when the shop has no print app yet (MeelMate support sets printers up).
+ * Links to Admin → Printer.
  */
 export function PrintAgentBadge() {
   const session = useAdminSession();
@@ -41,11 +42,11 @@ export function PrintAgentBadge() {
   if (!signedIn) return null;
 
   const state = printerPillState(agents);
-  const label = !agents ? "Printer…" : agents.length === 0 ? "Set up printer" : state.label;
+  const label = !agents ? "Printer…" : agents.length === 0 ? "No printer yet" : state.label;
   const title = !agents
     ? "Checking the print app"
     : agents.length === 0
-      ? "No print app has connected yet. Open Printer to set one up."
+      ? "No print app has connected yet. Ask MeelMate support to set one up."
       : state.title;
 
   return (

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.catalog.models import Category, MenuItem, MenuItemVariant
@@ -113,6 +114,43 @@ def update_category(
         fields.append("is_active")
     category.save(update_fields=fields)
     return category
+
+
+def set_print_station_categories(*, tenant: Tenant, code: str, category_ids) -> list[str]:
+    """KOT section membership (print-jobs.md § Printer map): the listed categories get
+    ``print_station = code`` (a category is in one section, so this moves it); *active*
+    categories with ``code`` that are not listed go back to "". Returns the listed ids.
+    Raises ``ValueError`` for an id that is not one of the shop's categories."""
+    wanted = {str(pk) for pk in category_ids or []}
+    shop = Category.objects.for_tenant(tenant)
+    found = {str(pk) for pk in shop.filter(pk__in=wanted).values_list("pk", flat=True)}
+    if found != wanted:
+        raise ValueError("Unknown category for this shop.")
+    now = timezone.now()
+    shop.filter(print_station=code, is_active=True).exclude(pk__in=wanted).update(
+        print_station="", updated_at=now
+    )
+    shop.filter(pk__in=wanted).exclude(print_station=code).update(print_station=code, updated_at=now)
+    return sorted(wanted)
+
+
+def clear_print_station_codes(*, tenant: Tenant, codes, items: bool = False) -> dict[str, int]:
+    """Point categories (and with ``items`` menu items) routed to any of ``codes`` back at
+    the default kitchen (""). Used when a KOT section goes away or the printer map retires
+    a code (print-jobs.md § Printer map)."""
+    codes = sorted({c for c in codes or [] if c})
+    if not codes:
+        return {"categories": 0, "items": 0}
+    now = timezone.now()
+    cats = Category.objects.for_tenant(tenant).filter(print_station__in=codes).update(
+        print_station="", updated_at=now
+    )
+    n_items = 0
+    if items:
+        n_items = MenuItem.objects.for_tenant(tenant).filter(print_station__in=codes).update(
+            print_station="", updated_at=now
+        )
+    return {"categories": cats, "items": n_items}
 
 
 def deactivate_category(*, tenant: Tenant, category: Category) -> Category:

@@ -92,7 +92,8 @@ class _StationRefSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PrintStation
-        fields = ("id", "code", "name", "branch_id")
+        # Role flags let Admin → Printer say "Prints: Bills, KOT, KOT: Bar" (§ Printer map).
+        fields = ("id", "code", "name", "branch_id", "is_receipt", "is_default_kitchen")
         read_only_fields = fields
 
 
@@ -125,6 +126,7 @@ class PrintAgentSerializer(serializers.ModelSerializer):
             "declared_stations",
             "branch_code",
             "routing",
+            "prints_nothing",
             "created_at",
             "updated_at",
         )
@@ -153,6 +155,9 @@ class PrintAgentSerializer(serializers.ModelSerializer):
         return _StationRefSerializer(self._effective(obj), many=True).data
 
     def get_routing(self, obj: PrintAgent) -> str:
+        # none = superadmin ticked nothing; all = catch-all (never set up).
+        if obj.prints_nothing:
+            return "none"
         return "stations" if self._effective(obj) else "all"
 
 
@@ -182,44 +187,6 @@ class PrintStationSerializer(serializers.ModelSerializer):
         return [str(a.id) for a in obj.agents.all()]
 
 
-class PrintStationCreateSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=64)
-    code = serializers.SlugField(max_length=32, required=False, allow_blank=True, default="")
-    branch_id = serializers.UUIDField(required=False, allow_null=True, default=None)
-    is_default_kitchen = serializers.BooleanField(required=False, default=False)
-    is_receipt = serializers.BooleanField(required=False, default=False)
-    sort_order = serializers.IntegerField(required=False, default=0, min_value=0)
-
-
-class PrintStationUpdateSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=64, required=False)
-    is_default_kitchen = serializers.BooleanField(required=False)
-    is_receipt = serializers.BooleanField(required=False)
-    sort_order = serializers.IntegerField(required=False, min_value=0)
-
-    def validate(self, attrs):
-        for immutable in ("code", "branch_id"):
-            if immutable in self.initial_data:
-                raise serializers.ValidationError(
-                    {immutable: ["Cannot be changed; delete and recreate the station."]}
-                )
-        return attrs
-
-
-class PrintAgentUpdateSerializer(serializers.Serializer):
-    station_ids = serializers.ListField(child=serializers.UUIDField(), max_length=50)
-
-
-class PrintSettingsUpdateSerializer(serializers.Serializer):
-    print_job_timeout_seconds = serializers.IntegerField(required=False)
-    # Shop switches: which slips the server queues at all (print-jobs.md § Triggers).
-    print_bill_on_close = serializers.BooleanField(required=False)
-    print_kot_on_send = serializers.BooleanField(required=False)
-    branch_id = serializers.UUIDField(required=False, allow_null=True)
-    cash_drawer_enabled = serializers.BooleanField(required=False)
-    drawer_pin = serializers.ChoiceField(choices=[0, 1], required=False)
-
-
 class DrawerOpenSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=120)
     branch_id = serializers.UUIDField(required=False, allow_null=True, default=None)
@@ -229,3 +196,40 @@ class DrawerOpenSerializer(serializers.Serializer):
         if len(value) < 3:
             raise serializers.ValidationError("A reason (min 3 characters) is required.")
         return value
+
+
+class PrinterMapAgentSerializer(serializers.ModelSerializer):
+    """Presence half of a ``PrinterMapRow`` (print-jobs.md § Printer map); the ticks come
+    from ``apps.printjobs.printer_map``."""
+
+    is_online = serializers.SerializerMethodField()
+    printer_online = serializers.SerializerMethodField()
+    printer_error = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PrintAgent
+        fields = (
+            "id",
+            "agent_id",
+            "device_label",
+            "transport",
+            "os_name",
+            "agent_version",
+            "is_online",
+            "printer_status",
+            "printer_online",
+            "printer_error",
+            "last_seen",
+            "last_poll_at",
+            "meta",
+        )
+        read_only_fields = fields
+
+    def get_is_online(self, obj: PrintAgent) -> bool:
+        return agent_is_online(obj)
+
+    def get_printer_online(self, obj: PrintAgent) -> bool:
+        return agent_is_online(obj) and obj.printer_status == PRINTER_ONLINE
+
+    def get_printer_error(self, obj: PrintAgent) -> str:
+        return agent_printer_error(obj)

@@ -36,7 +36,19 @@ export type PrintStation = {
   agent_ids: string[];
 };
 
-export type PrintStationRef = Pick<PrintStation, "id" | "code" | "name" | "branch_id">;
+/**
+ * A station on `PrintAgent.stations`. `is_receipt` / `is_default_kitchen` (2026-10-18, § Printer
+ * map) say which tick it stands for — optional until every server sends them.
+ */
+export type PrintStationRef = Pick<PrintStation, "id" | "code" | "name" | "branch_id"> &
+  Partial<Pick<PrintStation, "is_receipt" | "is_default_kitchen">>;
+
+/**
+ * `stations` = has stations (ticked in the printer map or declared by the app);
+ * `all` = never set up (prints everything no other printer takes);
+ * `none` = superadmin ticked nothing (`prints_nothing`).
+ */
+export type PrintAgentRouting = "stations" | "all" | "none";
 
 /** Printer reachability the agent reports (agent ≥ 0.6.0 checks it; older agents always say "online"). */
 export type PrinterStatus = "online" | "offline" | "unknown";
@@ -63,7 +75,9 @@ export type PrintAgent = {
   stations: PrintStationRef[];
   declared_stations: string[];
   branch_code: string;
-  routing: "stations" | "all";
+  routing: PrintAgentRouting;
+  /** Superadmin left every tick off (print-jobs.md § Printer map) — optional until every server sends it. */
+  prints_nothing?: boolean;
 };
 
 export type BranchPrintSettings = {
@@ -73,6 +87,8 @@ export type BranchPrintSettings = {
   is_default: boolean;
   cash_drawer_enabled: boolean;
   drawer_pin: 0 | 1;
+  /** This branch's routing comes from the superadmin printer map (set by its first save). */
+  routing_managed?: boolean;
 };
 
 export type PrintSettings = {
@@ -108,13 +124,23 @@ export function copiesSummary(copies: PrintCopies): string {
   return COPY_KINDS.map((k) => `${k.label} ${copies[k.key] ?? 1}`).join(" · ");
 }
 
+/** Printer-map rows say `mode`, agent rows say `routing`; either way a spare prints nothing. */
+type MaybePrintsNothing = { routing?: string; mode?: string };
+
+/** False for a printer superadmin set to print nothing — version warnings skip it. */
+function printsSomething(a: MaybePrintsNothing): boolean {
+  return a.routing !== "none" && a.mode !== "nothing";
+}
+
 /** Running agents older than 0.7.0 ignore copies — say which, when any kind asks for more. */
 export function copiesAgentWarning(
-  agents: Pick<PrintAgent, "agent_id" | "agent_version" | "is_online">[],
+  agents: (Pick<PrintAgent, "agent_id" | "agent_version" | "is_online"> & MaybePrintsNothing)[],
   copies: PrintCopies | null | undefined,
 ): string | null {
   if (!copies || !COPY_KINDS.some((k) => (copies[k.key] ?? 1) > 1)) return null;
-  const old = agents.filter((a) => a.is_online && !versionAtLeast(a.agent_version, COPIES_AGENT_VERSION));
+  const old = agents.filter(
+    (a) => a.is_online && printsSomething(a) && !versionAtLeast(a.agent_version, COPIES_AGENT_VERSION),
+  );
   if (old.length === 0) return null;
   const names = old.map((a) => a.agent_id).join(", ");
   return `Update ${names} to print app ${COPIES_AGENT_VERSION}: older apps print one copy (KOTs: their own setting).`;
@@ -211,63 +237,24 @@ export function versionAtLeast(version: string, min: string): boolean {
   return true;
 }
 
-/** One option per station code (categories route by code, resolved per branch). */
-export function stationCodeOptions(stations: PrintStation[]): { code: string; name: string }[] {
-  const seen = new Map<string, string>();
-  for (const s of [...stations].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))) {
-    if (!seen.has(s.code)) seen.set(s.code, s.name);
-  }
-  return [...seen.entries()].map(([code, name]) => ({ code, name }));
-}
-
-/**
- * Routing warnings for Admin → Printer (print-jobs.md § Routing (poll)): unrouted jobs only
- * reach agents without stations, so tell the owner when none exists.
- */
-export function routingWarnings(stations: PrintStation[], agents: PrintAgent[]): string[] {
-  if (stations.length === 0) return [];
-  const out: string[] = [];
-  const catchAll = agents.some((a) => a.routing === "all");
-  const branches = new Map<string, PrintStation[]>();
-  for (const s of stations) branches.set(s.branch_id, [...(branches.get(s.branch_id) || []), s]);
-  const multi = branches.size > 1;
-  for (const list of branches.values()) {
-    const where = multi ? ` in ${list[0].branch_name}` : "";
-    if (!catchAll && !list.some((s) => s.is_receipt)) {
-      out.push(
-        `No receipt station${where}: bills, credit notes, Z reports and drawer kicks only print on an agent without stations, and every agent has stations.`,
-      );
-    }
-    if (!catchAll && !list.some((s) => s.is_default_kitchen)) {
-      out.push(
-        `No default kitchen station${where}: items whose category has no station only print on an agent without stations.`,
-      );
-    }
-  }
-  const served = new Set(agents.flatMap((a) => a.stations.map((s) => s.id)));
-  const idle = stations.filter((s) => !served.has(s.id));
-  if (idle.length && !catchAll) {
-    out.push(`No agent prints ${idle.map((s) => s.name).join(", ")} — assign one below.`);
-  }
-  return out;
-}
-
 /**
  * Admin → Printer: agents whose last heartbeat reports a version below 0.5.0 silently drop
  * modifiers from KOTs (modifiers.md § Kitchen). Only matters once the shop has live modifier
  * groups. Returns null when there is nothing to warn about.
  */
 export function modifierAgentWarning(
-  agents: Pick<PrintAgent, "agent_id" | "agent_version">[],
+  agents: (Pick<PrintAgent, "agent_id" | "agent_version"> & MaybePrintsNothing)[],
   liveModifierGroups: number,
 ): string | null {
   if (liveModifierGroups <= 0) return null;
-  const old = agents.filter((a) => !versionAtLeast(a.agent_version, MODIFIER_AGENT_VERSION));
+  const old = agents.filter(
+    (a) => printsSomething(a) && !versionAtLeast(a.agent_version, MODIFIER_AGENT_VERSION),
+  );
   if (old.length === 0) return null;
   const names = old
     .map((a) => (a.agent_version ? `${a.agent_id} (v${a.agent_version})` : `${a.agent_id} (version unknown)`))
     .join(", ");
-  return `Modifiers won't print on KOTs from ${names} until the agent is updated to ${MODIFIER_AGENT_VERSION}. The kitchen would miss choices like spice level and add-ons.`;
+  return `Modifiers won't print on KOTs from ${names} until the print app is updated to ${MODIFIER_AGENT_VERSION}. The kitchen would miss choices like spice level and add-ons.`;
 }
 
 /* ---- Printer + KOT print status (print-jobs.md § POS print status) ---- */
@@ -322,7 +309,8 @@ const HIDDEN_PILL: PrinterPillState = { tone: "hidden", label: "", title: "" };
 
 /**
  * POS / Admin printer pill (print-jobs.md § POS print status):
- * - hidden while loading (`null`) or when the shop has no agents;
+ * - hidden while loading (`null`) or when the shop has no agents; printers set to print
+ *   nothing (routing `none`, § Printer map) are left out, so they never turn it amber;
  * - `app-offline` "Print app offline" when no agent `is_online` (stale rows of a retired
  *   computer are ignored while any agent is up);
  * - `offline` "Printer offline" when a running agent cannot reach its printer — even when
@@ -332,8 +320,8 @@ const HIDDEN_PILL: PrinterPillState = { tone: "hidden", label: "", title: "" };
  * - `online` "Printer online" otherwise.
  */
 export function printerPillState(
-  agents:
-    | Pick<
+  allAgents:
+    | (Pick<
         PrintAgent,
         | "agent_id"
         | "device_label"
@@ -342,11 +330,13 @@ export function printerPillState(
         | "printer_online"
         | "printer_error"
         | "meta"
-      >[]
+      > &
+        Partial<Pick<PrintAgent, "routing" | "prints_nothing">>)[]
     | null
     | undefined,
 ): PrinterPillState {
-  if (!agents || agents.length === 0) return HIDDEN_PILL;
+  const agents = (allAgents || []).filter((a) => !a.prints_nothing && a.routing !== "none");
+  if (agents.length === 0) return HIDDEN_PILL;
   const live = agents.filter((a) => a.is_online);
   if (live.length === 0) {
     const names = agents.map((a) => str(a.device_label) || a.agent_id).join(", ");
@@ -458,4 +448,403 @@ export function kotChip(job: Pick<PrintJobRow, "status" | "payload" | "error_mes
     status,
     error: status === "failed" ? str(job.error_message) : "",
   };
+}
+
+/* ---- Printer map (print-jobs.md § Printer map (superadmin), 2026-10-18) ---- */
+
+/** Admin → Printer "Prints:" for a printer that was never set up (routing `all`). */
+export const PRINTS_EVERYTHING_LABEL = "Everything (not set up yet)";
+
+/**
+ * What a printer prints, in plain words for Admin → Printer:
+ * `["Bills", "Cash drawer", "KOT", "KOT: Juice counter"]`. `[]` = nothing (superadmin ticked
+ * nothing, routing `none`); `[PRINTS_EVERYTHING_LABEL]` for a printer never set up (routing
+ * `all`). "Cash drawer" needs the bills station's branch to have the drawer on.
+ */
+export function agentPrintsLabels(
+  agent: Pick<PrintAgent, "routing" | "stations" | "prints_nothing">,
+  branches: readonly Pick<BranchPrintSettings, "branch_id" | "cash_drawer_enabled">[] = [],
+): string[] {
+  if (agent.prints_nothing || agent.routing === "none") return [];
+  if (agent.routing === "all") return [PRINTS_EVERYTHING_LABEL];
+  const drawerOn = new Set(branches.filter((b) => b.cash_drawer_enabled).map((b) => b.branch_id));
+  let bills = false;
+  let drawer = false;
+  let kot = false;
+  const sections: string[] = [];
+  for (const s of agent.stations || []) {
+    if (s.is_receipt) {
+      bills = true;
+      if (drawerOn.has(s.branch_id)) drawer = true;
+    }
+    if (s.is_default_kitchen) kot = true;
+    if (!s.is_receipt && !s.is_default_kitchen) {
+      const label = `KOT: ${s.name}`;
+      if (!sections.includes(label)) sections.push(label);
+    }
+  }
+  return [
+    ...(bills ? ["Bills"] : []),
+    ...(drawer ? ["Cash drawer"] : []),
+    ...(kot ? ["KOT"] : []),
+    ...sections,
+  ];
+}
+
+/** "Bills, Cash drawer, KOT" · "Nothing" · "Everything (not set up yet)". */
+export function agentPrintsText(
+  agent: Pick<PrintAgent, "routing" | "stations" | "prints_nothing">,
+  branches: readonly Pick<BranchPrintSettings, "branch_id" | "cash_drawer_enabled">[] = [],
+): string {
+  const labels = agentPrintsLabels(agent, branches);
+  return labels.length ? labels.join(", ") : "Nothing";
+}
+
+const TRANSPORT_LABELS: Record<string, string> = {
+  usb: "USB",
+  network: "LAN",
+  lan: "LAN",
+  tcp: "LAN",
+  bluetooth: "Bluetooth",
+  bt: "Bluetooth",
+  rfcomm: "Bluetooth",
+  "dry-run": "Test mode",
+  auto: "Auto",
+};
+
+/** "usb" → "USB", "network" → "LAN", "bluetooth" → "Bluetooth"; unknown values as sent. */
+export function printerTransportLabel(transport: string | null | undefined): string {
+  const t = (transport || "").trim();
+  return TRANSPORT_LABELS[t.toLowerCase()] || t;
+}
+
+export type PrinterMapBranch = { id: string; name: string; is_default: boolean };
+
+/** Active category; `print_station` = the code of the KOT section it is in, or "". */
+export type PrinterMapCategory = { id: string; name: string; print_station: string };
+
+/** A KOT section: a station that is neither the bills nor the main KOT station. */
+export type KotSection = {
+  id: string;
+  branch_id: string;
+  code: string;
+  name: string;
+  category_ids: string[];
+};
+
+/** set = has ticks; default = never set up (prints what no other printer takes); nothing = no ticks. */
+export type PrinterMapMode = "set" | "default" | "nothing";
+
+export type PrinterMapRow = Pick<
+  PrintAgent,
+  | "id"
+  | "agent_id"
+  | "device_label"
+  | "transport"
+  | "os_name"
+  | "agent_version"
+  | "is_online"
+  | "printer_status"
+  | "meta"
+  | "last_seen"
+  | "last_poll_at"
+> & {
+  printer_online: boolean;
+  printer_error: string;
+  branch_id: string;
+  mode: PrinterMapMode;
+  bills: boolean;
+  kot: boolean;
+  cash_drawer: boolean;
+  drawer_pin: 0 | 1;
+  section_ids: string[];
+  /** agent ≥ 0.4.0; older apps print everything whatever is ticked. */
+  supports_routing: boolean;
+};
+
+export type PrinterMap = {
+  /** The map was saved at least once (some branch `routing_managed`). */
+  managed: boolean;
+  print_job_timeout_seconds: number;
+  branches: PrinterMapBranch[];
+  categories: PrinterMapCategory[];
+  sections: KotSection[];
+  printers: PrinterMapRow[];
+};
+
+/** The editable part of a printer card. */
+export type PrinterTicks = Pick<
+  PrinterMapRow,
+  "branch_id" | "bills" | "kot" | "cash_drawer" | "drawer_pin" | "section_ids"
+>;
+
+/** Superadmin's unsaved ticks, by printer (`PrinterMapRow.id`). */
+export type PrinterMapDraft = Record<string, PrinterTicks>;
+
+/** One tick on a printer card. Bills, KOT and each section are one-printer-per-branch. */
+export type PrinterTickKey = "bills" | "cash_drawer" | "kot" | `section:${string}`;
+
+export type PrinterMapPutRow = {
+  id: string;
+  branch_id?: string;
+  bills: boolean;
+  kot: boolean;
+  cash_drawer: boolean;
+  drawer_pin?: 0 | 1;
+  section_ids?: string[];
+};
+
+export type PrinterMapPut = { printers: PrinterMapPutRow[]; print_job_timeout_seconds?: number };
+
+export const PRINT_TIMEOUT_MIN = 5;
+export const PRINT_TIMEOUT_MAX = 600;
+
+/** Slip timeout field → seconds, or null when not a whole number from 5 to 600. */
+export function parsePrintTimeout(value: string): number | null {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const n = Number(text);
+  return n >= PRINT_TIMEOUT_MIN && n <= PRINT_TIMEOUT_MAX ? n : null;
+}
+
+export function sectionTickKey(sectionId: string): PrinterTickKey {
+  return `section:${sectionId}`;
+}
+
+/** A card's ticks as the server sent them (Cash drawer only with Bills). */
+export function printerTicks(row: PrinterTicks): PrinterTicks {
+  return {
+    // The server may send null when it cannot place the printer in a branch.
+    branch_id: row.branch_id || "",
+    bills: row.bills,
+    kot: row.kot,
+    cash_drawer: row.bills && row.cash_drawer,
+    drawer_pin: row.drawer_pin === 1 ? 1 : 0,
+    section_ids: [...(row.section_ids || [])],
+  };
+}
+
+export function printerMapDraft(rows: readonly PrinterMapRow[]): PrinterMapDraft {
+  return Object.fromEntries(rows.map((r) => [r.id, printerTicks(r)]));
+}
+
+/** The draft ticks of a printer, else what the server sent (a printer that showed up while editing). */
+export function draftTicks(draft: PrinterMapDraft, row: PrinterMapRow): PrinterTicks {
+  return draft[row.id] ?? printerTicks(row);
+}
+
+export function isTicked(ticks: PrinterTicks, key: PrinterTickKey): boolean {
+  if (key === "bills") return ticks.bills;
+  if (key === "kot") return ticks.kot;
+  if (key === "cash_drawer") return ticks.bills && ticks.cash_drawer;
+  return ticks.section_ids.includes(key.slice("section:".length));
+}
+
+function withTick(ticks: PrinterTicks, key: PrinterTickKey, on: boolean): PrinterTicks {
+  const next = { ...ticks, section_ids: [...ticks.section_ids] };
+  if (key === "bills") {
+    next.bills = on;
+    if (!on) next.cash_drawer = false;
+  } else if (key === "kot") {
+    next.kot = on;
+  } else if (key === "cash_drawer") {
+    next.cash_drawer = on && next.bills;
+  } else {
+    const id = key.slice("section:".length);
+    next.section_ids = on
+      ? next.section_ids.includes(id)
+        ? next.section_ids
+        : [...next.section_ids, id]
+      : next.section_ids.filter((s) => s !== id);
+  }
+  return next;
+}
+
+/** Ticks one printer per branch may hold. */
+function exclusiveKeys(ticks: PrinterTicks): PrinterTickKey[] {
+  return [
+    ...(ticks.bills ? (["bills"] as const) : []),
+    ...(ticks.kot ? (["kot"] as const) : []),
+    ...ticks.section_ids.map(sectionTickKey),
+  ];
+}
+
+/** Untick `keys` on the other printers of `printerId`'s branch; returns their agent ids. */
+function claim(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  keys: readonly PrinterTickKey[],
+): string[] {
+  const mine = draft[printerId];
+  const movedFrom: string[] = [];
+  if (!mine) return movedFrom;
+  for (const other of rows) {
+    if (other.id === printerId) continue;
+    let ticks = draftTicks(draft, other);
+    if (ticks.branch_id !== mine.branch_id) continue;
+    let lost = false;
+    for (const key of keys) {
+      if (!isTicked(ticks, key)) continue;
+      ticks = withTick(ticks, key, false);
+      lost = true;
+    }
+    if (lost) {
+      draft[other.id] = ticks;
+      movedFrom.push(other.agent_id);
+    }
+  }
+  return movedFrom;
+}
+
+export type PrinterMapChange = {
+  draft: PrinterMapDraft;
+  /** agent_id of every printer the tick was taken from ("Moved from kitchen-pc"). */
+  movedFrom: string[];
+};
+
+/**
+ * Tick / untick one box on a printer card. Bills, KOT and each KOT section print on one
+ * printer per branch, so ticking one here unticks it on the branch's other printers (named
+ * in `movedFrom`). Unticking Bills also unticks Cash drawer; Cash drawer cannot be ticked
+ * without Bills.
+ */
+export function setPrinterTick(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  key: PrinterTickKey,
+  on: boolean,
+): PrinterMapChange {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return { draft, movedFrom: [] };
+  const next: PrinterMapDraft = { ...draft };
+  next[printerId] = withTick(draftTicks(draft, row), key, on);
+  const movedFrom = on && key !== "cash_drawer" ? claim(rows, next, printerId, [key]) : [];
+  return { draft: next, movedFrom };
+}
+
+/** Drawer kick pin for the cash drawer on this printer (0 = pin 2, 1 = pin 5). */
+export function setPrinterDrawerPin(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  pin: 0 | 1,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  return { ...draft, [printerId]: { ...draftTicks(draft, row), drawer_pin: pin } };
+}
+
+/**
+ * Move a printer to another branch. KOT sections of the old branch are dropped; Bills / KOT
+ * come along and take over from the new branch's printer that had them (`movedFrom`).
+ */
+export function setPrinterBranch(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  branchId: string,
+  sections: readonly Pick<KotSection, "id" | "branch_id">[],
+): PrinterMapChange {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return { draft, movedFrom: [] };
+  const was = draftTicks(draft, row);
+  if (was.branch_id === branchId) return { draft, movedFrom: [] };
+  const inBranch = new Set(sections.filter((s) => s.branch_id === branchId).map((s) => s.id));
+  const next: PrinterMapDraft = { ...draft };
+  next[printerId] = {
+    ...was,
+    branch_id: branchId,
+    section_ids: was.section_ids.filter((id) => inBranch.has(id)),
+  };
+  const movedFrom = claim(rows, next, printerId, exclusiveKeys(next[printerId]));
+  return { draft: next, movedFrom };
+}
+
+/** Ticks as the server would apply them: sections of the printer's branch only, sorted. */
+function cleanTicks(
+  ticks: PrinterTicks,
+  sections: readonly Pick<KotSection, "id" | "branch_id">[],
+): PrinterTicks {
+  const valid = new Set(sections.filter((s) => s.branch_id === ticks.branch_id).map((s) => s.id));
+  return {
+    ...ticks,
+    cash_drawer: ticks.bills && ticks.cash_drawer,
+    section_ids: ticks.section_ids.filter((id) => valid.has(id)).sort(),
+  };
+}
+
+function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
+  return (
+    a.branch_id === b.branch_id &&
+    a.bills === b.bills &&
+    a.kot === b.kot &&
+    a.cash_drawer === b.cash_drawer &&
+    // The pin only matters while the drawer is ticked.
+    (!a.cash_drawer || a.drawer_pin === b.drawer_pin) &&
+    a.section_ids.length === b.section_ids.length &&
+    a.section_ids.every((id, i) => id === b.section_ids[i])
+  );
+}
+
+/** Any card's ticks differ from what the server sent. */
+export function printerMapDirty(
+  map: Pick<PrinterMap, "printers" | "sections">,
+  draft: PrinterMapDraft,
+): boolean {
+  return map.printers.some(
+    (row) =>
+      !sameTicks(cleanTicks(draftTicks(draft, row), map.sections), cleanTicks(printerTicks(row), map.sections)),
+  );
+}
+
+/**
+ * `PUT /ops/tenants/<id>/printer-map/` body: every printer on the map (a printer left out
+ * would be set to print nothing), sections limited to the printer's branch.
+ */
+export function printerMapPutBody(
+  map: Pick<PrinterMap, "printers" | "sections">,
+  draft: PrinterMapDraft,
+  timeoutSeconds?: number | null,
+): PrinterMapPut {
+  const printers = map.printers.map((row): PrinterMapPutRow => {
+    const t = cleanTicks(draftTicks(draft, row), map.sections);
+    return {
+      id: row.id,
+      ...(t.branch_id ? { branch_id: t.branch_id } : {}),
+      bills: t.bills,
+      kot: t.kot,
+      cash_drawer: t.cash_drawer,
+      drawer_pin: t.drawer_pin,
+      section_ids: t.section_ids,
+    };
+  });
+  return timeoutSeconds == null ? { printers } : { printers, print_job_timeout_seconds: timeoutSeconds };
+}
+
+/**
+ * Poll while the superadmin has unsaved ticks: take live status (online, printer problem,
+ * last seen, version) and sections from `next`, but keep each known printer's ticks, branch,
+ * mode and card order from `prev`. New printers are added at the end; removed ones dropped.
+ */
+export function mergePrinterMapStatus(prev: PrinterMap, next: PrinterMap): PrinterMap {
+  const fresh = new Map(next.printers.map((p) => [p.id, p]));
+  const known = new Set(prev.printers.map((p) => p.id));
+  const kept = prev.printers
+    .filter((p) => fresh.has(p.id))
+    .map((was): PrinterMapRow => {
+      const now = fresh.get(was.id)!;
+      return {
+        ...now,
+        branch_id: was.branch_id,
+        mode: was.mode,
+        bills: was.bills,
+        kot: was.kot,
+        cash_drawer: was.cash_drawer,
+        drawer_pin: was.drawer_pin,
+        section_ids: was.section_ids,
+      };
+    });
+  return { ...next, printers: [...kept, ...next.printers.filter((p) => !known.has(p.id))] };
 }

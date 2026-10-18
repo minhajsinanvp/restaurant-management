@@ -58,6 +58,9 @@ class BranchPrintSettings(TenantAwareModel):
     cash_drawer_enabled = models.BooleanField(default=False)
     # ESC p m: 0 = drawer kick-out connector pin 2, 1 = pin 5
     drawer_pin = models.PositiveSmallIntegerField(default=0)
+    # Routing comes from the superadmin printer map (print-jobs.md § Printer map): set by the
+    # first map save, never cleared by the UI. Jobs with no printer to go to are not created.
+    routing_managed = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -161,6 +164,9 @@ class PrintAgent(TenantAwareModel):
     branch_code = models.CharField(max_length=64, blank=True, default="")
     # Last poll that sent agent_id — "live station agent" for catch-all routing.
     last_poll_at = models.DateTimeField(null=True, blank=True)
+    # Superadmin ticked nothing for this printer (print-jobs.md § Printer map): it claims no
+    # job, whatever it declares. New print apps in a managed shop start here.
+    prints_nothing = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-last_seen", "agent_id"]

@@ -19,10 +19,11 @@ class PrintAgentAdmin(admin.ModelAdmin):
         "transport",
         "os_name",
         "printer_status",
+        "prints_nothing",
         "last_seen",
         "last_poll_at",
     )
-    list_filter = ("transport", "os_name")
+    list_filter = ("transport", "os_name", "prints_nothing")
     readonly_fields = ("created_at", "updated_at", "last_seen", "last_poll_at", "meta")
 
 
@@ -34,4 +35,4 @@ class PrintStationAdmin(admin.ModelAdmin):
 
 @admin.register(BranchPrintSettings)
 class BranchPrintSettingsAdmin(admin.ModelAdmin):
-    list_display = ("tenant", "branch", "cash_drawer_enabled", "drawer_pin")
+    list_display = ("tenant", "branch", "cash_drawer_enabled", "drawer_pin", "routing_managed")

@@ -62,6 +62,26 @@ urlpatterns = [
         name="ops-tenant-print-agents",
     ),
     path(
+        "ops/tenants/<uuid:tenant_id>/print-agents/<uuid:agent_pk>/",
+        ops_views.ops_tenant_print_agent_detail,
+        name="ops-tenant-print-agent-detail",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/printer-map/",
+        ops_views.ops_tenant_printer_map,
+        name="ops-tenant-printer-map",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/kot-sections/",
+        ops_views.ops_tenant_kot_sections,
+        name="ops-tenant-kot-sections",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/kot-sections/<uuid:section_id>/",
+        ops_views.ops_tenant_kot_section_detail,
+        name="ops-tenant-kot-section-detail",
+    ),
+    path(
         "ops/tenants/<uuid:tenant_id>/print-agent-token/",
         ops_views.ops_print_agent_token,
         name="ops-print-agent-token",

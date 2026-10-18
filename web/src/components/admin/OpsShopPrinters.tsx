@@ -1,26 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { OpsKotSections } from "@/components/admin/OpsKotSections";
+import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
 import { opsApi, type OpsShop } from "@/lib/admin/opsShops";
 import { formatDateTime } from "@/lib/datetime";
 import {
   COPY_KINDS,
   MAX_COPIES,
+  PRINT_TIMEOUT_MAX,
+  PRINT_TIMEOUT_MIN,
+  STATION_AGENT_VERSION,
   agentPrinterOnline,
   agentPrinterStatusText,
   copiesAgentWarning,
+  draftTicks,
+  isTicked,
+  mergePrinterMapStatus,
+  parsePrintTimeout,
+  printerMapDirty,
+  printerMapDraft,
+  printerMapPutBody,
+  printerTransportLabel,
+  sectionTickKey,
+  setPrinterBranch,
+  setPrinterDrawerPin,
+  setPrinterTick,
   type PrintAgent,
   type PrintCopies,
   type PrintCopiesState,
+  type PrinterMap,
+  type PrinterMapDraft,
+  type PrinterMapRow,
+  type PrinterTickKey,
+  type PrinterTicks,
 } from "@/lib/printing";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 import { usePolling } from "@/lib/ui/usePolling";
 
-const AGENTS_POLL_MS = 15_000;
+const MAP_POLL_MS = 15_000;
 
 type Props = {
   shop: OpsShop;
@@ -29,45 +52,217 @@ type Props = {
   onTurnOnPrinters: () => void;
 };
 
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof ApiError ? err.message : fallback;
+}
+
+/** Inline "Moved from …" notes, keyed `<printer id>:<tick>` (or `<printer id>:branch`). */
+type MoveNotes = Record<string, string>;
+
+/** Drop notes whose tick is no longer on (the tick moved on again or was unticked). */
+function liveNotes(notes: MoveNotes, map: PrinterMap, draft: PrinterMapDraft): MoveNotes {
+  const rows = new Map(map.printers.map((p) => [p.id, p]));
+  return Object.fromEntries(
+    Object.entries(notes).filter(([key]) => {
+      const at = key.indexOf(":");
+      const row = rows.get(key.slice(0, at));
+      const tick = key.slice(at + 1);
+      if (!row) return false;
+      return tick === "branch" || isTicked(draftTicks(draft, row), tick as PrinterTickKey);
+    }),
+  );
+}
+
 /**
- * Superadmin → shop → Printers: the shop's print apps, read-only (print-jobs.md § Ops), and
- * copies per print kind (§ Copies). Stations and removing old apps stay with the shop owner
- * in Admin → Printer.
+ * Superadmin → shop → Printers: the printer map (print-jobs.md § Printer map) — a card per
+ * printer with what it prints, KOT sections, slip timeout — and copies per print (§ Copies).
+ * The shop owner only reads this on Admin → Printer.
  */
 export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
-  const [agents, setAgents] = useState<PrintAgent[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
+  const [map, setMap] = useState<PrinterMap | null>(null);
+  const [draft, setDraft] = useState<PrinterMapDraft>({});
+  const [timeoutDraft, setTimeoutDraft] = useState("");
+  const [moveNotes, setMoveNotes] = useState<MoveNotes>({});
+  const [announce, setAnnounce] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [cardError, setCardError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const mapUrl = `/ops/tenants/${shop.id}/printer-map/`;
+
+  const timeoutValue = parsePrintTimeout(timeoutDraft);
+  const timeoutChanged = !!map && timeoutDraft.trim() !== String(map.print_job_timeout_seconds);
+  const dirty = !!map && (printerMapDirty(map, draft) || timeoutChanged);
+
+  // Polls read these through refs: while there are unsaved ticks only status fields refresh.
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+  /** Bumped by saves / deletes so a poll that started before them cannot undo their result. */
+  const generation = useRef(0);
+
+  const applyMap = useCallback((next: PrinterMap, replace: boolean) => {
+    if (!replace && dirtyRef.current) {
+      setMap((prev) => (prev ? mergePrinterMapStatus(prev, next) : next));
+      return;
+    }
+    dirtyRef.current = false;
+    setMap(next);
+    setDraft(printerMapDraft(next.printers));
+    setTimeoutDraft(String(next.print_job_timeout_seconds));
+    setMoveNotes({});
+  }, []);
 
   const load = useCallback(async () => {
+    const gen = generation.current;
     try {
-      setAgents(await api<PrintAgent[]>(`/ops/tenants/${shop.id}/print-agents/`, opsApi));
-      setError(null);
+      const next = await api<PrinterMap>(mapUrl, opsApi);
+      if (gen !== generation.current) return;
+      applyMap(next, false);
+      setLoadError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load print apps");
+      if (gen === generation.current) setLoadError(errorText(err, "Could not load the printers"));
     }
-  }, [shop.id]);
+  }, [mapUrl, applyMap]);
 
-  usePolling(load, { intervalMs: AGENTS_POLL_MS });
+  usePolling(load, { intervalMs: MAP_POLL_MS });
 
+  /** After a section or printer change: reload now, keeping unsaved ticks. */
+  const reloadKeepingTicks = useCallback(async () => {
+    generation.current += 1;
+    await load();
+  }, [load]);
+
+  const rows = useMemo(() => map?.printers || [], [map]);
   const moduleOn = (shop.features || []).includes("hardware.print");
-  const online = (agents || []).filter((a) => a.is_online).length;
+  const online = rows.filter((p) => p.is_online).length;
+  const multiBranch = (map?.branches.length || 0) > 1;
+  const nameOf = useCallback(
+    (id: string) => rows.find((p) => p.id === id)?.agent_id || "",
+    [rows],
+  );
+
+  function noteMove(printerId: string, key: string, movedFrom: string[], what: string) {
+    setMoveNotes((notes) => {
+      const next = { ...notes };
+      delete next[`${printerId}:${key}`];
+      if (movedFrom.length) next[`${printerId}:${key}`] = `Moved from ${movedFrom.join(", ")}`;
+      return next;
+    });
+    if (movedFrom.length) {
+      setAnnounce(`${what} moved from ${movedFrom.join(", ")} to ${nameOf(printerId)}.`);
+    }
+  }
+
+  function tick(row: PrinterMapRow, key: PrinterTickKey, on: boolean, what: string) {
+    if (!map) return;
+    const change = setPrinterTick(map.printers, draft, row.id, key, on);
+    setDraft(change.draft);
+    setSavedNote(null);
+    setSaveError(null);
+    setMoveNotes((notes) => liveNotes(notes, map, change.draft));
+    noteMove(row.id, key, change.movedFrom, what);
+  }
+
+  function changeBranch(row: PrinterMapRow, branchId: string) {
+    if (!map) return;
+    const change = setPrinterBranch(map.printers, draft, row.id, branchId, map.sections);
+    setDraft(change.draft);
+    setSavedNote(null);
+    setMoveNotes((notes) => liveNotes(notes, map, change.draft));
+    noteMove(row.id, "branch", change.movedFrom, "Bills / KOT");
+  }
+
+  function changePin(row: PrinterMapRow, pin: 0 | 1) {
+    if (!map) return;
+    setDraft(setPrinterDrawerPin(map.printers, draft, row.id, pin));
+    setSavedNote(null);
+  }
+
+  function undo() {
+    if (!map) return;
+    applyMap(map, true);
+    setSaveError(null);
+    setAnnounce("Changes undone.");
+  }
+
+  async function save() {
+    if (!map || saving) return;
+    if (timeoutValue == null) {
+      setSaveError(`Slip timeout must be a whole number from ${PRINT_TIMEOUT_MIN} to ${PRINT_TIMEOUT_MAX}.`);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    setSavedNote(null);
+    generation.current += 1;
+    try {
+      const next = await api<PrinterMap>(mapUrl, {
+        method: "PUT",
+        ...opsApi,
+        body: printerMapPutBody(map, draft, timeoutValue),
+      });
+      generation.current += 1;
+      applyMap(next, true);
+      setSavedNote("Saved. Each printer prints what is ticked from the next slip.");
+    } catch (err) {
+      setSaveError(errorText(err, "Could not save the printers"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(row: PrinterMapRow) {
+    const ok = await confirm({
+      title: `Delete printer “${row.agent_id}”?`,
+      body: "It goes off this list. Its printed and failed slips stay. If the print app on that computer is started again, it comes back here.",
+      confirmLabel: "Delete printer",
+      danger: true,
+    });
+    if (!ok) return;
+    setDeleting(row.id);
+    setCardError(null);
+    try {
+      await api(`/ops/tenants/${shop.id}/print-agents/${row.id}/`, { method: "DELETE", ...opsApi });
+      setAnnounce(`${row.agent_id} deleted.`);
+      await reloadKeepingTicks();
+    } catch (err) {
+      setCardError(errorText(err, "Could not delete the printer"));
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  const locked = saving || busy;
+  const canSave = !!map && rows.length > 0 && !saving && (dirty || !map.managed);
 
   return (
     <>
+      {dialog}
       <section className="panel" aria-labelledby="ops-printers-head">
         <div className="admin-panel-head">
           <h2 id="ops-printers-head">
-            {!agents
-              ? "Print apps"
-              : `Print apps · ${online} running${agents.length > online ? ` · ${agents.length - online} offline` : ""}`}
+            {!map
+              ? "Printers"
+              : `Printers · ${online} live${rows.length > online ? ` · ${rows.length - online} offline` : ""}`}
           </h2>
           <p className="muted">
-            Live from each print app’s heartbeat (refreshes every 15 s). The shop owner assigns
-            stations and removes old apps in Admin → Printer.
+            Tick what each printer prints. Bills, KOT and each KOT section go to one printer
+            {multiBranch ? " per branch" : ""}: ticking one here takes it off the other printer.
+            The shop owner sees this on Admin → Printer but cannot change it. Live status
+            refreshes every 15 s.
           </p>
         </div>
-        {error ? <div className="error">{error}</div> : null}
-        {!moduleOn && agents && agents.length > 0 ? (
+        {loadError ? (
+          <div className="error" role="alert">
+            {loadError}
+          </div>
+        ) : null}
+        {!moduleOn && rows.length > 0 ? (
           <div className="admin-agent-warning" role="note" style={{ flexWrap: "wrap" }}>
             <AdminIcon name="warning" />
             <span style={{ flex: "1 1 16rem" }}>
@@ -84,70 +279,308 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
             />
           </div>
         ) : null}
-        {!agents ? (
-          <p className="muted">Loading…</p>
-        ) : agents.length === 0 ? (
+        {map && !map.managed && rows.length > 0 ? (
+          <p className="admin-agent-warning" role="note">
+            <AdminIcon name="warning" /> Not saved yet. Until you save, the printers keep printing
+            the old way. Check the ticks below, then press Save.
+          </p>
+        ) : null}
+        {cardError ? (
+          <div className="error" role="alert">
+            {cardError}
+          </div>
+        ) : null}
+        {!map ? (
+          <p className="muted">{loadError ? "Could not load the printers." : "Loading…"}</p>
+        ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="power"
             title="No print app connected yet"
-            description="Give the shop its print token (Superadmin → Printer) and start the MeelMate print app on the counter computer."
+            description="Give the shop its print token (Superadmin → Printer) and start the MeelMate print app on the counter computer. It shows up here by itself."
           />
         ) : (
-          <ul className="lines" style={{ marginTop: "0.75rem" }}>
-            {agents.map((a) => {
-              const printerOk = agentPrinterOnline(a);
-              const prints =
-                a.routing === "all"
-                  ? "Everything not printed by a station app"
-                  : a.stations.map((s) => s.name).join(", ");
-              const seen = a.last_seen || a.last_poll_at;
-              return (
-                <li
-                  key={a.id}
-                  style={{ flexDirection: "column", alignItems: "stretch", gap: "0.2rem" }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: "0.75rem",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <strong>
-                      {a.is_online ? "● Running" : "○ Offline"} · {a.agent_id}
-                    </strong>
-                    <span className="muted" style={{ fontSize: "0.9rem" }}>
-                      {a.transport || "—"}
-                      {a.device_label ? ` · ${a.device_label}` : ""}
-                    </span>
-                  </div>
-                  {a.is_online ? (
-                    <span
-                      className={printerOk ? undefined : "admin-agent-printer-warn"}
-                      style={{ fontSize: "0.9rem", overflowWrap: "anywhere" }}
-                    >
-                      {printerOk ? null : <AdminIcon name="warning" />} {agentPrinterStatusText(a)}
-                    </span>
-                  ) : null}
-                  <span style={{ fontSize: "0.9rem" }}>Prints: {prints}</span>
-                  <span className="muted" style={{ fontSize: "0.85rem" }}>
-                    Last seen {seen ? formatDateTime(seen, seen) : "never"}
-                    {a.os_name ? ` · ${a.os_name}` : ""}
-                    {a.agent_version ? ` · v${a.agent_version}` : ""}
-                  </span>
-                </li>
-              );
-            })}
+          <ul className="printer-map-list">
+            {rows.map((row) => (
+              <PrinterCard
+                key={row.id}
+                row={row}
+                ticks={draftTicks(draft, row)}
+                map={map}
+                multiBranch={multiBranch}
+                disabled={locked}
+                deleting={deleting === row.id}
+                notes={moveNotes}
+                onTick={(key, on, what) => tick(row, key, on, what)}
+                onPin={(pin) => changePin(row, pin)}
+                onBranch={(branchId) => changeBranch(row, branchId)}
+                onDelete={() => void remove(row)}
+              />
+            ))}
           </ul>
         )}
+        {map && rows.length > 0 ? (
+          <>
+            <div className="field printer-map-timeout">
+              <label htmlFor="ops-print-timeout">Slip timeout (seconds)</label>
+              <input
+                id="ops-print-timeout"
+                type="number"
+                inputMode="numeric"
+                min={PRINT_TIMEOUT_MIN}
+                max={PRINT_TIMEOUT_MAX}
+                step={1}
+                value={timeoutDraft}
+                disabled={locked}
+                aria-describedby="ops-print-timeout-hint"
+                aria-invalid={timeoutValue == null}
+                onChange={(e) => {
+                  setTimeoutDraft(e.target.value);
+                  setSavedNote(null);
+                }}
+              />
+              <span id="ops-print-timeout-hint" className="muted printer-map-tick-hint">
+                {timeoutValue == null
+                  ? `Enter a whole number from ${PRINT_TIMEOUT_MIN} to ${PRINT_TIMEOUT_MAX}.`
+                  : "If no printer picks a slip up in this time, it goes to Failed slips and does not print later by surprise. Usually 15."}
+              </span>
+            </div>
+            {saveError ? (
+              <div className="error" role="alert">
+                {saveError}
+              </div>
+            ) : null}
+            <div className="printer-map-footer">
+              {dirty ? <strong className="printer-map-dirty">Unsaved changes</strong> : null}
+              {dirty ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-ghost"
+                  icon="refresh"
+                  label="Undo changes"
+                  showLabel
+                  disabled={saving}
+                  onClick={undo}
+                />
+              ) : null}
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                icon="save"
+                label={saving ? "Saving…" : "Save"}
+                showLabel
+                disabled={!canSave || timeoutValue == null}
+                onClick={() => void save()}
+              />
+            </div>
+            {savedNote ? (
+              <p className="muted" style={{ marginTop: "0.5rem", textAlign: "right" }}>
+                {savedNote}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        <p className="printer-map-sr" role="status" aria-live="polite">
+          {savedNote || announce}
+        </p>
       </section>
-      <OpsPrintCopies shopId={shop.id} agents={agents || []} />
+      {map ? <OpsKotSections shopId={shop.id} map={map} onChanged={reloadKeepingTicks} /> : null}
+      <OpsPrintCopies shopId={shop.id} agents={rows} />
     </>
   );
 }
 
-function OpsPrintCopies({ shopId, agents }: { shopId: string; agents: PrintAgent[] }) {
+type CardProps = {
+  row: PrinterMapRow;
+  ticks: PrinterTicks;
+  map: PrinterMap;
+  multiBranch: boolean;
+  disabled: boolean;
+  deleting: boolean;
+  notes: MoveNotes;
+  onTick: (key: PrinterTickKey, on: boolean, what: string) => void;
+  onPin: (pin: 0 | 1) => void;
+  onBranch: (branchId: string) => void;
+  onDelete: () => void;
+};
+
+function PrinterCard({
+  row,
+  ticks,
+  map,
+  multiBranch,
+  disabled,
+  deleting,
+  notes,
+  onTick,
+  onPin,
+  onBranch,
+  onDelete,
+}: CardProps) {
+  const id = `pm-${row.id}`;
+  const sections = map.sections.filter((s) => s.branch_id === ticks.branch_id);
+  const categoryName = new Map(map.categories.map((c) => [c.id, c.name]));
+  const printerOk = agentPrinterOnline(row);
+  const seen = row.last_seen || row.last_poll_at;
+  const locked = disabled || !row.supports_routing;
+  const sectionIds = new Set(sections.map((s) => s.id));
+  const printsNothing =
+    !ticks.bills && !ticks.kot && !ticks.section_ids.some((s) => sectionIds.has(s));
+  const connection = [printerTransportLabel(row.transport), row.device_label].filter(Boolean).join(" · ");
+  const note = (key: string) => notes[`${row.id}:${key}`];
+
+  return (
+    <li className="printer-map-card" aria-labelledby={`${id}-name`}>
+      <div className="printer-map-card-head">
+        <h3 id={`${id}-name`} className="printer-map-name">
+          <span className="printer-map-dot" data-live={row.is_online} aria-hidden="true">
+            {row.is_online ? "●" : "○"}
+          </span>
+          {row.agent_id}
+        </h3>
+        <span className="printer-map-card-side">
+          <span className="admin-status" data-status={row.is_online ? undefined : "off"}>
+            {row.is_online ? "Live" : "Offline"}
+          </span>
+          {row.is_online ? null : (
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              icon="trash"
+              label={deleting ? `Deleting ${row.agent_id}…` : `Delete ${row.agent_id}`}
+              disabled={disabled || deleting}
+              onClick={onDelete}
+            />
+          )}
+        </span>
+      </div>
+      {connection ? <span className="muted printer-map-meta">{connection}</span> : null}
+      {row.is_online && !printerOk ? (
+        <span className="admin-agent-printer-warn printer-map-meta">
+          <AdminIcon name="warning" /> {agentPrinterStatusText(row)}
+        </span>
+      ) : null}
+      <span className="muted printer-map-meta">
+        Last seen {seen ? formatDateTime(seen, "never") : "never"}
+        {row.os_name ? ` · ${row.os_name}` : ""}
+        {row.agent_version ? ` · v${row.agent_version}` : ""}
+      </span>
+      {row.mode === "default" ? (
+        <p className="printer-map-note">Not set up yet: the ticks below start when you press Save.</p>
+      ) : null}
+      {!row.supports_routing ? (
+        <p className="admin-agent-warning" role="note">
+          <AdminIcon name="warning" /> Update this print app to {STATION_AGENT_VERSION} or newer to
+          choose what it prints.
+        </p>
+      ) : null}
+      {multiBranch ? (
+        <div className="field printer-map-branch">
+          <label htmlFor={`${id}-branch`}>Branch</label>
+          <select
+            id={`${id}-branch`}
+            value={ticks.branch_id}
+            disabled={locked}
+            aria-describedby={note("branch") ? `${id}-branch-note` : undefined}
+            onChange={(e) => onBranch(e.target.value)}
+          >
+            {map.branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          {note("branch") ? (
+            <span id={`${id}-branch-note`} className="printer-map-tick-note">
+              {note("branch")}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      <fieldset className="printer-map-ticks">
+        <legend className="printer-map-sr">What {row.agent_id} prints</legend>
+        <PrinterTickBox
+          id={`${id}-bills`}
+          title="Bills"
+          hint="Also credit notes and the day-close Z report."
+          note={note("bills")}
+          checked={ticks.bills}
+          disabled={locked}
+          onChange={(on) => onTick("bills", on, "Bills")}
+        />
+        <PrinterTickBox
+          id={`${id}-drawer`}
+          title="Cash drawer"
+          hint={
+            ticks.bills
+              ? "Opens the cash drawer plugged into this printer on cash payments."
+              : "Tick Bills first: the drawer opens from the bills printer."
+          }
+          checked={ticks.bills && ticks.cash_drawer}
+          disabled={locked || !ticks.bills}
+          onChange={(on) => onTick("cash_drawer", on, "Cash drawer")}
+        />
+        {ticks.bills && ticks.cash_drawer ? (
+          <div className="printer-map-subfield">
+            <label htmlFor={`${id}-pin`}>Drawer pin</label>
+            <select
+              id={`${id}-pin`}
+              value={ticks.drawer_pin}
+              disabled={locked}
+              onChange={(e) => onPin(Number(e.target.value) === 1 ? 1 : 0)}
+            >
+              <option value={0}>Pin 2 (most drawers)</option>
+              <option value={1}>Pin 5</option>
+            </select>
+          </div>
+        ) : null}
+        <PrinterTickBox
+          id={`${id}-kot`}
+          title="KOT"
+          hint={
+            sections.length
+              ? "Kitchen tickets for all items not in a KOT section below."
+              : "Kitchen tickets for every item. Also add-ons, cancellations and table moves."
+          }
+          note={note("kot")}
+          checked={ticks.kot}
+          disabled={locked}
+          onChange={(on) => onTick("kot", on, "KOT")}
+        />
+        {sections.map((s) => {
+          const key = sectionTickKey(s.id);
+          const cats = s.category_ids.map((c) => categoryName.get(c)).filter(Boolean).join(", ");
+          return (
+            <PrinterTickBox
+              key={s.id}
+              id={`${id}-section-${s.id}`}
+              title={`KOT: ${s.name}`}
+              hint={cats ? `Only ${cats}.` : "No categories yet: add some under KOT sections below."}
+              note={note(key)}
+              checked={ticks.section_ids.includes(s.id)}
+              disabled={locked}
+              onChange={(on) => onTick(key, on, `KOT: ${s.name}`)}
+            />
+          );
+        })}
+      </fieldset>
+      {printsNothing ? (
+        <p className="muted printer-map-meta">
+          {row.mode === "nothing"
+            ? "Nothing ticked: this printer prints nothing."
+            : "Nothing ticked: after you save, this printer prints nothing."}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+function OpsPrintCopies({
+  shopId,
+  agents,
+}: {
+  shopId: string;
+  agents: Pick<PrintAgent, "agent_id" | "agent_version" | "is_online">[];
+}) {
   const [saved, setSaved] = useState<PrintCopiesState | null>(null);
   const [draft, setDraft] = useState<PrintCopies | null>(null);
   const [saving, setSaving] = useState(false);

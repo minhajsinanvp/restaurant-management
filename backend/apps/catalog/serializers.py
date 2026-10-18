@@ -35,7 +35,9 @@ class CategorySerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "slug", "image_url", "created_at", "updated_at")
+        # print_station: read-only since 2026-10-18 — superadmin sets it via KOT sections
+        # (print-jobs.md § Printer map).
+        read_only_fields = ("id", "slug", "image_url", "print_station", "created_at", "updated_at")
 
     def get_image_url(self, obj: Category) -> str | None:
         if not obj.image:
@@ -47,20 +49,17 @@ class CategorySerializer(serializers.ModelSerializer):
         return url
 
 
+# ``print_station`` is not an input here (ignored if sent): KOT routing is superadmin-only
+# since 2026-10-18 (catalog.md, print-jobs.md § Printer map).
 class CategoryCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=128)
     sort_order = serializers.IntegerField(required=False, default=0)
-    # KOT station code ("" = branch default kitchen) — print-jobs.md § Routing
-    print_station = serializers.SlugField(
-        max_length=32, required=False, allow_blank=True, default=""
-    )
 
 
 class CategoryUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=128, required=False)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
-    print_station = serializers.SlugField(max_length=32, required=False, allow_blank=True)
 
 
 class CategoryImageUploadSerializer(serializers.Serializer):
@@ -109,7 +108,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "is_active",
             "sort_order",
             "image_url",
-            "print_station",
+            "print_station",  # read-only (KOT item override; print-jobs.md § Printer map)
             "packing_charge",  # packing-charge.md (per unit, parcel bills)
             "variants",
             "modifier_groups",
@@ -117,7 +116,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "slug", "image_url", "created_at", "updated_at")
+        read_only_fields = ("id", "slug", "image_url", "print_station", "created_at", "updated_at")
 
     @staticmethod
     def _modifier_links(obj: MenuItem):
@@ -212,7 +211,6 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
-    print_station = serializers.SlugField(max_length=32, required=False, allow_blank=True)
     packing_charge = _packing_charge_field()
 
 

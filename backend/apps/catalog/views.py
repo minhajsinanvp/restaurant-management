@@ -376,8 +376,7 @@ def menu_item_detail(request, item_id):
                 status=status.HTTP_404_NOT_FOUND,
             )
     for key in (
-        "name", "base_price", "description", "is_veg", "sort_order", "is_active", "print_station",
-        "packing_charge",
+        "name", "base_price", "description", "is_veg", "sort_order", "is_active", "packing_charge",
     ):
         if key in data:
             fields[key] = data[key]

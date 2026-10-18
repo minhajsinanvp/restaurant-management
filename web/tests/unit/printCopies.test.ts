@@ -31,4 +31,9 @@ describe("copiesAgentWarning", () => {
     expect(warning).not.toContain("old-mac"); // offline apps print nothing anyway
     expect(copiesAgentWarning([agent("kitchen", "0.7.0")], { ...ONE, kot: 3 })).toBeNull();
   });
+
+  it("skips a running old app that prints nothing", () => {
+    const spare = { ...agent("spare", "0.6.0"), mode: "nothing" };
+    expect(copiesAgentWarning([spare], { ...ONE, bill: 2 })).toBeNull();
+  });
 });

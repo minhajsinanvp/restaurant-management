@@ -375,7 +375,7 @@ def ops_tenant_detail(request, tenant_id):
 @api_view(["GET"])
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_print_agents(request, tenant_id):
-    """Superadmin: the shop's print apps, read-only (print-jobs.md § Ops)."""
+    """Superadmin: the shop's print apps (print-jobs.md § Ops). Routing: § Printer map."""
     from apps.printjobs.models import PrintAgent
     from apps.printjobs.serializers import PrintAgentSerializer
 
@@ -431,6 +431,140 @@ def ops_tenant_print_copies(request, tenant_id):
                 },
             )
     return Response(envelope(data=print_copies(tenant), request_id=rid))
+
+
+def _print_config_error(exc, rid):
+    """``PrintConfigError`` → 400 ``validation_error`` (``details`` names the field)."""
+    return Response(
+        error_envelope(
+            code="validation_error",
+            message=str(exc),
+            details=getattr(exc, "details", None),
+            request_id=rid,
+        ),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+@api_view(["GET", "PUT"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_printer_map(request, tenant_id):
+    """Superadmin: printer → what it prints (print-jobs.md § Printer map).
+
+    PUT is the whole map ``{ printers: [{ id, branch_id?, bills, kot, cash_drawer,
+    drawer_pin?, section_ids? }], print_job_timeout_seconds? }``; audited ``print.map.update``.
+    """
+    from apps.printjobs.printer_map import printer_map, save_printer_map
+    from apps.printjobs.services import PrintConfigError
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "PUT":
+        try:
+            data = save_printer_map(tenant, request.data, actor=request.user, request_id=rid or "")
+        except PrintConfigError as exc:
+            return _print_config_error(exc, rid)
+        return Response(envelope(data=data, request_id=rid))
+    return Response(envelope(data=printer_map(tenant), request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_kot_sections(request, tenant_id):
+    """Superadmin: add a KOT section ``{ name, branch_id?, category_ids? }`` (§ Printer map)."""
+    from apps.printjobs.printer_map import create_kot_section
+    from apps.printjobs.services import PrintConfigError
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    try:
+        data = create_kot_section(tenant, request.data, actor=request.user, request_id=rid or "")
+    except PrintConfigError as exc:
+        return _print_config_error(exc, rid)
+    return Response(envelope(data=data, request_id=rid), status=status.HTTP_201_CREATED)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_kot_section_detail(request, tenant_id, section_id):
+    """Superadmin: rename a KOT section / replace its categories, or delete it."""
+    from apps.printjobs.printer_map import delete_kot_section, get_section, update_kot_section
+    from apps.printjobs.services import PrintConfigError
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    section = get_section(tenant, section_id)  # tenant-scoped; Bills / Kitchen → 404
+    if section is None:
+        return Response(
+            error_envelope(code="not_found", message="KOT section not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        if request.method == "DELETE":
+            delete_kot_section(tenant, section, actor=request.user, request_id=rid or "")
+            return Response(
+                envelope(data={"id": str(section_id), "deleted": True}, request_id=rid)
+            )
+        data = update_kot_section(
+            tenant, section, request.data, actor=request.user, request_id=rid or ""
+        )
+    except PrintConfigError as exc:
+        return _print_config_error(exc, rid)
+    return Response(envelope(data=data, request_id=rid))
+
+
+@api_view(["DELETE"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_agent_detail(request, tenant_id, agent_pk):
+    """Superadmin: forget an old print app (same rules as the old shop delete: 409
+    ``agent_online`` while it runs). Audited ``print.agent.delete``."""
+    from apps.audit.services import record_audit
+    from apps.printjobs.models import PrintAgent
+    from apps.printjobs.services import PrintAgentOnline, delete_agent
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    agent = PrintAgent.objects.for_tenant(tenant).filter(pk=agent_pk).first()
+    if agent is None:
+        return Response(
+            error_envelope(code="not_found", message="Print agent not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    snapshot = {
+        "agent_id": agent.agent_id,
+        "device_label": agent.device_label,
+        "agent_version": agent.agent_version,
+        "last_seen": agent.last_seen.isoformat() if agent.last_seen else None,
+    }
+    try:
+        delete_agent(tenant=tenant, agent=agent)
+    except PrintAgentOnline:
+        return Response(
+            error_envelope(
+                code="agent_online",
+                message="This print app is running. Quit it on that computer first, then remove it.",
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
+        )
+    record_audit(
+        action="print.agent.delete",
+        tenant=tenant,
+        actor=request.user,
+        object_type="PrintAgent",
+        object_id=str(agent_pk),
+        request_id=rid or "",
+        payload=snapshot,
+    )
+    return Response(envelope(data={"id": str(agent_pk), "deleted": True}, request_id=rid))
 
 
 @api_view(["GET", "PUT", "PATCH"])

@@ -39,7 +39,18 @@ _DRAWER_UUID_NS = uuid.UUID("6f1d7c52-5b0e-4a51-9d0c-2f7b8a3e4d10")
 
 
 class PrintConfigError(ValueError):
-    """Invalid station / agent / settings change (400)."""
+    """Invalid station / agent / settings / printer map change (400 ``validation_error``).
+
+    ``field`` names the offending input (``details: {field: [message]}``) when known.
+    """
+
+    def __init__(self, message: str, *, field: str | None = None):
+        super().__init__(message)
+        self.field = field
+
+    @property
+    def details(self) -> dict[str, list[str]]:
+        return {self.field: [str(self)]} if self.field else {}
 
 
 class PrintAgentOnline(Exception):
@@ -199,6 +210,43 @@ def receipt_station(tenant: Tenant, branch_id) -> PrintStation | None:
     )
 
 
+def branch_routing_managed(tenant: Tenant, branch_id) -> bool:
+    """The branch's routing comes from the superadmin printer map (print-jobs.md § Printer map)."""
+    if not branch_id:
+        return False
+    return (
+        BranchPrintSettings.objects.for_tenant(tenant)
+        .filter(branch_id=branch_id, routing_managed=True)
+        .exists()
+    )
+
+
+def shop_routing_managed(tenant: Tenant) -> bool:
+    """Any branch managed = the printer map was saved at least once."""
+    return BranchPrintSettings.objects.for_tenant(tenant).filter(routing_managed=True).exists()
+
+
+def station_has_printer(station: PrintStation | None) -> bool:
+    """A print app is assigned to ``station`` (``prints_nothing`` apps claim nothing, so they
+    do not count)."""
+    if station is None:
+        return False
+    return station.agents.filter(prints_nothing=False).exists()
+
+
+def managed_skip(tenant: Tenant, branch_id, station: PrintStation | None) -> bool:
+    """Managed routing: a slip whose station is null or has no printer is not created, so it
+    never piles up as failed (print-jobs.md § Printer map). Unmanaged branches → False."""
+    return branch_routing_managed(tenant, branch_id) and not station_has_printer(station)
+
+
+def _printable_groups(tenant: Tenant, order: Order, groups: list) -> list:
+    """Drop KOT / KOT_MOVE station groups nobody prints in a managed branch."""
+    if not branch_routing_managed(tenant, _branch_id(tenant, order=order)):
+        return groups
+    return [g for g in groups if station_has_printer(g[0])]
+
+
 class _KotRouter:
     """item.print_station → category.print_station → default kitchen → None (per branch)."""
 
@@ -249,7 +297,13 @@ def route_kot_lines(
 
 
 def enqueue_bill_if_enabled(*, tenant: Tenant, invoice: Invoice) -> PrintJob | None:
+    """BILL slip on the receipt station. None when bills are off, or (managed routing) when
+    the branch has no Bills printer."""
     if not getattr(tenant, "print_bill_on_close", True):
+        return None
+    branch_id = _branch_id(tenant, invoice=invoice)
+    station = receipt_station(tenant, branch_id)
+    if managed_skip(tenant, branch_id, station):
         return None
     from apps.billing.receipt import build_receipt
 
@@ -261,7 +315,7 @@ def enqueue_bill_if_enabled(*, tenant: Tenant, invoice: Invoice) -> PrintJob | N
         payload=payload,
         invoice=invoice,
         order=order,
-        station=receipt_station(tenant, _branch_id(tenant, invoice=invoice)),
+        station=station,
     )
 
 
@@ -318,13 +372,16 @@ def enqueue_kot_jobs(
     ``kot_type`` None = auto, per station: ``addon`` when that station already received a
     non-cancel KOT for this order or holds earlier fired lines of it, else ``new``.
     ``cancel`` prints voided fired lines struck with a negative qty. A shop without
-    stations gets exactly one unrouted job (the pre-station behaviour).
+    stations gets exactly one unrouted job (the pre-station behaviour). Managed routing
+    drops the groups of stations no printer is set for.
     """
     if not getattr(tenant, "print_kot_on_send", True):
         return []
     if not lines:
         return []
-    groups = route_kot_lines(tenant, order, lines)
+    groups = _printable_groups(tenant, order, route_kot_lines(tenant, order, lines))
+    if not groups:
+        return []
     prior = PrintJob.objects.for_tenant(tenant).filter(order=order, kind=PrintJob.Kind.KOT)
     fired_keys: set | None = None
     if kot_type is None:
@@ -461,7 +518,7 @@ def enqueue_kot_move_jobs(
     now = timezone.now()
     number = order_number or order.number
     jobs: list[PrintJob] = []
-    for station, group in route_kot_lines(tenant, order, lines):
+    for station, group in _printable_groups(tenant, order, route_kot_lines(tenant, order, lines)):
         payload = {
             "order_number": number,
             "from_table": from_table,
@@ -505,6 +562,10 @@ def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:
     """Credit note slip on the bill printer (same switch as bills)."""
     if not getattr(tenant, "print_bill_on_close", True):
         return None
+    branch_id = _branch_id(tenant, invoice=note.invoice)
+    station = receipt_station(tenant, branch_id)
+    if managed_skip(tenant, branch_id, station):
+        return None
     from apps.fiscal.receipt import build_credit_note_receipt
 
     payload = build_credit_note_receipt(note)
@@ -518,13 +579,17 @@ def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:
         kind=PrintJob.Kind.CREDIT_NOTE,
         payload=payload,
         invoice=note.invoice,
-        station=receipt_station(tenant, _branch_id(tenant, invoice=note.invoice)),
+        station=station,
     )
 
 
 def enqueue_z_report_if_enabled(*, tenant: Tenant, z_report) -> PrintJob | None:
     """Z report slip at day close (payload = the immutable ``ZReport.snapshot``)."""
     if not getattr(tenant, "print_bill_on_close", True):
+        return None
+    branch_id = _branch_id(tenant, branch_id=getattr(z_report, "branch_id", None))
+    station = receipt_station(tenant, branch_id)
+    if managed_skip(tenant, branch_id, station):
         return None
     payload = dict(z_report.snapshot or {})
     session = payload.get("session") or {}
@@ -547,9 +612,7 @@ def enqueue_z_report_if_enabled(*, tenant: Tenant, z_report) -> PrintJob | None:
         tenant=tenant,
         kind=PrintJob.Kind.Z_REPORT,
         payload=payload,
-        station=receipt_station(
-            tenant, _branch_id(tenant, branch_id=getattr(z_report, "branch_id", None))
-        ),
+        station=station,
     )
 
 
@@ -580,10 +643,14 @@ def enqueue_drawer_kick(
     amount: Decimal | None = None,
     client_uuid: UUID | None = None,
 ) -> PrintJob | None:
-    """ESC p pulse on the branch receipt printer. None when the branch drawer is off."""
+    """ESC p pulse on the branch receipt printer. None when the branch drawer is off, or
+    (managed routing) when no printer holds the branch's Bills."""
     branch_id = _branch_id(tenant, invoice=invoice, branch_id=branch_id)
     settings = branch_print_settings(tenant, branch_id)
     if not settings.cash_drawer_enabled:
+        return None
+    station = receipt_station(tenant, branch_id)
+    if settings.routing_managed and not station_has_printer(station):
         return None
     now = timezone.now()
     payload = {
@@ -603,7 +670,7 @@ def enqueue_drawer_kick(
         payload=payload,
         invoice=invoice,
         client_uuid=client_uuid,
-        station=receipt_station(tenant, branch_id),
+        station=station,
     )
 
 
@@ -638,7 +705,8 @@ def open_cash_drawer(*, tenant: Tenant, branch_id=None, reason: str, user=None) 
         note=reason,
         by=_staff_name(user),
     )
-    assert job is not None  # enabled was checked above
+    if job is None:  # managed routing: the drawer's Bills printer was removed
+        raise CashDrawerDisabled("No printer is set up for the cash drawer in this branch.")
     return job
 
 
@@ -830,7 +898,11 @@ def upsert_agent_heartbeat(
     if branch_code is not None:
         defaults["branch_code"] = slugify(branch_code)[:64]
     agent, created = PrintAgent.objects.update_or_create(
-        tenant=tenant, agent_id=agent_id, defaults=defaults
+        tenant=tenant,
+        agent_id=agent_id,
+        defaults=defaults,
+        # A new print app in a managed shop prints nothing until superadmin ticks something.
+        create_defaults={**defaults, "prints_nothing": shop_routing_managed(tenant)},
     )
     if created:
         printers_module_on_for_new_agent(tenant=tenant, agent_id=agent_id)
@@ -921,11 +993,18 @@ def touch_agent_poll(
     if not agent_id:
         raise ValueError("agent_id required")
     created = False
-    try:
-        with transaction.atomic():
-            agent, created = PrintAgent.objects.get_or_create(tenant=tenant, agent_id=agent_id)
-    except IntegrityError:  # first poll racing the first heartbeat
-        agent = PrintAgent.objects.get(tenant=tenant, agent_id=agent_id)
+    agent = PrintAgent.objects.filter(tenant=tenant, agent_id=agent_id).first()
+    if agent is None:
+        try:
+            with transaction.atomic():
+                agent, created = PrintAgent.objects.get_or_create(
+                    tenant=tenant,
+                    agent_id=agent_id,
+                    # New print app in a managed shop: prints nothing until superadmin ticks.
+                    defaults={"prints_nothing": shop_routing_managed(tenant)},
+                )
+        except IntegrityError:  # first poll racing the first heartbeat
+            agent = PrintAgent.objects.get(tenant=tenant, agent_id=agent_id)
     if created:
         printers_module_on_for_new_agent(tenant=tenant, agent_id=agent_id)
     agent.last_poll_at = timezone.now()
@@ -941,7 +1020,10 @@ def touch_agent_poll(
 
 
 def effective_stations(agent: PrintAgent) -> list[PrintStation]:
-    """Admin-assigned stations if any, else the codes the agent declares."""
+    """Admin-assigned stations if any, else the codes the agent declares. ``[]`` for a
+    ``prints_nothing`` agent (print-jobs.md § Printer map)."""
+    if agent.prints_nothing:
+        return []
     assigned = list(agent.stations.all())
     if assigned:
         return assigned
@@ -970,7 +1052,10 @@ def _served_station_ids(tenant: Tenant, *, exclude_pk=None) -> set:
 
 
 def agent_routing_q(tenant: Tenant, agent: PrintAgent | None) -> Q:
-    """Which jobs this agent may take (print-jobs.md § Routing (poll))."""
+    """Which jobs this agent may take (print-jobs.md § Routing (poll)). A ``prints_nothing``
+    agent takes none."""
+    if agent is not None and agent.prints_nothing:
+        return Q(pk__in=[])
     mine = {s.id for s in effective_stations(agent)} if agent is not None else set()
     if mine:
         return Q(station_id__in=mine)
@@ -1205,6 +1290,7 @@ def branch_settings_rows(tenant: Tenant) -> list[dict[str, Any]]:
                 "is_default": branch.is_default,
                 "cash_drawer_enabled": bool(row and row.cash_drawer_enabled),
                 "drawer_pin": row.drawer_pin if row else 0,
+                "routing_managed": bool(row and row.routing_managed),
             }
         )
     return rows

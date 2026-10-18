@@ -18,33 +18,21 @@ from apps.printjobs.serializers import (
     DrawerOpenSerializer,
     PrintAgentHeartbeatSerializer,
     PrintAgentSerializer,
-    PrintAgentUpdateSerializer,
     PrintJobAckSerializer,
     PrintJobSerializer,
-    PrintSettingsUpdateSerializer,
-    PrintStationCreateSerializer,
     PrintStationSerializer,
-    PrintStationUpdateSerializer,
 )
 from apps.printjobs.services import (
     CashDrawerDisabled,
-    PrintAgentOnline,
-    PrintConfigError,
     ack_print_job,
     branch_settings_rows,
     claim_agent_jobs,
-    create_station,
-    delete_agent,
-    delete_station,
     expire_stale_print_jobs,
     open_cash_drawer,
     print_copies,
     print_job_timeout_seconds,
     retry_print_jobs,
-    set_agent_stations,
     touch_agent_poll,
-    update_branch_print_settings,
-    update_station,
     upsert_agent_heartbeat,
 )
 
@@ -56,8 +44,7 @@ _AGENT_OR_STAFF = [
     SessionAuthentication,
 ]
 _STAFF_ONLY = [ExpiringTokenAuthentication, SessionAuthentication]
-# Tenant fields PATCH /print-jobs/settings/ may change (audited print.settings.update).
-_TENANT_PRINT_KEYS = ("print_job_timeout_seconds", "print_bill_on_close", "print_kot_on_send")
+MANAGED_BY_SUPPORT_MESSAGE = "Printer setup is managed by MeelMate support."
 
 
 def _require_tenant(request):
@@ -85,6 +72,17 @@ def _require_auth(request, rid):
             status=status.HTTP_401_UNAUTHORIZED,
         )
     return None
+
+
+def _managed_by_support(rid):
+    """Shop lockdown (print-jobs.md § Printer map): printer setup is superadmin-only, for
+    every shop role. Reads, retry and drawer open stay with the shop."""
+    return Response(
+        error_envelope(
+            code="managed_by_support", message=MANAGED_BY_SUPPORT_MESSAGE, request_id=rid
+        ),
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
 
 def _require_staff_user(request, rid):
@@ -302,10 +300,11 @@ def print_agent_list(request):
 
 @api_view(["PATCH", "DELETE"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([tenant_permission(write=Cap.PRINT_SETTINGS_WRITE)])
+@permission_classes([tenant_permission(write=Cap.MEMBER)])
 def print_agent_detail(request, agent_pk):
-    """Owner/manager: assign the stations an agent prints (``[]`` = catch-all), or remove an
-    old (offline) agent."""
+    """403 ``managed_by_support`` for every role since 2026-10-18: superadmin assigns print
+    apps (``PUT /ops/tenants/<id>/printer-map/``) and removes them
+    (``DELETE /ops/tenants/<id>/print-agents/<id>/``)."""
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -313,70 +312,13 @@ def print_agent_detail(request, agent_pk):
     auth_err = _require_staff_user(request, rid)
     if auth_err:
         return auth_err
-    from apps.printjobs.models import PrintAgent
-
-    agent = PrintAgent.objects.for_tenant(tenant).filter(pk=agent_pk).first()
-    if agent is None:
-        return _not_found("Print agent not found", rid)
-    if request.method == "DELETE":
-        snapshot = {
-            "agent_id": agent.agent_id,
-            "device_label": agent.device_label,
-            "agent_version": agent.agent_version,
-            "last_seen": agent.last_seen.isoformat() if agent.last_seen else None,
-        }
-        try:
-            delete_agent(tenant=tenant, agent=agent)
-        except PrintAgentOnline:
-            return Response(
-                error_envelope(
-                    code="agent_online",
-                    message="This print app is running. Quit it on that computer first, then remove it.",
-                    request_id=rid,
-                ),
-                status=status.HTTP_409_CONFLICT,
-            )
-        audit_request(
-            request,
-            action="print.agent.delete",
-            object_type="PrintAgent",
-            object_id=str(agent_pk),
-            payload=snapshot,
-        )
-        return Response(envelope(data={"id": str(agent_pk), "deleted": True}, request_id=rid))
-    ser = PrintAgentUpdateSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
-    before = sorted(str(s.id) for s in agent.stations.all())
-    try:
-        set_agent_stations(tenant=tenant, agent=agent, station_ids=ser.validated_data["station_ids"])
-    except PrintConfigError as exc:
-        return _config_error(exc, rid)
-    after = sorted(str(s.id) for s in agent.stations.all())
-    audit_request(
-        request,
-        action="print.agent.stations",
-        object_type="PrintAgent",
-        object_id=str(agent.id),
-        payload={"agent_id": agent.agent_id},
-        before={"station_ids": ",".join(before)},
-        after={"station_ids": ",".join(after)},
-        only_if_changed=True,
-    )
-    agent = PrintAgent.objects.prefetch_related("stations").get(pk=agent.pk)
-    return Response(envelope(data=PrintAgentSerializer(agent).data, request_id=rid))
+    return _managed_by_support(rid)
 
 
 def _not_found(message, rid):
     return Response(
         error_envelope(code="not_found", message=message, request_id=rid),
         status=status.HTTP_404_NOT_FOUND,
-    )
-
-
-def _config_error(exc, rid):
-    return Response(
-        error_envelope(code="validation_error", message=str(exc), request_id=rid),
-        status=status.HTTP_400_BAD_REQUEST,
     )
 
 
@@ -397,9 +339,10 @@ def _stations_qs(tenant):
 
 @api_view(["GET", "POST"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.PRINT_SETTINGS_WRITE)])
+@permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.MEMBER)])
 def print_station_list(request):
-    """Stations (kitchen / bar / receipt) — list for floor roles, create for managers."""
+    """Stations (kitchen / bar / receipt) — list for floor roles. POST 403
+    ``managed_by_support`` (superadmin printer map creates them)."""
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -416,30 +359,14 @@ def print_station_list(request):
             )
         )
 
-    ser = PrintStationCreateSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
-    try:
-        station = create_station(tenant=tenant, **ser.validated_data)
-    except PrintConfigError as exc:
-        return _config_error(exc, rid)
-    audit_request(
-        request,
-        action="print.station.create",
-        object_type="PrintStation",
-        object_id=str(station.id),
-        payload={"code": station.code, "name": station.name, "branch_id": str(station.branch_id)},
-    )
-    station = _stations_qs(tenant).get(pk=station.pk)
-    return Response(
-        envelope(data=PrintStationSerializer(station).data, request_id=rid),
-        status=status.HTTP_201_CREATED,
-    )
+    return _managed_by_support(rid)
 
 
 @api_view(["PATCH", "DELETE"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([tenant_permission(write=Cap.PRINT_SETTINGS_WRITE)])
+@permission_classes([tenant_permission(write=Cap.MEMBER)])
 def print_station_detail(request, station_id):
+    """403 ``managed_by_support`` for every role (superadmin KOT sections / printer map)."""
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -447,35 +374,7 @@ def print_station_detail(request, station_id):
     auth_err = _require_staff_user(request, rid)
     if auth_err:
         return auth_err
-    station = _stations_qs(tenant).filter(pk=station_id).first()
-    if station is None:
-        return _not_found("Station not found", rid)
-
-    if request.method == "DELETE":
-        info = {"code": station.code, "name": station.name, "branch_id": str(station.branch_id)}
-        delete_station(tenant=tenant, station=station)
-        audit_request(
-            request,
-            action="print.station.delete",
-            object_type="PrintStation",
-            object_id=str(station_id),
-            payload=info,
-        )
-        return Response(envelope(data={"id": str(station_id), "deleted": True}, request_id=rid))
-
-    ser = PrintStationUpdateSerializer(data=request.data, partial=True)
-    ser.is_valid(raise_exception=True)
-    if not ser.validated_data:
-        return Response(
-            error_envelope(code="validation_error", message="No fields to update", request_id=rid),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    try:
-        update_station(tenant=tenant, station=station, **ser.validated_data)
-    except PrintConfigError as exc:
-        return _config_error(exc, rid)
-    station = _stations_qs(tenant).get(pk=station.pk)
-    return Response(envelope(data=PrintStationSerializer(station).data, request_id=rid))
+    return _managed_by_support(rid)
 
 
 @api_view(["POST"])
@@ -515,28 +414,30 @@ def cash_drawer_open(request):
             ),
             status=status.HTTP_409_CONFLICT,
         )
-    with transaction.atomic():
-        approver = consume_manager_approval(request, Approval.OPEN_DRAWER)
-        try:
+    try:
+        # Raised inside the block so a used approval token rolls back with the failed open.
+        with transaction.atomic():
+            approver = consume_manager_approval(request, Approval.OPEN_DRAWER)
             job = open_cash_drawer(
                 tenant=tenant, branch_id=branch_id, reason=reason, user=request.user
             )
-        except CashDrawerDisabled as exc:
-            return Response(
-                error_envelope(code="cash_drawer_disabled", message=str(exc), request_id=rid),
-                status=status.HTTP_409_CONFLICT,
+            audit_request(
+                request,
+                action="cash_drawer.open",
+                object_type="PrintJob",
+                object_id=str(job.id),
+                approver=approver,
+                payload={
+                    "reason": reason,
+                    "branch_id": str(branch_id) if branch_id else "",
+                    "print_job_id": str(job.id),
+                },
             )
-        audit_request(
-            request,
-            action="cash_drawer.open",
-            object_type="PrintJob",
-            object_id=str(job.id),
-            approver=approver,
-            payload={
-                "reason": reason,
-                "branch_id": str(branch_id) if branch_id else "",
-                "print_job_id": str(job.id),
-            },
+    except CashDrawerDisabled as exc:
+        # Drawer off, or (managed routing) its Bills printer was removed.
+        return Response(
+            error_envelope(code="cash_drawer_disabled", message=str(exc), request_id=rid),
+            status=status.HTTP_409_CONFLICT,
         )
     return Response(
         envelope(
@@ -620,9 +521,10 @@ def print_job_retry_bulk(request):
 
 @api_view(["GET", "PATCH"])
 @authentication_classes(_STAFF_ONLY)
-@permission_classes([tenant_permission(write=Cap.PRINT_SETTINGS_WRITE)])
+@permission_classes([tenant_permission(write=Cap.MEMBER)])
 def print_settings(request):
-    """Shop staff: print timeout, which slips print (bill / KOT switches), cash drawer."""
+    """Shop staff read the print timeout, switches, copies and per-branch drawer. PATCH 403
+    ``managed_by_support`` since 2026-10-18: the superadmin printer map sets all of them."""
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -630,62 +532,8 @@ def print_settings(request):
     auth_err = _require_staff_user(request, rid)
     if auth_err:
         return auth_err
-
     if request.method == "PATCH":
-        ser = PrintSettingsUpdateSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        data = ser.validated_data
-        drawer_keys = {"cash_drawer_enabled", "drawer_pin"} & set(data)
-        tenant_keys = [k for k in _TENANT_PRINT_KEYS if k in data]
-        if not tenant_keys and not drawer_keys:
-            return Response(
-                error_envelope(
-                    code="validation_error",
-                    message=(
-                        "Send print_job_timeout_seconds, print_bill_on_close, "
-                        "print_kot_on_send or a cash drawer setting"
-                    ),
-                    request_id=rid,
-                ),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if tenant_keys:
-            before = {k: getattr(tenant, k) for k in tenant_keys}
-            if "print_job_timeout_seconds" in data:
-                seconds = max(5, min(int(data["print_job_timeout_seconds"]), 600))
-                tenant.print_job_timeout_seconds = seconds
-            for key in ("print_bill_on_close", "print_kot_on_send"):
-                if key in data:
-                    setattr(tenant, key, data[key])
-            tenant.save(update_fields=tenant_keys)
-            audit_request(
-                request,
-                action="print.settings.update",
-                object_type="tenant",
-                object_id=str(tenant.id),
-                before=before,
-                after={k: getattr(tenant, k) for k in tenant_keys},
-                only_if_changed=True,
-            )
-        if drawer_keys:
-            try:
-                row, before, after = update_branch_print_settings(
-                    tenant=tenant,
-                    branch_id=data.get("branch_id"),
-                    cash_drawer_enabled=data.get("cash_drawer_enabled"),
-                    drawer_pin=data.get("drawer_pin"),
-                )
-            except PrintConfigError as exc:
-                return _config_error(exc, rid)
-            audit_request(
-                request,
-                action="print.settings.update",
-                object_type="Branch",
-                object_id=str(row.branch_id),
-                before=before,
-                after=after,
-                only_if_changed=True,
-            )
+        return _managed_by_support(rid)
 
     return Response(
         envelope(

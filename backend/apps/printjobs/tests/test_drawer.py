@@ -12,8 +12,8 @@ from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem
 from apps.core.branch_services import ensure_default_branch
 from apps.core.models import User
-from apps.core.services import provision_trial_tenant
-from apps.printjobs.models import PrintJob
+from apps.core.services import ensure_platform_tenant, provision_trial_tenant
+from apps.printjobs.models import PrintAgent, PrintJob
 from apps.printjobs.services import create_station, update_branch_print_settings
 from apps.printjobs.tokens import ensure_print_agent_token
 
@@ -175,30 +175,41 @@ class DrawerTests(TestCase):
         )
         self.assertEqual(res.status_code, 403)
 
-    def test_settings_expose_and_toggle_drawer_per_branch(self):
+    def test_settings_expose_drawer_and_superadmin_map_sets_it(self):
         res = self.client.get("/api/v1/print-jobs/settings/", **self.auth(self.cash_tok))
         self.assertEqual(res.status_code, 200)
         self.assertFalse(res.data["data"]["branches"][0]["cash_drawer_enabled"])
-        res = self.client.patch(
-            "/api/v1/print-jobs/settings/", {"cash_drawer_enabled": True, "drawer_pin": 1},
-            format="json", **self.auth(self.cash_tok),
+        for tok in (self.cash_tok, self.owner_tok):  # shop staff no longer change it
+            res = self.client.patch(
+                "/api/v1/print-jobs/settings/",
+                {"cash_drawer_enabled": True, "drawer_pin": 1, "branch_id": str(self.branch.id)},
+                format="json", **self.auth(tok),
+            )
+            self.assertEqual(res.status_code, 403)
+            self.assertEqual(res.json()["error"]["code"], "managed_by_support")
+        ops = User.objects.create_superuser(
+            email="ops@drawercafe.test", password="ops-pass-12345",
+            tenant=ensure_platform_tenant(), login_name="opsdrawer",
         )
-        self.assertEqual(res.status_code, 403)  # managers only
-        res = self.client.patch(
-            "/api/v1/print-jobs/settings/",
-            {"cash_drawer_enabled": True, "drawer_pin": 1, "branch_id": str(self.branch.id)},
-            format="json", **self.auth(self.owner_tok),
-        )
+        ops_client = APIClient()
+        ops_client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=ops).key}")
+        counter = PrintAgent.objects.create(tenant=self.tenant, agent_id="counter")
+        url = f"/api/v1/ops/tenants/{self.tenant.id}/printer-map/"
+        tick = {"id": str(counter.id), "bills": True, "kot": True, "cash_drawer": True}
+        res = ops_client.put(url, {"printers": [{**tick, "drawer_pin": 3}]}, format="json")
+        self.assertEqual(res.status_code, 400)
+        res = ops_client.put(url, {"printers": [{**tick, "drawer_pin": 1}]}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
+        res = self.client.get("/api/v1/print-jobs/settings/", **self.auth(self.cash_tok))
         row = res.data["data"]["branches"][0]
         self.assertTrue(row["cash_drawer_enabled"])
         self.assertEqual(row["drawer_pin"], 1)
+        self.assertTrue(row["routing_managed"])
         self.assertTrue(
-            AuditLog.objects.filter(tenant=self.tenant, action="print.settings.update").exists()
+            AuditLog.objects.filter(tenant=self.tenant, action="print.map.update").exists()
         )
-        res = self.client.patch(
-            "/api/v1/print-jobs/settings/", {"drawer_pin": 3}, format="json", **self.auth(self.owner_tok)
-        )
-        self.assertEqual(res.status_code, 400)
-        res = self.client.patch("/api/v1/print-jobs/settings/", {}, format="json", **self.auth(self.owner_tok))
-        self.assertEqual(res.status_code, 400)
+        # A live cash payment now kicks the Bills printer's drawer.
+        self.pay()
+        (kick,) = self.kicks()
+        self.assertEqual(kick.payload["pin"], 1)
+        self.assertEqual(list(counter.stations.filter(is_receipt=True)), [kick.station])

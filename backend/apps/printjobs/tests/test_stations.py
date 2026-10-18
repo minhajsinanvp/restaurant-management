@@ -14,7 +14,7 @@ from apps.catalog.models import MenuItem
 from apps.catalog.services import create_category, create_menu_item
 from apps.core.branch_services import ensure_default_branch
 from apps.core.models import Branch, User
-from apps.core.services import provision_trial_tenant
+from apps.core.services import ensure_platform_tenant, provision_trial_tenant
 from apps.orders.services import (
     add_order_line,
     cancel_order,
@@ -23,7 +23,13 @@ from apps.orders.services import (
     void_order_line,
 )
 from apps.printjobs.models import PrintAgent, PrintJob, PrintStation
-from apps.printjobs.services import create_station
+from apps.printjobs.services import (
+    PrintConfigError,
+    create_station,
+    delete_station,
+    set_agent_stations,
+    update_station,
+)
 from apps.printjobs.tokens import ensure_print_agent_token
 
 
@@ -319,65 +325,66 @@ class PollRoutingTests(StationFixture):
 
 
 class StationApiTests(StationFixture):
-    def test_station_crud_and_flags(self):
-        res = self.client.post(
-            "/api/v1/print-jobs/stations/",
-            {"name": "Kitchen", "is_default_kitchen": True},
-            format="json",
-            **self.auth,
-        )
-        self.assertEqual(res.status_code, 201, res.content)
-        kitchen = res.data["data"]
-        self.assertEqual(kitchen["code"], "kitchen")
-        self.assertEqual(kitchen["branch_id"], str(self.branch.id))
-        res = self.client.post(
-            "/api/v1/print-jobs/stations/",
-            {"name": "Hot line", "code": "hot", "is_default_kitchen": True, "is_receipt": True},
-            format="json",
-            **self.auth,
-        )
-        hot = res.data["data"]
-        self.assertTrue(hot["is_default_kitchen"])
-        self.assertFalse(PrintStation.objects.get(pk=kitchen["id"]).is_default_kitchen)
-        dup = self.client.post(
-            "/api/v1/print-jobs/stations/", {"name": "Kitchen"}, format="json", **self.auth
-        )
-        self.assertEqual(dup.status_code, 400)
-        res = self.client.patch(
-            f"/api/v1/print-jobs/stations/{hot['id']}/", {"code": "x"}, format="json", **self.auth
-        )
-        self.assertEqual(res.status_code, 400)
-        res = self.client.patch(
-            f"/api/v1/print-jobs/stations/{hot['id']}/",
-            {"name": "Hot Line", "is_receipt": False},
-            format="json",
-            **self.auth,
-        )
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"]["name"], "Hot Line")
-        self.assertFalse(res.data["data"]["is_receipt"])
-        listing = self.client.get("/api/v1/print-jobs/stations/", **self.auth)
-        self.assertEqual(len(listing.data["data"]), 2)
-        res = self.client.delete(f"/api/v1/print-jobs/stations/{hot['id']}/", **self.auth)
-        self.assertEqual(res.status_code, 200)
-        self.assertFalse(PrintStation.objects.filter(pk=hot["id"]).exists())
+    """Station plumbing via services (the shop API is read-only since 2026-10-18; superadmin
+    sets routing with the printer map — test_printer_map.py)."""
 
-    def test_assign_agent_stations(self):
+    def test_station_services_crud_and_flags(self):
+        kitchen = create_station(tenant=self.tenant, name="Kitchen", is_default_kitchen=True)
+        self.assertEqual(kitchen.code, "kitchen")
+        self.assertEqual(kitchen.branch_id, self.branch.id)
+        hot = create_station(
+            tenant=self.tenant, name="Hot line", code="hot", is_default_kitchen=True, is_receipt=True
+        )
+        self.assertTrue(hot.is_default_kitchen)
+        kitchen.refresh_from_db()
+        self.assertFalse(kitchen.is_default_kitchen)  # one default kitchen per branch
+        with self.assertRaises(PrintConfigError):
+            create_station(tenant=self.tenant, name="Kitchen")  # duplicate code
+        update_station(tenant=self.tenant, station=hot, name="Hot Line", is_receipt=False)
+        hot.refresh_from_db()
+        self.assertEqual(hot.name, "Hot Line")
+        self.assertFalse(hot.is_receipt)
+        listing = self.client.get("/api/v1/print-jobs/stations/", **self.auth)
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.data["data"]), 2)
+        delete_station(tenant=self.tenant, station=hot)
+        self.assertFalse(PrintStation.objects.filter(pk=hot.pk).exists())
+
+    def test_shop_station_writes_are_managed_by_support(self):
+        self.stations()
+        for method, url, body in (
+            ("post", "/api/v1/print-jobs/stations/", {"name": "Desserts"}),
+            ("patch", f"/api/v1/print-jobs/stations/{self.bar.id}/", {"name": "Pub"}),
+            ("delete", f"/api/v1/print-jobs/stations/{self.bar.id}/", None),
+        ):
+            with self.subTest(method=method):
+                res = getattr(self.client, method)(url, body, format="json", **self.auth)
+                self.assertEqual(res.status_code, 403)
+                self.assertEqual(res.data["error"]["code"], "managed_by_support")
+        self.bar.refresh_from_db()
+        self.assertEqual(self.bar.name, "Bar")
+        self.assertEqual(PrintStation.objects.filter(tenant=self.tenant).count(), 3)
+
+    def test_assigned_agent_stations_show_on_agent_list(self):
         self.stations()
         agent = PrintAgent.objects.create(tenant=self.tenant, agent_id="pc1")
+        set_agent_stations(tenant=self.tenant, agent=agent, station_ids=[self.bar.id])
         res = self.client.patch(
             f"/api/v1/print-jobs/agents/{agent.id}/",
-            {"station_ids": [str(self.bar.id)]},
+            {"station_ids": [str(self.kitchen.id)]},
             format="json",
             **self.auth,
         )
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"]["station_ids"], [str(self.bar.id)])
-        self.assertEqual(res.data["data"]["routing"], "stations")
+        self.assertEqual(res.status_code, 403)  # shop can no longer reassign
         agents = self.client.get("/api/v1/print-jobs/agents/", **self.auth).data["data"]
+        self.assertEqual(agents[0]["station_ids"], [str(self.bar.id)])
+        self.assertEqual(agents[0]["routing"], "stations")
+        self.assertFalse(agents[0]["prints_nothing"])
         self.assertEqual(agents[0]["stations"][0]["code"], "bar")
+        self.assertFalse(agents[0]["stations"][0]["is_receipt"])
+        self.assertFalse(agents[0]["stations"][0]["is_default_kitchen"])
 
-    def test_cashier_cannot_configure_stations(self):
+    def test_cashier_reads_stations_but_cannot_configure(self):
         cashier = User.objects.create_user(
             tenant=self.tenant, login_name="cash1", password="pass12345", role="cashier"
         )
@@ -386,8 +393,9 @@ class StationApiTests(StationFixture):
         self.assertEqual(self.client.get("/api/v1/print-jobs/stations/", **auth).status_code, 200)
         res = self.client.post("/api/v1/print-jobs/stations/", {"name": "Bar"}, format="json", **auth)
         self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data["error"]["code"], "managed_by_support")
 
-    def test_category_print_station_via_catalog_api(self):
+    def test_category_print_station_set_by_kot_section_read_by_catalog_api(self):
         res = self.client.post(
             "/api/v1/catalog/categories/",
             {"name": "Mocktails", "print_station": "bar"},
@@ -395,19 +403,22 @@ class StationApiTests(StationFixture):
             **self.auth,
         )
         self.assertEqual(res.status_code, 201, res.content)
-        self.assertEqual(res.data["data"]["print_station"], "bar")
+        self.assertEqual(res.data["data"]["print_station"], "")  # input ignored
         cat_id = res.data["data"]["id"]
-        res = self.client.patch(
-            f"/api/v1/catalog/categories/{cat_id}/", {"print_station": ""}, format="json", **self.auth
+        ops = User.objects.create_superuser(
+            email="ops@stationcafe.test", password="ops-pass-12345",
+            tenant=ensure_platform_tenant(), login_name="opsstation",
         )
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"]["print_station"], "")
-        res = self.client.patch(
-            f"/api/v1/catalog/items/{self.soda.id}/", {"print_station": "bar"}, format="json", **self.auth
+        ops_client = APIClient()
+        ops_client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=ops).key}")
+        res = ops_client.post(
+            f"/api/v1/ops/tenants/{self.tenant.id}/kot-sections/",
+            {"name": "Bar", "category_ids": [cat_id]},
+            format="json",
         )
-        self.assertEqual(res.status_code, 200, res.content)
-        self.soda.refresh_from_db()
-        self.assertEqual(self.soda.print_station, "bar")
+        self.assertEqual(res.status_code, 201, res.content)
+        cats = {c["id"]: c for c in self.client.get("/api/v1/catalog/categories/", **self.auth).data["data"]}
+        self.assertEqual(cats[cat_id]["print_station"], "bar")
 
 
 class StationIsolationTests(TestCase):
@@ -427,24 +438,24 @@ class StationIsolationTests(TestCase):
         self.client = APIClient()
         self.auth = {"HTTP_X_TENANT_SLUG": "stna", "HTTP_AUTHORIZATION": f"Token {self.token_a}"}
 
-    def test_other_shops_station_and_agent_are_404(self):
+    def test_other_shops_station_and_agent_are_untouched(self):
+        # Locked for every id (no existence leak); B's rows are never changed.
         url = f"/api/v1/print-jobs/stations/{self.station_b.id}/"
-        self.assertEqual(self.client.patch(url, {"name": "X"}, format="json", **self.auth).status_code, 404)
-        self.assertEqual(self.client.delete(url, **self.auth).status_code, 404)
+        self.assertEqual(self.client.patch(url, {"name": "X"}, format="json", **self.auth).status_code, 403)
+        self.assertEqual(self.client.delete(url, **self.auth).status_code, 403)
         res = self.client.patch(
             f"/api/v1/print-jobs/agents/{self.agent_b.id}/", {"station_ids": []}, format="json", **self.auth
         )
-        self.assertEqual(res.status_code, 404)
+        self.assertEqual(res.status_code, 403)
+        self.station_b.refresh_from_db()
+        self.assertEqual(self.station_b.name, "Bar")
         self.assertEqual(self.client.get("/api/v1/print-jobs/stations/", **self.auth).data["data"], [])
 
     def test_cannot_assign_other_shops_station(self):
-        res = self.client.patch(
-            f"/api/v1/print-jobs/agents/{self.agent_a.id}/",
-            {"station_ids": [str(self.station_b.id)]},
-            format="json",
-            **self.auth,
-        )
-        self.assertEqual(res.status_code, 400)
+        with self.assertRaises(PrintConfigError):
+            set_agent_stations(tenant=self.a, agent=self.agent_a, station_ids=[self.station_b.id])
+        with self.assertRaises(PrintConfigError):
+            set_agent_stations(tenant=self.a, agent=self.agent_b, station_ids=[])
         self.assertEqual(self.agent_a.stations.count(), 0)
 
     def test_slug_b_with_token_a_is_denied(self):
@@ -456,3 +467,4 @@ class StationIsolationTests(TestCase):
         ):
             res = getattr(self.client, method)(url, {}, format="json", **auth)
             self.assertEqual(res.status_code, 403, url)
+            self.assertNotEqual(res.data["error"]["code"], "managed_by_support", url)

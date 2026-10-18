@@ -196,6 +196,7 @@ everywhere (exactly the old behaviour).
 Agent stations = admin-assigned stations if any, else the codes it declares (`stations=` on
 the poll, `stations` in config; resolved in its `branch` when given, else any branch).
 
+- Agent with `prints_nothing` (§ Printer map) → nothing.
 - Agent **with** stations → only jobs for those stations.
 - Agent **without** stations (incl. every agent < 0.4.0) → unrouted jobs plus jobs whose station
   no *live* station agent serves (one that polled with its `agent_id` in the last 45 s).
@@ -224,10 +225,11 @@ PrintAgent {
   printer_online: bool               # is_online && printer_status == "online"
   printer_error: string              # meta.printer_error (≤ 200 chars), "" when online/unknown
   station_ids: UUID[]                # admin-assigned (wins over declared)
-  stations: [{ id, code, name, branch_id }]   # effective stations (assigned, else declared)
+  stations: [{ id, code, name, branch_id, is_receipt, is_default_kitchen }]   # effective stations (assigned, else declared; [] when prints_nothing)
   declared_stations: string[]        # codes from the agent config
   branch_code: string                # optional, from the agent config
-  routing: "stations" | "all"        # "all" = catch-all (no stations)
+  routing: "stations" | "all" | "none"   # "all" = catch-all (no stations); "none" = prints_nothing
+  prints_nothing: bool               # superadmin ticked nothing (§ Printer map)
 }
 ```
 
@@ -256,7 +258,7 @@ PrintAgent {
 ## Branch print settings (cash drawer)
 
 ```
-BranchPrintSettings { branch_id, branch_name, cash_drawer_enabled: bool (default false), drawer_pin: 0 | 1 }
+BranchPrintSettings { branch_id, branch_name, cash_drawer_enabled: bool (default false), drawer_pin: 0 | 1, routing_managed: bool }
 ```
 
 ## Tenant prefs (software)
@@ -310,14 +312,194 @@ Tenant.print_copies: { bill?, kot?, credit_note?, z_report? }   # 1–3 each; {}
   `is_online`; `printer_issues` = online agents whose `printer_status` ≠ `online`
   (offline or not checked); `last_seen` = newest `last_seen`/`last_poll_at` (ISO) or null.
 - `GET /api/v1/ops/tenants/<id>/print-agents/` — that shop's agents, same `PrintAgent` shape as
-  `GET /print-jobs/agents/`, newest first. Read-only: stations and removal stay with the shop.
+  `GET /print-jobs/agents/`, newest first. Routing and removal: § Printer map.
 
 UI: Superadmin → Printer cards show one line (`opsPrinterLine`: "2 running · 1 offline",
 "1 running · 1 can’t reach the printer", "2 print apps, none running", "No print app connected
 yet"; "· Printers module off" when the shop has agents but no `hardware.print`) and link to
-**Superadmin → shop → Printers** (`?tab=printers`), which lists the agents (refreshes every 15 s)
+**Superadmin → shop → Printers** (`?tab=printers`), which holds the **printer map** (below)
 and offers **Turn on Printers** when the module is off but agents exist (saved modules +
 `hardware.print` via `PATCH /ops/tenants/<id>/features/`).
+
+## Printer map (superadmin) (2026-10-18)
+
+Printer setup moves to **superadmin only**. Superadmin ticks what each printer (print app)
+prints; stations become internal plumbing the UI never names. Shop Admin → Printer is
+read-only (printer list + live dot + what each prints) plus failed-slip retry.
+
+### Actions a printer can tick
+
+| Tick | Internal station | Jobs |
+|---|---|---|
+| **Bills** | branch receipt station (`is_receipt`) | bill, credit note, Z report |
+| **Cash drawer** (only with Bills) | same receipt station | drawer kick (`BranchPrintSettings.cash_drawer_enabled` + `drawer_pin`) |
+| **KOT** | branch default kitchen (`is_default_kitchen`) | KOT / KOT_MOVE lines not in a KOT section |
+| **KOT: <section>** | a station that is neither receipt nor default kitchen | KOT / KOT_MOVE lines of its categories |
+
+Each tick goes to **one printer per branch** (Bills, KOT and each section are exclusive; the UI
+moves a tick when it is set on another printer). Nothing ticked = the printer prints nothing.
+
+### Model additions
+
+```
+PrintAgent.prints_nothing: bool = false          # superadmin set "nothing ticked"
+BranchPrintSettings.routing_managed: bool = false # this branch's routing comes from the map
+```
+
+`routing_managed` is set on every branch of the shop by the first map save and never cleared by
+the UI. While it is on for a job's branch (**managed routing**):
+
+- **Enqueue:** a job whose station is null, or a station with **no assigned printer**
+  (`station.agents` empty, not counting `prints_nothing` agents), is **not created** (bill, credit
+  note, Z report, drawer kick, each KOT / KOT_MOVE station group; the `enqueue_*` helpers return
+  `None` / `[]`). So "KOT unticked everywhere + a bar section ticked" prints only the bar slips, and
+  nothing piles up as failed. A manual `POST /print-jobs/drawer/open/` whose Bills printer was
+  removed gets 409 `cash_drawer_disabled` ("No printer is set up for the cash drawer in this
+  branch."; the manager approval is not used up).
+- **Poll:** unchanged, except `prints_nothing` agents claim nothing. There are no catch-all
+  agents left after a save (every printer is either ticked or `prints_nothing`), so a slip whose
+  printer is offline waits, times out and shows in Failed slips (retry when it is back). No more
+  bills falling to the kitchen printer.
+- **New print app:** a new `agent_id` (first heartbeat or poll) in a shop with any
+  `routing_managed` branch is created `prints_nothing = true` until superadmin ticks something.
+
+Unmanaged branches (map never saved) keep the old behaviour exactly: single-printer shops need no
+setup; agents without stations are catch-all.
+
+`effective_stations(agent)` → `[]` when `prints_nothing`. `PrintAgent.routing` gains `"none"`
+(`prints_nothing`). `PrintAgent.stations[]` items gain `is_receipt`, `is_default_kitchen`, and the
+agent row gains `prints_nothing`. `GET /print-jobs/settings/` → `branches[]` gain `routing_managed`.
+
+### `GET /api/v1/ops/tenants/<id>/printer-map/`
+
+`IsPlatformSuperuser`; platform tenant → 400 like the other ops shop endpoints.
+
+```
+PrinterMap {
+  managed: bool                         # any branch routing_managed (map saved at least once)
+  print_job_timeout_seconds: int
+  branches: [{ id, name, is_default }]
+  categories: [{ id, name, print_station }]       # active categories; print_station = section code or ""
+  sections: [{ id, branch_id, code, name, category_ids: UUID[] }]   # sort_order, name
+  printers: [PrinterMapRow]             # online first, then newest last_seen
+}
+PrinterMapRow {
+  id, agent_id, device_label, transport, os_name, agent_version,
+  is_online, printer_status, printer_online, printer_error, last_seen, last_poll_at, meta
+  branch_id: UUID          # branch of its effective stations (first in branch order when they span
+                           # several), else branch_code match, else default branch
+  mode: "set" | "default" | "nothing"   # set = has stations; default = catch-all (never set up); nothing = prints_nothing
+  bills: bool, kot: bool, cash_drawer: bool, drawer_pin: 0 | 1, section_ids: UUID[]
+  supports_routing: bool   # agent_version ≥ 0.4.0 (or it polled with its agent_id); older apps
+                           # print everything regardless of ticks
+}
+```
+
+`branches` lists active branches (`-is_default`, `code`); PUT accepts any branch of the shop.
+
+- `mode: "set"` → ticks from its effective stations: receipt → `bills`; default kitchen → `kot`
+  (a station with both flags → both); others → `section_ids`. `cash_drawer` = `bills` and the
+  branch drawer is on.
+- `mode: "default"` → what it prints in practice: the roles in its branch no other printer holds
+  (Bills, KOT and every section of the branch; `set` printers' roles are taken first). When two
+  printers would claim the same role, the **first in list order** keeps it (same for colliding
+  `set` printers). **GET always returns a map PUT accepts unchanged**, so Save with no edits makes
+  today's routing explicit.
+
+### `PUT /api/v1/ops/tenants/<id>/printer-map/`
+
+```
+{
+  printers: [{ id, branch_id?, bills, kot, cash_drawer, drawer_pin?, section_ids? }],
+  print_job_timeout_seconds?: int        # clamped 5–600
+}
+```
+
+PUT is the **whole map**: printers not listed get `prints_nothing = true` and no stations.
+
+400 `validation_error` (`details` names the field) when: `printers` is not a list; an unknown or
+duplicate printer id; `branch_id` not a branch of the shop; `bills` / `kot` / a section ticked on
+two printers of one branch ("Bills can print on only one printer in Main. Untick it on one of:
+counter-pc, kitchen-pc."); `cash_drawer` without `bills`; a section id that is not a section of
+that printer's branch; `drawer_pin` not 0/1; a non-boolean tick; `print_job_timeout_seconds` not a
+whole number. `details` keys: `printers`, `print_job_timeout_seconds`, or `printers[<i>].<field>`
+(`i` = index in the request; for a tick on two printers, the second one). A missing tick = `false`;
+missing `branch_id` = the printer's branch in GET. Nothing is written when any check fails.
+
+Applied in one transaction, per branch of the shop:
+
+1. **Split** a station that is both receipt and default kitchen: it keeps `is_receipt`; a new
+   `Kitchen` station (code `kitchen`, else `kitchen-2`, …) takes `is_default_kitchen` and its agent
+   links. Categories / menu items whose `print_station` is the old code are cleared to `""`
+   (they were reaching it as the kitchen).
+2. **Create on demand:** Bills ticked and no receipt station → `Bills` (`bills`, `is_receipt`);
+   KOT ticked and no default kitchen → `Kitchen` (`is_default_kitchen`). Unticked role stations stay
+   (with no printer, managed routing skips their jobs). Codes of split / created stations are free
+   in **every** branch of the shop (`kitchen-2` if another branch has a `kitchen` section).
+   After 1–2, any category / menu item whose `print_station` is the code of a receipt or default
+   kitchen station (and of no section in any branch) is cleared to `""` too: the map shows such a
+   category as plain KOT, so that is where it prints after the save (e.g. a category pointed at a
+   receipt-only `counter` station). Audit payload `cleared_codes`.
+3. **Assign:** each listed printer's stations = its ticks; `prints_nothing = not ticks`.
+4. **Branch settings** (row created if missing): `routing_managed = true`;
+   `cash_drawer_enabled` = the branch's Bills printer has `cash_drawer`; `drawer_pin` from that
+   printer when sent.
+5. **Shop switches:** `print_bill_on_close` = any printer has Bills; `print_kot_on_send` = any
+   printer has KOT or a section (keeps the POS print pill / KOT strip right).
+6. Audited `print.map.update` `{ before, after }` (per printer `agent_id → ["bills", "kot",
+   "cash_drawer", "section:<code>"]`) on the shop, actor = the superadmin; also
+   `print_bill_on_close`, `print_kot_on_send`, `print_job_timeout_seconds` and, when they happened,
+   `split` / `created` (station codes) and `cleared_codes`.
+
+Response: the new `PrinterMap`.
+
+### KOT sections — `/api/v1/ops/tenants/<id>/kot-sections/`
+
+- `POST` `{ name (1–64), branch_id? (default branch), category_ids?: UUID[] }` → 201 section
+  `{ id, branch_id, code, name, category_ids }`. Code = slug of the name (`section` when the name
+  has no latin letters), unique in the branch (`-2`, `-3` …) and never the code of a Bills /
+  Kitchen station in any branch. A second section with the same name (any case) in the branch →
+  400. `category_ids` omitted = categories already pointing at the code stay; sent = replace (below).
+- `PATCH <section_id>/` `{ name?, category_ids? }` — code immutable (`code` / `branch_id` in the
+  body → 400; neither key → 400). `category_ids` replaces the set: listed categories get
+  `print_station = code` (a category is in at most one section, so this moves it); **active**
+  categories with this code that are not listed go back to `""` (an inactive one keeps its section
+  for when it comes back).
+- `DELETE <section_id>/` → `{ id, deleted: true }` — station deleted (queued jobs unrouted, links
+  dropped). A printer left with no station in a managed branch becomes `prints_nothing`. Categories
+  with its code → `""` unless another branch still has a section with that code.
+- Only stations that are neither receipt nor default kitchen are sections (others → 404). Unknown
+  category id → 400. Audited `print.section.create|update|delete` (`object_type: "PrintStation"`).
+- `MenuItem.print_station` (item override) is not edited here; it stays API-only.
+
+### `DELETE /api/v1/ops/tenants/<id>/print-agents/<agent_pk>/`
+
+Superadmin twin of the shop delete: same rules (409 `agent_online` while running), audited
+`print.agent.delete`, actor = the superadmin.
+
+### Shop lockdown
+
+Shop staff (every role) get **403 `managed_by_support`** ("Printer setup is managed by MeelMate
+support.") on `PATCH|DELETE /print-jobs/agents/<id>/`, `POST /print-jobs/stations/`,
+`PATCH|DELETE /print-jobs/stations/<id>/` and `PATCH /print-jobs/settings/` — before any lookup,
+so any id (another shop's too) gets the same 403. Token A + slug B is still 403 `tenant_mismatch`.
+Reads, retry and `POST /print-jobs/drawer/open/` are unchanged. `Category.print_station` /
+`MenuItem.print_station` are **read-only** on the shop catalog API (input ignored; a PATCH with
+nothing else → 400 "No fields to update").
+
+### UI
+
+- **Superadmin → shop → Printers:** a card per printer (live dot, transport, printer status, last
+  seen, version) with ticks: Bills (also credit notes and Z report) · Cash drawer (needs Bills;
+  kick pin) · KOT (all other items) · one tick per KOT section of its branch. Branch picker only
+  when the shop has more than one branch. `mode: "default"` cards say "Not set up yet: prints
+  everything no other printer is set for". Apps below 0.4.0: ticks disabled + update warning.
+  Delete on offline cards. One **Save** for the whole map. Below: KOT sections (name + categories;
+  add / edit / delete), slip timeout, Copies per print.
+- **Admin → Printer:** printers with ● Live / ○ Offline, printer problem, "Prints: Bills, Cash
+  drawer, KOT, KOT: Bar" / "Nothing" / "Everything (not set up yet)", copies line, "Printer setup is
+  managed by MeelMate support.", then Failed / Completed slips with Retry. No edit controls.
+- **Admin → Menu → Categories:** the KOT station picker is removed.
 
 ## API
 
@@ -346,29 +528,33 @@ and offers **Turn on Printers** when the module is off but agents exist (saved m
   any other status plus `order` gets 403 `staff_required`.
 - `POST /api/v1/print-jobs/<id>/retry/`
 - `POST /api/v1/print-jobs/retry/` — `{ ids?: UUID[] }` (omit = all failed, capped)
-- `GET|PATCH /api/v1/print-jobs/settings/` — GET any member; PATCH owner/manager.
-  `{ print_job_timeout_seconds, print_bill_on_close, print_kot_on_send, print_copies (read-only, § Copies), branches: BranchPrintSettings[] }`.
-  PATCH accepts any of `print_job_timeout_seconds` (clamped 5–600), `print_bill_on_close: bool`,
-  `print_kot_on_send: bool` (2026-10-18) and/or `{ branch_id? (default branch), cash_drawer_enabled?, drawer_pin? }`.
-  None of them → 400 `validation_error`; a non-boolean switch → 400. Changes are audited
-  `print.settings.update` — tenant keys with `object_type: "tenant"`, drawer keys with
-  `object_type: "Branch"` — only when a value actually changed.
+- `GET|PATCH /api/v1/print-jobs/settings/` — GET any member; PATCH **403 `managed_by_support`** since
+  2026-10-18 (§ Printer map).
+  `{ print_job_timeout_seconds, print_bill_on_close, print_kot_on_send, print_copies (read-only, § Copies), branches: BranchPrintSettings[] }`
+  (`branches[]` carry `routing_managed`). The superadmin map sets all of these now: timeout (clamped
+  5–600), the two switches (derived from the ticks) and each branch's drawer (audited
+  `print.map.update`). The old shop PATCH body (`print_job_timeout_seconds`, `print_bill_on_close`,
+  `print_kot_on_send`, `{ branch_id?, cash_drawer_enabled?, drawer_pin? }`, audited
+  `print.settings.update`) is gone.
 - `GET /api/v1/print-jobs/agents/` (floor roles)
-- `PATCH /api/v1/print-jobs/agents/<id>/` — `{ station_ids: UUID[] }` (owner/manager; `[]` = catch-all).
-  Another shop's agent/station → 404 / 400.
-- `DELETE /api/v1/print-jobs/agents/<id>/` (owner/manager, 2026-10-18) — forget an old print app.
+- `PATCH /api/v1/print-jobs/agents/<id>/` — **403 `managed_by_support`** (2026-10-18; was `{ station_ids }`;
+  superadmin assigns with `PUT /ops/tenants/<id>/printer-map/`). Any id, another shop's too → the same 403.
+- `DELETE /api/v1/print-jobs/agents/<id>/` — **403 `managed_by_support`**; superadmin uses
+  `DELETE /ops/tenants/<id>/print-agents/<agent_pk>/` with these rules — forget an old print app.
   409 `agent_online` while `is_online` (a running app re-registers on its next heartbeat — quit it
   first). Its jobs keep `claimed_by`; station links go with the row. Audited `print.agent.delete`
   `{ agent_id, device_label, agent_version, last_seen }`. Response `{ id, deleted: true }`.
-  Another shop's agent → 404. Admin → Printer shows a **Remove** (bin) button on offline agents only.
-- `GET /api/v1/print-jobs/stations/` (floor roles) · `POST` (owner/manager)
+  Another shop's agent (under this shop's ops URL) → 404. Superadmin → shop → Printers offers Delete on
+  offline cards only.
+- `GET /api/v1/print-jobs/stations/` (floor roles) · `POST` **403 `managed_by_support`** (was owner/manager)
   `{ name, code?, branch_id?, is_default_kitchen?, is_receipt?, sort_order? }` — code defaults to a
   slug of the name; duplicate code in the branch → 400.
-- `PATCH|DELETE /api/v1/print-jobs/stations/<id>/` (owner/manager). `code` and `branch_id` are
+- `PATCH|DELETE /api/v1/print-jobs/stations/<id>/` **403 `managed_by_support`** (was owner/manager). `code` and `branch_id` are
   immutable. Delete leaves queued jobs unrouted (they fall to catch-all agents).
 - `POST /api/v1/print-jobs/drawer/open/` — `{ reason (≥ 3 chars), branch_id? }` (billing roles).
   Needs `Approval.OPEN_DRAWER` (`open_drawer`, unbound) for non-managers → 403
-  `manager_approval_required`. 409 `cash_drawer_disabled` when the branch has the drawer off.
+  `manager_approval_required`. 409 `cash_drawer_disabled` when the branch has the drawer off (or,
+  managed routing, no printer holds its Bills).
   Enqueues a `drawer_kick` (`reason: "no_sale"`) and writes AuditLog `cash_drawer.open`
   `{ reason, branch_id, print_job_id, approved_by }`. Branch = body, else `X-Branch-Id`, else default.
 

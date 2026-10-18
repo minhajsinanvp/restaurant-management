@@ -13,12 +13,9 @@ import {
   printerPillState,
   printJobKindLabel,
   printJobLabel,
-  routingWarnings,
-  stationCodeOptions,
   versionAtLeast,
   type PrintAgent,
   type PrintJobRow,
-  type PrintStation,
 } from "@/lib/printing";
 
 const job = (kind: string, payload: Record<string, unknown>, station_name = "") => ({
@@ -26,19 +23,6 @@ const job = (kind: string, payload: Record<string, unknown>, station_name = "") 
   kind,
   payload,
   station_name,
-});
-
-const station = (over: Partial<PrintStation>): PrintStation => ({
-  id: "s1",
-  branch_id: "b1",
-  branch_name: "Main",
-  code: "kitchen",
-  name: "Kitchen",
-  is_default_kitchen: false,
-  is_receipt: false,
-  sort_order: 0,
-  agent_ids: [],
-  ...over,
 });
 
 const agent = (over: Partial<PrintAgent>): PrintAgent => ({
@@ -100,39 +84,6 @@ describe("versionAtLeast", () => {
   });
 });
 
-describe("stationCodeOptions", () => {
-  it("dedupes codes across branches", () => {
-    const opts = stationCodeOptions([
-      station({ id: "1", code: "bar", name: "Bar", sort_order: 2 }),
-      station({ id: "2", code: "kitchen", name: "Kitchen", sort_order: 1 }),
-      station({ id: "3", code: "bar", name: "Beach bar", branch_id: "b2", sort_order: 2 }),
-    ]);
-    expect(opts).toEqual([
-      { code: "kitchen", name: "Kitchen" },
-      { code: "bar", name: "Bar" },
-    ]);
-  });
-});
-
-describe("routingWarnings", () => {
-  it("is quiet without stations or with a catch-all agent", () => {
-    expect(routingWarnings([], [agent({})])).toEqual([]);
-    expect(routingWarnings([station({})], [agent({ routing: "all" })])).toEqual([]);
-  });
-
-  it("warns when every agent has stations but no receipt / default kitchen exists", () => {
-    const kitchen = station({ id: "k", code: "kitchen" });
-    const bar = station({ id: "b", code: "bar", name: "Bar" });
-    const warnings = routingWarnings(
-      [kitchen, bar],
-      [agent({ routing: "stations", stations: [{ id: "k", code: "kitchen", name: "Kitchen", branch_id: "b1" }] })],
-    );
-    expect(warnings.some((w) => w.startsWith("No receipt station"))).toBe(true);
-    expect(warnings.some((w) => w.startsWith("No default kitchen station"))).toBe(true);
-    expect(warnings.some((w) => w.includes("No agent prints Bar"))).toBe(true);
-  });
-});
-
 describe("modifierAgentWarning", () => {
   it("is quiet without live modifier groups or when every agent is on 0.5.0+", () => {
     expect(modifierAgentWarning([agent({ agent_version: "0.4.0" })], 0)).toBeNull();
@@ -140,6 +91,10 @@ describe("modifierAgentWarning", () => {
       modifierAgentWarning([agent({ agent_version: "0.5.0" }), agent({ agent_version: "0.6.1" })], 2),
     ).toBeNull();
     expect(modifierAgentWarning([], 3)).toBeNull();
+  });
+
+  it("skips an old printer that superadmin set to print nothing", () => {
+    expect(modifierAgentWarning([agent({ agent_version: "0.3.0", routing: "none" })], 2)).toBeNull();
   });
 
   it("names every older or unknown-version agent", () => {
@@ -155,7 +110,7 @@ describe("modifierAgentWarning", () => {
     expect(msg).toContain("counter (v0.4.2)");
     expect(msg).toContain("bar (version unknown)");
     expect(msg).not.toContain("grill-pc");
-    expect(msg).toContain("until the agent is updated to 0.5.0");
+    expect(msg).toContain("until the print app is updated to 0.5.0");
   });
 });
 
@@ -229,6 +184,16 @@ describe("printerPillState", () => {
   it("says not checked while every running agent reports unknown", () => {
     const s = printerPillState([agent({ printer_online: false, printer_status: "unknown" })]);
     expect(s).toMatchObject({ tone: "offline", label: "Printer not checked" });
+  });
+
+  it("ignores printers set to print nothing", () => {
+    const idle = agent({ agent_id: "macbookair", routing: "none", prints_nothing: true, is_online: false });
+    expect(printerPillState([idle]).tone).toBe("hidden");
+    const s = printerPillState([
+      agent({ agent_id: "counter", printer_online: true }),
+      agent({ agent_id: "spare", routing: "none", printer_online: false, printer_status: "offline", printer_error: "Paper out" }),
+    ]);
+    expect(s.tone).toBe("online");
   });
 
   it("is red when no print app is running", () => {
