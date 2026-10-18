@@ -210,7 +210,8 @@ def create_invoice(
     packing_applied: bool = False,
 ) -> Invoice:
     """Open bill. ``packing_applied`` (packing-charge.md) is set by order billing from
-    ``order.is_parcel AND tenant.packing_charge_enabled``; a direct bill never charges it."""
+    ``order.is_parcel AND tenant.packing_charge_enabled``; a direct bill never charges it.
+    ``prices_include_tax`` is copied from the shop switch (tax-profile.md)."""
     from apps.core.branch_services import ensure_default_branch
 
     if client_uuid:
@@ -235,6 +236,7 @@ def create_invoice(
         client_uuid=client_uuid,
         status=Invoice.Status.OPEN,
         packing_applied=bool(packing_applied),
+        prices_include_tax=bool(tenant.prices_include_tax),
     )
 
 

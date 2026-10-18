@@ -116,6 +116,7 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
         collect_tax=not ctx["composition"],
         gst=ctx["gst"],
         round_total=ctx["gst"],
+        prices_include_tax=invoice.prices_include_tax,
     )
     for ln, lt in zip(lines, bill.lines):
         ln.taxable_value = lt.taxable_value

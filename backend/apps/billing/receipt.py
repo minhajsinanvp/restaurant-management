@@ -20,6 +20,8 @@ from apps.core.tax_services import invoice_tax_display
 from apps.orders.models import Order
 
 SERVICE_CHARGE_LABEL = "Service charge (voluntary)"
+# tax-profile.md § Tax-inclusive prices: printed in the legend slot (older agents too).
+INCLUSIVE_LEGEND = "Prices are inclusive of GST"
 DEFAULT_FOOTER = "Thank you — visit again"
 PRE_BILL_TITLE = "PRE-BILL (NOT A TAX INVOICE)"
 DOCUMENT_TITLES = {
@@ -208,6 +210,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     sc_applied = invoice.service_charge_type != Invoice.ChargeType.NONE and (
         invoice.service_charge_amount or 0
     ) > 0
+    # Composition bills carry no GST, so there is nothing "inclusive" to say.
+    inclusive = bool(invoice.prices_include_tax) and not composition
 
     return {
         # --- identity / header ---
@@ -259,6 +263,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # --- lines + money ---
         "lines": lines,
         "subtotal": _s(invoice.subtotal),
+        # tax-profile.md: prices already include GST; tax rows are "included", not added.
+        "prices_include_tax": inclusive,
         # Item adjustments come off before the bill discount (line-discounts.md).
         "line_discount_amount": _s(invoice.line_discount_amount),
         "no_charge_amount": _s(invoice.no_charge_amount),
@@ -298,7 +304,9 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "sgst_amount": _s(disp["sgst_amount"]),
         # --- legal lines ---
         "fssai_line": f"FSSAI Lic. No. {fssai}" if fssai else "",
-        "legend": gst.COMPOSITION_LEGEND if composition else "",
+        "legend": gst.COMPOSITION_LEGEND
+        if composition
+        else (INCLUSIVE_LEGEND if inclusive and gst_mode else ""),
         "footer": supplier.get("bill_footer") or DEFAULT_FOOTER,
         "upi_qr": upi_qr,
     }

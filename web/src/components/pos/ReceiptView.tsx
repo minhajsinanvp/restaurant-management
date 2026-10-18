@@ -33,6 +33,8 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
   const cur = r.currency_code || "INR";
   const money = (v: string | number | null | undefined) => formatCurrency(v, cur);
   const isBos = r.document_type === "bill_of_supply";
+  // tax-profile.md: prices already include GST — the server also sends the legend line.
+  const inclusive = r.prices_include_tax === true && !isBos;
   const showIgst = r.inter_state || Number(r.igst_total) > 0;
   const discount = Number(r.discount_amount || 0);
   const itemDiscount = Number(r.line_discount_amount || 0);
@@ -166,7 +168,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
 
       <div className="rcpt-totals">
         <div>
-          <span>Sub total</span>
+          <span>{inclusive ? "Sub total (incl. GST)" : "Sub total"}</span>
           <span>{money(r.subtotal)}</span>
         </div>
         {itemDiscount > 0 ? (
@@ -269,7 +271,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
       <div className="rcpt-totals">
         {!isBos && Number(r.tax_amount) > 0 ? (
           <div>
-            <span>Total GST</span>
+            <span>{inclusive ? "GST included" : "Total GST"}</span>
             <span>{money(r.tax_amount)}</span>
           </div>
         ) : null}

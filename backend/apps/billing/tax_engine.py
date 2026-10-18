@@ -17,6 +17,11 @@
    Composition: no tax at all.
 5. Invoice totals are sums of the lines, so the per-rate summary reconciles exactly.
 6. ``round_off`` = grand total rounded to the nearest rupee − exact total.
+
+``prices_include_tax`` (tax-profile.md § Tax-inclusive prices): every input is tax-inclusive,
+so step 3 gives the line's gross and step 4 backs the tax out of it instead of adding it:
+CGST = SGST = round(gross × rate/2 ÷ (100 + rate)) (IGST / other: round(gross × rate ÷
+(100 + rate))), taxable = gross − tax. ``taxable + tax == gross`` exactly on every line.
 """
 from __future__ import annotations
 
@@ -121,6 +126,7 @@ def compute_bill(
     collect_tax: bool = True,
     gst: bool = True,
     round_total: bool = True,
+    prices_include_tax: bool = False,
 ) -> BillTax:
     subtotals = [money(ln.subtotal) for ln in lines]
     subtotal = money(sum(subtotals, Decimal("0")))
@@ -148,29 +154,34 @@ def compute_bill(
     for ln, sub, ld, net, d, s, pk in zip(
         lines, subtotals, line_discounts, nets, disc_shares, svc_shares, packings
     ):
-        taxable = money(net - d + s + pk)
+        # Exclusive: the taxable value. Inclusive: the gross the tax is backed out of.
+        base = money(net - d + s + pk)
         rate = Decimal(ln.rate or 0)
+        # Tax on ``base``: added on top (÷ 100) or the share already inside it (÷ 100 + rate).
+        divisor = HUNDRED + rate if prices_include_tax else HUNDRED
         lt = LineTax(
             subtotal=sub,
             rate=rate,
             discount_share=d,
             service_share=s,
-            taxable_value=taxable,
+            taxable_value=base,
             line_discount=ld,
             packing=pk,
         )
         if collect_tax and rate > 0:
             if not gst:
-                lt.other_tax = money(taxable * rate / HUNDRED)
+                lt.other_tax = money(base * rate / divisor)
             elif inter_state:
                 lt.igst_rate = rate
-                lt.igst_amount = money(taxable * rate / HUNDRED)
+                lt.igst_amount = money(base * rate / divisor)
             else:
                 half = rate / 2
                 lt.cgst_rate = half
                 lt.sgst_rate = half
-                lt.cgst_amount = money(taxable * half / HUNDRED)
+                lt.cgst_amount = money(base * half / divisor)
                 lt.sgst_amount = lt.cgst_amount
+            if prices_include_tax:
+                lt.taxable_value = base - lt.tax
         out.append(lt)
 
     bill = BillTax(lines=out)

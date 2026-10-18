@@ -87,6 +87,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "service_charge_amount",
             "packing_applied",  # packing-charge.md
             "packing_charge_amount",
+            "prices_include_tax",  # tax-profile.md: GST is inside the prices
             "taxable_value",
             "tax_amount",
             "gst_total",

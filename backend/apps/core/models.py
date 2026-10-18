@@ -67,6 +67,9 @@ class Tenant(models.Model):
     # Per-item packing charge on parcel bills (packing-charge.md; shop setting, default off).
     # Read when a bill is made / its parcel flag changes. db_default for rolling deploys.
     packing_charge_enabled = models.BooleanField(default=False, db_default=False)
+    # Menu prices already include GST (tax-profile.md § Tax-inclusive prices; shop setting,
+    # default off). Copied to Invoice.prices_include_tax when a bill is made.
+    prices_include_tax = models.BooleanField(default=False, db_default=False)
     # Daily takeaway token numbers (takeaway-tokens.md; shop setting, default on).
     # ``token_max``: restart at 1 after this number the same business day; 0 = never
     # (else TOKEN_MAX_MIN..TOKEN_MAX_MAX). db_default for rolling deploys.

@@ -65,8 +65,16 @@ Catalog item create/update accept `tax_profile_id` (null clears override).
 - Receipt shows a **per-rate GST summary** (rate, taxable, CGST, SGST / IGST), round-off and grand total (receipt.md)
 - `split_halves` is legacy. The CGST/SGST vs IGST split now depends on the place of supply, not on the profile.
 
+## Tax-inclusive prices
+
+Shop switch `prices_include_tax` (shop-profile.md, default **off**). On: menu prices already include GST, so the customer pays the menu price and the bill shows the GST inside it. Off: GST is added on top (the original behaviour).
+
+- Copied to `Invoice.prices_include_tax` when a bill is made. Toggling affects **new bills only**; an open bill keeps its mode, a closed bill is never recomputed.
+- Maths: billing.md § Tax maths 6b. Line `tax_rate` resolution is unchanged.
+- Receipt: `prices_include_tax: true` and a legend line "Prices are inclusive of GST" (receipt.md).
+
 ## Out of this slice
 
 - Per-line tax picker on POS
 - E-invoice (IRP), cess
-- Tax-inclusive menu prices
+- Per-item inclusive/exclusive (the switch is shop-wide)

@@ -26,6 +26,7 @@ Invoice {
   service_charge_type / service_charge_value / service_charge_amount
   packing_applied: bool           # packing-charge.md: order.is_parcel AND shop switch, set on create
   packing_charge_amount: Decimal  # Σ line packing_amount (inside taxable value)
+  prices_include_tax: bool        # shop switch `prices_include_tax` when the bill is made; GST is backed out of prices (§ Tax maths 6b)
   tax_amount: Decimal         # Σ line GST (CGST+SGST+IGST)
   round_off: Decimal          # grand total − exact total (signed, INR only)
   total: Decimal              # taxable + tax + round_off (rupee-rounded grand total)
@@ -98,6 +99,11 @@ All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pric
    - **Inter-state:** used when the place of supply (explicit override only — never the buyer GSTIN) differs from the supplier state. `IGST = round(taxable × rate %)`.
    - **Non-INR shop:** one tax = `round(taxable × rate %)`, with no GST split and no round-off.
    - **Composition:** all tax is 0, and `document_type = bill_of_supply`.
+6b. **Prices include tax** (`invoice.prices_include_tax`, copied from the shop switch when the bill is made; tax-profile.md § Tax-inclusive prices). Every money input — item price, item discount, bill discount (fixed), service charge (fixed), packing — is tax-inclusive. Steps 1–5 run unchanged and give the line's **gross** `g = net − discount share + service share + packing`; GST is then backed out of it:
+   - **Intra-state:** `CGST = SGST = round(g × (rate/2) / (100 + rate))`, `taxable = g − CGST − SGST`.
+   - **Inter-state:** `IGST = round(g × rate / (100 + rate))`, `taxable = g − IGST`. **Non-INR:** the same with the single tax.
+   - **Composition** (or rate 0): `taxable = g`, no tax.
+   - So `taxable + tax = g` exactly per line, and a ₹105 item at 5% bills ₹100.00 + 2.50 + 2.50 = ₹105.00. `subtotal` is then the tax-inclusive gross. Percent discounts / service charges give the same totals as the exclusive maths on the ex-tax price (within a paisa per line).
 7. Invoice `tax_amount` is the sum of the line amounts, so the per-rate summary reconciles exactly.
 8. `round_off = round(taxable + tax, ₹1) − (taxable + tax)`, and `total` = the rounded value.
 9. Line rate resolution order (tax-profile.md): explicit `tax_rate` → item TaxProfile → 18% for a `specified_premises` shop → tenant default profile → 5%.

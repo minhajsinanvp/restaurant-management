@@ -209,4 +209,6 @@ export type Invoice = {
   packing_applied?: boolean;
   /** Σ line packing_amount, taxed with the food. Missing → 0. */
   packing_charge_amount?: string;
+  /** Shop's "prices include GST" switch when the bill was made (tax-profile.md): GST is inside the prices. */
+  prices_include_tax?: boolean;
 };

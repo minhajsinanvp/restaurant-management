@@ -29,7 +29,7 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `stock.adjust` / `stock.waste` | inventory views | kind, qty_delta / qty, reason, before/after qty_on_hand |
 | `staff.create` / `staff.activate` / `staff.deactivate` / `staff.password_reset` | staff views | login_name, role |
 | `tax_profile.create` / `.update` / `.set_default` | tax views | before/after |
-| `tenant.settings.update` | tenant settings | waiters_can_bill / packing_charge_enabled before/after (changed keys only) |
+| `tenant.settings.update` | tenant settings | waiters_can_bill / packing_charge_enabled / prices_include_tax / tokens before/after (changed keys only) |
 | `tenant.legal_profile.update` | tenant settings (Agent A) | changed |
 | `manager_approval.issued` / `manager_pin.set` | auth views | approved_action, requested_by |
 | `cashdesk.*` | cashdesk | see day-close.md |

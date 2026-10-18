@@ -7,6 +7,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { CounterTokensPanel } from "@/components/admin/CounterTokensPanel";
 import { PublicPagePanel } from "@/components/admin/PublicPagePanel";
+import { TaxPricingPanel } from "@/components/admin/TaxPricingPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { isManagerRole } from "@/lib/roles";
@@ -383,6 +384,18 @@ export default function ShopProfilePage() {
         </form>
       ) : !error ? (
         <p className="muted">Loading shop profile…</p>
+      ) : null}
+
+      {/* GST inside the menu prices (tax-profile.md); hidden on an older API without the setting. */}
+      {settings && typeof settings.prices_include_tax === "boolean" ? (
+        <TaxPricingPanel
+          settings={settings}
+          regime={settings.tax_regime}
+          currency={settings.currency_code || "INR"}
+          canEdit={canEdit}
+          save={(body) => api<ShopSettings>("/tenant/settings/", { method: "PATCH", body })}
+          onSaved={(saved) => setSettings((prev) => (prev ? { ...prev, ...saved } : prev))}
+        />
       ) : null}
 
       {/* Hidden on an older API that doesn't know the setting. */}

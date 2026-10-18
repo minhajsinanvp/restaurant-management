@@ -103,8 +103,8 @@ def tenant_settings(request):
             error_envelope(
                 code="validation_error",
                 message=(
-                    "Send waiters_can_bill, packing_charge_enabled, tokens_enabled, token_max, "
-                    "public_page and/or shop profile fields"
+                    "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
+                    "tokens_enabled, token_max, public_page and/or shop profile fields"
                 ),
                 request_id=rid,
             ),
@@ -218,7 +218,9 @@ def tenant_settings(request):
 
 
 # Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
-_SETTINGS_FLAGS = ("waiters_can_bill", "packing_charge_enabled", "tokens_enabled")
+_SETTINGS_FLAGS = (
+    "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled"
+)
 
 
 def _clean_token_max(value) -> tuple[int | None, str]:
@@ -252,8 +254,8 @@ def _setting_str(value) -> str:
 
 
 def _settings_payload(tenant) -> dict:
-    """waiters_can_bill, packing_charge_enabled, tokens_enabled / token_max + shop legal
-    profile (shop-profile.md) + form options."""
+    """waiters_can_bill, packing_charge_enabled, prices_include_tax, tokens_enabled / token_max
+    + shop legal profile (shop-profile.md) + form options."""
     from apps.core.gst import GST_STATES
     from apps.core.models import Tenant
     from apps.core.shop_page import page_settings
@@ -263,6 +265,8 @@ def _settings_payload(tenant) -> dict:
         "waiters_can_bill": bool(tenant.waiters_can_bill),
         # packing-charge.md: per-item packing on parcel bills (new bills only).
         "packing_charge_enabled": bool(tenant.packing_charge_enabled),
+        # tax-profile.md § Tax-inclusive prices: menu prices include GST (new bills only).
+        "prices_include_tax": bool(tenant.prices_include_tax),
         # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),

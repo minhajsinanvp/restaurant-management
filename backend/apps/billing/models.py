@@ -68,6 +68,9 @@ class Invoice(TenantAwareModel):
     packing_charge_amount = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
     )
+    # tenant.prices_include_tax when the bill is made (tax-profile.md § Tax-inclusive prices):
+    # GST is backed out of the prices instead of added on top. Never changes afterwards.
+    prices_include_tax = models.BooleanField(default=False, db_default=False)
 
     class DocumentType(models.TextChoices):
         TAX_INVOICE = "tax_invoice", "Tax invoice"

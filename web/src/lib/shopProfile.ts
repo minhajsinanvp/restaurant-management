@@ -4,6 +4,8 @@
  * the server stays the source of truth.
  */
 
+import { formatCurrency, formatMenuMoney } from "@/lib/money";
+
 export type TaxRegime = "regular" | "specified_premises" | "composition";
 
 export type ShopProfile = {
@@ -49,6 +51,11 @@ export type ShopSettings = ShopProfile & {
    * missing on an older API (the admin toggle stays hidden then).
    */
   packing_charge_enabled?: boolean;
+  /**
+   * Menu prices already include GST (tax-profile.md § Tax-inclusive prices). Default false;
+   * missing on an older API (the admin toggle stays hidden then).
+   */
+  prices_include_tax?: boolean;
   /**
    * Daily token numbers on takeaway orders (takeaway-tokens.md). Default true; missing on an
    * older API (the admin "Counter tokens" panel stays hidden then).
@@ -141,4 +148,34 @@ export function fieldErrorsFrom(details: unknown): Record<string, string> {
     else if (Array.isArray(v) && typeof v[0] === "string") out[k] = v[0];
   }
   return out;
+}
+
+/**
+ * One-line example under the "Menu prices include GST" switch (tax-profile.md § Tax-inclusive
+ * prices), on a 100 item at the regime's usual rate. Same back-out maths as the server
+ * (billing.md § Tax maths 6b): each GST half = round(price × rate/2 ÷ (100 + rate)).
+ */
+export function taxPricingExample({
+  inclusive,
+  regime,
+  currency,
+}: {
+  inclusive: boolean;
+  regime: TaxRegime | string | undefined;
+  currency: string;
+}): string {
+  if (regime === "composition") {
+    return "Composition shops charge no GST, so bills show the menu price either way.";
+  }
+  const money = (v: number) => formatMenuMoney(v, currency);
+  const tax = (currency || "INR").toUpperCase() === "INR" ? "GST" : "tax";
+  const rate = regime === "specified_premises" ? 18 : 5;
+  if (!inclusive) {
+    return `${tax} is added on top: a ${money(100)} item bills ${money(100 + rate)} at ${rate}% ${tax}.`;
+  }
+  const halfPaise = Math.round((10000 * rate) / 2 / (100 + rate));
+  return `The customer pays the menu price: a ${money(100)} item bills ${money(100)}, of which ${formatCurrency(
+    (2 * halfPaise) / 100,
+    currency,
+  )} is ${rate}% ${tax}.`;
 }

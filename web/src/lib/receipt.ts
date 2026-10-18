@@ -96,6 +96,8 @@ export type Receipt = {
   };
   /** Σ line packing on a parcel bill; "Packing charge" row after service charge. Missing → 0. */
   packing_charge_amount?: string;
+  /** Prices already include GST (tax-profile.md): the GST rows are "included", not added. */
+  prices_include_tax?: boolean;
   taxable_value: string;
   tax_summary: ReceiptTaxRow[];
   cgst_total: string;

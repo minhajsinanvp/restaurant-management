@@ -56,7 +56,8 @@ Receipt {
   lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price),
             discount: { type: "percent"|"fixed"|"nc", value ("10" | "50.00" | "100"), reason, amount } | null (line-discounts.md; taxable_value is already net of it),
             packing_amount ("0.00" when none; packing-charge.md — already inside taxable_value) }]
-  subtotal                        # gross Σ amount
+  subtotal                        # gross Σ amount (tax-inclusive when prices_include_tax)
+  prices_include_tax: bool        # tax-profile.md § Tax-inclusive prices: GST rows are "included", not added
   line_discount_amount, no_charge_amount   # item discounts / complimentary, before the bill discount
   is_no_charge: bool              # whole bill complimentary → "COMPLIMENTARY - NO CHARGE" banner
   discount_amount, discount_reason
@@ -73,7 +74,7 @@ Receipt {
   amount_paid, amount_due
   payments: [{ method, amount, reference }]
   fssai_line: "FSSAI Lic. No. 11223344556677" | ""
-  legend: composition legend | ""
+  legend: composition legend | "Prices are inclusive of GST" (prices_include_tax) | ""
   footer
   upi_qr: { uri, vpa, payee_name, amount } | null
   # legacy summary keys kept for the print agent: gst_total, gst_rate_percent, tax_split_halves, cgst_/sgst_rate_percent, cgst_/sgst_amount

@@ -39,6 +39,10 @@ export function BillSummary({
   const paid = amountPaid;
   const due = amountDue;
   const isBos = invoice.document_type === "bill_of_supply";
+  // tax-profile.md: GST is already inside the prices, so its rows say "incl." and add nothing.
+  const inclusive = invoice.prices_include_tax === true && !isBos;
+  const plus = inclusive ? "" : "+";
+  const incl = inclusive ? "Incl. " : "";
 
   return (
     <ul className="lines" style={{ marginTop: "0.45rem" }}>
@@ -49,7 +53,7 @@ export function BillSummary({
         </li>
       ) : null}
       <li>
-        <span className="muted">Sub total</span>
+        <span className="muted">{inclusive ? "Sub total (incl. GST)" : "Sub total"}</span>
         <span>{money(invoice.subtotal)}</span>
       </li>
       {/* Item adjustments come before the bill discount (line-discounts.md § Bill math). */}
@@ -85,7 +89,7 @@ export function BillSummary({
           <span>+{money(packing)}</span>
         </li>
       ) : null}
-      {!isBos && (discount > 0 || service > 0 || itemDiscount > 0 || noCharge > 0 || hasPacking(packing)) ? (
+      {!isBos && !inclusive && (discount > 0 || service > 0 || itemDiscount > 0 || noCharge > 0 || hasPacking(packing)) ? (
         <li>
           <span className="muted">Taxable value</span>
           <span>{money(invoice.taxable_value ?? invoice.subtotal)}</span>
@@ -93,30 +97,44 @@ export function BillSummary({
       ) : null}
       {tax > 0 && igst > 0 ? (
         <li>
-          <span className="muted">IGST{invoice.gst_rate_percent ? ` (${pct(invoice.gst_rate_percent)}%)` : ""}</span>
-          <span>+{money(igst)}</span>
+          <span className="muted">
+            {incl}IGST{invoice.gst_rate_percent ? ` (${pct(invoice.gst_rate_percent)}%)` : ""}
+          </span>
+          <span>
+            {plus}
+            {money(igst)}
+          </span>
         </li>
       ) : null}
       {tax > 0 && igst === 0 && invoice.cgst_amount != null ? (
         <>
           <li>
             <span className="muted">
-              CGST{invoice.cgst_rate_percent != null ? ` (${pct(invoice.cgst_rate_percent)}%)` : ""}
+              {incl}CGST{invoice.cgst_rate_percent != null ? ` (${pct(invoice.cgst_rate_percent)}%)` : ""}
             </span>
-            <span>+{money(invoice.cgst_amount)}</span>
+            <span>
+              {plus}
+              {money(invoice.cgst_amount)}
+            </span>
           </li>
           <li>
             <span className="muted">
-              SGST{invoice.sgst_rate_percent != null ? ` (${pct(invoice.sgst_rate_percent)}%)` : ""}
+              {incl}SGST{invoice.sgst_rate_percent != null ? ` (${pct(invoice.sgst_rate_percent)}%)` : ""}
             </span>
-            <span>+{money(invoice.sgst_amount)}</span>
+            <span>
+              {plus}
+              {money(invoice.sgst_amount)}
+            </span>
           </li>
         </>
       ) : null}
       {tax > 0 && igst === 0 && invoice.cgst_amount == null ? (
         <li>
-          <span className="muted">Tax</span>
-          <span>+{money(tax)}</span>
+          <span className="muted">{inclusive ? "Incl. tax" : "Tax"}</span>
+          <span>
+            {plus}
+            {money(tax)}
+          </span>
         </li>
       ) : null}
       {isBos ? (
