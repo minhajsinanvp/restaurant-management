@@ -1132,3 +1132,8 @@ Asked: the Admin → Printer page (stations, "everything not printed by a statio
 - [CODE_FACT] Version warnings (modifiers < 0.5.0, copies < 0.7.0) skip printers set to print nothing.
 
 Verification: backend full suite 698 OK (34 new in `test_printer_map.py`; lockdown tests rewritten to set up through services/ops endpoints); web 491 tests, tsc, eslint, `next build` OK. Local democafe (3 test agents: counter-pc 0.7.0, kitchen-pc 0.7.0, old-mac 0.3.0 offline): map showed "Not saved yet", ticking KOT on kitchen-pc moved it off counter-pc ("Moved from counter-pc"), Save → DB `counter-pc → bills`, `kitchen-pc → kitchen`, `old-mac` prints nothing, both branches `routing_managed`, drawer on pin 0. Admin → Printer shows "Prints: Bills, Cash drawer" / "KOT" / "Nothing", no edit controls. Phone width: no horizontal scroll. meelmate-app (RN) makes no calls to the locked endpoints (grep).
+
+## 2026-10-18 — Superadmin Enquiries: status labels overlapped
+
+- [CODE_FACT] Enquiry cards sit in `.admin-card-grid` (min 180px) → ~200px cards, so a 4-column status picker gave each button ~42px; "Contacted"/"Converted" need ~59px and single words can't wrap, so they overlapped. Picker is now 2×2 by default and 4-across via `@container (min-width: 17rem)` on `.enquiry-card-actions`.
+- [CODE_FACT] `.enquiry-card-actions { align-items: stretch }` never applied: the later `.admin-entity-card-actions { align-items: center }` has equal specificity. Override is now `.admin-entity-card-actions.enquiry-card-actions`. Same trap for any card-specific override of `.admin-entity-card-*` declared earlier in `workspace.css`.

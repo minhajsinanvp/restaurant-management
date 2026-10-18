@@ -1306,15 +1306,18 @@
 .admin-status[data-status="occupied"], .admin-status[data-status="low"], .admin-status[data-status="reserved"] { background: #fbefd9; color: #926325; }
 .admin-status[data-status="blocked"], .admin-status[data-status="off"] { background: #f6e9e4; color: #a0523f; }
 
-.enquiry-card-actions {
+.admin-entity-card-actions.enquiry-card-actions {
   flex-direction: column;
   align-items: stretch;
   gap: .65rem;
+  container-type: inline-size;
 }
 
+/* 2×2 by default: cards can be ~200px wide and "Contacted"/"Converted"
+   don't fit in a quarter of that. Go 4-across only when there is room. */
 .enquiry-status-picker {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .3rem;
   padding: .25rem;
   border-radius: 10px;
@@ -1335,6 +1338,9 @@
   font-weight: 650;
   letter-spacing: -.01em;
   line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: background .12s ease, color .12s ease, border-color .12s ease;
 }
@@ -1379,9 +1385,9 @@
   width: 100%;
 }
 
-@media (max-width: 420px) {
+@container (min-width: 17rem) {
   .enquiry-status-picker {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 .admin-panel-head {
