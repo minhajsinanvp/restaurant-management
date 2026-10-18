@@ -40,7 +40,7 @@ type Props = {
  * (offline-queued sends show up once synced and the ticket is reopened / sent again).
  */
 export function KotPrintStatus({ orderId, refreshKey }: Props) {
-  const gate = usePosPrintGate();
+  const gate = usePosPrintGate("kot");
   const online = useOnline();
   const ready = gate === "on" && online && UUID_RE.test(orderId);
 

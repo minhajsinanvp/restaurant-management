@@ -157,6 +157,22 @@ kot_layout:            # per station; "default" applies to all
 - Fixtures `kot_token.json`, `bill_token.json`, `kot_move_token.json` (real democafe payloads,
   generated in a rolled-back transaction).
 
+## Copies (agent 0.7.0, 2026-10-18)
+
+Superadmin sets copies per print kind for a shop (print-jobs.md § Copies); the server then adds
+`copies` (1–3) to each original slip's payload.
+
+- `copies` present → it wins: KOTs and table-move slips override `kot_layout.copies`; bills,
+  credit notes and Z reports print that many full slips (each ends with its own cut). Absent →
+  KOTs use `kot_layout.copies`, everything else prints once (agents < 0.7.0 behave like this
+  always). Values are clamped 1–3; non-numbers / booleans are ignored.
+- **Bill labels** (CGST Rule 48(2), invoices for services are issued in duplicate): with 2+ copies
+  each bill gets one centred bold line under the banners — copy 1 `ORIGINAL FOR RECIPIENT`, copy 2
+  `DUPLICATE FOR SUPPLIER`, copy 3 `EXTRA COPY`. One copy = no line (unchanged receipts).
+- A payload with `is_duplicate: true` (reprint / demoted original) always prints **once** with the
+  `** DUPLICATE **` banner and no copy line — the server never sends `copies` on those either.
+- Drawer kicks ignore `copies`.
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS

@@ -600,7 +600,7 @@ def _bill_tax_section(d: Doc, p: dict) -> None:
     d.row("Total GST", _money(p.get("tax_amount")), bold=True)
 
 
-def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
     d = Doc(cols)
     status = _txt(p.get("status")).lower()
     if status == "void":
@@ -613,7 +613,9 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
             d.text(f"Reprint {n}", align="c")
     if p.get("is_no_charge"):  # 0.5.0: whole bill on the house (line-discounts.md)
         d.banner("COMPLIMENTARY - NO CHARGE")
-    if status == "void" or p.get("is_duplicate") or p.get("is_no_charge"):
+    if copy_label:  # 0.7.0: several copies of one bill (see bill_copy_label)
+        d.text(copy_label, align="c", bold=True)
+    if status == "void" or p.get("is_duplicate") or p.get("is_no_charge") or copy_label:
         d.blank()
 
     supplier = p.get("supplier")
@@ -1186,6 +1188,37 @@ def build_drawer_kick(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
     return d
 
 
+# --- copies (0.7.0) ----------------------------------------------------------
+
+MAX_COPIES = 3
+# CGST Rule 48(2): an invoice for a service (restaurant food is one) is issued in duplicate.
+BILL_COPY_LABELS = ("ORIGINAL FOR RECIPIENT", "DUPLICATE FOR SUPPLIER")
+
+
+def payload_copies(payload: dict) -> int | None:
+    """Server ``copies`` (set by superadmin, print-jobs.md § Copies), clamped 1..3.
+
+    ``None`` = the server sent none: KOTs keep ``kot_layout.copies`` from config, others print
+    once. A DUPLICATE always prints once."""
+    raw = payload.get("copies")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if payload.get("is_duplicate"):
+        return 1
+    return max(1, min(n, MAX_COPIES))
+
+
+def bill_copy_label(index: int, total: int) -> str:
+    """Line on copy ``index`` (0-based) of ``total`` bill copies; none for a single copy."""
+    if total < 2:
+        return ""
+    return BILL_COPY_LABELS[index] if index < len(BILL_COPY_LABELS) else "EXTRA COPY"
+
+
 # --- dispatch ---------------------------------------------------------------
 
 BUILDERS = {
@@ -1203,10 +1236,14 @@ def build_job(
 ) -> Doc:
     kind = (job.get("kind") or "").lower()
     payload = job.get("payload") or {}
+    copies = payload_copies(payload)
     if kind in ("kot", "kot_move"):
         station = payload.get("station_code") or job.get("station_code") or ""
         build = build_kot_move if kind == "kot_move" else build_kot
-        return build(payload, cols=cols, qr=qr, layout=resolve_kot_layout(kot_layout, station))
+        layout = resolve_kot_layout(kot_layout, station)
+        if copies is not None:  # superadmin's number wins over config.yaml
+            layout["copies"] = copies
+        return build(payload, cols=cols, qr=qr, layout=layout)
     builder = BUILDERS.get(kind)
     if builder is None:
         # Server may send a kind this agent build does not know yet.
@@ -1222,7 +1259,16 @@ def build_job(
         d.text("Update MeelMate Print.")
         d.cut(3)
         return d
-    return builder(payload, cols=cols, qr=qr)
+    if builder is build_drawer_kick or not copies or copies < 2:
+        return builder(payload, cols=cols, qr=qr)
+    d = Doc(cols)
+    for i in range(copies):  # each copy is a full slip ending in its own cut
+        if builder is build_bill:
+            part = build_bill(payload, cols=cols, qr=qr, copy_label=bill_copy_label(i, copies))
+        else:
+            part = builder(payload, cols=cols, qr=qr)
+        d.ops.extend(part.ops)
+    return d
 
 
 def render_job(

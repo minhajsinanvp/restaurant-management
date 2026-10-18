@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build MeelMate Print.app (menu-bar app, agent 0.6.0) → dist/MeelMate-Print-<v>.dmg + .zip
+# Build MeelMate Print.app (menu-bar app, agent 0.7.0) → dist/MeelMate-Print-<v>.dmg + .zip
 #
 #   ./build.sh                 generic app: the café connects it in the app (token pasted once)
 #   ./build.sh --bake-config   also bakes ./config.yaml (with its token) in, for ONE shop only

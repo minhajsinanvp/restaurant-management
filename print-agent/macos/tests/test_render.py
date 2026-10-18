@@ -909,7 +909,63 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "0.6.0")
+        self.assertEqual(AGENT_VERSION, "0.7.0")
+
+
+class CopiesTests(unittest.TestCase):
+    """0.7.0: server ``copies`` (superadmin, print-jobs.md § Copies)."""
+
+    @staticmethod
+    def with_copies(name: str, copies) -> dict:
+        j = copy.deepcopy(job(name))
+        j["payload"]["copies"] = copies
+        return j
+
+    @staticmethod
+    def cuts(doc: Doc) -> int:
+        return sum(1 for op in doc.ops if op[0] == "cut")
+
+    def test_no_copies_from_server_prints_once_without_labels(self):
+        doc = build_job(job("bill_gst"))
+        self.assertEqual(self.cuts(doc), 1)
+        self.assertNotIn("FOR RECIPIENT", to_text(doc))
+
+    def test_two_bill_copies_are_original_then_duplicate_for_supplier(self):
+        doc = build_job(self.with_copies("bill_gst", 2))
+        self.assertEqual(self.cuts(doc), 2)
+        t = to_text(doc)
+        self.assertEqual(t.count("ORIGINAL FOR RECIPIENT"), 1)
+        self.assertEqual(t.count("DUPLICATE FOR SUPPLIER"), 1)
+        self.assertLess(t.index("ORIGINAL FOR RECIPIENT"), t.index("DUPLICATE FOR SUPPLIER"))
+        self.assertNotIn("** DUPLICATE **", t)  # that banner means reprint
+        assert_fits(self, doc)
+        self.assertEqual(self.cuts(build_job(self.with_copies("bill_gst", 3))), 3)
+        self.assertIn("EXTRA COPY", to_text(build_job(self.with_copies("bill_gst", 3))))
+
+    def test_reprint_prints_once(self):
+        doc = build_job(self.with_copies("bill_duplicate", 2))
+        self.assertEqual(self.cuts(doc), 1)
+        self.assertNotIn("FOR RECIPIENT", to_text(doc))
+
+    def test_bad_values_are_clamped_or_ignored(self):
+        self.assertEqual(self.cuts(build_job(self.with_copies("bill_gst", 9))), 3)
+        self.assertEqual(self.cuts(build_job(self.with_copies("bill_gst", 0))), 1)
+        self.assertEqual(self.cuts(build_job(self.with_copies("bill_gst", "x"))), 1)
+        self.assertEqual(self.cuts(build_job(self.with_copies("bill_gst", True))), 1)
+
+    def test_server_copies_win_over_kot_layout(self):
+        layout = {"default": {"copies": 3}}
+        self.assertEqual(self.cuts(build_job(job("kot_new"), kot_layout=layout)), 3)
+        self.assertEqual(self.cuts(build_job(self.with_copies("kot_new", 1), kot_layout=layout)), 1)
+        self.assertEqual(self.cuts(build_job(self.with_copies("kot_move", 2))), 2)
+
+    def test_credit_note_and_z_report_repeat(self):
+        self.assertEqual(self.cuts(build_job(self.with_copies("credit_note", 2))), 2)
+        self.assertEqual(self.cuts(build_job(self.with_copies("z_report", 2))), 2)
+
+    def test_drawer_kick_ignores_copies(self):
+        doc = build_job(self.with_copies("drawer_cash", 3))
+        self.assertEqual(sum(1 for op in doc.ops if op[0] == "drawer"), 1)
 
 
 class PreviewCliTests(unittest.TestCase):

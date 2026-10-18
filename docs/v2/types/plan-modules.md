@@ -86,3 +86,15 @@ Apart from hiding screens, these modules change server behaviour:
 | `tenant.branches` | Only one active branch. |
 
 The other modules are hidden in the UI only; server-side endpoint gating is a follow-up.
+
+## Auto-on (2026-10-18)
+
+| Key | Switched on when | Audit |
+|-----|------------------|-------|
+| `hardware.print` | A print app registers a **new** `agent_id` for the shop (first heartbeat or first station-aware poll creates its `PrintAgent` row) and the module is off | `plan.modules.auto_enable` `{ module, agent_id, reason: "print_agent_registered" }`, no actor |
+
+Printing never needed the module (it only hides Admin → Printer), so a shop could print with no
+screen to manage its printers. Only a new agent row switches it on: after superadmin turns the
+module off, the shop's existing print apps never turn it back on (a newly installed one does).
+Other modules stay as set; parents cascade in (`billing.pos`). A shop with no plan is left alone.
+Helper: `apps.core.services.enable_tenant_feature`.

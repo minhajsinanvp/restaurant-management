@@ -42,6 +42,10 @@ class PrintConfigError(ValueError):
     """Invalid station / agent / settings change (400)."""
 
 
+class PrintAgentOnline(Exception):
+    """Removing a print app that is still running (it would come straight back)."""
+
+
 class CashDrawerDisabled(Exception):
     """Manual drawer open while the branch has the drawer off (409)."""
 
@@ -58,6 +62,73 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     return value
+
+
+# --- copies per kind (superadmin, print-jobs.md § Copies) ---------------------
+
+COPY_KINDS = ("bill", "kot", "credit_note", "z_report")
+MAX_COPIES = 3
+# Job kind → the copies setting it follows (table-move slips go where KOTs go).
+_COPIES_KEY = {
+    "bill": "bill",
+    "kot": "kot",
+    "kot_move": "kot",
+    "credit_note": "credit_note",
+    "z_report": "z_report",
+}
+
+
+def _stored_copies(tenant: Tenant) -> dict[str, int]:
+    raw = getattr(tenant, "print_copies", None)
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, int] = {}
+    for key in COPY_KINDS:
+        value = raw.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            out[key] = max(1, min(value, MAX_COPIES))
+    return out
+
+
+def print_copies(tenant: Tenant) -> dict[str, Any]:
+    """``{ copies: {bill, kot, credit_note, z_report}, custom }`` — 1 for anything never set;
+    ``custom`` = superadmin saved them (else KOT copies come from the agent's config)."""
+    stored = _stored_copies(tenant)
+    return {"copies": {k: stored.get(k, 1) for k in COPY_KINDS}, "custom": bool(stored)}
+
+
+def set_print_copies(tenant: Tenant, data: dict[str, Any]) -> tuple[dict, dict]:
+    """Merge ``{kind: 1..3}`` into ``Tenant.print_copies``. Returns (before, after) resolved
+    copies. Saving any kind stores all four, so the server — not the agent config — decides."""
+    if not isinstance(data, dict) or not data:
+        raise PrintConfigError(f"Send copies for any of: {', '.join(COPY_KINDS)}.")
+    unknown = sorted(set(data) - set(COPY_KINDS))
+    if unknown:
+        raise PrintConfigError(f"Unknown print kind: {', '.join(unknown)}.")
+    for key, value in data.items():
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_COPIES:
+            raise PrintConfigError(f"{key} copies must be a whole number from 1 to {MAX_COPIES}.")
+    before = print_copies(tenant)["copies"]
+    tenant.print_copies = {**before, **data}
+    tenant.save(update_fields=["print_copies"])
+    return before, print_copies(tenant)["copies"]
+
+
+def with_copies(tenant: Tenant, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Add ``copies`` to an original slip's payload once superadmin has set copies. Never on
+    a DUPLICATE (reprints print once) or a drawer kick."""
+    key = _COPIES_KEY.get(kind)
+    stored = _stored_copies(tenant)
+    if not key or key not in stored or (payload or {}).get("is_duplicate"):
+        return payload
+    return {**payload, "copies": stored[key]}
+
+
+def _as_duplicate(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """Demote an unprinted original to DUPLICATE: one slip, no extra copies."""
+    out = {k: v for k, v in (payload or {}).items() if k != "copies"}
+    out["is_duplicate"] = True
+    return out
 
 
 def enqueue_print_job(
@@ -82,7 +153,7 @@ def enqueue_print_job(
         tenant=tenant,
         kind=kind,
         status=PrintJob.Status.PENDING,
-        payload=_jsonable(payload),
+        payload=_jsonable(with_copies(tenant, kind, payload)),
         invoice=invoice,
         order=order,
         client_uuid=client_uuid,
@@ -614,7 +685,7 @@ def claim_bill_original_from_agents(*, tenant_id, invoice_id) -> bool:
         return False
     for job in jobs:
         if _is_original_payload(job.payload):
-            job.payload = {**(job.payload or {}), "is_duplicate": True}
+            job.payload = _as_duplicate(job.payload)
             job.save(update_fields=["payload", "updated_at"])
     return True
 
@@ -703,6 +774,31 @@ def agent_printer_error(agent: PrintAgent) -> str:
     return str(meta.get("printer_error") or "")[:PRINTER_ERROR_MAX]
 
 
+PRINTERS_MODULE = "hardware.print"
+
+
+def printers_module_on_for_new_agent(*, tenant: Tenant, agent_id: str) -> bool:
+    """A print app registering a new ``agent_id`` means the shop prints: switch the Printers
+    module on so Admin → Printer is there to manage it (plan-modules.md § Auto-on).
+
+    Only on a *new* agent row — once superadmin switches the module off, the shop's existing
+    print apps never switch it back on. Audited ``plan.modules.auto_enable``.
+    """
+    from apps.audit.services import record_audit
+    from apps.core.services import enable_tenant_feature
+
+    if not enable_tenant_feature(tenant, PRINTERS_MODULE):
+        return False
+    record_audit(
+        action="plan.modules.auto_enable",
+        tenant=tenant,
+        object_type="tenant",
+        object_id=str(tenant.id),
+        payload={"module": PRINTERS_MODULE, "agent_id": agent_id, "reason": "print_agent_registered"},
+    )
+    return True
+
+
 def upsert_agent_heartbeat(
     *,
     tenant: Tenant,
@@ -733,9 +829,11 @@ def upsert_agent_heartbeat(
         defaults["declared_stations"] = _clean_codes(stations)
     if branch_code is not None:
         defaults["branch_code"] = slugify(branch_code)[:64]
-    agent, _ = PrintAgent.objects.update_or_create(
+    agent, created = PrintAgent.objects.update_or_create(
         tenant=tenant, agent_id=agent_id, defaults=defaults
     )
+    if created:
+        printers_module_on_for_new_agent(tenant=tenant, agent_id=agent_id)
     # Expire backlog while agent is alive so offline gaps don't dump later.
     expire_stale_print_jobs(tenant=tenant)
     return agent
@@ -747,6 +845,31 @@ def agent_is_online(agent: PrintAgent, *, now=None) -> bool:
     if not seen:
         return False
     return (now - max(seen)).total_seconds() <= ONLINE_WINDOW_SECONDS
+
+
+def agents_summary(tenant: Tenant) -> dict[str, Any]:
+    """Superadmin shop list: how many print apps, how many running, how many of those
+    cannot reach their printer, and when any was last heard from (print-jobs.md § Ops)."""
+    now = timezone.now()
+    total = online = printer_issues = 0
+    last_seen = None
+    for agent in PrintAgent.objects.for_tenant(tenant).only(
+        "last_seen", "last_poll_at", "printer_status"
+    ):
+        total += 1
+        seen = max((t for t in (agent.last_seen, agent.last_poll_at) if t), default=None)
+        if seen and (last_seen is None or seen > last_seen):
+            last_seen = seen
+        if agent_is_online(agent, now=now):
+            online += 1
+            if agent.printer_status != PRINTER_ONLINE:
+                printer_issues += 1
+    return {
+        "total": total,
+        "online": online,
+        "printer_issues": printer_issues,
+        "last_seen": last_seen.isoformat() if last_seen else None,
+    }
 
 
 def print_job_timeout_seconds(tenant: Tenant) -> int:
@@ -797,11 +920,14 @@ def touch_agent_poll(
     agent_id = slugify(agent_id or "")[:64]
     if not agent_id:
         raise ValueError("agent_id required")
+    created = False
     try:
         with transaction.atomic():
-            agent, _ = PrintAgent.objects.get_or_create(tenant=tenant, agent_id=agent_id)
+            agent, created = PrintAgent.objects.get_or_create(tenant=tenant, agent_id=agent_id)
     except IntegrityError:  # first poll racing the first heartbeat
         agent = PrintAgent.objects.get(tenant=tenant, agent_id=agent_id)
+    if created:
+        printers_module_on_for_new_agent(tenant=tenant, agent_id=agent_id)
     agent.last_poll_at = timezone.now()
     fields = ["last_poll_at", "updated_at"]
     if stations is not None:
@@ -919,7 +1045,7 @@ def retry_print_jobs(*, tenant: Tenant, job_ids: list[UUID] | None = None) -> li
             and job.claimed_at is not None
             and _is_original_payload(job.payload)
         ):
-            job.payload = {**(job.payload or {}), "is_duplicate": True}
+            job.payload = _as_duplicate(job.payload)
         job.status = PrintJob.Status.PENDING
         job.error_message = ""
         job.device_label = ""
@@ -1037,6 +1163,17 @@ def delete_station(*, tenant: Tenant, station: PrintStation) -> None:
     if station.tenant_id != tenant.id:
         raise PrintConfigError("Station belongs to another shop.")
     station.delete()  # queued jobs → station NULL (catch-all); agent links dropped
+
+
+def delete_agent(*, tenant: Tenant, agent: PrintAgent) -> None:
+    """Forget an old print app (print-jobs.md § API). Its jobs keep ``claimed_by`` (a plain
+    string); station links go with the row. Refused while it is online: a running app would
+    re-register on its next heartbeat."""
+    if agent.tenant_id != tenant.id:
+        raise PrintConfigError("Agent belongs to another shop.")
+    if agent_is_online(agent):
+        raise PrintAgentOnline(agent.agent_id)
+    agent.delete()
 
 
 @transaction.atomic

@@ -22,7 +22,49 @@ export type OpsShop = {
   print_agent_confirmed_at?: string | null;
   features?: string[];
   preset?: string;
+  print_agents_summary?: OpsPrintAgentsSummary;
 } & Partial<ShopHost>;
+
+/** `print_agents_summary` on every ops shop row (print-jobs.md § Ops). */
+export type OpsPrintAgentsSummary = {
+  total: number;
+  online: number;
+  /** Running apps whose printer is offline or not checked yet. */
+  printer_issues: number;
+  last_seen: string | null;
+};
+
+export type OpsPrinterLine = { text: string; tone: "ok" | "warn" | "off" };
+
+/** One line for a superadmin shop card: how the shop's print apps are doing. */
+export function opsPrinterLine(
+  summary: OpsPrintAgentsSummary | undefined,
+  printersModuleOn: boolean,
+): OpsPrinterLine {
+  if (!summary || summary.total === 0) {
+    return { text: "No print app connected yet", tone: "off" };
+  }
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const parts: string[] = [];
+  let tone: OpsPrinterLine["tone"] = "ok";
+  if (summary.online === 0) {
+    parts.push(`${plural(summary.total, "print app")}, none running`);
+    tone = "warn";
+  } else {
+    parts.push(`${summary.online} running`);
+    if (summary.printer_issues > 0) {
+      parts.push(`${summary.printer_issues} can’t reach the printer`);
+      tone = "warn";
+    }
+    const offline = summary.total - summary.online;
+    if (offline > 0) parts.push(`${offline} offline`);
+  }
+  if (!printersModuleOn) {
+    parts.push("Printers module off");
+    tone = "warn";
+  }
+  return { text: parts.join(" · "), tone };
+}
 
 export type OpsCreatedLogin = {
   shop_code: string;

@@ -3,13 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { AdminAction } from "@/components/admin/AdminAction";
+import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminIcon } from "@/components/admin/AdminIcon";
 import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
-import { opsApi, type OpsShop } from "@/lib/admin/opsShops";
+import { opsApi, opsPrinterLine, type OpsShop } from "@/lib/admin/opsShops";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 type TokenAction = "create" | "rotate" | "confirm" | "republish";
@@ -103,9 +104,10 @@ export default function SuperadminPrinterPage() {
       {dialog}
       <section className="panel">
         <div className="admin-panel-head">
-          <h2>Print agent tokens</h2>
+          <h2>Print apps</h2>
           <p className="muted">
-            Create token → put in Mac <code>config.yaml</code> → build app →{" "}
+            Each shop’s print apps at a glance; open one for the full list. Token: create → put in
+            Mac <code>config.yaml</code> → build app →{" "}
             <strong>Confirm</strong>. After confirm, token is read-only until{" "}
             <strong>Republish</strong>.
           </p>
@@ -126,6 +128,10 @@ export default function SuperadminPrinterPage() {
               const token = revealed[shop.id] || shop.print_agent_token || "";
               const confirmed = Boolean(shop.print_agent_confirmed);
               const busy = busyId === shop.id;
+              const printers = opsPrinterLine(
+                shop.print_agents_summary,
+                (shop.features || []).includes("hardware.print"),
+              );
               return (
                 <article key={shop.id} className="admin-entity-card" role="listitem">
                   <div className="admin-entity-card-top">
@@ -142,6 +148,16 @@ export default function SuperadminPrinterPage() {
                   <div className="admin-entity-card-body">
                     <strong className="admin-entity-card-title">{shop.name}</strong>
                     <span className="admin-entity-card-subtitle">{shop.slug}</span>
+                    <span
+                      className={
+                        printers.tone === "warn"
+                          ? "admin-entity-card-meta admin-agent-printer-warn"
+                          : "admin-entity-card-meta"
+                      }
+                    >
+                      {printers.tone === "warn" ? <AdminIcon name="warning" /> : null}{" "}
+                      {printers.text}
+                    </span>
                     {token ? (
                       <span
                         className="admin-entity-card-meta"
@@ -159,6 +175,12 @@ export default function SuperadminPrinterPage() {
                     ) : null}
                   </div>
                   <div className="admin-entity-card-actions">
+                    <AdminActionLink
+                      href={`/superadmin/shops/${shop.id}?tab=printers`}
+                      className="btn btn-ghost"
+                      icon="power"
+                      label={`Printers of ${shop.name}`}
+                    />
                     {!confirmed ? (
                       <>
                         <AdminAction

@@ -15,6 +15,7 @@ let mounted: Mounted | null = null;
 let calls: Call[] = [];
 let features = ["billing.pos", "hardware.print"];
 let kotOnSend = true;
+let billOnClose = true;
 let kotJobs: Record<string, unknown>[] = [];
 let agents: Record<string, unknown>[] = [];
 let retryStatus = 200;
@@ -55,6 +56,7 @@ beforeEach(() => {
   localStorage.setItem("meelmate.pos.token", "t0ken");
   features = ["billing.pos", "hardware.print"];
   kotOnSend = true;
+  billOnClose = true;
   kotJobs = [];
   agents = [];
   retryStatus = 200;
@@ -66,7 +68,7 @@ beforeEach(() => {
       calls.push({ url, method });
       if (url.endsWith("/tenant/me/")) return ok({ features, slug: "democafe" });
       if (url.endsWith("/print-jobs/settings/")) {
-        return ok({ print_job_timeout_seconds: 15, print_bill_on_close: true, print_kot_on_send: kotOnSend, branches: [] });
+        return ok({ print_job_timeout_seconds: 15, print_bill_on_close: billOnClose, print_kot_on_send: kotOnSend, branches: [] });
       }
       if (url.endsWith("/print-jobs/agents/")) return ok(agents);
       if (url.includes("/retry/")) {
@@ -238,6 +240,23 @@ describe("PrinterStatusPill", () => {
     expect(mounted.container.querySelector(".printer-pill.is-app-offline")?.textContent).toContain(
       "Print app offline",
     );
+  });
+
+  it("shows on a bills-only counter (KOT printing off) and hides when nothing prints", async () => {
+    agents = [agent({})];
+    kotOnSend = false;
+    mounted = mount(PrinterStatusPill, {});
+    await advance(0);
+    expect(mounted.container.querySelector(".printer-pill.is-online")?.textContent).toContain("Printer online");
+    mounted.unmount();
+
+    resetPosPrintGate();
+    calls = [];
+    billOnClose = false;
+    mounted = mount(PrinterStatusPill, {});
+    await advance(0);
+    expect(mounted.container.innerHTML).toBe("");
+    expect(calls.some((c) => c.url.endsWith("/print-jobs/agents/"))).toBe(false);
   });
 
   it("is hidden when the shop has no agents or the module is off", async () => {

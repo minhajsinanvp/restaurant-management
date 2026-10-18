@@ -16,11 +16,12 @@ const AGENTS_POLL_MS = 15_000;
  *
  * "Printer online" / "Printer offline" (app up, printer not reachable; detail = printer_error)
  * / "Print app offline". Hidden while loading, when the shop has no agents, when the Printers
- * module or "Print KOT on send" is off, and while this device is offline (the offline banner
- * already says so, and the last answer would be stale). Tap to see the detail on touch screens.
+ * module is off or nothing prints by itself (bill and KOT switches both off), and while this
+ * device is offline (the offline banner already says so, and the last answer would be stale).
+ * Tap to see the detail on touch screens.
  */
 export function PrinterStatusPill() {
-  const gate = usePosPrintGate();
+  const gate = usePosPrintGate("printer");
   const online = useOnline();
   const [agents, setAgents] = useState<PrintAgent[] | null>(null);
   const enabled = gate === "on" && online;

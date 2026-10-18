@@ -1062,3 +1062,55 @@ Reported: menu tiles show a big letter box ("A", "G") when a dish has no photo, 
 - [WORKAROUND] The columns must stay `position: relative`, not `static`: with `static`, the `.sr-only` labels (absolute) inside `.ticket-check` escape its scroll box and make the whole page scroll.
 
 Verification: web 459 unit tests, tsc, eslint OK; local POS (democafe) at 1366×768 and 1280×720: page scrollHeight = viewport, Send kitchen / Bill visible with 7 lines on a takeaway; broken image URLs → tile without a letter box; 768×1024 and 375×812 keep the dock, no sideways scroll.
+
+## 2026-10-18 — Printer control #5: bills-only switch
+
+Asked on bigdaycafe: the counter printer should print bills only (kitchen reads the KDS). `Tenant.print_kot_on_send` / `print_bill_on_close` already gated enqueue, but nothing could change them except Django admin.
+
+- [DECISION] The switches live on `PATCH /print-jobs/settings/` (owner/manager, `Cap.PRINT_SETTINGS_WRITE`), not `/tenant/settings/`: they belong with the printer prefs on Admin → Printer → **What prints**. Tenant keys are audited `print.settings.update` (`object_type: "tenant"`, only when changed); the timeout change is now audited too.
+- [DECISION] POS gate split: `usePosPrintGate("printer")` (pill) = Printers module && (bill || KOT switch); `usePosPrintGate("kot")` (ticket strip) = module && KOT switch. Before, a bills-only shop lost its printer pill.
+- [DECISION] Admin → Printer warns when KOTs are off and the shop has no `orders.kds` (the kitchen would get nothing). Drawer kicks ignore both switches.
+- [CODE_FACT] Local tests: `docker exec -e DJANGO_DB_NAME=<own> meelmate-api-1 python manage.py test …` (`local_settings.py` points at host `db`, so tests cannot run from the host venv).
+
+Verification: backend printjobs 84 tests OK (7 new, `test_print_settings.py`); web `printStatus.test.ts` 9 OK (1 new), tsc, eslint OK. Local admin (democafe) → Printer: What prints panel, unticking KOT saved `print_kot_on_send=false` + audit row `{before: true, after: false}`; ticked back on.
+
+## 2026-10-18 — Printer control #4: Printers module auto-on
+
+bigdaycafe printed for days with `hardware.print` off, so Admin → Printer was hidden while its print app worked.
+
+- [DECISION] A **new** `PrintAgent` row (first heartbeat `update_or_create` / first poll `get_or_create` → `created`) switches `hardware.print` on via `enable_tenant_feature` and audits `plan.modules.auto_enable` (no actor). Not on every heartbeat: superadmin's "off" must stick for apps already installed. Chosen over refusing print jobs while off (BRAIN's server-gating follow-up) because that would stop a pilot shop that already prints.
+- [CODE_FACT] `enable_tenant_feature` returns `False` for a shop with no plan (`list_enabled_features` = [] there); forking a plan would invent a preset.
+- Existing shops with agents and the module off are not migrated; the superadmin printer view (#1) will flag them.
+
+Verification: backend printjobs + core 256 tests OK (5 new, `test_printers_auto_on.py`).
+
+## 2026-10-18 — Printer control: remove an old printer
+
+bigdaycafe's Printer page kept `cafe-main` and `diag-only` (offline for days, catch-all) with no way to drop them.
+
+- [DECISION] `DELETE /print-jobs/agents/<id>/` (owner/manager) refuses an online agent with 409 `agent_online`: a running app would re-create the row on its next heartbeat (and, as a new row, re-trigger Printers auto-on). Hard delete is fine — presence data, not money; the audit row keeps `agent_id`, label, version, last seen. Jobs keep `claimed_by` (plain string).
+- [CODE_FACT] One offline agent and no live one makes the topbar/POS pill say "Print app offline" (`printerPillState`), so stale rows also mislead the POS — another reason to remove them.
+
+Verification: backend `test_agent_delete.py` 5 OK + tenant isolation 36 OK; web tsc, eslint OK. Local admin (democafe): stale test agent → bin button → confirm → row gone, topbar badge back to "Set up printer" on its next 15 s poll.
+
+## 2026-10-18 — Printer control #1: superadmin sees each shop's printers
+
+Superadmin could mint print tokens but not see whether a shop's print app ran.
+
+- [DECISION] Summary on every ops shop row (`agents_summary`, one query per shop like the existing owner/features lookups) + a read-only `GET /ops/tenants/<id>/print-agents/` reusing `PrintAgentSerializer` (it never reads `request.tenant`). Managing stations / removing apps stays shop-side.
+- [DECISION] The shop detail gets a **Printers** tab (`OpsShopPrinters`); Superadmin → Printer cards link to it with `?tab=printers` (read from `window.location.search` in an effect, not `useSearchParams`, so the page needs no Suspense boundary). "Turn on Printers" sends the *saved* modules + `hardware.print`, never the Modules tab's unsaved toggles. This covers existing shops that print with the module off (#4 only fixes new agents).
+
+Verification: backend `test_ops_printers.py` 4 OK + ops 18 + tenant isolation 36 OK; web `opsPrinterLine.test.ts` 5 OK, tsc, eslint OK. Local superadmin (democafe, Printers switched off, two test agents): card "1 running · 1 offline · Printers module off" → Printers tab lists both with printer status → Turn on Printers → warning gone, modules back to the original six; test agents deleted.
+
+## 2026-10-18 — Printer control #3: copies per print kind (superadmin, agent 0.7.0)
+
+Asked: superadmin sets how many copies each print makes. Before, only KOT / move slips had copies (1–3, typed into the shop PC's `config.yaml`).
+
+- [DECISION] Shop-level `Tenant.print_copies` JSON (bill, kot, credit_note, z_report; 1–3), not per branch / station: one number per kind is what was asked. `kot_move` follows `kot`. Superadmin-only `GET|PATCH /ops/tenants/<id>/print-copies/` (audited `print.copies.update`); shops read it on `/print-jobs/settings/`.
+- [DECISION] Back-compat: payloads carry `copies` only once superadmin saved the shop's copies (saving stores all four). Until then a café's `kot_layout.copies` keeps working; after, the server wins.
+- [DECISION] Copies only on originals: `with_copies` skips `is_duplicate` payloads (reprints print once) and `_as_duplicate` drops `copies` when an unprinted original is demoted. The agent also prints a DUPLICATE once whatever `copies` says.
+- [DECISION] Bill copy labels follow CGST Rule 48(2) (a service invoice is issued in duplicate): ORIGINAL FOR RECIPIENT / DUPLICATE FOR SUPPLIER / EXTRA COPY, instead of the "Customer copy / Shop copy" first proposed in chat. Single copy = no line, so existing receipts are unchanged. Only one ORIGINAL is ever issued, matching receipt.md.
+- [CODE_FACT] `Tenant.print_copies` has `db_default` `{}` (`models.Value({}, output_field=JSONField())` → `DEFAULT '{}'::jsonb NOT NULL`), so old code can insert tenants during a deploy. Locally the running gunicorn picked up the model before `migrate`: one 500 (`UndefinedColumn`) on a polled ops request in that gap — apply migrations right after adding a field.
+- [WORKAROUND] The in-app browser pane was hidden while verifying, so real clicks failed ("not compositing frames"); the Save button was triggered with a DOM click and the result checked in the DB.
+
+Verification: backend `test_print_copies.py` 6 OK; print agent 161 OK (7 new `CopiesTests`, run with `.venv-brew` so the AppKit import test runs too); web `printCopies.test.ts` 3 OK, tsc, eslint OK. Local superadmin (democafe + running 0.6.0 test agent): copies panel → Bill 2 → update warning names the agent → Save → DB `{"bill": 2, "kot": 1, "credit_note": 1, "z_report": 1}` + audit row (actor superadmin); Admin → Printer shows "Copies (set by MeelMate support): Bill 2 · …" and the same warning. Reset to `{}`, test agent deleted. Not done: building/signing `MeelMate Print.app` 0.7.0 and the Windows build.

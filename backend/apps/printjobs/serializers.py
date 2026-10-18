@@ -212,6 +212,9 @@ class PrintAgentUpdateSerializer(serializers.Serializer):
 
 class PrintSettingsUpdateSerializer(serializers.Serializer):
     print_job_timeout_seconds = serializers.IntegerField(required=False)
+    # Shop switches: which slips the server queues at all (print-jobs.md § Triggers).
+    print_bill_on_close = serializers.BooleanField(required=False)
+    print_kot_on_send = serializers.BooleanField(required=False)
     branch_id = serializers.UUIDField(required=False, allow_null=True)
     cash_drawer_enabled = serializers.BooleanField(required=False)
     drawer_pin = serializers.ChoiceField(choices=[0, 1], required=False)

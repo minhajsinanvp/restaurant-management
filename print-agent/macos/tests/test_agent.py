@@ -131,7 +131,7 @@ class StartTests(unittest.TestCase):
         agent.start()
         hb = agent.api.heartbeats[-1]
         self.assertEqual(hb["printer_status"], "online")
-        self.assertEqual(hb["agent_version"], "0.6.0")
+        self.assertEqual(hb["agent_version"], "0.7.0")
         self.assertEqual(hb["meta"]["printer_name"], "BlueTooth Printer")
         self.assertEqual(hb["meta"]["printer_error"], "")
         self.assertEqual(hb["meta"]["app"], "mac")

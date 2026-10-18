@@ -28,14 +28,17 @@ from apps.printjobs.serializers import (
 )
 from apps.printjobs.services import (
     CashDrawerDisabled,
+    PrintAgentOnline,
     PrintConfigError,
     ack_print_job,
     branch_settings_rows,
     claim_agent_jobs,
     create_station,
+    delete_agent,
     delete_station,
     expire_stale_print_jobs,
     open_cash_drawer,
+    print_copies,
     print_job_timeout_seconds,
     retry_print_jobs,
     set_agent_stations,
@@ -53,6 +56,8 @@ _AGENT_OR_STAFF = [
     SessionAuthentication,
 ]
 _STAFF_ONLY = [ExpiringTokenAuthentication, SessionAuthentication]
+# Tenant fields PATCH /print-jobs/settings/ may change (audited print.settings.update).
+_TENANT_PRINT_KEYS = ("print_job_timeout_seconds", "print_bill_on_close", "print_kot_on_send")
 
 
 def _require_tenant(request):
@@ -295,11 +300,12 @@ def print_agent_list(request):
     )
 
 
-@api_view(["PATCH"])
+@api_view(["PATCH", "DELETE"])
 @authentication_classes(_STAFF_ONLY)
 @permission_classes([tenant_permission(write=Cap.PRINT_SETTINGS_WRITE)])
 def print_agent_detail(request, agent_pk):
-    """Owner/manager: assign the stations an agent prints (``[]`` = catch-all)."""
+    """Owner/manager: assign the stations an agent prints (``[]`` = catch-all), or remove an
+    old (offline) agent."""
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -312,6 +318,32 @@ def print_agent_detail(request, agent_pk):
     agent = PrintAgent.objects.for_tenant(tenant).filter(pk=agent_pk).first()
     if agent is None:
         return _not_found("Print agent not found", rid)
+    if request.method == "DELETE":
+        snapshot = {
+            "agent_id": agent.agent_id,
+            "device_label": agent.device_label,
+            "agent_version": agent.agent_version,
+            "last_seen": agent.last_seen.isoformat() if agent.last_seen else None,
+        }
+        try:
+            delete_agent(tenant=tenant, agent=agent)
+        except PrintAgentOnline:
+            return Response(
+                error_envelope(
+                    code="agent_online",
+                    message="This print app is running. Quit it on that computer first, then remove it.",
+                    request_id=rid,
+                ),
+                status=status.HTTP_409_CONFLICT,
+            )
+        audit_request(
+            request,
+            action="print.agent.delete",
+            object_type="PrintAgent",
+            object_id=str(agent_pk),
+            payload=snapshot,
+        )
+        return Response(envelope(data={"id": str(agent_pk), "deleted": True}, request_id=rid))
     ser = PrintAgentUpdateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
     before = sorted(str(s.id) for s in agent.stations.all())
@@ -590,7 +622,7 @@ def print_job_retry_bulk(request):
 @authentication_classes(_STAFF_ONLY)
 @permission_classes([tenant_permission(write=Cap.PRINT_SETTINGS_WRITE)])
 def print_settings(request):
-    """Shop staff: print timeout (seconds before auto-fail)."""
+    """Shop staff: print timeout, which slips print (bill / KOT switches), cash drawer."""
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -604,19 +636,37 @@ def print_settings(request):
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
         drawer_keys = {"cash_drawer_enabled", "drawer_pin"} & set(data)
-        if "print_job_timeout_seconds" not in data and not drawer_keys:
+        tenant_keys = [k for k in _TENANT_PRINT_KEYS if k in data]
+        if not tenant_keys and not drawer_keys:
             return Response(
                 error_envelope(
                     code="validation_error",
-                    message="print_job_timeout_seconds or a cash drawer setting is required",
+                    message=(
+                        "Send print_job_timeout_seconds, print_bill_on_close, "
+                        "print_kot_on_send or a cash drawer setting"
+                    ),
                     request_id=rid,
                 ),
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if "print_job_timeout_seconds" in data:
-            seconds = max(5, min(int(data["print_job_timeout_seconds"]), 600))
-            tenant.print_job_timeout_seconds = seconds
-            tenant.save(update_fields=["print_job_timeout_seconds"])
+        if tenant_keys:
+            before = {k: getattr(tenant, k) for k in tenant_keys}
+            if "print_job_timeout_seconds" in data:
+                seconds = max(5, min(int(data["print_job_timeout_seconds"]), 600))
+                tenant.print_job_timeout_seconds = seconds
+            for key in ("print_bill_on_close", "print_kot_on_send"):
+                if key in data:
+                    setattr(tenant, key, data[key])
+            tenant.save(update_fields=tenant_keys)
+            audit_request(
+                request,
+                action="print.settings.update",
+                object_type="tenant",
+                object_id=str(tenant.id),
+                before=before,
+                after={k: getattr(tenant, k) for k in tenant_keys},
+                only_if_changed=True,
+            )
         if drawer_keys:
             try:
                 row, before, after = update_branch_print_settings(
@@ -643,6 +693,8 @@ def print_settings(request):
                 "print_job_timeout_seconds": print_job_timeout_seconds(tenant),
                 "print_bill_on_close": tenant.print_bill_on_close,
                 "print_kot_on_send": tenant.print_kot_on_send,
+                # Read-only here: superadmin sets copies (print-jobs.md § Copies).
+                "print_copies": print_copies(tenant),
                 "branches": branch_settings_rows(tenant),
             },
             request_id=rid,

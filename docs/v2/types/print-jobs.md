@@ -262,14 +262,62 @@ BranchPrintSettings { branch_id, branch_name, cash_drawer_enabled: bool (default
 ## Tenant prefs (software)
 
 ```
-Tenant.print_bill_on_close: bool
-Tenant.print_kot_on_send: bool
+Tenant.print_bill_on_close: bool        # default true — bills, credit notes, Z reports
+Tenant.print_kot_on_send: bool          # default true — KOT new / add-on / cancel, KOT_MOVE
 Tenant.print_job_timeout_seconds: int   # default 15
 ```
+
+Admin → Printer → **What prints** (2026-10-18) has a checkbox for each switch. KOTs off + bills
+on = a **bills-only counter printer** (kitchen reads orders on the KDS). When KOTs are off and
+the shop has no `orders.kds`, the page warns that the kitchen gets no tickets. Drawer kicks
+ignore both switches (only the branch's `cash_drawer_enabled`).
 
 ## Shop print-agent token (developer / device)
 
 Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See prior notes.
+
+## Copies (2026-10-18)
+
+```
+Tenant.print_copies: { bill?, kot?, credit_note?, z_report? }   # 1–3 each; {} = never set
+```
+
+- Set by **superadmin only**: `GET|PATCH /api/v1/ops/tenants/<id>/print-copies/`
+  (`IsPlatformSuperuser`). Response `{ copies: { bill, kot, credit_note, z_report }, custom: bool }`
+  (1 for anything unset; `custom` = saved at least once). PATCH any of the four keys, each a whole
+  number 1–3; booleans, strings, unknown keys or an empty body → 400 `validation_error`. Saving
+  stores all four (so the server, not the agent config, decides from then on). Audited
+  `print.copies.update` `{ before, after, changed }` on the shop, actor = the superadmin.
+- Shop staff read it on `GET /print-jobs/settings/` → `print_copies` (same shape); the shop's
+  `PATCH /print-jobs/settings/` cannot change it. Admin → Printer → What prints shows
+  "Copies (set by MeelMate support): Bill 2 · KOT 1 · …" once `custom`.
+- **Enqueue** (`with_copies`): when the kind's key is stored, the payload gets `copies: n`.
+  `kot_move` follows `kot`; drawer kicks never; a payload with `is_duplicate: true` (bill /
+  credit-note reprint) never — reprints print once. Demoting an unprinted original to DUPLICATE
+  (receipt original claim, retry of a claimed original) also drops `copies`.
+- Never set (`{}`) → no `copies` in any payload: KOT copies stay with the agent's `kot_layout`.
+- Agent ≥ 0.7.0 prints them (print-agent.md § Copies: bill copies labelled ORIGINAL FOR
+  RECIPIENT / DUPLICATE FOR SUPPLIER / EXTRA COPY). Older agents ignore `copies`; superadmin's
+  Printers tab and Admin → Printer warn and name the running agents below 0.7.0
+  (`copiesAgentWarning`) when any kind is above 1.
+
+## Ops (superadmin) printer view (2026-10-18)
+
+`IsPlatformSuperuser` only; platform tenant → 400 like the other ops shop endpoints.
+
+- `GET /api/v1/ops/tenants/` — every shop row carries
+  `print_agents_summary: { total, online, printer_issues, last_seen }`. `online` = agents with
+  `is_online`; `printer_issues` = online agents whose `printer_status` ≠ `online`
+  (offline or not checked); `last_seen` = newest `last_seen`/`last_poll_at` (ISO) or null.
+- `GET /api/v1/ops/tenants/<id>/print-agents/` — that shop's agents, same `PrintAgent` shape as
+  `GET /print-jobs/agents/`, newest first. Read-only: stations and removal stay with the shop.
+
+UI: Superadmin → Printer cards show one line (`opsPrinterLine`: "2 running · 1 offline",
+"1 running · 1 can’t reach the printer", "2 print apps, none running", "No print app connected
+yet"; "· Printers module off" when the shop has agents but no `hardware.print`) and link to
+**Superadmin → shop → Printers** (`?tab=printers`), which lists the agents (refreshes every 15 s)
+and offers **Turn on Printers** when the module is off but agents exist (saved modules +
+`hardware.print` via `PATCH /ops/tenants/<id>/features/`).
 
 ## API
 
@@ -285,6 +333,8 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
   `stations: string[]`, `branch: string`, `printer_status` (see "Printer status").
   Response: the `PrintAgent` plus `shop: { name, slug }` (0.6.0 — the Mac app shows
   "Connected to <shop>" after setup). `shop.name` = `Tenant.name` (trade name), not `legal_name`.
+  A new `agent_id` (first heartbeat or first poll) switches the shop's Printers module on
+  (plan-modules.md § Auto-on).
 
 **Shop staff**
 
@@ -297,12 +347,20 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
 - `POST /api/v1/print-jobs/<id>/retry/`
 - `POST /api/v1/print-jobs/retry/` — `{ ids?: UUID[] }` (omit = all failed, capped)
 - `GET|PATCH /api/v1/print-jobs/settings/` — GET any member; PATCH owner/manager.
-  `{ print_job_timeout_seconds, print_bill_on_close, print_kot_on_send, branches: BranchPrintSettings[] }`.
-  PATCH accepts `print_job_timeout_seconds` and/or `{ branch_id? (default branch), cash_drawer_enabled?, drawer_pin? }`
-  (drawer changes audited `print.settings.update`).
+  `{ print_job_timeout_seconds, print_bill_on_close, print_kot_on_send, print_copies (read-only, § Copies), branches: BranchPrintSettings[] }`.
+  PATCH accepts any of `print_job_timeout_seconds` (clamped 5–600), `print_bill_on_close: bool`,
+  `print_kot_on_send: bool` (2026-10-18) and/or `{ branch_id? (default branch), cash_drawer_enabled?, drawer_pin? }`.
+  None of them → 400 `validation_error`; a non-boolean switch → 400. Changes are audited
+  `print.settings.update` — tenant keys with `object_type: "tenant"`, drawer keys with
+  `object_type: "Branch"` — only when a value actually changed.
 - `GET /api/v1/print-jobs/agents/` (floor roles)
 - `PATCH /api/v1/print-jobs/agents/<id>/` — `{ station_ids: UUID[] }` (owner/manager; `[]` = catch-all).
   Another shop's agent/station → 404 / 400.
+- `DELETE /api/v1/print-jobs/agents/<id>/` (owner/manager, 2026-10-18) — forget an old print app.
+  409 `agent_online` while `is_online` (a running app re-registers on its next heartbeat — quit it
+  first). Its jobs keep `claimed_by`; station links go with the row. Audited `print.agent.delete`
+  `{ agent_id, device_label, agent_version, last_seen }`. Response `{ id, deleted: true }`.
+  Another shop's agent → 404. Admin → Printer shows a **Remove** (bin) button on offline agents only.
 - `GET /api/v1/print-jobs/stations/` (floor roles) · `POST` (owner/manager)
   `{ name, code?, branch_id?, is_default_kitchen?, is_receipt?, sort_order? }` — code defaults to a
   slug of the name; duplicate code in the branch → 400.
@@ -316,7 +374,9 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
 
 ## POS print status (2026-10-17)
 
-Only when the shop's Printers module is on and `print_kot_on_send` is true.
+Both need the shop's Printers module. The **printer pill** shows when anything prints by
+itself (`print_bill_on_close` or `print_kot_on_send`, 2026-10-18: a bills-only counter keeps
+its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrintGate("printer" | "kot")`).
 
 - **Printer pill** (POS floor + ticket header): `GET /print-jobs/agents/` every 15 s (paused
   while the tab is hidden). Only agents with `is_online` count; retired agents whose app is

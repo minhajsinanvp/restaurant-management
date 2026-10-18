@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { OpsShell } from "@/components/admin/OpsShell";
+import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import {
@@ -81,7 +82,9 @@ function CredRow({
   );
 }
 
-type ShopViewTab = "details" | "modules";
+type ShopViewTab = "details" | "modules" | "printers";
+
+const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers"];
 
 export default function OpsShopDetailPage() {
   const params = useParams<{ id: string }>();
@@ -140,6 +143,12 @@ export default function OpsShopDetailPage() {
     void load();
   }, [load]);
 
+  // Deep link from Superadmin → Printer: /superadmin/shops/<id>?tab=printers
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab") as ShopViewTab | null;
+    if (tab && SHOP_VIEW_TABS.includes(tab)) setViewTab(tab);
+  }, []);
+
   function flashCopied(what: string) {
     setCopyNote(`Copied ${what}`);
     window.setTimeout(() => setCopyNote(null), 2000);
@@ -165,6 +174,25 @@ export default function OpsShopDetailPage() {
       applyShop(updated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save details");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOnPrinters() {
+    if (!shop) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // Saved modules, not the Modules tab's unsaved toggles.
+      await api(`/ops/tenants/${shop.id}/features/`, {
+        method: "PATCH",
+        ...opsApi,
+        body: { features: [...new Set([...(shop.features || []), "hardware.print"])] },
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not turn on Printers");
     } finally {
       setBusy(false);
     }
@@ -540,6 +568,7 @@ export default function OpsShopDetailPage() {
         tabs={[
           { id: "details", label: "Shop details" },
           { id: "modules", label: "Modules" },
+          { id: "printers", label: "Printers" },
         ]}
       />
 
@@ -762,6 +791,8 @@ export default function OpsShopDetailPage() {
             <pre className="cred-share-preview">{shareMessage}</pre>
           </section>
         </>
+      ) : viewTab === "printers" ? (
+        <OpsShopPrinters shop={shop} busy={busy} onTurnOnPrinters={() => void turnOnPrinters()} />
       ) : (
         <section className="panel">
           <div className="admin-panel-head">

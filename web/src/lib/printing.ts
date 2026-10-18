@@ -79,8 +79,46 @@ export type PrintSettings = {
   print_job_timeout_seconds: number;
   print_bill_on_close: boolean;
   print_kot_on_send: boolean;
+  /** Read-only for the shop; superadmin sets it (print-jobs.md § Copies). */
+  print_copies?: PrintCopiesState;
   branches: BranchPrintSettings[];
 };
+
+export type CopyKind = "bill" | "kot" | "credit_note" | "z_report";
+
+export type PrintCopies = Record<CopyKind, number>;
+
+/** `print_copies` on settings + the ops endpoint. `custom` = superadmin saved them. */
+export type PrintCopiesState = { copies: PrintCopies; custom: boolean };
+
+export const COPY_KINDS: readonly { key: CopyKind; label: string; hint: string }[] = [
+  { key: "bill", label: "Bill", hint: "2 = ORIGINAL FOR RECIPIENT + DUPLICATE FOR SUPPLIER. Reprints print once." },
+  { key: "kot", label: "KOT", hint: "Also add-ons, cancellations and table moves." },
+  { key: "credit_note", label: "Credit note", hint: "" },
+  { key: "z_report", label: "Z report", hint: "Day close." },
+];
+
+export const MAX_COPIES = 3;
+
+/** Agent version that prints the server's `copies` (older ones print once / their config). */
+export const COPIES_AGENT_VERSION = "0.7.0";
+
+/** "Bill 2 · KOT 1 · …" */
+export function copiesSummary(copies: PrintCopies): string {
+  return COPY_KINDS.map((k) => `${k.label} ${copies[k.key] ?? 1}`).join(" · ");
+}
+
+/** Running agents older than 0.7.0 ignore copies — say which, when any kind asks for more. */
+export function copiesAgentWarning(
+  agents: Pick<PrintAgent, "agent_id" | "agent_version" | "is_online">[],
+  copies: PrintCopies | null | undefined,
+): string | null {
+  if (!copies || !COPY_KINDS.some((k) => (copies[k.key] ?? 1) > 1)) return null;
+  const old = agents.filter((a) => a.is_online && !versionAtLeast(a.agent_version, COPIES_AGENT_VERSION));
+  if (old.length === 0) return null;
+  const names = old.map((a) => a.agent_id).join(", ");
+  return `Update ${names} to print app ${COPIES_AGENT_VERSION}: older apps print one copy (KOTs: their own setting).`;
+}
 
 /** Agent version that understands stations + drawer kicks. */
 export const STATION_AGENT_VERSION = "0.4.0";

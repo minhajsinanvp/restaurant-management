@@ -74,6 +74,11 @@ class Tenant(models.Model):
     token_max = models.PositiveIntegerField(default=999, db_default=999)
     # Seconds a job stays eligible for agent poll before auto-fail (shop setting).
     print_job_timeout_seconds = models.PositiveIntegerField(default=15)
+    # Copies per print kind, set by superadmin ({"bill": 2, "kot": 1, ...}; print-jobs.md
+    # § Copies). Empty = never set: jobs carry no ``copies`` and the agent's config decides.
+    print_copies = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, output_field=models.JSONField())
+    )
     # Shop developer token for print-agent poll/ack/heartbeat — not staff DRF Token.
     print_agent_token = models.CharField(
         max_length=64, unique=True, null=True, blank=True, db_index=True

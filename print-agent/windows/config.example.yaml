@@ -30,7 +30,8 @@ branch: ""          # optional branch code (multi-branch shops)
 # Cash drawer cable plugged into THIS printer? Then it accepts drawer kicks (ESC p).
 cash_drawer: true
 # KOT layout per station ("default" applies to all). Keys: show_station, big_items,
-# show_seat, show_notes, copies (1-3).
+# show_seat, show_notes, copies (1-3). Once MeelMate sets copies for the shop
+# (Superadmin -> shop -> Printers, agent 0.7.0+), the server's number wins over copies here.
 kot_layout:
   default: {show_station: true, big_items: false, show_seat: true, show_notes: true, copies: 1}
   # kitchen: {big_items: true}

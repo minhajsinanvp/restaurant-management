@@ -100,6 +100,22 @@ def set_tenant_features(tenant: Tenant, enabled: set[str]) -> dict:
     return tenant_features_payload(tenant)
 
 
+def enable_tenant_feature(tenant: Tenant, key: str) -> bool:
+    """Switch one module on, keeping the rest (parents cascade in, plan-modules.md).
+
+    ``False`` when it is already on, the key is unknown, or the shop has no plan (no plan =
+    no modules; leave that to superadmin rather than inventing a preset).
+    """
+    if key not in ALL_MODULE_KEYS or not tenant.plan_id:
+        return False
+    current = set(list_tenant_feature_keys(tenant))
+    if key in current:
+        return False
+    with transaction.atomic():
+        set_tenant_features(tenant, current | {key})
+    return True
+
+
 def set_tenant_trial_days(tenant: Tenant, trial_days: int) -> Tenant:
     days = parse_trial_days(trial_days)
     tenant.trial_ends_at = timezone.now() + timedelta(days=days)

@@ -83,6 +83,7 @@ def _login_payload(
 
 
 def _shop_payload(tenant: Tenant) -> dict:
+    from apps.printjobs.services import agents_summary
     from apps.printjobs.tokens import ensure_print_agent_token
     from apps.core.plan_modules import infer_preset
 
@@ -99,6 +100,7 @@ def _shop_payload(tenant: Tenant) -> dict:
     else:
         data["trial_days"] = None
     data["print_agent_token"] = ensure_print_agent_token(tenant)
+    data["print_agents_summary"] = agents_summary(tenant)
     data["print_agent_confirmed"] = bool(tenant.print_agent_confirmed_at)
     data["print_agent_confirmed_at"] = (
         tenant.print_agent_confirmed_at.isoformat()
@@ -368,6 +370,67 @@ def ops_tenant_detail(request, tenant_id):
             status=status.HTTP_409_CONFLICT,
         )
     return Response(envelope(data=_shop_payload(tenant), request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_agents(request, tenant_id):
+    """Superadmin: the shop's print apps, read-only (print-jobs.md § Ops)."""
+    from apps.printjobs.models import PrintAgent
+    from apps.printjobs.serializers import PrintAgentSerializer
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    qs = (
+        PrintAgent.objects.for_tenant(tenant)
+        .prefetch_related("stations")
+        .order_by("-last_seen", "agent_id")
+    )
+    return Response(
+        envelope(data=PrintAgentSerializer(qs, many=True).data, request_id=rid)
+    )
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_copies(request, tenant_id):
+    """Superadmin: copies per print kind for a shop (print-jobs.md § Copies).
+
+    PATCH ``{ bill?, kot?, credit_note?, z_report? }`` (1–3 each). Audited ``print.copies.update``.
+    """
+    from apps.audit.services import record_audit
+    from apps.printjobs.services import PrintConfigError, print_copies, set_print_copies
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "PATCH":
+        try:
+            before, after = set_print_copies(tenant, dict(request.data or {}))
+        except PrintConfigError as exc:
+            return Response(
+                error_envelope(code="validation_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        changed = [k for k in after if before.get(k) != after.get(k)]
+        if changed:
+            record_audit(
+                action="print.copies.update",
+                tenant=tenant,
+                actor=request.user,
+                object_type="tenant",
+                object_id=str(tenant.id),
+                request_id=rid or "",
+                payload={
+                    "before": {k: before[k] for k in changed},
+                    "after": {k: after[k] for k in changed},
+                    "changed": changed,
+                },
+            )
+    return Response(envelope(data=print_copies(tenant), request_id=rid))
 
 
 @api_view(["GET", "PUT", "PATCH"])

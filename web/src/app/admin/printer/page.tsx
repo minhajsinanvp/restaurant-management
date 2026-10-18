@@ -12,10 +12,13 @@ import { api, ApiError } from "@/lib/admin/api";
 import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 import {
   STATION_AGENT_VERSION,
   agentPrinterOnline,
   agentPrinterStatusText,
+  copiesAgentWarning,
+  copiesSummary,
   modifierAgentWarning,
   printJobLabel,
   routingWarnings,
@@ -65,6 +68,7 @@ function errorText(err: unknown, fallback: string): string {
 export default function PrinterPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const tenantFeatures = useTenantFeatures(session.ready && !!session.token);
   const { confirm, dialog } = useConfirmDialog();
   const [agents, setAgents] = useState<PrintAgent[] | null>(null);
   const [stations, setStations] = useState<PrintStation[]>([]);
@@ -138,6 +142,11 @@ export default function PrinterPage() {
     () => modifierAgentWarning(agents || [], modifierGroupCount),
     [agents, modifierGroupCount],
   );
+  const shopCopies = settings?.print_copies?.custom ? settings.print_copies.copies : null;
+  const copiesWarning = useMemo(
+    () => copiesAgentWarning(agents || [], shopCopies),
+    [agents, shopCopies],
+  );
   const stationName = useMemo(() => {
     const map = new Map(stations.map((s) => [s.id, s.name]));
     return (id: string) => map.get(id) || "?";
@@ -167,6 +176,15 @@ export default function PrinterPage() {
       setTimeoutDraft(String(prefs.print_job_timeout_seconds));
       timeoutDirty.current = false;
     }, "Save failed");
+  }
+
+  async function saveSwitch(
+    patch: Pick<Partial<PrintSettings>, "print_bill_on_close" | "print_kot_on_send">,
+  ) {
+    await run(
+      () => api<PrintSettings>("/print-jobs/settings/", { method: "PATCH", body: patch }),
+      "Could not save the print setting",
+    );
   }
 
   async function saveDrawer(branch: BranchPrintSettings, patch: Partial<BranchPrintSettings>) {
@@ -258,6 +276,20 @@ export default function PrinterPage() {
     await run(() => api(`/print-jobs/stations/${s.id}/`, { method: "DELETE" }), "Delete failed");
   }
 
+  async function removeAgent(a: PrintAgent) {
+    const ok = await confirm({
+      title: `Remove print app “${a.agent_id}”?`,
+      body: "It disappears from this list; its printed and failed slips stay. If that print app is started again, it comes back here by itself.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    await run(
+      () => api(`/print-jobs/agents/${a.id}/`, { method: "DELETE" }),
+      "Could not remove the print app",
+    );
+  }
+
   function openAssign(agent: PrintAgent) {
     setAssigning(agent);
     setAssignIds(Object.fromEntries(agent.station_ids.map((id) => [id, true])));
@@ -284,8 +316,9 @@ export default function PrinterPage() {
     <AdminShell>
       {dialog}
       <p className="muted">
-        Agents, kitchen / bar stations, the cash drawer, failed and completed slips, and how
-        long a job waits before it times out (so coming back online does not dump old tickets).
+        Agents, which slips print, kitchen / bar stations, the cash drawer, failed and completed
+        slips, and how long a job waits before it times out (so coming back online does not dump
+        old tickets).
       </p>
       {error ? <div className="error">{error}</div> : null}
 
@@ -350,6 +383,15 @@ export default function PrinterPage() {
                           onClick={() => openAssign(a)}
                         />
                       ) : null}
+                      {a.is_online ? null : (
+                        <AdminAction
+                          className="btn btn-ghost"
+                          icon="trash"
+                          label={`Remove ${a.agent_id}`}
+                          disabled={busy}
+                          onClick={() => void removeAgent(a)}
+                        />
+                      )}
                     </span>
                   </div>
                   {a.is_online ? (
@@ -383,6 +425,77 @@ export default function PrinterPage() {
               );
             })}
           </ul>
+        )}
+      </section>
+
+      <section className="panel" style={{ marginTop: "1rem" }} aria-labelledby="slips-head">
+        <h2 id="slips-head" style={{ marginTop: 0 }}>
+          What prints
+        </h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Which slips go to the printer by themselves. Turn KOTs off when the kitchen reads orders
+          on the kitchen screen and the printer is only for bills.
+        </p>
+        {!settings ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <>
+            <ul className="lines">
+              <li>
+                <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.print_bill_on_close}
+                    disabled={busy}
+                    onChange={(e) => void saveSwitch({ print_bill_on_close: e.target.checked })}
+                  />
+                  <span>
+                    Print the bill when it is closed
+                    <br />
+                    <span className="muted">Also credit notes and the day-close Z report.</span>
+                  </span>
+                </label>
+              </li>
+              <li>
+                <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.print_kot_on_send}
+                    disabled={busy}
+                    onChange={(e) => void saveSwitch({ print_kot_on_send: e.target.checked })}
+                  />
+                  <span>
+                    Print a KOT when an order is sent to the kitchen
+                    <br />
+                    <span className="muted">Also add-ons, cancellations and table moves.</span>
+                  </span>
+                </label>
+              </li>
+            </ul>
+            {shopCopies ? (
+              <p className="muted" style={{ marginTop: "0.75rem" }}>
+                Copies (set by MeelMate support): {copiesSummary(shopCopies)}. Two bill copies
+                print as ORIGINAL FOR RECIPIENT and DUPLICATE FOR SUPPLIER.
+              </p>
+            ) : null}
+            {copiesWarning ? (
+              <p className="admin-agent-warning" role="note" style={{ marginTop: "0.75rem" }}>
+                <AdminIcon name="warning" /> {copiesWarning}
+              </p>
+            ) : null}
+            {!settings.print_kot_on_send && !tenantFeatures.has("orders.kds") ? (
+              <div className="error" role="status" style={{ marginTop: "0.75rem" }}>
+                KOTs are off and this shop has no kitchen screen, so the kitchen gets no order
+                tickets. Turn KOTs back on, or ask MeelMate support to switch on the kitchen screen.
+              </div>
+            ) : null}
+            {!settings.print_bill_on_close && !settings.print_kot_on_send ? (
+              <p className="muted" style={{ marginTop: "0.75rem" }}>
+                Nothing prints by itself now. The cash drawer still opens on cash payments if it is
+                on below.
+              </p>
+            ) : null}
+          </>
         )}
       </section>
 

@@ -181,10 +181,13 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - App: `apps.printjobs` — enqueue on bill close / kitchen send
 - Types: `docs/v2/types/print-jobs.md`, `docs/v2/types/print-agent.md`
-- API: `GET /print-jobs/` (staff `?order=<uuid>` for the POS KOT strip), ack, retry, settings; agent heartbeat (returns `shop`; `printer_status` normalised; agents list has computed `printer_online` / `printer_error`)
+- API: `GET /print-jobs/` (staff `?order=<uuid>` for the POS KOT strip), ack, retry, settings, `DELETE agents/<id>/` (offline only); agent heartbeat (returns `shop`; `printer_status` normalised; agents list has computed `printer_online` / `printer_error`)
 - POS: `PrinterStatusPill` (floor + ticket: Printer online / offline / not checked / Print app offline) and `KotPrintStatus` strip (KOT n · Station — Sent / Printing / Printed ✓ / Not printed + Retry); Admin topbar badge uses the same `printerPillState`
 - Timeout: `Tenant.print_job_timeout_seconds` (default 15) — stale jobs fail; agent only gets fresh pending
+- What prints: `Tenant.print_bill_on_close` / `print_kot_on_send` (both default on), checkboxes in Admin → Printer → What prints via `PATCH /print-jobs/settings/` (audited). KOTs off = bills-only counter; POS pill follows either switch, KOT strip only KOTs
 - Auth: shop `Tenant.print_agent_token` via `Authorization: PrintAgent …`
+- Ops: shop rows carry `print_agents_summary`; `GET /ops/tenants/<id>/print-agents/`; Superadmin → Printer cards + shop **Printers** tab (Turn on Printers when off)
+- Copies: `Tenant.print_copies` (superadmin, `GET|PATCH /ops/tenants/<id>/print-copies/`, 1–3 per bill / kot / credit_note / z_report); enqueue adds `copies` to originals only (`with_copies`); agent 0.7.0 prints them, bill copies labelled ORIGINAL FOR RECIPIENT / DUPLICATE FOR SUPPLIER
 - Agent: `print-agent/` (USB / Bluetooth / network ESC/POS; heartbeat)
 
 ## Software-first

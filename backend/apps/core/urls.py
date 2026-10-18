@@ -52,6 +52,16 @@ urlpatterns = [
         name="ops-owner-password",
     ),
     path(
+        "ops/tenants/<uuid:tenant_id>/print-copies/",
+        ops_views.ops_tenant_print_copies,
+        name="ops-tenant-print-copies",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/print-agents/",
+        ops_views.ops_tenant_print_agents,
+        name="ops-tenant-print-agents",
+    ),
+    path(
         "ops/tenants/<uuid:tenant_id>/print-agent-token/",
         ops_views.ops_print_agent_token,
         name="ops-print-agent-token",

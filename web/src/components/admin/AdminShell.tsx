@@ -156,7 +156,7 @@ const opsPageDescriptions: Record<string, string> = {
   "/superadmin/shops": "Every cafe on MeelMate. Open a shop to manage modules and trial.",
   "/superadmin/shops/new": "Provision a trial shop with plan modules and custom trial days.",
   "/superadmin/enquiries": "Requests from cafe subdomains that are not provisioned yet.",
-  "/superadmin/printer": "Create and confirm print-agent tokens for cafe Mac apps.",
+  "/superadmin/printer": "Each shop’s print apps at a glance, and their print tokens.",
 };
 
 /** Survives AdminShell remounts (each page wraps its own shell). */
@@ -272,7 +272,7 @@ export function AdminShell({
         icon: "overview" as AdminIconName,
       };
   const description = shopDetail
-    ? "Modules, trial length, demo data, and owner access for this shop."
+    ? "Modules, trial length, printers, demo data, and owner access for this shop."
     : pageDescriptions[activePage.href] ||
       pageDescriptions[homeHref] ||
       "";
