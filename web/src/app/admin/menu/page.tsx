@@ -9,6 +9,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
+import { AdminThumb } from "@/components/admin/AdminThumb";
 import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsField";
 import { KitchenNotesPanel } from "@/components/admin/KitchenNotesPanel";
 import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
@@ -564,16 +565,13 @@ export default function MenuPage() {
                   flexWrap: "wrap",
                 }}
               >
-                {c.image_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={c.image_url}
-                    alt=""
-                    className="admin-category-thumb"
-                  />
-                ) : (
-                  <span className="admin-category-thumb admin-category-thumb-empty" aria-hidden="true" />
-                )}
+                <AdminThumb
+                  src={c.image_url}
+                  className="admin-category-thumb"
+                  fallback={
+                    <span className="admin-category-thumb admin-category-thumb-empty" aria-hidden="true" />
+                  }
+                />
                 <strong>{c.name}</strong>
                 <span className="muted">· {c.slug}</span>
                 <AdminAction
@@ -640,18 +638,15 @@ export default function MenuPage() {
                     role="listitem"
                   >
                     <div className="admin-entity-card-top">
-                      {item.image_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.image_url}
-                          alt=""
-                          className="admin-menu-item-thumb"
-                        />
-                      ) : (
-                        <span className="admin-entity-card-icon" aria-hidden="true">
-                          <AdminIcon name="menu" />
-                        </span>
-                      )}
+                      <AdminThumb
+                        src={item.image_url}
+                        className="admin-menu-item-thumb"
+                        fallback={
+                          <span className="admin-entity-card-icon" aria-hidden="true">
+                            <AdminIcon name="menu" />
+                          </span>
+                        }
+                      />
                       <span className="admin-status" data-status={item.variants.length > 0 ? "reserved" : "active"}>
                         {item.variants.length > 0 ? `${item.variants.length} variants` : "base price"}
                       </span>
@@ -933,8 +928,15 @@ export default function MenuPage() {
                   aria-hidden={catImagePreview ? undefined : true}
                 >
                   {catImagePreview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={catImagePreview} alt="" />
+                    <AdminThumb
+                      src={catImagePreview}
+                      fallback={
+                        <>
+                          <AdminIcon name="image" />
+                          <span>Can&apos;t load image</span>
+                        </>
+                      }
+                    />
                   ) : (
                     <>
                       <AdminIcon name="image" />
@@ -1102,8 +1104,15 @@ export default function MenuPage() {
                   aria-hidden={itemImagePreview ? undefined : true}
                 >
                   {itemImagePreview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={itemImagePreview} alt="" />
+                    <AdminThumb
+                      src={itemImagePreview}
+                      fallback={
+                        <>
+                          <AdminIcon name="image" />
+                          <span>Can&apos;t load image</span>
+                        </>
+                      }
+                    />
                   ) : (
                     <>
                       <AdminIcon name="image" />

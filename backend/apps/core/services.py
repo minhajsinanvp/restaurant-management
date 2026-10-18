@@ -259,8 +259,11 @@ def provision_trial_tenant(
     preset: str = PRESET_SMALL,
     features: set[str] | None = None,
     trial_days: int = DEFAULT_TRIAL_DAYS,
+    seed_demo: bool = True,
 ) -> Tenant:
-    """Create trial tenant + owner. Seeds Kerala cafe demo data."""
+    """Create trial tenant + owner, default branch and tax profiles. ``seed_demo`` adds the
+    Kerala cafe demo pack (menu, tables, stock, demo staff) — on for CLI and test fixtures;
+    ``POST /ops/tenants/`` passes the superadmin's choice (off unless asked, ops-admin.md)."""
     from apps.core.tenant_host import is_reserved_slug
 
     if is_reserved_slug(slug):
@@ -308,7 +311,8 @@ def provision_trial_tenant(
         from apps.core.tax_services import seed_tax_profiles
 
         seed_tax_profiles(tenant)
-        seed_kerala_cafe(tenant)
+        if seed_demo:
+            seed_kerala_cafe(tenant)
     return tenant
 
 

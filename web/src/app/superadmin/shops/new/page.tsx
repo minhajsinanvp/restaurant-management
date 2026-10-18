@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { OpsShell } from "@/components/admin/OpsShell";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
+import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
 import {
   DEFAULT_TRIAL_DAYS,
@@ -33,6 +34,7 @@ function NewShopForm() {
   const [modules, setModules] = useState<Set<ModuleKey>>(
     () => new Set(PRESETS.small),
   );
+  const [seedDemo, setSeedDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -69,6 +71,7 @@ function NewShopForm() {
         preset: inferPreset(modules),
         features: [...modules],
         trial_days: days,
+        seed_demo: seedDemo,
       };
       const email = ownerEmail.trim().toLowerCase();
       if (email) body.owner_email = email;
@@ -94,8 +97,8 @@ function NewShopForm() {
       <div className="admin-panel-head">
         <h2>Provision trial shop</h2>
         <p className="muted">
-          Default {DEFAULT_TRIAL_DAYS}-day trial (customizable) plus Kerala demo.
-          Staff demo password <code>pass12345</code>.
+          Default {DEFAULT_TRIAL_DAYS}-day trial (customizable). The shop starts with an
+          empty menu and floor unless you load the Kerala demo.
         </p>
       </div>
       {error ? <div className="error">{error}</div> : null}
@@ -201,6 +204,13 @@ function NewShopForm() {
             idPrefix="create-mod"
           />
         </div>
+        <PrinterTickBox
+          id="create-seed-demo"
+          title="Load Kerala demo"
+          hint="Sample menu with photos, tables T1–T8, stock and demo staff (cashier / kitchen / waiter, password pass12345). For demos only — leave off for a real shop. You can load or clear it later from the shop page."
+          checked={seedDemo}
+          onChange={setSeedDemo}
+        />
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <AdminAction
             className="btn btn-primary"

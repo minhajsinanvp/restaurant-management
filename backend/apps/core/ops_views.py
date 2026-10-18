@@ -214,6 +214,8 @@ def ops_tenants(request):
     password = (request.data.get("password") or "").strip() or generate_owner_password(
         seed=slug or owner_username
     )
+    # Kerala demo pack is opt-in (ops-admin.md): real shops start with an empty menu/floor.
+    seed_demo = str(request.data.get("seed_demo", "")).strip().lower() in ("1", "true", "yes")
     if not name or not slug or not owner_username:
         return Response(
             error_envelope(
@@ -253,8 +255,9 @@ def ops_tenants(request):
             preset=preset,
             features=features,
             trial_days=trial_days,
+            seed_demo=False,
         )
-        seed = seed_kerala_cafe(tenant)
+        seed = seed_kerala_cafe(tenant) if seed_demo else None
     except IntegrityError:
         return Response(
             error_envelope(

@@ -25,7 +25,7 @@ meelmate.ops.user
 
 - `POST /api/v1/ops/login/` `{ username | email, password }` → `{ token, user }`
 - `GET  /api/v1/ops/tenants/` — shops (excludes platform slugs)
-- `POST /api/v1/ops/tenants/` — 14-day trial + owner + **Kerala demo pack** (categories, menu + portion prices + images, recipes → stock, tables, stock, staff)
+- `POST /api/v1/ops/tenants/` — 14-day trial + owner + default branch + tax profiles. Menu, tables, stock and staff start **empty**; `seed_demo: true` also loads the **Kerala demo pack** (categories, menu + portion prices + images, recipes → stock, tables, stock, demo staff). Opt-in since 2026-10-18 (was always on).
 - `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop (idempotent; re-activates cleared pack)
 - `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, recipes, tables, stock, demo staff; owner kept)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
@@ -39,12 +39,12 @@ meelmate.ops.user
 CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`  
 Clear: `python manage.py seed_kerala_shop --slug big-day-cafe --clear`
 
-Demo staff (all shops): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.
+Demo staff (shops with the demo pack loaded): password `pass12345` — usernames `cashier`, `kitchen`, `waiter`.
 
 Create body:
 
 ```
-{ slug, name, owner_username, owner_email?, password? }
+{ slug, name, owner_username, owner_email?, password?, preset?, features?, trial_days?, seed_demo?: bool = false }
 ```
 
 `owner_email` is optional (blank OK). Login uses username + password.
@@ -58,7 +58,8 @@ Not a random soup and not a guessable `Slug@1234`. Response includes plaintext *
 {
   tenant: Tenant,
   owner: { username, email, role },
-  login: { shop_code, subdomain, domain, url, username, email, password }
+  login: { shop_code, subdomain, domain, url, username, email, password },
+  seed: SeedSummary | null   # null unless seed_demo
 }
 ```
 

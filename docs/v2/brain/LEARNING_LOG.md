@@ -1138,6 +1138,17 @@ Verification: backend full suite 698 OK (34 new in `test_printer_map.py`; lockdo
 - [CODE_FACT] Enquiry cards sit in `.admin-card-grid` (min 180px) → ~200px cards, so a 4-column status picker gave each button ~42px; "Contacted"/"Converted" need ~59px and single words can't wrap, so they overlapped. Picker is now 2×2 by default and 4-across via `@container (min-width: 17rem)` on `.enquiry-card-actions`.
 - [CODE_FACT] `.enquiry-card-actions { align-items: stretch }` never applied: the later `.admin-entity-card-actions { align-items: center }` has equal specificity. Override is now `.admin-entity-card-actions.enquiry-card-actions`. Same trap for any card-specific override of `.admin-entity-card-*` declared earlier in `workspace.css`.
 
+## 2026-10-18 — New shops start empty; menu photos broken on staging
+
+Reported: menu item photos show the browser's broken-image icon, and a newly created shop already lists tables and menu items without anyone pressing "Load demo".
+
+- [CODE_FACT] `POST /ops/tenants/` always loaded the Kerala demo pack (twice: inside `provision_trial_tenant` and again in the view) — menu, tables T1–T8, stock and demo staff `cashier`/`kitchen`/`waiter` with the shared password `pass12345`, on every real shop.
+- [DECISION] Demo pack is opt-in on create: body `seed_demo: true` (superadmin → New shop → "Load Kerala demo" tick, off by default). Default branch + tax profiles still come with every shop. Load/Clear demo on the shop page unchanged.
+- [CODE_FACT] `provision_trial_tenant(seed_demo=True)` stays the default: ~300 backend tests (and `bootstrap_pos_demo`) use it as a seeded-shop fixture. Only the ops endpoint passes `seed_demo=False`.
+- [CODE_FACT] Staging `/media/*` is answered by gunicorn (`server: gunicorn`, `via: 1.1 Caddy`) on both `api.meelmate.in` and `meelmate.in`: the droplet's `/etc/caddy/Caddyfile` has no `(media)` block from `deploy/Caddyfile.example`, and since 5baad53 (2026-10-17) Django doesn't serve media in production (`SERVE_MEDIA = not PRODUCTION`). Every uploaded/seeded photo 404'd. Fixed on the droplet the same day: `(media)` snippet added after the global block and `import media` in `meelmate.in, www.meelmate.in` and `*.meelmate.in` (the wildcard block also serves `api.meelmate.in`; the droplet has no separate api block, unlike `Caddyfile.example`). `MM_MEDIA_ROOT=/srv/meelmate/media` via drop-in `/etc/systemd/system/caddy.service.d/meelmate-media.conf`; backup at `/etc/caddy/Caddyfile.bak-media`. Verified: real PNG → 200 from Caddy; missing file → 404 `server: Caddy` on api, apex and a café host.
+- [DECISION] Admin menu photos (item cards, category rows, edit previews) use `AdminThumb`: on load error it shows the existing placeholder instead of the broken-image icon, like `PosThumb` on POS.
+- [WORKAROUND] Locally `127.0.0.1:8000` is still another project's runserver (`~/Projects/ila-foundation`) and `web/.env.local` points there; use `localhost:8000`.
+
 ## 2026-10-18 — Shop public page + Nut.Mug menu pack
 
 Asked: a landing page for the Nut.Mug shop (production code `nutmug`) and its menu seeded from their Instagram.

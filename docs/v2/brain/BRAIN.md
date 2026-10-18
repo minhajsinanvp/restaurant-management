@@ -107,7 +107,7 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [x] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay). _(2026-10-14: `docs/v2/TESTING.md`, `scripts/ci/backend_checks.sh`, GitLab `lint`/`test` stages gate MR + deploy. Needs a Docker-executor runner. E2E not yet in CI. 2026-10-17: jsx-a11y warnings cleared and promoted to errors.)_
 - [x] Ops: web Dockerfile node:22 (non-root); `npm audit` non-breaking fixes (remaining: postcss inside Next → Next 16; lint-only tooling); per-device auth tokens (`core.AuthToken`, `auth.md`).
 - [x] BE: Indexes on Invoice/Payment/Order/OrderLine/StockMovement (built concurrently). Opt-in pagination + caps (`api-envelope.md`).
-- [x] BE: Media via Caddy (`deploy/Caddyfile.example`, Django stops serving media in prod) with upload size/type limits (Pillow-verified). _(S3 media later.)_
+- [x] BE: Media via Caddy (`deploy/Caddyfile.example`, Django stops serving media in prod) with upload size/type limits (Pillow-verified). _(S3 media later.)_ Staging droplet got the `(media)` block on 2026-10-18 (photos had 404'd since the 10-17 deploy; LEARNING_LOG).
 - [x] BE: Celery worker + beat. Trial expiry, suspended/expired tenant enforcement (`tenant-lifecycle.md`), low-stock digest, token/idempotency purge.
 - [x] FE: `error.tsx` / `not-found.tsx` per surface, friendly network and account-state errors.
 - [x] FE: POS ergonomics. 48px targets, in-app confirm dialogs, keyboard shortcuts, phone breakpoint, KDS sound alert.

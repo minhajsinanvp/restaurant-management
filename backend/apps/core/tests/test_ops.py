@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from apps.core.models import Plan, PlanFeature, Tenant, User
+from apps.core.models import Plan, PlanFeature, TaxProfile, Tenant, User
 from apps.core.plan_modules import PRESETS, apply_toggle, infer_preset, resolve_features
 from apps.core.services import (
     ensure_platform_tenant,
@@ -60,6 +60,7 @@ class OpsAdminTests(TestCase):
                 "slug": "harbor",
                 "owner_username": "owner",
                 "owner_email": "owner@harbor.test",
+                "seed_demo": True,
             },
             format="json",
             HTTP_AUTHORIZATION=f"Token {token.key}",
@@ -373,6 +374,43 @@ class OpsAdminTests(TestCase):
         self.assertTrue(letters_only.startswith("NoEmAiL"))
         self.assertGreaterEqual(sum(1 for c in pwd if c in "@#!$%*&"), 2)
         self.assertTrue(pwd[-4:].isdigit())
+
+    def test_create_shop_starts_empty_without_seed_demo(self):
+        """A real shop gets no Kerala menu, tables, stock or demo staff unless asked."""
+        from apps.catalog.models import Category, MenuItem
+        from apps.inventory.models import StockItem
+        from apps.tables.models import Table
+
+        token = self._ops_token()
+        res = self.client.post(
+            "/api/v1/ops/tenants/",
+            {"name": "Fresh Cafe", "slug": "fresh", "owner_username": "fresh"},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertIsNone(res.data["data"]["seed"])
+        tenant = Tenant.objects.get(slug="fresh")
+        self.assertFalse(MenuItem.objects.filter(tenant=tenant).exists())
+        self.assertFalse(Category.objects.filter(tenant=tenant).exists())
+        self.assertFalse(Table.objects.filter(tenant=tenant).exists())
+        self.assertFalse(StockItem.objects.filter(tenant=tenant).exists())
+        self.assertEqual(
+            list(User.objects.filter(tenant=tenant).values_list("role", flat=True)),
+            [User.Role.OWNER],
+        )
+        # Tax profiles still come with every shop (tax-profile.md § Seed).
+        self.assertTrue(TaxProfile.objects.filter(tenant=tenant).exists())
+
+        seeded = self.client.post(
+            f"/api/v1/ops/tenants/{tenant.id}/seed/",
+            {},
+            format="json",
+            HTTP_AUTHORIZATION=f"Token {token}",
+        )
+        self.assertEqual(seeded.status_code, 200)
+        self.assertGreaterEqual(seeded.data["data"]["seed"]["menu_items"], 15)
+        self.assertTrue(Table.objects.filter(tenant=tenant).exists())
 
     def test_generate_owner_password_from_shop_code(self):
         pwd = generate_owner_password(seed="codesap-cafe")
