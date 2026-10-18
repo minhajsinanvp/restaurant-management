@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { fssaiError, gstinCheckChar, gstinError, upiVpaError } from "@/lib/shopProfile";
+import {
+  fssaiError,
+  gstinCheckChar,
+  gstinError,
+  unregisteredGstinError,
+  upiVpaError,
+} from "@/lib/shopProfile";
 
 describe("shop profile validators (mirror backend apps/core/gst.py)", () => {
   it("computes the GSTIN check character", () => {
@@ -21,5 +27,15 @@ describe("shop profile validators (mirror backend apps/core/gst.py)", () => {
     expect(fssaiError("1234")).toMatch(/14 digits/);
     expect(upiVpaError("shop@okaxis")).toBeNull();
     expect(upiVpaError("nope")).not.toBeNull();
+  });
+});
+
+describe("unregistered shops (shop-profile.md § Regimes)", () => {
+  it("refuses a GSTIN only when the shop is not GST registered", () => {
+    expect(unregisteredGstinError("unregistered", "")).toBeNull();
+    expect(unregisteredGstinError("unregistered", "  ")).toBeNull();
+    expect(unregisteredGstinError("unregistered", "32ABCDE1234F1Z9")).toMatch(/not GST registered/);
+    expect(unregisteredGstinError("regular", "32ABCDE1234F1Z9")).toBeNull();
+    expect(unregisteredGstinError("composition", "32ABCDE1234F1Z9")).toBeNull();
   });
 });

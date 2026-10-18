@@ -94,6 +94,11 @@ class Tenant(models.Model):
         REGULAR = "regular", "Regular GST (restaurant 5%, no ITC)"
         SPECIFIED_PREMISES = "specified_premises", "Specified premises (18% with ITC)"
         COMPOSITION = "composition", "Composition scheme (Bill of Supply)"
+        # Below the GST registration limit, no GSTIN: no tax collected (CGST Act s.32).
+        UNREGISTERED = "unregistered", "Not GST registered (no GST)"
+
+    #: Regimes whose bills collect no GST (tax amounts 0, document type Bill of Supply).
+    NO_TAX_REGIMES = (TaxRegime.COMPOSITION, TaxRegime.UNREGISTERED)
 
     legal_name = models.CharField(max_length=255, blank=True, default="")
     gstin = models.CharField(max_length=15, blank=True, default="")

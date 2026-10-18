@@ -24,6 +24,8 @@ SERVICE_CHARGE_LABEL = "Service charge (voluntary)"
 INCLUSIVE_LEGEND = "Prices are inclusive of GST"
 DEFAULT_FOOTER = "Thank you — visit again"
 PRE_BILL_TITLE = "PRE-BILL (NOT A TAX INVOICE)"
+# Not GST registered: no tax invoice and no bill of supply (CGST Act s.31/s.32), a plain bill.
+UNREGISTERED_TITLE = "BILL"
 DOCUMENT_TITLES = {
     Invoice.DocumentType.TAX_INVOICE: "TAX INVOICE",
     Invoice.DocumentType.BILL_OF_SUPPLY: "BILL OF SUPPLY",
@@ -118,12 +120,14 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     supplier = invoice_supplier(invoice)
     currency = invoice.currency_code or supplier.get("currency_code") or "INR"
     gst_mode = is_gst_currency(currency)
-    composition = (
-        invoice.document_type == Invoice.DocumentType.BILL_OF_SUPPLY
-        or (gst_mode and supplier.get("tax_regime") == Tenant.TaxRegime.COMPOSITION)
+    regime = supplier.get("tax_regime") or Tenant.TaxRegime.REGULAR
+    # Composition and unregistered shops collect no GST (shop-profile.md § Regimes).
+    no_tax = invoice.document_type == Invoice.DocumentType.BILL_OF_SUPPLY or (
+        gst_mode and regime in Tenant.NO_TAX_REGIMES
     )
+    unregistered = gst_mode and regime == Tenant.TaxRegime.UNREGISTERED
     document_type = (
-        Invoice.DocumentType.BILL_OF_SUPPLY if composition else invoice.document_type
+        Invoice.DocumentType.BILL_OF_SUPPLY if no_tax else invoice.document_type
     )
     tz_name = supplier.get("timezone") or tenant.timezone or "Asia/Kolkata"
 
@@ -138,7 +142,7 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             "unit_price": _s(ln.unit_price),
             "amount": _s(ln.line_subtotal),
             "taxable_value": _s(ln.taxable_value),
-            "tax_rate": None if composition else _rate(ln.tax_rate),
+            "tax_rate": None if no_tax else _rate(ln.tax_rate),
             "line_total": _s(ln.line_total),  # taxable + tax (print-agent legacy)
             # modifiers.md: already inside unit_price; printed as indented "+ Name" rows.
             "modifiers": modifier_display_rows(ln.modifiers),
@@ -149,7 +153,7 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         }
         for ln in db_lines
     ]
-    summary = [] if composition else [
+    summary = [] if no_tax else [
         {
             "rate": _rate(row["rate"]),
             "taxable_value": _s(row["taxable_value"]),
@@ -210,8 +214,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     sc_applied = invoice.service_charge_type != Invoice.ChargeType.NONE and (
         invoice.service_charge_amount or 0
     ) > 0
-    # Composition bills carry no GST, so there is nothing "inclusive" to say.
-    inclusive = bool(invoice.prices_include_tax) and not composition
+    # No-GST bills (composition / unregistered) have nothing "inclusive" to say.
+    inclusive = bool(invoice.prices_include_tax) and not no_tax
 
     return {
         # --- identity / header ---
@@ -223,7 +227,11 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # so they print as a pre-bill, never as a tax invoice.
         "document_title": PRE_BILL_TITLE
         if invoice.status == Invoice.Status.OPEN
-        else (DOCUMENT_TITLES.get(document_type, "TAX INVOICE") if gst_mode else "INVOICE"),
+        else (
+            UNREGISTERED_TITLE
+            if unregistered
+            else (DOCUMENT_TITLES.get(document_type, "TAX INVOICE") if gst_mode else "INVOICE")
+        ),
         "is_provisional": invoice.status == Invoice.Status.OPEN,
         "invoice_number": invoice.number,
         "series": invoice.series,
@@ -244,13 +252,14 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
             "legal_name": supplier.get("legal_name") or tenant.name,
             "trade_name": supplier.get("trade_name") or tenant.name,
             "branch_name": supplier.get("branch_name") or "",
-            "gstin": supplier.get("gstin") or "",
+            # A shop that is not GST registered prints no GSTIN (shop-profile.md § Regimes).
+            "gstin": "" if unregistered else (supplier.get("gstin") or ""),
             "fssai_license": fssai,
             "address_lines": list(supplier.get("address_lines") or []),
             "state_code": supplier_state,
             "state_name": supplier.get("state_name") or gst.state_name(supplier_state),
             "phone": supplier.get("phone") or "",
-            "tax_regime": supplier.get("tax_regime") or Tenant.TaxRegime.REGULAR,
+            "tax_regime": regime,
         },
         "buyer": buyer,
         "place_of_supply": (
@@ -305,7 +314,7 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # --- legal lines ---
         "fssai_line": f"FSSAI Lic. No. {fssai}" if fssai else "",
         "legend": gst.COMPOSITION_LEGEND
-        if composition
+        if no_tax and regime == Tenant.TaxRegime.COMPOSITION
         else (INCLUSIVE_LEGEND if inclusive and gst_mode else ""),
         "footer": supplier.get("bill_footer") or DEFAULT_FOOTER,
         "upi_qr": upi_qr,

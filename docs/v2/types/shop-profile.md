@@ -11,7 +11,7 @@ UI: Admin → Settings → **Shop profile** (`/admin/shop-profile`); branch over
 legal_name: string        # as on the GST certificate; bill falls back to tenant.name
 gstin: string             # 15 chars, validated (format + state + mod-36 check digit)
 fssai_license: string     # exactly 14 digits
-tax_regime: "regular" | "specified_premises" | "composition"
+tax_regime: "regular" | "specified_premises" | "composition" | "unregistered"
 state_code: string        # GST state code, e.g. "32" Kerala; derived from GSTIN when blank
 address_line1 / address_line2 / city / pincode (6 digits) / phone
 bill_footer: string       # ≤ 500 chars, default "Thank you — visit again"
@@ -23,6 +23,11 @@ Regimes:
 - `regular`: restaurant GST 5% (2.5% CGST + 2.5% SGST), no ITC. Tax Invoice.
 - `specified_premises`: 18% with ITC. Items with no tax profile default to 18%. Tax Invoice.
 - `composition`: no GST is collected or shown. A **Bill of Supply** with the legend "Composition taxable person, not eligible to collect tax on supplies".
+- `unregistered` (since 2026-10-19): not GST registered (turnover under the registration limit: ₹20 lakh for restaurant service in most states, ₹10 lakh in special-category states). No GST is collected or shown (CGST Act s.32: an unregistered person must not collect tax). Titled **BILL**, no GSTIN, no legend. Internally `document_type = bill_of_supply` (so agents ≤ 0.7 and the RN app hide GST rows) and numbers come from the `BS` series; `Invoice.supplier_snapshot.tax_regime` tells it apart from composition.
+  - Rule: an unregistered shop has **no GSTIN anywhere**. `PATCH /tenant/settings/` → 400 `details.gstin` when the regime is (or becomes) `unregistered` and the shop GSTIN is not blank (clear it in the same save), and 400 `details.tax_regime` while any branch has its own GSTIN; branch create/PATCH with a GSTIN → 400 `details.gstin`. `resolve_supplier` blanks the GSTIN as a backstop.
+  - `missing` does not list `gstin` for an unregistered shop.
+  - `Tenant.NO_TAX_REGIMES = (composition, unregistered)`: use it for every "does this bill collect GST?" check.
+  - Why this is safe for MeelMate to offer: the regime is a statement of the shop's legal status, not a per-bill switch. It applies to new and open bills only, closed bills keep their snapshot, and every change is audited (`tenant.legal_profile.update`). A GST-registered shop that picks it is the one breaking the law, and the GSTIN rule makes that a deliberate act rather than a slip.
 
 ## Branch overrides (blank = use the shop's value)
 

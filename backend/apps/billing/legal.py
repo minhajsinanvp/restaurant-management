@@ -64,6 +64,8 @@ def tax_context(invoice: Invoice) -> dict:
     pos = effective_place_of_supply(invoice, supplier)
     inter_state = bool(gst_mode and supplier_state and pos and pos != supplier_state)
     composition = gst_mode and regime == Tenant.TaxRegime.COMPOSITION
+    # shop-profile.md § Regimes: composition and unregistered shops collect no GST.
+    no_tax = gst_mode and regime in Tenant.NO_TAX_REGIMES
     return {
         "supplier": supplier,
         "regime": regime,
@@ -72,9 +74,10 @@ def tax_context(invoice: Invoice) -> dict:
         "place_of_supply": pos,
         "inter_state": inter_state,
         "composition": composition,
+        "no_tax": no_tax,
         "document_type": (
             Invoice.DocumentType.BILL_OF_SUPPLY
-            if composition
+            if no_tax
             else Invoice.DocumentType.TAX_INVOICE
         ),
     }
@@ -113,7 +116,7 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
         discount_amount=discount_amount,
         service_charge_amount=service_charge_amount,
         inter_state=ctx["inter_state"],
-        collect_tax=not ctx["composition"],
+        collect_tax=not ctx["no_tax"],
         gst=ctx["gst"],
         round_total=ctx["gst"],
         prices_include_tax=invoice.prices_include_tax,

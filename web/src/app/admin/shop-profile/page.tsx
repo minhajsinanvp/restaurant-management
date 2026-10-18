@@ -18,6 +18,7 @@ import {
   gstinError,
   normalizeGstin,
   pincodeError,
+  unregisteredGstinError,
   upiVpaError,
   type ShopProfileField,
   type ShopSettings,
@@ -94,7 +95,9 @@ export default function ShopProfilePage() {
 
   const clientErrors = useMemo(() => {
     const e: Record<string, string | null> = {
-      gstin: gstinError(form.gstin, form.state_code || undefined),
+      gstin:
+        gstinError(form.gstin, form.state_code || undefined) ||
+        unregisteredGstinError(form.tax_regime, form.gstin),
       fssai_license: fssaiError(form.fssai_license),
       upi_vpa: upiVpaError(form.upi_vpa),
       pincode: pincodeError(form.pincode),
@@ -237,8 +240,9 @@ export default function ShopProfilePage() {
     <AdminShell>
       <p className="muted">
         These details print on every bill. Indian law (GST Rule 46 and FSSAI) needs your
-        legal name, address, GSTIN and FSSAI licence number on each bill. Bills already
-        closed keep the details they were printed with.
+        legal name, address, GSTIN and FSSAI licence number on each bill (no GSTIN if the
+        shop is not GST registered). Bills already closed keep the details they were printed
+        with.
       </p>
       {!canEdit && session.ready ? (
         <p className="muted">Only the owner or a manager can change the shop profile.</p>
@@ -298,7 +302,10 @@ export default function ShopProfilePage() {
                 placeholder: "32ABCDE1234F1Z9",
                 maxLength: 15,
                 upper: true,
-                hint: "15 characters. The first two digits are your state code.",
+                hint:
+                  form.tax_regime === "unregistered"
+                    ? "Leave blank: a shop that is not GST registered has no GSTIN."
+                    : "15 characters. The first two digits are your state code.",
               })}
               <div className={`field${errorFor("state_code") ? " has-error" : ""}`}>
                 <label htmlFor="sp-state_code">State</label>

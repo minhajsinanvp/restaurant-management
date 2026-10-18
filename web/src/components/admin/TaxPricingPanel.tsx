@@ -21,7 +21,7 @@ export function TaxPricingPanel({
   onSaved,
 }: {
   settings: TaxPricingSettings;
-  /** Saved regime: composition shops collect no GST, so the switch changes nothing there. */
+  /** Saved regime: composition / unregistered shops collect no GST, so the switch changes nothing there. */
   regime: TaxRegime | undefined;
   currency: string;
   canEdit: boolean;

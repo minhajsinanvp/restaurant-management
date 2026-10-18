@@ -31,6 +31,7 @@ describe("taxPricingExample", () => {
       "₹15.26 is 18% GST",
     );
     expect(taxPricingExample({ inclusive: true, regime: "composition", currency: "INR" })).toMatch(/no GST/);
+    expect(taxPricingExample({ inclusive: true, regime: "unregistered", currency: "INR" })).toMatch(/no GST/);
     expect(taxPricingExample({ inclusive: false, regime: "regular", currency: "AED" })).toContain("% tax.");
   });
 });

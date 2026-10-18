@@ -30,7 +30,7 @@ Invoice {
   tax_amount: Decimal         # Σ line GST (CGST+SGST+IGST)
   round_off: Decimal          # grand total − exact total (signed, INR only)
   total: Decimal              # taxable + tax + round_off (rupee-rounded grand total)
-  document_type: "tax_invoice" | "bill_of_supply"   # bill_of_supply when the shop is in composition
+  document_type: "tax_invoice" | "bill_of_supply"   # bill_of_supply when the shop is composition or unregistered (Tenant.NO_TAX_REGIMES)
   buyer_name / buyer_gstin / buyer_address / buyer_phone: string   # B2B (optional)
   place_of_supply_state: string   # GST state code; blank = outlet (supplier) state; explicit override only when the service is performed in another state; frozen at close
   supplier_snapshot: object   # resolve_supplier() frozen at close (shop-profile.md)
@@ -98,11 +98,11 @@ All `Decimal`, `ROUND_HALF_UP`, 2 dp. Run on every recalculation (add line, pric
    - **Intra-state:** `CGST = SGST = round(taxable × rate/2 %)`.
    - **Inter-state:** used when the place of supply (explicit override only — never the buyer GSTIN) differs from the supplier state. `IGST = round(taxable × rate %)`.
    - **Non-INR shop:** one tax = `round(taxable × rate %)`, with no GST split and no round-off.
-   - **Composition:** all tax is 0, and `document_type = bill_of_supply`.
+   - **Composition / unregistered:** all tax is 0, and `document_type = bill_of_supply`.
 6b. **Prices include tax** (`invoice.prices_include_tax`, copied from the shop switch when the bill is made; tax-profile.md § Tax-inclusive prices). Every money input — item price, item discount, bill discount (fixed), service charge (fixed), packing — is tax-inclusive. Steps 1–5 run unchanged and give the line's **gross** `g = net − discount share + service share + packing`; GST is then backed out of it:
    - **Intra-state:** `CGST = SGST = round(g × (rate/2) / (100 + rate))`, `taxable = g − CGST − SGST`.
    - **Inter-state:** `IGST = round(g × rate / (100 + rate))`, `taxable = g − IGST`. **Non-INR:** the same with the single tax.
-   - **Composition** (or rate 0): `taxable = g`, no tax.
+   - **Composition / unregistered** (or rate 0): `taxable = g`, no tax.
    - So `taxable + tax = g` exactly per line, and a ₹105 item at 5% bills ₹100.00 + 2.50 + 2.50 = ₹105.00. `subtotal` is then the tax-inclusive gross. Percent discounts / service charges give the same totals as the exclusive maths on the ex-tax price (within a paisa per line).
 7. Invoice `tax_amount` is the sum of the line amounts, so the per-rate summary reconciles exactly.
 8. `round_off = round(taxable + tax, ₹1) − (taxable + tax)`, and `total` = the rounded value.

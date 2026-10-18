@@ -1179,3 +1179,12 @@ Asked: once a shop is set up, don't show the Setup link in the Admin sidebar.
 
 - [CODE_FACT] "Setup" (`/admin`) was a static sidebar link; for a finished shop `/admin` only redirects to `/admin/dashboard`, so the link did nothing useful.
 - [DECISION] `AdminShell` asks `GET /onboarding/` once per shop per page load (`useSetupFinished`) and shows Setup only when it answers `all_required_done: false` and `dismissed: false`. Unknown or failed → hidden (the dashboard still sends an unfinished shop back to `/admin`). There is still no web UI for `POST /onboarding/restore/`.
+
+## 2026-10-19 — "Not GST registered" regime (GST off for a shop)
+
+Asked: can a shop turn GST off from Admin, and is offering that legal for MeelMate?
+
+- [DECISION] Yes, as a fourth tax regime, not a bare on/off switch: `Tenant.TaxRegime.UNREGISTERED` ("Not GST registered (no GST)") in Admin → Shop profile → Tax type. Small cafés under the registration limit (₹20 lakh/yr for restaurant service; ₹10 lakh in special-category states) are not registered and must not collect GST (CGST Act s.32), so a POS has to support them. Every Indian POS does.
+- [DECISION] Guardrails so the option can't double as tax suppression: (1) it is a shop-level legal status, never per bill; (2) an unregistered shop can't have a GSTIN (shop or branch), so a registered shop has to clear its GSTIN on purpose to pick it; (3) closed bills keep their snapshot; (4) every change is audited as `tenant.legal_profile.update`. MeelMate must never ship bill deletion, a second "unreported" series or hidden sales. That is where a software maker can be pulled in (CGST Act s.122(3)(a), aiding or abetting, up to ₹25,000 per offence), not by offering a legitimate regime.
+- [CODE_FACT] Unregistered reuses the composition path: `Tenant.NO_TAX_REGIMES` drives `tax_context()["no_tax"]` (tax 0, `document_type = bill_of_supply`, `BS` number series). Receipt title is `BILL`, `supplier.gstin` is "", no legend, no "inclusive" legend. Print agents and the RN app already hide GST rows on `bill_of_supply`, so no agent release is needed.
+- [CODE_FACT] Migration core 0023 (choices only). Locally the Compose API needed `migrate core` + `docker compose restart api` before the new option showed up (gunicorn doesn't reload).

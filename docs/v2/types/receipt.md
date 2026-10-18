@@ -1,6 +1,6 @@
 # Receipt (GST bill) — MeelMate ERP V2
 
-The printable bill: a Tax Invoice, a Bill of Supply (composition), or a pre-bill while the bill is still open. One payload feeds the browser print page and the ESC/POS print agent.
+The printable bill: a Tax Invoice, a Bill of Supply (composition), a plain BILL (not GST registered), or a pre-bill while the bill is still open. One payload feeds the browser print page and the ESC/POS print agent.
 
 Feature key: `billing.pos` · Code: `backend/apps/billing/receipt.py`
 
@@ -37,7 +37,7 @@ the payload as given; a reprint or demoted job's payload already carries `is_dup
 Receipt {
   shop_name, shop_code, currency_code
   document_type: "tax_invoice" | "bill_of_supply"
-  document_title: "TAX INVOICE" | "BILL OF SUPPLY" | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR)
+  document_title: "TAX INVOICE" | "BILL OF SUPPLY" | "BILL" (unregistered; document_type stays bill_of_supply, supplier.gstin "") | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR)
   is_provisional: bool            # status == open
   invoice_number, series, financial_year, status
   is_duplicate: bool              # original already issued (see above) → print a "DUPLICATE" banner

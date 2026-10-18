@@ -56,7 +56,10 @@ class ShopProfileApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         data = res.data["data"]
         self.assertIn("gstin", data["missing"])
-        self.assertEqual(len(data["options"]["tax_regimes"]), 3)
+        self.assertEqual(
+            [r["value"] for r in data["options"]["tax_regimes"]],
+            ["regular", "specified_premises", "composition", "unregistered"],
+        )
         self.assertIn({"code": "32", "name": "Kerala"}, data["options"]["states"])
 
         res = self.client.patch(
@@ -87,6 +90,59 @@ class ShopProfileApiTests(TestCase):
         self.assertIn("fssai_license", details)
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.gstin, "")
+
+    def test_unregistered_needs_no_gstin_and_refuses_one(self):
+        """shop-profile.md § Regimes: not GST registered = no GSTIN anywhere on the bill."""
+        base = {
+            "legal_name": "Prof Cafe",
+            "fssai_license": "11223344556677",
+            "state_code": "32",
+            "address_line1": "Broadway",
+        }
+        res = self.client.patch(
+            "/api/v1/tenant/settings/", {**base, "tax_regime": "unregistered"}, format="json", **self.h
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["data"]["missing"], [])  # GSTIN not needed
+        # A GSTIN means the shop is registered: refused while unregistered.
+        res = self.client.patch("/api/v1/tenant/settings/", {"gstin": KL_GSTIN}, format="json", **self.h)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("not GST registered", res.data["error"]["details"]["gstin"])
+        branch = ensure_default_branch(tenant=self.tenant)
+        res = self.client.patch(
+            f"/api/v1/branches/{branch.id}/", {"gstin": KL_GSTIN}, format="json", **self.h
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("gstin", res.data["error"]["details"])
+
+        # Registered shop with a GSTIN: switching needs the GSTIN cleared in the same save.
+        self.tenant.refresh_from_db()
+        self.tenant.tax_regime, self.tenant.gstin = "regular", KL_GSTIN
+        self.tenant.save()
+        res = self.client.patch(
+            "/api/v1/tenant/settings/", {"tax_regime": "unregistered"}, format="json", **self.h
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("gstin", res.data["error"]["details"])
+        self.tenant.refresh_from_db()
+        self.assertEqual(self.tenant.tax_regime, "regular")
+        res = self.client.patch(
+            "/api/v1/tenant/settings/", {"tax_regime": "unregistered", "gstin": ""}, format="json", **self.h
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["data"]["tax_regime"], "unregistered")
+
+        # A branch with its own GSTIN blocks the switch.
+        self.tenant.refresh_from_db()
+        self.tenant.tax_regime = "regular"
+        self.tenant.save()
+        branch.gstin = KL_GSTIN
+        branch.save()
+        res = self.client.patch(
+            "/api/v1/tenant/settings/", {"tax_regime": "unregistered"}, format="json", **self.h
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("branch", res.data["error"]["details"]["tax_regime"])
 
     def test_waiters_can_bill_still_works_and_cashier_cannot_write(self):
         res = self.client.patch("/api/v1/tenant/settings/", {"waiters_can_bill": False}, format="json", **self.h)

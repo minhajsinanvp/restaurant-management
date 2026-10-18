@@ -6,7 +6,13 @@
 
 import { formatCurrency, formatMenuMoney } from "@/lib/money";
 
-export type TaxRegime = "regular" | "specified_premises" | "composition";
+export type TaxRegime = "regular" | "specified_premises" | "composition" | "unregistered";
+
+/** Not GST registered means no GSTIN (the server refuses one with the same rule). */
+export function unregisteredGstinError(regime: TaxRegime | string | undefined, gstin: string): string | null {
+  if (regime !== "unregistered" || !normalizeGstin(gstin)) return null;
+  return "A shop that is not GST registered has no GSTIN. Clear it, or choose Regular or Composition.";
+}
 
 export type ShopProfile = {
   name: string;
@@ -166,6 +172,9 @@ export function taxPricingExample({
 }): string {
   if (regime === "composition") {
     return "Composition shops charge no GST, so bills show the menu price either way.";
+  }
+  if (regime === "unregistered") {
+    return "Shops that are not GST registered charge no GST, so bills show the menu price either way.";
   }
   const money = (v: number) => formatMenuMoney(v, currency);
   const tax = (currency || "INR").toUpperCase() === "INR" ? "GST" : "tax";

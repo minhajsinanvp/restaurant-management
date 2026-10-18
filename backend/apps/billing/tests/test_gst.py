@@ -20,7 +20,10 @@ from apps.billing.services import (
 )
 from apps.billing.tax_engine import LineInput, allocate, compute_bill
 from apps.catalog.models import MenuItem
+from apps.core.branch_services import ensure_default_branch
+from apps.core.models import Branch, Tenant
 from apps.core.services import provision_trial_tenant
+from apps.core.shop_profile import resolve_supplier
 
 User = get_user_model()
 D = Decimal
@@ -230,6 +233,41 @@ class GstBillTests(TestCase):
         self.assertEqual(data["tax_summary"], [])
         self.assertIsNone(data["lines"][0]["tax_rate"])
         self.assertIn("not eligible to collect tax", data["legend"])
+
+    def test_unregistered_shop_prints_plain_bill(self):
+        """Not GST registered (shop-profile.md § Regimes): no GST, no GSTIN, titled BILL."""
+        self.tenant.tax_regime = "unregistered"
+        self.tenant.gstin = ""
+        self.tenant.prices_include_tax = True  # nothing to back out either
+        self.tenant.save()
+        inv = self._bill((self.biryani, "1", D("5")), (self.tea, "2", D("18")))
+        self.assertEqual(inv.tax_amount, D("0.00"))
+        self.assertEqual(inv.total, D("250.00"))
+        self.assertEqual(inv.document_type, Invoice.DocumentType.BILL_OF_SUPPLY)
+        self.assertEqual(self._receipt(inv)["document_title"], "PRE-BILL (NOT A TAX INVOICE)")
+        self._pay_close(inv)
+        inv.refresh_from_db()
+        self.assertEqual(inv.supplier_snapshot["tax_regime"], "unregistered")
+        self.assertEqual(inv.supplier_snapshot["gstin"], "")
+        data = self._receipt(inv)
+        self.assertEqual(data["document_title"], "BILL")
+        self.assertEqual(data["document_type"], "bill_of_supply")  # agents hide GST rows on it
+        self.assertEqual(data["supplier"]["gstin"], "")
+        self.assertEqual(data["supplier"]["tax_regime"], "unregistered")
+        self.assertEqual(data["tax_summary"], [])
+        self.assertEqual(data["tax_amount"], "0.00")
+        self.assertIsNone(data["lines"][0]["tax_rate"])
+        self.assertFalse(data["prices_include_tax"])
+        self.assertEqual(data["legend"], "")
+
+    def test_unregistered_never_prints_a_branch_gstin(self):
+        """Belt and braces: even a GSTIN saved before the switch stays off the bill."""
+        branch = ensure_default_branch(tenant=self.tenant)
+        Branch.objects.filter(pk=branch.pk).update(gstin=KL_GSTIN)
+        Tenant.objects.filter(pk=self.tenant.pk).update(tax_regime="unregistered")
+        self.tenant.refresh_from_db()
+        branch.refresh_from_db()
+        self.assertEqual(resolve_supplier(self.tenant, branch)["gstin"], "")
 
     def test_other_state_buyer_gstin_keeps_cgst_sgst(self):
         """IGST Act §12(4): restaurant service is supplied at the outlet."""

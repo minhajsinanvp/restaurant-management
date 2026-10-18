@@ -32,7 +32,7 @@ TaxProfile {
 4. Else tenant default TaxProfile (`is_default=true`)  
 5. Else `5.00` fallback (legacy safety)
 
-A `composition` shop collects no tax at all (Bill of Supply). Line `tax_rate` is still stored, but all GST amounts are 0.
+A `composition` or `unregistered` shop (`Tenant.NO_TAX_REGIMES`) collects no tax at all (Bill of Supply / BILL). Line `tax_rate` is still stored, but all GST amounts are 0.
 
 ## MenuItem
 

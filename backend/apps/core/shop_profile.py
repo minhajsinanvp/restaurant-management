@@ -42,7 +42,17 @@ REGIME_HELP = {
         "Small businesses registered under the Composition Scheme. You pay a flat tax "
         "yourself and must NOT charge GST to customers. Bills are Bills of Supply."
     ),
+    Tenant.TaxRegime.UNREGISTERED: (
+        "No GSTIN: yearly turnover is under the GST registration limit (₹20 lakh for "
+        "restaurants in most states, ₹10 lakh in a few). No GST is charged or printed; "
+        "bills print as BILL. If you have a GSTIN, choose one of the options above."
+    ),
 }
+
+UNREGISTERED_GSTIN_ERROR = (
+    "A shop that is not GST registered has no GSTIN. Clear the GSTIN, or choose "
+    "Regular or Composition if the shop is registered."
+)
 
 
 def tenant_profile_dict(tenant: Tenant) -> dict:
@@ -62,7 +72,7 @@ def missing_profile_fields(tenant: Tenant) -> list[str]:
         return missing
     if not tenant.legal_name:
         missing.append("legal_name")
-    if not tenant.gstin:
+    if not tenant.gstin and tenant.tax_regime != Tenant.TaxRegime.UNREGISTERED:
         missing.append("gstin")
     if not tenant.fssai_license:
         missing.append("fssai_license")
@@ -122,7 +132,9 @@ def _clean_tenant_values(tenant: Tenant, data: dict) -> dict:
 
     if "tax_regime" in cleaned:
         if cleaned["tax_regime"] not in Tenant.TaxRegime.values:
-            errors["tax_regime"] = "Choose regular, specified_premises or composition"
+            errors["tax_regime"] = (
+                "Choose regular, specified_premises, composition or unregistered"
+            )
 
     # GSTIN is checked against the (new or existing) state code.
     if ("gstin" in cleaned or "state_code" in cleaned) and "state_code" not in errors:
@@ -136,6 +148,17 @@ def _clean_tenant_values(tenant: Tenant, data: dict) -> dict:
                 cleaned["state_code"] = normalized[:2]
         except ValueError as exc:
             errors["gstin"] = str(exc)
+
+    # Not registered means no GSTIN anywhere on the bill: not the shop's, not a branch's.
+    regime = cleaned.get("tax_regime", tenant.tax_regime)
+    if regime == Tenant.TaxRegime.UNREGISTERED and "tax_regime" not in errors:
+        if "gstin" not in errors and cleaned.get("gstin", tenant.gstin):
+            errors["gstin"] = UNREGISTERED_GSTIN_ERROR
+        elif Branch.objects.filter(tenant=tenant).exclude(gstin="").exists():
+            errors["tax_regime"] = (
+                "A branch still has its own GSTIN (Admin → Branches → Bill details). "
+                "Clear it before choosing Not GST registered."
+            )
 
     if errors:
         raise ProfileValidationError(errors)
@@ -188,6 +211,12 @@ def clean_branch_legal(*, tenant: Tenant, branch: Branch | None, data: dict) -> 
                 cleaned["state_code"] = normalized[:2]
         except ValueError as exc:
             errors["gstin"] = str(exc)
+    if (
+        cleaned.get("gstin")
+        and "gstin" not in errors
+        and tenant.tax_regime == Tenant.TaxRegime.UNREGISTERED
+    ):
+        errors["gstin"] = UNREGISTERED_GSTIN_ERROR
     if errors:
         raise ProfileValidationError(errors)
     return cleaned
@@ -207,6 +236,8 @@ def resolve_supplier(tenant: Tenant, branch: Branch | None = None) -> dict:
     gstin = (b.gstin if b and b.gstin else "") or tenant.gstin or ""
     if not state_code and gstin:
         state_code = gstin[:2]
+    if tenant.tax_regime == Tenant.TaxRegime.UNREGISTERED:
+        gstin = ""  # validation keeps it blank; never print one on a no-GST bill
     if b and b.address:
         address_lines = [ln.strip() for ln in b.address.splitlines() if ln.strip()]
     else:
