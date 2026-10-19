@@ -312,6 +312,11 @@ export function AdminShell({
     if (!navCollapsed) setNavTip(null);
   }, [navCollapsed]);
 
+  // The shell remounts on every page and shows "Loading…" first, so the nav
+  // only exists once the session + features are ready — restore then too.
+  const navMounted =
+    sessionReady && !!sessionToken && (isOps || tenantFeatures.ready);
+
   useLayoutEffect(() => {
     const nav = navRef.current;
     restoreNavScroll(nav);
@@ -321,7 +326,7 @@ export function AdminShell({
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [pathname, navCollapsed]);
+  }, [pathname, navCollapsed, navMounted, navOpen]);
 
   useEffect(() => {
     if (!navOpen) return;

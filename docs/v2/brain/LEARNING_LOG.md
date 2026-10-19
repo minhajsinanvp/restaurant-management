@@ -1209,3 +1209,12 @@ Asked: a small shop needs only Dashboard, Tables, Menu management, Staff, Report
 - [CODE_FACT] Migration core 0024 switched the page modules **on for every existing plan** (pages needing a module the plan lacks stay off), so no shop lost a page. Shops created as "small" before today now read as "custom".
 - [CODE_FACT] Gating is UI-only like the other modules (Admin nav + deep-link redirect, dashboard Shifts tile, POS Day/Bills buttons and pages). Onboarding drops the Shop profile step when that page is off, so GSTIN / tax type is then superadmin's job.
 - [WORKAROUND] `test_printers_auto_on` provisioned the default preset to get "Printers off"; it now passes `features={"billing.pos", "orders.kds"}` since small has Printers on.
+
+## 2026-10-19 — Admin sidebar keeps its scroll position across pages
+
+Reported: picking a link low in the Admin sidebar scrolled the sidebar back to the top, so reaching the next link meant scrolling down again.
+
+- [CODE_FACT] Every admin page wraps its own `AdminShell`, so a sidebar click remounts it, and it shows "Loading…" until the session and `/tenant/me/` features arrive. The scroll-restore `useLayoutEffect` keyed on `[pathname, navCollapsed]` ran while `navRef` was still null and never ran again, so the new sidebar always started at 0.
+- [WORKAROUND] The effect now also depends on `navMounted` (session ready + token + features ready) and `navOpen` (mobile overlay), so it restores `persistedNavScrollTop` once the nav is actually in the DOM. Moving `AdminShell` into a layout so it never remounts would also remove the per-page "Loading…" flash, but that touches all 23 pages.
+
+Verification: web tsc OK. Local admin (1024×768): sidebar scrolled to 851 → clicked Bills & refunds → the new page's sidebar was still at 851 with the link highlighted in place.
