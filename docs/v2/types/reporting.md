@@ -75,6 +75,8 @@ Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.
   - Max span: **93 days** (inclusive)
   - `from` must be ≤ `to`
   - `?branch=` — see Branch scope
+- `GET /api/v1/reporting/staff/` — per-staff orders, sales, tips and money collected; same params as `day/`, totals reconcile with it (see **staff-sales.md**)
+- `GET /api/v1/reporting/staff/me/` — the caller's own row for today, all branches (`Cap.ORDERS_READ`; staff-sales.md)
 
 ## UI
 

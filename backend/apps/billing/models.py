@@ -93,6 +93,16 @@ class Invoice(TenantAwareModel):
     reprint_count = models.PositiveIntegerField(default=0)
     notes = models.TextField(blank=True, default="")
     closed_at = models.DateTimeField(null=True, blank=True)
+    # Whose sale this is (staff-sales.md): the order's ``taken_by`` when billed from an
+    # order (snapshot, never changed later), else the signed-in user on a direct bill.
+    # Null = not recorded (older bills).
+    taken_by = models.ForeignKey(
+        "core.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="invoices_taken",
+    )
 
     class Meta:
         ordering = ["-created_at"]
@@ -215,6 +225,15 @@ class Payment(TenantAwareModel):
     # Client-generated key; a retried payment with the same key is not recorded twice
     idempotency_key = models.CharField(max_length=64, blank=True, default="")
     recorded_at = models.DateTimeField(auto_now_add=True)
+    # Who took the money (staff-sales.md): the signed-in user recording the payment.
+    # Null = not recorded (older payments). A replayed key keeps the original person.
+    received_by = models.ForeignKey(
+        "core.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="payments_received",
+    )
 
     class Meta:
         ordering = ["recorded_at"]

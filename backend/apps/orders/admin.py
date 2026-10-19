@@ -16,6 +16,7 @@ class OrderAdmin(admin.ModelAdmin):
     )
     list_filter = ("status",)
     search_fields = ("number", "table_label")
+    raw_id_fields = ("taken_by",)  # no all-shops user dropdown
     inlines = [OrderLineInline]
 
 

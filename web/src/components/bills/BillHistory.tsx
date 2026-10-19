@@ -25,6 +25,7 @@ import { lineModifierNames } from "@/lib/lineModifiers";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { lineDiscountOf, lineGross, lineNet, receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
 import { hasPacking, invoicePacking } from "@/lib/pos/packing";
+import { anyHasTakenBy, NOT_RECORDED_LABEL, staffRefName, waiterLabel } from "@/lib/staffRef";
 
 import { RefundSheet } from "./RefundSheet";
 
@@ -43,6 +44,14 @@ function errText(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
+/** `GET /staff/` row (staff.md); only owner / manager may call it, so Admin only. */
+type StaffOption = { id: string; username: string; role: string; is_active: boolean };
+
+/** Waiter filter options: everyone who can take an order (kitchen accounts never do). */
+function waiterOptions(staff: readonly StaffOption[]): StaffOption[] {
+  return staff.filter((u) => u.role !== "kitchen" && u.username);
+}
+
 /**
  * Bill history with receipt, reprint (DUPLICATE) and refund / credit note.
  * `surface` decides links: POS opens `/pos/receipt/<id>` and `/pos/credit-note/<id>`,
@@ -59,6 +68,11 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  /** Admin Waiter filter (staff-sales.md): "" all, a staff id, or "none" (not recorded). */
+  const [takenBy, setTakenBy] = useState("");
+  const [staff, setStaff] = useState<StaffOption[] | null>(null);
+  /** Set once any loaded bill carries `taken_by`: an older API ignores the filter, so hide it. */
+  const [recordsWaiter, setRecordsWaiter] = useState(false);
 
   const [selected, setSelected] = useState<Bill | null>(null);
   const [credit, setCredit] = useState<InvoiceCredit | null>(null);
@@ -90,8 +104,9 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
       setLoading(true);
       setError(null);
       try {
-        const rows = await listBills(api, { q, status, from, to, limit: PAGE, offset });
+        const rows = await listBills(api, { q, status, from, to, taken_by: takenBy, limit: PAGE, offset });
         if (my !== reqId.current) return;
+        if (anyHasTakenBy(rows)) setRecordsWaiter(true);
         setBills((prev) => (offset === 0 ? rows : [...prev, ...rows]));
         setHasMore(rows.length === PAGE);
         setOffline(false);
@@ -103,14 +118,32 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
         if (my === reqId.current) setLoading(false);
       }
     },
-    [api, q, status, from, to],
+    [api, q, status, from, to, takenBy],
   );
 
-  // Status / date changes reload immediately; search reloads on submit.
+  // Status / date / waiter changes reload immediately; search reloads on submit.
   useEffect(() => {
     void load(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, from, to]);
+  }, [status, from, to, takenBy]);
+
+  // Admin only: the staff list for the Waiter filter. On failure the filter stays hidden.
+  useEffect(() => {
+    if (surface !== "admin") return;
+    let cancelled = false;
+    api<StaffOption[]>("/staff/")
+      .then((rows) => {
+        if (!cancelled) setStaff(waiterOptions(rows));
+      })
+      .catch(() => {
+        if (!cancelled) setStaff(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, surface]);
+
+  const showWaiterFilter = surface === "admin" && staff !== null && recordsWaiter;
 
   const openBill = useCallback(
     async (id: string) => {
@@ -170,6 +203,7 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
               <span className={`bh-status bh-status--${selected.status}`}>{STATUS_LABEL[selected.status]}</span>
               {selected.buyer_name ? ` · ${selected.buyer_name}` : ""}
               {selected.is_no_charge ? " · Complimentary (no charge)" : ""}
+              {waiterLabel(selected.taken_by) ? ` · ${waiterLabel(selected.taken_by)}` : ""}
             </p>
           </div>
           <button
@@ -286,7 +320,10 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
           </div>
           {selected.payments.map((p) => (
             <div key={p.id}>
-              <dt>Paid · {p.method.toUpperCase()}</dt>
+              <dt>
+                Paid · {p.method.toUpperCase()}
+                {staffRefName(p.received_by) ? ` · by ${staffRefName(p.received_by)}` : ""}
+              </dt>
               <dd>{formatAmount(p.amount, cur)}</dd>
             </div>
           ))}
@@ -376,6 +413,20 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
           <span>To</span>
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
+        {showWaiterFilter && staff ? (
+          <label className="bh-field">
+            <span>Waiter</span>
+            <select value={takenBy} onChange={(e) => setTakenBy(e.target.value)}>
+              <option value="">All</option>
+              {staff.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {`${u.username}${u.is_active === false ? " (inactive)" : ""}`}
+                </option>
+              ))}
+              <option value="none">{NOT_RECORDED_LABEL}</option>
+            </select>
+          </label>
+        ) : null}
         <button type="submit" className="bh-btn bh-btn--primary">
           Search
         </button>
@@ -431,6 +482,9 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
                       {formatDateTime(b.closed_at || b.created_at)}
                       {b.buyer_name ? ` · ${b.buyer_name}` : ""}
                     </span>
+                    {waiterLabel(b.taken_by) ? (
+                      <span className="bh-muted bh-waiter">{waiterLabel(b.taken_by)}</span>
+                    ) : null}
                   </span>
                   <span className="bh-row-side">
                     <span>{formatAmount(b.total, b.currency_code)}</span>

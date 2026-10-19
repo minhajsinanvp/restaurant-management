@@ -8,8 +8,15 @@ from rest_framework.response import Response
 
 from apps.core.exceptions import envelope, error_envelope
 from apps.reporting.services import build_day_report, resolve_report_branch
+from apps.reporting.staff_sales import (
+    build_my_day,
+    build_staff_report,
+    serialize_my_day,
+    serialize_staff_report,
+)
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.core.staff_attribution import acting_staff
 
 
 def _require_tenant(request):
@@ -71,13 +78,7 @@ def _serialize_report(data: dict) -> dict:
     }
 
 
-@api_view(["GET"])
-@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
-def day_report(request):
-    tenant, err = _require_tenant(request)
-    if err:
-        return err
-    rid = getattr(request, "request_id", None)
+def _auth_required(request, rid):
     if not request.user or not request.user.is_authenticated:
         return Response(
             error_envelope(
@@ -87,34 +88,98 @@ def day_report(request):
             ),
             status=status.HTTP_401_UNAUTHORIZED,
         )
+    return None
 
+
+def _validation_error(message: str, rid):
+    return Response(
+        error_envelope(code="validation_error", message=message, request_id=rid),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _period_and_branch(request, tenant, rid):
+    """``date`` / ``from`` / ``to`` / ``branch`` (reporting.md) → (kwargs, error)."""
     day, day_err = _parse_day(request.query_params.get("date"), field="date", rid=rid)
     if day_err:
-        return day_err
+        return None, day_err
     date_from, from_err = _parse_day(
         request.query_params.get("from"), field="from", rid=rid
     )
     if from_err:
-        return from_err
+        return None, from_err
     date_to, to_err = _parse_day(request.query_params.get("to"), field="to", rid=rid)
     if to_err:
-        return to_err
-
+        return None, to_err
     try:
         branch = resolve_report_branch(
             tenant=tenant, branch_param=request.query_params.get("branch")
         )
-        data = build_day_report(
-            tenant=tenant,
-            day=day,
-            date_from=date_from,
-            date_to=date_to,
-            branch=branch,
-        )
     except ValueError as exc:
-        return Response(
-            error_envelope(code="validation_error", message=str(exc), request_id=rid),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return None, _validation_error(str(exc), rid)
+    return {"day": day, "date_from": date_from, "date_to": date_to, "branch": branch}, None
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def day_report(request):
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    params, err = _period_and_branch(request, tenant, rid)
+    if err:
+        return err
+    try:
+        data = build_day_report(tenant=tenant, **params)
+    except ValueError as exc:
+        return _validation_error(str(exc), rid)
 
     return Response(envelope(data=_serialize_report(data), request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def staff_report(request):
+    """Per-staff orders, sales and money collected (staff-sales.md); day-report params."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    params, err = _period_and_branch(request, tenant, rid)
+    if err:
+        return err
+    try:
+        data = build_staff_report(tenant=tenant, **params)
+    except ValueError as exc:
+        return _validation_error(str(exc), rid)
+    return Response(envelope(data=serialize_staff_report(data), request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ, write=Cap.ORDERS_READ)])
+def staff_my_day(request):
+    """The caller's own row for today, all branches (staff-sales.md § My day)."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    me = acting_staff(request)
+    if me is None:
+        return Response(
+            error_envelope(
+                code="auth_required", message="Staff login required", request_id=rid
+            ),
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+    data = build_my_day(tenant=tenant, user=me)
+    return Response(envelope(data=serialize_my_day(data), request_id=rid))

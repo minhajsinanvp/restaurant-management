@@ -456,7 +456,10 @@ def move_order_lines(
             raise TableMoveError(f"{table.code} has {other.number} open — pick that order.")
         _assert_table_usable(tenant, source, table)
         try:
-            target = create_order(tenant=tenant, table=table, branch=source.branch)
+            # staff-sales.md: the new ticket stays with whoever took the source order.
+            target = create_order(
+                tenant=tenant, table=table, branch=source.branch, taken_by=source.taken_by
+            )
         except ValueError as exc:
             raise TableMoveError(str(exc)) from exc
 

@@ -17,7 +17,7 @@ from apps.billing.line_discounts import (
 )
 from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem, MenuItemVariant
-from apps.core.models import Branch, Tenant
+from apps.core.models import Branch, Tenant, User
 from apps.inventory.services import assert_menu_qty_available
 from apps.orders.models import KITCHEN_NOTE_MAX, Order, OrderLine
 from apps.tables.models import Table
@@ -98,9 +98,14 @@ def create_order(
     notes: str = "",
     client_uuid: UUID | None = None,
     branch: Branch | None = None,
+    taken_by: User | None = None,
 ) -> Order:
+    """``taken_by`` (staff-sales.md): who took the order. A ``client_uuid`` replay returns
+    the existing order unchanged, so a replay never changes who is recorded."""
     from apps.core.branch_services import ensure_default_branch
+    from apps.core.staff_attribution import staff_for_tenant
 
+    taken_by = staff_for_tenant(tenant, taken_by)
     if client_uuid:
         existing = Order.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
         if existing:
@@ -148,6 +153,7 @@ def create_order(
         is_parcel=table is None,
         token_number=token.number if token else None,
         token_business_date=token.business_date if token else None,
+        taken_by=taken_by,
     )
 
 
@@ -842,6 +848,8 @@ def create_invoice_from_order(
         notes=f"From order {order.number}",
         branch=order.branch,
         client_uuid=client_uuid,
+        # staff-sales.md: the sale belongs to whoever took the order (snapshot).
+        taken_by=order.taken_by,
         # packing-charge.md: parcel order + shop setting on → each line charges packing.
         packing_applied=packing_applies(is_parcel=order.is_parcel, tenant=tenant),
     )

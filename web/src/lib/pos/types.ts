@@ -1,4 +1,5 @@
 import type { LineModifier } from "@/lib/lineModifiers";
+import type { StaffRef } from "@/lib/staffRef";
 
 export type FloorRow = {
   table: {
@@ -152,6 +153,11 @@ export type Order = {
   token_business_date?: string | null;
   /** "Token 23", or "" for dine-in / tokens off / moved to a table: the show-or-hide switch. */
   token_label?: string;
+  /**
+   * Who took the order (staff-sales.md): set on `POST /orders/`, copied on a move to an
+   * empty table. null = not recorded; missing on an older API (hide the waiter bits).
+   */
+  taken_by?: StaffRef | null;
 };
 
 export type InvoicePayment = {
@@ -160,6 +166,8 @@ export type InvoicePayment = {
   amount: string;
   reference: string;
   recorded_at?: string;
+  /** Who recorded the payment (took the money), staff-sales.md. null = not recorded; missing on an older API. */
+  received_by?: StaffRef | null;
 };
 
 export type Invoice = {
@@ -211,4 +219,6 @@ export type Invoice = {
   packing_charge_amount?: string;
   /** Shop's "prices include GST" switch when the bill was made (tax-profile.md): GST is inside the prices. */
   prices_include_tax?: boolean;
+  /** The order's `taken_by` when the bill was made (staff-sales.md). null = not recorded; missing on an older API. */
+  taken_by?: StaffRef | null;
 };

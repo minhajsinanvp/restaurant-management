@@ -55,6 +55,7 @@ from apps.tables.models import Table
 from apps.core.approvals import Approval, consume_manager_approval
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.core.staff_attribution import acting_staff, parse_taken_by
 from apps.sync.idempotency import idempotent
 
 
@@ -118,6 +119,19 @@ def orders(request):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             token = int(token_raw)
+        # ?taken_by=<uuid>|me|none — who took the order (staff-sales.md).
+        try:
+            taken_by = parse_taken_by(request.query_params.get("taken_by"), request=request)
+        except ValueError as exc:
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=str(exc),
+                    details={"taken_by": str(exc)},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         qs = selectors.list_orders(
             tenant,
             status=request.query_params.get("status"),
@@ -125,6 +139,7 @@ def orders(request):
             active=active,
             branch=getattr(request, "branch", None),
             token=token,
+            taken_by=taken_by,
         )
         # Opt-in ?limit=&offset=; history (not active=1) is capped (api-envelope.md).
         from apps.core.pagination import PaginationError, paginate
@@ -162,6 +177,7 @@ def orders(request):
             tenant=tenant,
             table=table,
             branch=getattr(request, "branch", None),
+            taken_by=acting_staff(request),  # staff-sales.md
             **data,
         )
     except ValueError as exc:

@@ -65,6 +65,7 @@ import {
 } from "@/lib/pos/tableMoves";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isManagerRole } from "@/lib/roles";
+import { waiterLabel } from "@/lib/staffRef";
 import type {
   CatalogCategory,
   Invoice,
@@ -1592,6 +1593,7 @@ export default function TicketPage() {
             <p className="muted ticket-check__status">
               {order ? `${seatLabel} · ` : ""}
               Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
+              {waiterLabel(order?.taken_by) ? ` · ${waiterLabel(order?.taken_by)}` : ""}
             </p>
             {order && activeLineCount === 0 ? (
               <p className="muted">No items yet — tap a dish to add it.</p>

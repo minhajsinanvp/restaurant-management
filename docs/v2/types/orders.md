@@ -25,6 +25,7 @@ Order {
   token_number: int | null    # takeaway-tokens.md; daily per branch
   token_label: string         # "Token 23" or ""
   invoice_id: UUID | null     # set when billed
+  taken_by: StaffRef | null   # who took the order (staff-sales.md); null = not recorded
   created_at / updated_at
 }
 ```
@@ -71,7 +72,8 @@ OrderLine {
 ## API
 
 - `GET/POST /api/v1/orders/`
-  - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled/merged)
+  - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled/merged), `taken_by=<uuid>|me|none` (staff-sales.md)
+  - `POST` records the signed-in user as `taken_by`; a table move onto a free table copies the source's `taken_by` (staff-sales.md)
 - `GET /api/v1/orders/<id>/`
 - `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1; modifiers validated per `modifiers.md`)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)

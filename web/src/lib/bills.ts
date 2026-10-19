@@ -10,6 +10,7 @@ import type { LineModifier } from "./lineModifiers";
 import { formatCurrency } from "./money";
 import type { LineDiscountFields } from "./pos/types";
 import { isProvisionalNumber } from "./receipt";
+import type { StaffRef } from "./staffRef";
 
 export type ApiFn = <T>(
   path: string,
@@ -33,7 +34,14 @@ export type BillLine = LineDiscountFields & {
   packing_amount?: string;
 };
 
-export type BillPayment = { id: string; method: string; amount: string; reference: string };
+export type BillPayment = {
+  id: string;
+  method: string;
+  amount: string;
+  reference: string;
+  /** Who recorded the payment (staff-sales.md). null = not recorded; missing on an older API. */
+  received_by?: StaffRef | null;
+};
 
 export type Bill = {
   id: string;
@@ -58,6 +66,8 @@ export type Bill = {
   /** Parcel bill packing (packing-charge.md). Missing on an older API → 0. */
   packing_applied?: boolean;
   packing_charge_amount?: string;
+  /** Who took the order this bill came from (staff-sales.md). null = not recorded; missing on an older API. */
+  taken_by?: StaffRef | null;
   closed_at: string | null;
   created_at: string;
   lines: BillLine[];
@@ -203,6 +213,8 @@ export type BillFilters = {
   status?: BillStatus | "";
   from?: string;
   to?: string;
+  /** Waiter filter (staff-sales.md): a staff id, "me" or "none" (not recorded); "" = everyone. */
+  taken_by?: string;
   limit?: number;
   offset?: number;
 };
@@ -223,6 +235,7 @@ export function listBills(api: ApiFn, f: BillFilters): Promise<Bill[]> {
   if (f.status) p.set("status", f.status);
   if (f.from) p.set("from", f.from);
   if (f.to) p.set("to", f.to);
+  if (f.taken_by?.trim()) p.set("taken_by", f.taken_by.trim());
   p.set("limit", String(f.limit ?? 30));
   if (f.offset) p.set("offset", String(f.offset));
   return api<Bill[]>(`/billing/invoices/?${p.toString()}`);

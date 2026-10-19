@@ -35,6 +35,7 @@ from apps.core.billing_permissions import bill_permission_denied_response
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.core.staff_attribution import acting_staff
 from apps.sync.idempotency import idempotent
 
 
@@ -84,9 +85,10 @@ def invoices(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        # Bill history: ?status=&from=&to=&q=&branch=&limit=&offset= (billing.md)
+        # Bill history: ?status=&from=&to=&q=&branch=&taken_by=&limit=&offset= (billing.md,
+        # staff-sales.md)
         try:
-            qs, page = selectors.search_invoices(tenant, request.query_params)
+            qs, page = selectors.search_invoices(tenant, request.query_params, request=request)
         except ValueError as exc:
             return Response(
                 error_envelope(code="validation_error", message=str(exc), request_id=rid),
@@ -107,7 +109,9 @@ def invoices(request):
 
     ser = InvoiceCreateSerializer(data=request.data)
     ser.is_valid(raise_exception=True)
-    inv = create_invoice(tenant=tenant, **ser.validated_data)
+    inv = create_invoice(
+        tenant=tenant, taken_by=acting_staff(request), **ser.validated_data  # staff-sales.md
+    )
     inv = selectors.get_invoice(tenant, inv.id)
     return Response(
         envelope(data=InvoiceSerializer(inv).data, request_id=rid),
@@ -225,7 +229,9 @@ def add_payment(request, invoice_id):
     if not data.get("idempotency_key"):
         data["idempotency_key"] = (request.headers.get("Idempotency-Key") or "").strip()[:64]
     try:
-        payment = record_payment(tenant=tenant, invoice=inv, **data)
+        payment = record_payment(
+            tenant=tenant, invoice=inv, received_by=acting_staff(request), **data  # staff-sales.md
+        )
     except (InvoiceNotOpen, IdempotencyConflict) as exc:
         return conflict_response(exc, rid)
     except ValueError as exc:

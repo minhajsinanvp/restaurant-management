@@ -3,6 +3,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
+from apps.core.serializers import StaffRefSerializer
 
 
 class InvoiceLineSerializer(serializers.ModelSerializer):
@@ -42,9 +43,12 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
 
 
 class PaymentSerializer(serializers.ModelSerializer):
+    # staff-sales.md: who took the money (StaffRef | null).
+    received_by = StaffRefSerializer(read_only=True, allow_null=True)
+
     class Meta:
         model = Payment
-        fields = ("id", "method", "amount", "reference", "recorded_at")
+        fields = ("id", "method", "amount", "reference", "recorded_at", "received_by")
         read_only_fields = fields
 
 
@@ -65,6 +69,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
     service_charge_applied = serializers.SerializerMethodField()
     service_charge_label = serializers.SerializerMethodField()
     is_no_charge = serializers.SerializerMethodField()
+    # staff-sales.md: whose sale (StaffRef | null); selectors select_related it.
+    taken_by = StaffRefSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = Invoice
@@ -113,6 +119,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "amount_due",
             "notes",
             "closed_at",
+            "taken_by",  # staff-sales.md
             "lines",
             "payments",
             "created_at",

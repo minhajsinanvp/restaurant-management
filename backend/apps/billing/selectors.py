@@ -2,24 +2,30 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from apps.billing.models import Invoice
+from django.db.models import Prefetch
+
+from apps.billing.models import Invoice, Payment
 from apps.core.models import Tenant
 
 
+def with_invoice_relations(qs):
+    """Everything ``InvoiceSerializer`` reads without N+1: the shop (tax display), lines,
+    payments and who took the bill / each payment (staff-sales.md)."""
+    return qs.select_related("tenant", "taken_by").prefetch_related(
+        "lines",
+        Prefetch("payments", queryset=Payment.objects.select_related("received_by")),
+    )
+
+
 def list_invoices(tenant: Tenant, *, status: str | None = None):
-    qs = Invoice.objects.for_tenant(tenant).prefetch_related("lines", "payments")
+    qs = with_invoice_relations(Invoice.objects.for_tenant(tenant))
     if status:
         qs = qs.filter(status=status)
     return qs
 
 
 def get_invoice(tenant: Tenant, invoice_id: UUID) -> Invoice | None:
-    return (
-        Invoice.objects.for_tenant(tenant)
-        .prefetch_related("lines", "payments")
-        .filter(pk=invoice_id)
-        .first()
-    )
+    return with_invoice_relations(Invoice.objects.for_tenant(tenant)).filter(pk=invoice_id).first()
 
 
 def invoice_is_no_charge(invoice: Invoice) -> bool:
@@ -49,13 +55,14 @@ def _parse_int(raw, *, default: int, name: str) -> int:
     return value
 
 
-def search_invoices(tenant: Tenant, params) -> tuple[list[Invoice], dict]:
+def search_invoices(tenant: Tenant, params, *, request=None) -> tuple[list[Invoice], dict]:
     """
     Bill history (billing.md): newest first by ``closed_at`` (else ``created_at``).
 
     ``status`` (one or comma list of open/closed/void), ``from`` / ``to`` (YYYY-MM-DD in
     shop timezone, inclusive), ``q`` (number or buyer name/phone/GSTIN), ``branch``
-    (branch id), ``limit`` (default 50, max 200), ``offset``. Returns (rows, page meta).
+    (branch id), ``taken_by`` (staff id, ``me`` = the ``request`` user, or ``none``;
+    staff-sales.md), ``limit`` (default 50, max 200), ``offset``. Returns (rows, page meta).
     """
     from datetime import date, datetime, time
     from zoneinfo import ZoneInfo
@@ -63,10 +70,10 @@ def search_invoices(tenant: Tenant, params) -> tuple[list[Invoice], dict]:
     from django.db.models import Q
     from django.db.models.functions import Coalesce
 
-    qs = (
-        Invoice.objects.for_tenant(tenant)
-        .annotate(doc_at=Coalesce("closed_at", "created_at"))
-        .prefetch_related("lines", "payments")
+    from apps.core.staff_attribution import filter_taken_by, parse_taken_by
+
+    qs = with_invoice_relations(
+        Invoice.objects.for_tenant(tenant).annotate(doc_at=Coalesce("closed_at", "created_at"))
     )
     raw_status = (params.get("status") or "").strip()
     if raw_status:
@@ -105,6 +112,8 @@ def search_invoices(tenant: Tenant, params) -> tuple[list[Invoice], dict]:
             qs = qs.filter(branch_id=UUID(branch_id))
         except ValueError:
             raise ValueError("branch must be a branch id")
+
+    qs = filter_taken_by(qs, parse_taken_by(params.get("taken_by"), request=request))
 
     limit = min(
         _parse_int(params.get("limit"), default=HISTORY_DEFAULT_LIMIT, name="limit")

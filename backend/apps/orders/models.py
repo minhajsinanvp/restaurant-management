@@ -75,6 +75,16 @@ class Order(TenantAwareModel):
         on_delete=models.SET_NULL,
         related_name="merged_orders",
     )
+    # Who took the order (staff-sales.md): the signed-in user on ``POST /orders/``; copied
+    # from the source when a table move opens a new ticket. Null = not recorded (older
+    # orders). Kept when the staff member is deactivated; SET_NULL only on a hard delete.
+    taken_by = models.ForeignKey(
+        "core.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="orders_taken",
+    )
 
     class Meta:
         ordering = ["-created_at"]

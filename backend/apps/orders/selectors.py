@@ -19,8 +19,8 @@ ACTIVE_ORDER_STATUSES = Order.ACTIVE_STATUSES
 
 def with_order_relations(qs):
     """Everything ``OrderSerializer`` reads, without N+1: table, merged-into number,
-    lines and linked tables (table-moves.md)."""
-    return qs.select_related("table", "merged_into").prefetch_related(
+    who took it (staff-sales.md), lines and linked tables (table-moves.md)."""
+    return qs.select_related("table", "merged_into", "taken_by").prefetch_related(
         "lines",
         Prefetch(
             "table_links",
@@ -37,12 +37,17 @@ def list_orders(
     active: bool | None = None,
     branch: Branch | None = None,
     token: int | None = None,
+    taken_by: UUID | str | None = None,
 ):
     """``token``: that token on the current business date (takeaway-tokens.md), active
     orders only, in ``branch`` (the request branch). An order shifted onto a table keeps
-    its number, so it is still found (its ``token_label`` is "")."""
+    its number, so it is still found (its ``token_label`` is ""). ``taken_by``: a parsed
+    ``?taken_by=`` (``staff_attribution.parse_taken_by``; staff-sales.md)."""
+    from apps.core.staff_attribution import filter_taken_by
+
     qs = with_order_relations(Order.objects.for_tenant(tenant))
     qs = scope_to_branch(qs, branch)
+    qs = filter_taken_by(qs, taken_by)
     if status:
         qs = qs.filter(status=status)
     if no_table is True:

@@ -66,3 +66,15 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_has_manager_pin(self, obj) -> bool:
         return bool(obj.manager_pin)
+
+
+class StaffRefSerializer(serializers.ModelSerializer):
+    """``StaffRef {id, username, role}`` (staff-sales.md) — who took an order / bill /
+    payment. ``username`` is the shop-facing handle (``login_name``), as in ``UserSerializer``."""
+
+    username = serializers.CharField(source="login_name", read_only=True)
+
+    class Meta:
+        model = User
+        fields = ("id", "username", "role")
+        read_only_fields = fields

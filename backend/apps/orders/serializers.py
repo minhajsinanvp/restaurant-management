@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from apps.core.serializers import StaffRefSerializer
 from apps.orders.models import Order, OrderLine
 
 
@@ -54,6 +55,8 @@ class OrderSerializer(serializers.ModelSerializer):
     merged_into_number = serializers.SerializerMethodField()
     # takeaway-tokens.md: "Token 23" while the order is takeaway, else "".
     token_label = serializers.CharField(read_only=True)
+    # staff-sales.md: StaffRef | null (select_related by ``with_order_relations``).
+    taken_by = StaffRefSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = Order
@@ -74,6 +77,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "client_uuid",
             "notes",
             "is_parcel",  # packing-charge.md
+            "taken_by",  # staff-sales.md
             "invoice",
             "lines",
             "created_at",

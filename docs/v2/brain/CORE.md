@@ -94,6 +94,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Kitchen notes: preset `catalog.KitchenNote` (≤ 30 chars, ≤ 40 active, optional category scope) at `/catalog/kitchen-notes/`; line `kitchen_note` normalised + cut at 80 (`orders.services.normalize_kitchen_note`), editable on pending lines via `POST /orders/lines/<id>/note/`; KOT / move slips carry it (agent 0.5.0 prints 80). Types `kitchen-notes.md`
 - Packing charge: `MenuItem.packing_charge` (per unit) on parcel orders (`Order.is_parcel`, default takeaway) when `Tenant.packing_charge_enabled`; `POST /orders/<id>/parcel/` (billing rights when an open bill re-prices); snapshot `InvoiceLine.packing_unit_charge`, added to line taxable after discounts/service (`tax_engine` `LineInput.packing`, `billing/packing.py`). Types `packing-charge.md`
 - Takeaway tokens: `Order.token_number` per (tenant, branch, business date) from `orders.TokenSequence` (`orders/tokens.py`, locked before the ORD number), wraps at `Tenant.token_max`, `tokens_enabled`; `token_label` hidden once on a table; `GET /orders/?token=N`; on KOT-family, move slips, KDS and receipts (agent 0.5.0). Types `takeaway-tokens.md`
+- Staff sales: `Order.taken_by` / `Invoice.taken_by` / `Payment.received_by` (nullable FK → `core.User`, SET_NULL) set from the signed-in member (`core/staff_attribution.acting_staff`); bill from order snapshots the order's taker, a table move onto a free table copies it, replays never change it; `StaffRef {id, username, role}` on Order / Invoice / Payment; `?taken_by=<uuid>|me|none` on `GET /orders/` and bill history. Types `staff-sales.md`
 
 ## Tables
 
@@ -147,6 +148,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - App: `apps.reporting` — `GET /api/v1/reporting/day/` (`?date=` or `?from=&to=` + `?branch=all|<id|code>`)
 - Types: `docs/v2/types/reporting.md` (v2: branch scope, tips, voids, shifts)
 - Scope explicit via `branch=` — does **not** use `X-Branch-Id`
+- Staff sales: `GET /reporting/staff/` (`Cap.REPORTING_READ`, day-report params; rows per person + "not recorded", totals reconcile with `day/`) and `GET /reporting/staff/me/` (`Cap.ORDERS_READ`, today, own row) — `reporting/staff_sales.py`, grouped aggregates only. Types `staff-sales.md`
 - Admin UI `/reports` — branch picker, from/to, presets, tips/voids/shifts panels, CSV
 
 ## Receipt preview

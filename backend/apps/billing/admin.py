@@ -20,6 +20,7 @@ class InvoiceLineInline(admin.TabularInline):
 class PaymentInline(admin.TabularInline):
     model = Payment
     extra = 0
+    raw_id_fields = ("received_by",)  # no all-shops user dropdown
 
 
 @admin.register(Invoice)
@@ -27,6 +28,7 @@ class InvoiceAdmin(admin.ModelAdmin):
     list_display = ("number", "status", "total", "currency_code", "tenant", "closed_at")
     list_filter = ("status",)
     search_fields = ("number",)
+    raw_id_fields = ("taken_by",)
     inlines = [InvoiceLineInline, PaymentInline]
 
 
@@ -34,3 +36,4 @@ class InvoiceAdmin(admin.ModelAdmin):
 class PaymentAdmin(admin.ModelAdmin):
     list_display = ("invoice", "method", "amount", "reference", "recorded_at", "tenant")
     list_filter = ("method",)
+    raw_id_fields = ("received_by",)

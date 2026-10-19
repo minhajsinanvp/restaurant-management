@@ -2262,3 +2262,13 @@
   .printer-map-footer { justify-content: stretch; }
   .printer-map-footer > .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Admin → Reports → Staff (docs/v2/types/staff-sales.md): wide table scrolls inside its region. */
+.admin-shell .admin-workbench .admin-staff-table { min-width: 880px; }
+.admin-shell .admin-workbench .admin-staff-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin-staff-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.admin-staff-sub { display: block; margin-top: .15rem; color: #5f7064; font-size: .74rem; font-weight: 400; }
+.admin-staff-role { text-transform: capitalize; }
+.admin-staff-role .admin-status { margin-left: .2rem; text-transform: none; }
+.admin-staff-unrecorded .admin-staff-name { font-style: italic; font-weight: 500; color: #5f7064; }
+.admin-shell .admin-workbench .admin-staff-table tfoot td { font-weight: 600; border-top: 2px solid var(--line); border-bottom: 0; background: #f5f7f2; }

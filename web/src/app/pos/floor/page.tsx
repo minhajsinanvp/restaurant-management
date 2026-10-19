@@ -23,10 +23,22 @@ import {
   type OpenedTicket,
 } from "@/lib/pos/offline/openedTickets";
 import { getPendingTable, listPendingTableIds } from "@/lib/pos/offline/pendingTables";
+import {
+  indexOrders,
+  loadFloorView,
+  mineFloorRows,
+  mineTakeaways,
+  myDayText,
+  saveFloorView,
+  splitActiveOrders,
+  type FloorView,
+} from "@/lib/pos/floorView";
 import { floorJoin } from "@/lib/pos/tableMoves";
 import { shopUsesTokens, shownToken, tokenBadgeText, tokenTileParts } from "@/lib/pos/tokens";
 import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
 import { staffLabel } from "@/lib/staffLabel";
+import { anyHasTakenBy, staffRefName } from "@/lib/staffRef";
+import type { MyDayReport } from "@/lib/admin/staffSales";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
@@ -42,6 +54,9 @@ import { usePolling } from "@/lib/ui/usePolling";
 /** Floor refresh while visible; paused while the tab is hidden, refreshed on return. */
 const FLOOR_POLL_MS = 8000;
 
+/** "My day" chip refresh (staff-sales.md); also reloads each time the floor opens. */
+const MY_DAY_POLL_MS = 60000;
+
 type BranchRow = {
   id: string;
   code: string;
@@ -56,6 +71,18 @@ export default function FloorPage() {
   const [loaded, setLoaded] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [takeaways, setTakeaways] = useState<Order[]>([]);
+  /** Active dine-in orders: who took each table's order (staff-sales.md). */
+  const [tableOrders, setTableOrders] = useState<Order[]>([]);
+  /** Mine / All switch, remembered per device. */
+  const [floorView, setFloorView] = useState<FloorView>("all");
+  const [myDay, setMyDay] = useState<MyDayReport | null>(null);
+  /** `/reporting/staff/me/` missing (older API) or refused: stop asking. */
+  const [myDayOff, setMyDayOff] = useState(false);
+  /**
+   * The API records who took orders (some order carried `taken_by`, or "my day" loaded).
+   * Sticky, so the switch doesn't vanish when the last open order closes. Older API: never set.
+   */
+  const [recordsWaiter, setRecordsWaiter] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -154,10 +181,11 @@ export default function FloorPage() {
         setBranchIdState(saved || "");
       }
 
-      const [floor, menu, openTakeaways, meShift, resList] = await Promise.all([
+      // All active orders in one call: takeaways (no table) + who took each table's order.
+      const [floor, menu, activeOrders, meShift, resList] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
         api<MenuItem[]>("/catalog/items/"),
-        api<Order[]>("/orders/?no_table=1&active=1"),
+        api<Order[]>("/orders/?active=1"),
         api<{ id: string } | null>("/shifts/me/").catch(() => null),
         api<
           {
@@ -185,7 +213,10 @@ export default function FloorPage() {
         })),
       );
       setRows(floor);
-      setTakeaways(openTakeaways);
+      const split = splitActiveOrders(activeOrders);
+      setTakeaways(split.takeaways);
+      setTableOrders(split.tableOrders);
+      if (anyHasTakenBy(activeOrders)) setRecordsWaiter(true);
       setLoaded(true);
       await saveCache(menu, floor);
       setError(null);
@@ -226,6 +257,32 @@ export default function FloorPage() {
     intervalMs: FLOOR_POLL_MS,
     enabled: session.ready && !!session.token && !moduleDenied,
   });
+
+  const loadMyDay = useCallback(async () => {
+    try {
+      const day = await api<MyDayReport>("/reporting/staff/me/");
+      setMyDay(day?.row ? day : null);
+      if (day?.row) setRecordsWaiter(true);
+    } catch (err) {
+      // Hidden on any error; an older API (404) or a refusal (403) is not asked again.
+      setMyDay(null);
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) setMyDayOff(true);
+    }
+  }, []);
+
+  usePolling(loadMyDay, {
+    intervalMs: MY_DAY_POLL_MS,
+    enabled: session.ready && !!session.token && !moduleDenied && !myDayOff,
+  });
+
+  useEffect(() => {
+    setFloorView(loadFloorView());
+  }, []);
+
+  function chooseFloorView(next: FloorView) {
+    setFloorView(next);
+    saveFloorView(next);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -408,6 +465,18 @@ export default function FloorPage() {
     !moduleDenied,
   );
 
+  const userId = session.user?.id ?? null;
+  const tableOrdersById = useMemo(() => indexOrders(tableOrders), [tableOrders]);
+  // Older API (no `taken_by`, no "my day"): no switch, no filtering, no waiter names.
+  const mineOnly = recordsWaiter && floorView === "mine" && !!userId;
+  const shownRows = mineOnly ? mineFloorRows(rows, tableOrdersById, userId, pendingIds) : rows;
+  const shownTakeaways = mineOnly ? mineTakeaways(takeaways, userId) : takeaways;
+
+  function tableWaiter(row: FloorRow): string | null {
+    if (!row.current_order_id) return null;
+    return staffRefName(tableOrdersById.get(row.current_order_id)?.taken_by);
+  }
+
   function displayStatus(row: FloorRow): string {
     if (pendingIds.has(row.table.id)) return "pending";
     return row.table.status;
@@ -545,17 +614,46 @@ export default function FloorPage() {
         </div>
       </header>
       <main className="main">
-        <h1
-          style={{
-            fontFamily: "var(--font-display), sans-serif",
-            letterSpacing: "0.04em",
-            marginTop: 0,
-          }}
-        >
-          Floor
-        </h1>
-        <p className="muted" style={{ marginTop: "-0.4rem" }}>
-          Tap free table or start takeaway. Reserved tables need Seated first (hold ±15 min).
+        <div className="floor-head">
+          <h1
+            style={{
+              fontFamily: "var(--font-display), sans-serif",
+              letterSpacing: "0.04em",
+              margin: 0,
+            }}
+          >
+            Floor
+          </h1>
+          {myDay ? (
+            <span className="floor-myday" title="Orders you took today · sales on their bills">
+              My day: {myDayText(myDay)}
+            </span>
+          ) : null}
+          {recordsWaiter && userId ? (
+            <div className="floor-view" role="group" aria-label="Show tables and takeaways">
+              <button
+                type="button"
+                className={`floor-view__btn${floorView === "mine" ? " is-active" : ""}`}
+                aria-pressed={floorView === "mine"}
+                onClick={() => chooseFloorView("mine")}
+              >
+                Mine
+              </button>
+              <button
+                type="button"
+                className={`floor-view__btn${floorView === "all" ? " is-active" : ""}`}
+                aria-pressed={floorView === "all"}
+                onClick={() => chooseFloorView("all")}
+              >
+                All
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <p className="muted" style={{ marginTop: "0.35rem" }}>
+          {mineOnly
+            ? "Showing your tables and takeaways, plus free tables to seat new guests."
+            : "Tap free table or start takeaway. Reserved tables need Seated first (hold ±15 min)."}
         </p>
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>
@@ -618,6 +716,9 @@ export default function FloorPage() {
                 lookup={(token) => api<Order[]>(`/orders/?token=${token}`)}
               />
             ) : null}
+            {mineOnly && shownTakeaways.length === 0 && pendingTakeawayKeys.length === 0 ? (
+              <p className="muted">None of the open takeaways are yours. Switch to All to see them.</p>
+            ) : null}
             <div className="floor-grid">
               {pendingTakeawayKeys.map((key) => (
                 <div
@@ -632,9 +733,10 @@ export default function FloorPage() {
                   <div className="status">pending</div>
                 </div>
               ))}
-              {takeaways.map((o) => {
+              {shownTakeaways.map((o) => {
                 // Lead with the token ("#23 · ORD-0091"); the label stays ("Takeaway", "Parcel · Ali").
                 const lead = tokenTileParts(o);
+                const waiter = staffRefName(o.taken_by);
                 return (
                   <button
                     key={o.id}
@@ -657,6 +759,7 @@ export default function FloorPage() {
                         <div className="muted">{o.number}</div>
                       </>
                     )}
+                    {waiter ? <div className="tile-waiter">Waiter: {waiter}</div> : null}
                     <div className="status">{o.status}</div>
                   </button>
                 );
@@ -683,9 +786,11 @@ export default function FloorPage() {
             <p className="muted">
               No tables set up yet. Start a takeaway, or ask a manager to add tables in Admin → Tables.
             </p>
+          ) : mineOnly && shownRows.length === 0 ? (
+            <p className="muted">No tables of yours and no free tables. Switch to All to see the rest.</p>
           ) : null}
           <div className="floor-grid">
-            {rows.map((row) => {
+            {shownRows.map((row) => {
               const status = displayStatus(row);
               const isPending = status === "pending";
               const hold = holdForTable(row.table.code);
@@ -695,6 +800,7 @@ export default function FloorPage() {
                 holdStillActive(hold);
               // Joined by a merge: primary and linked tables open the same ticket.
               const join = floorJoin(row);
+              const waiter = tableWaiter(row);
               return (
                 <button
                   key={row.table.id}
@@ -732,6 +838,7 @@ export default function FloorPage() {
                   {isPending ? (
                     <div style={{ fontWeight: 600 }}>Queued offline</div>
                   ) : null}
+                  {waiter ? <div className="tile-waiter">Waiter: {waiter}</div> : null}
                   <div className="status">{status}</div>
                 </button>
               );

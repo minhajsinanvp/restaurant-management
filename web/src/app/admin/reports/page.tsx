@@ -7,12 +7,19 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import {
   formatMoney,
   reportPeriodLabel,
   type DayReport,
 } from "@/lib/admin/dayReport";
+import {
+  fetchStaffSales,
+  staffReportMatches,
+  staffSalesCsvRows,
+  type StaffSalesReport,
+} from "@/lib/admin/staffSales";
 import { addDaysYmd } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
@@ -29,7 +36,8 @@ function csvEscape(value: string | number): string {
   return s;
 }
 
-function dayReportToCsv(report: DayReport): string {
+/** Day report CSV; the staff table is appended when it covers the same period and branch. */
+function dayReportToCsv(report: DayReport, staff: StaffSalesReport | null = null): string {
   const branchLabel =
     report.branch_scope === "branch" && report.branch
       ? `${report.branch.code} (${report.branch.name})`
@@ -69,11 +77,14 @@ function dayReportToCsv(report: DayReport): string {
       [item.name, item.quantity, item.revenue].map(csvEscape).join(","),
     ),
   ];
+  if (staff && staffReportMatches(staff, report)) {
+    lines.push("", ...staffSalesCsvRows(staff).map((row) => row.map(csvEscape).join(",")));
+  }
   return lines.join("\n") + "\n";
 }
 
-function downloadDayCsv(report: DayReport) {
-  const blob = new Blob([dayReportToCsv(report)], {
+function downloadDayCsv(report: DayReport, staff: StaffSalesReport | null) {
+  const blob = new Blob([dayReportToCsv(report, staff)], {
     type: "text/csv;charset=utf-8",
   });
   const url = URL.createObjectURL(blob);
@@ -105,6 +116,10 @@ export default function ReportsPage() {
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Staff panel (staff-sales.md): hidden on an older API that has no `/reporting/staff/`. */
+  const [staffReport, setStaffReport] = useState<StaffSalesReport | null>(null);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffMissing, setStaffMissing] = useState(false);
 
   const load = useCallback(
     async (from?: string, to?: string, branch: string = "all") => {
@@ -121,10 +136,31 @@ export default function ReportsPage() {
           params.set("to", to);
         }
         params.set("branch", branch || "all");
-        const data = await api<DayReport>(`/reporting/day/?${params.toString()}`);
+        const query = params.toString();
+        // Same period / branch for both; a staff-report failure never hides the day report.
+        const [data, staff] = await Promise.all([
+          api<DayReport>(`/reporting/day/?${query}`),
+          fetchStaffSales(api, query).then(
+            (r) => ({ report: r, err: null }),
+            (err: unknown) => ({ report: null, err }),
+          ),
+        ]);
         setReport(data);
         setDateFrom(data.date_from);
         setDateTo(data.date_to);
+        setStaffReport(staff.report);
+        if (staff.err instanceof ApiError && staff.err.status === 404) {
+          setStaffMissing(true);
+          setStaffError(null);
+        } else if (staff.err) {
+          setStaffMissing(false);
+          setStaffError(
+            staff.err instanceof ApiError ? staff.err.message : "Could not load staff sales",
+          );
+        } else {
+          setStaffMissing(false);
+          setStaffError(null);
+        }
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.replace("/admin/login");
@@ -285,7 +321,7 @@ export default function ReportsPage() {
               type="button"
               className="btn btn-primary"
               disabled={busy || !report}
-              onClick={() => report && downloadDayCsv(report)}
+              onClick={() => report && downloadDayCsv(report, staffReport)}
               icon="download"
               label="Download CSV"
             />
@@ -442,6 +478,10 @@ export default function ReportsPage() {
               </div>
             )}
           </section>
+
+          {staffMissing ? null : (
+            <StaffSalesPanel report={staffReport} loading={busy} error={staffError} />
+          )}
         </>
       ) : null}
     </AdminShell>

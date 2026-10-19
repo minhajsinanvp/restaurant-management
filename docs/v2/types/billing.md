@@ -37,6 +37,7 @@ Invoice {
   reprint_count: int
   notes: string
   closed_at: datetime | null
+  taken_by: StaffRef | null   # whose sale (staff-sales.md): the order's taker, or the signed-in user on a direct bill
   created_at / updated_at
 }
 ```
@@ -147,6 +148,7 @@ Payment {
   amount: Decimal
   reference: string           # UPI ref / last4 — optional
   recorded_at: datetime
+  received_by: StaffRef | null   # who took the money (staff-sales.md); a replayed key keeps the original
 }
 ```
 
@@ -190,6 +192,7 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
 - `from` / `to`: `YYYY-MM-DD` in the shop timezone, applied to `closed_at`, or to `created_at` for bills that aren't closed.
 - `q`: matches the number or the buyer's name, phone or GSTIN.
 - `branch`: a branch id.
+- `taken_by`: a staff id, `me` or `none` (not recorded) — see **staff-sales.md**. A bad value → 400 `validation_error`.
 - Results are newest first.
 - `limit` defaults to 50 (max 200).
 - `data` is still a list. Paging info is in `meta {count, limit, offset, next_offset}`.

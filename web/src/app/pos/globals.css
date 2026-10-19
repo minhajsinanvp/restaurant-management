@@ -2923,3 +2923,78 @@ button {
     animation: none;
   }
 }
+
+/* ---- Floor: Mine / All switch, "My day" chip, waiter on tiles (docs/v2/types/staff-sales.md § UI) ---- */
+.floor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.floor-myday {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(61, 154, 132, 0.55);
+  background: rgba(61, 154, 132, 0.16);
+  color: var(--paper);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.floor-view {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.floor-view__btn {
+  min-height: var(--tap);
+  min-width: 4.5rem;
+  padding: 0.45rem 1rem;
+  border-radius: 3px;
+  border: 1px solid rgba(243, 236, 218, 0.4);
+  background: transparent;
+  color: var(--paper);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  touch-action: manipulation;
+}
+
+.floor-view__btn.is-active {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+}
+
+.floor-view__btn:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+/* "Waiter: anu" on an occupied table / takeaway tile. */
+.table-tile .tile-waiter {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--mint);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .floor-myday {
+    white-space: normal;
+  }
+
+  .floor-view {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .floor-view__btn {
+    flex: 1 1 0;
+  }
+}

@@ -20,7 +20,7 @@ from apps.billing.line_discounts import (
 )
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem, MenuItemVariant
-from apps.core.models import Branch, Tenant
+from apps.core.models import Branch, Tenant, User
 from apps.inventory.services import assert_menu_qty_available, deduct_for_menu_sale
 
 TWOPLACES = Decimal("0.01")
@@ -208,12 +208,17 @@ def create_invoice(
     client_uuid: UUID | None = None,
     branch: Branch | None = None,
     packing_applied: bool = False,
+    taken_by: User | None = None,
 ) -> Invoice:
     """Open bill. ``packing_applied`` (packing-charge.md) is set by order billing from
     ``order.is_parcel AND tenant.packing_charge_enabled``; a direct bill never charges it.
-    ``prices_include_tax`` is copied from the shop switch (tax-profile.md)."""
+    ``prices_include_tax`` is copied from the shop switch (tax-profile.md). ``taken_by``
+    (staff-sales.md): the order's taker, or the signed-in user on a direct bill; a
+    ``client_uuid`` replay returns the existing bill unchanged."""
     from apps.core.branch_services import ensure_default_branch
+    from apps.core.staff_attribution import staff_for_tenant
 
+    taken_by = staff_for_tenant(tenant, taken_by)
     if client_uuid:
         existing = Invoice.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
         if existing:
@@ -237,6 +242,7 @@ def create_invoice(
         status=Invoice.Status.OPEN,
         packing_applied=bool(packing_applied),
         prices_include_tax=bool(tenant.prices_include_tax),
+        taken_by=taken_by,
     )
 
 
@@ -520,17 +526,21 @@ def record_payment(
     amount: Decimal,
     reference: str = "",
     idempotency_key: str = "",
+    received_by: User | None = None,
 ) -> Payment:
     """
     Lock the invoice row, then re-check status and amount due inside the lock.
-    A repeated ``idempotency_key`` returns the original payment (``payment.replayed``).
+    A repeated ``idempotency_key`` returns the original payment (``payment.replayed``),
+    keeping its original ``received_by`` (staff-sales.md).
     """
     from django.db import IntegrityError
 
     from apps.billing.locking import IdempotencyConflict, assert_open, lock_invoice
+    from apps.core.staff_attribution import staff_for_tenant
 
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
+    received_by = staff_for_tenant(tenant, received_by)
     key = (idempotency_key or "").strip()[:64]
     invoice = lock_invoice(tenant, invoice.pk)
     if key:
@@ -561,6 +571,7 @@ def record_payment(
                 amount=amount,
                 reference=reference or "",
                 idempotency_key=key,
+                received_by=received_by,
             )
     except IntegrityError:
         if not key:
