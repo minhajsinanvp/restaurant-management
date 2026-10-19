@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { TableRow } from "@/lib/admin/types";
@@ -138,7 +137,7 @@ export default function TablesPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       {dialog}
       <section className="panel">
         <div className="admin-panel-head">
@@ -288,6 +287,6 @@ export default function TablesPage() {
           </div>
         </form>
       </AdminDrawer>
-    </AdminShell>
+    </>
   );
 }

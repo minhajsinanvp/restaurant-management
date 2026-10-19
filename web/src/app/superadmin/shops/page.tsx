@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { presetLabel } from "@/lib/admin/planModules";
 import { opsApi, shopHost, type OpsShop } from "@/lib/admin/opsShops";
@@ -30,7 +29,7 @@ export default function OpsShopsPage() {
   }, [load]);
 
   return (
-    <OpsShell>
+    <>
       <section className="panel">
         <div className="admin-panel-head">
           <h2>Shop directory</h2>
@@ -113,6 +112,6 @@ export default function OpsShopsPage() {
           </div>
         )}
       </section>
-    </OpsShell>
+    </>
   );
 }

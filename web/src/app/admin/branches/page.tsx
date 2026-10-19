@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setBranchId } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -228,7 +227,7 @@ export default function BranchesPage() {
   }
 
   return (
-    <AdminShell>
+    <>
 
       <p className="muted">
         Same login for every shop. Tap <strong>Use</strong> to work that outlet
@@ -464,6 +463,6 @@ export default function BranchesPage() {
         </form>
       </AdminDrawer>
 
-    </AdminShell>
+    </>
   );
 }

@@ -26,8 +26,15 @@ export function withoutSetupLink<T extends { links: { href: string }[] }>(groups
 // Finished stays finished for this page load, so later pages skip the request.
 const finishedShops = new Set<string>();
 
-/** `null` until known (or when the request fails); callers hide "Setup" unless `false`. */
-export function useSetupFinished(enabled: boolean, slug: string | null): boolean | null {
+/**
+ * `null` until known (or when the request fails); callers hide "Setup" unless `false`.
+ * A new `refreshKey` (the pathname, from the persistent shell) re-checks until finished.
+ */
+export function useSetupFinished(
+  enabled: boolean,
+  slug: string | null,
+  refreshKey?: string,
+): boolean | null {
   const cacheKey = slug || "";
   const [finished, setFinished] = useState<boolean | null>(() =>
     finishedShops.has(cacheKey) ? true : null,
@@ -53,7 +60,7 @@ export function useSetupFinished(enabled: boolean, slug: string | null): boolean
     return () => {
       cancelled = true;
     };
-  }, [enabled, cacheKey]);
+  }, [enabled, cacheKey, refreshKey]);
 
   return finished;
 }

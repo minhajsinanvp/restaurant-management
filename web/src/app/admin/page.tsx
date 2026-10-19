@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { ShopDashboard } from "@/components/admin/ShopDashboard";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -86,19 +85,19 @@ export default function AdminHomePage() {
   // While redirecting after setup, avoid flashing checklist.
   if (status && (status.all_required_done || status.dismissed)) {
     return (
-      <AdminShell>
+      <>
         <ShopDashboard
           trial={{
             trial_status: status.trial_status,
             days_left: status.days_left,
           }}
         />
-      </AdminShell>
+      </>
     );
   }
 
   return (
-    <AdminShell>
+    <>
       {error ? <div className="error">{error}</div> : null}
 
       {!status ? (
@@ -209,6 +208,6 @@ export default function AdminHomePage() {
           ) : null}
         </>
       )}
-    </AdminShell>
+    </>
   );
 }

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { presetLabel } from "@/lib/admin/planModules";
 import { opsApi, type OpsEnquiry, type OpsShop } from "@/lib/admin/opsShops";
@@ -40,7 +39,7 @@ export default function OpsOverviewPage() {
   ).length;
 
   return (
-    <OpsShell>
+    <>
       <p className="muted">
         Create shops, set plan modules, and keep trials and print tokens in one place.
       </p>
@@ -175,6 +174,6 @@ export default function OpsOverviewPage() {
           </div>
         )}
       </section>
-    </OpsShell>
+    </>
   );
 }

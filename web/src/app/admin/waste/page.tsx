@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -148,7 +147,7 @@ export default function WastePage() {
   const currency = meta.currency_code || selected?.currency_code || tenantCurrency();
 
   return (
-    <AdminShell>
+    <>
 
       <p className="muted">
         Log expired / spoiled / prep / plate waste · stock drops · cost from unit cost.
@@ -314,6 +313,6 @@ export default function WastePage() {
           </form>
       </AdminDrawer>
 
-    </AdminShell>
+    </>
   );
 }

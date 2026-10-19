@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { AdminThumb } from "@/components/admin/AdminThumb";
 import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsField";
@@ -642,7 +641,7 @@ export default function MenuPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       {dialog}
       {error ? <div className="error">{error}</div> : null}
       <AdminTabs
@@ -1467,6 +1466,6 @@ export default function MenuPage() {
           </div>
         </form>
       </AdminDrawer>
-    </AdminShell>
+    </>
   );
 }

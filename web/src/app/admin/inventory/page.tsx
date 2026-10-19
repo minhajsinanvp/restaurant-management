@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
@@ -279,7 +278,7 @@ export default function InventoryPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       {dialog}
       {error ? <div className="error">{error}</div> : null}
       {notice ? <p className="muted">{notice}</p> : null}
@@ -773,6 +772,6 @@ export default function InventoryPage() {
           </div>
         </form>
       </AdminDrawer>
-    </AdminShell>
+    </>
   );
 }

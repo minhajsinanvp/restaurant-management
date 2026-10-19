@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { ManagerPinSettings } from "@/components/ManagerPinSettings";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setSession } from "@/lib/admin/session";
@@ -61,7 +60,7 @@ export default function AccountPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       <section className="panel admin-settings-section">
         <h2>Password & security</h2>
         <p className="muted">
@@ -130,6 +129,6 @@ export default function AccountPage() {
         role={session.user?.role}
         className="panel admin-settings-section"
       />
-    </AdminShell>
+    </>
   );
 }

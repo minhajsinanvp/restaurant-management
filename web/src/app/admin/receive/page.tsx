@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -270,7 +269,7 @@ export default function ReceivePage() {
     }));
 
   return (
-    <AdminShell>
+    <>
 
       <p className="muted">
         Log vendor delivery for the working branch. Optional: pick an open PO to
@@ -643,6 +642,6 @@ export default function ReceivePage() {
           </div>
         ) : null}
       </AdminDrawer>
-    </AdminShell>
+    </>
   );
 }

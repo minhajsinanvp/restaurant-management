@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
@@ -182,7 +181,7 @@ export default function SuppliersPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       {dialog}
 
       <p className="muted">
@@ -395,6 +394,6 @@ export default function SuppliersPage() {
           </form>
       </AdminDrawer>
 
-    </AdminShell>
+    </>
   );
 }

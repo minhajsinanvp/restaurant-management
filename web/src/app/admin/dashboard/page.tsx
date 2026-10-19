@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { AdminShell } from "@/components/admin/AdminShell";
 import { ShopDashboard } from "@/components/admin/ShopDashboard";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -51,8 +50,8 @@ export default function AdminDashboardPage() {
   }, [gate, router, session.ready, session.token]);
 
   return (
-    <AdminShell>
+    <>
       <ShopDashboard trial={trial} />
-    </AdminShell>
+    </>
   );
 }

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
@@ -130,7 +129,7 @@ export default function TaxPage() {
   }
 
   return (
-    <AdminShell>
+    <>
 
       <p className="muted">
         India GST: pick one slab as <strong>shop default</strong> (e.g. 5%). Billing uses
@@ -263,6 +262,6 @@ export default function TaxPage() {
           </form>
       </AdminDrawer>
 
-    </AdminShell>
+    </>
   );
 }

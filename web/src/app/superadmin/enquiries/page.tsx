@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
 import {
@@ -59,7 +58,7 @@ export default function OpsEnquiriesPage() {
   }
 
   return (
-    <OpsShell>
+    <>
       <section className="panel">
         <div className="admin-panel-head">
           <h2>Shop enquiries</h2>
@@ -154,6 +153,6 @@ export default function OpsEnquiriesPage() {
           </div>
         )}
       </section>
-    </OpsShell>
+    </>
   );
 }

@@ -1,14 +1,9 @@
-import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace, push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/admin/printer",
-}));
-// The shell (nav, plan gates, session menus) is not under test here.
-vi.mock("@/components/admin/AdminShell", () => ({
-  AdminShell: ({ children }: { children: ReactNode }) => createElement("main", null, children),
 }));
 
 import PrinterPage from "@/app/admin/printer/page";

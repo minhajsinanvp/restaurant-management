@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { staffLabel } from "@/lib/staffLabel";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -181,7 +180,7 @@ export default function StaffPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       <section className="panel" style={{ marginBottom: "1rem" }}>
         <div className="admin-panel-head">
           <h2>POS permissions</h2>
@@ -421,6 +420,6 @@ export default function StaffPage() {
               </div>
             </form>
       </AdminDrawer>
-    </AdminShell>
+    </>
   );
 }

@@ -7,7 +7,6 @@ import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { OpsShell } from "@/components/admin/OpsShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
 import { opsApi, opsPrinterLine, type OpsShop } from "@/lib/admin/opsShops";
@@ -100,7 +99,7 @@ export default function SuperadminPrinterPage() {
   }
 
   return (
-    <OpsShell>
+    <>
       {dialog}
       <section className="panel">
         <div className="admin-panel-head">
@@ -286,7 +285,7 @@ export default function SuperadminPrinterPage() {
           </>
         ) : null}
       </AdminDrawer>
-    </OpsShell>
+    </>
   );
 }
 

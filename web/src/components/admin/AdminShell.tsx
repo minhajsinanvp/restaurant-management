@@ -160,7 +160,7 @@ const opsPageDescriptions: Record<string, string> = {
   "/superadmin/printer": "Each shop’s print apps at a glance, and their print tokens.",
 };
 
-/** Survives AdminShell remounts (each page wraps its own shell). */
+/** Survives AdminShell remounts (sign-in, print slips and back). */
 let persistedNavScrollTop = 0;
 
 const SIDEBAR_COLLAPSED_KEY = "meelmate.admin.sidebarCollapsed";
@@ -232,14 +232,17 @@ export function AdminShell({
   const [navTip, setNavTip] = useState<NavTip | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLDivElement>(null);
+  // The shell lives in the layout and stays mounted, so refresh per page.
   const tenantFeatures = useTenantFeatures(
     !isOps && sessionReady && !!sessionToken,
+    pathname,
   );
 
   // "Setup" (the checklist at /admin) only while setup is unfinished (onboarding.md § UI).
   const setupFinished = useSetupFinished(
     !isOps && sessionReady && !!sessionToken,
     adminSession.slug,
+    pathname,
   );
 
   const featureList = tenantFeatures.features;
@@ -312,8 +315,8 @@ export function AdminShell({
     if (!navCollapsed) setNavTip(null);
   }, [navCollapsed]);
 
-  // The shell remounts on every page and shows "Loading…" first, so the nav
-  // only exists once the session + features are ready — restore then too.
+  // The shell shows "Loading…" first after it mounts, so the nav only exists
+  // once the session + features are ready — restore then too.
   const navMounted =
     sessionReady && !!sessionToken && (isOps || tenantFeatures.ready);
 

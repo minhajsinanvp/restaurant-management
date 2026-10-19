@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime, todayYmd } from "@/lib/datetime";
@@ -65,7 +64,7 @@ export default function ShiftsPage() {
   }, [load, router, session.ready, session.token]);
 
   return (
-    <AdminShell>
+    <>
 
       <p className="muted">Who is on duty now · closed shifts today.</p>
       {error ? <div className="error">{error}</div> : null}
@@ -124,6 +123,6 @@ export default function ShiftsPage() {
           </ul>
         )}
       </section>
-    </AdminShell>
+    </>
   );
 }

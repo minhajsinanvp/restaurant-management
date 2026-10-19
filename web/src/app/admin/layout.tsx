@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { WorkbenchLayout } from "@/components/admin/WorkbenchLayout";
 import { brand } from "@/lib/admin/brand";
 
 import "@fontsource/fraunces/500.css";
@@ -20,5 +21,9 @@ export const metadata: Metadata = {
 export default function SectionLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  return <div className="admin-shell">{children}</div>;
+  return (
+    <div className="admin-shell">
+      <WorkbenchLayout mode="admin">{children}</WorkbenchLayout>
+    </div>
+  );
 }

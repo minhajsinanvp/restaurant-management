@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { AdminShell } from "@/components/admin/AdminShell";
 import { BillHistory } from "@/components/bills/BillHistory";
 import { api } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -18,8 +17,8 @@ export default function AdminBillsPage() {
   }, [router, session.ready, session.token]);
 
   return (
-    <AdminShell>
+    <>
       {session.ready && session.token ? <BillHistory api={api} surface="admin" /> : null}
-    </AdminShell>
+    </>
   );
 }

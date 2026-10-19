@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import {
@@ -203,7 +202,7 @@ export default function ReportsPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       <section className="panel">
         <div
           style={{
@@ -484,6 +483,6 @@ export default function ReportsPage() {
           )}
         </>
       ) : null}
-    </AdminShell>
+    </>
   );
 }

@@ -4,7 +4,6 @@ import { FormEvent, Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
-import { OpsShell } from "@/components/admin/OpsShell";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
@@ -237,10 +236,10 @@ function NewShopForm() {
 
 export default function OpsNewShopPage() {
   return (
-    <OpsShell>
+    <>
       <Suspense fallback={<p className="muted">Loading…</p>}>
         <NewShopForm />
       </Suspense>
-    </OpsShell>
+    </>
   );
 }

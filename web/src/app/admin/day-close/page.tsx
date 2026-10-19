@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { DayReportView } from "@/components/dayclose/DayReportView";
 import { apiEnvelope, api, ApiError } from "@/lib/admin/api";
 import { formatBusinessDate, formatDateTime } from "@/lib/datetime";
@@ -66,7 +65,7 @@ export default function DayClosePage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <AdminShell>
+    <>
       <section className="panel admin-settings-section">
         <h2>Day close</h2>
         <p className="muted">
@@ -158,6 +157,6 @@ export default function DayClosePage() {
           </section>
         ) : null}
       </div>
-    </AdminShell>
+    </>
   );
 }

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { apiEnvelope, api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -135,7 +134,7 @@ export default function AuditLogPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <AdminShell>
+    <>
       <section className="panel admin-settings-section">
         <h2>Audit log</h2>
         <p className="muted">
@@ -232,6 +231,6 @@ export default function AuditLogPage() {
           </div>
         ) : null}
       </section>
-    </AdminShell>
+    </>
   );
 }

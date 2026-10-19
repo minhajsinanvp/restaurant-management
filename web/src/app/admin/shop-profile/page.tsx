@@ -4,7 +4,6 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { CounterTokensPanel } from "@/components/admin/CounterTokensPanel";
 import { PublicPagePanel } from "@/components/admin/PublicPagePanel";
 import { TaxPricingPanel } from "@/components/admin/TaxPricingPanel";
@@ -237,7 +236,7 @@ export default function ShopProfilePage() {
   };
 
   return (
-    <AdminShell>
+    <>
       <p className="muted">
         These details print on every bill. Indian law (GST Rule 46 and FSSAI) needs your
         legal name, address, GSTIN and FSSAI licence number on each bill (no GSTIN if the
@@ -457,6 +456,6 @@ export default function ShopProfilePage() {
           onSaved={(page) => setSettings((prev) => (prev ? { ...prev, public_page: page } : prev))}
         />
       ) : null}
-    </AdminShell>
+    </>
   );
 }

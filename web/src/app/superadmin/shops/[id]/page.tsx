@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminTabs } from "@/components/admin/AdminTabs";
-import { OpsShell } from "@/components/admin/OpsShell";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
@@ -409,15 +408,15 @@ export default function OpsShopDetailPage() {
 
   if (!shop && !error) {
     return (
-      <OpsShell>
+      <>
         <p className="muted">Loading shop…</p>
-      </OpsShell>
+      </>
     );
   }
 
   if (!shop) {
     return (
-      <OpsShell>
+      <>
         <div className="error">{error || "Shop not found"}</div>
         <AdminAction
           type="button"
@@ -427,7 +426,7 @@ export default function OpsShopDetailPage() {
           showLabel
           onClick={() => router.push("/superadmin/shops")}
         />
-      </OpsShell>
+      </>
     );
   }
 
@@ -452,7 +451,7 @@ export default function OpsShopDetailPage() {
   const loginUrl = shopLoginUrl(shop.slug, shop);
 
   return (
-    <OpsShell>
+    <>
       {dialog}
       {error ? <div className="error">{error}</div> : null}
       {copyNote ? <p className="muted">{copyNote}</p> : null}
@@ -847,6 +846,6 @@ export default function OpsShopDetailPage() {
           ) : null}
         </section>
       )}
-    </OpsShell>
+    </>
   );
 }

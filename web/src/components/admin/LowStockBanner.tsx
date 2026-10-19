@@ -2,6 +2,7 @@
 
 import { AdminActionLink } from "./AdminAction";
 import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -13,6 +14,7 @@ type LowStockSummary = {
 
 export function LowStockBanner() {
   const session = useAdminSession();
+  const pathname = usePathname();
   const [summary, setSummary] = useState<LowStockSummary | null>(null);
 
   const load = useCallback(async () => {
@@ -32,10 +34,12 @@ export function LowStockBanner() {
     }
   }, [session.token]);
 
+  // The shell stays mounted across pages, so re-check on each navigation
+  // (e.g. after receiving stock) — the last summary stays until the new one lands.
   useEffect(() => {
     if (!session.ready) return;
     void load();
-  }, [load, session.ready]);
+  }, [load, session.ready, pathname]);
 
   if (!summary || summary.count <= 0) return null;
 

@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -171,7 +170,7 @@ export default function ReservationsPage() {
   const done = rows.filter((r) => r.status !== "booked");
 
   return (
-    <AdminShell>
+    <>
 
       <p className="muted">
         Book guests · hold window ±15 min around start · Seat frees table for POS ·
@@ -418,6 +417,6 @@ export default function ReservationsPage() {
           </form>
       </AdminDrawer>
 
-    </AdminShell>
+    </>
   );
 }

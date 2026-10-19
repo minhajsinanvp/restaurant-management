@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { api, ApiError } from "@/lib/admin/api";
 import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
 import { formatDateTime } from "@/lib/datetime";
@@ -151,7 +150,7 @@ export default function PrinterPage() {
   const rows = tab === "failed" ? failedRows : printed;
 
   return (
-    <AdminShell>
+    <>
       {error ? (
         <div className="error" role="alert">
           {error}
@@ -335,6 +334,6 @@ export default function PrinterPage() {
           </ul>
         )}
       </section>
-    </AdminShell>
+    </>
   );
 }

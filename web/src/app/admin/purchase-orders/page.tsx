@@ -7,7 +7,6 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
@@ -282,7 +281,7 @@ export default function PurchaseOrdersPage() {
   }
 
   return (
-    <AdminShell>
+    <>
       {dialog}
 
       <p className="muted">
@@ -653,6 +652,6 @@ export default function PurchaseOrdersPage() {
           </div>
         ) : null}
       </AdminDrawer>
-    </AdminShell>
+    </>
   );
 }
