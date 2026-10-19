@@ -106,6 +106,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "tax_profile_id",
             "tax_rate",
             "is_active",
+            "is_available",  # false = not available right now (item-availability.md)
             "sort_order",
             "image_url",
             "print_station",  # read-only (KOT item override; print-jobs.md § Printer map)
@@ -211,7 +212,35 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+    is_available = serializers.BooleanField(required=False)
     packing_charge = _packing_charge_field()
+
+
+ITEM_AVAILABILITY_MAX_IDS = 500
+
+
+class ItemAvailabilitySerializer(serializers.Serializer):
+    """Bulk available / not available — item-availability.md § Bulk. Exactly one scope."""
+
+    is_available = serializers.BooleanField()
+    item_ids = serializers.ListField(
+        child=serializers.UUIDField(),
+        required=False,
+        min_length=1,
+        max_length=ITEM_AVAILABILITY_MAX_IDS,
+    )
+    category_id = serializers.UUIDField(required=False)
+    all = serializers.BooleanField(required=False)
+
+    def validate(self, attrs):
+        scopes = [k for k in ("item_ids", "category_id") if k in attrs]
+        if attrs.get("all"):
+            scopes.append("all")
+        if len(scopes) != 1:
+            raise serializers.ValidationError(
+                "Send exactly one of item_ids, category_id or all."
+            )
+        return attrs
 
 
 class MenuItemImageUploadSerializer(serializers.Serializer):

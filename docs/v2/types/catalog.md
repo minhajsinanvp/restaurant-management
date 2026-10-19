@@ -44,7 +44,8 @@ MenuItem {
   currency_code: string     # ISO 4217, default tenant currency
   is_veg: bool | null       # India-friendly; null = unset
   tax_profile_id: UUID | null  # null → tenant default TaxProfile
-  is_active: bool
+  is_active: bool           # false = removed from the menu (soft delete)
+  is_available: bool        # false = not available right now (still listed) — item-availability.md
   sort_order: int
   image_url: string | null  # absolute URL when set; optional dish photo
   print_station: string     # station code override ("" = use the category's) — print-jobs.md
@@ -93,7 +94,8 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional
 - `POST /api/v1/catalog/items/` — create (auth + tenant)
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
-- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / …
+- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / is_available / …
+- `POST /api/v1/catalog/items/availability/` — bulk available / not available (item-availability.md)
 - `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)
 - `POST /api/v1/catalog/items/<id>/image/` — multipart field `image` (auth); replaces prior file
 - `DELETE /api/v1/catalog/items/<id>/image/` — clear image (auth)
@@ -113,6 +115,7 @@ Inactive variants omitted from item list payloads. Re-adding same name reactivat
 - Modifiers / add-ons: see `modifiers.md` (items gain `modifier_groups` + `modifier_group_ids`)
 - Preset kitchen notes: see `kitchen-notes.md` (`/catalog/kitchen-notes/`)
 - Item `packing_charge` (per unit, parcel orders): see `packing-charge.md`
+- Available / not available (`is_available`, bulk toggle): see `item-availability.md`
 - Bundled default images for every menu item (upload or future seed pack)
 - Object storage (S3) for media — filesystem OK for local/staging
 - Hard delete / purge inactive

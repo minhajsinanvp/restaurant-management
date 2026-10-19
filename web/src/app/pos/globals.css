@@ -620,6 +620,24 @@ button {
   cursor: not-allowed;
 }
 
+/* Not available (item-availability.md § POS): readable label, not just a faded tile. */
+.menu-tile.is-unavailable {
+  opacity: 1;
+  background: #f4f1ea;
+  border-style: dashed;
+  color: #6b6d64;
+}
+.menu-tile.is-unavailable .menu-tile__img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.menu-tile__meta.menu-tile__unavailable {
+  color: var(--chili-deep);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.78rem;
+}
+
 .menu-tile__img {
   display: block;
   grid-column: 2;

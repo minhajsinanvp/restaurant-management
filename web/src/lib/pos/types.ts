@@ -50,6 +50,8 @@ export type MenuItem = {
   base_price: string;
   currency_code: string;
   is_veg: boolean | null;
+  /** false = not available (sold out, no stock, not today…): shown, not addable (item-availability.md). Missing (old cache) → available. */
+  is_available?: boolean;
   image_url?: string | null;
   variants: { id: string; name: string; price: string }[];
   /** Active groups with ≥1 active option. Missing on an older API or cached menu → treat as []. */

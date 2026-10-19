@@ -262,6 +262,9 @@ def update_menu_item(
     if "is_active" in fields:
         item.is_active = fields["is_active"]
         update_fields.append("is_active")
+    if "is_available" in fields:
+        item.is_available = fields["is_available"]
+        update_fields.append("is_available")
     if "print_station" in fields:
         item.print_station = (fields["print_station"] or "").strip()[:32]
         update_fields.append("print_station")
@@ -274,6 +277,38 @@ def update_menu_item(
 
 def deactivate_menu_item(*, tenant: Tenant, item: MenuItem) -> MenuItem:
     return update_menu_item(tenant=tenant, item=item, fields={"is_active": False})
+
+
+def set_items_availability(
+    *,
+    tenant: Tenant,
+    is_available: bool,
+    item_ids: list | None = None,
+    category: Category | None = None,
+    all_items: bool = False,
+) -> tuple[list, list]:
+    """Mark active items available / not available in bulk (item-availability.md § Bulk).
+
+    Scope is ``item_ids``, ``category`` or ``all_items`` (exactly one). Returns
+    ``(scope_ids, changed_ids)``; rows already in the wanted state are not touched.
+    """
+    qs = MenuItem.objects.for_tenant(tenant).filter(is_active=True)
+    if item_ids is not None:
+        qs = qs.filter(pk__in=item_ids)
+    elif category is not None:
+        if category.tenant_id != tenant.id:
+            raise ValueError("Category belongs to another tenant")
+        qs = qs.filter(category=category)
+    elif not all_items:
+        raise ValueError("No availability scope")
+    scope_ids = list(qs.values_list("id", flat=True))
+    changed_ids = list(qs.exclude(is_available=is_available).values_list("id", flat=True))
+    if changed_ids:
+        # .update() skips auto_now, so bump updated_at by hand.
+        MenuItem.objects.for_tenant(tenant).filter(pk__in=changed_ids).update(
+            is_available=is_available, updated_at=timezone.now()
+        )
+    return scope_ids, changed_ids
 
 
 def add_variant(

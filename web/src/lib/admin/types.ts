@@ -32,6 +32,8 @@ export type MenuItem = {
   tax_profile_id?: string | null;
   tax_rate?: string;
   is_active: boolean;
+  /** false = not available right now (sold out, no stock, not today…), still on the menu (item-availability.md). Missing → available. */
+  is_available?: boolean;
   image_url?: string | null;
   variants: MenuItemVariant[];
   /**

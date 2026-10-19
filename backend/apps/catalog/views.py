@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
@@ -29,6 +30,7 @@ from apps.catalog.serializers import (
     CategoryImageUploadSerializer,
     CategorySerializer,
     CategoryUpdateSerializer,
+    ItemAvailabilitySerializer,
     MenuItemCreateSerializer,
     MenuItemImageUploadSerializer,
     MenuItemSerializer,
@@ -57,6 +59,7 @@ from apps.catalog.services import (
     deactivate_menu_item,
     deactivate_variant,
     set_category_image,
+    set_items_availability,
     set_menu_item_image,
     update_category,
     update_menu_item,
@@ -69,8 +72,11 @@ from apps.core.roles import Cap
 
 # Audited on update (price changes need before/after — docs/v2/types/audit.md).
 _ITEM_AUDIT_FIELDS = (
-    "name", "base_price", "packing_charge", "is_active", "tax_profile_id", "category_id",
+    "name", "base_price", "packing_charge", "is_active", "is_available", "tax_profile_id",
+    "category_id",
 )
+# Bulk availability audit keeps at most this many changed ids (item-availability.md § Bulk).
+_AVAILABILITY_AUDIT_MAX_IDS = 200
 _VARIANT_AUDIT_FIELDS = ("name", "price", "is_active")
 # Modifier changes are audited like item price changes (modifiers.md, audit.md).
 _MOD_GROUP_AUDIT_FIELDS = ("name", "min_select", "max_select", "is_active", "sort_order")
@@ -376,7 +382,8 @@ def menu_item_detail(request, item_id):
                 status=status.HTTP_404_NOT_FOUND,
             )
     for key in (
-        "name", "base_price", "description", "is_veg", "sort_order", "is_active", "packing_charge",
+        "name", "base_price", "description", "is_veg", "sort_order", "is_active", "is_available",
+        "packing_charge",
     ):
         if key in data:
             fields[key] = data[key]
@@ -412,6 +419,91 @@ def menu_item_detail(request, item_id):
     )
     item = selectors.get_menu_item(tenant, item_id)
     return Response(envelope(data=_item_data(item, request), request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.CATALOG_WRITE)])
+def menu_items_availability(request):
+    """Bulk available / not available — docs/v2/types/item-availability.md § Bulk."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    ser = ItemAvailabilitySerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    is_available = data["is_available"]
+
+    category = None
+    item_ids = None
+    if "category_id" in data:
+        category = selectors.get_category(tenant, data["category_id"])
+        if category is None:
+            return Response(
+                error_envelope(code="not_found", message="Category not found", request_id=rid),
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        scope = "category"
+    elif "item_ids" in data:
+        item_ids = list(dict.fromkeys(data["item_ids"]))
+        scope = "items"
+    else:
+        scope = "all"
+
+    with transaction.atomic():
+        scope_ids, changed_ids = set_items_availability(
+            tenant=tenant,
+            is_available=is_available,
+            item_ids=item_ids,
+            category=category,
+            all_items=scope == "all",
+        )
+        if item_ids is not None and len(scope_ids) != len(item_ids):
+            # Unknown / other shop / removed id: fail the whole call (no partial update).
+            transaction.set_rollback(True)
+            found = {str(i) for i in scope_ids}
+            missing = [str(i) for i in item_ids if str(i) not in found]
+            return Response(
+                error_envelope(
+                    code="not_found",
+                    message=f"{len(missing)} menu item(s) not found",
+                    details={"item_ids": missing},
+                    request_id=rid,
+                ),
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if changed_ids:
+            payload = {
+                "is_available": is_available,
+                "scope": scope,
+                "updated": len(changed_ids),
+                "item_ids": [str(i) for i in changed_ids[:_AVAILABILITY_AUDIT_MAX_IDS]],
+            }
+            if category is not None:
+                payload["category_id"] = str(category.id)
+            audit_request(
+                request,
+                action="catalog.item.availability",
+                object_type="MenuItem",
+                object_id=str(changed_ids[0]) if len(changed_ids) == 1 else "",
+                payload=payload,
+            )
+
+    return Response(
+        envelope(
+            data={
+                "is_available": is_available,
+                "item_ids": [str(i) for i in scope_ids],
+                "changed_ids": [str(i) for i in changed_ids],
+                "updated": len(changed_ids),
+            },
+            request_id=rid,
+        )
+    )
 
 
 @api_view(["POST", "DELETE"])

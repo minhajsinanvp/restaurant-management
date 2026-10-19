@@ -82,6 +82,10 @@ class MenuItem(TenantAwareModel):
         related_name="menu_items",
     )
     is_active = models.BooleanField(default=True)
+    # Not available right now (sold out, no stock, not today…): still on the menu, but POS
+    # can't add it (item-availability.md).
+    # Separate from is_active (= removed). db_default: pre-migration code keeps inserting.
+    is_available = models.BooleanField(default=True, db_default=True)
     sort_order = models.PositiveIntegerField(default=0)
     image = models.ImageField(
         upload_to=menu_item_image_upload_to,

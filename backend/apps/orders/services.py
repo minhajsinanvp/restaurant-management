@@ -24,6 +24,24 @@ from apps.tables.models import Table
 from apps.tables.services import occupy_table, release_order_tables_if_idle
 
 
+class ItemUnavailableError(ValueError):
+    """Item is not available or removed → 400 ``item_unavailable`` (item-availability.md)."""
+
+    def __init__(self, menu_item: MenuItem):
+        self.menu_item_id = menu_item.id
+        if not menu_item.is_active:
+            message = f"{menu_item.name} is no longer on the menu."
+        else:
+            message = f"{menu_item.name} is not available right now."
+        super().__init__(message)
+
+
+def assert_item_orderable(menu_item: MenuItem) -> None:
+    """New adds / qty increases only; lines already on an order stay billable."""
+    if not (menu_item.is_active and menu_item.is_available):
+        raise ItemUnavailableError(menu_item)
+
+
 def _next_order_number(tenant: Tenant) -> str:
     agg = Order.objects.for_tenant(tenant).aggregate(n=Max("number"))
     last = agg["n"]
@@ -183,6 +201,7 @@ def add_order_line(
         raise ValueError("Cannot add lines to this order")
     if menu_item.tenant_id != tenant.id:
         raise ValueError("Menu item tenant mismatch")
+    assert_item_orderable(menu_item)
     if variant and variant.item_id != menu_item.id:
         raise ValueError("Variant does not belong to menu item")
 
@@ -560,6 +579,8 @@ def set_line_quantity(
         raise ValueError("quantity must be > 0")
     if qty == line.quantity:
         return line
+    if qty > line.quantity:
+        assert_item_orderable(line.menu_item)
 
     needs_approval = line_qty_change_needs_approval(line, qty)
     reason = (reason or "").strip()

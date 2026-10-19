@@ -32,6 +32,7 @@ from apps.orders.serializers import (
 )
 from apps.orders.services import (
     ParcelBillForbidden,
+    ItemUnavailableError,
     add_order_line,
     cancel_order,
     create_invoice_from_order,
@@ -84,6 +85,19 @@ def _require_auth(request, rid):
             status=status.HTTP_401_UNAUTHORIZED,
         )
     return None
+
+
+def _item_unavailable(exc: ItemUnavailableError, rid):
+    """Not available / removed item — item-availability.md § Ordering guard."""
+    return Response(
+        error_envelope(
+            code="item_unavailable",
+            message=str(exc),
+            details={"menu_item_id": str(exc.menu_item_id)},
+            request_id=rid,
+        ),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 @api_view(["GET", "POST"])
@@ -273,6 +287,8 @@ def add_line(request, order_id):
             error_envelope(code="not_found", message="Menu item/variant not found", request_id=rid),
             status=status.HTTP_404_NOT_FOUND,
         )
+    except ItemUnavailableError as exc:
+        return _item_unavailable(exc, rid)
     except ModifierSelectionError as exc:
         # modifiers.md: 400 validation_error, message names the group.
         return Response(
@@ -552,6 +568,8 @@ def line_quantity(request, line_id):
             approved_by=approver,
             request_id=rid or "",
         )
+    except ItemUnavailableError as exc:
+        return _item_unavailable(exc, rid)
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),

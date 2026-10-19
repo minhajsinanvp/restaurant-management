@@ -1754,6 +1754,81 @@
   overflow: hidden;
 }
 
+/* Menu → Items: available / not available (docs/v2/types/item-availability.md § Admin UI). */
+.admin-availability-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  margin-bottom: .5rem;
+}
+.admin-availability-bar .admin-filter-bar { margin-bottom: 0; }
+.admin-availability-chips,
+.admin-availability-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.admin-availability-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: .3rem .6rem;
+  border-radius: 10px;
+  border: 1px dashed #dfe6dc;
+}
+.admin-availability-selection.has-selection {
+  border-style: solid;
+  border-color: #cf8054;
+  background: #fffaf6;
+}
+.admin-availability-check {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #1d3d30;
+  margin-right: auto;
+}
+.admin-availability-check input,
+.admin-menu-select {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: #2f6b52;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.admin-availability-note { min-height: 1.3em; margin: .35rem 0 .5rem; }
+.admin-menu-card-grid .admin-entity-card-top .admin-menu-select { align-self: flex-start; }
+.admin-menu-card-grid .admin-entity-card-top .admin-status { margin-left: auto; }
+.admin-entity-card.is-unavailable .admin-menu-item-thumb { filter: grayscale(1); opacity: .6; }
+.admin-entity-card.is-unavailable .admin-entity-card-title { color: #7a5a4f; }
+.admin-availability-row {
+  display: flex;
+  align-items: center;
+  margin-top: -.35rem;
+}
+.admin-workbench .admin-availability-switch {
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+}
+/* Knob sits on the track here (the label is taller than the track, unlike Plan modules). */
+.admin-workbench .admin-availability-switch .plan-module-switch-track { position: relative; flex-shrink: 0; }
+.admin-workbench .admin-availability-switch .plan-module-switch-thumb { top: 2px; left: 2px; }
+.admin-availability-switch-label {
+  font-size: .8rem;
+  font-weight: 600;
+  color: #2f6b52;
+}
+.admin-entity-card.is-unavailable .admin-availability-switch-label { color: #a0523f; }
+
 .admin-variant-library {
   margin: 0 0 1.25rem;
   padding: 1rem;

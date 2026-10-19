@@ -14,10 +14,18 @@ import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsFi
 import { KitchenNotesPanel } from "@/components/admin/KitchenNotesPanel";
 import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
+import { setItemsAvailability, type AvailabilityScope } from "@/lib/admin/itemAvailability";
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
+import {
+  applyAvailability,
+  availabilityCounts,
+  isUnavailable,
+  matchesAvailability,
+  type AvailabilityFilter,
+} from "@/lib/menuAvailability";
 import { currencySymbol, formatCurrency } from "@/lib/money";
 import {
   hasPacking,
@@ -35,6 +43,16 @@ const DEFAULT_VARIANT_NAMES = ["Half", "Full", "Quarter", "Regular", "Small", "L
 const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
 
 type MenuTab = "items" | "categories" | "variants" | "modifiers" | "notes";
+
+const AVAILABILITY_FILTERS: { id: AvailabilityFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "available", label: "Available" },
+  { id: "unavailable", label: "Not available" },
+];
+
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
 
 function loadStoredVariantNames(): string[] {
   if (typeof window === "undefined") return [];
@@ -121,10 +139,36 @@ export default function MenuPage() {
   const [customVariantNames, setCustomVariantNames] = useState<string[]>([]);
   const [newVariantLabel, setNewVariantLabel] = useState("");
   const [menuTab, setMenuTab] = useState<MenuTab>("items");
+  // Available / not available (item-availability.md § Admin UI). "all" or a category id.
+  const [itemCatFilter, setItemCatFilter] = useState("all");
+  const [itemStatusFilter, setItemStatusFilter] = useState<AvailabilityFilter>("all");
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
+  // Items with an availability save in flight (their switches wait; bulk buttons wait for all).
+  const [pendingAvailIds, setPendingAvailIds] = useState<Set<string>>(() => new Set());
+  const [availNote, setAvailNote] = useState<string | null>(null);
 
   useEffect(() => {
     setCustomVariantNames(loadStoredVariantNames());
   }, []);
+
+  const filterCategory = categories.find((c) => c.id === itemCatFilter) ?? null;
+  useEffect(() => {
+    // The filtered category was removed → back to the whole menu.
+    if (itemCatFilter !== "all" && categories.length > 0 && !filterCategory) setItemCatFilter("all");
+  }, [categories.length, filterCategory, itemCatFilter]);
+  const catItems = useMemo(
+    () => (filterCategory ? items.filter((i) => i.category === filterCategory.id) : items),
+    [filterCategory, items],
+  );
+  const visibleItems = useMemo(
+    () => catItems.filter((i) => matchesAvailability(i, itemStatusFilter)),
+    [catItems, itemStatusFilter],
+  );
+  const catCounts = useMemo(() => availabilityCounts(catItems), [catItems]);
+  const unavailableTotal = useMemo(() => availabilityCounts(items).unavailable, [items]);
+  const selectedVisible = visibleItems.filter((i) => selectedItemIds.has(i.id));
+  const allVisibleSelected = visibleItems.length > 0 && selectedVisible.length === visibleItems.length;
+  const availSaving = pendingAvailIds.size > 0;
 
   const usedVariantNames = useMemo(
     () => items.flatMap((item) => item.variants.map((v) => v.name)),
@@ -411,6 +455,91 @@ export default function MenuPage() {
     }
   }
 
+  /** Flip now, save, and roll back just these ids if the save fails. True when saved. */
+  async function changeAvailability(
+    isAvailable: boolean,
+    scope: AvailabilityScope,
+    ids: string[],
+    itemName?: string,
+  ): Promise<boolean> {
+    const before = new Map(items.filter((i) => ids.includes(i.id)).map((i) => [i.id, !isUnavailable(i)]));
+    setItems((prev) => applyAvailability(prev, ids, isAvailable));
+    setPendingAvailIds((prev) => new Set([...prev, ...ids]));
+    setError(null);
+    setAvailNote(null);
+    try {
+      const res = await setItemsAvailability(isAvailable, scope);
+      setItems((prev) => applyAvailability(prev, res.item_ids, isAvailable));
+      if (itemName) {
+        setAvailNote(isAvailable ? `${itemName} is available again.` : `${itemName} is not available now.`);
+      } else if (res.updated === 0) {
+        setAvailNote(`Already ${isAvailable ? "available" : "not available"} — nothing changed.`);
+      } else {
+        setAvailNote(`${plural(res.updated, "item")} marked ${isAvailable ? "available" : "not available"}.`);
+      }
+      return true;
+    } catch (err) {
+      setItems((prev) =>
+        prev.map((i) => (before.has(i.id) ? { ...i, is_available: before.get(i.id) } : i)),
+      );
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return false;
+      }
+      setError(err instanceof ApiError ? err.message : "Could not update availability");
+      return false;
+    } finally {
+      setPendingAvailIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  function toggleItemAvailable(item: MenuItem, isAvailable: boolean) {
+    void changeAvailability(isAvailable, { item_ids: [item.id] }, [item.id], item.name);
+  }
+
+  /** Whole menu, or the filtered category (the status filter only changes what is shown). */
+  async function markAllShown(isAvailable: boolean) {
+    const changing = catItems.filter((i) => isUnavailable(i) === isAvailable).length;
+    if (!isAvailable) {
+      const ok = await confirm({
+        title: filterCategory ? `Mark all of “${filterCategory.name}” not available?` : "Mark the whole menu not available?",
+        body: `${plural(changing, "item")} — the POS can't add them until you mark them available again.`,
+        confirmLabel: "Mark not available",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setSelectedItemIds(new Set());
+    await changeAvailability(
+      isAvailable,
+      filterCategory ? { category_id: filterCategory.id } : { all: true },
+      catItems.map((i) => i.id),
+    );
+  }
+
+  async function markSelected(isAvailable: boolean) {
+    const ids = selectedVisible.map((i) => i.id);
+    if (ids.length === 0) return;
+    if (await changeAvailability(isAvailable, { item_ids: ids }, ids)) setSelectedItemIds(new Set());
+  }
+
+  function toggleItemSelected(id: string) {
+    setSelectedItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllShown() {
+    setSelectedItemIds(allVisibleSelected ? new Set() : new Set(visibleItems.map((i) => i.id)));
+  }
+
   function resetVariantForm() {
     setEditingVariantId(null);
     setVariantName("");
@@ -598,6 +727,11 @@ export default function MenuPage() {
         <section className="panel admin-menu-items">
           <div className="admin-panel-head">
             <h2>Menu items</h2>
+            {unavailableTotal > 0 ? (
+              <span className="admin-status" data-status="off">
+                {unavailableTotal} not available
+              </span>
+            ) : null}
             {items.length > 0 ? (
               <AdminAction
                 type="button"
@@ -623,8 +757,126 @@ export default function MenuPage() {
               onAction={categories.length === 0 ? openAddCategory : openAddItem}
             />
           ) : (
+            <>
+            <div className="admin-availability-bar">
+              <div className="admin-filter-bar admin-availability-filters">
+                <select
+                  aria-label="Category"
+                  value={itemCatFilter}
+                  onChange={(e) => {
+                    setItemCatFilter(e.target.value);
+                    setSelectedItemIds(new Set());
+                  }}
+                >
+                  <option value="all">All categories</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="admin-availability-chips" role="group" aria-label="Show">
+                  {AVAILABILITY_FILTERS.map((f) => {
+                    const n =
+                      f.id === "all" ? catItems.length : f.id === "available" ? catCounts.available : catCounts.unavailable;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={itemStatusFilter === f.id ? "btn btn-primary" : "btn btn-ghost"}
+                        aria-pressed={itemStatusFilter === f.id}
+                        onClick={() => {
+                          setItemStatusFilter(f.id);
+                          setSelectedItemIds(new Set());
+                        }}
+                      >
+                        {f.label} ({n})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {canEditMenu ? (
+                <div className="admin-availability-actions">
+                  <AdminAction
+                    type="button"
+                    className="btn btn-danger"
+                    icon="block"
+                    label={filterCategory ? `Mark all ${filterCategory.name} not available` : "Mark all not available"}
+                    showLabel
+                    disabled={availSaving || catCounts.available === 0}
+                    onClick={() => void markAllShown(false)}
+                  />
+                  <AdminAction
+                    type="button"
+                    className="btn btn-secondary"
+                    icon="check"
+                    label={filterCategory ? `Mark all ${filterCategory.name} available` : "Mark all available"}
+                    showLabel
+                    disabled={availSaving || catCounts.unavailable === 0}
+                    onClick={() => void markAllShown(true)}
+                  />
+                </div>
+              ) : null}
+            </div>
+            {canEditMenu && visibleItems.length > 0 ? (
+              <div
+                className={`admin-availability-selection${selectedVisible.length > 0 ? " has-selection" : ""}`}
+                role="group"
+                aria-label="Selected items"
+              >
+                <label className="admin-availability-check">
+                  <input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllShown} />
+                  <span>{selectedVisible.length > 0 ? `${selectedVisible.length} selected` : "Select all shown"}</span>
+                </label>
+                {selectedVisible.length > 0 ? (
+                  <>
+                    <AdminAction
+                      type="button"
+                      className="btn btn-danger"
+                      icon="block"
+                      label="Not available"
+                      showLabel
+                      disabled={availSaving}
+                      onClick={() => void markSelected(false)}
+                    />
+                    <AdminAction
+                      type="button"
+                      className="btn btn-secondary"
+                      icon="check"
+                      label="Available"
+                      showLabel
+                      disabled={availSaving}
+                      onClick={() => void markSelected(true)}
+                    />
+                    <AdminAction
+                      type="button"
+                      className="btn btn-ghost"
+                      icon="close"
+                      label="Clear selection"
+                      onClick={() => setSelectedItemIds(new Set())}
+                    />
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+            <p className="muted admin-availability-note" role="status">
+              {availNote ?? ""}
+            </p>
+            {visibleItems.length === 0 ? (
+              <p className="muted">
+                {itemStatusFilter === "unavailable"
+                  ? "Everything here is available."
+                  : itemStatusFilter === "available"
+                    ? "Nothing here is available."
+                    : "No items in this category."}
+              </p>
+            ) : null}
             <div className="admin-card-grid admin-menu-card-grid" role="list" aria-label="Menu items">
-              {items.map((item) => {
+              {visibleItems.map((item) => {
+                const unavailable = isUnavailable(item);
+                const savingThis = pendingAvailIds.has(item.id);
+                const switchId = `avail-${item.id}`;
                 const priceLabel =
                   item.variants.length > 0
                     ? item.variants
@@ -634,10 +886,20 @@ export default function MenuPage() {
                 return (
                   <article
                     key={item.id}
-                    className={`admin-entity-card${editingItemId === item.id ? " is-editing" : ""}${variantItemId === item.id ? " is-selected" : ""}`}
+                    className={`admin-entity-card${editingItemId === item.id ? " is-editing" : ""}${variantItemId === item.id ? " is-selected" : ""}${unavailable ? " is-unavailable" : ""}`}
+                    data-status={unavailable ? "off" : undefined}
                     role="listitem"
                   >
                     <div className="admin-entity-card-top">
+                      {canEditMenu ? (
+                        <input
+                          type="checkbox"
+                          className="admin-menu-select"
+                          checked={selectedItemIds.has(item.id)}
+                          onChange={() => toggleItemSelected(item.id)}
+                          aria-label={`Select ${item.name}`}
+                        />
+                      ) : null}
                       <AdminThumb
                         src={item.image_url}
                         className="admin-menu-item-thumb"
@@ -647,9 +909,15 @@ export default function MenuPage() {
                           </span>
                         }
                       />
-                      <span className="admin-status" data-status={item.variants.length > 0 ? "reserved" : "active"}>
-                        {item.variants.length > 0 ? `${item.variants.length} variants` : "base price"}
-                      </span>
+                      {unavailable ? (
+                        <span className="admin-status" data-status="off">
+                          Not available
+                        </span>
+                      ) : (
+                        <span className="admin-status" data-status={item.variants.length > 0 ? "reserved" : "active"}>
+                          {item.variants.length > 0 ? `${item.variants.length} variants` : "base price"}
+                        </span>
+                      )}
                     </div>
                     <div className="admin-entity-card-body">
                       <strong className="admin-entity-card-title">{item.name}</strong>
@@ -666,6 +934,26 @@ export default function MenuPage() {
                           Asks: {item.modifier_groups.map((g) => g.name).join(", ")}
                         </span>
                       ) : null}
+                    </div>
+                    <div className="admin-availability-row">
+                      <label className="plan-module-switch admin-availability-switch" htmlFor={switchId}>
+                        <input
+                          id={switchId}
+                          type="checkbox"
+                          role="switch"
+                          checked={!unavailable}
+                          disabled={!canEditMenu || savingThis}
+                          aria-checked={!unavailable}
+                          aria-label={`${item.name} available`}
+                          onChange={(e) => toggleItemAvailable(item, e.target.checked)}
+                        />
+                        <span className="plan-module-switch-track" aria-hidden="true">
+                          <span className="plan-module-switch-thumb" />
+                        </span>
+                        <span className="admin-availability-switch-label" aria-hidden="true">
+                          {unavailable ? "Not available" : "Available"}
+                        </span>
+                      </label>
                     </div>
                     <div className="admin-entity-card-actions">
                       <AdminAction
@@ -702,6 +990,7 @@ export default function MenuPage() {
                 );
               })}
             </div>
+            </>
           )}
         </section>
         <section className="panel admin-menu-variants">

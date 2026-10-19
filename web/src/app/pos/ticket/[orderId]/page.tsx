@@ -24,6 +24,7 @@ import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMov
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
 import { TokenBadge } from "@/components/pos/TokenBadge";
 import { nameWithModifiers } from "@/lib/lineModifiers";
+import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import { addMoney, formatCurrency } from "@/lib/money";
 import { isOrderActive, isOrderClosed, isOrderMerged } from "@/lib/orderStatus";
 import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
@@ -500,6 +501,7 @@ export default function TicketPage() {
       }
       resetAddSheet();
     } catch (err) {
+      markUnavailableFrom(err);
       setError(err instanceof ApiError ? err.message : "Add failed");
     } finally {
       setBusy(false);
@@ -547,6 +549,7 @@ export default function TicketPage() {
       setOrder(result.data);
       setNote(null);
     } catch (err) {
+      markUnavailableFrom(err);
       setError(err instanceof ApiError ? err.message : "Qty update failed");
     } finally {
       setBusy(false);
@@ -590,8 +593,14 @@ export default function TicketPage() {
     }
   }
 
+  /** Server says not available / removed (item-availability.md): grey the tile instead of waiting for a reload. */
+  function markUnavailableFrom(err: unknown) {
+    const id = unavailableItemId(err);
+    if (id) setMenu((prev) => applyAvailability(prev, [id], false));
+  }
+
   function onTapAdd(item: MenuItem) {
-    if (!canAdd || busy) return;
+    if (!canAdd || busy || isUnavailable(item)) return;
     setError(null);
     setPickItem(item);
     if (item.variants.length > 1) {
@@ -1510,7 +1519,8 @@ export default function TicketPage() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                       e.preventDefault();
-                      if (filteredMenu.length > 0) onTapAdd(filteredMenu[0]);
+                      const first = filteredMenu.find((m) => !isUnavailable(m));
+                      if (first) onTapAdd(first);
                     } else if (e.key === "Escape" && menuQuery) {
                       e.preventDefault();
                       setMenuQuery("");
@@ -1548,24 +1558,31 @@ export default function TicketPage() {
               </p>
             ) : (
               <div className="menu-grid">
-                {filteredMenu.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="menu-tile"
-                    disabled={busy || !canAdd}
-                    onClick={() => onTapAdd(item)}
-                  >
-                    {/* No letter placeholder: a dish with no photo (or a broken one) is just name + price. */}
-                    <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
-                    <span className="menu-tile__name">{item.name}</span>
-                    <span className="menu-tile__meta">
-                      {item.variants.length > 1 ? "pick size · " : ""}
-                      {item.modifier_groups?.length ? "options · " : ""}
-                      {priceHint(item)}
-                    </span>
-                  </button>
-                ))}
+                {filteredMenu.map((item) => {
+                  const unavailable = isUnavailable(item);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`menu-tile${unavailable ? " is-unavailable" : ""}`}
+                      disabled={busy || !canAdd || unavailable}
+                      onClick={() => onTapAdd(item)}
+                    >
+                      {/* No letter placeholder: a dish with no photo (or a broken one) is just name + price. */}
+                      <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
+                      <span className="menu-tile__name">{item.name}</span>
+                      {unavailable ? (
+                        <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
+                      ) : (
+                        <span className="menu-tile__meta">
+                          {item.variants.length > 1 ? "pick size · " : ""}
+                          {item.modifier_groups?.length ? "options · " : ""}
+                          {priceHint(item)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </section>

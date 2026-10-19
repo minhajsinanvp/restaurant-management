@@ -15,6 +15,12 @@ urlpatterns = [
         name="catalog-category-image",
     ),
     path("items/", views.menu_items, name="catalog-items"),
+    # Bulk available / not available — docs/v2/types/item-availability.md
+    path(
+        "items/availability/",
+        views.menu_items_availability,
+        name="catalog-items-availability",
+    ),
     path("items/<uuid:item_id>/", views.menu_item_detail, name="catalog-item-detail"),
     path(
         "items/<uuid:item_id>/image/",

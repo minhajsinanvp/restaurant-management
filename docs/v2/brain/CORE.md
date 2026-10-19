@@ -51,6 +51,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Kerala/sample seed attaches bundled category PNGs from `apps/core/seed_assets/categories/`
 - Variants: POST under item; PATCH/DELETE `/catalog/variants/<id>/`; inactive hidden from lists
 - Modifiers: `ModifierGroup` / `ModifierOption` / `MenuItemModifierGroup` (`modifier_services.py`); `/catalog/modifier-groups/…`, `/modifier-options/<id>/`, `PUT /items/<id>/modifier-groups/`; items carry `modifier_groups` (POS: active, non-empty) + `modifier_group_ids` (every link, admin), prefetched. Types `modifiers.md`
+- Availability: `MenuItem.is_available` (false = "Not available" right now, still listed; separate from `is_active` = removed). Bulk `POST /catalog/items/availability/` (`item_ids` | `category_id` | `all`, managers, audited `catalog.item.availability`); `add_order_line` / qty increase refuse it with 400 `item_unavailable`. Admin → Menu switches + bulk bar; POS greys the tile. Types `item-availability.md`
 - Media: `MEDIA_ROOT` / `MEDIA_URL=/media/` (local FileSystemStorage; Django `serve()` for `/media/` even when `DEBUG=False` — staging until S3/Caddy)
 
 ## Inventory
