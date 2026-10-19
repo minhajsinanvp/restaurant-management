@@ -1199,3 +1199,13 @@ Asked: a shop has 2+ waiters with their own logins; filter orders by waiter, see
 - [DECISION] POS floor **Mine** shows my tables and takeaways **plus free tables** (seat new guests without leaving Mine); other waiters', reserved and blocked tables drop out. Floor now loads `GET /orders/?active=1` once and splits takeaways on the client.
 - [CODE_FACT] The invoice selector now `select_related`s the tenant: bill history ran one extra query per bill.
 - Out of this slice: reassigning an order to another waiter, waiter name on printed bill/KOT (agent release), refunds netted per waiter.
+
+## 2026-10-19 — Small shop preset + admin pages as plan modules
+
+Asked: a small shop needs only Dashboard, Tables, Menu management, Staff, Reports, Printer (kitchen screen on); the other pages should be switchable per shop from superadmin.
+
+- [DECISION] Seven always-on Admin pages became plan modules (`group: "page"`): `tables.reservations`, `staff.shifts`, `billing.bills`, `billing.day_close`, `reports.audit`, `settings.shop_profile`, `settings.tax`. Account stays always on (own password). Superadmin shows them under **Admin pages**.
+- [DECISION] `small` = `billing.pos` + `orders.kds` + `tables.floor` + `hardware.print`, no page modules. `counter` keeps the pages counter shops always had. `big` = all.
+- [CODE_FACT] Migration core 0024 switched the page modules **on for every existing plan** (pages needing a module the plan lacks stay off), so no shop lost a page. Shops created as "small" before today now read as "custom".
+- [CODE_FACT] Gating is UI-only like the other modules (Admin nav + deep-link redirect, dashboard Shifts tile, POS Day/Bills buttons and pages). Onboarding drops the Shop profile step when that page is off, so GSTIN / tax type is then superadmin's job.
+- [WORKAROUND] `test_printers_auto_on` provisioned the default preset to get "Printers off"; it now passes `features={"billing.pos", "orders.kds"}` since small has Printers on.

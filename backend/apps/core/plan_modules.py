@@ -18,12 +18,17 @@ PRESET_CUSTOM = "custom"
 VALID_PRESETS = (PRESET_SMALL, PRESET_COUNTER, PRESET_BIG)
 
 
+GROUP_APP = "app"  # surfaces, hardware and server behaviour
+GROUP_PAGE = "page"  # one shop Admin page each (plan-modules.md § Admin page modules)
+
+
 @dataclass(frozen=True)
 class ModuleDef:
     key: str
     label: str
     depends_on: tuple[str, ...] = ()
     required_in_small: bool = False
+    group: str = GROUP_APP
 
 
 MODULES: tuple[ModuleDef, ...] = (
@@ -60,25 +65,70 @@ MODULES: tuple[ModuleDef, ...] = (
         key="hr.biometric",
         label="Biometric HR",
     ),
+    # Admin pages that were always on until 2026-10-19; superadmin switches them per shop.
+    ModuleDef(
+        key="tables.reservations",
+        label="Reservations",
+        depends_on=("tables.floor",),
+        group=GROUP_PAGE,
+    ),
+    ModuleDef(
+        key="staff.shifts",
+        label="Staff shifts",
+        group=GROUP_PAGE,
+    ),
+    ModuleDef(
+        key="billing.bills",
+        label="Bills & refunds",
+        depends_on=("billing.pos",),
+        group=GROUP_PAGE,
+    ),
+    ModuleDef(
+        key="billing.day_close",
+        label="Day close (X/Z, cash count)",
+        depends_on=("billing.pos",),
+        group=GROUP_PAGE,
+    ),
+    ModuleDef(
+        key="reports.audit",
+        label="Audit log",
+        group=GROUP_PAGE,
+    ),
+    ModuleDef(
+        key="settings.shop_profile",
+        label="Shop profile (GSTIN, bill header, bill settings)",
+        group=GROUP_PAGE,
+    ),
+    ModuleDef(
+        key="settings.tax",
+        label="Tax rates",
+        group=GROUP_PAGE,
+    ),
 )
+
+#: The page modules every shop had before they became switchable (migration core 0024).
+PAGE_MODULE_KEYS: tuple[str, ...] = tuple(m.key for m in MODULES if m.group == GROUP_PAGE)
 
 MODULE_BY_KEY: dict[str, ModuleDef] = {m.key: m for m in MODULES}
 ALL_MODULE_KEYS: tuple[str, ...] = tuple(m.key for m in MODULES)
 
 PRESETS: dict[str, frozenset[str]] = {
-    PRESET_SMALL: frozenset({"billing.pos", "orders.kds"}),
-    PRESET_COUNTER: frozenset({"billing.pos", "hardware.print"}),
-    PRESET_BIG: frozenset(
+    # Dashboard, menu, staff and reports are always on (plan-modules.md § Presets).
+    PRESET_SMALL: frozenset({"billing.pos", "orders.kds", "tables.floor", "hardware.print"}),
+    # Takeaway counter: billing + printers, and the admin pages counter shops always had.
+    PRESET_COUNTER: frozenset(
         {
             "billing.pos",
-            "orders.kds",
-            "tables.floor",
-            "inventory.stock",
-            "tenant.branches",
             "hardware.print",
-            "hr.biometric",
+            "staff.shifts",
+            "billing.bills",
+            "billing.day_close",
+            "reports.audit",
+            "settings.shop_profile",
+            "settings.tax",
         }
     ),
+    PRESET_BIG: frozenset(ALL_MODULE_KEYS),
 }
 
 SMALL_REQUIRED: frozenset[str] = frozenset(
@@ -93,6 +143,7 @@ def catalog_payload() -> list[dict]:
             "label": m.label,
             "depends_on": list(m.depends_on),
             "required_in_small": m.required_in_small,
+            "group": m.group,
         }
         for m in MODULES
     ]

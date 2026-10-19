@@ -6,6 +6,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.core.models import PlanFeature, Tenant
+from apps.core.plan_modules import PAGE_MODULE_KEYS
 from apps.core.services import DEFAULT_TRIAL_DAYS, provision_trial_tenant, set_tenant_trial_days
 from apps.tables.models import Table
 from apps.tables.services import create_table
@@ -70,6 +71,11 @@ class Command(BaseCommand):
             feature_key="inventory.stock",
             defaults={"enabled": True},
         )
+        # Admin page modules (plan-modules.md § Admin page modules): the demo shows every page.
+        for key in PAGE_MODULE_KEYS:
+            PlanFeature.objects.get_or_create(
+                plan=tenant.plan, feature_key=key, defaults={"enabled": True}
+            )
 
         from apps.core.branch_services import ensure_default_branch
         from apps.core.tax_services import seed_tax_profiles

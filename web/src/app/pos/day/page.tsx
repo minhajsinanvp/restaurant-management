@@ -24,6 +24,7 @@ import { OpenDrawerButton } from "@/components/pos/OpenDrawerButton";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
+import { pageModuleOffMessage, usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isProvisionalNumber } from "@/lib/receipt";
 import { staffLabel } from "@/lib/staffLabel";
@@ -38,6 +39,7 @@ export default function PosDayPage() {
   const router = useRouter();
   const session = usePosSession();
   const isManager = ["owner", "manager"].includes(session.user?.role || "");
+  const shop = usePosFeatures(session.ready && !!session.token);
 
   const [loading, setLoading] = useState(true);
   const [current, setCurrent] = useState<CashSession | null>(null);
@@ -209,6 +211,21 @@ export default function PosDayPage() {
     setError(null);
     setNote(null);
     void refreshOpenBills();
+  }
+
+  if (!shop.has("billing.day_close")) {
+    return (
+      <div className="app-shell">
+        <main className="main">
+          <div className="error" role="alert">
+            {pageModuleOffMessage("Day close")}
+          </div>
+          <Link className="btn btn-ghost" href="/pos/floor">
+            Back to floor
+          </Link>
+        </main>
+      </div>
+    );
   }
 
   return (

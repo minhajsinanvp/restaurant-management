@@ -9,6 +9,7 @@ import { BillHistory } from "@/components/bills/BillHistory";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { api } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
+import { pageModuleOffMessage, usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { staffLabel } from "@/lib/staffLabel";
 
@@ -18,6 +19,7 @@ export default function PosBillsPage() {
   const session = usePosSession();
   const role = session.user?.role || "";
   const allowed = ["owner", "manager", "cashier"].includes(role);
+  const shop = usePosFeatures(session.ready && !!session.token);
 
   useEffect(() => {
     if (session.ready && !session.token) router.replace("/pos/login");
@@ -39,7 +41,11 @@ export default function PosBillsPage() {
         </Link>
       </header>
       <main className="main">
-        {!session.ready ? null : allowed ? (
+        {!session.ready ? null : !shop.has("billing.bills") ? (
+          <div className="error" role="alert">
+            {pageModuleOffMessage("Bills & refunds")}
+          </div>
+        ) : allowed ? (
           <BillHistory api={api} surface="pos" />
         ) : (
           <div className="error" role="alert">

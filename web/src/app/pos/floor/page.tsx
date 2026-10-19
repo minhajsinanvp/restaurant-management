@@ -106,6 +106,8 @@ export default function FloorPage() {
   const [moduleDenied, setModuleDenied] = useState(false);
   /** `GET /tenant/settings/` once per visit, for "Token on sync" on queued takeaways. */
   const [tokenPrefs, setTokenPrefs] = useState<{ tokens_enabled?: boolean } | null>(null);
+  /** Enabled plan modules (`/tenant/me/`); null until loaded → Day / Bills stay visible. */
+  const [shopFeatures, setShopFeatures] = useState<string[] | null>(null);
   /** Unsynced outbox jobs of this user → confirm before sign-out. */
   const [logoutWarn, setLogoutWarn] = useState<{ total: number; money: number } | null>(
     null,
@@ -120,6 +122,7 @@ export default function FloorPage() {
       .then((me) => {
         if (cancelled) return;
         rememberTenantLocale(me);
+        setShopFeatures(me.features ?? null);
         if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
           clearSession();
           setModuleDenied(true);
@@ -587,12 +590,14 @@ export default function FloorPage() {
               Admin
             </button>
           ) : null}
-          {["owner", "manager", "cashier"].includes(session.user?.role || "") ? (
+          {["owner", "manager", "cashier"].includes(session.user?.role || "") &&
+          (shopFeatures == null || hasPlanFeature(shopFeatures, "billing.day_close")) ? (
             <Link className="btn btn-ghost" href="/pos/day">
               Day
             </Link>
           ) : null}
-          {["owner", "manager", "cashier"].includes(session.user?.role || "") ? (
+          {["owner", "manager", "cashier"].includes(session.user?.role || "") &&
+          (shopFeatures == null || hasPlanFeature(shopFeatures, "billing.bills")) ? (
             <Link className="btn btn-ghost" href="/pos/bills">
               Bills
             </Link>

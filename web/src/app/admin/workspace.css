@@ -566,6 +566,17 @@
 .admin-workbench .plan-module-list {
   margin-top: .35rem;
 }
+.admin-workbench .plan-module-group {
+  margin-top: 1rem;
+}
+.admin-workbench .plan-module-group-title {
+  margin: 0;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  opacity: .7;
+}
 .admin-workbench .plan-module-row {
   align-items: center;
 }

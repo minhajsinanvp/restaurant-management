@@ -6,9 +6,16 @@ import {
   PRESETS,
   applyToggle,
   inferPreset,
+  type ModuleDef,
+  type ModuleGroup,
   type ModuleKey,
   type ShopPreset,
 } from "@/lib/admin/planModules";
+
+const MODULE_GROUPS: { key: ModuleGroup; title: string }[] = [
+  { key: "app", title: "Modules" },
+  { key: "page", title: "Admin pages" },
+];
 
 type Props = {
   enabled: Set<ModuleKey> | ModuleKey[];
@@ -41,6 +48,49 @@ export function PlanModulesPanel({
       if (mod?.requiredInSmall) return;
     }
     onChange(applyToggle(selected, key, on));
+  }
+
+  function renderRow(mod: ModuleDef) {
+    const checked = selected.has(mod.key);
+    const locked = Boolean(lockSmallRequired && mod.requiredInSmall && checked);
+    const inputId = `${idPrefix}-${mod.key.replace(/\./g, "-")}`;
+    return (
+      <li key={mod.key} className="plan-module-row">
+        <div className="plan-module-copy">
+          <strong className="plan-module-title">{mod.label}</strong>
+          <span className="muted plan-module-meta">
+            <code>{mod.key}</code>
+            {mod.dependsOn.length
+              ? ` · needs ${mod.dependsOn.join(", ")}`
+              : null}
+            {lockSmallRequired && mod.requiredInSmall ? " · always on" : null}
+          </span>
+        </div>
+        <div className="plan-module-aside">
+          <span
+            className="admin-status"
+            data-status={checked ? "active" : "off"}
+          >
+            {checked ? "On" : "Off"}
+          </span>
+          <label className="plan-module-switch" htmlFor={inputId}>
+            <input
+              id={inputId}
+              type="checkbox"
+              role="switch"
+              checked={checked}
+              disabled={locked}
+              aria-checked={checked}
+              aria-label={`${mod.label} ${checked ? "enabled" : "disabled"}`}
+              onChange={(e) => toggle(mod.key, e.target.checked)}
+            />
+            <span className="plan-module-switch-track" aria-hidden="true">
+              <span className="plan-module-switch-thumb" />
+            </span>
+          </label>
+        </div>
+      </li>
+    );
   }
 
   return (
@@ -77,55 +127,20 @@ export function PlanModulesPanel({
         ) : null}
       </div>
       <p className="plan-modules-hint muted">
-        Small = billing + kitchen screen. Counter = billing + KOT/bill printers
-        (takeaway, no kitchen screen or tables). Big = all modules. Menu, staff,
-        takeaway and KOT tickets are always on; shop admin only shows enabled
-        modules.
+        Small = billing + tables + kitchen screen + printers. Counter = billing +
+        printers + bill, day-close and settings pages (takeaway, no kitchen screen or
+        tables). Big = everything. Dashboard, menu, staff, reports, account, takeaway
+        and KOT tickets are always on; shop admin only shows enabled modules and
+        pages.
       </p>
-      <ul className="lines plan-module-list" aria-label="Plan modules">
-        {MODULE_CATALOG.map((mod) => {
-          const checked = selected.has(mod.key);
-          const locked = Boolean(lockSmallRequired && mod.requiredInSmall && checked);
-          const inputId = `${idPrefix}-${mod.key.replace(/\./g, "-")}`;
-          return (
-            <li key={mod.key} className="plan-module-row">
-              <div className="plan-module-copy">
-                <strong className="plan-module-title">{mod.label}</strong>
-                <span className="muted plan-module-meta">
-                  <code>{mod.key}</code>
-                  {mod.dependsOn.length
-                    ? ` · needs ${mod.dependsOn.join(", ")}`
-                    : null}
-                  {lockSmallRequired && mod.requiredInSmall ? " · always on" : null}
-                </span>
-              </div>
-              <div className="plan-module-aside">
-                <span
-                  className="admin-status"
-                  data-status={checked ? "active" : "off"}
-                >
-                  {checked ? "On" : "Off"}
-                </span>
-                <label className="plan-module-switch" htmlFor={inputId}>
-                  <input
-                    id={inputId}
-                    type="checkbox"
-                    role="switch"
-                    checked={checked}
-                    disabled={locked}
-                    aria-checked={checked}
-                    aria-label={`${mod.label} ${checked ? "enabled" : "disabled"}`}
-                    onChange={(e) => toggle(mod.key, e.target.checked)}
-                  />
-                  <span className="plan-module-switch-track" aria-hidden="true">
-                    <span className="plan-module-switch-thumb" />
-                  </span>
-                </label>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {MODULE_GROUPS.map((group) => (
+        <section key={group.key} className="plan-module-group">
+          <h3 className="plan-module-group-title">{group.title}</h3>
+          <ul className="lines plan-module-list" aria-label={group.title}>
+            {MODULE_CATALOG.filter((mod) => mod.group === group.key).map(renderRow)}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

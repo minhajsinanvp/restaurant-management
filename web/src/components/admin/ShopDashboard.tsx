@@ -87,6 +87,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
   const [busy, setBusy] = useState(false);
   const tablesEnabled = tenantFeatures.has("tables.floor");
   const inventoryEnabled = tenantFeatures.has("inventory.stock");
+  const shiftsEnabled = tenantFeatures.has("staff.shifts");
   const posEnabled = tenantFeatures.has(APP_MODULE.pos);
   const kdsEnabled = tenantFeatures.has(APP_MODULE.kds);
 
@@ -282,13 +283,15 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                 href="/admin/inventory"
               />
             ) : null}
-            <MetricCard
-              icon="team"
-              label="Shifts open"
-              value={String(today.shifts_open_now)}
-              hint={`${today.shifts_started} started today · ${today.shift_hours}h closed`}
-              href="/admin/shifts"
-            />
+            {shiftsEnabled ? (
+              <MetricCard
+                icon="team"
+                label="Shifts open"
+                value={String(today.shifts_open_now)}
+                hint={`${today.shifts_started} started today · ${today.shift_hours}h closed`}
+                href="/admin/shifts"
+              />
+            ) : null}
             <MetricCard
               icon="warning"
               label="Voids today"

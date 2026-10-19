@@ -18,10 +18,11 @@ JOBS = "/api/v1/print-jobs/"
 
 class PrintersAutoOnTests(TestCase):
     def setUp(self):
-        # Default "small" preset: billing + kitchen screen, Printers off.
+        # Billing + kitchen screen, Printers off (the "small" preset has Printers on since
+        # 2026-10-19, plan-modules.md § Presets).
         self.tenant = provision_trial_tenant(
             slug="autoprint", name="Auto Print", owner_email="owner@autoprint.test",
-            password="pass12345",
+            password="pass12345", features={"billing.pos", "orders.kds"},
         )
         self.client = APIClient()
         self.agent_auth = {

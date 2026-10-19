@@ -97,7 +97,7 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
         steps = [s for s in steps if s["key"] != "add_tables"]
     if "billing.pos" not in features:
         steps = [s for s in steps if s["key"] != "first_sale"]
-    if (tenant.currency_code or "INR").upper() != "INR":
+    if (tenant.currency_code or "INR").upper() != "INR" or "settings.shop_profile" not in features:
         steps = [s for s in steps if s["key"] != "shop_profile"]
     if "inventory.stock" not in features:
         steps = [s for s in steps if s["key"] != "add_stock"]

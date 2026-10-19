@@ -336,3 +336,19 @@ class OnboardingTests(TestCase):
         self.assertEqual(restore.status_code, 200)
         self.assertFalse(restore.json()["data"]["dismissed"])
         self.assertTrue(restore.json()["data"]["show"])
+
+    def test_shop_profile_step_follows_its_module(self):
+        """plan-modules.md § Admin page modules: no step for a page the shop can't open."""
+        from apps.core.services import set_tenant_features
+
+        def step_keys():
+            res = self.client.get("/api/v1/onboarding/", **self.auth)
+            return {s["key"] for s in res.json()["data"]["steps"]}
+
+        # Small preset (the default) has no Shop profile page.
+        self.assertNotIn("shop_profile", step_keys())
+        set_tenant_features(
+            self.tenant, set(self.tenant.plan.features.filter(enabled=True).values_list(
+                "feature_key", flat=True)) | {"settings.shop_profile"}
+        )
+        self.assertIn("shop_profile", step_keys())

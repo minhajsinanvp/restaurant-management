@@ -6,7 +6,14 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from apps.core.models import Plan, PlanFeature, TaxProfile, Tenant, User
-from apps.core.plan_modules import PRESETS, apply_toggle, infer_preset, resolve_features
+from apps.core.plan_modules import (
+    ALL_MODULE_KEYS,
+    PAGE_MODULE_KEYS,
+    PRESETS,
+    apply_toggle,
+    infer_preset,
+    resolve_features,
+)
 from apps.core.services import (
     ensure_platform_tenant,
     generate_owner_password,
@@ -289,7 +296,9 @@ class OpsAdminTests(TestCase):
         self.assertEqual(res.status_code, 201)
         tenant = res.data["data"]["tenant"]
         self.assertEqual(tenant["preset"], "counter")
-        self.assertEqual(set(tenant["features"]), {"billing.pos", "hardware.print"})
+        self.assertEqual(set(tenant["features"]), set(PRESETS["counter"]))
+        self.assertNotIn("tables.floor", tenant["features"])
+        self.assertIn("settings.shop_profile", tenant["features"])
 
     def test_patch_trial_days(self):
         token = self._ops_token()
@@ -551,10 +560,22 @@ class OpsAdminTests(TestCase):
 class PlanModulesUnitTests(TestCase):
     def test_disable_parent_drops_dependents(self):
         selected = apply_toggle(PRESETS["big"], "billing.pos", False)
-        # Independent modules stay; dependents of billing are removed.
+        # Independent modules stay; dependents of billing are removed, recursively
+        # (tables → reservations).
         self.assertEqual(
-            selected, {"inventory.stock", "tenant.branches", "hr.biometric"}
+            selected,
+            {
+                "inventory.stock",
+                "tenant.branches",
+                "hr.biometric",
+                "staff.shifts",
+                "reports.audit",
+                "settings.shop_profile",
+                "settings.tax",
+            },
         )
+        self.assertNotIn("tables.reservations", selected)
+        self.assertNotIn("billing.bills", selected)
         self.assertNotIn("orders.kds", selected)
         self.assertNotIn("tables.floor", selected)
         self.assertNotIn("hardware.print", selected)
@@ -566,6 +587,57 @@ class PlanModulesUnitTests(TestCase):
     def test_kitchen_screen_off_keeps_tables_and_printers(self):
         selected = apply_toggle(PRESETS["big"], "orders.kds", False)
         self.assertEqual(selected, set(PRESETS["big"]) - {"orders.kds"})
+
+    def test_small_preset_is_tables_printers_kitchen_without_extra_pages(self):
+        """plan-modules.md § Presets (2026-10-19): dashboard, tables, menu, staff, reports,
+        printer (+ kitchen screen); every switchable admin page starts off."""
+        self.assertEqual(
+            set(PRESETS["small"]),
+            {"billing.pos", "orders.kds", "tables.floor", "hardware.print"},
+        )
+        self.assertFalse(set(PRESETS["small"]) & set(PAGE_MODULE_KEYS))
+        self.assertEqual(set(PRESETS["big"]), set(ALL_MODULE_KEYS))
+
+    def test_reservations_pull_in_tables_and_billing(self):
+        self.assertEqual(
+            resolve_features(["tables.reservations"]),
+            {"billing.pos", "tables.floor", "tables.reservations"},
+        )
+        self.assertNotIn(
+            "tables.reservations", apply_toggle(PRESETS["big"], "tables.floor", False)
+        )
+
+    def test_page_modules_migration_keeps_every_existing_page(self):
+        """Migration core 0024: existing plans get the page modules on, except pages whose
+        parent module the plan doesn't have."""
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        migration = importlib.import_module(
+            "apps.core.migrations.0024_page_modules_on_for_existing_plans"
+        )
+        full = Plan.objects.create(code="old_full", name="Old full")
+        counter = Plan.objects.create(code="old_counter", name="Old counter")
+        for key in ("billing.pos", "orders.kds", "tables.floor"):
+            PlanFeature.objects.create(plan=full, feature_key=key, enabled=True)
+        PlanFeature.objects.create(plan=counter, feature_key="billing.pos", enabled=True)
+        PlanFeature.objects.create(plan=counter, feature_key="tables.floor", enabled=False)
+        migration.forwards(django_apps, None)
+        migration.forwards(django_apps, None)  # idempotent
+
+        def on(plan):
+            return set(
+                PlanFeature.objects.filter(plan=plan, enabled=True).values_list(
+                    "feature_key", flat=True
+                )
+            )
+
+        self.assertTrue(set(PAGE_MODULE_KEYS) <= on(full))
+        self.assertEqual(
+            on(counter),
+            {"billing.pos"} | (set(PAGE_MODULE_KEYS) - {"tables.reservations"}),
+        )
 
     def test_presets_infer_back(self):
         for code, keys in PRESETS.items():

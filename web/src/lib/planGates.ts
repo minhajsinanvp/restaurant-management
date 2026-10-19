@@ -12,7 +12,7 @@ export const APP_MODULE = {
 /** Admin routes that require a PlanFeature. Ungated routes stay visible. */
 export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   "/admin/tables": "tables.floor",
-  "/admin/reservations": "tables.floor",
+  "/admin/reservations": "tables.reservations",
   "/admin/inventory": "inventory.stock",
   "/admin/receive": "inventory.stock",
   "/admin/suppliers": "inventory.stock",
@@ -21,6 +21,13 @@ export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   "/admin/transfer": "inventory.stock",
   "/admin/branches": "tenant.branches",
   "/admin/printer": "hardware.print",
+  // Admin page modules (plan-modules.md § Admin page modules)
+  "/admin/shifts": "staff.shifts",
+  "/admin/bills": "billing.bills",
+  "/admin/day-close": "billing.day_close",
+  "/admin/audit": "reports.audit",
+  "/admin/shop-profile": "settings.shop_profile",
+  "/admin/tax": "settings.tax",
 };
 
 export function hasPlanFeature(
