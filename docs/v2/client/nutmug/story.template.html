@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>An evening at Nut.Mug — MeelMate</title>
+<style>
+@page { size: 297mm 210mm; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+:root {
+  --ink: #221b17;
+  --text: #3a312b;
+  --muted: #7d6f64;
+  --faint: #b4a595;
+  --paper: #fffcf7;
+  --cream: #f6eee2;
+  --cream-2: #efe3d1;
+  --line: #e7dac8;
+  --brown: #7a3e1d;
+  --brown-d: #532f1b;
+  --green: #243c35;
+  --green-2: #2f5e4f;
+  --teal: #3d9a84;
+  --gold: #e3a13b;
+  --red: #b3261e;
+  --orange: #c9701c;
+  --night: #1a1310;
+  --serif: "Iowan Old Style", "Georgia", serif;
+  --sans: "Avenir Next", "Avenir", "Helvetica Neue", sans-serif;
+  --mono: "Menlo", "SF Mono", monospace;
+}
+body { font-family: var(--sans); color: var(--ink); background: #fff; }
+
+.page {
+  width: 297mm; height: 210mm; position: relative; overflow: hidden;
+  break-after: page; page-break-after: always;
+  background: var(--paper);
+  padding: 11mm 16mm 8mm;
+  display: flex; flex-direction: column;
+}
+.page:last-child { break-after: auto; page-break-after: auto; }
+
+/* ---------- top bar + timeline ---------- */
+.topbar { display: flex; justify-content: space-between; align-items: center; height: 10mm; flex: 0 0 auto; }
+.brandline { display: flex; align-items: center; gap: 7px; font-size: 7.5pt; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.brandline img { width: 15px; height: 15px; border-radius: 50%; }
+.brandline .x { color: var(--faint); }
+.tl { display: flex; }
+.tl .stop { position: relative; width: 17mm; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 6.3pt; font-weight: 600; color: var(--faint); letter-spacing: .02em; }
+.tl .stop .d { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #d5c6b3; background: var(--paper); position: relative; z-index: 1; }
+.tl .stop:not(:first-child)::before { content: ""; position: absolute; top: 3px; right: 50%; width: 100%; height: 1.5px; background: #e4d7c5; }
+.tl .stop.past { color: var(--muted); }
+.tl .stop.past .d { background: #c9a98c; border-color: #c9a98c; }
+.tl .stop.past::before, .tl .stop.now::before { background: #c9a98c !important; }
+.tl .stop.now { color: var(--brown); }
+.tl .stop.now .d { width: 11px; height: 11px; margin-top: -2px; margin-bottom: -2px; background: var(--brown); border-color: var(--brown); box-shadow: 0 0 0 3px rgba(122,62,29,.15); }
+
+.footer { flex: 0 0 auto; height: 6mm; display: flex; justify-content: space-between; align-items: flex-end; font-size: 7pt; color: var(--faint); letter-spacing: .04em; }
+.footer b { color: var(--muted); font-weight: 600; }
+
+/* ---------- chapter layout ---------- */
+.body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: 10mm; margin-top: 5mm; }
+.left { display: flex; flex-direction: column; min-height: 0; }
+.eyebrow { font-size: 8.6pt; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--brown); }
+.title { font-family: var(--serif); font-weight: 700; font-size: 31pt; line-height: 1.08; color: var(--ink); margin: 1.5mm 0 4mm; letter-spacing: -.005em; }
+.story p { font-family: var(--serif); font-size: 12.9pt; line-height: 1.58; color: var(--text); margin-bottom: 2.4mm; }
+.story p.first::first-letter { font-family: var(--serif); font-weight: 700; float: left; font-size: 40pt; line-height: .9; padding: 5px 7px 0 0; color: var(--brown); }
+.ui { font-family: var(--sans); font-size: .84em; font-weight: 600; color: var(--brown-d); background: #f1e3cf; padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+.q { font-style: italic; }
+
+.does { margin-top: auto; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--green-2); border-radius: 10px; padding: 4mm 5mm 4.4mm; }
+.does h4 { font-size: 7.9pt; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--green-2); margin-bottom: .6mm; }
+.does ul { list-style: none; }
+.does li { display: flex; gap: 8px; align-items: flex-start; font-size: 10.1pt; line-height: 1.38; color: #36302b; margin-top: 1.8mm; }
+.does li svg { flex: 0 0 14px; width: 14px; height: 14px; margin-top: 2px; }
+
+.visual { background: var(--cream); border-radius: 16px; position: relative; display: flex; align-items: center; justify-content: center; padding: 6mm; overflow: hidden; }
+.visual .cap { position: absolute; left: 6mm; bottom: 4.5mm; font-size: 7pt; color: var(--muted); letter-spacing: .04em; }
+.note { margin-top: 3mm; font-size: 9.6pt; line-height: 1.4; color: var(--muted); background: #fbf3e7; border: 1px dashed #dcc6a8; border-radius: 8px; padding: 2.4mm 3.4mm; }
+.note b { color: var(--brown-d); }
+
+/* ---------- thermal slips ---------- */
+.slip { background: #fff; font-family: var(--mono); font-size: 7.1pt; line-height: 1.45; color: #1d1d1d; width: 58mm; padding: 4mm 4mm 5mm; box-shadow: 0 1px 2px rgba(60,40,20,.12), 0 6px 18px rgba(60,40,20,.12); position: relative; }
+.slip .c { text-align: center; }
+.slip .big { font-size: 10pt; font-weight: 700; }
+.slip .hr { border-top: 1px dashed #9a9a9a; margin: 1.6mm 0; }
+.slip .row { display: flex; justify-content: space-between; gap: 6px; }
+.slip .row span:last-child { text-align: right; white-space: nowrap; }
+.slip .sub { color: #555; padding-left: 3mm; }
+.slip .inv { background: #1d1d1d; color: #fff; padding: 0 4px; font-weight: 700; }
+.slip .tag { display: inline-block; border: 1.4px solid #1d1d1d; padding: 0 5px; font-weight: 700; }
+.slip::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 6px; background: linear-gradient(135deg, #fff 33.3%, transparent 33.3%) 0 0/8px 8px, linear-gradient(225deg, #fff 33.3%, transparent 33.3%) 0 0/8px 8px; }
+
+/* ---------- devices ---------- */
+.monitor { width: 112mm; }
+.monitor .bezel { background: #1e1b19; border-radius: 9px; padding: 2.4mm; box-shadow: 0 10px 26px rgba(40,25,10,.22); }
+.monitor .neck { width: 16mm; height: 9mm; margin: 0 auto; background: linear-gradient(#2c2724, #3a3430); }
+.monitor .base { width: 42mm; height: 2.6mm; margin: 0 auto; background: #3a3430; border-radius: 3px 3px 6px 6px; }
+.scr { background: #f7f4ef; border-radius: 4px; overflow: hidden; font-family: var(--sans); }
+.phone { width: 50mm; background: #1e1b19; border-radius: 22px; padding: 2.2mm; box-shadow: 0 10px 26px rgba(40,25,10,.25); }
+.phone .scr { border-radius: 16px; }
+.phone .notch { width: 14mm; height: 2.2mm; background: #1e1b19; border-radius: 0 0 6px 6px; margin: 0 auto; }
+.tablet { width: 118mm; background: #1e1b19; border-radius: 14px; padding: 3mm; box-shadow: 0 10px 26px rgba(40,25,10,.22); }
+
+/* POS screen bits */
+.ptop { display: flex; align-items: center; gap: 6px; background: var(--green); color: #fff; padding: 2mm 3mm; font-size: 7pt; }
+.ptop b { font-family: var(--serif); font-size: 9.5pt; }
+.ptop .whm { opacity: .7; }
+.ptop .sp { flex: 1; }
+.pill { font-size: 6.4pt; font-weight: 600; padding: 1px 6px; border-radius: 99px; white-space: nowrap; }
+.pill.ok { background: #dff3ea; color: #1f6a52; }
+.pill.warn { background: #fde7c9; color: #8a4b0f; }
+.pill.dark { background: rgba(255,255,255,.14); color: #fff; }
+.pstrip { display: flex; gap: 8px; align-items: center; padding: 1.8mm 3mm; font-size: 6.6pt; color: #4b443e; border-bottom: 1px solid #e8e1d6; background: #fff; }
+.pstrip b { color: #1f6a52; }
+.pgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.8mm; padding: 2.6mm 3mm 3mm; }
+.tile { background: #fff; border: 1px solid #e3dbcf; border-radius: 5px; padding: 1.6mm 1.8mm; font-size: 6.2pt; color: #6c645c; height: 11.5mm; display: flex; flex-direction: column; justify-content: space-between; }
+.tile b { font-size: 8.4pt; color: #2a2420; }
+.tile.busy { background: #fff4e8; border-color: #efc79b; }
+.tile.busy b { color: var(--brown); }
+.tile.new { background: var(--brown); border-color: var(--brown); color: #fbe7d3; grid-column: span 2; }
+.tile.new b { color: #fff; }
+
+/* toast */
+.toast { position: absolute; background: #fff; border-radius: 10px; box-shadow: 0 6px 20px rgba(40,25,10,.18); padding: 2.6mm 3.2mm; font-size: 7.4pt; color: var(--text); display: flex; gap: 8px; align-items: center; }
+.toast .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+.toast b { display: block; font-size: 8pt; color: var(--ink); }
+
+/* ---------- pages: cover ---------- */
+.cover { background: radial-gradient(ellipse at 70% 110%, #3a2516 0%, #22170f 45%, #160f0b 100%); color: #f6ead9; padding: 0; }
+.cover .lights { position: absolute; left: 0; top: 0; width: 297mm; height: 72mm; }
+.cover .leaves { position: absolute; left: 0; bottom: 0; width: 297mm; height: 60mm; }
+.cover .mug { position: absolute; right: 18mm; bottom: 14mm; width: 108mm; }
+.cover .txt { position: absolute; left: 20mm; top: 62mm; width: 150mm; }
+.cover .eyebrow { color: #e6b06a; }
+.cover h1 { font-family: var(--serif); font-weight: 700; font-size: 50pt; line-height: 1.02; margin: 4mm 0 5mm; color: #fbf1e3; letter-spacing: -.01em; }
+.cover h1 em { font-style: italic; color: #f0bf7c; }
+.cover .lede { font-family: var(--serif); font-style: italic; font-size: 14.5pt; line-height: 1.5; color: #e8d8c2; width: 128mm; }
+.cover .meta { position: absolute; left: 20mm; bottom: 15mm; display: flex; align-items: center; gap: 10px; }
+.cover .meta img { width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(246,234,217,.35); }
+.cover .meta .n { font-size: 11pt; font-weight: 700; letter-spacing: .02em; color: #fbf1e3; }
+.cover .meta .t { font-size: 8pt; color: #c9b59c; }
+.cover .for { position: absolute; left: 20mm; bottom: 31mm; font-size: 8pt; letter-spacing: .14em; text-transform: uppercase; color: #c9b59c; }
+.cover .for b { color: #f0bf7c; font-weight: 700; }
+
+/* ---------- page: setting ---------- */
+.setting .body { grid-template-columns: 1fr 1fr; }
+.pains { display: grid; grid-template-columns: 1fr; gap: 3.2mm; align-content: center; }
+.pain { display: flex; gap: 4.5mm; align-items: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4mm 5mm; }
+.pain .n { flex: 0 0 8mm; height: 8mm; border-radius: 50%; background: #f6e3d3; color: var(--brown); font-family: var(--serif); font-weight: 700; font-size: 11pt; display: grid; place-items: center; }
+.pain h5 { font-family: var(--serif); font-size: 13.5pt; font-style: italic; color: var(--ink); margin-bottom: .5mm; }
+.pain p { font-size: 10pt; line-height: 1.38; color: var(--muted); }
+.glance { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; background: var(--cream); border-radius: 12px; padding: 4mm 5mm; }
+.glance div { font-family: var(--serif); font-size: 11.5pt; color: var(--ink); line-height: 1.35; }
+.glance div.w { grid-column: span 2; }
+.glance span { display: block; font-family: var(--sans); font-size: 7.4pt; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--brown); margin-bottom: .6mm; }
+.band { flex: 0 0 auto; margin-top: 5mm; background: var(--green); color: #eaf2ee; border-radius: 12px; padding: 4.5mm 6mm; display: flex; align-items: center; gap: 5mm; }
+.band img { width: 30px; height: 30px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(255,255,255,.3); }
+.band p { font-family: var(--serif); font-size: 13pt; line-height: 1.4; }
+.band p b { color: #fff; }
+
+/* ---------- page: cast ---------- */
+.cast { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 5mm; margin-top: 4mm; }
+.who { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 5mm 5.5mm; display: flex; flex-direction: column; gap: 2mm; }
+.who .av { width: 15mm; height: 15mm; border-radius: 50%; display: grid; place-items: center; margin-bottom: 1mm; }
+.who .av svg { width: 26px; height: 26px; }
+.who .av img { width: 15mm; height: 15mm; border-radius: 50%; }
+.who h5 { font-family: var(--serif); font-size: 18pt; color: var(--ink); }
+.who .role { font-size: 7.9pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.who p { font-size: 10.8pt; line-height: 1.48; color: var(--text); }
+.who .on { margin-top: auto; align-self: flex-start; font-size: 7.8pt; font-weight: 600; color: var(--brown-d); background: #f6ebdd; border-radius: 99px; padding: 1mm 3mm; }
+.who.mm .on { background: rgba(255,255,255,.12); color: #d6ebe2; }
+.who.mm { background: var(--green); border-color: var(--green); }
+.who.mm h5, .who.mm p { color: #eef5f1; }
+.who.mm .role { color: #9fc9b9; }
+
+/* ---------- page: surprises ---------- */
+.cards4 { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; margin-top: 3mm; min-height: 0; }
+.sc { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 4.2mm 5mm; display: grid; grid-template-columns: 1fr 50mm; gap: 5mm; align-items: center; }
+.sc .k { font-size: 7.4pt; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--brown); }
+.sc h5 { font-family: var(--serif); font-size: 17pt; margin: .6mm 0 1.4mm; color: var(--ink); }
+.sc p { font-family: var(--serif); font-size: 11.4pt; line-height: 1.45; color: var(--text); }
+.sc .art { background: var(--cream); border-radius: 10px; height: 100%; min-height: 30mm; display: flex; align-items: center; justify-content: center; padding: 3mm; }
+.tbl { width: 15mm; height: 13mm; border-radius: 6px; background: #fff; border: 1.5px solid #d9c7b0; display: grid; place-items: center; font-weight: 700; font-size: 9pt; color: var(--text); }
+.tbl.j { width: 26mm; border-color: var(--brown); color: var(--brown); background: #fff4e8; }
+.split { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2mm; width: 100%; }
+.split div { border-radius: 5px; padding: 1.5mm 0; text-align: center; font-size: 6.6pt; font-weight: 700; }
+.split .cash { background: #e3efe9; color: #1f6a52; }
+.split .upi { background: #ece4f7; color: #5b3d8f; }
+.pin { display: grid; grid-template-columns: repeat(3, 7mm); gap: 1.4mm; }
+.pin span { height: 6mm; border-radius: 5px; background: #fff; border: 1px solid #e0d3c1; font-size: 7.5pt; font-weight: 600; color: var(--text); display: grid; place-items: center; }
+.dots { display: flex; gap: 2mm; justify-content: center; margin-bottom: 2mm; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--brown); display: block; }
+.strip2 { flex: 0 0 auto; margin-top: 4mm; display: flex; align-items: center; gap: 4mm; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--green-2); border-radius: 10px; padding: 3.4mm 5mm; font-size: 10.4pt; color: var(--text); }
+.strip2 svg { flex: 0 0 18px; }
+
+/* ---------- KDS ---------- */
+.kds { background: #23201d; padding: 2.4mm; border-radius: 6px; }
+.kds .kh { display: flex; justify-content: space-between; color: #d9cfc3; font-size: 7.8pt; padding: 0 1mm 2.6mm; }
+.kds .kh b { color: #fff; font-size: 9pt; }
+.kcols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
+.kt { background: #fff; border-radius: 5px; overflow: hidden; font-size: 8pt; }
+.kt .h { padding: 1.8mm 2.6mm; color: #fff; font-weight: 700; display: flex; justify-content: space-between; font-size: 8.4pt; }
+.kt .h.a { background: var(--brown); }
+.kt .h.b { background: #c9701c; }
+.kt .h.c { background: var(--green-2); }
+.kt .l { padding: 1.7mm 2.6mm; border-bottom: 1px solid #f0e9df; color: #2a2420; }
+.kt .l small { display: block; color: #a0522d; font-size: 7.2pt; }
+.kt .l.r { color: #1f6a52; }
+.kt .btn { margin: 2mm 2.6mm 2.6mm; text-align: center; border-radius: 5px; padding: 1.8mm 0; font-weight: 700; font-size: 7.8pt; background: #e8f3ee; color: #1f6a52; }
+.kt .btn.o { background: #fdecd8; color: #8a4b0f; }
+
+/* ---------- bill anatomy ---------- */
+.anat { flex: 1; display: grid; grid-template-columns: 104mm 1fr; gap: 10mm; margin-top: 3mm; min-height: 0; }
+.anat .billwrap { background: var(--cream); border-radius: 16px; display: flex; align-items: center; justify-content: center; position: relative; }
+.anat .slip { width: 68mm; font-size: 6.7pt; line-height: 1.42; zoom: 1.08; }
+.mk { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: var(--brown); color: #fff; font-family: var(--sans); font-size: 6.5pt; font-weight: 700; position: absolute; right: -8.5mm; }
+.points { display: flex; flex-direction: column; justify-content: center; gap: 4.4mm; }
+.pt { display: flex; gap: 4mm; align-items: flex-start; }
+.pt .mk { position: static; flex: 0 0 26px; width: 26px; height: 26px; font-size: 10.5pt; }
+.pt h5 { font-family: var(--serif); font-size: 15.5pt; color: var(--ink); margin-bottom: .6mm; }
+.pt p { font-size: 10.6pt; line-height: 1.42; color: var(--text); }
+
+/* ---------- shop page phone ---------- */
+.sp-head { background: linear-gradient(160deg, #8a4a26, #5e2d14); color: #fff; padding: 5mm 4mm 4mm; }
+.sp-head .nm { font-family: var(--serif); font-size: 13pt; font-weight: 700; }
+.sp-head .tg { font-family: var(--serif); font-style: italic; font-size: 7.6pt; opacity: .85; margin-top: .6mm; }
+.sp-head .hrs { display: inline-block; margin-top: 2.2mm; font-size: 6.2pt; background: rgba(255,255,255,.16); border-radius: 99px; padding: .6mm 2.4mm; }
+.sp-btns { display: flex; gap: 1.6mm; padding: 2.4mm 3mm; background: #fff; }
+.sp-btns span { flex: 1; text-align: center; font-size: 6.2pt; font-weight: 700; padding: 1.4mm 0; border-radius: 99px; border: 1px solid #e0cdb9; color: #6a3518; }
+.sp-btns span.f { background: #7a3e1d; color: #fff; border-color: #7a3e1d; }
+.sp-tabs { display: flex; gap: 1.2mm; padding: 0 3mm 2mm; background: #fff; overflow: hidden; }
+.sp-tabs span { font-size: 5.6pt; font-weight: 700; padding: .8mm 2mm; border-radius: 99px; background: #f4ebe1; color: #6a5a4d; white-space: nowrap; }
+.sp-tabs span.on { background: #7a3e1d; color: #fff; }
+.sp-menu { background: #fbf7f2; padding: 1.6mm 3mm 3mm; }
+.sp-menu h6 { font-family: var(--serif); font-size: 8pt; color: #3a2a20; margin: 1.4mm 0 1mm; }
+.sp-item { display: flex; justify-content: space-between; gap: 2mm; padding: 1.3mm 0; border-bottom: 1px solid #eee3d6; }
+.sp-item b { font-size: 6.6pt; color: #2a2420; display: block; }
+.sp-item small { font-size: 5.4pt; color: #8a7b6e; line-height: 1.3; display: block; }
+.sp-item i { font-style: normal; font-size: 6.6pt; font-weight: 700; color: #7a3e1d; white-space: nowrap; }
+.urlbar { position: absolute; top: 7mm; left: 50%; transform: translateX(-50%); background: #fff; border-radius: 99px; padding: 1.8mm 4.6mm; font-size: 9.5pt; font-weight: 600; color: var(--brown-d); box-shadow: 0 4px 14px rgba(40,25,10,.12); white-space: nowrap; }
+
+/* ---------- grow ---------- */
+.stairs { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; align-items: end; margin-top: 2mm; min-height: 0; }
+.step { border-radius: 14px; padding: 5mm 4.5mm; display: flex; flex-direction: column; gap: 2mm; }
+.step .k { font-size: 7.8pt; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+.step h5 { font-family: var(--serif); font-size: 17pt; line-height: 1.15; }
+.step ul { list-style: none; margin-top: 1mm; }
+.step li { font-size: 10.3pt; line-height: 1.35; padding: 1.2mm 0; border-top: 1px solid rgba(0,0,0,.07); }
+.step.s1 { background: #fff; border: 2px solid var(--brown); height: 58%; }
+.step.s1 .k { color: var(--brown); }
+.step.s2 { background: #f6ebdd; height: 71%; }
+.step.s2 .k { color: #8a5a2e; }
+.step.s3 { background: #e9eee8; height: 85%; }
+.step.s3 .k { color: var(--green-2); }
+.step.s4 { background: var(--green); color: #eef5f1; height: 100%; }
+.step.s4 .k { color: #9fc9b9; }
+.step.s4 li { border-top-color: rgba(255,255,255,.14); }
+.here { display: inline-block; align-self: flex-start; font-size: 7.2pt; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; background: var(--brown); color: #fff; padding: .6mm 2.2mm; border-radius: 99px; }
+
+/* ---------- safe ---------- */
+.tiles { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 5mm; margin-top: 4mm; }
+.tile2 { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 6mm 6.5mm; }
+.tile2 .ic { width: 13mm; height: 13mm; border-radius: 10px; background: #edf3ef; display: grid; place-items: center; margin-bottom: 3mm; }
+.tile2 .ic svg { width: 24px; height: 24px; }
+.tile2 h5 { font-family: var(--serif); font-size: 17pt; color: var(--ink); margin-bottom: 1.4mm; }
+.tile2 p { font-size: 10.8pt; line-height: 1.5; color: var(--text); }
+
+/* ---------- next steps ---------- */
+.next { flex: 1; display: grid; grid-template-columns: 1.25fr 1fr; gap: 9mm; margin-top: 3mm; min-height: 0; }
+.steps { display: flex; flex-direction: column; gap: 2.6mm; }
+.st { display: flex; gap: 4mm; align-items: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 2.8mm 4mm; }
+.st .n { flex: 0 0 8mm; height: 8mm; border-radius: 50%; background: var(--brown); color: #fff; font-family: var(--serif); font-weight: 700; font-size: 11pt; display: grid; place-items: center; }
+.st h5 { font-family: var(--serif); font-size: 13.5pt; color: var(--ink); }
+.st p { font-size: 9.9pt; line-height: 1.38; color: var(--text); margin-top: .4mm; }
+.soon { background: var(--cream); border-radius: 14px; padding: 5mm 5.5mm; display: flex; flex-direction: column; }
+.soon h4 { font-size: 7.6pt; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--brown); }
+.soon h3 { font-family: var(--serif); font-size: 19pt; margin: 1mm 0 2mm; color: var(--ink); }
+.soon li { list-style: none; display: flex; gap: 3mm; font-size: 11pt; line-height: 1.4; color: var(--text); padding: 3.2mm 0; border-top: 1px solid #e6d6c1; }
+.soon li span.b { flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--brown); margin-top: 5px; }
+.soon .fine { margin-top: auto; font-size: 7.6pt; color: var(--muted); padding-top: 2mm; }
+.closing { flex: 0 0 auto; margin-top: 5mm; background: var(--night); border-radius: 14px; padding: 5mm 7mm; display: flex; align-items: center; gap: 6mm; color: #f6ead9; }
+.closing img { width: 36px; height: 36px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(246,234,217,.35); }
+.closing .q2 { font-family: var(--serif); font-size: 15pt; flex: 1; line-height: 1.35; }
+.closing .q2 em { color: #f0bf7c; }
+.closing .site { text-align: right; font-size: 8pt; color: #c9b59c; }
+.closing .site b { display: block; font-size: 12pt; color: #fbf1e3; letter-spacing: .02em; }
+
+.hd { flex: 0 0 auto; margin-top: 4mm; }
+.hd .title { margin-bottom: 1mm; }
+.hd .sub { font-family: var(--serif); font-size: 13pt; color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+
+<!-- ============ 1. COVER ============ -->
+<section class="page cover">
+  {{COVER_LIGHTS}}
+  {{COVER_LEAVES}}
+  <svg class="mug" viewBox="0 0 400 420" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <radialGradient id="mugglow" cx="50%" cy="60%" r="55%">
+        <stop offset="0" stop-color="#ffbf6b" stop-opacity=".22"/>
+        <stop offset="1" stop-color="#ffbf6b" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="mugbody" x1="0" x2="1">
+        <stop offset="0" stop-color="#f6ead8"/><stop offset=".7" stop-color="#efdfc8"/><stop offset="1" stop-color="#dcc5a6"/>
+      </linearGradient>
+    </defs>
+    <circle cx="200" cy="250" r="200" fill="url(#mugglow)"/>
+    <g fill="none" stroke="#f6ead9" stroke-width="7" stroke-linecap="round" opacity=".55">
+      <path d="M150 150c-18-20 18-34 0-58s18-36 0-58"/>
+      <path d="M200 140c-18-20 18-34 0-58s18-36 0-58" opacity=".8"/>
+      <path d="M250 150c-18-20 18-34 0-58s18-36 0-58"/>
+    </g>
+    <ellipse cx="205" cy="372" rx="150" ry="20" fill="#3a2516"/>
+    <ellipse cx="205" cy="366" rx="150" ry="20" fill="#d9c4a5"/>
+    <ellipse cx="205" cy="362" rx="112" ry="12" fill="#c7ad89"/>
+    <path d="M300 215h14a46 46 0 0 1 0 92h-14" fill="none" stroke="#e9d8bf" stroke-width="20"/>
+    <path d="M105 180h200v138a42 42 0 0 1-42 42H147a42 42 0 0 1-42-42z" fill="url(#mugbody)"/>
+    <rect x="105" y="236" width="200" height="44" fill="#7a3e1d"/>
+    <text x="205" y="266" text-anchor="middle" font-family="Iowan Old Style, Georgia, serif" font-weight="700" font-size="25" fill="#f6ead9">Nut.Mug</text>
+    <ellipse cx="205" cy="180" rx="100" ry="13" fill="#e6d3b8"/>
+    <ellipse cx="205" cy="182" rx="88" ry="9" fill="#b9773f"/>
+    <ellipse cx="190" cy="180" rx="34" ry="3" fill="#d79a5c" opacity=".7"/>
+  </svg>
+  <div class="txt">
+    <div class="eyebrow">A MeelMate story · told for Nut.Mug</div>
+    <h1>An evening at <em>Nut.Mug</em></h1>
+    <p class="lede">How MeelMate runs your café — from the first glass of chaya at 4 pm to the last alfaham at midnight, and the quiet morning after.</p>
+  </div>
+  <div class="for">Prepared for <b>Nut.Mug Restaurant</b> · Kooriyad, Valamboor · October 2026</div>
+  <div class="meta">
+    <img src="{{LOGO}}" alt="MeelMate logo">
+    <div><div class="n">MeelMate</div><div class="t">Restaurant management made simple</div></div>
+  </div>
+</section>
+
+<!-- ============ 2. THE SETTING ============ -->
+<section class="page setting">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Before the story begins</div>
+      <h2 class="title">Every evening at Nut.Mug…</h2>
+      <div class="story">
+        <p class="first">At 4 pm the gate opens and the garden starts to fill. Students drop in for chaya and kilikkoodu. Families settle in for mandi. Friends stay late over alfaham and avil milk. Good food, better moods.</p>
+        <p>But behind the counter, every evening is a juggling act. Orders on paper. Shouts to the kitchen. A drawer full of cash and UPI messages that never quite add up. And when the night is over, someone still has to work out what really happened.</p>
+        <p>This is the story of one evening at Nut.Mug — told the way it goes <span class="q">with</span> MeelMate.</p>
+      </div>
+      <div class="glance">
+        <div><span>Where</span>Kooriyad, Valamboor</div>
+        <div><span>Open</span>Every day · 4 pm – 12 am</div>
+        <div class="w"><span>On the menu</span>Chaya, evening snacks, kothu porotta, mandi &amp; grill, juices &amp; shakes</div>
+      </div>
+    </div>
+    <div class="pains">
+      <div class="pain"><div class="n">1</div><div><h5>“Was that table 4 or table 6?”</h5><p>Orders written on paper or called out loud get mixed up in the rush.</p></div></div>
+      <div class="pain"><div class="n">2</div><div><h5>“The kitchen never got that order.”</h5><p>One missed slip means a waiting family and a wasted dish.</p></div></div>
+      <div class="pain"><div class="n">3</div><div><h5>“Why is the cash short again?”</h5><p>At midnight, nobody can say where the difference came from.</p></div></div>
+      <div class="pain"><div class="n">4</div><div><h5>“Chicken is finished — at 8 pm.”</h5><p>Stock runs out in the middle of the rush, without any warning.</p></div></div>
+      <div class="pain"><div class="n">5</div><div><h5>“The accountant needs the GST details.”</h5><p>Bills and totals have to be collected and added up by hand.</p></div></div>
+    </div>
+  </div>
+  <div class="band"><img src="{{LOGO}}" alt=""><p><b>MeelMate is one simple system for your counter, your kitchen and you</b> — on the computer, tablet and phones you already have.</p></div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>02</span></div>
+</section>
+
+<!-- ============ 3. THE CAST ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="hd">
+    <div class="eyebrow">The people in this story</div>
+    <h2 class="title">Meet tonight’s team</h2>
+  </div>
+  <div class="cast">
+    <div class="who"><div class="av" style="background:#f6e3d3">{{I_USER}}</div><div class="role">The owner</div><h5>You</h5><p>Want to know how Nut.Mug is doing — tonight, this week, this month — even when you’re not at the shop.</p><span class="on">On your phone, anywhere</span></div>
+    <div class="who"><div class="av" style="background:#e5efe9">{{I_MONITOR}}</div><div class="role">At the counter</div><h5>The cashier</h5><p>Takes counter orders, prints bills, collects cash and UPI, and closes the day at midnight.</p><span class="on">On the counter computer</span></div>
+    <div class="who"><div class="av" style="background:#ece4f7">{{I_PHONE}}</div><div class="role">In the garden</div><h5>The waiters</h5><p>Take orders at the table on a phone and send them straight to the kitchen — no running back and forth.</p><span class="on">On a phone or tablet</span></div>
+    <div class="who"><div class="av" style="background:#fde4cf">{{I_FLAME}}</div><div class="role">Kitchen & grill</div><h5>The cooks</h5><p>Make the mandi, kothu porotta and alfaham — in the right order, with the right notes.</p><span class="on">Printed slips or a kitchen screen</span></div>
+    <div class="who"><div class="av" style="background:#f3ead9">{{I_CUP}}</div><div class="role">Chaya & juice</div><h5>The chaya master</h5><p>Pulls the chaya, blends the avil milk and shakes — and gets only the drink orders.</p><span class="on">Printed drinks slips</span></div>
+    <div class="who mm"><div class="av"><img src="{{LOGO}}" alt=""></div><div class="role">The quiet helper</div><h5>MeelMate</h5><p>Remembers every order, every rupee and every kilo of chicken — so nobody else has to.</p><span class="on">Safe in the cloud</span></div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>03</span></div>
+</section>
+
+<!-- ============ 4. CH1 OPENING ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL1}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 1 · 3:30 pm</div>
+      <h2 class="title">Opening up</h2>
+      <div class="story">
+        <p class="first">Half an hour before the gate opens, the cashier switches on the counter computer and logs in to MeelMate with their own name and password.</p>
+        <p>First job: count the change in the drawer and type it in — <b>₹2,000</b> to start the night. As the waiters and the kitchen team arrive, each one taps <span class="ui">Clock in</span>.</p>
+        <p>At the top of the screen, a small green light says <span class="ui">Printer online</span>. Everything is checked and ready before the first customer walks in.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}Everyone has their own login, and sees only what their job needs.</li>
+        <li>{{CHK}}Opening cash is recorded, so tonight’s count starts from a known number.</li>
+        <li>{{CHK}}Clock in and clock out give you staff hours without a register book.</li>
+        <li>{{CHK}}You know the printer is working before the rush — not during it.</li>
+      </ul></div>
+    </div>
+    <div class="visual">
+      <div class="monitor" style="zoom:1.08">
+        <div class="bezel"><div class="scr">
+          <div class="ptop"><b>Nut.Mug</b><span class="whm">Counter · Cashier</span><span class="sp"></span><span class="pill ok">● Printer online</span></div>
+          <div class="pstrip"><span>Day open</span><span>Opening cash <b>₹2,000 ✓</b></span><span class="sp" style="flex:1"></span><span>Clocked in: <b>5</b></span></div>
+          <div class="pgrid">
+            <div class="tile new"><span>Counter</span><b>+ New takeaway</b></div>
+            <div class="tile"><span>Garden</span><b>T1</b></div>
+            <div class="tile"><span>Garden</span><b>T2</b></div>
+            <div class="tile"><span>Garden</span><b>T3</b></div>
+            <div class="tile"><span>Garden</span><b>T4</b></div>
+            <div class="tile"><span>Garden</span><b>T5</b></div>
+            <div class="tile"><span>Garden</span><b>T6</b></div>
+            <div class="tile"><span>Family</span><b>T7</b></div>
+            <div class="tile"><span>Family</span><b>T8</b></div>
+            <div class="tile"><span>Inside</span><b>T9</b></div>
+            <div class="tile"><span>Inside</span><b>T10</b></div>
+          </div>
+        </div></div>
+        <div class="neck"></div><div class="base"></div>
+      </div>
+      <div class="toast" style="right:7mm; top:9mm"><div class="ic" style="background:#e3efe9">{{CHK_G}}</div><div><b>Waiter clocked in</b>3:41 pm</div></div>
+      <div class="cap">The counter screen, ready for the evening</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>04</span></div>
+</section>
+
+<!-- ============ 5. CH2 CHAYA RUSH ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL2}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 2 · 4:15 pm</div>
+      <h2 class="title">The first chaya rush</h2>
+      <div class="story">
+        <p class="first">Five college students walk up to the counter: five chaya — two of them with less sugar — and three kilikkoodu to take away.</p>
+        <p>The cashier taps <span class="ui">New takeaway</span>, taps the items, and adds <span class="ui">Less sugar</span> with one touch. MeelMate gives the order <b>token 14</b>, and the drinks slip prints straight at the chaya counter.</p>
+        <p>The bill comes out with a QR code. One student scans it with a UPI app — the amount is already filled in — and it’s paid. <span class="q">“Token 14!”</span> Five minutes later, they’re on their way.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}Token numbers for counter and takeaway orders, printed on every slip.</li>
+        <li>{{CHK}}One-tap notes: Less sugar, Strong, Less spicy, Parcel.</li>
+        <li>{{CHK}}Parcel charges added by themselves, only on parcel orders — if you charge them.</li>
+        <li>{{CHK}}A UPI QR on every bill with the exact amount: no typing, no mistakes.</li>
+      </ul></div>
+    </div>
+    <div class="visual">
+      <div style="position:relative; width:120mm; height:150mm">
+      <div style="position:absolute; left:2mm; top:6mm; z-index:1">
+      <div class="slip" style="width:50mm; zoom:1.2; transform:rotate(-4deg)">
+        <div class="c"><span class="inv">KOT · CHAYA COUNTER</span></div>
+        <div class="c big" style="margin-top:1.5mm">TOKEN 14</div>
+        <div class="c">Takeaway · 4:16 pm</div>
+        <div class="hr"></div>
+        <div class="row"><span>3 × Chaya</span><span></span></div>
+        <div class="row"><span>2 × Chaya</span><span></span></div>
+        <div class="sub">» Less sugar</div>
+      </div>
+      </div>
+      <div style="position:absolute; right:2mm; top:36mm; z-index:2">
+      <div class="slip" style="width:56mm; zoom:1.2; transform:rotate(2.5deg)">
+        <div class="c big">Nut.Mug Restaurant</div>
+        <div class="c">Kooriyad, Valamboor</div>
+        <div class="c" style="margin-top:1mm"><span class="tag">TOKEN 14</span></div>
+        <div class="hr"></div>
+        <div class="row"><span>5 Chaya</span><span>60.00</span></div>
+        <div class="row"><span>3 Kilikkoodu</span><span>60.00</span></div>
+        <div class="sub">Parcel</div>
+        <div class="hr"></div>
+        <div class="row"><span>CGST 2.5%</span><span>3.00</span></div>
+        <div class="row"><span>SGST 2.5%</span><span>3.00</span></div>
+        <div class="row big"><span>TOTAL</span><span>₹126.00</span></div>
+        <div class="hr"></div>
+        <div class="c" style="margin:1mm 0 .6mm">{{QR}}</div>
+        <div class="c">Scan with any UPI app</div>
+        <div class="c"><b>Pay ₹126.00</b></div>
+      </div>
+      </div>
+      </div>
+      <div class="cap">The drinks slip and the customer’s bill (sample)</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>05</span></div>
+</section>
+
+<!-- ============ 6. CH3 GARDEN ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL3}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 3 · 7:00 pm</div>
+      <h2 class="title">Families in the garden</h2>
+      <div class="story">
+        <p class="first">As the evening cools, the garden fills up. At table 5, a family orders a half chicken mandi, beef kothu porotta — less spicy, for the kids — two avil milk and four chaya.</p>
+        <p>The waiter takes the order on a phone, right at the table, and taps <span class="ui">Send to kitchen</span>. In a moment the kitchen gets the mandi and the kothu porotta, and the chaya counter gets only the drinks. Nobody runs to the back with a paper slip.</p>
+        <p>Later, the family wants one more alfaham. The waiter adds it, and the kitchen gets a slip marked <b>ADD-ON</b> — with just the new dish.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}Waiters order at the table from a phone or tablet.</li>
+        <li>{{CHK}}Each counter gets only its own items: kitchen, grill, chaya and juice.</li>
+        <li>{{CHK}}Add-ons print only what’s new, clearly marked.</li>
+        <li>{{CHK}}Notes like “Less spicy” reach the cook in print, not by shouting.</li>
+      </ul></div>
+    </div>
+    <div class="visual" style="gap:5mm; padding:6mm 5mm">
+      <div class="phone" style="zoom:1.12"><div class="scr">
+        <div class="notch"></div>
+        <div class="ptop" style="padding:1.6mm 2.4mm"><b style="font-size:8.5pt">Table 5</b><span class="sp"></span><span class="pill dark">6 guests</span></div>
+        <div style="background:#fff; padding:1mm 2.4mm 2mm; font-size:6.3pt; color:#2a2420">
+          <div class="row" style="display:flex;justify-content:space-between;padding:1.3mm 0;border-bottom:1px solid #eee5d8"><span>1 × Chicken mandi<br><small style="color:#8a7b6e">Half</small></span><b>380</b></div>
+          <div style="display:flex;justify-content:space-between;padding:1.3mm 0;border-bottom:1px solid #eee5d8"><span>1 × Kothu porotta<br><small style="color:#8a7b6e">Beef · <span style="color:#a0522d">Less spicy</span></small></span><b>150</b></div>
+          <div style="display:flex;justify-content:space-between;padding:1.3mm 0;border-bottom:1px solid #eee5d8"><span>2 × Avil milk</span><b>140</b></div>
+          <div style="display:flex;justify-content:space-between;padding:1.3mm 0;border-bottom:1px solid #eee5d8"><span>4 × Chaya</span><b>48</b></div>
+          <div style="margin-top:2.4mm; background:#7a3e1d; color:#fff; text-align:center; border-radius:6px; padding:1.8mm 0; font-weight:700; font-size:7pt">Send to kitchen →</div>
+        </div>
+      </div></div>
+      <svg width="16mm" height="40mm" viewBox="0 0 60 150" aria-hidden="true"><g fill="none" stroke="#b58b66" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 6"><path d="M4 75 C 30 75, 30 25, 56 25"/><path d="M4 75 C 30 75, 30 125, 56 125"/></g><path d="M50 19l8 6-8 6M50 119l8 6-8 6" fill="none" stroke="#b58b66" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div style="display:flex; flex-direction:column; gap:6mm; zoom:1.1">
+        <div class="slip" style="width:45mm">
+          <div class="c"><span class="inv">KOT · KITCHEN</span></div>
+          <div class="c" style="margin-top:1mm"><b>TABLE 5</b> · 7:04 pm</div>
+          <div class="hr"></div>
+          <div>1 × Chicken mandi (Half)</div>
+          <div>1 × Kothu porotta (Beef)</div>
+          <div class="sub">» Less spicy</div>
+        </div>
+        <div class="slip" style="width:47mm">
+          <div class="c"><span class="inv">KOT · CHAYA & JUICE</span></div>
+          <div class="c" style="margin-top:1mm"><b>TABLE 5</b> · 7:04 pm</div>
+          <div class="hr"></div>
+          <div>2 × Avil milk</div>
+          <div>4 × Chaya</div>
+        </div>
+        <div class="slip" style="width:47mm">
+          <div class="c"><span class="tag">ADD-ON</span> <b>TABLE 5</b> · 7:31</div>
+          <div class="hr"></div>
+          <div>1 × Alfaham (Quarter)</div>
+        </div>
+      </div>
+      <div class="cap">One order from the table, split to the right counters</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>06</span></div>
+</section>
+
+<!-- ============ 7. CH4 KITCHEN ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL4}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 4 · 8:00 pm</div>
+      <h2 class="title">A calm kitchen in the rush</h2>
+      <div class="story">
+        <p class="first">By eight, the grill is full and the orders keep coming. On the kitchen wall, a screen shows every order in the order it came in. A soft chime plays for each new order — and a double beep when a table adds something.</p>
+        <p>When a dish is plated, the cook taps <span class="ui">Mark ready</span>. The waiter carries it out and it’s marked served. No shouting across the kitchen, and no plate left waiting on the counter.</p>
+      </div>
+      <div class="note"><b>Prefer paper?</b> The kitchen screen is optional. Printed kitchen slips on their own work just as well — many kitchens start that way.</div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}Every order on one screen, in the order it arrived.</li>
+        <li>{{CHK}}Sound alerts for new orders and for add-ons.</li>
+        <li>{{CHK}}Ready and served with one tap. A mis-tap can be undone by the manager.</li>
+        <li>{{CHK}}Runs on any tablet or screen with a web browser.</li>
+      </ul></div>
+    </div>
+    <div class="visual">
+      <div class="tablet" style="width:122mm"><div class="kds" style="padding:3mm">
+        <div class="kh"><b>Kitchen screen</b><span>4 orders · ♪ sound on</span></div>
+        <div class="kcols" style="grid-template-columns:1fr 1fr; gap:2.6mm; font-size:8pt">
+          <div class="kt"><div class="h a"><span>Table 5</span><span>7:31 pm</span></div>
+            <div class="l r">✓ Chicken mandi · Half</div>
+            <div class="l r">✓ Kothu porotta · Beef<small>Less spicy</small></div>
+            <div class="l"><b>ADD-ON</b> · Alfaham · Quarter</div>
+            <div class="btn">Mark served</div></div>
+          <div class="kt"><div class="h b"><span>Token 22</span><span>7:52 pm</span></div>
+            <div class="l">2 × Kothu porotta · Egg</div>
+            <div class="l">3 × Kilikkoodu<small>Parcel</small></div>
+            <div class="l">1 × Kaipola</div>
+            <div class="btn o">Mark ready</div></div>
+          <div class="kt"><div class="h c"><span>Table 8</span><span>7:58 pm</span></div>
+            <div class="l">1 × Alfaham mandi · Half</div>
+            <div class="l">1 × Beef roast</div>
+            <div class="l">4 × Porotta</div>
+            <div class="btn o">Mark ready</div></div>
+          <div class="kt"><div class="h c"><span>Table 2</span><span>8:01 pm</span></div>
+            <div class="l">1 × Chicken mandi · Quarter<small>Less spicy</small></div>
+            <div class="l">2 × Chicken roll</div>
+            <div class="btn o">Mark ready</div></div>
+        </div>
+      </div></div>
+      <div class="cap">The kitchen screen at 8 pm (illustration)</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>07</span></div>
+</section>
+
+<!-- ============ 8. CH5 SURPRISES ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL5}}</div>
+  <div class="hd">
+    <div class="eyebrow">Chapter 5 · 9:00 pm</div>
+    <h2 class="title">Rush-hour surprises</h2>
+  </div>
+  <div class="cards4">
+    <div class="sc"><div><div class="k">Table 7</div><h5>More cousins arrive</h5><p>Table 7’s family keeps growing. The waiter joins tables 7 and 8 into one order, so it stays one bill — and the kitchen knows exactly where the food goes.</p></div>
+      <div class="art"><div style="display:flex;flex-direction:column;align-items:center;gap:2mm"><div style="display:flex;gap:2mm"><div class="tbl">T7</div><div class="tbl">T8</div></div><svg width="12" height="14" viewBox="0 0 12 14"><path d="M6 1v11M1 8l5 5 5-5" fill="none" stroke="#b58b66" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="tbl j">T7 + T8</div></div></div></div>
+    <div class="sc"><div><div class="k">Table 3</div><h5>“Let’s split it”</h5><p>Four friends split the bill four ways. Two pay cash and two pay by UPI. MeelMate keeps track until every rupee is in.</p></div>
+      <div class="art"><div style="width:100%"><div style="font-size:7pt;font-weight:700;color:#3a312b;text-align:center;margin-bottom:2mm">Bill ₹1,240 ÷ 4</div><div class="split"><div class="cash">Cash<br>310</div><div class="cash">Cash<br>310</div><div class="upi">UPI<br>310</div><div class="upi">UPI<br>310</div></div><div style="font-size:6.6pt;color:#1f6a52;text-align:center;margin-top:2mm;font-weight:700">Balance ₹0 ✓</div></div></div></div>
+    <div class="sc"><div><div class="k">Counter</div><h5>“For our regular”</h5><p>A 10% discount for a regular customer needs the manager’s PIN and a reason. A birthday chaya on the house works the same way.</p></div>
+      <div class="art"><div><div style="font-size:7pt;font-weight:700;color:#3a312b;text-align:center;margin-bottom:1.6mm">Manager PIN</div><div class="dots"><i></i><i></i><i></i><i></i></div><div class="pin"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div></div></div>
+    <div class="sc"><div><div class="k">Table 9</div><h5>“Oops — wrong dish”</h5><p>A beef roast was sent by mistake. It’s cancelled with a reason and the manager’s PIN, and the kitchen gets a CANCEL slip before anything is cooked.</p></div>
+      <div class="art"><div class="slip" style="width:40mm"><div class="c"><span class="tag">CANCEL</span></div><div class="c" style="margin-top:1mm"><b>TABLE 9</b> · 9:12 pm</div><div class="hr"></div><div>1 × Beef roast</div><div class="sub">» Wrong item</div></div></div></div>
+  </div>
+  <div class="strip2">{{I_CLIP}}<span><b>Nothing happens quietly.</b> Every discount, free item and cancellation is saved with who asked, who approved it and why — you can read it all later.</span></div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>08</span></div>
+</section>
+
+<!-- ============ 9. CH6 OFFLINE ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL6}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 6 · 9:45 pm</div>
+      <h2 class="title">The internet goes down</h2>
+      <div class="story">
+        <p class="first">In the middle of dinner, the Wi-Fi router blinks off. In many places, this is where billing stops and the queue at the counter starts to grow.</p>
+        <p>At Nut.Mug, the cashier only sees a small orange strip at the top of the screen. Orders keep going in. Bills keep getting paid. MeelMate keeps everything safely on the device.</p>
+        <p>Twenty minutes later the internet is back. Without anyone pressing a button, every order and payment goes up on its own. Nothing is lost, and nothing is counted twice.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}Keeps taking orders and payments when the internet drops.</li>
+        <li>{{CHK}}Sends everything up by itself when the connection returns.</li>
+        <li>{{CHK}}Built so the same bill can never be saved twice, even on a shaky network.</li>
+        <li>{{CHK}}A clear message tells staff exactly what is still waiting.</li>
+      </ul></div>
+    </div>
+    <div class="visual" style="flex-direction:column; gap:4mm">
+      <div class="tablet" style="width:104mm; padding:2.4mm; zoom:1.14"><div class="scr">
+        <div style="background:#fde7c9; color:#8a4b0f; font-size:7pt; font-weight:600; padding:1.8mm 3mm; display:flex; gap:6px; align-items:center">{{I_WIFIOFF}}<span>Offline · 4 changes waiting — billing continues</span><span style="flex:1"></span><span style="background:#fff;border-radius:99px;padding:.4mm 2.4mm">Queue</span></div>
+        <div class="pgrid" style="grid-template-columns:repeat(5,1fr)">
+          <div class="tile busy"><span>Garden</span><b>T1</b></div><div class="tile"><span>Garden</span><b>T2</b></div><div class="tile busy"><span>Garden</span><b>T3</b></div><div class="tile busy"><span>Garden</span><b>T4</b></div><div class="tile busy"><span>Garden</span><b>T5</b></div>
+        </div>
+      </div></div>
+      <div style="display:flex; align-items:center; gap:3mm; font-size:8pt; font-weight:600; color:var(--muted)"><svg width="12" height="16" viewBox="0 0 12 16"><path d="M6 1v13M1 9l5 5 5-5" fill="none" stroke="#b58b66" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Internet back at 10:05 pm</div>
+      <div class="tablet" style="width:104mm; padding:2.4mm; zoom:1.14"><div class="scr">
+        <div style="background:#dff3ea; color:#1f6a52; font-size:7pt; font-weight:600; padding:1.8mm 3mm; display:flex; gap:6px; align-items:center">{{CHK_G}}<span>Back online · everything is up to date</span></div>
+        <div class="pgrid" style="grid-template-columns:repeat(5,1fr)">
+          <div class="tile busy"><span>Garden</span><b>T1</b></div><div class="tile"><span>Garden</span><b>T2</b></div><div class="tile busy"><span>Garden</span><b>T3</b></div><div class="tile"><span>Paid ✓</span><b>T4</b></div><div class="tile busy"><span>Garden</span><b>T5</b></div>
+        </div>
+      </div></div>
+      <div style="font-size:9pt; line-height:1.45; color:var(--muted); width:116mm; text-align:center">Printed slips need the connection, so anything sent while offline prints the moment it’s back. A phone hotspot is a handy backup.</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>09</span></div>
+</section>
+
+<!-- ============ 10. CH7 CLOSING ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL7}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 7 · 12:00 midnight</div>
+      <h2 class="title">Closing time</h2>
+      <div class="story">
+        <p class="first">The last table leaves. The cashier counts the cash in the drawer and types in the total — without seeing what MeelMate expects. Only then does MeelMate show the difference: <b>₹20 short</b>. Easy to check tonight; impossible to trace next week.</p>
+        <p>One tap closes the day and prints the day-end report. It’s already past midnight, but MeelMate knows these sales belong to <span class="q">today’s</span> business.</p>
+        <p>All evening, stock has been going down by itself with every plate sold. Now MeelMate flags it: <span class="ui">Chicken — only 3 kg left</span>.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}A “blind” cash count: honest numbers, with short or excess shown clearly.</li>
+        <li>{{CHK}}Big differences need the manager’s approval before the day can close.</li>
+        <li>{{CHK}}The day-end report is printed and saved — open any past day later.</li>
+        <li>{{CHK}}Stock is reduced using your recipes, with low-stock warnings.</li>
+      </ul></div>
+    </div>
+    <div class="visual" style="gap:6mm; align-items:center">
+      <div class="slip" style="width:60mm; zoom:1.14">
+        <div class="c big">DAY-END REPORT (Z)</div>
+        <div class="c">Nut.Mug · Business day 18-10-2026</div>
+        <div class="c">Closed 12:06 am by Cashier</div>
+        <div class="hr"></div>
+        <div class="row"><span>Bills</span><span>96</span></div>
+        <div class="row"><span>Net sales</span><span>26,480.00</span></div>
+        <div class="hr"></div>
+        <div class="row"><span>Cash</span><span>11,240.00</span></div>
+        <div class="row"><span>UPI</span><span>13,890.00</span></div>
+        <div class="row"><span>Card</span><span>1,350.00</span></div>
+        <div class="hr"></div>
+        <div class="row"><span>Discounts (2)</span><span>-156.00</span></div>
+        <div class="row"><span>Cancelled items</span><span>1</span></div>
+        <div class="hr"></div>
+        <div class="row"><span>Opening cash</span><span>2,000.00</span></div>
+        <div class="row"><span>Expected in drawer</span><span>13,240.00</span></div>
+        <div class="row"><span>Counted</span><span>13,220.00</span></div>
+        <div class="row big"><span>SHORT</span><span>-20.00</span></div>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:4mm; width:46mm; zoom:1.08">
+        <div style="background:#fff; border-radius:12px; padding:3.4mm; box-shadow:0 6px 18px rgba(60,40,20,.12)">
+          <div style="font-size:6.8pt; font-weight:700; letter-spacing:.12em; color:#b3261e; text-transform:uppercase">Low stock</div>
+          <div style="margin-top:2mm; font-size:8pt; color:#2a2420">
+            <div style="display:flex; justify-content:space-between; padding:1mm 0; border-bottom:1px solid #f0e6da"><span>Chicken</span><b style="color:#b3261e">3 kg</b></div>
+            <div style="display:flex; justify-content:space-between; padding:1mm 0; border-bottom:1px solid #f0e6da"><span>Milk</span><b style="color:#c9701c">4 L</b></div>
+            <div style="display:flex; justify-content:space-between; padding:1mm 0"><span>Mayonnaise</span><b style="color:#c9701c">1 kg</b></div>
+          </div>
+        </div>
+        <div style="background:#fff; border-radius:12px; padding:3.4mm; box-shadow:0 6px 18px rgba(60,40,20,.12); font-size:7.6pt; line-height:1.45; color:#3a312b">
+          <div style="font-size:6.8pt; font-weight:700; letter-spacing:.12em; color:#2f5e4f; text-transform:uppercase; margin-bottom:1.4mm">Recipe at work</div>
+          Sell one chicken mandi, and the chicken, rice and mayonnaise in its recipe come off your stock.
+        </div>
+      </div>
+      <div class="cap">Sample figures</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>10</span></div>
+</section>
+
+<!-- ============ 11. CH8 NEXT MORNING ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div>{{TL8}}</div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">Chapter 8 · The next morning</div>
+      <h2 class="title">Your morning chaya</h2>
+      <div class="story">
+        <p class="first">Next morning, you’re at home with a glass of chaya. You open MeelMate on your phone.</p>
+        <p>Yesterday: 96 bills and ₹26,480 in sales — cash, UPI and card each counted. The top sellers were chaya, kilikkoodu and chicken mandi. Two discounts, both approved with a reason. One cancelled dish. Who worked, and for how long.</p>
+        <p>Chicken is low, so you raise a purchase order for your supplier from the same app. When the delivery comes in, the kitchen marks it received — and the stock goes back up.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}See your sales live, from anywhere — not just at closing time.</li>
+        <li>{{CHK}}Top items, payment split, discounts, cancellations and staff hours.</li>
+        <li>{{CHK}}Suppliers, purchase orders, deliveries and waste in one place.</li>
+        <li>{{CHK}}Download any report as a spreadsheet for your accountant.</li>
+      </ul></div>
+    </div>
+    <div class="visual" style="gap:7mm">
+      <div class="phone" style="width:56mm; zoom:1.14"><div class="scr">
+        <div class="notch"></div>
+        <div class="ptop" style="padding:1.8mm 3mm"><b style="font-size:8.5pt">Reports</b><span class="sp"></span><span class="pill dark">Yesterday</span></div>
+        <div style="padding:2.6mm 3mm; background:#f7f4ef">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.8mm">
+            <div style="background:#fff;border-radius:6px;padding:2mm"><div style="font-size:5.8pt;color:#8a7b6e">Sales</div><div style="font-size:10pt;font-weight:700;color:#243c35">₹26,480</div></div>
+            <div style="background:#fff;border-radius:6px;padding:2mm"><div style="font-size:5.8pt;color:#8a7b6e">Bills</div><div style="font-size:10pt;font-weight:700;color:#243c35">96</div></div>
+          </div>
+          <div style="background:#fff;border-radius:6px;padding:2mm;margin-top:1.8mm">
+            <div style="font-size:5.8pt;color:#8a7b6e;margin-bottom:1.2mm">Payments</div>
+            <div style="display:flex;height:3mm;border-radius:2px;overflow:hidden"><span style="width:42%;background:#2f5e4f"></span><span style="width:53%;background:#7a5bb0"></span><span style="width:5%;background:#e3a13b"></span></div>
+            <div style="display:flex;justify-content:space-between;font-size:5.6pt;color:#4b443e;margin-top:1mm"><span>Cash 11,240</span><span>UPI 13,890</span><span>Card 1,350</span></div>
+          </div>
+          <div style="background:#fff;border-radius:6px;padding:2mm;margin-top:1.8mm">
+            <div style="font-size:5.8pt;color:#8a7b6e;margin-bottom:.8mm">Top items</div>
+            {{TOPITEMS}}
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.8mm; margin-top:1.8mm">
+            <div style="background:#fff;border-radius:6px;padding:1.6mm 2mm;font-size:6pt;color:#4b443e">Discounts <b style="float:right">2</b></div>
+            <div style="background:#fff;border-radius:6px;padding:1.6mm 2mm;font-size:6pt;color:#4b443e">Cancelled <b style="float:right">1</b></div>
+          </div>
+        </div>
+      </div></div>
+      <div style="display:flex; flex-direction:column; gap:4mm; width:46mm; zoom:1.1">
+        <div class="slip" style="width:46mm">
+          <div class="c big" style="font-size:8.5pt">PURCHASE ORDER</div>
+          <div class="c">PO-0031 · To: Chicken supplier</div>
+          <div class="hr"></div>
+          <div class="row"><span>Chicken</span><span>15 kg</span></div>
+          <div class="row"><span>Mayonnaise</span><span>3 kg</span></div>
+          <div class="hr"></div>
+          <div class="c">Received ✓ 2:30 pm</div>
+        </div>
+      </div>
+      <div class="cap">Sample figures</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>11</span></div>
+</section>
+
+<!-- ============ 12. BILL ANATOMY ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="hd">
+    <div class="eyebrow">Behind every story</div>
+    <h2 class="title">Every bill, done right</h2>
+    <div class="sub">What your customer — and the tax officer — sees on a Nut.Mug bill.</div>
+  </div>
+  <div class="anat">
+    <div class="billwrap">
+      <div class="slip">
+        <div style="position:relative"><div class="c big">Nut.Mug Restaurant</div>
+        <div class="c">Vattamparambil (H), Kooriyad</div>
+        <div class="c">Valamboor, Kerala 679325</div>
+        <div class="c">GSTIN 32XXXXXXXXXXXXX</div>
+        <div class="c">FSSAI XXXXXXXXXXXXXX</div><span class="mk" style="top:6px">1</span></div>
+        <div class="hr"></div>
+        <div style="position:relative"><div class="c"><b>TAX INVOICE</b></div>
+        <div class="row"><span>Bill No 2627-0142</span><span>18-10-26 8:42 pm</span></div>
+        <div class="row"><span>Table 5</span><span>Waiter</span></div><span class="mk" style="top:8px">2</span></div>
+        <div class="hr"></div>
+        <div class="row"><span>Chicken mandi (Half)</span><span>380.00</span></div>
+        <div class="row"><span>Kothu porotta (Beef)</span><span>150.00</span></div>
+        <div class="row"><span>Alfaham (Quarter)</span><span>150.00</span></div>
+        <div class="row"><span>2 × Avil milk</span><span>140.00</span></div>
+        <div class="row"><span>4 × Chaya</span><span>48.00</span></div>
+        <div class="hr"></div>
+        <div style="position:relative">
+        <div class="row"><span>Taxable value</span><span>868.00</span></div>
+        <div class="row"><span>CGST 2.5%</span><span>21.70</span></div>
+        <div class="row"><span>SGST 2.5%</span><span>21.70</span></div>
+        <div class="row"><span>Round off</span><span>-0.40</span></div><span class="mk" style="top:14px">3</span></div>
+        <div class="row big"><span>TOTAL</span><span>₹911.00</span></div>
+        <div class="hr"></div>
+        <div style="position:relative"><div class="c" style="margin:.6mm 0">{{QR}}</div>
+        <div class="c">Scan &amp; pay ₹911.00 with any UPI app</div><span class="mk" style="top:22px">4</span></div>
+        <div class="hr"></div>
+        <div class="c" style="position:relative">Thank you · Good food, better moods<span class="mk" style="top:-1px">5</span></div>
+      </div>
+    </div>
+    <div class="points">
+      <div class="pt"><span class="mk">1</span><div><h5>Your legal details on every bill</h5><p>Shop name, address, GSTIN and FSSAI number are printed automatically — set them once in MeelMate.</p></div></div>
+      <div class="pt"><span class="mk">2</span><div><h5>Bill numbers that never skip</h5><p>Every bill gets the next number in an unbroken series for the financial year — no gaps, no repeats, exactly as GST rules expect.</p></div></div>
+      <div class="pt"><span class="mk">3</span><div><h5>Tax worked out correctly</h5><p>5% GST, split into CGST and SGST, with rounding shown on its own line. Nobody does the maths by hand.</p></div></div>
+      <div class="pt"><span class="mk">4</span><div><h5>Pay in seconds</h5><p>A UPI QR with the exact bill amount — customers scan and pay with any UPI app.</p></div></div>
+      <div class="pt"><span class="mk">5</span><div><h5>A closed bill stays closed</h5><p>Once paid, a bill can’t be quietly changed. Refunds are made with a proper credit note, and every reprint is marked <b>DUPLICATE</b>.</p></div></div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate · Sample bill; GSTIN, FSSAI and prices are placeholders</span><span>12</span></div>
+</section>
+
+<!-- ============ 13. SHOP PAGE ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="body">
+    <div class="left">
+      <div class="eyebrow">A bonus chapter</div>
+      <h2 class="title">Nut.Mug, one link away</h2>
+      <div class="story">
+        <p class="first">A customer sees your kilikkoodu on Instagram and asks: <span class="q">What time do you open? Where exactly are you? What’s on the menu?</span></p>
+        <p>Instead of typing the same answers again and again, you send one link — <b>nutmug.meelmate.in</b>. Your menu, timings, a map to the garden and your Instagram, all on one clean page.</p>
+        <p>The menu comes straight from MeelMate. Change a price at the counter, and the page changes too.</p>
+      </div>
+      <div class="does"><h4>What MeelMate does</h4><ul>
+        <li>{{CHK}}A simple page for Nut.Mug: menu, hours, directions and Instagram.</li>
+        <li>{{CHK}}Always up to date — it uses the same menu as your billing.</li>
+        <li>{{CHK}}Show prices or hide them — your choice.</li>
+        <li>{{CHK}}Perfect for your Instagram bio and WhatsApp replies.</li>
+      </ul></div>
+    </div>
+    <div class="visual" style="padding-top:16mm">
+      <div class="urlbar">{{I_LOCKSM}} nutmug.meelmate.in</div>
+      <div class="phone" style="width:58mm; zoom:1.2"><div class="scr">
+        <div class="sp-head"><div class="nm">Nut.Mug Restaurant</div><div class="tg">Tasty bites &amp; fresh brews</div><div class="hrs">Every day · 4 pm – 12 am</div></div>
+        <div class="sp-btns"><span class="f">Directions</span><span>Instagram</span></div>
+        <div class="sp-tabs"><span class="on">Chaya &amp; coffee</span><span>Evening snacks</span><span>Mandi &amp; grill</span></div>
+        <div class="sp-menu">
+          <h6>Chaya &amp; coffee</h6>
+          <div class="sp-item"><div><b>Chaya</b><small>Kerala glass tea, pulled strong and milky</small></div><i>₹12</i></div>
+          <div class="sp-item"><div><b>Sulaimani tea</b><small>Spiced Malabar black tea with lemon</small></div><i>₹15</i></div>
+          <h6>Evening snacks</h6>
+          <div class="sp-item"><div><b>Kilikkoodu</b><small>Vermicelli-crusted chicken nest</small></div><i>₹20</i></div>
+          <div class="sp-item"><div><b>Kaipola</b><small>Malabar banana and egg cake</small></div><i>₹30</i></div>
+          <div class="sp-item" style="border-bottom:0"><div><b>Pazham pori</b><small>Ripe banana fritters</small></div><i>₹15</i></div>
+        </div>
+      </div></div>
+      <div class="cap">Menu built from Nut.Mug’s Instagram — prices to be confirmed</div>
+    </div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>13</span></div>
+</section>
+
+<!-- ============ 14. GROWS WITH YOU ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="hd">
+    <div class="eyebrow">As Nut.Mug grows</div>
+    <h2 class="title">Starts simple. Grows with Nut.Mug.</h2>
+    <div class="sub">Every part of MeelMate is a switch. Turn it on when you need it — same login, nothing to reinstall.</div>
+  </div>
+  <div class="stairs">
+    <div class="step s1"><span class="here">Start here</span><div class="k">Step 1</div><h5>Billing at the counter</h5><ul><li>Fast counter billing with tokens</li><li>GST bills with UPI QR</li><li>Kitchen &amp; drinks slips</li><li>Day close &amp; cash count</li></ul></div>
+    <div class="step s2"><div class="k">Step 2</div><h5>The whole floor</h5><ul><li>Tables &amp; waiter phones</li><li>Kitchen screen</li><li>Staff logins &amp; shifts</li><li>Daily reports</li></ul></div>
+    <div class="step s3"><div class="k">Step 3</div><h5>Run a tight kitchen</h5><ul><li>Stock &amp; recipes</li><li>Low-stock warnings</li><li>Suppliers &amp; purchase orders</li><li>Waste tracking</li><li>Table reservations</li></ul></div>
+    <div class="step s4"><div class="k">Step 4</div><h5>A second Nut.Mug?</h5><ul><li>More branches, one login</li><li>Move stock between branches</li><li>Every branch’s numbers in one place</li><li>Choose a bigger plan any time — Basic, Standard or Enterprise</li></ul></div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>14</span></div>
+</section>
+
+<!-- ============ 15. SAFE & LOOKED AFTER ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="hd">
+    <div class="eyebrow">Peace of mind</div>
+    <h2 class="title">Safe, simple and looked after</h2>
+  </div>
+  <div class="tiles">
+    <div class="tile2"><div class="ic">{{I_DEVICES}}</div><h5>Works on what you have</h5><p>The counter computer, a tablet, your waiters’ phones and a regular thermal printer — connected by USB, Bluetooth or network.</p></div>
+    <div class="tile2"><div class="ic">{{I_LOCK}}</div><h5>Your data is yours</h5><p>Nut.Mug’s bills, menu and numbers are kept separate from every other shop. Nobody else can see them.</p></div>
+    <div class="tile2"><div class="ic">{{I_CLOUD}}</div><h5>Safe in the cloud</h5><p>Everything is stored online with automatic backups — a broken computer never means lost bills.</p></div>
+    <div class="tile2"><div class="ic">{{I_SHIELD}}</div><h5>The right access for each person</h5><p>A cashier can’t change prices. Discounts, refunds and cancellations need the manager’s PIN.</p></div>
+    <div class="tile2"><div class="ic">{{I_CLIP2}}</div><h5>Everything on record</h5><p>Every money and stock action is saved with who did it, when and why — so questions have answers.</p></div>
+    <div class="tile2"><div class="ic">{{I_USERS}}</div><h5>Set up together with you</h5><p>We load your menu, connect your printer and walk your team through it before you go live.</p></div>
+  </div>
+  <div class="band"><img src="{{LOGO}}" alt=""><p><b>No server at the shop to look after.</b> MeelMate runs in the cloud, so improvements reach Nut.Mug without a visit or a reinstall.</p></div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>15</span></div>
+</section>
+
+<!-- ============ 16. NEXT STEPS + CLOSE ============ -->
+<section class="page">
+  <div class="topbar"><div class="brandline"><img src="{{LOGO}}" alt="">MeelMate <span class="x">×</span> Nut.Mug</div></div>
+  <div class="hd">
+    <div class="eyebrow">The next chapter</div>
+    <h2 class="title">Nut.Mug’s first evening with MeelMate</h2>
+  </div>
+  <div class="next">
+    <div class="steps">
+      <div class="st"><div class="n">1</div><div><h5>Check the menu</h5><p>We’ve already drafted Nut.Mug’s menu from your Instagram and Google page. You confirm the dishes and prices.</p></div></div>
+      <div class="st"><div class="n">2</div><div><h5>Add your shop details</h5><p>GSTIN, FSSAI number and your UPI ID — so every bill is correct and every QR pays you.</p></div></div>
+      <div class="st"><div class="n">3</div><div><h5>Connect the printer</h5><p>We install the small MeelMate print app on the counter computer and print a test slip together.</p></div></div>
+      <div class="st"><div class="n">4</div><div><h5>A practice evening</h5><p>Your team tries it with test orders — tokens, tables, bills and closing — before real customers.</p></div></div>
+      <div class="st"><div class="n">5</div><div><h5>Open the gate at 4 pm</h5><p>Go live with MeelMate — and see the first day’s report the next morning.</p></div></div>
+    </div>
+    <div class="soon">
+      <h4>Coming soon</h4>
+      <h3>What we’re building next</h3>
+      <ul>
+        <li><span class="b"></span>Month-end GST reports, ready to hand to your accountant</li>
+        <li><span class="b"></span>Kitchen slips in Malayalam</li>
+        <li><span class="b"></span>Send the bill to customers on WhatsApp</li>
+        <li><span class="b"></span>UPI payments confirmed automatically</li>
+      </ul>
+      <div class="fine">Planned features — timing will be confirmed with you.</div>
+    </div>
+  </div>
+  <div class="closing">
+    <img src="{{LOGO}}" alt="MeelMate logo">
+    <div class="q2">Good food, better moods — <em>and calmer evenings.</em></div>
+    <div class="site"><b>meelmate.in</b>MeelMate · Restaurant management made simple</div>
+  </div>
+  <div class="footer"><span><b>An evening at Nut.Mug</b> · MeelMate</span><span>16</span></div>
+</section>
+
+</body>
+</html>
