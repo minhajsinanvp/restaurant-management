@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No Photo Tiles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #f4f2ec; --text: #1b1d18; --muted: #5d6157; --card: #fff; --rule: rgba(0,0,0,.1); --accent: #c44b16; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); }
+}
+:root[data-theme="dark"] { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Source Sans 3", system-ui, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 72px; }
+h1 { font: 700 38px/1.1 "Archivo Narrow", sans-serif; margin: 0 0 10px; }
+.lede { max-width: 72ch; color: var(--muted); font-size: 18px; margin: 0; }
+.opt { margin-top: 52px; }
+.opt-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.opt-letter { font: 700 20px "Archivo Narrow", sans-serif; background: var(--accent); color: #fff; border-radius: 4px; padding: 0 10px; }
+.opt h2 { font: 700 30px/1.1 "Archivo Narrow", sans-serif; margin: 0; }
+.idea { color: var(--muted); font-size: 17px; margin: 6px 0 14px; max-width: 78ch; }
+.frame { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); background: #f3ecda; }
+.frame > .m { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 12px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 15px; }
+.facts b { color: var(--text); }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--card); border-radius: 8px; overflow: hidden; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+thead th { font: 700 16px "Archivo Narrow", sans-serif; }
+tbody th { font-weight: 600; color: var(--muted); width: 22%; }
+.table-scroll { overflow-x: auto; }
+.rec { margin-top: 26px; padding: 18px 20px; border-radius: 10px; background: var(--card); border: 2px solid var(--accent); }
+.rec h3 { margin: 0 0 6px; font: 700 22px "Archivo Narrow", sans-serif; }
+.rec p { margin: 0; }
+
+/* ---- the menu panel mock (app palette) ---- */
+.m { --ink: #12140f; --paper: #f3ecda; --mint: #2a6f5f; --chili: #c44b16; --line: rgba(18,20,15,.12); --grey: #5d6157;
+  width: 1580px; padding: 14px; background: var(--paper); color: var(--ink); font: 16px/1.3 "Source Sans 3", sans-serif; }
+.search { background: #fbf8ef; border: 1px solid var(--line); border-radius: 3px; padding: 13px 16px; color: #7a7d72; font-size: 18px; }
+.cats { display: flex; gap: 8px; margin: 12px 0; }
+.cat { padding: 9px 16px; border-radius: 999px; background: #fbf8ef; border: 1px solid var(--line); font: 600 17px "Source Sans 3", sans-serif; }
+.cat.on { background: var(--ink); color: #fff; }
+.price { font: 700 15px "Source Sans 3", sans-serif; color: var(--mint); font-variant-numeric: tabular-nums; }
+.sizes { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 3px; background: #e7f1ec; color: var(--mint); font: 700 11px "Source Sans 3", sans-serif; letter-spacing: .05em; text-transform: uppercase; vertical-align: 2px; }
+.badge { position: absolute; top: -9px; right: -9px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px; background: var(--mint); color: #fff; display: grid; place-items: center; font: 700 14px/1 "Source Sans 3", sans-serif; }
+.in { border: 2px solid var(--mint) !important; }
+
+/* A — compact cards */
+.ga { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
+.ta { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-height: 84px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.ta b { font: 700 18px/1.2 "Source Sans 3", sans-serif; }
+
+/* B — menu list */
+.gb { columns: 3; column-gap: 28px; }
+.sec { break-inside: avoid; margin: 0 0 14px; }
+.sec h4 { margin: 0 0 4px; font: 700 15px "Archivo Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--grey); }
+.row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; }
+.row b { flex: 1; font: 700 18px "Source Sans 3", sans-serif; }
+.row .badge { position: static; order: -1; }
+
+/* C — initial badges */
+.gc { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
+.tc { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.mono { height: 64px; border-radius: 6px; display: grid; place-items: center; font: 700 28px "Archivo Narrow", sans-serif; letter-spacing: .04em; color: #fff; }
+.tc b { font: 700 17px/1.2 "Source Sans 3", sans-serif; min-height: 2.4em; }
+.c-Mandhi { background: #c44b16; } .c-Madhooth { background: #9a6a12; } .c-Alfaham { background: #8a2f2f; }
+.c-Extras { background: #5d6157; } .c-Drinks { background: #2a6f5f; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Item cards when there's no photo: 3 options</h1>
+  <p class="lede">One design for every shop. Photos stay optional: items with a photo keep the photo card, and items without one shouldn't keep an empty photo space. The sample below is a menu with no photos (taken from one shop's card) at the screen width of a counter PC, with two items already in the bill.</p>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">A</span><h2>Compact cards</h2></div>
+    <p class="idea">The same cards, just short: name on top, price at the bottom. Seven fit across, so the whole menu fits on screen with room to spare. "Pick" becomes a small SIZES tag.</p>
+    <div class="frame" data-w="1580" data-h="0"><div class="m" id="a"></div></div>
+    <ul class="facts"><li><b>Card height</b> ~84 px</li><li><b>Visible at once</b> ~35 items</li><li><b>Change</b> smallest</li></ul>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">B</span><h2>Menu list</h2></div>
+    <p class="idea">Reads like the printed menu card: rows grouped by category, name on the left and price on the right, in three columns on a big screen. This is the same list phones already use.</p>
+    <div class="frame" data-w="1580" data-h="0"><div class="m" id="b"></div></div>
+    <ul class="facts"><li><b>Row height</b> 54 px</li><li><b>Visible at once</b> ~40 items</li><li><b>Best for</b> long menus</li></ul>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">C</span><h2>Colour badges</h2></div>
+    <p class="idea">Each card gets a coloured block with the item's initials where the photo would be. The colour follows the category (all Mandhi orange, all drinks green), so the eye finds a group fast.</p>
+    <div class="frame" data-w="1580" data-h="0"><div class="m" id="c"></div></div>
+    <ul class="facts"><li><b>Card height</b> ~150 px</li><li><b>Visible at once</b> ~21 items</li><li><b>Best for</b> short menus, a picture-style look</li></ul>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><h2>Side by side</h2></div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th></th><th>A · Compact cards</th><th>B · Menu list</th><th>C · Colour badges</th></tr></thead>
+        <tbody>
+          <tr><th>Tap target</th><td>Whole card, ~200 × 84 px</td><td>Whole row, ~500 × 54 px</td><td>Whole card, ~200 × 150 px</td></tr>
+          <tr><th>Items on screen</th><td>Most of a 40-item menu</td><td>Most of a 40-item menu</td><td>About half</td></tr>
+          <tr><th>Finding an item</th><td>By name</td><td>By category heading</td><td>By colour, then name</td></tr>
+          <tr><th>Mixed menu (some photos)</th><td>Photo cards keep the photo; the rest are compact</td><td>No photos in the list</td><td>The badge replaces only missing photos</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="rec">
+      <h3>My pick: A, Compact cards</h3>
+      <p>It's the smallest change for every shop's cashier: same cards, same tap, but no empty space, and a typical menu fits on one screen. Pick B if menus grow past ~40 items, or C if the shop wants a picture-style look without taking photos.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+const MENU = [
+  ["Alfaham", "Alfaham", "₹140–₹520", true], ["Chicken madhooth", "Madhooth", "₹170–₹640", true],
+  ["Chicken mandhi", "Mandhi", "₹160–₹600", true], ["Khubus", "Extras", "₹10", false],
+  ["Sulaimani tea", "Drinks", "₹15", false], ["Alfaham mandhi", "Mandhi", "₹220–₹750", true],
+  ["Lime juice", "Drinks", "₹25", false], ["Peri peri alfaham", "Alfaham", "₹160–₹560", true],
+  ["Kanthari alfaham", "Alfaham", "₹160–₹560", true], ["Mint lime", "Drinks", "₹35", false],
+  ["Peri peri alfaham mandhi", "Mandhi", "₹240–₹820", true], ["Kanthari alfaham mandhi", "Mandhi", "₹240–₹820", true],
+  ["Water bottle 1 L", "Drinks", "₹20", false], ["Mandhi rice", "Mandhi", "₹75–₹300", true],
+];
+const IN = { "Alfaham mandhi": 1, "Khubus": 4 };
+const CATS = ["Mandhi", "Madhooth", "Alfaham", "Extras", "Drinks"];
+const price = (p, sizes) => `<span class="price">${p}</span>${sizes ? '<span class="sizes">Sizes</span>' : ""}`;
+const badge = (n) => IN[n] ? `<span class="badge">${IN[n]}</span>` : "";
+const head = `<div class="search">Search items…  ( / )</div><div class="cats"><span class="cat on">All</span>${CATS.map((c) => `<span class="cat">${c}</span>`).join("")}</div>`;
+const initials = (n) => n.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+
+document.getElementById("a").innerHTML = head + `<div class="ga">${MENU.map(([n, , p, s]) =>
+  `<div class="ta${IN[n] ? " in" : ""}"><b>${n}</b><div>${price(p, s)}</div>${badge(n)}</div>`).join("")}</div>`;
+
+document.getElementById("b").innerHTML = head + `<div class="gb">${CATS.map((c) => `<div class="sec"><h4>${c}</h4>${MENU.filter((m) => m[1] === c).map(([n, , p, s]) =>
+  `<div class="row${IN[n] ? " in" : ""}">${badge(n)}<b>${n}</b>${price(p, s)}</div>`).join("")}</div>`).join("")}</div>`;
+
+document.getElementById("c").innerHTML = head + `<div class="gc">${MENU.map(([n, c, p, s]) =>
+  `<div class="tc${IN[n] ? " in" : ""}"><div class="mono c-${c}">${initials(n)}</div><b>${n}</b><div>${price(p, s)}</div>${badge(n)}</div>`).join("")}</div>`;
+
+function fit() {
+  document.querySelectorAll(".frame").forEach((f) => {
+    const inner = f.firstElementChild;
+    const s = f.clientWidth / +f.dataset.w;
+    inner.style.transform = `scale(${s})`;
+    f.style.height = inner.offsetHeight * s + "px";
+  });
+}
+new ResizeObserver(fit).observe(document.body);
+document.fonts && document.fonts.ready.then(fit);
+fit();
+</script>
+</body>
+</html>

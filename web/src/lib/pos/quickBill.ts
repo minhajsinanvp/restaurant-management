@@ -37,6 +37,35 @@ export type QuickCartLine = {
 export const QUICK_MAX_QTY = 999;
 export const QUICK_MAX_LINES = 100;
 
+/**
+ * Menu list instead of photo cards (quick-bill.md "Layout"): fewer than half of the items have
+ * a photo, so cards would mostly show an empty photo space.
+ */
+export function prefersMenuList(items: readonly Pick<MenuItem, "image_url">[]): boolean {
+  if (items.length === 0) return false;
+  const withPhoto = items.filter((m) => (m.image_url ?? "").trim() !== "").length;
+  return withPhoto * 2 < items.length;
+}
+
+/** "₹140.00–₹520.00" → "₹140–₹520": whole amounts lose ".00" (menu list prices). */
+export function compactPriceText(text: string): string {
+  return text.replace(/\.00(?!\d)/g, "");
+}
+
+/** Rows grouped under category names in chip order; items of other / no category go last. */
+export function groupMenuRows<T extends Pick<MenuItem, "category_name">>(
+  items: readonly T[],
+  categoryOrder: readonly string[],
+): { name: string; items: T[] }[] {
+  const known = new Set(categoryOrder);
+  const groups = categoryOrder
+    .map((name) => ({ name, items: items.filter((m) => m.category_name === name) }))
+    .filter((g) => g.items.length > 0);
+  const rest = items.filter((m) => !known.has(m.category_name));
+  if (rest.length) groups.push({ name: "Other", items: rest });
+  return groups;
+}
+
 /** A tile tap adds at once, unless the item needs a choice (2+ sizes or a required option). */
 export function quickAddNeedsSheet(item: Pick<MenuItem, "variants" | "modifier_groups">): boolean {
   if (item.variants.length > 1) return true;

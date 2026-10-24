@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
 import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
@@ -33,7 +33,10 @@ import {
   cartEntryFromSheet,
   changeDue,
   changedTotal,
+  compactPriceText,
   estimateQuickTotal,
+  groupMenuRows,
+  prefersMenuList,
   quickAddNeedsSheet,
   roleCanBill,
   savePosHome,
@@ -766,6 +769,9 @@ export default function QuickBillPage() {
     return Array.from(new Set(menu.map((m) => m.category_name).filter(Boolean))).sort();
   }, [categories, menu]);
 
+  /** Menu list instead of photo cards when most items have no photo (quick-bill.md "Layout"). */
+  const listLook = useMemo(() => prefersMenuList(menu), [menu]);
+
   const shownMenu = useMemo(() => {
     const q = query.trim().toLowerCase();
     return menu.filter((item) => {
@@ -774,6 +780,27 @@ export default function QuickBillPage() {
       return true;
     });
   }, [menu, category, query]);
+
+  /** Tap / hold / right-click on a menu card or row (same behaviour for both looks). */
+  function itemPress(item: MenuItem, inCart: number) {
+    return {
+      type: "button" as const,
+      disabled: busy || isUnavailable(item),
+      "aria-label": `${item.name}, ${priceHint(item)}${inCart ? `, ${inCart} in bill` : ""}`,
+      onClick: () => tileClick(item),
+      onPointerDown: (e: PointerEvent) => {
+        if (e.button === 0) pressStart(item);
+      },
+      onPointerUp: pressCancel,
+      onPointerLeave: pressCancel,
+      onPointerCancel: pressCancel,
+      onContextMenu: (e: MouseEvent) => {
+        e.preventDefault();
+        pressCancel();
+        openSheet(item);
+      },
+    };
+  }
 
   function priceHint(item: MenuItem): string {
     if (item.variants.length === 0) return money(item.base_price);
@@ -929,49 +956,75 @@ export default function QuickBillPage() {
             ) : shownMenu.length === 0 ? (
               <p className="muted">No items match{query.trim() ? ` “${query.trim()}”` : ""}.</p>
             ) : (
-              <div className="menu-grid quick-grid">
-                {shownMenu.map((item) => {
-                  const unavailable = isUnavailable(item);
-                  const inCart = qtyByItem.get(item.id) ?? 0;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`menu-tile${unavailable ? " is-unavailable" : ""}${inCart ? " is-in-cart" : ""}`}
-                      disabled={busy || unavailable}
-                      aria-label={`${item.name}, ${priceHint(item)}${inCart ? `, ${inCart} in bill` : ""}`}
-                      onClick={() => tileClick(item)}
-                      onPointerDown={(e) => {
-                        if (e.button === 0) pressStart(item);
-                      }}
-                      onPointerUp={pressCancel}
-                      onPointerLeave={pressCancel}
-                      onPointerCancel={pressCancel}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        pressCancel();
-                        openSheet(item);
-                      }}
-                    >
-                      <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
-                      <span className="menu-tile__name">{item.name}</span>
-                      {unavailable ? (
-                        <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
-                      ) : (
-                        <span className="menu-tile__meta">
-                          {quickAddNeedsSheet(item) ? "pick · " : ""}
-                          {priceHint(item)}
-                        </span>
-                      )}
-                      {inCart ? (
-                        <span className="quick-tile__badge" aria-hidden="true">
-                          {inCart}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
+              listLook ? (
+                <div className="quick-list">
+                  {(category === "all" && !query.trim()
+                    ? groupMenuRows(shownMenu, categoryChips)
+                    : [{ name: "", items: shownMenu }]
+                  ).map((group) => (
+                    <section key={group.name || "_rows"} className="quick-list__group" aria-label={group.name || undefined}>
+                      {group.name ? <h3 className="quick-list__head">{group.name}</h3> : null}
+                      {group.items.map((item) => {
+                        const unavailable = isUnavailable(item);
+                        const inCart = qtyByItem.get(item.id) ?? 0;
+                        const choice = item.variants.length > 1 ? "Sizes" : quickAddNeedsSheet(item) ? "Options" : null;
+                        return (
+                          <button
+                            key={item.id}
+                            className={`menu-row${unavailable ? " is-unavailable" : ""}${inCart ? " is-in-cart" : ""}`}
+                            {...itemPress(item, inCart)}
+                          >
+                            {inCart ? (
+                              <span className="menu-row__qty" aria-hidden="true">
+                                {inCart}
+                              </span>
+                            ) : null}
+                            <span className="menu-row__name">{item.name}</span>
+                            {unavailable ? (
+                              <span className="menu-row__price menu-tile__unavailable">Not available</span>
+                            ) : (
+                              <span className="menu-row__price">
+                                {compactPriceText(priceHint(item))}
+                                {choice ? <span className="menu-row__tag">{choice}</span> : null}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <div className="menu-grid quick-grid">
+                  {shownMenu.map((item) => {
+                    const unavailable = isUnavailable(item);
+                    const inCart = qtyByItem.get(item.id) ?? 0;
+                    return (
+                      <button
+                        key={item.id}
+                        className={`menu-tile${unavailable ? " is-unavailable" : ""}${inCart ? " is-in-cart" : ""}`}
+                        {...itemPress(item, inCart)}
+                      >
+                        <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
+                        <span className="menu-tile__name">{item.name}</span>
+                        {unavailable ? (
+                          <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
+                        ) : (
+                          <span className="menu-tile__meta">
+                            {quickAddNeedsSheet(item) ? "pick · " : ""}
+                            {priceHint(item)}
+                          </span>
+                        )}
+                        {inCart ? (
+                          <span className="quick-tile__badge" aria-hidden="true">
+                            {inCart}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )
             )}
             <p className="muted quick-menu__hint">Tap adds one · hold (or right-click) for size, options or a note.</p>
           </section>

@@ -7,6 +7,9 @@ import {
   cartEntryForItem,
   cartEntryFromSheet,
   cashGivenChips,
+  compactPriceText,
+  groupMenuRows,
+  prefersMenuList,
   changeDue,
   changedTotal,
   estimateQuickTotal,
@@ -357,3 +360,34 @@ describe("estimateQuickTotal = server quick-sale totals", () => {
     expect(estimateQuickTotal(cart, { ...comp, ...pack }, { parcel: true }).total).toBe("66.00");
   });
 });
+
+describe("menu list (no photos)", () => {
+  it("uses the list when fewer than half of the items have a photo", () => {
+    expect(prefersMenuList([])).toBe(false);
+    expect(prefersMenuList([{ image_url: null }, { image_url: "" }, { image_url: "a.jpg" }])).toBe(true);
+    expect(prefersMenuList([{ image_url: "a.jpg" }, { image_url: null }])).toBe(false);
+    expect(prefersMenuList([{ image_url: "  " }])).toBe(true);
+  });
+
+  it("drops .00 from whole prices only", () => {
+    expect(compactPriceText("₹140.00–₹520.00")).toBe("₹140–₹520");
+    expect(compactPriceText("₹1,200.00")).toBe("₹1,200");
+    expect(compactPriceText("$3.50")).toBe("$3.50");
+    expect(compactPriceText("₹10.005")).toBe("₹10.005");
+  });
+
+  it("groups rows in chip order with the rest under Other", () => {
+    const rows = [
+      { id: "1", category_name: "Drinks" },
+      { id: "2", category_name: "Mandhi" },
+      { id: "3", category_name: "" },
+      { id: "4", category_name: "Mandhi" },
+    ];
+    expect(groupMenuRows(rows, ["Mandhi", "Alfaham", "Drinks"]).map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([
+      ["Mandhi", ["2", "4"]],
+      ["Drinks", ["1"]],
+      ["Other", ["3"]],
+    ]);
+  });
+});
+

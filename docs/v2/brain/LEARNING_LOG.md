@@ -1338,3 +1338,16 @@ Asked: "printer 80 mm and 58 mm is chosen by superadmin, not shop". Contracts: `
 
 Verification: backend 725 (printjobs, billing, core, orders, fiscal) OK, `makemigrations --check` clean; print agent 171 OK; web tsc + eslint clean, vitest 630 OK. Print app 0.8.0 still has to be built and shipped (`build.sh` not run).
 
+## 2026-10-24 — Quick bill menu list for shops without photos
+
+Asked (seen on a live shop with no photos: tall cards with an empty photo space): "image optional;
+if no image give listing, three options". Options in `docs/v2/design/quick-bill-no-photo-tiles.html`
+(A compact cards · B menu list · C colour badges); the user picked **B**, for every shop.
+Contract: `quick-bill.md` "Layout".
+
+- [DECISION] Menu list when fewer than half of the shop's items have a photo (`prefersMenuList`); else the photo cards. The rule is per menu, not per category, so the look doesn't jump when the cashier changes category.
+- [DECISION] Rows: qty badge · name · price (".00" dropped by `compactPriceText`) with a SIZES / OPTIONS tag; CSS columns `17rem 3`; **All** without a search is grouped under the category names in chip order (`groupMenuRows`, "Other" last), a category or a search shows only the rows. Cards and rows share one press handler (`itemPress`: tap +1, hold / right-click → sheet).
+- [WORKAROUND] Two `next dev` servers in the same `web/` folder (ports 3000 and 3001, other sessions) share `.next` and the older one starts serving 404 for its chunks; check in the newer one (or stop one) instead of debugging the page.
+
+Verification: web tsc + eslint clean, vitest 633 OK (`quickBill.test.ts` 3 new). Local `democafe` with photos hidden in the browser (patched `/catalog/items/`): 18 rows in 3 columns under Breakfast · Starters · Mains · Rice & meals · Beverages · Desserts, SIZES tags, tap → qty badge + slip row, Beverages → rows without headings; 375 px → 1 column, 54 px rows, no sideways scroll.
+

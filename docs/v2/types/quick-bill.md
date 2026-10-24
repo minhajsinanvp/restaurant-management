@@ -146,10 +146,17 @@ Tables (`tables.floor`) is off and the role can bill; otherwise Floor. Floor's t
 **Quick bill**; Quick bill has **Floor**. The last choice is kept per device
 (`localStorage meelmate.pos.home` = `counter` | `floor`). A role that can't bill is sent to Floor.
 
-**Layout.** Category chips with full names · search · menu grid | cart, full screen width.
-Tiles are near-square and grow with the screen (photo on top when there is one). Phones
-(≤ 600 px): the menu is a plain list — name left, price right, no photos — and the cart is a
-sticky dock with the total and the Cash / UPI buttons.
+**Layout.** Category chips with full names · search · menu | cart, full screen width. The
+menu has two looks, the same rule for every shop (2026-10-24, option B of
+`docs/v2/design/quick-bill-no-photo-tiles.html`):
+- **Menu list** when fewer than half of the shop's items have a photo
+  (`lib/pos/quickBill.ts` `prefersMenuList`): rows with name left, price right (".00" dropped,
+  a **SIZES** tag for 2+ sizes, **OPTIONS** for a required choice), qty in the bill at the row
+  start; in columns of ≥ 17 rem (3 at most). **All** with no search groups the rows under the
+  category names, in chip order ("Other" last); a category or a search shows only the rows.
+- **Photo cards** otherwise: near-square tiles that grow with the screen, photo on top.
+- Phones (≤ 600 px) always get rows (no photos). The cart is a sticky dock with the total and
+  the Cash / UPI buttons.
 
 **Adding.**
 - Tap a tile → +1 in the cart at once. The same item + size + options merges into one row.
