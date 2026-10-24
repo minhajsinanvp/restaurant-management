@@ -43,6 +43,10 @@ export const QUICK_KEYS = {
   printBill: "F4",
   cash: "F8",
   upi: "F9",
+  /** After Print bill: leave it in Unpaid bills and start the next bill (add mode: cancel). */
+  keepUnpaid: "Escape",
+  /** Eat here ⇄ Takeaway for the bill being made. */
+  takeaway: "F2",
 } as const;
 
 export const QUICK_SHORTCUT_HELP: ShortcutHelpRow[] = [
@@ -51,6 +55,9 @@ export const QUICK_SHORTCUT_HELP: ShortcutHelpRow[] = [
   { keys: ["F8"], description: "Cash — bill, pay and print", where: "Quick bill" },
   { keys: ["F9"], description: "UPI — bill, pay and print", where: "Quick bill" },
   { keys: ["F4"], description: "Print bill now, take payment later", where: "Quick bill" },
+  { keys: ["F2"], description: "Eat here ⇄ Takeaway (back to Eat here after each bill)", where: "Quick bill" },
+  { keys: ["F8", "F9"], description: "After Print bill: take that bill's payment (Cash / UPI)", where: "Quick bill" },
+  { keys: ["Esc"], description: "After Print bill: keep it unpaid and start the next bill", where: "Quick bill" },
   { keys: ["Enter"], description: "Confirm the main action of an open sheet", where: "Sheet" },
   { keys: ["Esc"], description: "Close the open sheet / clear the search", where: "Sheet" },
   { keys: ["?", "F1"], description: "Show this list", where: "Anywhere" },

@@ -378,6 +378,49 @@ setup; agents without stations are catch-all.
 (`prints_nothing`). `PrintAgent.stations[]` items gain `is_receipt`, `is_default_kitchen`, and the
 agent row gains `prints_nothing`. `GET /print-jobs/settings/` → `branches[]` gain `routing_managed`.
 
+### Paper width (2026-10-24)
+
+Asked 2026-10-24: the printer's paper (58 / 80 mm) is chosen by superadmin, not the shop.
+
+- `PrintAgent.paper_mm: 58 | 80 | null` (null = the print app's own `paper:` config, as before).
+  Settable on **any** app version: an app older than 0.8.0 keeps its own config until it is
+  updated, but bills printed from the browser use it at once (receipt chain below).
+- `Tenant.receipt_paper_mm: 58 | 80` (default 80, `db_default` 80): the shop's paper for bills
+  printed from the browser when no print app's paper is known for Bills — e.g. a shop with no print
+  app at all (browser printing only). Set by superadmin in the printer map.
+- `PrinterMapRow` adds `paper_mm: 58 | 80 | null`, `reported_paper_mm: 58 | 80 | null` (what the
+  app last said it uses, heartbeat `meta.paper_mm`) and `supports_paper: bool` (agent_version ≥
+  0.8.0: the app itself prints on the setting). `PrinterMap` adds top-level `receipt_paper_mm`.
+- `PUT …/printer-map/` row accepts `paper_mm?: 58 | 80 | null` (any app version); missing =
+  unchanged. Anything else → 400 `validation_error` `printers[<i>].paper_mm` ("Paper must be 58 or
+  80 mm"). Top-level `receipt_paper_mm?: 58 | 80`; missing = unchanged; anything else (null too) →
+  400 `receipt_paper_mm` (same message). Audited in `print.map.update`: per printer `paper:<mm>` in
+  the before / after lists when set; `receipt_paper_mm` (the value after) and
+  `receipt_paper_mm_before` when it changed.
+- **Settings-only PUT:** a body **without** `printers` but with `receipt_paper_mm` and / or
+  `print_job_timeout_seconds` saves only those shop settings. Routing, printers, `routing_managed`
+  and the `print_bill_on_close` / `print_kot_on_send` switches are untouched, so a shop with no
+  print app can set its browser paper without switching to managed routing (a later print app still
+  prints everything until the map is saved). Audit payload `{ settings_only: true,
+  receipt_paper_mm?, receipt_paper_mm_before?, print_job_timeout_seconds? }`. A body with neither
+  `printers` nor a setting → 400 `printers` as before.
+- Heartbeat response (`POST /print-jobs/agent/heartbeat/`) adds `paper_mm: 58 | 80 | null`.
+- Receipt payload (receipt.md) adds `paper_mm: 58 | 80` for browser printing: the branch's Bills
+  printer (the agent holding the branch's receipt station) → its `paper_mm`, else its
+  `reported_paper_mm`, else the shop's `receipt_paper_mm` (default 80). `prints_nothing` agents
+  never count; when (unmanaged) several agents hold it, the newest `last_seen` wins. One query
+  (`printjobs.services.bill_paper_mm`; the shop value is on the tenant already).
+- `PrintAgent.paper_mm` has a DB check (`null` or 58 / 80). PUT writes it only for listed rows that
+  send the key; an unlisted printer keeps its paper. `reported_paper_mm` counts only an integer 58
+  / 80 in `meta.paper_mm` (`"58"`, 72, `true` → null). The Superadmin UI sends `paper_mm` for every
+  row and `receipt_paper_mm` on every map save (settings-only body when the shop has no printer).
+- UI: Superadmin → shop → Printers, each printer card: **Paper** — "From the print app (58 mm)"
+  (shows `reported_paper_mm` when known) · 58 mm · 80 mm, always enabled. An app older than 0.8.0
+  says "This print app (0.7.0) keeps its own paper setting until it's updated to 0.8.0." plus
+  "Bills printed from the browser use this now." when it holds Bills and a paper is set. By the
+  slip timeout (shown even with no printer): **Paper for bills printed from the browser** — 58 mm ·
+  80 mm (`receipt_paper_mm`).
+
 ### `GET /api/v1/ops/tenants/<id>/printer-map/`
 
 `IsPlatformSuperuser`; platform tenant → 400 like the other ops shop endpoints.
@@ -386,6 +429,7 @@ agent row gains `prints_nothing`. `GET /print-jobs/settings/` → `branches[]` g
 PrinterMap {
   managed: bool                         # any branch routing_managed (map saved at least once)
   print_job_timeout_seconds: int
+  receipt_paper_mm: 58 | 80             # § Paper width: shop's browser-bill paper (default 80)
   branches: [{ id, name, is_default }]
   categories: [{ id, name, print_station }]       # active categories; print_station = section code or ""
   sections: [{ id, branch_id, code, name, category_ids: UUID[] }]   # sort_order, name
@@ -400,6 +444,10 @@ PrinterMapRow {
   bills: bool, kot: bool, cash_drawer: bool, drawer_pin: 0 | 1, section_ids: UUID[]
   supports_routing: bool   # agent_version ≥ 0.4.0 (or it polled with its agent_id); older apps
                            # print everything regardless of ticks
+  paper_mm: 58 | 80 | null          # § Paper width (2026-10-24): superadmin's; null = app config
+  reported_paper_mm: 58 | 80 | null # heartbeat meta.paper_mm (agent ≥ 0.8.0)
+  supports_paper: bool              # agent_version ≥ 0.8.0 (version only; a poll does not prove it).
+                                    # paper_mm can be set either way (browser bills use it)
 }
 ```
 
@@ -418,9 +466,12 @@ PrinterMapRow {
 
 ```
 {
-  printers: [{ id, branch_id?, bills, kot, cash_drawer, drawer_pin?, section_ids? }],
+  printers: [{ id, branch_id?, bills, kot, cash_drawer, drawer_pin?, section_ids?,
+              paper_mm?: 58 | 80 | null }],   # § Paper width: missing = unchanged
   print_job_timeout_seconds?: int        # clamped 5–600
+  receipt_paper_mm?: 58 | 80             # § Paper width: missing = unchanged
 }
+# or settings only (no `printers`): { receipt_paper_mm?, print_job_timeout_seconds? } — § Paper width
 ```
 
 PUT is the **whole map**: printers not listed get `prints_nothing = true` and no stations.
@@ -429,10 +480,11 @@ PUT is the **whole map**: printers not listed get `prints_nothing = true` and no
 duplicate printer id; `branch_id` not a branch of the shop; `bills` / `kot` / a section ticked on
 two printers of one branch ("Bills can print on only one printer in Main. Untick it on one of:
 counter-pc, kitchen-pc."); `cash_drawer` without `bills`; a section id that is not a section of
-that printer's branch; `drawer_pin` not 0/1; a non-boolean tick; `print_job_timeout_seconds` not a
-whole number. `details` keys: `printers`, `print_job_timeout_seconds`, or `printers[<i>].<field>`
-(`i` = index in the request; for a tick on two printers, the second one). A missing tick = `false`;
-missing `branch_id` = the printer's branch in GET. Nothing is written when any check fails.
+that printer's branch; `drawer_pin` not 0/1; a non-boolean tick; `paper_mm` not 58 / 80 / null
+("Paper must be 58 or 80 mm"); `print_job_timeout_seconds` not a whole number. `details` keys:
+`printers`, `print_job_timeout_seconds`, or `printers[<i>].<field>` (`i` = index in the request;
+for a tick on two printers, the second one). A missing tick = `false`; missing `branch_id` = the
+printer's branch in GET. Nothing is written when any check fails.
 
 Applied in one transaction, per branch of the shop:
 
@@ -455,7 +507,8 @@ Applied in one transaction, per branch of the shop:
 5. **Shop switches:** `print_bill_on_close` = any printer has Bills; `print_kot_on_send` = any
    printer has KOT or a section (keeps the POS print pill / KOT strip right).
 6. Audited `print.map.update` `{ before, after }` (per printer `agent_id → ["bills", "kot",
-   "cash_drawer", "section:<code>"]`) on the shop, actor = the superadmin; also
+   "cash_drawer", "section:<code>", "paper:<mm>"]`; paper only when set) on the shop, actor =
+   the superadmin; also
    `print_bill_on_close`, `print_kot_on_send`, `print_job_timeout_seconds` and, when they happened,
    `split` / `created` (station codes) and `cleared_codes`.
 
@@ -523,6 +576,8 @@ nothing else → 400 "No fields to update").
   `stations: string[]`, `branch: string`, `printer_status` (see "Printer status").
   Response: the `PrintAgent` plus `shop: { name, slug }` (0.6.0 — the Mac app shows
   "Connected to <shop>" after setup). `shop.name` = `Tenant.name` (trade name), not `legal_name`.
+  Plus `paper_mm: 58 | 80 | null` (2026-10-24, § Paper width; agent ≥ 0.8.0 prints on it and
+  reports what it uses in `meta.paper_mm`).
   A new `agent_id` (first heartbeat or first poll) switches the shop's Printers module on
   (plan-modules.md § Auto-on).
 
@@ -605,7 +660,7 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
 
 ## Triggers
 
-- Invoice close / reprint → BILL if `print_bill_on_close`
+- Invoice close / reprint → BILL if `print_bill_on_close` (close skips it when `print_bill_after_pre_bill` is false and the bill's pre-bill has the same total — quick-bill.md § Second print after a pre-bill)
 - Quick bill "Print bill" (open bill) → BILL pre-bill if `print_bill_on_close` (order-linked, never the original)
 - Credit note issue / reprint → CREDIT_NOTE if `print_bill_on_close`
 - Day close (Z) → Z_REPORT if `print_bill_on_close`

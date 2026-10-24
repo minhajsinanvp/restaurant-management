@@ -6,7 +6,7 @@
  * one: the total check (`expected_total` / `expected_due`) is left out of a replay, so a sale
  * the cashier already took money for is never refused later for a price change.
  */
-import { api, ApiError } from "@/lib/pos/api";
+import { api, ApiError, apiWithMeta } from "@/lib/pos/api";
 import { enqueueOutbox, IDEMPOTENCY_HEADER } from "@/lib/pos/offline/outbox";
 import { offlineQuickSaleBody, type QuickPayMethod, type QuickSaleBody } from "@/lib/pos/quickBill";
 import type { Invoice, Order } from "@/lib/pos/types";
@@ -30,7 +30,8 @@ export type UnpaidBill = {
   taken_by?: StaffRef | null;
 };
 
-export type Sent<T> = { data: T; queued?: false } | { queued: true };
+/** `meta` is the envelope's meta (e.g. settle's `bill_print_skipped`). */
+export type Sent<T> = { data: T; meta?: Record<string, unknown>; queued?: false } | { queued: true };
 
 function isNetwork(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 0 || err.code === "network_error");
@@ -49,12 +50,12 @@ async function sendOrQueue<T>(opts: {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       throw new ApiError(0, "network_error", "Offline");
     }
-    const data = await api<T>(opts.path, {
+    const { data, meta } = await apiWithMeta<T>(opts.path, {
       method: "POST",
       body: opts.body,
       headers: { [IDEMPOTENCY_HEADER]: opts.clientUuid },
     });
-    return { data };
+    return { data, meta };
   } catch (err) {
     if (!isNetwork(err) || opts.queue === false) throw err;
     await enqueueOutbox({
@@ -101,6 +102,24 @@ export function settleBill(opts: {
     offlineBody: body,
     kind: "billing.settle",
     clientUuid: opts.clientUuid,
+  });
+}
+
+/**
+ * `POST /orders/<order_id>/quick-add/` — more items on a printed (open) bill: the kitchen gets
+ * only these, the bill is recalculated and (`printPreBill`) an updated pre-bill prints.
+ * Online only: it changes a bill on the server, so a network failure is thrown, not queued.
+ */
+export function postQuickAdd(opts: {
+  orderId: string;
+  lines: QuickSaleBody["lines"];
+  printPreBill: boolean;
+  clientUuid: string;
+}): Promise<{ order: Order; invoice: Invoice }> {
+  return api<{ order: Order; invoice: Invoice }>(`/orders/${opts.orderId}/quick-add/`, {
+    method: "POST",
+    body: { lines: opts.lines, print_pre_bill: opts.printPreBill },
+    headers: { [IDEMPOTENCY_HEADER]: opts.clientUuid },
   });
 }
 

@@ -35,6 +35,7 @@ Invoice {
   place_of_supply_state: string   # GST state code; blank = outlet (supplier) state; explicit override only when the service is performed in another state; frozen at close
   supplier_snapshot: object   # resolve_supplier() frozen at close (shop-profile.md)
   reprint_count: int
+  pre_bill_printed_at: datetime | null   # latest pre-bill of this bill, set only while open (quick-bill.md § Second print after a pre-bill)
   notes: string
   closed_at: datetime | null
   taken_by: StaffRef | null   # whose sale (staff-sales.md): the order's taker, or the signed-in user on a direct bill
@@ -216,7 +217,7 @@ Refunds and corrections go through credit notes. See **credit-notes.md**.
 - `POST /api/v1/billing/invoices/<id>/lines/` — add line
 - `POST /api/v1/billing/invoices/<id>/payments/` — record payment
 - `POST /api/v1/billing/invoices/<id>/pricing/` — discount + service charge (open only)
-- `POST /api/v1/billing/invoices/<id>/close/` — close, deduct stock via recipes
+- `POST /api/v1/billing/invoices/<id>/close/` — close, deduct stock via recipes; `meta.bill_print_skipped: bool` (quick-bill.md § Second print after a pre-bill)
 - `POST /api/v1/billing/invoices/<id>/buyer/` — B2B buyer details + place of supply (open only)
 - `GET  /api/v1/billing/invoices/<id>/receipt/` — GST receipt payload (receipt.md)
 - `POST /api/v1/billing/invoices/<id>/discard/` — void unpaid open bill
@@ -229,7 +230,8 @@ Refunds and corrections go through credit notes. See **credit-notes.md**.
 1. Recalc totals from lines  
 2. Status → `closed`, set `closed_at`  
 3. For each line → `inventory.deduct_for_menu_sale` (qty)  
-4. Insufficient stock → 400 (manager reconciles; offline sync can flag later)
+4. Insufficient stock → 400 (manager reconciles; offline sync can flag later)  
+5. BILL print job when `print_bill_on_close`, unless the shop's `print_bill_after_pre_bill` is off and the bill's `pre_bill_total` equals its total (quick-bill.md § Second print after a pre-bill)
 
 ## Out of this slice
 

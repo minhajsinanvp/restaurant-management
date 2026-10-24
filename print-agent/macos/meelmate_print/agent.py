@@ -6,7 +6,10 @@ poll → print → ack → heartbeat, as before, plus:
   (print-jobs.md § Printer status);
 - never exit because the printer is missing: keep heartbeating ``offline`` and keep
   polling, so Admin / POS say *why* nothing prints;
-- write ``status.json`` for the Mac menu-bar app (print-agent.md § status.json).
+- write ``status.json`` for the Mac menu-bar app (print-agent.md § status.json);
+- print on the paper Superadmin set (heartbeat response ``paper_mm``, 0.8.0): it wins over
+  ``paper:`` in config from the next job, null goes back to the config (print-agent.md
+  § Paper from superadmin).
 
 Platform-neutral: the Windows build uses this too.
 """
@@ -21,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from meelmate_print.api import PrintApi, PrintApiError
-from meelmate_print.config import AGENT_VERSION, AgentConfig
+from meelmate_print.config import AGENT_VERSION, AgentConfig, effective_paper, server_paper
 from meelmate_print.render import render_job
 
 ONLINE, OFFLINE, UNKNOWN = "online", "offline", "unknown"
@@ -87,6 +90,21 @@ def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def status_paper(cfg: AgentConfig, status_file: str | Path | None) -> tuple[int, int]:
+    """(paper mm, cols) for the test page / preview helpers: the Superadmin paper the running
+    agent last used (its status.json), else the config. A config paper in status.json is
+    ignored: config.yaml itself is fresher."""
+    data = None
+    if status_file:
+        try:
+            data = json.loads(Path(status_file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+    if isinstance(data, dict) and data.get("paper_from") == "superadmin":
+        return effective_paper(cfg, data.get("paper_mm"))
+    return cfg.paper_mm, cfg.cols
+
+
 class Agent:
     def __init__(
         self,
@@ -120,6 +138,8 @@ class Agent:
         self.last_job: dict | None = None
         self.state = "starting"
         self.error = ""
+        # Paper from Superadmin (58 | 80), None = config ``paper:`` (0.8.0).
+        self.server_paper_mm: int | None = None
 
         self._last_hb = -1e9
         self._last_check = -1e9
@@ -172,6 +192,39 @@ class Agent:
             self._drop_transport()
         self._set_printer(ok, detail)
 
+    # --- paper --------------------------------------------------------------
+
+    @property
+    def paper_mm(self) -> int:
+        """Paper the app prints on now: Superadmin's, else config."""
+        return effective_paper(self.cfg, self.server_paper_mm)[0]
+
+    @property
+    def cols(self) -> int:
+        """Columns for that paper; an explicit ``cols:`` in config still wins."""
+        return effective_paper(self.cfg, self.server_paper_mm)[1]
+
+    @property
+    def paper_from(self) -> str:
+        return "superadmin" if self.server_paper_mm is not None else "config"
+
+    def _apply_server_paper(self, data: Any) -> None:
+        """Heartbeat response ``paper_mm``: 58 / 80 → print on it from the next job; null →
+        back to config. A missing key (older server) or another value changes nothing."""
+        if not isinstance(data, dict) or "paper_mm" not in data:
+            return
+        value = data["paper_mm"]
+        paper = server_paper(value)
+        if paper is None and value is not None:
+            return
+        if paper == self.server_paper_mm:
+            return
+        self.server_paper_mm = paper
+        source = "from Superadmin" if paper is not None else "from config"
+        # ASCII arrow: a Windows console / redirected log may not be UTF-8.
+        self.log(f"paper -> {self.paper_mm}mm ({source}), {self.cols} cols")
+        self._hb_due = True  # report the paper now in meta.paper_mm, not 10 s later
+
     # --- server -------------------------------------------------------------
 
     def heartbeat(self) -> None:
@@ -192,6 +245,7 @@ class Agent:
                     "printer_error": self.printer_error,
                     "printer_checked_at": self.printer_checked_at,
                     "app": self.app,
+                    "paper_mm": self.paper_mm,
                 },
             )
         except PrintApiError as exc:
@@ -207,6 +261,7 @@ class Agent:
                 "name": str(data["shop"].get("name") or ""),
                 "slug": str(data["shop"].get("slug") or ""),
             }
+        self._apply_server_paper(data)
 
     # --- jobs ---------------------------------------------------------------
 
@@ -228,7 +283,7 @@ class Agent:
         self.log(f"job {job_id} {label}")
         self._ack(job_id, "printing")
         try:
-            data = render_job(job, cols=self.cfg.cols, qr=self.cfg.print_qr, kot_layout=self.cfg.kot_layout)
+            data = render_job(job, cols=self.cols, qr=self.cfg.print_qr, kot_layout=self.cfg.kot_layout)
         except Exception as exc:  # a payload we cannot render is not a printer problem
             return self._finish(job, label, False, f"Render failed: {exc}")
         try:
@@ -283,12 +338,16 @@ class Agent:
             "printer_error": self.printer_error,
             "printer_checked_at": self.printer_checked_at,
             "last_job": self.last_job,
+            # 0.8.0: the paper jobs print on now (test page / preview read it back).
+            "paper_mm": self.paper_mm,
+            "cols": self.cols,
+            "paper_from": self.paper_from,
         }
 
     def start(self) -> None:
         self.log(
             f"MeelMate print agent v{AGENT_VERSION} · agent_id={self.cfg.agent_id} "
-            f"transport={self.cfg.transport} paper={self.cfg.paper_mm}mm/{self.cfg.cols}col "
+            f"transport={self.cfg.transport} paper={self.paper_mm}mm/{self.cols}col "
             f"poll={self.cfg.poll_seconds}s heartbeat={self.cfg.heartbeat_seconds}s "
             f"check={self.cfg.printer_check_seconds}s "
             f"stations={','.join(self.cfg.stations) or 'all'} drawer={'on' if self.cfg.cash_drawer else 'off'}"

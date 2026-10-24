@@ -13,15 +13,18 @@ import { formatDateTime } from "@/lib/datetime";
 import {
   COPY_KINDS,
   MAX_COPIES,
+  PAPER_AGENT_VERSION,
   PRINT_TIMEOUT_MAX,
   PRINT_TIMEOUT_MIN,
   STATION_AGENT_VERSION,
   agentPrinterOnline,
   agentPrinterStatusText,
+  cleanPaperMm,
   copiesAgentWarning,
   draftTicks,
   isTicked,
   mergePrinterMapStatus,
+  paperFromAppLabel,
   parsePrintTimeout,
   printerMapDirty,
   printerMapDraft,
@@ -30,13 +33,16 @@ import {
   sectionTickKey,
   setPrinterBranch,
   setPrinterDrawerPin,
+  setPrinterPaper,
   setPrinterTick,
+  type PaperMm,
   type PrintAgent,
   type PrintCopies,
   type PrintCopiesState,
   type PrinterMap,
   type PrinterMapDraft,
   type PrinterMapRow,
+  type PrinterMapSettingsPut,
   type PrinterTickKey,
   type PrinterTicks,
 } from "@/lib/printing";
@@ -44,6 +50,12 @@ import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 import { usePolling } from "@/lib/ui/usePolling";
 
 const MAP_POLL_MS = 15_000;
+/** Shop paper for browser bills until superadmin saves one (`Tenant.receipt_paper_mm` default). */
+const DEFAULT_RECEIPT_PAPER: PaperMm = 80;
+
+function shopReceiptPaper(map: Pick<PrinterMap, "receipt_paper_mm"> | null): PaperMm {
+  return cleanPaperMm(map?.receipt_paper_mm) ?? DEFAULT_RECEIPT_PAPER;
+}
 
 type Props = {
   shop: OpsShop;
@@ -83,6 +95,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
   const [map, setMap] = useState<PrinterMap | null>(null);
   const [draft, setDraft] = useState<PrinterMapDraft>({});
   const [timeoutDraft, setTimeoutDraft] = useState("");
+  const [receiptPaperDraft, setReceiptPaperDraft] = useState<PaperMm>(DEFAULT_RECEIPT_PAPER);
   const [moveNotes, setMoveNotes] = useState<MoveNotes>({});
   const [announce, setAnnounce] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -95,7 +108,8 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
 
   const timeoutValue = parsePrintTimeout(timeoutDraft);
   const timeoutChanged = !!map && timeoutDraft.trim() !== String(map.print_job_timeout_seconds);
-  const dirty = !!map && (printerMapDirty(map, draft) || timeoutChanged);
+  const receiptPaperChanged = !!map && receiptPaperDraft !== shopReceiptPaper(map);
+  const dirty = !!map && (printerMapDirty(map, draft) || timeoutChanged || receiptPaperChanged);
 
   // Polls read these through refs: while there are unsaved ticks only status fields refresh.
   const dirtyRef = useRef(false);
@@ -114,6 +128,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setMap(next);
     setDraft(printerMapDraft(next.printers));
     setTimeoutDraft(String(next.print_job_timeout_seconds));
+    setReceiptPaperDraft(shopReceiptPaper(next));
     setMoveNotes({});
   }, []);
 
@@ -183,6 +198,13 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setSavedNote(null);
   }
 
+  function changePaper(row: PrinterMapRow, paper: PaperMm | null) {
+    if (!map) return;
+    setDraft(setPrinterPaper(map.printers, draft, row.id, paper));
+    setSavedNote(null);
+    setSaveError(null);
+  }
+
   function undo() {
     if (!map) return;
     applyMap(map, true);
@@ -200,15 +222,20 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setSaveError(null);
     setSavedNote(null);
     generation.current += 1;
+    // No print app yet: save only the browser paper (a whole map would switch routing on).
+    const settingsOnly = map.printers.length === 0;
+    const body: PrinterMapSettingsPut | ReturnType<typeof printerMapPutBody> = settingsOnly
+      ? { receipt_paper_mm: receiptPaperDraft }
+      : printerMapPutBody(map, draft, timeoutValue, receiptPaperDraft);
     try {
-      const next = await api<PrinterMap>(mapUrl, {
-        method: "PUT",
-        ...opsApi,
-        body: printerMapPutBody(map, draft, timeoutValue),
-      });
+      const next = await api<PrinterMap>(mapUrl, { method: "PUT", ...opsApi, body });
       generation.current += 1;
       applyMap(next, true);
-      setSavedNote("Saved. Each printer prints what is ticked from the next slip.");
+      setSavedNote(
+        settingsOnly
+          ? "Saved. Bills printed from the browser use this paper."
+          : "Saved. Each printer prints what is ticked from the next slip.",
+      );
     } catch (err) {
       setSaveError(errorText(err, "Could not save the printers"));
     } finally {
@@ -238,7 +265,8 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
   }
 
   const locked = saving || busy;
-  const canSave = !!map && rows.length > 0 && !saving && (dirty || !map.managed);
+  const canSave =
+    !!map && !saving && (rows.length > 0 ? dirty || !map.managed : receiptPaperChanged);
 
   return (
     <>
@@ -312,36 +340,61 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
                 notes={moveNotes}
                 onTick={(key, on, what) => tick(row, key, on, what)}
                 onPin={(pin) => changePin(row, pin)}
+                onPaper={(paper) => changePaper(row, paper)}
                 onBranch={(branchId) => changeBranch(row, branchId)}
                 onDelete={() => void remove(row)}
               />
             ))}
           </ul>
         )}
-        {map && rows.length > 0 ? (
+        {map ? (
           <>
-            <div className="field printer-map-timeout">
-              <label htmlFor="ops-print-timeout">Slip timeout (seconds)</label>
-              <input
-                id="ops-print-timeout"
-                type="number"
-                inputMode="numeric"
-                min={PRINT_TIMEOUT_MIN}
-                max={PRINT_TIMEOUT_MAX}
-                step={1}
-                value={timeoutDraft}
+            {rows.length > 0 ? (
+              <div className="field printer-map-timeout">
+                <label htmlFor="ops-print-timeout">Slip timeout (seconds)</label>
+                <input
+                  id="ops-print-timeout"
+                  type="number"
+                  inputMode="numeric"
+                  min={PRINT_TIMEOUT_MIN}
+                  max={PRINT_TIMEOUT_MAX}
+                  step={1}
+                  value={timeoutDraft}
+                  disabled={locked}
+                  aria-describedby="ops-print-timeout-hint"
+                  aria-invalid={timeoutValue == null}
+                  onChange={(e) => {
+                    setTimeoutDraft(e.target.value);
+                    setSavedNote(null);
+                  }}
+                />
+                <span id="ops-print-timeout-hint" className="muted printer-map-tick-hint">
+                  {timeoutValue == null
+                    ? `Enter a whole number from ${PRINT_TIMEOUT_MIN} to ${PRINT_TIMEOUT_MAX}.`
+                    : "If no printer picks a slip up in this time, it goes to Failed slips and does not print later by surprise. Usually 15."}
+                </span>
+              </div>
+            ) : null}
+            <div className="field printer-map-timeout printer-map-receipt-paper">
+              <label htmlFor="ops-receipt-paper">Paper for bills printed from the browser</label>
+              <select
+                id="ops-receipt-paper"
+                value={String(receiptPaperDraft)}
                 disabled={locked}
-                aria-describedby="ops-print-timeout-hint"
-                aria-invalid={timeoutValue == null}
+                aria-describedby="ops-receipt-paper-hint"
                 onChange={(e) => {
-                  setTimeoutDraft(e.target.value);
+                  setReceiptPaperDraft(Number(e.target.value) === 58 ? 58 : 80);
                   setSavedNote(null);
+                  setSaveError(null);
                 }}
-              />
-              <span id="ops-print-timeout-hint" className="muted printer-map-tick-hint">
-                {timeoutValue == null
-                  ? `Enter a whole number from ${PRINT_TIMEOUT_MIN} to ${PRINT_TIMEOUT_MAX}.`
-                  : "If no printer picks a slip up in this time, it goes to Failed slips and does not print later by surprise. Usually 15."}
+              >
+                <option value="58">58 mm</option>
+                <option value="80">80 mm</option>
+              </select>
+              <span id="ops-receipt-paper-hint" className="muted printer-map-tick-hint">
+                {rows.length > 0
+                  ? "When no print app holds Bills, or its paper is not known. A paper set on the Bills printer above wins."
+                  : "No print app here, so every bill printed from the browser uses this."}
               </span>
             </div>
             {saveError ? (
@@ -399,6 +452,7 @@ type CardProps = {
   notes: MoveNotes;
   onTick: (key: PrinterTickKey, on: boolean, what: string) => void;
   onPin: (pin: 0 | 1) => void;
+  onPaper: (paper: PaperMm | null) => void;
   onBranch: (branchId: string) => void;
   onDelete: () => void;
 };
@@ -413,6 +467,7 @@ function PrinterCard({
   notes,
   onTick,
   onPin,
+  onPaper,
   onBranch,
   onDelete,
 }: CardProps) {
@@ -427,6 +482,18 @@ function PrinterCard({
     !ticks.bills && !ticks.kot && !ticks.section_ids.some((s) => sectionIds.has(s));
   const connection = [printerTransportLabel(row.transport), row.device_label].filter(Boolean).join(" · ");
   const note = (key: string) => notes[`${row.id}:${key}`];
+  const paperUnsaved = (ticks.paper_mm ?? null) !== (row.paper_mm ?? null);
+  const browserBills = ticks.bills && ticks.paper_mm != null;
+  // Any app version can be set: an older app keeps its own paper until it is updated, but
+  // bills printed from the browser follow this printer's paper right away (§ Paper width).
+  const paperHint =
+    (!row.supports_paper
+      ? `This print app${row.agent_version ? ` (${row.agent_version})` : ""} keeps its own paper setting until it's updated to ${PAPER_AGENT_VERSION}.` +
+        (browserBills ? " Bills printed from the browser use this now." : "")
+      : ticks.paper_mm == null
+        ? "Uses the paper set in the print app on that computer."
+        : `Prints on ${ticks.paper_mm} mm paper.${ticks.bills ? " Bills printed from the browser use it too." : ""}`) +
+    (paperUnsaved ? " Starts from the next slip after you save." : "");
 
   return (
     <li className="printer-map-card" aria-labelledby={`${id}-name`}>
@@ -563,6 +630,26 @@ function PrinterCard({
           );
         })}
       </fieldset>
+      <div className="field printer-map-branch printer-map-paper">
+        <label htmlFor={`${id}-paper`}>Paper</label>
+        <select
+          id={`${id}-paper`}
+          value={ticks.paper_mm == null ? "" : String(ticks.paper_mm)}
+          disabled={disabled}
+          aria-describedby={`${id}-paper-hint`}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            onPaper(v === 58 || v === 80 ? v : null);
+          }}
+        >
+          <option value="">{paperFromAppLabel(row.reported_paper_mm)}</option>
+          <option value="58">58 mm</option>
+          <option value="80">80 mm</option>
+        </select>
+        <span id={`${id}-paper-hint`} className="muted printer-map-tick-hint">
+          {paperHint}
+        </span>
+      </div>
       {printsNothing ? (
         <p className="muted printer-map-meta">
           {row.mode === "nothing"

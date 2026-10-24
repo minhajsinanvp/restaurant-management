@@ -150,6 +150,9 @@ class PrintJob(TenantAwareModel):
 class PrintAgent(TenantAwareModel):
     """Cafe-side print agent presence — heartbeat so Admin knows who is live."""
 
+    PAPER_CHOICES = ((58, "58 mm"), (80, "80 mm"))
+    PAPER_SIZES = (58, 80)
+
     agent_id = models.SlugField(max_length=64)  # stable per cafe PC, e.g. counter-1
     device_label = models.CharField(max_length=128, blank=True, default="")
     transport = models.CharField(max_length=32, blank=True, default="")
@@ -167,6 +170,9 @@ class PrintAgent(TenantAwareModel):
     # Superadmin ticked nothing for this printer (print-jobs.md § Printer map): it claims no
     # job, whatever it declares. New print apps in a managed shop start here.
     prints_nothing = models.BooleanField(default=False)
+    # Paper set by superadmin (print-jobs.md § Paper width): 58 | 80; null = the print app's
+    # own ``paper:`` config. Sent back on every heartbeat; agents >= 0.8.0 use it.
+    paper_mm = models.PositiveSmallIntegerField(null=True, blank=True, choices=PAPER_CHOICES)
 
     class Meta:
         ordering = ["-last_seen", "agent_id"]
@@ -174,6 +180,10 @@ class PrintAgent(TenantAwareModel):
             models.UniqueConstraint(
                 fields=["tenant", "agent_id"],
                 name="printjobs_tenant_agent_id_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(paper_mm__isnull=True) | models.Q(paper_mm__in=[58, 80]),
+                name="printjobs_agent_paper_mm_58_80",
             ),
         ]
         indexes = [

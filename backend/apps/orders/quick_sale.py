@@ -210,10 +210,150 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
         raise TotalChanged(invoice.total, expected)
 
     if action == BILL:
+        from apps.billing.services import mark_pre_bill_printed
         from apps.printjobs.services import enqueue_pre_bill_if_enabled
 
-        enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
+        if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
+            # quick-bill.md § Second print after a pre-bill: the guest holds this total.
+            mark_pre_bill_printed(tenant=tenant, invoice=invoice)
         return QuickSaleResult(order=order, invoice_id=invoice.id)
 
     closed = _pay_and_close(request, tenant=tenant, invoice=invoice, data=data)
     return QuickSaleResult(order=order, invoice_id=closed.id)
+
+
+# --- add items to a printed bill (quick-bill.md § Add items to a printed bill) ----------
+
+
+class BillNotOpen(Exception):
+    """The order has no open bill (paid, discarded, void) or is closed → 409
+    ``bill_not_open``."""
+
+    code = "bill_not_open"
+    MESSAGE = (
+        "This order has no open bill: it was paid, discarded or cancelled. "
+        "Start a new bill for the extra items."
+    )
+
+    def __init__(self, order: Order, invoice_status: str | None):
+        super().__init__(self.MESSAGE)
+        self.details = {"order_status": order.status, "invoice_status": invoice_status}
+
+
+class SplitBill(Exception):
+    """The order's lines sit on 2+ open bills → 409 ``split_bill``."""
+
+    code = "split_bill"
+
+    def __init__(self, invoices: list):
+        super().__init__(
+            f"This order's items are on {len(invoices)} open bills. Add the items on the ticket."
+        )
+        self.details = {"invoice_ids": [str(inv.id) for inv in invoices]}
+
+
+@dataclass
+class QuickAddResult:
+    order: Order
+    invoice_id: UUID
+    line_ids: list
+    total_before: Decimal
+    total_after: Decimal
+
+
+def run_quick_add(request, *, tenant: Tenant, order: Order, data: dict) -> QuickAddResult:
+    """Put new items on the order AND its one open bill. Call inside
+    ``transaction.atomic()``: any exception rolls everything back.
+
+    Locks: the order's open bills, then the order (``set_order_parcel`` order: close /
+    discard lock the bill first). Lines get the same checks as ``POST /orders/<id>/lines/``;
+    a shop with a kitchen fires only these lines (ADD-ON KOT); the bill gets them at the
+    order line's snapshot price, modifiers and item adjustment, then is recalculated (packing
+    follows its ``packing_applied``). ``print_pre_bill`` queues a pre-bill and marks it with
+    the new total. Raises ``QuickSaleNotFound``, ``BillNotOpen``, ``SplitBill``,
+    ``ItemUnavailableError``, ``ModifierSelectionError`` or a plain ``ValueError``."""
+    from apps.audit.services import audit_request
+    from apps.billing import selectors as billing_selectors
+    from apps.billing.services import add_invoice_line, mark_pre_bill_printed
+    from apps.orders.services import assert_open_invoices_locked, lock_order_open_invoices
+
+    if order.tenant_id != tenant.id:
+        raise ValueError("Order tenant mismatch")
+    lines = data["lines"]
+    items, variants = _load_catalog(tenant, lines)
+
+    locked = lock_order_open_invoices(tenant, order.id)
+    order = Order.objects.select_for_update().get(pk=order.pk, tenant=tenant)
+    invoices = [] if order.status in Order.CLOSED_STATUSES else assert_open_invoices_locked(
+        tenant, order, locked
+    )
+    if not invoices:
+        linked = billing_selectors.get_invoice(tenant, order.invoice_id) if order.invoice_id else None
+        raise BillNotOpen(order, linked.status if linked is not None else None)
+    if len(invoices) > 1:
+        raise SplitBill(invoices)
+    invoice = invoices[0]
+    total_before = invoice.total
+
+    new_lines = [
+        add_order_line(
+            tenant=tenant,
+            order=order,
+            menu_item=items[ln["menu_item_id"]],
+            quantity=ln["quantity"],
+            variant=variants.get(ln.get("variant_id")) if ln.get("variant_id") else None,
+            kitchen_note=ln.get("kitchen_note", ""),
+            modifier_option_ids=ln.get("modifier_option_ids") or [],
+        )
+        for ln in lines
+    ]
+    line_ids = [line.id for line in new_lines]
+    if kitchen_in_use(tenant):
+        send_to_kitchen(tenant=tenant, order=order, line_ids=line_ids)  # ADD-ON KOT
+
+    for line in new_lines:
+        # Bill at the order line's snapshot (orders.md / modifiers.md § Billing), like
+        # ``create_invoice_from_order``; stock was checked when the line was added.
+        add_invoice_line(
+            tenant=tenant,
+            invoice=invoice,
+            menu_item=line.menu_item,
+            quantity=line.quantity,
+            variant=line.variant,
+            skip_stock_check=True,
+            unit_price=line.unit_price,
+            modifiers=list(line.modifiers or []),
+            discount_type=line.discount_type,
+            discount_value=line.discount_value,
+            discount_reason=line.discount_reason,
+            order_line_id=line.id,
+        )
+        line.invoice = invoice
+        line.save(update_fields=["invoice", "updated_at"])
+
+    invoice = billing_selectors.get_invoice(tenant, invoice.id)  # recalculated total
+    if data.get("print_pre_bill", True):
+        from apps.printjobs.services import enqueue_pre_bill_if_enabled
+
+        if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
+            mark_pre_bill_printed(tenant=tenant, invoice=invoice)
+
+    audit_request(
+        request,
+        action="invoice.add_items",
+        object_type="Invoice",
+        object_id=str(invoice.id),
+        payload={
+            "order_id": str(order.id),
+            "line_ids": [str(i) for i in line_ids],
+            "total_before": str(total_before),
+            "total_after": str(invoice.total),
+        },
+    )
+    return QuickAddResult(
+        order=order,
+        invoice_id=invoice.id,
+        line_ids=line_ids,
+        total_before=total_before,
+        total_after=invoice.total,
+    )

@@ -70,6 +70,11 @@ export type ShopSettings = ShopProfile & {
   /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
   token_max?: number;
   /**
+   * Print the tax invoice when a bill that already had a pre-bill is paid (quick-bill.md
+   * § Second print after a pre-bill). Default true; missing on an older API (toggle hidden).
+   */
+  print_bill_after_pre_bill?: boolean;
+  /**
    * Public landing page at `{slug}.meelmate.in/` (shop-page.md), defaults filled. Missing on
    * an older API (the admin "Public page" panel stays hidden then).
    */

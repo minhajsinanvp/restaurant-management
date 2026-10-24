@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Bill Designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* ---------- page ---------- */
+:root {
+  --bg: #f4f2ec; --text: #1b1d18; --muted: #5d6157; --card: #ffffff; --rule: rgba(0,0,0,.1);
+  --accent: #c44b16; --callout: #2f62e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); }
+}
+:root[data-theme="dark"] { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Source Sans 3", system-ui, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 72px; }
+h1 { font: 700 40px/1.1 "Archivo Narrow", sans-serif; margin: 0 0 10px; letter-spacing: .01em; }
+.lede { max-width: 72ch; color: var(--muted); font-size: 18px; margin: 0; }
+.problems { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 22px 0 0; padding: 0; list-style: none; }
+.problems li { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; }
+.problems b { display: block; font: 700 17px "Archivo Narrow", sans-serif; letter-spacing: .02em; }
+.opt { margin-top: 64px; }
+.opt-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.opt-letter { font: 700 20px "Archivo Narrow", sans-serif; background: var(--accent); color: #fff; border-radius: 4px; padding: 0 10px; }
+.opt h2 { font: 700 32px/1.1 "Archivo Narrow", sans-serif; margin: 0; }
+.opt .idea { color: var(--muted); font-size: 17px; margin: 6px 0 0; max-width: 75ch; }
+.cap { font: 700 13px "Source Sans 3", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 8px; }
+.frame { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); background: #11170f; }
+.frame > .app { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.after { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 32px; align-items: start; }
+.notes ol { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+.notes li { counter-increment: n; position: relative; padding: 0 0 12px 40px; }
+.notes li::before { content: counter(n); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--callout); color: #fff; display: grid; place-items: center; font: 700 14px "Source Sans 3", sans-serif; }
+.notes .best { margin-top: 6px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--card); border-radius: 0 6px 6px 0; }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--card); border-radius: 8px; overflow: hidden; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+thead th { font: 700 16px "Archivo Narrow", sans-serif; letter-spacing: .03em; }
+tbody th { font-weight: 600; color: var(--muted); width: 22%; }
+.table-scroll { overflow-x: auto; }
+.rec { margin-top: 28px; padding: 18px 20px; border-radius: 10px; background: var(--card); border: 2px solid var(--accent); }
+.rec h3 { margin: 0 0 6px; font: 700 22px "Archivo Narrow", sans-serif; }
+.rec p { margin: 0; }
+@media (max-width: 760px) {
+  .after { grid-template-columns: 1fr; }
+  h1 { font-size: 32px; }
+}
+
+/* ---------- app mock (fixed palette from web/src/app/pos/globals.css) ---------- */
+.app {
+  --ink: #12140f; --ink-soft: #2a2e24; --paper: #f3ecda; --dim: #e7dfc8; --chili: #c44b16; --chili-d: #9a3610;
+  --mint: #2a6f5f; --mint-b: #3d9a84; --amber: #b8892a; --line: rgba(18,20,15,.12); --grey: #5d6157;
+  width: 1280px; height: 960px; display: flex; flex-direction: column; color: var(--ink);
+  background: linear-gradient(180deg, #1b2721 0%, #141c18 55%, #10160f 100%);
+  font: 16px/1.3 "Source Sans 3", system-ui, sans-serif;
+}
+.app.solo { width: 460px; height: 760px; padding: 0; background: #141c18; }
+.app.solo .bill { flex: 1; border-radius: 0; }
+.app .i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tb { height: 72px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid rgba(255,255,255,.08); color: var(--paper); }
+.brand { display: flex; gap: 12px; align-items: center; }
+.logo { width: 44px; height: 44px; border-radius: 50%; background: #0d110e; border: 1px solid rgba(255,255,255,.25); display: grid; place-items: center; font: 700 20px "Archivo Narrow", sans-serif; }
+.brand b { display: block; font: 700 27px/1 "Archivo Narrow", sans-serif; letter-spacing: .02em; }
+.brand small { font-size: 14px; opacity: .8; }
+.tb-actions { display: flex; gap: 10px; }
+.btn-g { border: 1px solid rgba(243,236,218,.35); border-radius: 4px; padding: 11px 18px; font: 600 18px "Source Sans 3", sans-serif; }
+.unpaid { flex: none; padding: 14px 20px 0; color: var(--paper); }
+.unpaid h3 { font: 700 18px "Archivo Narrow", sans-serif; letter-spacing: .05em; display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.badge { background: var(--chili); color: #fff; border-radius: 999px; min-width: 24px; height: 24px; display: inline-grid; place-items: center; font-size: 14px; }
+.ucard { display: inline-flex; flex-direction: column; background: var(--paper); color: var(--ink); border-radius: 4px; padding: 9px 16px; border: 2px solid #e9c9a8; }
+.ucard b { font: 700 18px "Archivo Narrow", sans-serif; }
+.ucard b em { color: var(--chili); font-style: normal; margin-left: 12px; }
+.ucard small { font-size: 13px; color: var(--grey); }
+.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 460px; gap: 16px; padding: 16px 20px 20px; }
+.menu { background: var(--paper); border-radius: 4px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.search { background: #fbf8ef; border: 1px solid var(--line); border-radius: 3px; padding: 13px 16px; color: #7a7d72; font-size: 18px; }
+.cats { display: flex; gap: 8px; }
+.cat { padding: 9px 16px; border-radius: 999px; background: #fbf8ef; border: 1px solid var(--line); font: 600 17px "Source Sans 3", sans-serif; }
+.cat.on { background: var(--ink); color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tile { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 3px; padding: 11px 13px; min-height: 80px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.tile b { font: 700 17px/1.2 "Source Sans 3", sans-serif; }
+.tile span { font: 700 13.5px "Source Sans 3", sans-serif; color: var(--mint); }
+.tile.in { border: 2px solid var(--chili); background: #fff7f1; }
+.tile em { position: absolute; top: -9px; right: -9px; background: var(--chili); color: #fff; border-radius: 999px; min-width: 26px; height: 26px; padding: 0 6px; display: grid; place-items: center; font: 700 14px/1 "Source Sans 3", sans-serif; font-style: normal; }
+.hint { margin-top: auto; color: var(--grey); font-size: 15px; }
+
+.bill { background: var(--paper); border-radius: 4px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.bill-body { flex: 1; min-height: 0; overflow: hidden; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.bill-foot { flex: none; padding: 14px 18px 18px; border-top: 1px solid var(--line); background: #ece3cb; display: flex; flex-direction: column; gap: 10px; }
+.bh { display: flex; align-items: center; gap: 10px; }
+.bh h2 { font: 700 25px "Archivo Narrow", sans-serif; margin: 0; flex: 1; letter-spacing: .02em; text-transform: uppercase; }
+.bh .sub { color: var(--grey); font-size: 15px; flex: 1; }
+.tok { background: var(--ink); color: var(--paper); font: 700 15px "Archivo Narrow", sans-serif; padding: 4px 10px; border-radius: 3px; letter-spacing: .05em; }
+.ghost { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: #fbf8ef; border-radius: 3px; padding: 8px 12px; font: 600 15px "Source Sans 3", sans-serif; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.line { display: grid; grid-template-columns: 1fr auto 86px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.line b { font: 600 17px/1.2 "Source Sans 3", sans-serif; display: block; }
+.line small { font-size: 13px; color: var(--grey); }
+.qty { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
+.qty span { width: 32px; height: 32px; display: grid; place-items: center; font: 700 18px "Source Sans 3", sans-serif; }
+.qty span.v { border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-size: 16px; }
+.amt { text-align: right; font: 700 17px "Source Sans 3", sans-serif; font-variant-numeric: tabular-nums; }
+.tot { margin: 0; }
+.tot div { display: flex; justify-content: space-between; font-size: 15px; color: var(--grey); }
+.tot dt, .tot dd { margin: 0; }
+.tot .grand { color: var(--ink); font: 700 32px "Archivo Narrow", sans-serif; margin-top: 2px; }
+.app kbd { font: 600 12px "Source Sans 3", sans-serif; border: 1px solid currentColor; border-radius: 3px; padding: 1px 5px; opacity: .75; margin-left: 6px; letter-spacing: 0; }
+.b { position: relative; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 10px; font: 700 21px "Archivo Narrow", sans-serif; letter-spacing: .03em; min-height: 64px; text-align: center; }
+.b.sm { min-height: 54px; font-size: 19px; }
+.b-cash { background: var(--chili); color: #fff; }
+.b-upi { background: var(--ink-soft); color: #fff; }
+.b-print { background: #fff; color: var(--ink); border: 2.5px solid var(--ink); }
+.b-out { background: #fff; color: var(--ink); border: 2px solid var(--ink-soft); }
+.b-hero { background: var(--chili); color: #fff; min-height: 84px; font-size: 29px; }
+.b-done { background: var(--mint); color: #fff; min-height: 84px; font-size: 26px; }
+.b-ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); min-height: 52px; font: 600 17px "Source Sans 3", sans-serif; letter-spacing: 0; }
+.pay2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.given { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 3px; padding: 6px 10px; font-weight: 600; }
+.chip.on { background: var(--mint); color: #fff; border-color: var(--mint); }
+.ret { margin-left: auto; color: var(--mint); white-space: nowrap; }
+.ret b { font-size: 20px; }
+.tlinks { display: flex; gap: 8px; }
+.tlinks > span { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 3px; padding: 9px; font: 600 15px "Source Sans 3", sans-serif; background: #fbf8ef; }
+
+/* callout markers */
+.mk { position: absolute; z-index: 5; top: -13px; left: -13px; width: 30px; height: 30px; border-radius: 50%; background: #2f62e8; color: #fff; display: grid; place-items: center; font: 700 16px/1 "Source Sans 3", sans-serif; box-shadow: 0 0 0 3px #fff, 0 4px 10px rgba(0,0,0,.25); letter-spacing: 0; }
+.rel { position: relative; }
+
+/* A — printed card */
+.pc { position: relative; background: #fff; border-radius: 6px; border: 2px solid var(--mint); overflow: visible; }
+.pc-top { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: #dff3ec; border-radius: 4px 4px 0 0; }
+.pc-ic { width: 46px; height: 46px; border-radius: 50%; background: var(--mint); color: #fff; display: grid; place-items: center; }
+.pc-top b { font: 700 22px "Archivo Narrow", sans-serif; display: block; letter-spacing: .03em; }
+.pc-top small { font-size: 14px; color: #3f453b; }
+.pill { margin-left: auto; font: 700 13px "Source Sans 3", sans-serif; padding: 5px 10px; border-radius: 999px; background: #f8e3bb; color: #6e4b0c; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+.pc-amt { font: 700 58px/1 "Archivo Narrow", sans-serif; text-align: center; padding: 18px 0 6px; font-variant-numeric: tabular-nums; }
+.pc-cap { text-align: center; font-size: 15px; color: var(--grey); margin-bottom: 14px; padding: 0 16px; }
+.pc-pay { position: relative; display: grid; grid-template-columns: 1fr 1fr .75fr; gap: 8px; padding: 0 16px; }
+.pc-sec { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 16px 16px; }
+.pc-sec .ghost { padding: 12px; font-size: 16px; }
+.pc-items { margin: 0 16px 14px; padding: 10px 0 0; border-top: 1px dashed var(--line); }
+.pc-items div { display: flex; justify-content: space-between; font-size: 15px; padding: 2px 0; }
+.pc-items span:last-child { font-weight: 700; font-variant-numeric: tabular-nums; }
+.next { margin-top: auto; border: 2px dashed rgba(18,20,15,.2); border-radius: 6px; padding: 18px; text-align: center; color: var(--grey); display: flex; flex-direction: column; gap: 4px; }
+.next b { color: var(--ink); font: 700 20px "Archivo Narrow", sans-serif; letter-spacing: .03em; text-transform: uppercase; }
+
+/* B — receipt preview */
+.rc-body { background: #ddd3b9; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; background: #fbf8ef; }
+.seg span { padding: 6px 10px; font: 600 14px "Source Sans 3", sans-serif; }
+.seg span.on { background: var(--ink); color: #fff; }
+.receipt { position: relative; background: #fffefa; box-shadow: 0 8px 18px rgba(0,0,0,.14); padding: 14px 16px 16px; margin: 0 6px 10px; font: 14.5px/1.35 "JetBrains Mono", ui-monospace, monospace; color: #1b1b1b; }
+.receipt::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 7px;
+  background: linear-gradient(135deg, #fffefa 25%, transparent 25%) 0 0 / 14px 14px repeat-x, linear-gradient(225deg, #fffefa 25%, transparent 25%) 0 0 / 14px 14px repeat-x; }
+.rc-shop { text-align: center; font: 700 22px "JetBrains Mono", monospace; letter-spacing: .2em; }
+.rc-sub { text-align: center; font-size: 13px; color: #555; }
+.rc-meta { display: flex; justify-content: space-between; font-size: 13px; margin-top: 8px; font-weight: 600; }
+.rc-hr { border-top: 1.5px dashed #9a9a9a; margin: 6px 0; }
+.rc-line { display: grid; grid-template-columns: 1fr auto 74px; gap: 8px; align-items: center; padding: 1px 0; }
+.rc-line small { display: block; font-size: 12px; color: #666; }
+.rc-line .amt2 { text-align: right; font-weight: 600; }
+.rc-step { display: inline-flex; align-items: center; gap: 2px; font-family: "Source Sans 3", sans-serif; }
+.rc-step i { width: 24px; height: 24px; border-radius: 50%; border: 1px solid #c9c2ae; display: grid; place-items: center; font: 700 16px/1 "Source Sans 3", sans-serif; font-style: normal; color: #444; background: #faf6ea; }
+.rc-step b { min-width: 24px; text-align: center; font: 700 15px "JetBrains Mono", monospace; }
+.rc-row { display: flex; justify-content: space-between; font-size: 13.5px; }
+.rc-total { font: 700 20px "JetBrains Mono", monospace; margin-top: 6px; padding-top: 6px; border-top: 1.5px solid #1b1b1b; }
+.receipt.is-printed > :not(.stamp) { opacity: .55; }
+.stamp { position: absolute; top: 46%; left: 50%; transform: translate(-50%, -50%) rotate(-11deg); border: 4px solid var(--chili); color: var(--chili); font: 700 38px/1 "Archivo Narrow", sans-serif; padding: 8px 20px 10px; border-radius: 8px; letter-spacing: .1em; background: rgba(255,254,250,.85); text-align: center; }
+.stamp small { display: block; font-size: 17px; letter-spacing: .12em; margin-top: 4px; }
+.tiles3 { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.t { position: relative; border-radius: 6px; min-height: 100px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font: 700 23px "Archivo Narrow", sans-serif; letter-spacing: .04em; color: #fff; }
+.t small { font: 600 13px "Source Sans 3", sans-serif; letter-spacing: 0; opacity: .9; }
+.t .i { width: 30px; height: 30px; }
+.t-print { background: var(--mint); }
+.t-cash { background: var(--chili); }
+.t-upi { background: var(--ink-soft); }
+.t-re { background: #fff; color: var(--ink); border: 2.5px solid var(--ink); }
+.wait { display: flex; align-items: center; gap: 10px; background: #f8e3bb; color: #5c3f0a; border-radius: 4px; padding: 12px 14px; }
+.wait b { font: 700 19px "Archivo Narrow", sans-serif; letter-spacing: .03em; flex: 1; }
+.wait span:last-child { font-size: 14px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 4px rgba(184,137,42,.25); }
+
+/* C — print first */
+.steps { position: relative; display: flex; gap: 6px; }
+.st { flex: 1; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 4px; background: var(--dim); font: 700 15px "Archivo Narrow", sans-serif; letter-spacing: .04em; color: var(--grey); text-transform: uppercase; }
+.st i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #fff; font: 700 13px "Source Sans 3", sans-serif; font-style: normal; }
+.st.now { background: var(--ink); color: #fff; }
+.st.now i { background: var(--chili); color: #fff; }
+.st.done { background: #dff3ec; color: var(--mint); }
+.st.done i { background: var(--mint); color: #fff; }
+.lines.compact .line { padding: 5px 0; }
+.lines.compact .qty span { width: 30px; height: 30px; }
+.band { display: flex; justify-content: space-between; align-items: flex-end; background: var(--ink); color: var(--paper); border-radius: 4px; padding: 12px 16px; margin-top: auto; }
+.band small { font: 700 13px "Source Sans 3", sans-serif; letter-spacing: .08em; text-transform: uppercase; opacity: .75; display: block; margin-bottom: 4px; }
+.band b { font: 700 44px/1 "Archivo Narrow", sans-serif; }
+.band > span { font-size: 15px; opacity: .8; }
+.paynow { display: grid; grid-template-columns: 74px 1fr 1fr .8fr; gap: 8px; align-items: center; }
+.paynow > span { font: 600 14px/1.2 "Source Sans 3", sans-serif; color: var(--grey); }
+.paynow .b { min-height: 52px; font-size: 18px; }
+.payhero { position: relative; text-align: center; background: #fff; border-radius: 6px; padding: 16px; border: 1px solid var(--line); }
+.payhero small { color: var(--grey); font-size: 15px; }
+.payhero b { display: block; font: 700 64px/1.05 "Archivo Narrow", sans-serif; margin: 4px 0 8px; }
+.rp { display: inline-flex; gap: 6px; align-items: center; font: 600 15px "Source Sans 3", sans-serif; color: var(--mint); border: 1.5px solid var(--mint); border-radius: 3px; padding: 6px 12px; }
+.rp .i { width: 18px; height: 18px; }
+.methods { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.m { background: #fff; border: 2px solid var(--line); border-radius: 6px; min-height: 86px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: 700 21px "Archivo Narrow", sans-serif; letter-spacing: .04em; }
+.m small { font: 600 12px "Source Sans 3", sans-serif; color: var(--grey); }
+.m .i { width: 28px; height: 28px; }
+.m.on { border: 3px solid var(--chili); background: #fff3ea; color: var(--chili-d); }
+.given2 .lbl { display: block; font: 700 14px "Source Sans 3", sans-serif; margin-bottom: 6px; }
+.given2 .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.given2 .chip { text-align: center; padding: 11px 6px; font-size: 16px; }
+.ret-big { display: flex; justify-content: space-between; align-items: center; background: #dff3ec; border-radius: 4px; padding: 10px 14px; color: var(--mint); font-weight: 700; font-size: 16px; }
+.ret-big b { font: 700 32px "Archivo Narrow", sans-serif; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 10v4M18 10v4"/></symbol>
+  <symbol id="i-upi" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21h.01M17 21h4v-4"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<div class="wrap">
+  <h1>Quick Bill: 3 designs for the bill panel</h1>
+  <p class="lede">The menu side stays as it is. Only the bill panel on the right changes. In all three designs, printing the bill gets a full-size button, and after printing, the cashier can take the payment right there.</p>
+  <ul class="problems">
+    <li><b>Today: Print is small</b>"Print bill · pay later" is a small grey button in the bottom row, next to Card.</li>
+    <li><b>Today: Printed bill disappears</b>After printing, the panel goes blank. The only sign is a thin green strip.</li>
+    <li><b>Today: 3 steps to collect</b>To take the money, the cashier finds the bill in Unpaid bills, opens it and then presses Cash.</li>
+  </ul>
+
+  <!-- A -->
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">A</span><h2>Big buttons</h2></div>
+    <p class="idea">Smallest change. Print bill becomes a full-width button as tall as Cash and UPI. After printing, a large card shows the bill with its own Cash and UPI buttons.</p>
+    <p class="cap">1 · Making the bill</p>
+    <div class="frame" data-w="1280" data-h="960"><div class="app" id="a1"></div></div>
+    <p class="cap">2 · Right after Print bill (F4)</p>
+    <div class="after">
+      <div class="frame" data-w="460" data-h="760"><div class="app solo" id="a2"></div></div>
+      <div class="notes">
+        <ol>
+          <li><b>Print bill is full width and 64 px tall</b>, the same height as Cash and UPI, with a printer icon. It has a dark outline, so it doesn't look like a payment button.</li>
+          <li><b>Collect from the printed card.</b> Cash, UPI and Card are on the card, so collecting takes 2 steps: F4, then F8.</li>
+          <li><b>Reprint and View bill</b> are on the card, so the cashier doesn't need to open the receipt page.</li>
+          <li>When the cashier taps the next item, the card shrinks to one line at the top ("Token 2 · ₹810 not paid · Collect"), and the bill also stays in Unpaid bills.</li>
+        </ol>
+        <p class="best"><b>Best for:</b> busy counters where most guests pay right away. The cashier keeps the same keys and button places.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- B -->
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">B</span><h2>Receipt preview</h2></div>
+    <p class="idea">The bill panel looks like the printed paper, with the shop name, token, items and GST, so the cashier sees exactly what will print. The panel ends with three equal tiles: Print, Cash and UPI.</p>
+    <p class="cap">1 · Making the bill</p>
+    <div class="frame" data-w="1280" data-h="960"><div class="app" id="b1"></div></div>
+    <p class="cap">2 · Right after Print bill (F4)</p>
+    <div class="after">
+      <div class="frame" data-w="460" data-h="760"><div class="app solo" id="b2"></div></div>
+      <div class="notes">
+        <ol>
+          <li><b>What you see is what prints.</b> The panel shows the real bill layout, with an 80/58 mm switch. Mistakes are caught before printing, so there are fewer reprints.</li>
+          <li><b>Three equal tiles.</b> Print bill is as big as Cash and UPI, and its green colour sets it apart from the two payment tiles.</li>
+          <li><b>A "Printed · Not paid" stamp</b> covers the bill, so nobody can miss that it is still unpaid.</li>
+          <li><b>The same tile spots now collect the money.</b> Print becomes Reprint, and Cash and UPI settle this bill. Esc keeps it unpaid and starts a new bill.</li>
+        </ol>
+        <p class="best"><b>Best for:</b> shops that want guests to check the bill and want fewer reprints. It is the most polished look.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- C -->
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">C</span><h2>Print first, then pay</h2></div>
+    <p class="idea">A two-step flow for dine-in, where guests eat first and pay later. Print bill is the biggest button. After printing, the panel becomes a payment screen with the cash given and the change to return.</p>
+    <p class="cap">1 · Making the bill</p>
+    <div class="frame" data-w="1280" data-h="960"><div class="app" id="c1"></div></div>
+    <p class="cap">2 · Right after Print bill (F4)</p>
+    <div class="after">
+      <div class="frame" data-w="460" data-h="760"><div class="app solo" id="c2"></div></div>
+      <div class="notes">
+        <ol>
+          <li><b>Steps at the top</b> (Items → Print bill → Payment) show the cashier what comes next.</li>
+          <li><b>PRINT BILL is the main button</b>: 84 px tall and orange. Guests who pay right away still have Cash and UPI one row below.</li>
+          <li><b>Payment screen.</b> The cashier picks Cash, UPI or Card, taps the note the guest gave, and the change to return shows in big text. Enter finishes.</li>
+          <li><b>Pay later is a clear choice</b> (Esc), not something that happens by accident. The bill goes to Unpaid bills.</li>
+        </ol>
+        <p class="best"><b>Best for:</b> Arabic and mandhi restaurants where most tables eat first and pay at the counter later.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><h2>Side by side</h2></div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th></th><th>A · Big buttons</th><th>B · Receipt preview</th><th>C · Print first</th></tr></thead>
+        <tbody>
+          <tr><th>Print bill button</th><td>Full width, 64 px, as tall as Cash and UPI</td><td>One of 3 equal 100 px tiles</td><td>The biggest button, 84 px</td></tr>
+          <tr><th>Pay now in cash</th><td>1 key (F8)</td><td>1 key (F8)</td><td>1 key (F8), smaller button</td></tr>
+          <tr><th>Print, then collect</th><td>2 keys (today it takes 3)</td><td>2 keys</td><td>2 keys, with change shown</td></tr>
+          <tr><th>What the cashier sees</th><td>Item list</td><td>The real printed bill</td><td>Item list, then payment</td></tr>
+          <tr><th>Change from today</th><td>Small</td><td>Medium (new bill layout)</td><td>Medium to large (new flow)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="rec">
+      <h3>My pick: A now, with B's "Not paid" stamp</h3>
+      <p>A fixes both problems with the least retraining: the Print button is bigger and the cashier can collect right after printing. Adding B's stamp to A's printed card makes unpaid bills hard to miss. Pick C if most of Mazak's guests eat first and pay later.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+const ic = (n, s) => `<svg class="i" ${s ? `style="width:${s}px;height:${s}px"` : ""}><use href="#i-${n}"/></svg>`;
+const mk = (n) => `<span class="mk">${n}</span>`;
+const inr = (v) => "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const MENU = [
+  ["Alfaham", "pick · ₹140.00–₹520.00"], ["Chicken madhooth", "pick · ₹170.00–₹640.00"], ["Chicken mandhi", "pick · ₹160.00–₹600.00"],
+  ["Khubus", "₹10.00"], ["Sulaimani tea", "₹15.00"], ["Alfaham mandhi", "pick · ₹220.00–₹750.00"], ["Lime juice", "₹25.00"],
+  ["Peri peri alfaham", "pick · ₹160.00–₹560.00"], ["Kanthari alfaham", "pick · ₹160.00–₹560.00"], ["Mint lime", "₹35.00"],
+  ["Peri peri alfaham mandhi", "pick · ₹240.00–₹820.00"], ["Kanthari alfaham mandhi", "pick · ₹240.00–₹820.00"],
+  ["Water bottle 1 L", "₹20.00"], ["Mandhi rice", "pick · ₹75.00–₹300.00"],
+];
+const CART = [
+  { n: "Alfaham mandhi", s: "Half", q: 1, p: 420 },
+  { n: "Chicken madhooth", s: "Quarter", q: 1, p: 170 },
+  { n: "Khubus", q: 8, p: 10 },
+  { n: "Mint lime", q: 2, p: 35 },
+  { n: "Lime juice", q: 2, p: 25 },
+  { n: "Water bottle 1 L", q: 1, p: 20 },
+];
+const IN = Object.fromEntries(CART.map((l) => [l.n, l.q]));
+
+function screen(panel) {
+  const tiles = MENU.map(([n, p]) =>
+    `<div class="tile${IN[n] ? " in" : ""}"><b>${n}</b><span>${p}</span>${IN[n] ? `<em>${IN[n]}</em>` : ""}</div>`).join("");
+  return `
+  <header class="tb">
+    <div class="brand"><span class="logo">M</span><div><b>QUICK BILL</b><small>mazak · cashier</small></div></div>
+    <div class="tb-actions"><span class="btn-g">Open tickets</span><span class="btn-g">Bills</span><span class="btn-g">Day</span><span class="btn-g">Shortcuts ?</span></div>
+  </header>
+  <div class="unpaid"><h3>UNPAID BILLS <span class="badge">1</span></h3>
+    <div class="ucard"><b>Token 1 · Counter<em>₹640.00</em></b><small>12 min</small></div></div>
+  <div class="layout">
+    <section class="menu">
+      <div class="search">Search items…  ( / )</div>
+      <div class="cats"><span class="cat on">All</span><span class="cat">Mandhi</span><span class="cat">Madhooth</span><span class="cat">Alfaham</span><span class="cat">Extras</span><span class="cat">Drinks</span></div>
+      <div class="grid">${tiles}</div>
+      <div class="hint">Tap adds one · hold (or right-click) for size, options or a note.</div>
+    </section>
+    ${panel}
+  </div>`;
+}
+
+const stdLines = (cls = "") => `<ul class="lines ${cls}">${CART.map((l) => `
+  <li class="line"><div><b>${l.n}</b>${l.s ? `<small>${l.s}</small>` : ""}</div>
+  <div class="qty"><span>−</span><span class="v">${l.q}</span><span>+</span></div>
+  <div class="amt">${inr(l.p * l.q)}</div></li>`).join("")}</ul>`;
+
+const rcHead = (meta) => `
+  <div class="rc-shop">MAZAK</div><div class="rc-sub">Arabic Restaurant</div>
+  <div class="rc-meta">${meta}</div><div class="rc-hr"></div>`;
+const rcLines = (steppers) => CART.map((l) => `
+  <div class="rc-line"><div>${l.n}${l.s ? `<small>${l.s} · ${l.p}.00</small>` : `<small>@ ${l.p}.00</small>`}</div>
+  ${steppers ? `<span class="rc-step"><i>−</i><b>${l.q}</b><i>+</i></span>` : `<span>x${l.q}</span>`}
+  <span class="amt2">${(l.p * l.q).toFixed(2)}</span></div>`).join("");
+const rcTotals = `<div class="rc-hr"></div>
+  <div class="rc-row"><span>Taxable value</span><span>771.43</span></div>
+  <div class="rc-row"><span>CGST 2.5%</span><span>19.29</span></div>
+  <div class="rc-row"><span>SGST 2.5%</span><span>19.28</span></div>
+  <div class="rc-row rc-total"><span>TOTAL</span><span>₹810.00</span></div>`;
+
+/* ---- A ---- */
+const A1 = `<section class="bill">
+  <div class="bill-body">
+    <div class="bh"><h2>Bill · 6 items</h2><span class="tok">TOKEN 2</span><span class="ghost">Clear</span></div>
+    ${stdLines()}
+    <dl class="tot"><div><dt>GST 5% (included)</dt><dd>₹38.57</dd></div><div class="grand"><dt>Total</dt><dd>₹810.00</dd></div></dl>
+  </div>
+  <div class="bill-foot">
+    <div class="given"><span>Cash given</span><span class="chip">Exact</span><span class="chip on">₹1,000</span><span class="chip">₹2,000</span><span class="ret">Return <b>₹190.00</b></span></div>
+    <div class="pay2"><div class="b b-cash">${ic("cash")}CASH ₹810.00<kbd>F8</kbd></div><div class="b b-upi">${ic("upi")}UPI ₹810.00<kbd>F9</kbd></div></div>
+    <div class="b b-print">${mk(1)}${ic("print", 26)}PRINT BILL · PAY LATER<kbd>F4</kbd></div>
+    <div class="tlinks"><span>${ic("card")} Card</span><span>Open as ticket</span></div>
+  </div></section>`;
+const A2 = `<section class="bill">
+  <div class="bill-body">
+    <div class="pc">
+      <div class="pc-top"><span class="pc-ic">${ic("print", 24)}</span><div><b>BILL PRINTED</b><small>Token 2 · Counter · 12:41 pm</small></div><span class="pill">Not paid</span></div>
+      <div class="pc-amt">₹810.00</div>
+      <div class="pc-cap">Take the payment now, or later from <b>Unpaid bills</b>.</div>
+      <div class="pc-items">${CART.map((l) => `<div><span>${l.q} × ${l.n}${l.s ? ` (${l.s})` : ""}</span><span>${inr(l.p * l.q)}</span></div>`).join("")}</div>
+      <div class="pc-pay">${mk(2)}<div class="b b-cash sm">CASH<kbd>F8</kbd></div><div class="b b-upi sm">UPI<kbd>F9</kbd></div><div class="b b-out sm">CARD</div></div>
+      <div class="pc-sec"><span class="ghost">${mk(3)}${ic("print")} Reprint</span><span class="ghost">${ic("eye")} View bill</span></div>
+    </div>
+    <div class="next rel">${mk(4)}<b>Next bill</b><span>Tap an item to start. Token 2 stays in Unpaid bills until it's paid.</span></div>
+  </div></section>`;
+
+/* ---- B ---- */
+const B1 = `<section class="bill">
+  <div class="bill-body rc-body">
+    <div class="bh"><h2>Bill preview</h2><span class="seg"><span class="on">80 mm</span><span>58 mm</span></span><span class="ghost">Clear</span></div>
+    <div class="receipt">${mk(1)}${rcHead("<span>TOKEN 2</span><span>EAT HERE</span><span>24/10 12:41</span>")}${rcLines(true)}${rcTotals}</div>
+  </div>
+  <div class="bill-foot">
+    <div class="tiles3">${mk(2)}
+      <div class="t t-print">${ic("print")}PRINT BILL<small>pay later · F4</small></div>
+      <div class="t t-cash">${ic("cash")}CASH<small>₹810.00 · F8</small></div>
+      <div class="t t-upi">${ic("upi")}UPI<small>₹810.00 · F9</small></div>
+    </div>
+    <div class="tlinks"><span>${ic("card")} Card</span><span>Cash given…</span><span>Open as ticket</span></div>
+  </div></section>`;
+const B2 = `<section class="bill">
+  <div class="bill-body rc-body">
+    <div class="wait"><span class="dot"></span><b>TOKEN 2 · WAITING FOR PAYMENT</b><span>12:41 pm</span></div>
+    <div class="receipt is-printed">${rcHead("<span>TOKEN 2</span><span>EAT HERE</span><span>24/10 12:41</span>")}${rcLines(false)}${rcTotals}
+      <div class="stamp">${mk(3)}PRINTED<small>NOT PAID</small></div></div>
+  </div>
+  <div class="bill-foot">
+    <div class="tiles3">${mk(4)}
+      <div class="t t-re">${ic("print")}REPRINT<small>copy</small></div>
+      <div class="t t-cash">${ic("cash")}CASH<small>₹810.00 · F8</small></div>
+      <div class="t t-upi">${ic("upi")}UPI<small>₹810.00 · F9</small></div>
+    </div>
+    <div class="tlinks"><span>${ic("card")} Card</span><span>${ic("plus")} New bill · keep unpaid <kbd>Esc</kbd></span></div>
+  </div></section>`;
+
+/* ---- C ---- */
+const C1 = `<section class="bill">
+  <div class="bill-body">
+    <div class="steps">${mk(1)}<span class="st done"><i>✓</i>Items</span><span class="st now"><i>2</i>Print bill</span><span class="st"><i>3</i>Payment</span></div>
+    <div class="bh"><h2>Token 2</h2><span class="sub">6 items · Eat here</span><span class="ghost">Clear</span></div>
+    ${stdLines("compact")}
+    <div class="band"><div><small>Total · GST included</small><b>₹810.00</b></div><span>6 items</span></div>
+  </div>
+  <div class="bill-foot">
+    <div class="b b-hero">${mk(2)}${ic("print", 34)}PRINT BILL<kbd>F4</kbd></div>
+    <div class="paynow"><span>Paying right now?</span><div class="b b-out">CASH<kbd>F8</kbd></div><div class="b b-out">UPI<kbd>F9</kbd></div><div class="b b-out">CARD</div></div>
+  </div></section>`;
+const C2 = `<section class="bill">
+  <div class="bill-body">
+    <div class="steps"><span class="st done"><i>✓</i>Items</span><span class="st done"><i>✓</i>Printed</span><span class="st now"><i>3</i>Payment</span></div>
+    <div class="payhero"><small>Token 2 · bill printed 12:41 pm</small><b>₹810.00</b><span class="rp">${ic("print")} Reprint</span></div>
+    <div class="methods">${mk(3)}<div class="m on">${ic("cash")}CASH<small>F8</small></div><div class="m">${ic("upi")}UPI<small>F9</small></div><div class="m">${ic("card")}CARD<small>F7</small></div></div>
+    <div class="given2"><span class="lbl">Cash given</span><div class="chips"><span class="chip">Exact</span><span class="chip on">₹1,000</span><span class="chip">₹2,000</span><span class="chip">Other…</span></div></div>
+    <div class="ret-big"><span>Return to guest</span><b>₹190.00</b></div>
+  </div>
+  <div class="bill-foot">
+    <div class="b b-done">${ic("check", 30)}PAID · CASH ₹810.00<kbd>Enter</kbd></div>
+    <div class="b b-ghost">${mk(4)}Pay later — keep in Unpaid bills<kbd>Esc</kbd></div>
+  </div></section>`;
+
+const fill = { a1: screen(A1), a2: A2, b1: screen(B1), b2: B2, c1: screen(C1), c2: C2 };
+for (const [id, html] of Object.entries(fill)) document.getElementById(id).innerHTML = html;
+
+function fit() {
+  document.querySelectorAll(".frame").forEach((f) => {
+    const s = f.clientWidth / +f.dataset.w;
+    f.style.height = +f.dataset.h * s + "px";
+    f.firstElementChild.style.transform = `scale(${s})`;
+  });
+}
+new ResizeObserver(fit).observe(document.body);
+fit();
+</script>
+</body>
+</html>

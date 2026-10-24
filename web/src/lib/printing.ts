@@ -535,6 +535,23 @@ export type KotSection = {
 /** set = has ticks; default = never set up (prints what no other printer takes); nothing = no ticks. */
 export type PrinterMapMode = "set" | "default" | "nothing";
 
+/** Thermal paper width (print-jobs.md § Paper width). */
+export type PaperMm = 58 | 80;
+
+/** Agent version that prints on the paper superadmin sets (older apps keep their config). */
+export const PAPER_AGENT_VERSION = "0.8.0";
+
+/** 58 / 80 → that; anything else (an older server, junk) → null. */
+export function cleanPaperMm(value: unknown): PaperMm | null {
+  return value === 58 || value === 80 ? value : null;
+}
+
+/** The Paper select's first option: "From the print app (58 mm)" when the app reported its paper. */
+export function paperFromAppLabel(reported: unknown): string {
+  const mm = cleanPaperMm(reported);
+  return mm ? `From the print app (${mm} mm)` : "From the print app";
+}
+
 export type PrinterMapRow = Pick<
   PrintAgent,
   | "id"
@@ -560,12 +577,20 @@ export type PrinterMapRow = Pick<
   section_ids: string[];
   /** agent ≥ 0.4.0; older apps print everything whatever is ticked. */
   supports_routing: boolean;
+  /** Paper superadmin set; null = the print app's own setting (§ Paper width). */
+  paper_mm: PaperMm | null;
+  /** What the app last said it prints on (heartbeat meta), null when unknown. */
+  reported_paper_mm: PaperMm | null;
+  /** agent ≥ 0.8.0; older apps keep their own paper setting. */
+  supports_paper: boolean;
 };
 
 export type PrinterMap = {
   /** The map was saved at least once (some branch `routing_managed`). */
   managed: boolean;
   print_job_timeout_seconds: number;
+  /** Paper for bills printed from the browser when no print app's paper is known for Bills (§ Paper width). */
+  receipt_paper_mm: PaperMm;
   branches: PrinterMapBranch[];
   categories: PrinterMapCategory[];
   sections: KotSection[];
@@ -575,7 +600,7 @@ export type PrinterMap = {
 /** The editable part of a printer card. */
 export type PrinterTicks = Pick<
   PrinterMapRow,
-  "branch_id" | "bills" | "kot" | "cash_drawer" | "drawer_pin" | "section_ids"
+  "branch_id" | "bills" | "kot" | "cash_drawer" | "drawer_pin" | "section_ids" | "paper_mm"
 >;
 
 /** Superadmin's unsaved ticks, by printer (`PrinterMapRow.id`). */
@@ -592,9 +617,19 @@ export type PrinterMapPutRow = {
   cash_drawer: boolean;
   drawer_pin?: 0 | 1;
   section_ids?: string[];
+  /** Missing = unchanged; null = the app's own setting. Any app version (older apps keep their
+   * config until updated, but bills printed from the browser use it). */
+  paper_mm?: PaperMm | null;
 };
 
-export type PrinterMapPut = { printers: PrinterMapPutRow[]; print_job_timeout_seconds?: number };
+export type PrinterMapPut = {
+  printers: PrinterMapPutRow[];
+  print_job_timeout_seconds?: number;
+  receipt_paper_mm?: PaperMm;
+};
+
+/** PUT without `printers` (a shop with no print app): shop settings only, routing untouched. */
+export type PrinterMapSettingsPut = { receipt_paper_mm?: PaperMm; print_job_timeout_seconds?: number };
 
 export const PRINT_TIMEOUT_MIN = 5;
 export const PRINT_TIMEOUT_MAX = 600;
@@ -621,6 +656,7 @@ export function printerTicks(row: PrinterTicks): PrinterTicks {
     cash_drawer: row.bills && row.cash_drawer,
     drawer_pin: row.drawer_pin === 1 ? 1 : 0,
     section_ids: [...(row.section_ids || [])],
+    paper_mm: cleanPaperMm(row.paper_mm),
   };
 }
 
@@ -736,6 +772,18 @@ export function setPrinterDrawerPin(
   return { ...draft, [printerId]: { ...draftTicks(draft, row), drawer_pin: pin } };
 }
 
+/** Paper for this printer: 58 / 80, or null = the print app's own setting. */
+export function setPrinterPaper(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  paper: PaperMm | null,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  return { ...draft, [printerId]: { ...draftTicks(draft, row), paper_mm: cleanPaperMm(paper) } };
+}
+
 /**
  * Move a printer to another branch. KOT sections of the old branch are dropped; Bills / KOT
  * come along and take over from the new branch's printer that had them (`movedFrom`).
@@ -784,7 +832,8 @@ function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
     // The pin only matters while the drawer is ticked.
     (!a.cash_drawer || a.drawer_pin === b.drawer_pin) &&
     a.section_ids.length === b.section_ids.length &&
-    a.section_ids.every((id, i) => id === b.section_ids[i])
+    a.section_ids.every((id, i) => id === b.section_ids[i]) &&
+    (a.paper_mm ?? null) === (b.paper_mm ?? null)
   );
 }
 
@@ -807,6 +856,7 @@ export function printerMapPutBody(
   map: Pick<PrinterMap, "printers" | "sections">,
   draft: PrinterMapDraft,
   timeoutSeconds?: number | null,
+  receiptPaperMm?: PaperMm | null,
 ): PrinterMapPut {
   const printers = map.printers.map((row): PrinterMapPutRow => {
     const t = cleanTicks(draftTicks(draft, row), map.sections);
@@ -818,15 +868,21 @@ export function printerMapPutBody(
       cash_drawer: t.cash_drawer,
       drawer_pin: t.drawer_pin,
       section_ids: t.section_ids,
+      paper_mm: t.paper_mm ?? null,
     };
   });
-  return timeoutSeconds == null ? { printers } : { printers, print_job_timeout_seconds: timeoutSeconds };
+  return {
+    printers,
+    ...(timeoutSeconds == null ? {} : { print_job_timeout_seconds: timeoutSeconds }),
+    ...(receiptPaperMm == null ? {} : { receipt_paper_mm: receiptPaperMm }),
+  };
 }
 
 /**
  * Poll while the superadmin has unsaved ticks: take live status (online, printer problem,
- * last seen, version) and sections from `next`, but keep each known printer's ticks, branch,
- * mode and card order from `prev`. New printers are added at the end; removed ones dropped.
+ * last seen, version, reported paper) and sections from `next`, but keep each known printer's
+ * ticks, paper, branch, mode and card order from `prev`. New printers are added at the end;
+ * removed ones dropped.
  */
 export function mergePrinterMapStatus(prev: PrinterMap, next: PrinterMap): PrinterMap {
   const fresh = new Map(next.printers.map((p) => [p.id, p]));
@@ -844,6 +900,7 @@ export function mergePrinterMapStatus(prev: PrinterMap, next: PrinterMap): Print
         cash_drawer: was.cash_drawer,
         drawer_pin: was.drawer_pin,
         section_ids: was.section_ids,
+        paper_mm: was.paper_mm,
       };
     });
   return { ...next, printers: [...kept, ...next.printers.filter((p) => !known.has(p.id))] };

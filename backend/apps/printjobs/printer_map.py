@@ -27,17 +27,22 @@ from apps.core.models import Branch, Tenant
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintStation
 from apps.printjobs.serializers import PrinterMapAgentSerializer
 from apps.printjobs.services import (
+    DEFAULT_PAPER_MM,
     PrintConfigError,
     _default_branch,
     agent_is_online,
+    clean_paper_mm,
     effective_stations,
     print_job_timeout_seconds,
+    reported_paper_mm,
 )
 
 BILLS = "bills"
 KOT = "kot"
 # Agents below this ignore station routing (they poll without an agent_id).
 MIN_ROUTING_VERSION = (0, 4, 0)
+# Agents below this ignore the superadmin paper (print-jobs.md § Paper width).
+MIN_PAPER_VERSION = (0, 8, 0)
 TIMEOUT_MIN, TIMEOUT_MAX = 5, 600
 SECTION_NAME_MAX = 64
 CODE_MAX = 32
@@ -86,6 +91,12 @@ def supports_routing(agent: PrintAgent) -> bool:
     before the first heartbeat reports a version."""
     version = _version(agent.agent_version)
     return (version is not None and version >= MIN_ROUTING_VERSION) or agent.last_poll_at is not None
+
+
+def supports_paper(agent: PrintAgent) -> bool:
+    """Agent ≥ 0.8.0 takes its paper from the heartbeat response; older apps keep their config."""
+    version = _version(agent.agent_version)
+    return version is not None and version >= MIN_PAPER_VERSION
 
 
 @dataclass
@@ -199,7 +210,8 @@ class _Shop:
         return sorted((r for r in roles if r not in (BILLS, KOT)), key=lambda r: order.get(r, 0))
 
     def ticks(self, row: _Row) -> list[str]:
-        """Audit form: ["bills", "cash_drawer", "kot", "section:<code>"]."""
+        """Audit form: ["bills", "cash_drawer", "kot", "section:<code>", "paper:<mm>"]
+        (paper only when superadmin set it)."""
         out = []
         if BILLS in row.roles:
             out.append("bills")
@@ -211,6 +223,8 @@ class _Shop:
             station = self.station_by_id.get(uuid.UUID(sid))
             if station is not None:
                 out.append(f"section:{station.code}")
+        if row.agent.paper_mm:
+            out.append(f"paper:{row.agent.paper_mm}")
         return out
 
 
@@ -236,11 +250,17 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
                 "drawer_pin": pin,
                 "section_ids": shop.section_order(row.roles),
                 "supports_routing": supports_routing(row.agent),
+                # § Paper width: superadmin's choice, what the app says it uses, ≥ 0.8.0.
+                "paper_mm": clean_paper_mm(row.agent.paper_mm),
+                "reported_paper_mm": reported_paper_mm(row.agent),
+                "supports_paper": supports_paper(row.agent),
             }
         )
     return {
         "managed": any(row.routing_managed for row in shop.settings.values()),
         "print_job_timeout_seconds": print_job_timeout_seconds(tenant),
+        # § Paper width: browser bills when no print app's paper is known for Bills.
+        "receipt_paper_mm": receipt_paper_mm(tenant),
         "branches": [
             {"id": str(b.id), "name": b.name, "is_default": b.is_default}
             for b in shop.branches
@@ -269,6 +289,11 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
     }
 
 
+def receipt_paper_mm(tenant: Tenant) -> int:
+    """Shop fallback paper for browser bills (``Tenant.receipt_paper_mm``; 80 if unset)."""
+    return clean_paper_mm(getattr(tenant, "receipt_paper_mm", None)) or DEFAULT_PAPER_MM
+
+
 def printer_map(tenant: Tenant) -> dict[str, Any]:
     """``GET /ops/tenants/<id>/printer-map/``. Always a map ``save_printer_map`` accepts as is."""
     return _map_payload(_Shop(tenant))
@@ -287,6 +312,9 @@ class _Want:
     cash_drawer: bool
     drawer_pin: int | None
     sections: list[PrintStation]
+    # § Paper width: absent from the row = unchanged; else 58 | 80 | None (the app's config).
+    set_paper: bool = False
+    paper_mm: int | None = None
 
 
 def _clean_timeout(value: Any) -> int:
@@ -296,6 +324,44 @@ def _clean_timeout(value: Any) -> int:
             field="print_job_timeout_seconds",
         )
     return max(TIMEOUT_MIN, min(value, TIMEOUT_MAX))
+
+
+def _clean_receipt_paper(value: Any) -> int:
+    paper = clean_paper_mm(value)
+    if paper is None:
+        raise PrintConfigError("Paper must be 58 or 80 mm", field="receipt_paper_mm")
+    return paper
+
+
+def _save_shop_settings(
+    tenant: Tenant, *, timeout: int | None, receipt_paper: int | None, actor, request_id: str
+) -> dict[str, Any]:
+    """PUT without ``printers`` (a shop with no print app): only the shop-level settings;
+    routing, printers and the print switches are not touched."""
+    with transaction.atomic():
+        Tenant.objects.select_for_update().filter(pk=tenant.pk).first()
+        fields = []
+        payload: dict[str, Any] = {"settings_only": True}
+        if timeout is not None:
+            tenant.print_job_timeout_seconds = timeout
+            fields.append("print_job_timeout_seconds")
+            payload["print_job_timeout_seconds"] = print_job_timeout_seconds(tenant)
+        if receipt_paper is not None:
+            payload["receipt_paper_mm_before"] = receipt_paper_mm(tenant)
+            tenant.receipt_paper_mm = receipt_paper
+            fields.append("receipt_paper_mm")
+            payload["receipt_paper_mm"] = receipt_paper
+        tenant.save(update_fields=fields)
+        record_audit(
+            action="print.map.update",
+            tenant=tenant,
+            actor=actor,
+            object_type="tenant",
+            object_id=str(tenant.id),
+            request_id=request_id or "",
+            payload=payload,
+        )
+        return _map_payload(_Shop(tenant))
 
 
 def _validate(shop: _Shop, items: list) -> list[_Want]:
@@ -352,8 +418,15 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
                 raise PrintConfigError(f"Not a KOT section{where}.", field=f("section_ids"))
             if station not in sections:
                 sections.append(station)
+        set_paper = "paper_mm" in item
+        paper = item.get("paper_mm")
+        if set_paper and paper is not None and clean_paper_mm(paper) is None:
+            raise PrintConfigError("Paper must be 58 or 80 mm", field=f("paper_mm"))
         wants.append(
-            _Want(i, agent, branch_id, ticks["bills"], ticks["kot"], ticks["cash_drawer"], pin, sections)
+            _Want(
+                i, agent, branch_id, ticks["bills"], ticks["kot"], ticks["cash_drawer"], pin,
+                sections, set_paper, paper,
+            )
         )
 
     # One printer per tick per branch.
@@ -428,14 +501,31 @@ def save_printer_map(
 ) -> dict[str, Any]:
     """``PUT /ops/tenants/<id>/printer-map/`` — the **whole** map, in one transaction
     (print-jobs.md § Printer map). Raises ``PrintConfigError`` (400) before writing anything.
-    Returns the new map."""
+    Returns the new map.
+
+    Without ``printers`` but with ``receipt_paper_mm`` / ``print_job_timeout_seconds`` it
+    saves only those shop settings (§ Paper width: a shop with no print app)."""
     from apps.core.branch_services import ensure_default_branch
 
-    if not isinstance(data, dict) or not isinstance(data.get("printers"), list):
+    settings_keys = ("receipt_paper_mm", "print_job_timeout_seconds")
+    settings_only = (
+        isinstance(data, dict)
+        and "printers" not in data
+        and any(key in data for key in settings_keys)
+    )
+    if not settings_only and (not isinstance(data, dict) or not isinstance(data.get("printers"), list)):
         raise PrintConfigError("printers must be a list.", field="printers")
     timeout = None
     if "print_job_timeout_seconds" in data:
         timeout = _clean_timeout(data["print_job_timeout_seconds"])
+    receipt_paper = None
+    if "receipt_paper_mm" in data:
+        receipt_paper = _clean_receipt_paper(data["receipt_paper_mm"])
+    if settings_only:
+        return _save_shop_settings(
+            tenant, timeout=timeout, receipt_paper=receipt_paper, actor=actor,
+            request_id=request_id,
+        )
 
     with transaction.atomic():
         # One map save per shop at a time.
@@ -443,6 +533,7 @@ def save_printer_map(
         ensure_default_branch(tenant=tenant)
         shop = _Shop(tenant)
         before = {row.agent.agent_id: shop.ticks(row) for row in shop.derive()}
+        receipt_paper_before = receipt_paper_mm(tenant)
         wants = _validate(shop, data["printers"])
 
         split = _split_combined(tenant)
@@ -489,10 +580,18 @@ def save_printer_map(
                     targets.append(kitchen[want.branch_id])
                 targets += want.sections
             agent.stations.set(targets)
+            changed = []
             nothing = not targets
             if agent.prints_nothing != nothing:
                 agent.prints_nothing = nothing
-                agent.save(update_fields=["prints_nothing", "updated_at"])
+                changed.append("prints_nothing")
+            # Paper (§ Paper width): only when the row sends it; the app picks it up on its
+            # next heartbeat.
+            if want is not None and want.set_paper and agent.paper_mm != want.paper_mm:
+                agent.paper_mm = want.paper_mm
+                changed.append("paper_mm")
+            if changed:
+                agent.save(update_fields=[*changed, "updated_at"])
 
         # Step 4: branch settings (row created if missing).
         for branch in shop.branches:
@@ -513,6 +612,9 @@ def save_printer_map(
         if timeout is not None:
             tenant.print_job_timeout_seconds = timeout
             fields.append("print_job_timeout_seconds")
+        if receipt_paper is not None:
+            tenant.receipt_paper_mm = receipt_paper
+            fields.append("receipt_paper_mm")
         tenant.save(update_fields=fields)
 
         after_shop = _Shop(tenant)
@@ -523,7 +625,10 @@ def save_printer_map(
             "print_bill_on_close": tenant.print_bill_on_close,
             "print_kot_on_send": tenant.print_kot_on_send,
             "print_job_timeout_seconds": print_job_timeout_seconds(tenant),
+            "receipt_paper_mm": receipt_paper_mm(tenant),
         }
+        if receipt_paper_mm(tenant) != receipt_paper_before:
+            payload["receipt_paper_mm_before"] = receipt_paper_before
         if split:
             payload["split"] = split
         if created:

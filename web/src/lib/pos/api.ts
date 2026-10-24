@@ -13,7 +13,7 @@ import { clearSession, getSession } from "./session";
 export type Envelope<T> = {
   ok: boolean;
   data: T;
-  meta?: { request_id?: string };
+  meta?: { request_id?: string } & Record<string, unknown>;
   error?: { code: string; message: string; details?: unknown };
 };
 
@@ -32,6 +32,14 @@ type RequestOpts = {
 };
 
 export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+  return (await apiWithMeta<T>(path, opts)).data;
+}
+
+/** Like `api`, plus the envelope's `meta` (e.g. `bill_print_skipped` on settle / close). */
+export async function apiWithMeta<T>(
+  path: string,
+  opts: RequestOpts = {},
+): Promise<{ data: T; meta: Record<string, unknown> }> {
   const session = getSession();
   const slug = opts.slug ?? session.slug ?? tenantSlugFromHost();
   const token = opts.token ?? session.token;
@@ -73,7 +81,7 @@ export async function api<T>(path: string, opts: RequestOpts = {}): Promise<T> {
     }
     throw apiErrorFromResponse(res.status, res.statusText, payload, authSent);
   }
-  return payload.data;
+  return { data: payload.data, meta: payload.meta ?? {} };
 }
 
 export { API_BASE };

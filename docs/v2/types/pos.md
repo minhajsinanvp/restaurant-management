@@ -100,7 +100,7 @@ Source of truth: `POS_SHORTCUT_HELP` in `web/src/lib/ui/shortcuts.ts` (rendered 
 | `F2` | Send KOT / Fire new | Ticket |
 | `F4` | Bill selected items, else bill all unbilled | Ticket |
 | `F8` | Pay due · close (Close bill when fully paid) | Ticket |
-| `F9` | New takeaway (ticket: only without an open bill) | Floor, Ticket |
+| `F9` | New takeaway (ticket: only without an open bill). Floor, roles that can bill: opens Quick bill with Takeaway on (quick-bill.md) | Floor, Ticket |
 | `1`–`9`, `+`, `−` | Set / change quantity | Add-item sheet |
 | `Enter` | Primary action of the open sheet | Any sheet |
 | `Esc` | Close the top sheet (search: clear text) | Any sheet |

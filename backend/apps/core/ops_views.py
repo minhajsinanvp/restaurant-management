@@ -479,7 +479,8 @@ def ops_tenant_printer_map(request, tenant_id):
     """Superadmin: printer → what it prints (print-jobs.md § Printer map).
 
     PUT is the whole map ``{ printers: [{ id, branch_id?, bills, kot, cash_drawer,
-    drawer_pin?, section_ids? }], print_job_timeout_seconds? }``; audited ``print.map.update``.
+    drawer_pin?, section_ids?, paper_mm? }], print_job_timeout_seconds? }``; audited
+    ``print.map.update``.
     """
     from apps.printjobs.printer_map import printer_map, save_printer_map
     from apps.printjobs.services import PrintConfigError

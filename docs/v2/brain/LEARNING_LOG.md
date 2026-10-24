@@ -1287,6 +1287,31 @@ Asked: an option to make the POS full screen and leave it again. Contract `pwa.m
 
 Verification: web tsc + eslint clean; vitest `fullscreenButton.test.ts` 5 new. Playwright Chromium on local `democafe`: floor enter → "Exit full screen", stays full screen on Quick bill and a ticket, `document.exitFullscreen()` → label back, button exit works, KDS board enters; 375 px Floor / Quick bill no sideways scroll, ticket button hidden; no page errors.
 
+## 2026-10-24 — Quick bill: receipt-preview panel, no second print, Takeaway, add items
+
+Asked (Mazak): printing the bill is as important as Cash / UPI, so don't make it small; show
+3 bill-screen designs (`docs/v2/design/quick-bill-designs.html`; the user picked **B, Receipt
+preview**); "print bill, then no print on cash"; bigger, squarer item cards that use a big
+screen; add items after the bill was printed. A Takeaway switch was handed over from another
+session (same screen). Contracts: `quick-bill.md` ("Bill panel = receipt preview", "Cart",
+§ Second print after a pre-bill, § Add items to a printed bill), `receipt.md`, `shop-profile.md`,
+`print-jobs.md`, `audit.md`, `pos.md`.
+
+- [DECISION] Bill panel = the slip (`components/pos/QuickReceipt.tsx`): shop name · token / order type / time · rows with − qty + · packing / GST / round off · TOTAL, No paper switch on it: paper width (58 / 80 mm) is chosen by superadmin / support, not the shop (user, 2026-10-24); today it lives in the print app's `paper:` config, not on the server. **Print bill · Cash · UPI are three equal tiles**; Card · Cash given… · Open as ticket below. Cash given is folded behind "Cash given…".
+- [DECISION] After Print bill the panel shows that bill as printed (dimmed slip, PRINTED · NOT PAID stamp) and the tiles become Reprint · Cash · UPI, which **settle that bill** (`settle()` now takes the bill from the panel too). Esc or a menu tap starts the next bill; the printed one stays in Unpaid bills. Print-then-collect is F4 → F8 instead of F4 → find it in Unpaid bills → Cash.
+- [DECISION] Second print is a **shop setting**, `Tenant.print_bill_after_pre_bill` (default true = as before). Off: closing a bill whose pre-bill has the **same total** sends no BILL job; the original is still unissued, so the receipt page's first Print issues it. Pre-bill marker `Invoice.pre_bill_printed_at` / `pre_bill_total` is set by the quick-bill pre-bill job and by `POST …/receipt/print/` on an open bill (the receipt page now calls it before `window.print()`). `close` / `settle` return `meta.bill_print_skipped`; the Last bill strip then says "Not printed again". Kept on by default: the pre-bill says NOT A TAX INVOICE, so a GST shop opts in.
+- [CODE_FACT] `lib/pos/api.ts` `apiWithMeta` returns the envelope `meta`; `quickSale.ts` `Sent<T>` carries it (settle's `bill_print_skipped`).
+- [DECISION] Eat here / Takeaway is always on the bill (F2), not only when packing is charged. Takeaway = `is_parcel: true` + `table_label: "Takeaway"` (KOT, KDS, Unpaid bills say it); packing only when the shop charges it. Back to Eat here after every sale so dine-in is never charged packing. Floor's New takeaway opens `/pos/counter?takeaway=1` for roles that can bill.
+- [DECISION] Add items to a printed bill goes on the **same** bill (`POST /orders/<id>/quick-add/`): kitchen gets only the new items, the bill is recalculated, an updated pre-bill prints (or, with Cash / UPI straight away, `print_pre_bill: false` then settle). Removing items stays on the ticket (**Fix on ticket**: discard the unpaid bill, fix, bill again) — no PIN needed there because an open bill has no number yet. The add mode reads the bill's rows from `GET /billing/invoices/<id>/`, so it works for an old bill from Unpaid bills too; the new total is the bill's total + the device's estimate of what the items add.
+- [DECISION] Quick bill uses the full screen width (was capped at 1440 px) and its tiles are near-square, sized with the screen: columns `minmax(clamp(9rem, 8rem + 5vw, 14rem), 1fr)`, rows `minmax(clamp(7.5rem, 6.5rem + 4.2vw, 12rem), auto)`, photo on top.
+- [DECISION] Phones (≤ 600 px): the Quick bill menu is a plain list (name left, price right, no photos, qty badge at the row start) — asked: "mobile: no image, just item list". 601–860 px keeps 2-column tiles.
+- [WORKAROUND] `aspect-ratio` on the grid tiles made Chrome size the rows shorter than the tiles (rows overlapped and hid the prices); fixed row heights with `grid-auto-rows` instead.
+- [WORKAROUND] The slip's clock is rendered only after mount (`mounted` flag): server and device times differ → hydration mismatch.
+- [CODE_FACT] `quick-add` locks the order's open bills **before** the order (close / discard lock the bill first; the other order would deadlock). `send_to_kitchen(line_ids=…)` fires only the new lines. No `client_uuid`: only the `Idempotency-Key` stops a retry adding twice, so the POS sends one per attempt (the cart's `saleKey`).
+
+Verification: backend 841 tests OK (pre-bill print 20 new, quick-add 15 new), `makemigrations --check` clean; web tsc + eslint clean, vitest 622 OK. Local (`democafe`, `e2e_cash`): 2 × Tender coconut → F4 → "Token 3 · waiting for payment" panel → F8 → 2627-0060 paid (`meta.bill_print_skipped: false`, setting on). F2 Takeaway → Print bill → Token 4 shows "Takeaway" in Unpaid bills → pay sheet **+ Add items** → +1 → F4 → bill ₹53 → ₹105, Unpaid bills ₹105 → **+ Add items** +1 → F8 → "Token 4 · Takeaway paid · ₹158.00 Cash" (2627-0061). 1920 px: 5 square tiles across; 375 px: plain list, no sideways scroll; no console errors.
+
+
 ## 2026-10-24 — Superadmin: shop status audit + safe delete
 
 Asked: can superadmin delete or suspend a shop? Suspend existed (Status on the shop page), delete didn't, and status changes weren't audited. Then: "add the safe delete and audit log for status changes". Contracts: `ops-admin.md` § Delete a shop, `audit.md`.
@@ -1298,3 +1323,18 @@ Asked: can superadmin delete or suspend a shop? Suspend existed (Status on the s
 - [WORKAROUND] Local browser check: `127.0.0.1:8000` is another project's runserver; `localhost:8000` (IPv6 `::1`) reaches the Docker API. Added `.claude/launch.json` `web-dev-3001` (CORS already allows :3001).
 
 Verification: backend `apps.core.tests.test_ops_shop_delete` 8 new; `apps.core` + `apps.audit` 218 OK. Web tsc (own files) + eslint clean. Local superadmin on :3001 with a throwaway shop `zz-delete-check`: "Suspend first" note, button off → set suspended (audit row `trial → suspended` with the ops user) → wrong code blocked in the dialog → right code → DELETE 500, because the parallel paper-width session's `printjobs 0009_printagent_paper_mm` isn't applied to the dev DB yet. The transaction rolled back (shop intact, no `tenant.delete` row) and the error shows in the panel. `democafe` (closed bills): GST note, button off. Not seen in the browser: a successful delete + redirect (covered by the backend test).
+
+## 2026-10-24 — Paper width (58 / 80 mm) is chosen by superadmin
+
+Asked: "printer 80 mm and 58 mm is chosen by superadmin, not shop". Contracts: `print-jobs.md`
+§ Paper width, `print-agent.md` § Paper from superadmin, `receipt.md`.
+
+- [DECISION] `PrintAgent.paper_mm` (58 | 80 | null = the app's `paper:` config), set per printer in Superadmin → shop → Printers, for any app version. Print app **0.8.0** takes it from the heartbeat response (wins over config; an explicit `cols:` still wins for columns) and reports `meta.paper_mm`; older apps keep their config until updated.
+- [DECISION] Shop fallback `Tenant.receipt_paper_mm` (58 | 80, default 80) for bills printed from the browser when no print app holds Bills. Receipt `paper_mm` = Bills printer's `paper_mm` → its reported paper → the shop fallback. The receipt page's per-device 58 / 80 toggle (`meelmate.receipt.paper`) and the Quick bill preview switch are gone.
+- [DECISION] `PUT …/printer-map/` without `printers` saves only the shop settings (`receipt_paper_mm`, `print_job_timeout_seconds`; audited `settings_only: true`): a shop with no print app must not be switched to managed routing (and bill / KOT printing off) just to set its paper.
+- [CODE_FACT] `printjobs.services.bill_paper_mm` adds one query to `build_receipt` whatever the printer count; BILL job payloads carry `paper_mm` too (agents ignore it).
+- [WORKAROUND] Agent log line is ASCII (`paper -> 80mm (from Superadmin), 48 cols`): an arrow can't be written to a cp1252 Windows console and could kill the loop.
+- [CODE_FACT] Not covered: the credit-note slip keeps its own per-device 58 / 80 toggle (`meelmate.creditNote.paper`); its payload has no `paper_mm`.
+
+Verification: backend 725 (printjobs, billing, core, orders, fiscal) OK, `makemigrations --check` clean; print agent 171 OK; web tsc + eslint clean, vitest 630 OK. Print app 0.8.0 still has to be built and shipped (`build.sh` not run).
+

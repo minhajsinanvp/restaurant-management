@@ -7,12 +7,6 @@
   justify-content: center;
 }
 
-.rcpt-paper {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.rcpt-paper .btn,
 .receipt-toolbar .btn {
   min-height: 48px;
 }

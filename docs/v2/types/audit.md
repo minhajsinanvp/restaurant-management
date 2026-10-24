@@ -23,13 +23,14 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `invoice.no_charge` | billing/views.py `no_charge` (line-discounts.md) | number, lines[{name, quantity, amount}], gross, reason, approved_by |
 | `invoice.payment` | billing/controls.py | method, amount, tip_amount, reference |
 | `invoice.close` | billing/controls.py | number, total, tax_amount, discount_amount |
+| `invoice.add_items` | orders/quick_sale.py `run_quick_add` (quick-bill.md § Add items to a printed bill) | order_id, line_ids[], total_before, total_after |
 | `catalog.item.update` / `catalog.variant.update` | catalog views | before/after of price, packing_charge (items, packing-charge.md), name, active, tax profile, category |
 | `catalog.modifier.group.create` / `.group.update` / `.option.create` / `.option.update` / `catalog.modifier.item_groups` | catalog views (modifiers.md) | create: name, limits / price, reactivated; update + DELETE: before/after of name, min/max, price, active, sort; item_groups: before/after `group_ids` |
 | `catalog.kitchen_note.create` / `catalog.kitchen_note.update` | catalog views (kitchen-notes.md) | create: text, category_ids, sort_order, reactivated; update + DELETE: before/after of text, is_active, sort_order, category_ids (comma-joined); no row when nothing changed. Line note edits (`POST /orders/lines/<id>/note/`) are not audited |
 | `stock.adjust` / `stock.waste` | inventory views | kind, qty_delta / qty, reason, before/after qty_on_hand |
 | `staff.create` / `staff.activate` / `staff.deactivate` / `staff.password_reset` | staff views | login_name, role |
 | `tax_profile.create` / `.update` / `.set_default` | tax views | before/after |
-| `tenant.settings.update` | tenant settings | waiters_can_bill / packing_charge_enabled / prices_include_tax / tokens before/after (changed keys only) |
+| `tenant.settings.update` | tenant settings | waiters_can_bill / packing_charge_enabled / prices_include_tax / tokens / print_bill_after_pre_bill before/after (changed keys only) |
 | `tenant.legal_profile.update` | tenant settings (Agent A) | changed |
 | `tenant.status.update` | core/services.py `update_ops_tenant` (superadmin, ops-admin.md) | before, after; no row when unchanged |
 | `tenant.delete` | core/shop_delete.py (superadmin, ops-admin.md § Delete a shop) | tenant is null; object_id = old tenant id; slug, name, status, created_at, owner_username, deleted{model: count} |

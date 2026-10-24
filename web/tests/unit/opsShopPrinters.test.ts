@@ -51,6 +51,9 @@ const printer = (over: Partial<PrinterMapRow>): PrinterMapRow => ({
   drawer_pin: 0,
   section_ids: [],
   supports_routing: true,
+  paper_mm: null,
+  reported_paper_mm: null,
+  supports_paper: false, // 0.7.0
   ...over,
 });
 
@@ -58,6 +61,7 @@ function printerMap(over: Partial<PrinterMap> = {}): PrinterMap {
   return {
     managed: true,
     print_job_timeout_seconds: 15,
+    receipt_paper_mm: 80,
     branches: [{ id: "main", name: "Main", is_default: true }],
     categories: [{ id: "c-juice", name: "Fresh juice", print_station: "juice" }],
     sections: [{ id: "s-juice", branch_id: "main", code: "juice", name: "Juice counter", category_ids: ["c-juice"] }],
@@ -116,6 +120,19 @@ function tickBox(cardEl: HTMLElement, title: string): HTMLInputElement {
   const input = label?.closest("label")?.querySelector("input");
   if (!input) throw new Error(`no tick ${title}`);
   return input as HTMLInputElement;
+}
+
+function paperSelect(cardEl: HTMLElement): HTMLSelectElement {
+  const select = cardEl.querySelector('select[id$="-paper"]');
+  if (!select) throw new Error("no paper select");
+  return select as HTMLSelectElement;
+}
+
+function choose(select: HTMLSelectElement, value: string) {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 }
 
 function buttonByLabel(label: string, index = 0): HTMLButtonElement {
@@ -351,5 +368,86 @@ describe("OpsShopPrinters (superadmin printer map)", () => {
     expect(post?.body).toEqual({ name: "Bar", branch_id: "main", category_ids: ["c-juice"] });
     expect(document.getElementById("kot-section-name")).toBeNull();
     expect(tickBox(card("counter-pc"), "KOT: Bar")).toBeTruthy();
+  });
+
+  it("chooses the paper per printer, any app version, and the shop's browser paper", async () => {
+    let put: Call | null = null;
+    const map = printerMap({
+      printers: [
+        printer({ id: "p1", agent_id: "counter-pc", bills: true, agent_version: "0.8.0", supports_paper: true, reported_paper_mm: 58 }),
+        printer({ id: "p2", agent_id: "old-pc", kot: true, paper_mm: 80 }),
+      ],
+    });
+    mockFetch((call) => {
+      if (!call.url.endsWith("/printer-map/")) return null;
+      if (call.method === "PUT") put = call;
+      return json(200, { ok: true, data: map });
+    });
+    mounted = mount(OpsShopPrinters, { shop, busy: false, onTurnOnPrinters: vi.fn() });
+    await settle();
+
+    const counter = paperSelect(card("counter-pc"));
+    expect(counter.value).toBe("");
+    expect([...counter.options].map((o) => o.textContent)).toEqual(["From the print app (58 mm)", "58 mm", "80 mm"]);
+    expect(counter.disabled).toBe(false);
+    const old = paperSelect(card("old-pc"));
+    expect(old.disabled).toBe(false);
+    expect(old.value).toBe("80");
+    const oldHint = () => document.getElementById(old.getAttribute("aria-describedby")!)?.textContent;
+    expect(oldHint()).toBe("This print app (0.7.0) keeps its own paper setting until it's updated to 0.8.0.");
+
+    choose(paperSelect(card("counter-pc")), "80");
+    await flush();
+    expect(paperSelect(card("counter-pc")).value).toBe("80");
+    expect(document.body.textContent).toContain("Unsaved changes");
+    expect(card("counter-pc").textContent).toContain("Bills printed from the browser use it too.");
+
+    // The older app takes Bills: browser bills follow its paper now, though the app keeps its own.
+    click(tickBox(card("old-pc"), "Bills"));
+    choose(paperSelect(card("old-pc")), "58");
+    await flush();
+    expect(oldHint()).toBe(
+      "This print app (0.7.0) keeps its own paper setting until it's updated to 0.8.0. Bills printed from the browser use this now. Starts from the next slip after you save.",
+    );
+    const shopPaper = document.getElementById("ops-receipt-paper") as HTMLSelectElement;
+    expect(shopPaper.value).toBe("80");
+    choose(shopPaper, "58");
+    await flush();
+    click(buttonByLabel("Save"));
+    await settle();
+    const body = put!.body as { printers: { id: string; paper_mm?: number | null }[]; receipt_paper_mm?: number };
+    expect(body.printers[0]).toMatchObject({ id: "p1", paper_mm: 80, bills: false });
+    expect(body.printers[1]).toMatchObject({ id: "p2", paper_mm: 58, bills: true });
+    expect(body.receipt_paper_mm).toBe(58);
+  });
+
+  it("saves only the browser paper for a shop with no print app", async () => {
+    let put: Call | null = null;
+    const map = printerMap({ managed: false, printers: [] });
+    mockFetch((call) => {
+      if (!call.url.endsWith("/printer-map/")) return null;
+      if (call.method === "PUT") {
+        put = call;
+        return json(200, { ok: true, data: { ...map, receipt_paper_mm: 58 } });
+      }
+      return json(200, { ok: true, data: map });
+    });
+    mounted = mount(OpsShopPrinters, { shop, busy: false, onTurnOnPrinters: vi.fn() });
+    await settle();
+    expect(document.body.textContent).toContain("No print app connected yet");
+    expect(document.getElementById("ops-print-timeout")).toBeNull();
+    const shopPaper = document.getElementById("ops-receipt-paper") as HTMLSelectElement;
+    expect(document.getElementById(shopPaper.getAttribute("aria-describedby")!)?.textContent).toContain(
+      "every bill printed from the browser uses this",
+    );
+    expect(buttonByLabel("Save").disabled).toBe(true);
+    choose(shopPaper, "58");
+    await flush();
+    expect(buttonByLabel("Save").disabled).toBe(false);
+    click(buttonByLabel("Save"));
+    await settle();
+    expect(put!.body).toEqual({ receipt_paper_mm: 58 }); // no printers: routing stays as it is
+    expect(document.body.textContent).toContain("Saved. Bills printed from the browser use this paper.");
+    expect((document.getElementById("ops-receipt-paper") as HTMLSelectElement).value).toBe("58");
   });
 });

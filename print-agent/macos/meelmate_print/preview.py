@@ -45,10 +45,15 @@ def load_job(path: str | Path, kind: str | None = None) -> dict:
 
 
 def preview(
-    path: str | Path, width: int | str = 58, kind: str | None = None, kot_layout=None
+    path: str | Path,
+    width: int | str = 58,
+    kind: str | None = None,
+    kot_layout=None,
+    cols: int | None = None,
 ) -> str:
+    """``cols`` overrides the paper's columns (e.g. an explicit ``cols:`` in config)."""
     job = load_job(path, kind)
-    return to_text(build_job(job, cols=paper_cols(width), kot_layout=kot_layout))
+    return to_text(build_job(job, cols=paper_cols(width, cols), kot_layout=kot_layout))
 
 
 def _layout_from_config(path: str | None):

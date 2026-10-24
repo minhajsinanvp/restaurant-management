@@ -4,8 +4,10 @@ import {
   PRINTS_EVERYTHING_LABEL,
   agentPrintsLabels,
   agentPrintsText,
+  cleanPaperMm,
   isTicked,
   mergePrinterMapStatus,
+  paperFromAppLabel,
   parsePrintTimeout,
   printerMapDirty,
   printerMapDraft,
@@ -14,6 +16,7 @@ import {
   sectionTickKey,
   setPrinterBranch,
   setPrinterDrawerPin,
+  setPrinterPaper,
   setPrinterTick,
   type PrintAgent,
   type PrinterMap,
@@ -61,6 +64,10 @@ const row = (over: Partial<PrinterMapRow>): PrinterMapRow => ({
   drawer_pin: 0,
   section_ids: [],
   supports_routing: true,
+  // agent_version 0.7.0 above: no superadmin paper yet (§ Paper width needs 0.8.0).
+  paper_mm: null,
+  reported_paper_mm: null,
+  supports_paper: false,
   ...over,
 });
 
@@ -70,6 +77,7 @@ function printerMap(printers: PrinterMapRow[], over: Partial<PrinterMap> = {}): 
   return {
     managed: true,
     print_job_timeout_seconds: 15,
+    receipt_paper_mm: 80,
     branches: [MAIN],
     categories: [
       { id: "c-juice", name: "Fresh juice", print_station: "juice" },
@@ -223,8 +231,8 @@ describe("printerMapDirty / printerMapPutBody", () => {
     const map = printerMap([counter, kitchen]);
     expect(printerMapPutBody(map, printerMapDraft(map.printers), 20)).toEqual({
       printers: [
-        { id: "p1", branch_id: "main", bills: true, kot: false, cash_drawer: true, drawer_pin: 1, section_ids: [] },
-        { id: "p2", branch_id: "main", bills: false, kot: true, cash_drawer: false, drawer_pin: 0, section_ids: [] },
+        { id: "p1", branch_id: "main", bills: true, kot: false, cash_drawer: true, drawer_pin: 1, section_ids: [], paper_mm: null },
+        { id: "p2", branch_id: "main", bills: false, kot: true, cash_drawer: false, drawer_pin: 0, section_ids: [], paper_mm: null },
       ],
       print_job_timeout_seconds: 20,
     });
@@ -238,7 +246,15 @@ describe("printerMapDirty / printerMapPutBody", () => {
     const draft = {
       ...printerMapDraft([counter]),
       p1: { ...printerMapDraft([counter]).p1, section_ids: ["s-gone"] },
-      gone: { branch_id: "main", bills: false, kot: true, cash_drawer: false, drawer_pin: 0 as const, section_ids: [] },
+      gone: {
+        branch_id: "main",
+        bills: false,
+        kot: true,
+        cash_drawer: false,
+        drawer_pin: 0 as const,
+        section_ids: [],
+        paper_mm: null,
+      },
     };
     const body = printerMapPutBody(map, draft);
     expect(body.printers.map((p) => p.id)).toEqual(["p1"]);
@@ -268,5 +284,61 @@ describe("mergePrinterMapStatus", () => {
     expect(merged.printers[1]).toMatchObject({ kot: true, bills: false, is_online: false, printer_error: "Paper out" });
     expect(merged.printers[2].mode).toBe("nothing");
     expect(merged.print_job_timeout_seconds).toBe(30);
+  });
+});
+
+describe("paper width (§ Paper width)", () => {
+  const app08 = { agent_version: "0.8.0", supports_paper: true } as const;
+
+  it("labels the print app's own paper with what it reported", () => {
+    expect(paperFromAppLabel(58)).toBe("From the print app (58 mm)");
+    expect(paperFromAppLabel(80)).toBe("From the print app (80 mm)");
+    expect(paperFromAppLabel(null)).toBe("From the print app");
+    expect(paperFromAppLabel("58")).toBe("From the print app");
+    expect(cleanPaperMm(72)).toBeNull();
+    expect(cleanPaperMm(80)).toBe(80);
+  });
+
+  it("is part of the draft: dirty when changed, clean when set back", () => {
+    const map = printerMap([row({ id: "p1", bills: true, ...app08, paper_mm: 80 })]);
+    const draft = printerMapDraft(map.printers);
+    expect(draft.p1.paper_mm).toBe(80);
+    const to58 = setPrinterPaper(map.printers, draft, "p1", 58);
+    expect(printerMapDirty(map, to58)).toBe(true);
+    expect(draft.p1.paper_mm).toBe(80); // input draft untouched
+    expect(printerMapDirty(map, setPrinterPaper(map.printers, to58, "p1", 80))).toBe(false);
+    const fromApp = setPrinterPaper(map.printers, draft, "p1", null);
+    expect(printerMapDirty(map, fromApp)).toBe(true);
+    // Ticks and branch moves keep the paper.
+    const ticked = setPrinterTick(map.printers, to58, "p1", "kot", true).draft;
+    expect(ticked.p1.paper_mm).toBe(58);
+  });
+
+  it("is sent for every app, whatever its version, plus the shop's browser paper", () => {
+    const map = printerMap([
+      row({ id: "p1", agent_id: "counter-pc", bills: true, ...app08, reported_paper_mm: 58 }),
+      row({ id: "p2", agent_id: "old-pc", kot: true, paper_mm: 80 }),
+    ]);
+    let draft = setPrinterPaper(map.printers, printerMapDraft(map.printers), "p1", 58);
+    draft = setPrinterPaper(map.printers, draft, "p2", 58);
+    const body = printerMapPutBody(map, draft, 15, 58);
+    expect(body.printers[0]).toMatchObject({ id: "p1", paper_mm: 58 });
+    expect(body.printers[1]).toMatchObject({ id: "p2", paper_mm: 58 }); // older app: browser bills use it now
+    expect(body.receipt_paper_mm).toBe(58);
+    const asLoaded = printerMapPutBody(map, printerMapDraft(map.printers));
+    expect(asLoaded.printers.map((p) => p.paper_mm)).toEqual([null, 80]);
+    expect(asLoaded).not.toHaveProperty("receipt_paper_mm");
+  });
+
+  it("keeps the unsaved paper while a poll refreshes what the app reports", () => {
+    const prev = printerMap([row({ id: "p1", ...app08, paper_mm: null })]);
+    const next = printerMap([row({ id: "p1", ...app08, paper_mm: 80, reported_paper_mm: 58 })]);
+    const merged = mergePrinterMapStatus(prev, next);
+    expect(merged.printers[0]).toMatchObject({ paper_mm: null, reported_paper_mm: 58, supports_paper: true });
+  });
+
+  it("ignores junk from the server", () => {
+    const junk = row({ id: "p1", paper_mm: 72 as unknown as 58 });
+    expect(printerMapDraft([junk]).p1.paper_mm).toBeNull();
   });
 });

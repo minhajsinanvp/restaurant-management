@@ -559,7 +559,11 @@ class AppController(NSObject):
         self.busy = "test"
         self.supervisor.stop()  # a USB printer can only be opened by one process
         _in_background(
-            lambda: _run_helper("--test-page", "--config", str(self.cfg_path), timeout=60),
+            # status.json: print on the paper Superadmin set (the agent's last one, 0.8.0).
+            lambda: _run_helper(
+                "--test-page", "--config", str(self.cfg_path),
+                "--status-file", str(ms.status_path()), timeout=60,
+            ),
             self._test_done,
         )
 

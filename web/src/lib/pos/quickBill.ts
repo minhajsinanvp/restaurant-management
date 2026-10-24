@@ -243,7 +243,13 @@ export type QuickSaleBody = {
   payment?: { method: QuickPayMethod; reference?: string };
   expected_total?: string;
   is_parcel: boolean;
+  /** "Takeaway" when parcel, else "Counter": the KOT, kitchen screen and Unpaid bills show it. */
+  table_label: string;
 };
+
+/** Order labels of a quick sale (quick-bill.md "Cart": Eat here / Takeaway). */
+export const QUICK_COUNTER_LABEL = "Counter";
+export const QUICK_TAKEAWAY_LABEL = "Takeaway";
 
 export function buildQuickSaleBody(
   cart: readonly QuickCartLine[],
@@ -267,6 +273,7 @@ export function buildQuickSaleBody(
       ...(l.kitchen_note ? { kitchen_note: l.kitchen_note } : {}),
     })),
     is_parcel: !!opts.parcel,
+    table_label: opts.parcel ? QUICK_TAKEAWAY_LABEL : QUICK_COUNTER_LABEL,
   };
   if (opts.action === "pay") {
     body.payment = {

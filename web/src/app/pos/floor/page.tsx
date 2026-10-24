@@ -392,6 +392,11 @@ export default function FloorPage() {
 
   async function newTakeaway() {
     if (takeawayBusy) return;
+    // Billing roles take takeaways on Quick bill, Takeaway already on (quick-bill.md "Cart").
+    if (session.ready && roleCanBill(session.user?.role, waitersCanBill)) {
+      router.push("/pos/counter?takeaway=1");
+      return;
+    }
     setTakeawayBusy(true);
     setError(null);
     setNote(null);

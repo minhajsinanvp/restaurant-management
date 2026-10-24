@@ -8,7 +8,7 @@ from typing import Any, Iterable
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -244,6 +244,47 @@ def managed_skip(tenant: Tenant, branch_id, station: PrintStation | None) -> boo
     """Managed routing: a slip whose station is null or has no printer is not created, so it
     never piles up as failed (print-jobs.md § Printer map). Unmanaged branches → False."""
     return branch_routing_managed(tenant, branch_id) and not station_has_printer(station)
+
+
+# --- paper width (superadmin, print-jobs.md § Paper width) ----------------------
+
+# Browser printing when neither a Bills printer nor the shop says otherwise (the old toggle's
+# default; also ``Tenant.receipt_paper_mm``'s default).
+DEFAULT_PAPER_MM = 80
+
+
+def clean_paper_mm(value: Any) -> int | None:
+    """58 / 80 → that number; anything else (bools, strings, other sizes) → None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value in PrintAgent.PAPER_SIZES else None
+
+
+def reported_paper_mm(agent: PrintAgent) -> int | None:
+    """The paper the print app last said it uses (heartbeat ``meta.paper_mm``, agent ≥ 0.8.0)."""
+    meta = agent.meta if isinstance(agent.meta, dict) else {}
+    return clean_paper_mm(meta.get("paper_mm"))
+
+
+def bill_paper_mm(tenant: Tenant, *, invoice: Invoice | None = None, branch_id=None) -> int:
+    """Receipt ``paper_mm`` for browser printing: the agent holding the bill's branch receipt
+    station → its superadmin ``paper_mm`` (any app version), else its reported paper, else
+    the shop's ``receipt_paper_mm`` (superadmin; default 80). One query (two when the invoice
+    has no branch)."""
+    shop_paper = clean_paper_mm(getattr(tenant, "receipt_paper_mm", None)) or DEFAULT_PAPER_MM
+    branch_id = _branch_id(tenant, invoice=invoice, branch_id=branch_id)
+    if not branch_id:
+        return shop_paper
+    agent = (
+        PrintAgent.objects.for_tenant(tenant)
+        .filter(prints_nothing=False, stations__branch_id=branch_id, stations__is_receipt=True)
+        .order_by(F("last_seen").desc(nulls_last=True), "agent_id")
+        .only("paper_mm", "meta")
+        .first()
+    )
+    if agent is None:
+        return shop_paper
+    return clean_paper_mm(agent.paper_mm) or reported_paper_mm(agent) or shop_paper
 
 
 def _printable_groups(tenant: Tenant, order: Order, groups: list) -> list:

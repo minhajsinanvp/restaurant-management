@@ -2358,6 +2358,9 @@
 .printer-map-branch select,
 .printer-map-timeout input { min-height: 44px; }
 .printer-map-branch { margin: .35rem 0 0; max-width: 20rem; }
+/* Paper (print-jobs.md § Paper width): same select, room for its one-line hint. */
+.printer-map-paper { max-width: 26rem; }
+.printer-map-receipt-paper select { min-height: 44px; width: 9rem; }
 .printer-map-timeout { display: flex; flex-direction: column; gap: .3rem; max-width: 26rem; margin-top: 1rem; }
 .printer-map-timeout input { width: 7rem; }
 .printer-map-footer { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; flex-wrap: wrap; margin-top: 1rem; }

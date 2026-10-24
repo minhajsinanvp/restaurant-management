@@ -249,19 +249,21 @@ def add_order_line(
 
 
 @transaction.atomic
-def send_to_kitchen(*, tenant: Tenant, order: Order) -> Order:
+def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = None) -> Order:
     """Fire pending lines to kitchen (first send or fire-new).
 
-    Pending lines become preparing so a later fire-new only sends new adds.
+    Pending lines become preparing so a later fire-new only sends new adds. ``line_ids``:
+    fire only those pending lines (quick-add, quick-bill.md § Add items to a printed bill).
     """
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
     order.status = Order.objects.select_for_update().only("status").get(pk=order.pk).status
     if order.status in Order.CLOSED_STATUSES:
         raise ValueError("Cannot send a closed order to kitchen")
-    pending = list(
-        order.lines.filter(status=OrderLine.Status.PENDING).select_related("menu_item")
-    )
+    pending_qs = order.lines.filter(status=OrderLine.Status.PENDING)
+    if line_ids is not None:
+        pending_qs = pending_qs.filter(id__in=list(line_ids))
+    pending = list(pending_qs.select_related("menu_item"))
     if not pending:
         raise ValueError("No pending lines to send")
     for line in pending:

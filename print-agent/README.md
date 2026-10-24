@@ -46,6 +46,11 @@ again"); only agents that ask for `kot_move` get them. Kitchen notes (0.5.0) pri
 (`print_qr: false` to turn off). Layout: `macos/meelmate_print/render.py`;
 contract: `docs/v2/types/print-agent.md`, `receipt.md`, `print-jobs.md`.
 
+Paper (0.8.0): superadmin chooses 58 / 80 mm per printer (Superadmin → shop → Printers). It
+comes with the heartbeat and wins over `paper:` in config.yaml from the next job (an explicit
+`cols:` still wins for columns; null = config). The log says `paper -> 80mm (from Superadmin)`;
+status.json, the Mac test page and `--preview --status-file <status.json>` use it too.
+
 ## Kitchen / bar printers (0.4.0)
 
 One agent per printer. In `config.yaml`:

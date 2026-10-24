@@ -132,6 +132,7 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     tz_name = supplier.get("timezone") or tenant.timezone or "Asia/Kolkata"
 
     from apps.billing.selectors import invoice_is_no_charge
+    from apps.printjobs.services import bill_paper_mm
 
     db_lines = list(invoice.lines.all())
     lines = [
@@ -243,6 +244,10 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "issued_at": issued_at.isoformat() if issued_at else None,
         "issued_at_local": _local(issued_at, tz_name),
         "timezone": tz_name,
+        # print-jobs.md § Paper width: browser printing uses the branch Bills printer's paper
+        # (superadmin's choice, else what its app reports, else 80). Not frozen: it is today's
+        # printer, not part of the bill.
+        "paper_mm": bill_paper_mm(tenant, invoice=invoice),
         "table_label": order.table_label if order else "",
         "order_number": order.number if order else None,
         # takeaway-tokens.md: "TOKEN 23" under the header while the order is takeaway.

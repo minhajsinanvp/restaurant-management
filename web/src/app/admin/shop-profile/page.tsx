@@ -66,6 +66,10 @@ export default function ShopProfilePage() {
   const [packingBusy, setPackingBusy] = useState(false);
   const [packingNote, setPackingNote] = useState<string | null>(null);
   const [packingError, setPackingError] = useState<string | null>(null);
+  // "Print the bill again when paid" (quick-bill.md § Second print after a pre-bill), same pattern.
+  const [preBillBusy, setPreBillBusy] = useState(false);
+  const [preBillNote, setPreBillNote] = useState<string | null>(null);
+  const [preBillError, setPreBillError] = useState<string | null>(null);
   const canEdit = isManagerRole(session.user?.role);
 
   const load = useCallback(async () => {
@@ -191,6 +195,33 @@ export default function ShopProfilePage() {
       setPackingError(err instanceof ApiError ? err.message : "Could not save — check your connection");
     } finally {
       setPackingBusy(false);
+    }
+  }
+
+  async function togglePreBillReprint() {
+    if (!settings || preBillBusy) return;
+    const next = !settings.print_bill_after_pre_bill;
+    setPreBillBusy(true);
+    setPreBillError(null);
+    setPreBillNote(null);
+    try {
+      const data = await api<ShopSettings>("/tenant/settings/", {
+        method: "PATCH",
+        body: { print_bill_after_pre_bill: next },
+      });
+      // Only the flag: unsaved edits in the profile form above stay as typed.
+      setSettings((prev) =>
+        prev ? { ...prev, print_bill_after_pre_bill: data.print_bill_after_pre_bill } : data,
+      );
+      setPreBillNote(
+        data.print_bill_after_pre_bill
+          ? "On — paying a pre-billed bill prints the tax invoice too."
+          : "Off — when the guest already has the pre-bill, paying doesn’t print again.",
+      );
+    } catch (err) {
+      setPreBillError(err instanceof ApiError ? err.message : "Could not save — check your connection");
+    } finally {
+      setPreBillBusy(false);
     }
   }
 
@@ -431,6 +462,39 @@ export default function ShopProfilePage() {
           ) : packingNote ? (
             <p className="sp-hint" role="status">
               {packingNote}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Second print after a pre-bill (quick-bill.md); hidden on an older API without the setting. */}
+      {settings && typeof settings.print_bill_after_pre_bill === "boolean" ? (
+        <section className="panel sp-packing" aria-labelledby="sp-prebill-title">
+          <h2 id="sp-prebill-title">Bill printing</h2>
+          <label className={`sp-toggle${settings.print_bill_after_pre_bill ? " is-on" : ""}`}>
+            <input
+              type="checkbox"
+              checked={settings.print_bill_after_pre_bill}
+              disabled={!canEdit || preBillBusy}
+              onChange={() => void togglePreBillReprint()}
+              aria-describedby="sp-prebill-hint"
+            />
+            <span>
+              <strong>Print the bill again when paid</strong>
+              <span className="sp-hint" id="sp-prebill-hint">
+                For bills printed first and paid later (Print bill · pay later, Print pre-bill). On: the
+                tax invoice prints when the bill is paid. Off: nothing prints again if the guest already
+                has the pre-bill for the same total — tap Print if they want the tax invoice.
+              </span>
+            </span>
+          </label>
+          {preBillError ? (
+            <p className="sp-error" role="alert">
+              {preBillError}
+            </p>
+          ) : preBillNote ? (
+            <p className="sp-hint" role="status">
+              {preBillNote}
             </p>
           ) : null}
         </section>

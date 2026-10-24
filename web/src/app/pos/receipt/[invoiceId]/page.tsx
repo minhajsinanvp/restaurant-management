@@ -4,22 +4,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { ReceiptView, type Paper } from "@/components/pos/ReceiptView";
+import { ReceiptView } from "@/components/pos/ReceiptView";
 import { consumeJustReprinted } from "@/lib/bills";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
-import type { Receipt } from "@/lib/receipt";
+import { receiptPaper, type Receipt } from "@/lib/receipt";
 import { usePosSession } from "@/lib/pos/usePosSession";
-
-const PAPER_KEY = "meelmate.receipt.paper";
-
-function readPaper(): Paper {
-  try {
-    return window.localStorage.getItem(PAPER_KEY) === "58" ? "58" : "80";
-  } catch {
-    return "80";
-  }
-}
 
 export default function ReceiptPage() {
   const params = useParams<{ invoiceId: string }>();
@@ -27,7 +17,6 @@ export default function ReceiptPage() {
   const session = usePosSession();
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [paper, setPaper] = useState<Paper>("80");
   const [printing, setPrinting] = useState(false);
   /**
    * GET receipt is read-only. Printing a closed bill's ORIGINAL claims it once via
@@ -35,8 +24,6 @@ export default function ReceiptPage() {
    * non-managers). `justReprinted`: Bills already reprinted it — print that copy once.
    */
   const [justReprinted, setJustReprinted] = useState(false);
-
-  useEffect(() => setPaper(readPaper()), []);
 
   const load = useCallback(async () => {
     try {
@@ -89,7 +76,17 @@ export default function ReceiptPage() {
     const current = receipt;
     if (!current) return;
     if (current.status !== "closed") {
-      window.print(); // pre-bill
+      // Pre-bill: tell the server the guest has it, so paying can skip the second print when the
+      // shop wants that (quick-bill.md § Second print after a pre-bill). Offline still prints.
+      setPrinting(true);
+      try {
+        await api<Receipt>(`/billing/invoices/${params.invoiceId}/receipt/print/`, { method: "POST", body: {} });
+      } catch {
+        /* best effort: the slip matters more than the marker */
+      } finally {
+        setPrinting(false);
+      }
+      window.print();
       return;
     }
     if (justReprinted) {
@@ -125,16 +122,9 @@ export default function ReceiptPage() {
     }
   }
 
-  function choosePaper(p: Paper) {
-    setPaper(p);
-    try {
-      window.localStorage.setItem(PAPER_KEY, p);
-    } catch {
-      /* per-device convenience only */
-    }
-  }
-
   const r = receipt;
+  // The Bills printer's paper, set by superadmin (receipt.md § UI); no per-device toggle.
+  const paper = receiptPaper(r);
 
   return (
     <div className="receipt-page">
@@ -152,19 +142,6 @@ export default function ReceiptPage() {
         <Link className="btn btn-ghost" href="/pos/floor">
           Floor
         </Link>
-        <div className="rcpt-paper" role="group" aria-label="Paper width">
-          {(["58", "80"] as Paper[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`btn ${paper === p ? "btn-secondary" : "btn-ghost"}`}
-              aria-pressed={paper === p}
-              onClick={() => choosePaper(p)}
-            >
-              {p} mm
-            </button>
-          ))}
-        </div>
         <button
           type="button"
           className="btn btn-primary"

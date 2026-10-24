@@ -214,6 +214,24 @@ class QuickSaleSerializer(serializers.Serializer):
         return attrs
 
 
+class QuickAddSerializer(serializers.Serializer):
+    """``POST /orders/<id>/quick-add/`` body (quick-bill.md § Add items to a printed bill):
+    quick-sale ``lines`` (same rows and limits) + ``print_pre_bill`` (default true)."""
+
+    lines = QuickSaleLineSerializer(
+        many=True,
+        min_length=1,
+        max_length=QUICK_SALE_MAX_LINES,
+        error_messages={
+            "required": "Add at least one item.",
+            "empty": "Add at least one item.",
+            "min_length": "Add at least one item.",
+            "max_length": f"Add at most {QUICK_SALE_MAX_LINES} rows at a time.",
+        },
+    )
+    print_pre_bill = serializers.BooleanField(required=False, default=True)
+
+
 class OrderParcelSerializer(serializers.Serializer):
     """``POST /orders/<id>/parcel/`` (packing-charge.md)."""
 

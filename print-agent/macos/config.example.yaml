@@ -12,6 +12,7 @@ poll_seconds: 2
 heartbeat_seconds: 10
 
 # Paper width: 58 (32 columns) or 80 (48 columns, Font A). Optional cols: override.
+# From 0.8.0 a paper set in Superadmin -> shop -> Printers wins over this (cols: still wins).
 paper: 58
 # UPI QR on open bills via native ESC/POS QR. Set false if the printer prints junk.
 print_qr: true

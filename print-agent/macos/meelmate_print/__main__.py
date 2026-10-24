@@ -7,7 +7,7 @@ import signal
 import sys
 from pathlib import Path
 
-from meelmate_print.agent import Agent, UnconfiguredTransport
+from meelmate_print.agent import Agent, UnconfiguredTransport, status_paper
 from meelmate_print.api import PrintApi
 from meelmate_print.auto_transport import AutoTransport
 from meelmate_print.bluetooth_transport import BluetoothTransportError, bluetooth_from_config
@@ -19,6 +19,7 @@ from meelmate_print.config import (
     load_config,
 )
 from meelmate_print.network_transport import NetworkTransport
+from meelmate_print.render import Doc, paper_cols, to_escpos
 from meelmate_print.usb_transport import DryRunTransport, UsbTransport
 
 TRANSPORT_CHOICES = (
@@ -131,6 +132,20 @@ def test_page_label(transport: str) -> str:
     return "USB TEST OK"
 
 
+def test_page_doc(label: str, paper_mm: int, cols: int) -> Doc:
+    """Local test page on the paper the agent prints on (0.8.0): MEELMATE, the transport
+    label, "Paper 80mm - 48 columns" and a rule exactly that wide (it wraps or stops short
+    when the paper setting does not match the roll)."""
+    doc = Doc(cols)
+    doc.text("MEELMATE", align="c", size="big")
+    doc.text(label, align="c")
+    doc.text(f"Paper {paper_mm}mm - {cols} columns", align="c")
+    doc.rule()
+    doc.text("print-agent --test-page")
+    doc.cut(4)
+    return doc
+
+
 def run_loop(
     config_path: Path,
     transport_override: str | None = None,
@@ -209,7 +224,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--status-file",
         default=None,
-        help="Write agent status JSON here every loop (the Mac app reads it)",
+        help="Write agent status JSON here every loop (the Mac app reads it). With "
+        "--test-page / --preview: read the Superadmin paper the agent last used from it",
     )
     parser.add_argument(
         "--app-name",
@@ -250,7 +266,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--width",
         default=None,
-        help="Paper for --preview: 58 (32 cols) or 80 (48 cols); default from config",
+        help="Paper for --preview / --test-page: 58 (32 cols) or 80 (48 cols); default = "
+        "the Superadmin paper (--status-file), else config",
     )
     args = parser.parse_args(argv)
     config_path = Path(args.config)
@@ -275,14 +292,16 @@ def main(argv: list[str] | None = None) -> None:
     if args.preview:
         from meelmate_print.preview import preview
 
-        width = args.width
+        width, cols = args.width, None
         kot_layout = None
         if config_path.exists():
             cfg = load_config(config_path)
             kot_layout = cfg.kot_layout
             if width is None:
-                width = str(cfg.paper_mm)
-        sys.stdout.write(preview(args.preview, width=width or 58, kot_layout=kot_layout))
+                # Effective paper: Superadmin's (status.json of the running agent), else config.
+                paper_mm, cols = status_paper(cfg, args.status_file)
+                width = str(paper_mm)
+        sys.stdout.write(preview(args.preview, width=width or 58, kot_layout=kot_layout, cols=cols))
         return
 
     if args.test_page:
@@ -295,26 +314,19 @@ def main(argv: list[str] | None = None) -> None:
             cfg = default_test_config(transport)
             print(f"no config.yaml — using Food Chow defaults (transport={transport})")
         label = test_page_label(cfg.transport)
-        print(f"test-page transport={cfg.transport}")
+        if args.width:
+            cols = paper_cols(args.width)
+            paper_mm = 80 if cols == 48 else 58
+        else:
+            paper_mm, cols = status_paper(cfg, args.status_file)
+        print(f"test-page transport={cfg.transport} paper={paper_mm}mm/{cols}col")
         transport = build_transport(cfg)
         try:
             transport.open()
         except Exception as exc:  # any transport: one clean line for the Mac app dialog
             raise SystemExit(str(exc)) from exc
         try:
-            data = (
-                b"\x1b\x40"
-                b"\x1d\x21\x11"
-                b"MEELMATE\n"
-                b"\x1d\x21\x00"
-                b"\x1b\x61\x01"
-                + label.encode("ascii")
-                + b"\n"
-                + b"\x1b\x61\x00"
-                + b"print-agent --test-page\n"
-                + b"\n\n\n\n"
-                + b"\x1d\x56\x00"
-            )
+            data = to_escpos(test_page_doc(label, paper_mm, cols))
             try:
                 n = transport.write(data)
             except Exception as exc:

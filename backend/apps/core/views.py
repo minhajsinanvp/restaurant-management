@@ -104,7 +104,8 @@ def tenant_settings(request):
                 code="validation_error",
                 message=(
                     "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
-                    "tokens_enabled, token_max, public_page and/or shop profile fields"
+                    "tokens_enabled, token_max, print_bill_after_pre_bill, public_page "
+                    "and/or shop profile fields"
                 ),
                 request_id=rid,
             ),
@@ -219,7 +220,8 @@ def tenant_settings(request):
 
 # Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
 _SETTINGS_FLAGS = (
-    "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled"
+    "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled",
+    "print_bill_after_pre_bill",
 )
 
 
@@ -270,6 +272,9 @@ def _settings_payload(tenant) -> dict:
         # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),
+        # quick-bill.md § Second print after a pre-bill: print the tax invoice at close even
+        # when the guest already has a pre-bill for the same total.
+        "print_bill_after_pre_bill": bool(tenant.print_bill_after_pre_bill),
         **tenant_profile_dict(tenant),
         # shop-page.md: public landing page at {slug}.meelmate.in/ (defaults filled).
         "public_page": page_settings(tenant),

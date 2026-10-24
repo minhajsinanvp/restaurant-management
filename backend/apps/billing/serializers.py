@@ -114,6 +114,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "buyer_phone",
             "place_of_supply_state",
             "reprint_count",
+            "pre_bill_printed_at",  # quick-bill.md § Second print after a pre-bill
             "total",
             "amount_paid",
             "amount_due",
@@ -223,6 +224,7 @@ class UnpaidBillSerializer(serializers.ModelSerializer):
             "currency_code",
             "created_at",
             "taken_by",
+            "pre_bill_printed_at",  # quick-bill.md § Second print after a pre-bill
         )
         read_only_fields = fields
 

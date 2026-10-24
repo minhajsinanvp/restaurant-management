@@ -173,6 +173,26 @@ Superadmin sets copies per print kind for a shop (print-jobs.md § Copies); the 
   `** DUPLICATE **` banner and no copy line — the server never sends `copies` on those either.
 - Drawer kicks ignore `copies`.
 
+## Paper from superadmin (agent 0.8.0, 2026-10-24)
+
+- The heartbeat response carries `paper_mm` (58 | 80 | null), set in Superadmin → shop → Printers.
+  A value **wins** over `paper:` in config.yaml; null → config as before. Columns follow the paper
+  (32 / 48) unless config has an explicit `cols:` (`AgentConfig.cols_override`). A change takes
+  effect on the next job (no restart); the agent logs it once per change, ASCII so a non-UTF-8
+  Windows console never chokes: `paper -> 80mm (from Superadmin), 48 cols` /
+  `paper -> 58mm (from config), 32 cols`, and heartbeats again at once so superadmin sees it. A
+  missing key (older server), another value (`"80"`, 72, `true`) or a failed heartbeat changes
+  nothing.
+- The heartbeat `meta` adds `paper_mm` = the paper the app is using now, so superadmin sees it.
+- Test page, preview and status.json use the effective paper:
+  - status.json adds `paper_mm`, `cols`, `paper_from: "superadmin" | "config"`.
+  - `--test-page` / `--preview` take `--status-file <status.json>`: a Superadmin paper there is
+    used (an explicit `cols:` still wins); otherwise config. `--width 58|80` overrides both. The Mac
+    app passes its status.json to the test page; Windows `Test Print.bat` has no status file, so
+    its test page uses config.yaml (or `--width`).
+  - The test page prints `Paper 80mm - 48 columns` and a rule exactly that wide (it wraps or stops
+    short when the setting does not match the roll).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -300,7 +320,8 @@ again says it is already running.
   api_ok: bool, api_error: string, shop: { name, slug } | null,       # from the heartbeat response
   printer_status: "online" | "offline" | "unknown", printer_name: string,
   printer_error: string, printer_checked_at: ISO | null,
-  last_job: { id, kind, label: "KOT 3 · Kitchen", status: "printed" | "failed", at: ISO, error } | null
+  last_job: { id, kind, label: "KOT 3 · Kitchen", status: "printed" | "failed", at: ISO, error } | null,
+  paper_mm: 58 | 80, cols: int, paper_from: "superadmin" | "config"   # 0.8.0: what jobs print on now
 }
 ```
 

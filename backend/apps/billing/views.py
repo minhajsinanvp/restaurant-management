@@ -28,6 +28,7 @@ from apps.billing.services import (
     create_invoice,
     discard_open_invoice,
     invoice_amount_due,
+    mark_pre_bill_printed,
     record_payment,
     recalculate_invoice,
     set_invoice_pricing,
@@ -342,7 +343,15 @@ def close(request, invoice_id):
         audit_close(request, closed)
 
     inv = selectors.get_invoice(tenant, invoice_id)
-    return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+    return Response(
+        envelope(
+            data=InvoiceSerializer(inv).data,
+            request_id=rid,
+            # quick-bill.md § Second print after a pre-bill: true when this close did not
+            # print the tax invoice because the guest holds a same-total pre-bill.
+            meta={"bill_print_skipped": bool(getattr(closed, "bill_print_skipped", False))},
+        )
+    )
 
 
 @api_view(["POST"])
@@ -547,6 +556,10 @@ def receipt_print(request, invoice_id):
     claimed = claim_receipt_original(request, inv)
     if inv.status == inv.Status.CLOSED and not claimed:
         data["is_duplicate"] = True
+    if inv.status == inv.Status.OPEN:
+        # Browser pre-bill (quick-bill.md § Second print after a pre-bill). Targeted UPDATE
+        # on status=open: a bill closed meanwhile is left untouched.
+        mark_pre_bill_printed(tenant=tenant, invoice=inv)
     return Response(envelope(data=data, request_id=rid, meta={"claimed": claimed}))
 
 
@@ -675,6 +688,7 @@ def settle(request, invoice_id):
         )
 
     already_closed = False
+    bill_print_skipped = False
     try:
         with transaction.atomic():
             locked = lock_invoice(tenant, inv.pk)
@@ -717,6 +731,7 @@ def settle(request, invoice_id):
                 closed = close_invoice(tenant=tenant, invoice=locked, request_id=rid or "")
                 if not getattr(closed, "already_closed", False):
                     audit_close(request, closed)
+                bill_print_skipped = bool(getattr(closed, "bill_print_skipped", False))
     except _SettleAbort as exc:
         return exc.response
     except (InvoiceNotOpen, IdempotencyConflict) as exc:
@@ -729,6 +744,6 @@ def settle(request, invoice_id):
         envelope(
             data=InvoiceSerializer(inv).data,
             request_id=rid,
-            meta={"already_closed": already_closed},
+            meta={"already_closed": already_closed, "bill_print_skipped": bill_print_skipped},
         )
     )

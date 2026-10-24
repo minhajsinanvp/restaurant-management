@@ -61,6 +61,10 @@ class Tenant(models.Model):
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     # Hardware-ready prefs (agent later). Safe defaults; no printer required.
     print_bill_on_close = models.BooleanField(default=True)
+    # Closing a bill whose pre-bill has the same total prints the tax invoice too (shop
+    # setting, default on). Off: close skips the BILL job (quick-bill.md § Second print
+    # after a pre-bill). db_default for rolling deploys.
+    print_bill_after_pre_bill = models.BooleanField(default=True, db_default=True)
     print_kot_on_send = models.BooleanField(default=True)
     # POS: waiters may open bills / pay / close when True (shop setting; default on).
     waiters_can_bill = models.BooleanField(default=True)
@@ -77,6 +81,11 @@ class Tenant(models.Model):
     token_max = models.PositiveIntegerField(default=999, db_default=999)
     # Seconds a job stays eligible for agent poll before auto-fail (shop setting).
     print_job_timeout_seconds = models.PositiveIntegerField(default=15)
+    # Browser bill paper (58 | 80 mm) when no print app holds the branch's Bills, set by
+    # superadmin in the printer map (print-jobs.md § Paper width). db_default for rolling deploys.
+    receipt_paper_mm = models.PositiveSmallIntegerField(
+        default=80, db_default=80, choices=((58, "58 mm"), (80, "80 mm"))
+    )
     # Copies per print kind, set by superadmin ({"bill": 2, "kot": 1, ...}; print-jobs.md
     # § Copies). Empty = never set: jobs carry no ``copies`` and the agent's config decides.
     print_copies = models.JSONField(

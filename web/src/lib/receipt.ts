@@ -55,6 +55,11 @@ export type Receipt = {
   issued_at: string | null;
   issued_at_local: string;
   timezone: string;
+  /**
+   * Paper for browser printing: the branch Bills printer's paper, set by superadmin
+   * (print-jobs.md § Paper width). Missing on an older API → 80.
+   */
+  paper_mm?: 58 | 80;
   table_label: string;
   order_number: string | null;
   /** Takeaway token (takeaway-tokens.md) → large "TOKEN 23" block. Missing on an older API. */
@@ -116,6 +121,11 @@ export type Receipt = {
   footer: string;
   upi_qr: { uri: string; vpa: string; payee_name: string; amount: string } | null;
 };
+
+/** `@page` / layout width for a receipt: its `paper_mm` (58 | 80), else 80. */
+export function receiptPaper(receipt: Pick<Receipt, "paper_mm"> | null | undefined): "58" | "80" {
+  return receipt?.paper_mm === 58 ? "58" : "80";
+}
 
 /** Plain 2-dp number with Indian grouping (for dense receipt columns). */
 export function formatAmount(amount: string | number | null | undefined): string {

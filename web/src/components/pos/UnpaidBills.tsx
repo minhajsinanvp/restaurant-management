@@ -67,6 +67,7 @@ export function SettleSheet({
   error,
   money,
   onSettle,
+  onAddItems,
   onCancel,
 }: {
   bill: UnpaidBill;
@@ -74,6 +75,8 @@ export function SettleSheet({
   error: string | null;
   money: (v: string | number | null | undefined, currency?: string) => string;
   onSettle: (method: QuickPayMethod) => void;
+  /** More items on this bill (quick-bill.md § Add items); missing → no button. */
+  onAddItems?: () => void;
   onCancel: () => void;
 }) {
   const titleId = useId();
@@ -138,6 +141,11 @@ export function SettleSheet({
           <Link className="btn btn-ghost" href={`/pos/receipt/${bill.id}`}>
             Show bill
           </Link>
+          {onAddItems ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onAddItems}>
+              + Add items
+            </button>
+          ) : null}
           {bill.order_id ? (
             <Link className="btn btn-ghost" href={`/pos/ticket/${bill.order_id}`}>
               Open ticket

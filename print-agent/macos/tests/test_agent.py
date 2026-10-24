@@ -131,7 +131,8 @@ class StartTests(unittest.TestCase):
         agent.start()
         hb = agent.api.heartbeats[-1]
         self.assertEqual(hb["printer_status"], "online")
-        self.assertEqual(hb["agent_version"], "0.7.0")
+        self.assertEqual(hb["agent_version"], "0.8.0")
+        self.assertEqual(hb["meta"]["paper_mm"], 58)  # config paper until Superadmin says otherwise
         self.assertEqual(hb["meta"]["printer_name"], "BlueTooth Printer")
         self.assertEqual(hb["meta"]["printer_error"], "")
         self.assertEqual(hb["meta"]["app"], "mac")
@@ -289,6 +290,7 @@ class StatusFileTests(unittest.TestCase):
         for key in (
             "version", "pid", "updated_at", "state", "error", "api_ok", "api_error", "shop",
             "printer_status", "printer_name", "printer_error", "printer_checked_at", "last_job",
+            "paper_mm", "cols", "paper_from",
         ):
             self.assertIn(key, data)
         self.assertEqual(data["state"], "running")

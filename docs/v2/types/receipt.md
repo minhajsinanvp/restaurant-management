@@ -22,6 +22,9 @@ browser **Print** of a bill. Same payload, plus `meta.claimed`:
 - Closed bill, original already issued → `meta.claimed = false`, `is_duplicate = true`. The client
   must then print via `POST …/reprint/` (PIN for non-managers, `reprint_count += 1`).
 - Open bill → pre-bill payload, nothing claimed (`meta.claimed = false`, `is_duplicate = false`).
+  It records the pre-bill on the bill (`pre_bill_printed_at` = now, `pre_bill_total` = total;
+  quick-bill.md § Second print after a pre-bill). The receipt page calls it for open bills too
+  (2026-10-24), then `window.print()` — a failed call (offline) still prints.
 
 **Original already issued** (drives `is_duplicate` on both endpoints) = `reprint_count > 0`, or a
 `bill` print job for the invoice with status `printed`, or the original agent job (payload
@@ -45,6 +48,12 @@ Receipt {
   closed_at, issued_at: ISO datetime | null
   issued_at_local: "14-10-2026 07:45 PM"   # tenant timezone
   timezone
+  paper_mm: 58 | 80               # browser print width (2026-10-24, print-jobs.md § Paper width): the
+                                  # agent holding the bill branch's receipt station → its superadmin
+                                  # paper_mm (any app version), else its reported paper, else the
+                                  # shop's Tenant.receipt_paper_mm (superadmin; default 80). Today's
+                                  # printer, not frozen with the bill (also inside BILL job payloads;
+                                  # agents ignore it)
   table_label, order_number
   token_number: int | null, token_label: string   # takeaway-tokens.md: from the linked order while it
                                   # has no table ("Token 23"), else null / ""; print a large TOKEN block under the header
@@ -85,7 +94,7 @@ Receipt {
 
 ## UI
 - POS `/pos/receipt/[invoiceId]` → `components/pos/ReceiptView.tsx`, styles `styles/receipt.css`.
-- The 58 mm / 80 mm paper toggle is remembered per device and sets `@page size`.
+- Paper width comes from the payload's `paper_mm` (58 | 80; the branch Bills printer's paper set by superadmin, else the shop's browser-bill paper, print-jobs.md § Paper width) and sets `@page size`. No toggle: the shop doesn't choose the paper (2026-10-24; the per-device 58 / 80 toggle and `localStorage meelmate.receipt.paper` are gone).
 - Shows: DUPLICATE/VOID banner, supplier block, title, bill no/date/table/place of supply, buyer block, lines with SAC + GST %, discount, voluntary service charge, taxable value, per-rate GST table (CGST/SGST, or IGST when inter-state), round off, grand total, amount in words, payments/balance, UPI QR, composition legend, reverse-charge line, FSSAI line, footer.
 - The UPI QR is an SVG from `lib/qr.ts`. This is a dependency-free encoder: byte mode, ECC M, versions 1–10. It was verified with Chrome's BarcodeDetector across all versions and masks.
 - Money uses `Intl.NumberFormat('en-IN', { style: 'currency', currency })`. No hardcoded symbol.

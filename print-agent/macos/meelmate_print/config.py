@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.7.0"
+AGENT_VERSION = "0.8.0"
 
 
 @dataclass
@@ -54,6 +54,9 @@ class AgentConfig:
     # Paper: 58 (32 cols, default) or 80 (48 cols, Font A). ``cols`` overrides.
     paper_mm: int = 58
     cols: int = 32
+    # An explicit ``cols:`` in config.yaml (16-64), else None. It still wins over a paper set
+    # in Superadmin (0.8.0, print-agent.md § Paper from superadmin).
+    cols_override: int | None = None
     # Native ESC/POS QR (GS ( k) for UPI on open bills. Off for printers without QR.
     print_qr: bool = True
     # Station routing (0.4.0): codes from Admin -> Printer -> Stations. Empty = print
@@ -85,6 +88,36 @@ def _as_int(value: Any) -> int:
 def _paper_mm(value: Any) -> int:
     text = str(value or "58").lower().replace("mm", "").strip()
     return 80 if text.startswith(("7", "8")) else 58
+
+
+def _cols_override(value: Any) -> int | None:
+    """``cols:`` from config.yaml when it is one ``render.paper_cols`` accepts (16-64)."""
+    if not value:
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if 16 <= n <= 64 else None
+
+
+def server_paper(value: Any) -> int | None:
+    """Heartbeat ``paper_mm`` from Superadmin: 58 / 80, else None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value in (58, 80) else None
+
+
+def effective_paper(cfg: AgentConfig, paper_mm: Any = None) -> tuple[int, int]:
+    """(paper mm, columns) to print with. A Superadmin paper (58 / 80) wins over ``paper:``
+    in config; columns follow it (32 / 48) unless config has an explicit ``cols:``. No
+    Superadmin paper -> the config as before."""
+    from meelmate_print.render import paper_cols
+
+    paper = server_paper(paper_mm)
+    if paper is None:
+        return cfg.paper_mm, cfg.cols
+    return paper, cfg.cols_override or paper_cols(paper)
 
 
 def _codes(value: Any) -> list[str]:
@@ -138,6 +171,7 @@ def load_config(path: str | Path) -> AgentConfig:
         ),
         paper_mm=paper_mm,
         cols=paper_cols(paper_mm, raw.get("cols")),
+        cols_override=_cols_override(raw.get("cols")),
         print_qr=bool(raw.get("print_qr", True)),
         stations=_codes(raw.get("stations")),
         branch=str(raw.get("branch") or "").strip().lower(),

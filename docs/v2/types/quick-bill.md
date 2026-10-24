@@ -114,6 +114,7 @@ UnpaidBill {
   currency_code: string
   created_at: datetime
   taken_by: StaffRef | null   # staff-sales.md
+  pre_bill_printed_at: datetime | null   # § Second print after a pre-bill
 }
 ```
 
@@ -127,7 +128,7 @@ POST /api/v1/billing/invoices/<id>/settle/
   perms: billing rights
   headers: Idempotency-Key (optional)
   body: { method: "cash" | "upi" | "card", reference?: string (≤ 64), expected_due?: decimal }
-  → 200 Invoice (closed), meta.already_closed: bool
+  → 200 Invoice (closed), meta: { already_closed: bool, bill_print_skipped: bool }
   errors: 400 validation_error · 400 billing_error · 403 bill_forbidden · 404 not_found ·
           409 total_changed (details { amount_due, expected_due }) · 409 invoice_void
 ```
@@ -145,7 +146,9 @@ Tables (`tables.floor`) is off and the role can bill; otherwise Floor. Floor's t
 **Quick bill**; Quick bill has **Floor**. The last choice is kept per device
 (`localStorage meelmate.pos.home` = `counter` | `floor`). A role that can't bill is sent to Floor.
 
-**Layout.** Category chips with full names · search · menu grid | cart. Phones: the cart is a
+**Layout.** Category chips with full names · search · menu grid | cart, full screen width.
+Tiles are near-square and grow with the screen (photo on top when there is one). Phones
+(≤ 600 px): the menu is a plain list — name left, price right, no photos — and the cart is a
 sticky dock with the total and the Cash / UPI buttons.
 
 **Adding.**
@@ -155,29 +158,49 @@ sticky dock with the total and the Cash / UPI buttons.
 - Search: Enter adds the first match and clears the search, so `/ tea Enter / vada Enter F8`
   works from the keyboard.
 
-**Cart.** Rows with − qty + and remove. **Parcel** chip when the shop charges packing.
+**Cart.** Rows with − qty + and remove. **Eat here / Takeaway** switch, always shown (F2
+toggles; 2026-10-24, asked so a rush takeaway needs no Floor → New takeaway → ticket). Takeaway
+sends `is_parcel: true` and `table_label: "Takeaway"`, so the KOT, kitchen screen and Unpaid
+bills say Takeaway; packing is added only when the shop charges it (`packing_charge_enabled`,
+server `packing_applies`). Eat here sends `table_label: "Counter"`. The switch goes back to
+**Eat here** after every sale, so a dine-in guest is never charged packing by mistake.
+Floor's **New takeaway** (F9) opens `/pos/counter?takeaway=1` (Takeaway already on) for roles
+that can bill (`roleCanBill`); other roles keep the ticket flow.
 The total is worked out on the device (`lib/pos/quickBill.ts`, the counter-sale case of
 `billing/tax_engine.py`: no discounts, no service charge, same state), from the menu's
 `tax_rate` / `packing_charge` and the shop's `tax_regime`, `prices_include_tax`,
 `packing_charge_enabled`, `currency_code` (`GET /tenant/settings/`). The server checks it
 (`expected_total`).
 
-**Paying.** **Cash ₹X** (F8) and **UPI ₹X** (F9) are big; **Card** is smaller. One tap posts
-the sale (`action: "pay"`). Success → the cart clears and a **Last bill** strip shows number · token · total ·
-method · change, with **Print** (receipt page) — the print agent already printed it when
-bill printing is on.
+**Bill panel = receipt preview** (2026-10-24, design B of `docs/v2/design/quick-bill-designs.html`).
+The cart is drawn as the slip: shop name, date and time, rows (name, options / note, − qty +,
+amount), packing, GST, **TOTAL**. No paper switch here: the printer's paper (58 / 80 mm) is set by
+support / superadmin on the print app, so the preview just fills the panel.
 
-**Cash given** (optional, display only): chips for the next notes above the total plus a
-typed amount → "Return ₹270". The payment is always the bill total.
+**Three equal tiles** under it: **Print bill** (F4, pay later) · **Cash ₹X** (F8) · **UPI ₹X**
+(F9). Below them: **Card** · **Cash given…** · **Open as ticket**.
+
+**Paying.** One tap on Cash / UPI / Card posts the sale (`action: "pay"`). Success → the cart
+clears and a **Last bill** strip shows number · token · total · method · change, with **Print**
+(receipt page) — the print agent already printed it when bill printing is on.
+
+**Cash given…** (optional, display only) opens a row of chips for the next notes above the
+total plus a typed amount → "Return ₹270". The payment is always the bill total.
 
 **Print bill · pay later** (F4): `action: "bill"`. The cart clears and the bill joins
-**Unpaid bills**.
+**Unpaid bills**. Online, the panel then shows **that bill as printed**: a "Token N · waiting for
+payment" band, the slip (from the cart as sold) dimmed under a **PRINTED · NOT PAID** stamp, and
+the tiles become **Reprint** (receipt page) · **Cash** (F8) · **UPI** (F9), with **Card** and
+**Cash given…** below. Cash / UPI / Card there settle this bill (`POST …/settle/`, `expected_due`
+= its total). **New bill · keep unpaid** (Esc), or tapping any menu item, starts the next bill;
+the printed one stays in Unpaid bills. Offline the bill has no id yet, so the panel keeps the
+plain "Saved offline" strip.
 
 **Unpaid bills**: a strip on the counter screen (`GET /billing/invoices/unpaid/`, every 8 s
 while visible) with label · token · amount due · age, newest first (the customer at the counter
 most likely got their bill a moment ago; day close still lists every open bill). Tap one → pay sheet with Cash / UPI / Card
-and cash given → `POST …/settle/` → the tax invoice prints. **View** opens the receipt page
-(browser print of the pre-bill).
+and cash given → `POST …/settle/` → the tax invoice prints (unless § Second print after a
+pre-bill skips it). **View** opens the receipt page (browser print of the pre-bill).
 
 **Open as ticket**: `action: "hold"`, then opens `/pos/ticket/<id>`.
 
@@ -188,6 +211,103 @@ after sync". The job counts as a money job in the queue (offline.md).
 
 **409 `total_changed`** → the shown total becomes `details.total`, with "Total is now ₹X —
 tap again".
+
+## Second print after a pre-bill (2026-10-24)
+
+Shop setting `Tenant.print_bill_after_pre_bill: bool` — default **true** (`db_default` true);
+`GET` / `PATCH /tenant/settings/` (owner/manager, `Cap.SHOP_SETTINGS_WRITE`), audited
+`tenant.settings.update` like the other switches. Admin → Shop profile: **Print the bill again
+when paid** ("after a pre-bill").
+
+- **true** (as before): paying a bill that had a pre-bill also prints the tax invoice (two slips).
+- **false**: when the guest already has a pre-bill **for the same total**, closing the bill does
+  not send the tax invoice to the printer. Payment, drawer kick, fiscal number, stock and audits
+  are unchanged. The tax invoice's ORIGINAL is still unissued, so the first **Print** from the
+  receipt page prints it as the original (receipt.md). Asked 2026-10-24 (Mazak): "print bill,
+  then no print on cash".
+
+**Pre-bill marker** on the bill: `Invoice.pre_bill_printed_at: datetime | null` and
+`Invoice.pre_bill_total: decimal | null`, set together (the latest pre-bill wins), only while the
+bill is **open**, when:
+- quick sale `action: "bill"` queued a pre-bill job (`enqueue_pre_bill_if_enabled` returned a job);
+- `POST /billing/invoices/<id>/receipt/print/` is called on an open bill (browser pre-bill: the
+  ticket's **Print pre-bill**, Quick bill **Reprint** / **View** — the receipt page now calls it
+  before `window.print()` for open bills too; offline it still prints).
+
+**Close** (`billing.services.close_invoice`, so `…/close/`, `…/settle/` and quick sale `pay`):
+skip the BILL job when `print_bill_after_pre_bill` is false **and** `pre_bill_total` equals the
+bill's total at close. A bill whose total changed after its pre-bill (items, discount, service
+charge) prints as usual. Bill printing off (`print_bill_on_close` false) → nothing prints, as before.
+
+**Responses.** `POST …/close/` and `POST …/settle/` add `meta.bill_print_skipped: bool` (true
+only when this rule skipped the print in this call; an already-closed bill → false; a repeat
+with the same `Idempotency-Key` returns the stored first answer). `Invoice` and `UnpaidBill`
+add read-only `pre_bill_printed_at`; `pre_bill_total` is stored only (not in the API).
+Quick sale `pay` never skips (the bill is made and closed in the same call, no pre-bill).
+
+**POS.** Quick bill: when `meta.bill_print_skipped`, the Last bill strip says "Not printed again —
+the guest has the pre-bill" and keeps **Print**. Ticket: unchanged (it opens the receipt page
+after close, where **Print** issues the original).
+
+## Add items to a printed bill (2026-10-24)
+
+Asked 2026-10-24 (Mazak): after **Print bill** the guest asks for more (or the cashier missed an
+item). The new items go on the **same** bill; the kitchen gets only the new items.
+
+```
+POST /api/v1/orders/<order_id>/quick-add/
+  perms: Cap.ORDERS_WRITE + billing rights (billing_permissions → 403 bill_forbidden)
+  headers: Idempotency-Key (the POS sends one per attempt; a replay returns the stored response)
+  body: {
+    lines: [ … ]               # 1–100, same shape and checks as quick-sale `lines`
+    print_pre_bill?: bool = true   # false when the cashier takes the payment right away
+  }
+  → 200 { order: Order, invoice: Invoice }   # invoice = the same open bill, recalculated
+  errors: 400 validation_error · 400 item_unavailable · 404 not_found (order / item / variant
+          of another shop) · 400 order_error / billing_error (stock …) · 403 bill_forbidden ·
+          409 bill_not_open (no open bill on the order: paid, discarded or void) ·
+          409 split_bill (the order's lines sit on 2+ open bills — add on the ticket)
+```
+
+Error bodies (checked in this order: order 404 → body 400 → billing rights 403 → in the
+transaction: item / variant 404, then the 409s, then per-line checks):
+- `bill_not_open`: "This order has no open bill: it was paid, discarded or cancelled. Start a
+  new bill for the extra items." `details { order_status, invoice_status }` (`invoice_status`
+  = the order's linked bill: `closed` after payment, `null` after a discard).
+- `split_bill`: "This order's items are on N open bills. Add the items on the ticket."
+  `details { invoice_ids: [UUID] }`.
+- No `client_uuid`: a retry without the same `Idempotency-Key` adds the items again.
+
+One transaction (any error saves nothing):
+1. Lock the order's open bills, then the order (same order as the parcel switch, so it can't
+   deadlock with close / discard). The order must not be billed, cancelled or merged, and
+   exactly one **open** bill holds its lines (`order.invoice` or a line's bill, status open).
+   Else 409 as above.
+2. Add each line with the same checks as `POST /orders/<id>/lines/` (availability, modifiers,
+   stock). Order lines have no `taken_by`: the order's and the bill's `taken_by` stay as they
+   are (staff-sales.md); the acting staff is the audit row's actor.
+3. **Kitchen**: when the shop uses a kitchen (`kitchen_in_use`), fire only the new lines
+   (`send_to_kitchen(line_ids=…)`; other pending lines stay pending) → an **ADD-ON** KOT with
+   only these lines (orders.md / print-jobs.md KOT rules).
+4. Put the new lines on the open bill: `add_invoice_line` at the order line's snapshot price,
+   modifiers, `order_line_id`; packing follows the bill's `packing_applied`. Recalculate.
+5. `print_pre_bill` → `enqueue_pre_bill_if_enabled` and the pre-bill marker
+   (§ Second print after a pre-bill) with the **new** total. `false` → nothing prints, and the
+   old marker no longer matches the total, so paying prints the tax invoice.
+6. Audit `invoice.add_items` `{ order_id, line_ids, total_before, total_after }`.
+
+Removing an item or fixing a mistake is **not** here: **Fix on ticket** opens
+`/pos/ticket/<order_id>` (discard the unpaid bill there — no PIN, it has no number yet — fix the
+items, bill and print again).
+
+**POS.** **+ Add items** on the printed-bill panel and in the Unpaid bills pay sheet.
+- Add mode: an "Adding to Token N" band with **Cancel** (Esc). The slip shows the bill's lines
+  (`GET /billing/invoices/<id>/`, read-only, dimmed) and below them the new items (− qty +), with
+  the new total worked out on the device. Menu taps add to the new items.
+- Tiles: **Print updated bill** (F4) → `quick-add` → the printed-bill panel with the new total.
+  **Cash** (F8) / **UPI** (F9) / Card → `quick-add` with `print_pre_bill: false`, then
+  `POST …/settle/` with `expected_due` = the returned `amount_due`.
+- Online only (it changes a bill on the server); offline → "Needs a connection".
 
 ## Out of this slice
 

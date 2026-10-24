@@ -252,7 +252,14 @@ describe("quick-sale body", () => {
       payment: { method: "upi", reference: "1234" },
       expected_total: "212.00",
       is_parcel: true,
+      table_label: "Takeaway",
     });
+  });
+
+  it("eat here is a Counter sale without packing", () => {
+    const body = buildQuickSaleBody(cart, { clientUuid: "u", action: "bill" });
+    expect(body.is_parcel).toBe(false);
+    expect(body.table_label).toBe("Counter");
   });
 
   it("bill keeps the total check but has no payment; hold has neither", () => {
