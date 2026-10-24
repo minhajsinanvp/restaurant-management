@@ -164,6 +164,8 @@ export type Order = {
    * empty table. null = not recorded; missing on an older API (hide the waiter bits).
    */
   taken_by?: StaffRef | null;
+  /** When the order was opened (ISO). Missing on an older API. */
+  created_at?: string;
 };
 
 export type InvoicePayment = {

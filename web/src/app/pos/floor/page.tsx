@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
-import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
+import { SignOutWarning } from "@/components/pos/SignOutWarning";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
@@ -17,7 +17,6 @@ import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
-import { isMoneyJob, listOutboxJobs } from "@/lib/pos/offline/outbox";
 import {
   isTakeawayPendingKey,
   TICKETS_OPENED_EVENT,
@@ -42,6 +41,7 @@ import { anyHasTakenBy, staffRefName } from "@/lib/staffRef";
 import type { MyDayReport } from "@/lib/admin/staffSales";
 import { roleCanBill, savePosHome } from "@/lib/pos/quickBill";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
+import { signOutPos, unsyncedJobs } from "@/lib/pos/signOut";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
 import { formatTime, todayYmd } from "@/lib/datetime";
@@ -426,12 +426,9 @@ export default function FloorPage() {
   }
 
   async function requestLogout() {
-    const jobs = await listOutboxJobs().catch(() => []);
-    if (jobs.length > 0) {
-      setLogoutWarn({
-        total: jobs.length,
-        money: jobs.filter((j) => isMoneyJob(j.kind)).length,
-      });
+    const jobs = await unsyncedJobs();
+    if (jobs) {
+      setLogoutWarn(jobs);
       return;
     }
     await logout();
@@ -439,14 +436,7 @@ export default function FloorPage() {
 
   async function logout() {
     setLogoutWarn(null);
-    try {
-      await api("/auth/logout/", { method: "POST" });
-    } catch {
-      /* ignore */
-    }
-    // Queued jobs are kept on the device, scoped to this user; they sync the
-    // next time this same user signs in (never under another login).
-    clearSession();
+    await signOutPos();
     router.replace("/pos/login");
   }
 
@@ -506,29 +496,7 @@ export default function FloorPage() {
     <div className="app-shell">
       <OfflineBanner />
       {logoutWarn ? (
-        <ConfirmSheet
-          title="Changes not synced yet"
-          confirmLabel="Sign out anyway"
-          cancelLabel="Stay signed in"
-          onCancel={() => setLogoutWarn(null)}
-          onConfirm={() => void logout()}
-        >
-          <p style={{ marginTop: 0 }}>
-            You have <strong>{logoutWarn.total}</strong> change(s) waiting to sync
-            {logoutWarn.money > 0 ? (
-              <>
-                , including <strong>{logoutWarn.money}</strong> bill/payment
-                change(s)
-              </>
-            ) : null}
-            .
-          </p>
-          <p style={{ marginBottom: 0 }}>
-            They stay safely on this device, but they will only sync when{" "}
-            <strong>you</strong> sign in again here. Best: stay signed in until
-            the device is back online and the queue is empty.
-          </p>
-        </ConfirmSheet>
+        <SignOutWarning jobs={logoutWarn} onCancel={() => setLogoutWarn(null)} onConfirm={() => void logout()} />
       ) : null}
       <header className="topbar">
         <div className="brand-lockup">

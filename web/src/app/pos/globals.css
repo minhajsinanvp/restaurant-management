@@ -71,6 +71,10 @@ button {
   padding: 0.85rem 1.25rem;
   border-bottom: 1px solid rgba(243, 236, 218, 0.08);
   backdrop-filter: blur(10px);
+  /* The blur makes the bar its own layer; lift it so its drop-downs (Unpaid, Open tickets,
+     the name menu) open over the page, still under the sheets (z-index 40). */
+  position: relative;
+  z-index: 30;
 }
 
 .brand-lockup {
@@ -1471,6 +1475,18 @@ button {
 
   .btn.unpaid-menu__btn {
     width: 100%;
+  }
+
+  .staff-menu {
+    grid-column: 1 / -1;
+  }
+
+  .staff-menu > .btn {
+    width: 100%;
+  }
+
+  .staff-menu__pop {
+    left: 0;
   }
 
   .main,
@@ -3592,6 +3608,64 @@ button {
   grid-column: 1 / -1;
   font-size: 0.78rem;
   opacity: 0.7;
+}
+
+/* Open tickets (shop without tables): Unpaid's look in gold — an order not billed yet,
+   not money owed (quick-bill.md § Open tickets and the name menu). Late keeps Unpaid's red. */
+.btn.open-menu__btn:not(.has-late) {
+  border-color: rgba(226, 190, 110, 0.85);
+  background: rgba(184, 137, 42, 0.22);
+}
+
+.unpaid-strip__count.open-menu__count {
+  background: var(--reserved);
+}
+
+.unpaid-bill.open-ticket:not(.is-late) {
+  border-color: rgba(184, 137, 42, 0.55);
+}
+
+.unpaid-bill__due.open-ticket__items {
+  color: #7a5a14;
+}
+
+.open-menu__hint {
+  margin: 0.45rem 0.15rem 0;
+  font-size: 0.8rem;
+  color: #5c5f56;
+}
+
+/* Name menu in the top bar: Clock in / out · Admin · Account · Sign out. */
+.staff-menu {
+  position: relative;
+}
+
+.staff-menu__btn {
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.staff-menu__duty {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--mint-bright);
+}
+
+.staff-menu__pop {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 40;
+  width: min(16rem, calc(100vw - 1.5rem));
+  padding: 0.35rem;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+a.qr-more__item {
+  text-decoration: none;
 }
 
 .settle-sheet__due {

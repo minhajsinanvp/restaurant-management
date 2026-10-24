@@ -12,12 +12,14 @@ import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
 import { CashGiven } from "@/components/pos/CashGiven";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { OpenTicketsMenu } from "@/components/pos/OpenTickets";
 import { PosThumb } from "@/components/pos/PosThumb";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { QuickDiscountSheet } from "@/components/pos/QuickDiscountSheet";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { SplitPaySheet } from "@/components/pos/SplitPaySheet";
+import { StaffMenu } from "@/components/pos/StaffMenu";
 import { SettleSheet, UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import { lineModifierNames } from "@/lib/lineModifiers";
@@ -28,6 +30,7 @@ import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { LINE_DISCOUNT_OFFLINE_MESSAGE } from "@/lib/pos/lineDiscounts";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
+import { openTicketsWithoutBill } from "@/lib/pos/openTickets";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   addToCart,
@@ -261,6 +264,8 @@ export default function QuickBillPage() {
 
   const [unpaid, setUnpaid] = useState<UnpaidBill[]>([]);
   const [unpaidOff, setUnpaidOff] = useState(false);
+  /** Shop without tables: open orders with no bill yet (quick-bill.md § Open tickets and the name menu). */
+  const [openTickets, setOpenTickets] = useState<Order[]>([]);
   const [settling, setSettling] = useState<UnpaidBill | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -406,6 +411,23 @@ export default function QuickBillPage() {
   usePolling(refreshUnpaid, {
     intervalMs: UNPAID_POLL_MS,
     enabled: session.ready && !!session.token && canBill && !unpaidOff,
+  });
+
+  /** Known to have no Tables module (unknown → the Floor link, as before). */
+  const noTables = features != null && !hasPlanFeature(features, "tables.floor");
+
+  const refreshOpenTickets = useCallback(async () => {
+    try {
+      setOpenTickets(openTicketsWithoutBill(await api<Order[]>("/orders/?active=1")));
+      setNow(Date.now());
+    } catch {
+      /* offline: keep the last list */
+    }
+  }, []);
+
+  usePolling(refreshOpenTickets, {
+    intervalMs: UNPAID_POLL_MS,
+    enabled: session.ready && !!session.token && canBill && noTables,
   });
 
   // ---- cart -------------------------------------------------------------------------
@@ -1120,9 +1142,18 @@ export default function QuickBillPage() {
             }}
           />
           <PrinterStatusPill />
-          <Link className="btn btn-ghost" href="/pos/floor" onClick={() => savePosHome("floor")}>
-            {has("tables.floor") ? "Floor" : "Open tickets"}
-          </Link>
+          {noTables ? (
+            <OpenTicketsMenu
+              orders={openTickets}
+              now={now}
+              disabled={busy}
+              onPick={(o) => router.push(`/pos/ticket/${o.id}`)}
+            />
+          ) : (
+            <Link className="btn btn-ghost" href="/pos/floor" onClick={() => savePosHome("floor")}>
+              Floor
+            </Link>
+          )}
           {showDayBills && has("billing.bills") ? (
             <Link className="btn btn-ghost" href="/pos/bills">
               Bills
@@ -1132,6 +1163,9 @@ export default function QuickBillPage() {
             <Link className="btn btn-ghost" href="/pos/day">
               Day
             </Link>
+          ) : null}
+          {session.ready && session.user ? (
+            <StaffMenu name={staffLabel(session.user)} role={role} onNote={setPrintNote} onError={setError} />
           ) : null}
           <FullscreenButton />
           <button

@@ -143,7 +143,8 @@ bill print are the same as the separate calls. A void bill → 409 (`conflict_re
 
 **Opening.** `/pos` and login go to `/pos/counter` when this device last used it, else when
 Tables (`tables.floor`) is off and the role can bill; otherwise Floor. Floor's top bar has
-**Quick bill**; Quick bill has **Floor**. The last choice is kept per device
+**Quick bill**; Quick bill has **Floor** (a shop without tables: the **Open tickets** menu instead,
+§ Open tickets and the name menu). The last choice is kept per device
 (`localStorage meelmate.pos.home` = `counter` | `floor`). A role that can't bill is sent to Floor.
 
 **Layout.** Category chips with full names · search · menu | cart, full screen width. The
@@ -494,6 +495,31 @@ The row under the three tiles (`quick-actions`), per mode:
   quick-sale `payments`; printed bill / Unpaid bills (a **Split pay** button in the pay sheet) /
   adding items → `…/settle/` `payments`. Works offline like one-method pay (queued). The Last bill
   strip says "Paid · ₹737.10 Cash 500.00 + UPI 237.10".
+
+## Open tickets and the name menu (2026-10-25)
+
+Asked 2026-10-25 (design `docs/v2/design/open-tickets-button.html`, option A): in a shop
+without tables the always-on **Open tickets** link led to a list that is empty most of the day.
+
+**Open tickets ▾** (only when `tables.floor` is known to be off; unknown → the **Floor** link as
+before). Same look and behaviour as Unpaid, gold instead of orange (`OpenTicketsMenu`):
+- **Hidden when the count is 0.** Count = `GET /orders/?active=1` (every 8 s while visible, like
+  Unpaid) filtered on the device (`lib/pos/openTickets.ts`): status not billed / cancelled /
+  merged, **no bill yet** (no `order.invoice` and no non-void line on a bill). A printed bill
+  waiting for payment is in Unpaid only — nothing shows twice.
+- Rows, newest first: **Token 14 · Counter** (token, then label, else the order number) · item
+  count (non-void lines) · age and who took it. 30 min or more → late: red row, red button
+  "· N late" (Unpaid's rule). Tap a row → `/pos/ticket/<id>`. Esc / a tap outside closes it.
+- No server change.
+
+**Name menu** (`StaffMenu`, every shop): the staff name in the top bar, "qbcash ▾", with a green dot
+while on shift. **Clock in / Clock out** (`/shifts/me/`, `…/clock-in/`, `…/clock-out/`; the note
+"Clocked in" shows above the tiles), **Admin** (owner / manager, new tab), **Account**, **Sign out**
+(warns first when jobs wait in the outbox — `lib/pos/signOut.ts` + `SignOutWarning`, shared with
+Floor). Needed because a counter shop reached these only through the Floor page.
+
+The top bar (`.topbar`) is `position: relative; z-index: 30`: its blur made it a layer of its own, so
+its drop-downs opened under the menu tiles. Sheets (40) still cover it.
 
 ## Out of this slice
 
