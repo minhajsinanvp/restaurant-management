@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { DatePicker } from "@/components/DateRangePicker";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
@@ -182,16 +183,14 @@ export default function ReservationsPage() {
       <section className="panel">
           <div className="admin-filter-bar">
             <h2>Day</h2>
-            <label className="admin-date-control">
-              <AdminIcon name="calendar" />
-              <input
-                type="date"
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
-                disabled={busy}
-                aria-label="Reservation day"
-              />
-            </label>
+            <DatePicker
+              value={day}
+              onChange={setDay}
+              allowFuture
+              quick={["yesterday", "today", "tomorrow"]}
+              disabled={busy}
+              ariaLabel="Reservation day"
+            />
           </div>
 
           <div className="admin-panel-head">

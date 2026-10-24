@@ -7,7 +7,7 @@ import { useEffect } from "react";
 
 import { BillHistory } from "@/components/bills/BillHistory";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
-import { api } from "@/lib/pos/api";
+import { api, apiWithMeta } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { pageModuleOffMessage, usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
@@ -46,7 +46,7 @@ export default function PosBillsPage() {
             {pageModuleOffMessage("Bills & refunds")}
           </div>
         ) : allowed ? (
-          <BillHistory api={api} surface="pos" />
+          <BillHistory api={api} apiMeta={apiWithMeta} surface="pos" />
         ) : (
           <div className="error" role="alert">
             Bill history is for cashiers and managers. Ask a cashier or manager.

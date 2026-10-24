@@ -82,6 +82,16 @@ def invoice_is_no_charge(invoice: Invoice) -> bool:
 
 HISTORY_DEFAULT_LIMIT = 50
 HISTORY_MAX_LIMIT = 200
+#: ``meta.totals.paid`` buckets (billing.md § Bill history); any other method → ``other``.
+TOTALS_METHODS = (Payment.Method.CASH, Payment.Method.UPI, Payment.Method.CARD)
+
+
+class HistoryFilterError(ValueError):
+    """Bad bill-history query parameter → 400 ``validation_error`` (``details.{field}``)."""
+
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
 
 
 def _parse_int(raw, *, default: int, name: str) -> int:
@@ -103,19 +113,19 @@ def search_invoices(tenant: Tenant, params, *, request=None) -> tuple[list[Invoi
     ``status`` (one or comma list of open/closed/void), ``from`` / ``to`` (YYYY-MM-DD in
     shop timezone, inclusive), ``q`` (number or buyer name/phone/GSTIN), ``branch``
     (branch id), ``taken_by`` (staff id, ``me`` = the ``request`` user, or ``none``;
-    staff-sales.md), ``limit`` (default 50, max 200), ``offset``. Returns (rows, page meta).
+    staff-sales.md), ``method`` (cash/upi/card: at least one payment by it), ``limit``
+    (default 50, max 200), ``offset``. Returns (rows, page meta); ``totals=1`` adds
+    ``totals`` (``history_totals``) over every matching bill.
     """
     from datetime import date, datetime, time
     from zoneinfo import ZoneInfo
 
-    from django.db.models import Q
+    from django.db.models import Exists, OuterRef, Q
     from django.db.models.functions import Coalesce
 
     from apps.core.staff_attribution import filter_taken_by, parse_taken_by
 
-    qs = with_invoice_relations(
-        Invoice.objects.for_tenant(tenant).annotate(doc_at=Coalesce("closed_at", "created_at"))
-    )
+    qs = Invoice.objects.for_tenant(tenant).annotate(doc_at=Coalesce("closed_at", "created_at"))
     raw_status = (params.get("status") or "").strip()
     if raw_status:
         statuses = [s.strip() for s in raw_status.split(",") if s.strip()]
@@ -156,17 +166,65 @@ def search_invoices(tenant: Tenant, params, *, request=None) -> tuple[list[Invoi
 
     qs = filter_taken_by(qs, parse_taken_by(params.get("taken_by"), request=request))
 
+    method = (params.get("method") or "").strip()
+    if method:
+        if method not in TOTALS_METHODS:
+            raise HistoryFilterError("method", "method must be cash, upi or card")
+        # EXISTS, not a join: a bill paid twice by cash is still one row.
+        qs = qs.filter(
+            Exists(
+                Payment.objects.filter(
+                    tenant=tenant, invoice_id=OuterRef("pk"), method=method
+                )
+            )
+        )
+
     limit = min(
         _parse_int(params.get("limit"), default=HISTORY_DEFAULT_LIMIT, name="limit")
         or HISTORY_DEFAULT_LIMIT,
         HISTORY_MAX_LIMIT,
     )
     offset = _parse_int(params.get("offset"), default=0, name="offset")
-    qs = qs.order_by("-doc_at", "-created_at")
-    count = qs.count()
-    rows = list(qs[offset : offset + limit])
+    ordered = qs.order_by("-doc_at", "-created_at")
+    count = ordered.count()
+    rows = list(with_invoice_relations(ordered)[offset : offset + limit])
     from apps.core.pagination import page_meta
 
     page = page_meta(limit=limit, offset=offset, count=count)
     # Top-level keys kept for lib/bills.ts; ``pagination`` is the shared shape (api-envelope.md).
-    return rows, {**page, "pagination": page}
+    meta = {**page, "pagination": page}
+    if (params.get("totals") or "").strip().lower() in ("1", "true"):
+        meta["totals"] = history_totals(tenant, qs, count=count)
+    return rows, meta
+
+
+def history_totals(tenant: Tenant, qs, *, count: int) -> dict:
+    """``meta.totals`` of bill history (billing.md § Bill history) for every bill in the
+    filtered ``qs`` (all pages): ``{count, total, paid: {cash, upi, card, other}}``, money as
+    2-place strings. ``paid`` sums every payment of those bills (a ``method`` filter picks
+    bills, not payments). Two queries whatever the bill count."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from django.db.models import Sum
+
+    def money(value) -> str:
+        return str(Decimal(value or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+    bills = qs.order_by()
+    total = bills.aggregate(total=Sum("total"))["total"]
+    paid = {m.value: Decimal("0") for m in TOTALS_METHODS}
+    paid["other"] = Decimal("0")
+    by_method = (
+        Payment.objects.filter(tenant=tenant, invoice_id__in=bills.values("pk"))
+        .order_by()
+        .values("method")
+        .annotate(amount=Sum("amount"))
+    )
+    for row in by_method:
+        key = row["method"] if row["method"] in paid else "other"
+        paid[key] += row["amount"] or Decimal("0")
+    return {
+        "count": count,
+        "total": money(total),
+        "paid": {key: money(value) for key, value in paid.items()},
+    }

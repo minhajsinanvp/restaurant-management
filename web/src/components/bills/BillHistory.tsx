@@ -10,15 +10,19 @@ import { DateRangePicker } from "@/components/DateRangePicker";
 import { ApiError } from "@/lib/apiCore";
 import {
   billLabel,
-  formatAmount,
   getBill,
   getInvoiceCredit,
+  formatAmount,
   listBills,
+  listBillsWithTotals,
   markJustReprinted,
   reprintBill,
   type ApiFn,
+  type ApiMetaFn,
   type Bill,
+  type BillMethod,
   type BillStatus,
+  type BillTotals,
   type InvoiceCredit,
 } from "@/lib/bills";
 import { formatDateTime } from "@/lib/datetime";
@@ -31,8 +35,17 @@ import { anyHasTakenBy, NOT_RECORDED_LABEL, staffRefName, waiterLabel } from "@/
 import { RefundSheet } from "./RefundSheet";
 
 const PAGE = 30;
+/** Search as you type waits this long after the last key (billing.md § Bill history "UI"). */
+const SEARCH_DEBOUNCE_MS = 300;
 
 const STATUS_LABEL: Record<BillStatus, string> = { open: "Open", closed: "Closed", void: "Void" };
+
+const METHOD_CHIPS: { value: BillMethod | ""; label: string }[] = [
+  { value: "", label: "Any" },
+  { value: "cash", label: "Cash" },
+  { value: "upi", label: "UPI" },
+  { value: "card", label: "Card" },
+];
 
 const STATUS_CHIPS: { value: BillStatus | ""; label: string }[] = [
   { value: "", label: "All" },
@@ -58,13 +71,24 @@ function waiterOptions(staff: readonly StaffOption[]): StaffOption[] {
  * `surface` decides links: POS opens `/pos/receipt/<id>` and `/pos/credit-note/<id>`,
  * Admin opens `/admin/bills/credit-note/<id>`.
  */
-export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "admin" }) {
+export function BillHistory({
+  api,
+  apiMeta,
+  surface,
+}: {
+  api: ApiFn;
+  /** Same API returning `meta` too: the first page then carries the totals bar. */
+  apiMeta?: ApiMetaFn;
+  surface: "pos" | "admin";
+}) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<BillStatus | "">("closed");
   const datesLabelId = useId();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [method, setMethod] = useState<BillMethod | "">("");
+  const [totals, setTotals] = useState<BillTotals | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -106,7 +130,16 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
       setLoading(true);
       setError(null);
       try {
-        const rows = await listBills(api, { q, status, from, to, taken_by: takenBy, limit: PAGE, offset });
+        const filters = { q, status, from, to, taken_by: takenBy, method, limit: PAGE, offset };
+        let rows: Bill[];
+        if (offset === 0 && apiMeta) {
+          const res = await listBillsWithTotals(apiMeta, filters);
+          if (my !== reqId.current) return;
+          rows = res.rows;
+          setTotals(res.totals);
+        } else {
+          rows = await listBills(api, filters);
+        }
         if (my !== reqId.current) return;
         if (anyHasTakenBy(rows)) setRecordsWaiter(true);
         setBills((prev) => (offset === 0 ? rows : [...prev, ...rows]));
@@ -120,14 +153,24 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
         if (my === reqId.current) setLoading(false);
       }
     },
-    [api, q, status, from, to, takenBy],
+    [api, apiMeta, q, status, from, to, takenBy, method],
   );
 
-  // Status / date / waiter changes reload immediately; search reloads on submit.
+  // Status / date / waiter changes reload immediately.
   useEffect(() => {
     void load(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, from, to, takenBy]);
+  }, [status, from, to, takenBy, method]);
+
+  // Search as you type: 300 ms after the last key (Enter / Search still search at once).
+  const searched = useRef(q);
+  useEffect(() => {
+    if (searched.current === q) return; // mount (the effect above loads)
+    searched.current = q;
+    const t = window.setTimeout(() => void load(0), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
   // Admin only: the staff list for the Waiter filter. On failure the filter stays hidden.
   useEffect(() => {
@@ -437,19 +480,46 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
         </button>
       </form>
 
-      <div className="bh-chips" role="group" aria-label="Bill status">
-        {STATUS_CHIPS.map((c) => (
-          <button
-            key={c.value || "all"}
-            type="button"
-            className={`bh-chip${status === c.value ? " is-on" : ""}`}
-            aria-pressed={status === c.value}
-            onClick={() => setStatus(c.value)}
-          >
-            {c.label}
-          </button>
-        ))}
+      <div className="bh-chips">
+        <span className="bh-chips__group" role="group" aria-label="Bill status">
+          {STATUS_CHIPS.map((c) => (
+            <button
+              key={c.value || "all"}
+              type="button"
+              className={`bh-chip${status === c.value ? " is-on" : ""}`}
+              aria-pressed={status === c.value}
+              onClick={() => setStatus(c.value)}
+            >
+              {c.label}
+            </button>
+          ))}
+        </span>
+        <span className="bh-chips__label" aria-hidden="true">
+          Paid by
+        </span>
+        <span className="bh-chips__group" role="group" aria-label="Paid by">
+          {METHOD_CHIPS.map((c) => (
+            <button
+              key={c.value || "any"}
+              type="button"
+              className={`bh-chip${method === c.value ? " is-on" : ""}`}
+              aria-pressed={method === c.value}
+              onClick={() => setMethod(c.value)}
+            >
+              {c.label}
+            </button>
+          ))}
+        </span>
       </div>
+
+      {totals && !offline ? (
+        <TotalsBar
+          totals={totals}
+          currency={bills[0]?.currency_code}
+          // "All" sums open and void bills too: say so, so nobody reads it as takings.
+          note={status === "" ? "includes open and void bills" : undefined}
+        />
+      ) : null}
 
       {offline ? (
         <p className="bh-banner" role="status">
@@ -529,3 +599,35 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
     </div>
   );
 }
+
+/** "42 bills · ₹18,450.00 · Cash ₹9,200.00 · UPI ₹9,250.00" for the current filters. */
+function TotalsBar({ totals, currency, note }: { totals: BillTotals; currency?: string; note?: string }) {
+  const cur = currency || "INR";
+  const paid = (
+    [
+      ["Cash", totals.paid.cash],
+      ["UPI", totals.paid.upi],
+      ["Card", totals.paid.card],
+      ["Other", totals.paid.other],
+    ] as const
+  ).filter(([, v]) => Number(v) !== 0);
+  return (
+    <p className="bh-totals" role="status">
+      <strong>
+        {totals.count} bill{totals.count === 1 ? "" : "s"}
+      </strong>
+      {totals.count ? (
+        <>
+          <span className="bh-totals__sum">{formatAmount(totals.total, cur)}</span>
+          {paid.map(([label, v]) => (
+            <span key={label} className="bh-totals__method">
+              {label} {formatAmount(v, cur)}
+            </span>
+          ))}
+        </>
+      ) : null}
+      {note ? <span className="bh-totals__note">{note}</span> : null}
+    </p>
+  );
+}
+

@@ -1405,3 +1405,14 @@ when a bill is paid (+ billing.md, shop-profile.md, audit.md, print-jobs.md, rec
 
 Verification: backend 885 OK (`test_paid_bill_print.py` 34, replaces `test_pre_bill_print.py`), `makemigrations --check` clean; web tsc + eslint clean, vitest OK. Local (`democafe`, port 3001): Admin shows the three choices → "Print only when asked" saved → Quick bill Tender coconut → Cash → "Paid · ₹53.00 Cash · 2627-0063 · Token 7 · No slip printed — tap Print…" → Print → 409 `no_bill_printer` (no print app here) → receipt page with "Print / Save PDF" (ORIGINAL, not DUPLICATE); setting restored to "always".
 
+## 2026-10-24 — Quick wins 1–4: date pickers everywhere, Bills totals + Paid by, search as you type, late unpaid bills
+
+Picked from the "more value" list (items 1, 2, 3, 4). Contracts: `billing.md` § Bill history
+(`method`, `totals=1`, "UI"), `quick-bill.md` § Unpaid bills (late).
+
+- [DECISION] (1) Range picker on Admin Reports (no "All dates"; replaces From / To and its Today / Yesterday / Last 7 days / This month buttons), Day close, Audit. New **single-day** `DatePicker` (same file, shared calendar / pop-up pieces): Waste (past only), Reservations (future allowed; Today / Yesterday / Tomorrow), Purchase order expected date (future allowed, "No date" for the optional field). `.field .field-label` styles a caption that isn't a `<label>`.
+- [DECISION] (2) Bills list `method=cash|upi|card` (bills with a payment by that method; split bills show their other methods too) and `totals=1` → `meta.totals { count, total, paid { cash, upi, card, other } }` over every matching bill. UI: **Paid by** chips and a totals bar ("65 bills · ₹14,694.56 · Cash … · UPI …"; ₹0 methods hidden). `BillHistory` takes an optional `apiMeta` (POS `apiWithMeta`, Admin `apiEnvelope`) for the first page; an older API → no bar.
+- [DECISION] (3) Bills search as you type, 300 ms after the last key; Enter / Search still search at once. The debounce effect compares with the last searched text (a `useRef`), so React Strict Mode's double mount doesn't load twice.
+- [DECISION] (4) An unpaid bill is **late** after 30 min (`LATE_AFTER_MS`, `isLateBill`): red row in the Unpaid ▾ list, "· N late" on the button (stronger orange).
+
+Verification: web tsc + eslint clean, vitest (dateRange 7, billTotals 3 new, quickBill late 1). Local (`democafe`, port 3001): Reports "Today" → Last 7 days → 18–24 Oct report; Day close / Audit "All dates"; Waste Today / Yesterday, 7 future days off; Reservations Tomorrow, next month open; PO "No date" → 30 Oct 2026. POS Bills: totals "65 bills · ₹14,694.56 · Cash ₹13,629.56 · UPI ₹1,065.00", UPI → 5 bills (a split shows Cash ₹180), + Today → 1 bill ₹53; typing "0063" → after the pause 1 row (2627-0063). Quick bill: Unpaid 9 · 9 late (all old test bills red); a new Token 8 "now" not late.

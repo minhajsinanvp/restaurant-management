@@ -3,10 +3,10 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { DatePicker } from "@/components/DateRangePicker";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminIcon } from "@/components/admin/AdminIcon";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -169,16 +169,7 @@ export default function WastePage() {
               />
           </div>
           <div className="admin-filter-bar">
-            <label className="admin-date-control">
-              <AdminIcon name="calendar" />
-              <input
-                type="date"
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
-                disabled={busy}
-                aria-label="Waste day"
-              />
-            </label>
+            <DatePicker value={day} onChange={setDay} disabled={busy} ariaLabel="Waste day" />
             <select
               value={filterCat}
               onChange={(e) => setFilterCat(e.target.value)}

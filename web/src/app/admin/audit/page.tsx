@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { apiEnvelope, api, ApiError } from "@/lib/admin/api";
 import { formatDateTime } from "@/lib/datetime";
@@ -142,12 +143,18 @@ export default function AuditLogPage() {
         </p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "flex-end" }}>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="a-from">From</label>
-            <input id="a-from" type="date" value={from} onChange={(e) => { setPage(1); setFrom(e.target.value); }} />
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="a-to">To</label>
-            <input id="a-to" type="date" value={to} onChange={(e) => { setPage(1); setTo(e.target.value); }} />
+            <span className="field-label" id="a-dates">
+              Dates
+            </span>
+            <DateRangePicker
+              value={{ from, to }}
+              labelledBy="a-dates"
+              onChange={(r) => {
+                setPage(1);
+                setFrom(r.from);
+                setTo(r.to);
+              }}
+            />
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label htmlFor="a-action">Action</label>

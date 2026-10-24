@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { BillHistory } from "@/components/bills/BillHistory";
-import { api } from "@/lib/admin/api";
+import { api, apiEnvelope } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
 /** Admin bill history: search, reprint (DUPLICATE), refund / credit note. */
@@ -18,7 +18,7 @@ export default function AdminBillsPage() {
 
   return (
     <>
-      {session.ready && session.token ? <BillHistory api={api} surface="admin" /> : null}
+      {session.ready && session.token ? <BillHistory api={api} apiMeta={apiEnvelope} surface="admin" /> : null}
     </>
   );
 }

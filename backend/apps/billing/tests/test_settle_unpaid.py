@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
-from django.db import connection
+from django.db import connection, reset_queries
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -202,11 +202,15 @@ class UnpaidBillsTests(SettleUnpaidFixture, TestCase):
         api.get(UNPAID)  # warm-up: first use of the token touches it
         self.order_bill()
         self.direct_bill()
+        # The test client empties the query log at each request: start every capture from an
+        # empty log, or a capture silently drops its first queries.
+        reset_queries()
         with CaptureQueriesContext(connection) as few:
             self.assertEqual(len(api.get(UNPAID).data["data"]), 2)
         for _ in range(3):
             self.order_bill()
             self.direct_bill()
+        reset_queries()
         with CaptureQueriesContext(connection) as many:
             self.assertEqual(len(api.get(UNPAID).data["data"]), 8)
         self.assertEqual(len(many), len(few))

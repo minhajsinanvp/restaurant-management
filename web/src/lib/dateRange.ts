@@ -135,6 +135,24 @@ export function rangeLabel(range: DateRange, today: Date, keys?: readonly RangeP
   return customRangeText(range);
 }
 
+/** Quick days of the single-day picker. */
+export type DayPresetKey = "today" | "yesterday" | "tomorrow";
+
+export const DAY_PRESETS: { key: DayPresetKey; label: string; offset: number }[] = [
+  { key: "today", label: "Today", offset: 0 },
+  { key: "yesterday", label: "Yesterday", offset: -1 },
+  { key: "tomorrow", label: "Tomorrow", offset: 1 },
+];
+
+/** Button text of the single-day picker: "Today" / "Yesterday" / "Tomorrow" or "24 Oct 2026". */
+export function dayLabel(iso: string, today: Date, placeholder = "Pick a date"): string {
+  const d = parseIsoDate(iso);
+  if (!d) return placeholder;
+  const t = day(today);
+  const hit = DAY_PRESETS.find((p) => isoDate(addDays(t, p.offset)) === iso);
+  return hit ? hit.label : shortDate(d);
+}
+
 /** Two picked days in either order → a range (one day → from = to). */
 export function orderedRange(a: string, b: string): DateRange {
   return a <= b ? { from: a, to: b } : { from: b, to: a };

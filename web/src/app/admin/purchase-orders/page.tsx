@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { DatePicker } from "@/components/DateRangePicker";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
@@ -320,17 +321,18 @@ export default function PurchaseOrdersPage() {
               </select>
             </div>
             <div className="field">
-              <label htmlFor="expected">Expected date</label>
-              <div className="admin-date-control">
-                <AdminIcon name="calendar" />
-                <input
-                  id="expected"
-                  type="date"
-                  value={expectedAt}
-                  onChange={(e) => setExpectedAt(e.target.value)}
-                  disabled={busy}
-                />
-              </div>
+              <span className="field-label" id="po-expected">
+                Expected date
+              </span>
+              <DatePicker
+                value={expectedAt}
+                onChange={setExpectedAt}
+                allowFuture
+                clearable
+                placeholder="No date"
+                labelledBy="po-expected"
+                disabled={busy}
+              />
             </div>
             <div className="field">
               <label htmlFor="ref">Reference / quote #</label>

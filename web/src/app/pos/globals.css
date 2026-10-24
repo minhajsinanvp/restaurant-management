@@ -3496,6 +3496,29 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* A bill unpaid for 30 min or more (quick-bill.md § Unpaid bills). */
+.btn.unpaid-menu__btn.has-late {
+  border-color: #f08a55;
+  background: rgba(196, 75, 22, 0.42);
+}
+
+.unpaid-menu__late {
+  color: #ffc7a8;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.unpaid-bill.is-late {
+  border-color: var(--chili);
+  background: #fbe3d8;
+}
+
+.unpaid-bill.is-late .unpaid-bill__age {
+  color: var(--chili-deep);
+  font-weight: 700;
+  opacity: 1;
+}
+
 .unpaid-menu__pop {
   position: absolute;
   top: calc(100% + 0.4rem);

@@ -197,6 +197,17 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
 - Results are newest first.
 - `limit` defaults to 50 (max 200).
 - `data` is still a list. Paging info is in `meta {count, limit, offset, next_offset}`.
+- `method`: `cash` | `upi` | `card` (2026-10-24) — bills with at least one payment by that method
+  (a split bill shows under each of its methods; never twice in one list). Blank = no filter.
+  Anything else (case matters) → 400 `validation_error` "method must be cash, upi or card",
+  `details: { method: "method must be cash, upi or card" }`.
+- `totals=1` (or `true`; 2026-10-24) adds `meta.totals` for **every** bill matching the filters
+  (all pages, not just this one): `{ count: int, total: decimal, paid: { cash, upi, card, other }:
+  decimal }`, money as 2-place strings ("0.00" when none) — `count` = `meta.count`; `total` = Σ
+  bill totals (open and void bills too unless `status` says otherwise); `paid` = Σ payment
+  amounts by method on those bills (`other` = any other method; with `method` set, the other
+  methods of split bills still show). Credit notes are not netted here (reports do that). Two
+  extra queries whatever the bill count. Without `totals`, `meta` is unchanged.
 
 **UI** (`components/bills/BillHistory.tsx`, POS `/pos/bills` and Admin bills). The date filter is one
 **Dates** button (`components/DateRangePicker.tsx`, `lib/dateRange.ts`; 2026-10-24, replaced the
@@ -205,6 +216,12 @@ week · Last 7 days · This month · Last month · Last 30 days** apply at once;
 first day, then the last, in a two-month calendar (one month as a bottom sheet on phones), then
 Apply. Weeks start on Monday, days are the device's calendar, future days can't be picked. The
 button shows the preset's name, else the dates ("12–16 Oct 2026"). Default stays **All dates**.
+
+Also on the list (2026-10-24): **search as you type** (300 ms after the last key; Enter / Search
+still search at once); **Paid by** chips **Any · Cash · UPI · Card** (`method`); a **totals bar**
+above the rows for the current filters (`totals=1`): "42 bills · ₹18,450.00 · Cash ₹9,200.00 · UPI
+₹9,250.00" (a method with ₹0 is left out; offline / older API → no bar; with status **All** it adds
+"includes open and void bills", since `totals` follows the status filter).
 
 ## Reprint
 

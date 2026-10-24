@@ -17,7 +17,23 @@ export type ApiFn = <T>(
   opts?: { method?: string; body?: unknown; headers?: Record<string, string> },
 ) => Promise<T>;
 
+/** Like ApiFn, plus the envelope's `meta` (POS `apiWithMeta`, Admin `apiEnvelope`). */
+export type ApiMetaFn = <T>(
+  path: string,
+  opts?: { method?: string; body?: unknown; headers?: Record<string, string> },
+) => Promise<{ data: T; meta: Record<string, unknown> }>;
+
 export type BillStatus = "open" | "closed" | "void";
+
+/** "Paid by" filter (billing.md § Bill history `method`). */
+export type BillMethod = "cash" | "upi" | "card";
+
+/** `meta.totals` of the bill list: every bill matching the filters, not just this page. */
+export type BillTotals = {
+  count: number;
+  total: string;
+  paid: { cash: string; upi: string; card: string; other: string };
+};
 
 /** Invoice line; the item adjustment is copied from the order line (line-discounts.md). */
 export type BillLine = LineDiscountFields & {
@@ -215,6 +231,7 @@ export type BillFilters = {
   to?: string;
   /** Waiter filter (staff-sales.md): a staff id, "me" or "none" (not recorded); "" = everyone. */
   taken_by?: string;
+  method?: BillMethod | "";
   limit?: number;
   offset?: number;
 };
@@ -229,16 +246,46 @@ export function billLabel(bill: Pick<Bill, "number" | "status">): string {
   return isProvisionalNumber(bill.number) ? "Open bill (no number yet)" : bill.number;
 }
 
-export function listBills(api: ApiFn, f: BillFilters): Promise<Bill[]> {
+function billQuery(f: BillFilters): URLSearchParams {
   const p = new URLSearchParams();
   if (f.q?.trim()) p.set("q", f.q.trim());
   if (f.status) p.set("status", f.status);
   if (f.from) p.set("from", f.from);
   if (f.to) p.set("to", f.to);
   if (f.taken_by?.trim()) p.set("taken_by", f.taken_by.trim());
+  if (f.method) p.set("method", f.method);
   p.set("limit", String(f.limit ?? 30));
   if (f.offset) p.set("offset", String(f.offset));
-  return api<Bill[]>(`/billing/invoices/?${p.toString()}`);
+  return p;
+}
+
+export function listBills(api: ApiFn, f: BillFilters): Promise<Bill[]> {
+  return api<Bill[]>(`/billing/invoices/?${billQuery(f).toString()}`);
+}
+
+/** First page plus `meta.totals` (`totals=1`); totals null on an older API. */
+export async function listBillsWithTotals(
+  apiMeta: ApiMetaFn,
+  f: BillFilters,
+): Promise<{ rows: Bill[]; totals: BillTotals | null }> {
+  const p = billQuery(f);
+  p.set("totals", "1");
+  const { data, meta } = await apiMeta<Bill[]>(`/billing/invoices/?${p.toString()}`);
+  return { rows: data, totals: parseBillTotals(meta.totals) };
+}
+
+/** `meta.totals`, or null when it is missing / not the expected shape. */
+export function parseBillTotals(raw: unknown): BillTotals | null {
+  if (!raw || typeof raw !== "object") return null;
+  const t = raw as Record<string, unknown>;
+  const paid = (t.paid ?? {}) as Record<string, unknown>;
+  if (typeof t.count !== "number" || t.total == null) return null;
+  const str = (v: unknown) => (v == null ? "0" : String(v));
+  return {
+    count: t.count,
+    total: str(t.total),
+    paid: { cash: str(paid.cash), upi: str(paid.upi), card: str(paid.card), other: str(paid.other) },
+  };
 }
 
 export function getBill(api: ApiFn, id: string): Promise<Bill> {

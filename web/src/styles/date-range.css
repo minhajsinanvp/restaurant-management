@@ -142,6 +142,15 @@
   gap: 18px;
 }
 
+/* Single day: quick days on the left, one month. */
+.dr-pop--single {
+  grid-template-columns: 9rem auto;
+}
+
+.dr-months--single {
+  grid-template-columns: auto;
+}
+
 .dr-month__title {
   margin: 2px 0 6px;
   text-align: center;

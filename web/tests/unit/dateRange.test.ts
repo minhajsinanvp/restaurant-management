@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   customRangeText,
+  dayLabel,
   matchPreset,
   monthWeeks,
   orderedRange,
@@ -70,3 +71,14 @@ describe("month grid", () => {
     expect(weeks.flat().filter(Boolean)).toHaveLength(31);
   });
 });
+
+describe("single day", () => {
+  it("names today / yesterday / tomorrow, else prints the date", () => {
+    expect(dayLabel("2026-10-24", today)).toBe("Today");
+    expect(dayLabel("2026-10-23", today)).toBe("Yesterday");
+    expect(dayLabel("2026-10-25", today)).toBe("Tomorrow");
+    expect(dayLabel("2026-11-02", today)).toBe("2 Nov 2026");
+    expect(dayLabel("", today)).toBe("Pick a date");
+  });
+});
+

@@ -145,7 +145,8 @@ button {
   margin-bottom: 0.8rem;
 }
 
-.field label {
+.field label,
+.field .field-label {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -592,7 +593,8 @@ button {
   font-size: 1.3rem;
 }
 
-.admin-shell .field label {
+.admin-shell .field label,
+.admin-shell .field .field-label {
   text-transform: none;
   letter-spacing: 0;
   font-size: .85rem;

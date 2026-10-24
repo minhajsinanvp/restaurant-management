@@ -210,7 +210,8 @@ the printed one stays in Unpaid bills. Offline the bill has no id yet, so the pa
 plain "Saved offline" strip.
 
 **Unpaid bills**: a **top-bar button** "Unpaid N · ₹total ▾" (orange; hidden when none; 2026-10-24,
-it was a row above the menu and bill and cost them ~90 px of height) that opens the list
+it was a row above the menu and bill and cost them ~90 px of height; a bill unpaid for **30 min or
+more** is **late**: its row turns red and the button adds "· N late", 2026-10-24) that opens the list
 (`GET /billing/invoices/unpaid/`, every 8 s
 while visible) with label · token · amount due · age, newest first (the customer at the counter
 most likely got their bill a moment ago; day close still lists every open bill). Tap one → pay sheet with Cash / UPI / Card

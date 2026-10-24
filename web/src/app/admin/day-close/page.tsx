@@ -5,6 +5,7 @@ import "@/styles/day-close.css";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { DayReportView } from "@/components/dayclose/DayReportView";
 import { apiEnvelope, api, ApiError } from "@/lib/admin/api";
@@ -73,12 +74,18 @@ export default function DayClosePage() {
         </p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "flex-end" }}>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="z-from">Business date from</label>
-            <input id="z-from" type="date" value={from} onChange={(e) => { setPage(1); setFrom(e.target.value); }} />
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label htmlFor="z-to">To</label>
-            <input id="z-to" type="date" value={to} onChange={(e) => { setPage(1); setTo(e.target.value); }} />
+            <span className="field-label" id="z-dates">
+              Business dates
+            </span>
+            <DateRangePicker
+              value={{ from, to }}
+              labelledBy="z-dates"
+              onChange={(r) => {
+                setPage(1);
+                setFrom(r.from);
+                setTo(r.to);
+              }}
+            />
           </div>
         </div>
         {error ? <div className="error" role="alert" style={{ marginTop: "0.75rem" }}>{error}</div> : null}

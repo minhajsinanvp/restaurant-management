@@ -391,3 +391,13 @@ describe("menu list (no photos)", () => {
   });
 });
 
+describe("late unpaid bills", () => {
+  it("is late from 30 minutes", async () => {
+    const { isLateBill } = await import("@/components/pos/UnpaidBills");
+    const now = Date.parse("2026-10-24T12:00:00Z");
+    expect(isLateBill("2026-10-24T11:30:00Z", now)).toBe(true);
+    expect(isLateBill("2026-10-24T11:31:00Z", now)).toBe(false);
+    expect(isLateBill("not a date", now)).toBe(false);
+  });
+});
+

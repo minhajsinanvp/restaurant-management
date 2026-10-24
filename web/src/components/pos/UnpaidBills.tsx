@@ -16,6 +16,14 @@ export function unpaidBillTitle(bill: Pick<UnpaidBill, "token_number" | "label" 
   return bill.token_number ? `Token ${bill.token_number} · ${label}` : label;
 }
 
+/** A bill unpaid this long is late: red in the list, counted on the button (quick-bill.md). */
+export const LATE_AFTER_MS = 30 * 60_000;
+
+export function isLateBill(createdAt: string, now: number): boolean {
+  const ms = now - new Date(createdAt).getTime();
+  return Number.isFinite(ms) && ms >= LATE_AFTER_MS;
+}
+
 /** "now", "4 min", "1 h 5 min", "3 d" since the bill was printed. */
 export function billAge(createdAt: string, now: number): string {
   const ms = now - new Date(createdAt).getTime();
@@ -74,18 +82,20 @@ export function UnpaidBillsMenu({
 
   if (count === 0) return null;
   const due = unitsToMoney(bills.reduce((sum, b) => sum + moneyUnits(b.amount_due), 0));
+  const late = bills.filter((b) => isLateBill(b.created_at, now)).length;
   return (
     <div className="unpaid-menu" ref={wrapRef}>
       <button
         type="button"
-        className="btn btn-ghost unpaid-menu__btn"
+        className={`btn btn-ghost unpaid-menu__btn${late ? " has-late" : ""}`}
         aria-expanded={open}
         aria-controls={listId}
-        aria-label={`Unpaid bills: ${count}, ${money(due, bills[0].currency_code)} due`}
+        aria-label={`Unpaid bills: ${count}${late ? `, ${late} late` : ""}, ${money(due, bills[0].currency_code)} due`}
         onClick={() => setOpen((v) => !v)}
       >
         Unpaid <span className="unpaid-strip__count">{count}</span>
         <strong>{money(due, bills[0].currency_code)}</strong>
+        {late ? <span className="unpaid-menu__late">· {late} late</span> : null}
         <span aria-hidden="true">▾</span>
       </button>
       {open ? (
@@ -95,7 +105,7 @@ export function UnpaidBillsMenu({
               <li key={b.id}>
                 <button
                   type="button"
-                  className="unpaid-bill"
+                  className={`unpaid-bill${isLateBill(b.created_at, now) ? " is-late" : ""}`}
                   disabled={disabled}
                   onClick={() => {
                     setOpen(false);

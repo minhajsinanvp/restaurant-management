@@ -90,13 +90,19 @@ def invoices(request):
     rid = getattr(request, "request_id", None)
 
     if request.method == "GET":
-        # Bill history: ?status=&from=&to=&q=&branch=&taken_by=&limit=&offset= (billing.md,
-        # staff-sales.md)
+        # Bill history: ?status=&from=&to=&q=&branch=&taken_by=&method=&totals=&limit=&offset=
+        # (billing.md § Bill history, staff-sales.md)
         try:
             qs, page = selectors.search_invoices(tenant, request.query_params, request=request)
         except ValueError as exc:
+            field = getattr(exc, "field", None)  # selectors.HistoryFilterError
             return Response(
-                error_envelope(code="validation_error", message=str(exc), request_id=rid),
+                error_envelope(
+                    code="validation_error",
+                    message=str(exc),
+                    details={field: str(exc)} if field else None,
+                    request_id=rid,
+                ),
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(

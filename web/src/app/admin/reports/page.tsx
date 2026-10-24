@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
-import { AdminIcon } from "@/components/admin/AdminIcon";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { api, ApiError } from "@/lib/admin/api";
 import {
   formatMoney,
@@ -19,7 +19,7 @@ import {
   staffSalesCsvRows,
   type StaffSalesReport,
 } from "@/lib/admin/staffSales";
-import { addDaysYmd } from "@/lib/datetime";
+import type { RangePresetKey } from "@/lib/dateRange";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
 type BranchOpt = {
@@ -101,9 +101,17 @@ function downloadDayCsv(report: DayReport, staff: StaffSalesReport | null) {
   URL.revokeObjectURL(url);
 }
 
-function monthStart(iso: string): string {
-  return `${iso.slice(0, 7)}-01`;
-}
+/** Quick ranges of the report's date picker (a report always has dates: no "All dates"). */
+const REPORT_RANGES: RangePresetKey[] = [
+  "today",
+  "yesterday",
+  "this_week",
+  "last_week",
+  "last_7",
+  "this_month",
+  "last_month",
+  "last_30",
+];
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -238,84 +246,17 @@ export default function ReportsPage() {
               </select>
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="from">From</label>
-              <div className="admin-date-control">
-                <AdminIcon name="calendar" />
-                <input
-                  id="from"
-                  type="date"
-                  value={dateFrom}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setDateFrom(next);
-                    if (next && dateTo) void load(next, dateTo, branchFilter);
-                  }}
-                />
-              </div>
+              <span className="field-label" id="report-dates">
+                Dates
+              </span>
+              <DateRangePicker
+                value={{ from: dateFrom, to: dateTo }}
+                presets={REPORT_RANGES}
+                labelledBy="report-dates"
+                disabled={busy}
+                onChange={(r) => applyRange(r.from, r.to)}
+              />
             </div>
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="to">To</label>
-              <div className="admin-date-control">
-                <AdminIcon name="calendar" />
-                <input
-                  id="to"
-                  type="date"
-                  value={dateTo}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setDateTo(next);
-                    if (dateFrom && next) void load(dateFrom, next, branchFilter);
-                  }}
-                />
-              </div>
-            </div>
-            <AdminAction
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy}
-              onClick={() => void load(undefined, undefined, branchFilter)}
-              icon="calendar"
-              label="Today"
-              showLabel
-            />
-            <AdminAction
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy || !dateTo}
-              onClick={() => {
-                const y = addDaysYmd(dateTo || dateFrom, -1);
-                applyRange(y, y);
-              }}
-              icon="calendar"
-              label="Yesterday"
-              showLabel
-            />
-            <AdminAction
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy || !dateTo}
-              onClick={() => {
-                const end = dateTo || dateFrom;
-                applyRange(addDaysYmd(end, -6), end);
-              }}
-              icon="calendar"
-              label="Last 7 days"
-              showLabel
-            />
-            <AdminAction
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy || !dateTo}
-              onClick={() => {
-                const end = dateTo || dateFrom;
-                applyRange(monthStart(end), end);
-              }}
-              icon="calendar"
-              label="This month"
-              showLabel
-            />
             <AdminAction
               type="button"
               className="btn btn-primary"
