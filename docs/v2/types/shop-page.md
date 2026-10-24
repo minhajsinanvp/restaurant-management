@@ -103,3 +103,8 @@ from `backend/apps/core/shop_packs/<pack>.py`. It is idempotent, upserting by sl
 Packs: `nutmug` (Nut.Mug, Valamboor). The menu (75 items, 13 categories) and prices come from
 the shop's printed menu card (2026-10-18). The page text, hours and map come from its Instagram and
 Google Maps. Items the card lists without a price are left out; see the pack docstring.
+
+`mazak` (Mazak Arabic Restaurant, Kalankavu): enquiry pack, 16 items in 5 categories (Mandhi,
+Madhooth, Alfaham, Extras, Drinks) with Quarter / Half / Full portions. There is no menu card yet, so
+the prices are estimates. The page ships switched off with prices hidden. It has no kitchen notes
+because the shop bills at the counter only (counter preset).

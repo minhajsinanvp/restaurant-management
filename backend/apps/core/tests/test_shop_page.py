@@ -16,7 +16,7 @@ from apps.core.menu_item_seed_images import ALL_KERALA_MENU_SLUGS, KERALA_CATEGO
 from apps.core.demo_seed import clear_kerala_cafe
 from apps.core.models import Tenant
 from apps.core.services import provision_trial_tenant
-from apps.core.shop_page import PageValidationError, clean_page_update
+from apps.core.shop_page import PageValidationError, clean_page_update, page_settings
 from apps.core.shop_pack_seed import apply_shop_pack, pack_slugs
 from apps.core.shop_packs import PACKS
 from apps.tables.models import Table
@@ -258,6 +258,22 @@ class ShopPackSeedTests(TestCase):
             (again["items_added"], again["variants_added"], again["kitchen_notes_added"]), (0, 0, 0)
         )
         self.assertEqual(again["page_set"], [])
+
+    def test_mazak_pack_keeps_page_off_and_prices_hidden(self):
+        # Enquiry with estimated prices: nothing may go public until the owner confirms.
+        summary = apply_shop_pack(self.tenant, PACKS["mazak"])
+        self.assertEqual(summary["items_added"], len(pack_slugs(PACKS["mazak"])[1]))
+        self.assertEqual(summary["kitchen_notes_added"], 0)
+        self.tenant.refresh_from_db()
+        page = page_settings(self.tenant)
+        self.assertFalse(page["enabled"])
+        self.assertFalse(page["show_prices"])
+        self.assertEqual(self.tenant.phone, "8848821631")
+        madhooth = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-madhooth")
+        self.assertEqual(
+            sorted(madhooth.variants.filter(is_active=True).values_list("name", flat=True)),
+            ["Full", "Half", "Quarter"],
+        )
 
     def test_owner_edits_survive_unless_update(self):
         apply_shop_pack(self.tenant, PACKS["nutmug"])

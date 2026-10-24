@@ -1243,6 +1243,15 @@ Asked: clicking a sidebar link blanked the whole admin to a white "Loading…" b
 
 Verification: web tsc + eslint clean, vitest 586 OK. Local admin: tagged the `.admin-header` node, then Dashboard → Menu management → Stock. Same node every time, zero `.login-stage` renders, the skeleton showed in the content area only while dev compiled, active link and title followed. Superadmin Overview → All shops: same result. No console errors.
 
+## 2026-10-24 — Mazak Arabic Restaurant enquiry pack
+
+- [DECISION] Mazak (Kalankavu, Pandikad Road) is a small restaurant that wants **cashier billing and reports only**. It fits the `counter` preset (billing + printers + bills / day close pages; no kitchen screen, tables or stock). Set the printer to bills only.
+- [CODE_FACT] Pack `mazak` (`backend/apps/core/shop_packs/mazak.py`) has 16 items: Chicken / Alfaham / Peri peri / Kanthari mandhi, mandhi rice, **Chicken Madhooth** (the shop's own name), Alfaham ×3, extras and drinks. Portions are Quarter / Half / Full variants. **Prices are estimates** taken from Nut.Mug's card, because there is no menu card yet. The page is off and prices are hidden.
+- [WORKAROUND] Pack item slugs must not reuse the Kerala demo's slugs (`test_pack_slugs_never_collide_with_kerala_demo`), so the drinks are "Sulaimani tea" and "Lime juice", not `sulaimani` / `lime-soda`.
+- [CODE_FACT] `tenant.public_page` stores only the keys that differ from `PAGE_DEFAULTS`. Read it through `page_settings()`, not by indexing.
+
+Verification: `apps.core.tests.test_shop_page`, 13 tests OK (new `test_mazak_pack_keeps_page_off_and_prices_hidden`).
+
 ## 2026-10-24 — Quick bill (counter mode): backend
 
 Contract `quick-bill.md` (API sections). Frontend built in parallel.
