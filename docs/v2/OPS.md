@@ -155,6 +155,19 @@ If you can't add the plugin, remove the `tls { dns … }` block and list each ca
 Each one then gets its own HTTP-01 certificate. Later option: on-demand TLS with an `ask` endpoint
 that returns 200 only for existing shop slugs. That endpoint does not exist yet.
 
+**Attendance devices (`deploy/iclock.caddy`):** eSSL / ZKTeco devices push over plain HTTP
+(old firmware has no TLS). The file adds an explicit `http://api.meelmate.in` site that proxies only
+`/iclock/*` and redirects everything else to HTTPS. Install it once next to `stepup.caddy`:
+
+```bash
+sudo cp deploy/iclock.caddy /etc/caddy/iclock.caddy
+echo 'import /etc/caddy/iclock.caddy' | sudo tee -a /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+curl -s -o /dev/null -w '%{http_code}\n' 'http://api.meelmate.in/iclock/cdata?SN=TEST0001'   # 403 = reaches Django
+```
+
+Device setup and the API are in `docs/v2/types/biometric.md`.
+
 **Media permissions:** the api writes files `0644` and directories `0755`
 (`FILE_UPLOAD_PERMISSIONS`). The `caddy` user needs `x` on every parent directory, which is why
 media lives under `/srv/meelmate/media` and not under `/home/meelmate` (usually `0750`).

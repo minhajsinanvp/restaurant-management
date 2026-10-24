@@ -24,6 +24,9 @@ urlpatterns = [
     path("api/v1/sync/", include("apps.sync.urls")),
     path("api/v1/audit/", include("apps.audit.urls")),
     path("api/v1/cashdesk/", include("apps.cashdesk.urls")),
+    path("api/v1/biometric/", include("apps.biometric.urls")),
+    # Attendance devices (eSSL / ZKTeco push) — fixed firmware paths, plain HTTP: biometric.md
+    path("iclock/", include("apps.biometric.iclock_urls")),
 ]
 
 # Uploaded media (FileSystemStorage). In production Caddy serves /media/ straight from the

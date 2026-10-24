@@ -77,6 +77,8 @@ HEALTH_REDIS_URL = ""
 # Liveness + readiness probes: never redirected to HTTPS (container healthchecks use plain
 # http://127.0.0.1:8000). Contract: docs/v2/types/api-envelope.md.
 HEALTH_REDIRECT_EXEMPT = [r"^health/$", r"^health/ready/$"]
+# Attendance devices push over plain HTTP (old firmware has no TLS) — docs/v2/types/biometric.md.
+DEVICE_REDIRECT_EXEMPT = [r"^iclock/"]
 
 # Staff API tokens expire after this many days (0 / None = never). See
 # apps.core.authentication.ExpiringTokenAuthentication.
@@ -124,6 +126,7 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.cashdesk",
     "apps.sync",
+    "apps.biometric",
 ]
 
 MIDDLEWARE = [
@@ -339,7 +342,11 @@ if PRODUCTION:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")  # Caddy terminates TLS
     SECURE_SSL_REDIRECT = True
     # Container healthchecks hit plain http://127.0.0.1:8000/health/ (and /health/ready/).
-    SECURE_REDIRECT_EXEMPT = [*HEALTH_REDIRECT_EXEMPT, *globals().get("SECURE_REDIRECT_EXEMPT", [])]
+    SECURE_REDIRECT_EXEMPT = [
+        *HEALTH_REDIRECT_EXEMPT,
+        *DEVICE_REDIRECT_EXEMPT,
+        *globals().get("SECURE_REDIRECT_EXEMPT", []),
+    ]
     SECURE_HSTS_SECONDS = globals().get("SECURE_HSTS_SECONDS", 31536000)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = globals().get("SECURE_HSTS_PRELOAD", True)

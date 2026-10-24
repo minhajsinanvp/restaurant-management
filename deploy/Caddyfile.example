@@ -110,6 +110,22 @@ api.meelmate.in {
 	}
 }
 
+# Attendance devices (eSSL / ZKTeco push) speak plain HTTP — docs/v2/types/biometric.md.
+# Only /iclock/* is served on :80; everything else still redirects to HTTPS. Same block as
+# deploy/iclock.caddy (the file the live droplet imports).
+http://api.meelmate.in {
+	import access_log iclock
+	handle /iclock/* {
+		request_body {
+			max_size 4MB
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
 # ---------------------------------------------------------------------------
 # Web — apex + every cafe subdomain (one Next.js app; tenant from the Host header)
 # ---------------------------------------------------------------------------

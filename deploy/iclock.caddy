@@ -1,0 +1,21 @@
+# MeelMate attendance devices (eSSL / ZKTeco push) — docs/v2/types/biometric.md, OPS.md §3.
+# Old device firmware has no TLS, so /iclock/* on api.meelmate.in is served on plain HTTP (:80).
+# Every other path on http://api.meelmate.in still redirects to HTTPS.
+#
+# Install on the droplet (it already imports /etc/caddy/stepup.caddy the same way):
+#   sudo cp deploy/iclock.caddy /etc/caddy/iclock.caddy
+#   echo 'import /etc/caddy/iclock.caddy' | sudo tee -a /etc/caddy/Caddyfile
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+# An explicit http:// site wins over Caddy's automatic HTTP→HTTPS redirect for that host only.
+http://api.meelmate.in {
+	handle /iclock/* {
+		request_body {
+			max_size 4MB
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}

@@ -180,7 +180,17 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Admin `/staff` · `/shifts`; POS floor + Account clock in/out
 - Self-serve: `POST /api/v1/auth/password/` + Account screens (admin / POS / KDS)
 - Types: `docs/v2/types/auth.md`
-- `User.biometric_ref` reserved for later device enroll (`docs/v2/types/biometric.md`)
+- `User.biometric_ref` = the staff member's device user ID, unique per shop (see Biometric attendance)
+
+## Biometric attendance
+
+- Types: `docs/v2/types/biometric.md` · app `apps/biometric/` · feature `hr.biometric` · owner/manager only
+- Settings in three layers: `DeviceProfile` (global: driver + protocol data — handshake lines, command templates, timings; Django admin for now) ← `AttendanceDevice.overrides`; shop rules `AttendanceSettings` (double tap 120 s, max shift 16 h)
+- Driver `zk_adms` (eSSL / ZKTeco push): `/iclock/cdata|getrequest|devicecmd`, plain HTTP via `deploy/iclock.caddy`, exempt from the SSL redirect, `iclock` throttle 240/min per IP. Unknown serial → `pending` device + 403 until a shop claims it
+- Punch → `AttendanceEvent` (unique serial + device ID + time) → toggle rule → `StaffShift(source=biometric)`; statuses applied / unlinked / duplicate / out_of_order / history / rejected; setting a staff device ID replays that ID's unlinked punches
+- Commands `check` `info` `reboot` `query_users` `push_user` `fetch_logs`: one per poll, re-sent after 120 s, expire after 3 sends, acks matched by id + device
+- Shop API `/api/v1/biometric/` devices · commands · users · settings · staff · events; Admin `/admin/attendance`
+- Never stores fingerprint / face templates (dropped; redacted from the 7-day `DeviceRequestLog`)
 
 ## Print jobs (queue only)
 

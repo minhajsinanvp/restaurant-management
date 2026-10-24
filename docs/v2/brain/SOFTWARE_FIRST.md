@@ -49,7 +49,7 @@ Recommended order:
 | **Print-agent Windows `.exe`** | Needs Windows (or Win CI/VM) to build + USB printer to verify — **noted for later** |
 | **Print-agent Linux binary** | Needs Linux builder + printer lab |
 | **Bluetooth print polish** | Optional; USB preferred |
-| **Biometric / AttendanceEvent** | Needs device + vendor API |
+| ~~**Biometric / AttendanceEvent**~~ | Done 2026-10-24 for eSSL / ZKTeco push (`biometric.md`) |
 
 ### Next software candidates (no printer / biometric)
 

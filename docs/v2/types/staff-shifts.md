@@ -31,7 +31,7 @@ StaffShift {
 - Clock-out closes the open shift for that user (or explicit `shift_id`)
 - Inactive users cannot clock in
 - Duration = `clocked_out_at − clocked_in_at` when closed (computed in API)
-- Biometric later: create/update shift with `source=biometric` via `AttendanceEvent` → same model
+- Biometric (2026-10-24): device punches open / close shifts with `source=biometric` (toggle rule, `biometric.md`)
 
 ## API
 
@@ -52,4 +52,3 @@ StaffShift {
 ## Out of this slice
 
 - Breaks, scheduled roster, payroll export, force-close by manager PIN
-- Biometric device ingest (`hr.biometric`)

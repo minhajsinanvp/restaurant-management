@@ -20,6 +20,8 @@ DEFAULT_RATES = {
     # Shop landing page (shop-page.md). The caller is the web server (one IP for every
     # shop), which caches each shop for 60 s — so this budget is shared across shops.
     "shop_page": "600/min",
+    # Biometric devices (biometric.md): each polls every ~30 s; several can share a shop's IP.
+    "iclock": "240/min",
 }
 
 
@@ -56,3 +58,7 @@ class HandoffRedeemRateThrottle(_IpScopeThrottle):
 
 class ShopPageRateThrottle(_IpScopeThrottle):
     scope = "shop_page"
+
+
+class IclockRateThrottle(_IpScopeThrottle):
+    scope = "iclock"

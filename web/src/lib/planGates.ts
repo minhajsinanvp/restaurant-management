@@ -23,6 +23,7 @@ export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   "/admin/printer": "hardware.print",
   // Admin page modules (plan-modules.md § Admin page modules)
   "/admin/shifts": "staff.shifts",
+  "/admin/attendance": "hr.biometric",
   "/admin/bills": "billing.bills",
   "/admin/day-close": "billing.day_close",
   "/admin/audit": "reports.audit",

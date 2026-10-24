@@ -35,4 +35,9 @@ app.conf.beat_schedule = {
         "task": "apps.inventory.tasks.low_stock_digest",
         "schedule": crontab(minute=5),
     },
+    # biometric.md — device debug log retention (BIOMETRIC_REQUEST_LOG_DAYS, default 7).
+    "biometric-purge-request-logs": {
+        "task": "apps.biometric.tasks.purge_device_request_logs",
+        "schedule": crontab(hour=21, minute=45),  # 03:15 IST
+    },
 }

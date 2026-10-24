@@ -50,6 +50,7 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
 | Inventory, recipes, suppliers, PO, receive, transfer, waste | ✅ | 🟡 role checks missing |
 | Tables & reservations | ✅ | 🟡 secured (Phase 0) |
 | Staff, shifts, roles | ✅ | 🟢 role matrix + manager PIN |
+| Biometric attendance (eSSL / ZKTeco push) | ✅ | 🟡 built 2026-10-24; pilot device not yet on staging; one driver |
 | Billing / invoice numbering | ✅ | 🟡 GST-compliant web receipt, gapless numbering, credit notes; thermal print agent still old layout |
 | Reports (day, CSV) | ✅ | 🟢 X/Z day close, blind cash count, refunds/net sales |
 | Offline POS | ✅ | 🟢 replay-safe (`Idempotency-Key`), non-blocking outbox, PWA shell; 🟡 not yet field-proven |
@@ -130,10 +131,11 @@ Start the slow external steps now: entity/D-U-N-S, UrbanPiper partner email, Met
 - [ ] **Module switches do real work** (pilot runs as a counter shop): ~~kitchen screen ≠ KOT, tables need billing only~~; ~~`counter` preset (billing + printers)~~; ~~Stock off ignores recipes server-side~~ _(2026-10-17, `plan-modules.md`)_; server-side endpoint gating for tables/KDS/print/stock (incl. no print jobs while Printers is off); ~~POS opens to takeaway when Tables is off~~ _(2026-10-24: opens on Quick bill, `quick-bill.md` § Opening)_; superadmin warns before a switch-off (open table orders, recipes in use).
 - [ ] **Asked 2026-10-24 — Quick bill (counter mode):** ~~tap = +1, Cash / UPI bill-pay-print in one call, cash given → change, Parcel chip, Open as ticket~~; ~~bill first, pay later: Print bill → Unpaid bills → settle~~ _(2026-10-24, `quick-bill.md`)_. ~~receipt-preview panel with Print / Cash / UPI as equal tiles, settle the printed bill from the panel, shop setting for no second print after a pre-bill, Eat here / Takeaway (F2), add items to a printed bill, square tiles on full width~~ _(2026-10-24)_. ~~compact bill: only the legal lines (40 → 19 printed lines)~~ _(2026-10-24, `receipt.md` § Compact bill; agent 0.9.0)_. Still open (small-shop audit §2.1): item short codes, favourites / top sellers first, Malayalam names, pre-bill reprint to the print agent from Unpaid bills, Sign out on the Quick bill screen.
 - [x] **Asked 2026-10-24 — superadmin suspend/delete:** suspend is audited (`tenant.status.update`); safe delete for a suspended shop that never issued a bill, shop code typed to confirm _(2026-10-24, `ops-admin.md` § Delete a shop)_.
+- [ ] **Asked 2026-10-24 — biometric attendance (client's eSSL X2008), MeelMate's own global / device settings, not csap-erp's eSSL-only setup:** ~~vendor-neutral core + `zk_adms` driver, global profile / shop rules / device overrides, toggle punch rule, Admin → Attendance devices~~ _(2026-10-24, `biometric.md`)_. Still open: install `deploy/iclock.caddy` on the droplet and point the device at it (record its real handshake), superadmin ops UI for profiles + pending devices, attendance reports / payroll export, staff consent capture (DPDP), `zk_lan` + CSV import drivers.
 - [ ] Code health: unify the 4 API clients, delete legacy `pos/ kds/ admin/`, notarised Mac agent (Apple developer account).
 
 ### Phase 4: Enterprise (later)
-Central kitchen, multi-branch consolidation, HR/biometric (with consent), e-invoice IRP for B2B, direct aggregator APIs, ONDC, Tally export, SOC 2 / ISO 27001, multi-currency/VAT.
+Central kitchen, multi-branch consolidation, HR/payroll (biometric punches started 2026-10-24), e-invoice IRP for B2B, direct aggregator APIs, ONDC, Tally export, SOC 2 / ISO 27001, multi-currency/VAT.
 
 ## 6. Key decisions & rules
 - [DECISION] Modular monolith; tier gating only via `PlanFeature`.

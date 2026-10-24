@@ -1417,6 +1417,7 @@ Picked from the "more value" list (items 1, 2, 3, 4). Contracts: `billing.md` §
 
 Verification: web tsc + eslint clean, vitest (dateRange 7, billTotals 3 new, quickBill late 1). Local (`democafe`, port 3001): Reports "Today" → Last 7 days → 18–24 Oct report; Day close / Audit "All dates"; Waste Today / Yesterday, 7 future days off; Reservations Tomorrow, next month open; PO "No date" → 30 Oct 2026. POS Bills: totals "65 bills · ₹14,694.56 · Cash ₹13,629.56 · UPI ₹1,065.00", UPI → 5 bills (a split shows Cash ₹180), + Today → 1 bill ₹53; typing "0063" → after the pause 1 row (2627-0063). Quick bill: Unpaid 9 · 9 late (all old test bills red); a new Token 8 "now" not late.
 
+
 ## 2026-10-24 — Compact bill for the quick bill (only the legal lines)
 
 Asked (Mazak photo: a 3-item pre-bill ran 40 lines): keep only the mandatory lines, quick bill first,
@@ -1430,3 +1431,22 @@ other bills later. Agreed slip in chat, then "remove reverse charge". Contract: 
 - [WORKAROUND] Browser check of `/pos/receipt/<id>` on a third dev port (3002) fails CORS (extra origins live in `local_settings.py`); covered by DOM tests (`tests/unit/compactReceipt.test.ts`). Dev DB keeps a suspended `compactdemo` shop (has closed bills, so it can't be deleted).
 
 Verification: backend `apps.billing.tests.test_compact_receipt` 5 new + quick sale / quick add 54 OK, `makemigrations --check` clean; print agent 184 OK (`CompactBillTests` 13 new, fixtures `bill_compact_prebill` / `bill_compact` from `build_receipt`, version 0.9.0); web tsc + eslint clean, vitest receipt suites 104 OK (5 new).
+
+## 2026-10-24 — Biometric attendance: eSSL / ZKTeco push devices (pilot eSSL X2008)
+
+Asked: integrate the client's eSSL device with MeelMate's own global / device settings instead of
+copying csap-erp's eSSL-only setup; punch rule "one punch opens the shift, the next closes it".
+Contract: `biometric.md` (rewritten). Caddy: `deploy/iclock.caddy`, OPS.md §3.
+
+- [DECISION] Vendor-neutral core + one driver per device family (`apps/biometric/drivers/`); first driver `zk_adms` (the device pushes to `/iclock/*`). Settings in three layers: `DeviceProfile` (global; protocol knobs are data — handshake lines, command templates, timings) ← `AttendanceDevice.overrides`; business rules per shop in `AttendanceSettings`. A firmware quirk is a profile edit, not a deploy.
+- [DECISION] Toggle rule, double tap 120 s, max shift 16 h (an older open shift is closed at its own start with "Auto-closed: no clock-out punch"), punches before the claim are `history`, a punch older than the person's last punch or shift is `out_of_order` (history is never re-paired), > 10 min in the future is `rejected`.
+- [DECISION] Device identity = serial number, unique across shops and stored upper-case; an unknown serial becomes a `pending` row (cap 200) and gets 403, so the device keeps its punches until a shop claims it. The real pilot serial stays out of the repo (it is the device's only credential); tests use a fake one.
+- [DECISION] Fingerprint / face templates are never stored: template tables are acknowledged and dropped, template lines are redacted from the 7-day request log. Staff names go to the device only through `push_user`.
+- [CODE_FACT] Pilot unit: eSSL X2008, platform ZMM200_TFT, firmware 8.0.4.2-20180713, Push Service 2.0.36-20180926.
+- [CODE_FACT] On the droplet `api.meelmate.in` is served by the `*.meelmate.in` on-demand-TLS block, so plain HTTP to it is redirected. An explicit `http://api.meelmate.in` site serving only `/iclock/*` fixes that; checked with caddy:2.11.4 in Docker (server runs 2.11.4): `/iclock/*` proxied, other paths and hosts still 308 to HTTPS.
+- [CODE_FACT] csap-erp lessons (`csap-erp/attendance/web.py`): the handshake text changed in several commits, serial not unique (cross-company mix-ups), numeric PINs, `OpStamp` never saved, an unacked command blocks the queue, punches only processed by a separate `sync_attendance` loop, templates stored and copied between devices, and an open `AllowAny` punch endpoint (flagged as its own task).
+- [WORKAROUND] `select_for_update(of=("self",))` when locking an `AttendanceEvent`: a plain FOR UPDATE with the nullable device join fails on Postgres.
+- [DECISION] Admin → **Attendance devices** (`/admin/attendance`, under Team, gated by `hr.biometric` in `planGates.ts`): devices with actions (send staff names, read users, restart, disable, remove) + setup card, staff device IDs with suggestions from the users each device reported, punches ("Needs linking" grouped by device ID → link replays them; "All recent"), rules. Shifts shows a "Fingerprint" badge. `DELETE devices/<id>/` answers with the envelope (`{id, released}`), not a bare 204, so the shared admin client reads it.
+- [WORKAROUND] `manage.py test --parallel 4` over the whole suite dies with "cannot pickle 'traceback' object" (some test errors in a worker); the serial run is green and `apps.biometric` passes with `--parallel 3`. Run the full suite serially.
+
+Verification: backend 936 OK (full suite, serial; 22 new in `apps.biometric.tests.test_biometric`), `makemigrations --check` clean; web tsc + eslint clean, vitest 674 (23 new `attendance.test.ts`), `next build` OK. Browser (dev `democafe`, `hr.biometric` switched on and back off): add / edit / disable / remove a device, a simulated device over `/iclock` (handshake, punches, user record), link an ID → punch replayed → Fingerprint badge on Shifts, 375 px. Caddy `iclock.caddy` validated and probed with caddy:2.11.4 in Docker.

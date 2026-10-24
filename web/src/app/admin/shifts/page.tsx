@@ -20,6 +20,19 @@ type StaffShift = {
   source: string;
 };
 
+/** Shifts opened / closed by a fingerprint device (biometric.md) get a small badge. */
+function SourceBadge({ source }: { source: string }) {
+  if (source !== "biometric") return null;
+  return (
+    <>
+      {" "}
+      <span className="admin-status" title="Clocked by a fingerprint device">
+        Fingerprint
+      </span>
+    </>
+  );
+}
+
 function formatDuration(sec: number | null) {
   if (sec == null) return "—";
   const h = Math.floor(sec / 3600);
@@ -83,6 +96,7 @@ export default function ShiftsPage() {
               <li key={s.id}>
                 <span>
                   <strong>{s.user_username || s.user_email}</strong>
+                  <SourceBadge source={s.source} />
                   <span className="muted">
                     {" "}
                     · {s.user_role} · since {formatDateTime(s.clocked_in_at)}
@@ -109,6 +123,7 @@ export default function ShiftsPage() {
               <li key={s.id}>
                 <span>
                   <strong>{s.user_username || s.user_email}</strong>
+                  <SourceBadge source={s.source} />
                   <span className="muted">
                     {" "}
                     · {formatDateTime(s.clocked_in_at)}

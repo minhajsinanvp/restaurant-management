@@ -303,6 +303,12 @@ class User(AbstractBaseUser, PermissionsMixin):
                 condition=~models.Q(email=""),
                 name="core_user_tenant_email_when_set_uniq",
             ),
+            # One staff member per device user ID in a shop (biometric.md).
+            models.UniqueConstraint(
+                fields=["tenant", "biometric_ref"],
+                condition=~models.Q(biometric_ref=""),
+                name="core_user_tenant_biometric_ref_uniq",
+            ),
         ]
 
     def __str__(self) -> str:
