@@ -63,6 +63,7 @@ ALL = [
     "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
     "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
     "bill_packing", "z_report_packing", "kot_token", "bill_token", "kot_move_token",
+    "bill_compact_prebill", "bill_compact",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -227,6 +228,132 @@ class BillTests(unittest.TestCase):
             self.assertIn(needle, t)
         self.assertNotIn("Reverse charge", t)  # key absent -> not printed
         assert_fits(self, build_job(legacy))
+
+
+class CompactBillTests(unittest.TestCase):
+    """Agent 0.9.0: ``layout: "compact"`` (receipt.md § Compact bill, quick-bill orders).
+    Fixtures: a quick-bill pre-bill and its paid tax invoice (prices include 5 % GST)."""
+
+    def test_prebill_58mm_is_exactly_the_agreed_slip(self):
+        lines = text(job("bill_compact_prebill")).splitlines()
+        self.assertEqual(lines[: lines.index("GRAND TOTAL               785.00") + 1], [
+            "     Demo Arabic Restaurant",
+            "         MG Road, Kochi",
+            "         Ph: 9000000000",
+            "     GSTIN: 32ABCDE1234F1Z9",
+            "     FSSAI: 11322999000123",
+            "-" * 32,
+            "  PRE-BILL (NOT A TAX INVOICE)",
+            "         T O K E N   1",
+            "24-10-2026 10:22 PM     ORD-0001",
+            "-" * 32,
+            "Chicken mandhi (Quarter)  480.00",
+            "  3 x 160.00",
+            "Alfaham (Half)            270.00",
+            "Mint lime                  35.00",
+            "-" * 32,
+            "Taxable value             747.62",
+            "CGST 2.5%                  18.69",
+            "SGST 2.5%                  18.69",
+            "GRAND TOTAL               785.00",
+        ])
+        self.assertNotIn("-" * 32, lines[lines.index("GRAND TOTAL               785.00"):])
+
+    def test_paid_bill_keeps_only_the_legal_lines(self):
+        t = text(job("bill_compact"))
+        for kept in ("TAX INVOICE", "Invoice No:            2627-0001",
+                     "Date:        24-10-2026 10:22 PM", "GSTIN: 32ABCDE1234F1Z9",
+                     "FSSAI: 11322999000123", "CGST 2.5%", "Paid - CASH               785.00"):
+            self.assertIn(kept, t)
+        for gone in ("State:", "Table:", "Order #", "Place of supply", "SAC ", "Item ",
+                     "Subtotal", "Total GST", "Rupees", "Balance due", "Reverse charge",
+                     "FSSAI Lic.", "Prices are inclusive", "Thank you"):
+            self.assertNotIn(gone, t)
+
+    def test_80mm_keeps_the_column_heading(self):
+        t = text(job("bill_compact"), cols=COLS_80)
+        self.assertIn("Item                    Qty      Rate     Amount", t)
+        self.assertNotIn("Subtotal", t)
+
+    def test_full_layout_unchanged_without_the_key(self):
+        j = job("bill_compact")
+        j["payload"].pop("layout")
+        t = text(j)
+        for full in ("State: Kerala, Code: 32", "Order #ORD-0001", "Subtotal", "Total GST",
+                     "Reverse charge: No", "FSSAI Lic. No. 11322999000123", "Thank you"):
+            self.assertIn(full, t)
+
+    def test_adjustment_brings_back_subtotal(self):
+        j = job("bill_compact")
+        j["payload"]["discount_amount"] = "20.00"
+        t = text(j)
+        self.assertIn("Subtotal", t)
+        self.assertIn("Discount", t)
+
+    def test_shop_message_prints_after_a_rule(self):
+        j = job("bill_compact")
+        j["payload"]["footer"] = "Visit again"
+        lines = text(j).splitlines()
+        i = lines.index("          Visit again")
+        self.assertEqual(lines[i - 1], "-" * 32)
+
+    def test_several_rates_name_their_taxable_value(self):
+        j = job("bill_compact")
+        row = dict(j["payload"]["tax_summary"][0])
+        j["payload"]["tax_summary"].append(dict(row, rate="18", cgst_rate="9", sgst_rate="9",
+                                                taxable_value="21.18", cgst_amount="1.91",
+                                                sgst_amount="1.91"))
+        doc = build_job(j)
+        assert_fits(self, doc)
+        t = to_text(doc)
+        self.assertIn("CGST 2.5% on 747.62        18.69", t)
+        self.assertIn("SGST 9% on 21.18            1.91", t)
+
+    def test_igst_row(self):
+        j = job("bill_compact")
+        row = j["payload"]["tax_summary"][0]
+        row.update(igst_rate="5", igst_amount="37.38", cgst_amount="0.00", sgst_amount="0.00")
+        j["payload"]["inter_state"] = True
+        t = text(j)
+        self.assertIn("IGST 5%                    37.38", t)
+        self.assertNotIn("CGST", t)
+
+    def test_buyer_gstin_keeps_sac(self):
+        j = job("bill_compact")
+        j["payload"]["buyer"] = {"name": "Acme LLP", "gstin": "32AAACA1234A1Z5", "address": "",
+                                 "phone": ""}
+        self.assertIn("SAC 996331 (all items)", text(j))
+
+    def test_qty_one_line_with_its_own_rate(self):
+        j = job("bill_compact")
+        j["payload"]["lines"][2]["tax_rate"] = "18"
+        lines = text(j).splitlines()
+        i = lines.index("Mint lime                  35.00")
+        self.assertEqual(lines[i + 1], "  GST 18%")
+        self.assertNotIn("  1 x 35.00", lines)
+
+    def test_short_upi_block(self):
+        j = job("bill_compact_prebill")
+        j["payload"]["upi_qr"] = job("bill_prebill")["payload"]["upi_qr"]
+        t = text(j)
+        self.assertIn("Scan to pay", t)
+        self.assertIn("UPI ID: democafe@okaxis", t)
+        self.assertNotIn("No QR?", t)
+        self.assertNotIn("Amount:", t)
+        self.assertIn(QR_STORE, render_job(j))
+
+    def test_part_payment_shows_the_balance(self):
+        j = job("bill_compact_prebill")
+        j["payload"].update(payments=[{"method": "upi", "amount": "500.00", "reference": ""}],
+                            amount_paid="500.00", amount_due="285.00")
+        t = text(j)
+        self.assertIn("Paid - UPI                500.00", t)
+        self.assertIn("Balance due               285.00", t)
+
+    def test_composition_legend_prints(self):
+        j = job("bill_compact")
+        j["payload"]["legend"] = "Composition taxable person, not eligible to collect tax"
+        self.assertIn("Composition taxable person", text(j))
 
 
 class CreditNoteAndZTests(unittest.TestCase):
@@ -909,7 +1036,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "0.8.0")
+        self.assertEqual(AGENT_VERSION, "0.9.0")
 
 
 class CopiesTests(unittest.TestCase):

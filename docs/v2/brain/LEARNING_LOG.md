@@ -1416,3 +1416,17 @@ Picked from the "more value" list (items 1, 2, 3, 4). Contracts: `billing.md` §
 - [DECISION] (4) An unpaid bill is **late** after 30 min (`LATE_AFTER_MS`, `isLateBill`): red row in the Unpaid ▾ list, "· N late" on the button (stronger orange).
 
 Verification: web tsc + eslint clean, vitest (dateRange 7, billTotals 3 new, quickBill late 1). Local (`democafe`, port 3001): Reports "Today" → Last 7 days → 18–24 Oct report; Day close / Audit "All dates"; Waste Today / Yesterday, 7 future days off; Reservations Tomorrow, next month open; PO "No date" → 30 Oct 2026. POS Bills: totals "65 bills · ₹14,694.56 · Cash ₹13,629.56 · UPI ₹1,065.00", UPI → 5 bills (a split shows Cash ₹180), + Today → 1 bill ₹53; typing "0063" → after the pause 1 row (2627-0063). Quick bill: Unpaid 9 · 9 late (all old test bills red); a new Token 8 "now" not late.
+
+## 2026-10-24 — Compact bill for the quick bill (only the legal lines)
+
+Asked (Mazak photo: a 3-item pre-bill ran 40 lines): keep only the mandatory lines, quick bill first,
+other bills later. Agreed slip in chat, then "remove reverse charge". Contract: `receipt.md`
+§ Compact bill (+ print-agent.md, CORE.md).
+
+- [DECISION] `Order.is_quick_bill` (migration `orders.0014`, `db_default=false`), set only by the quick sale's `create_order`; its bills get receipt `layout: "compact"`. Table / ticket bills stay `"full"`. A marker on the order (not the shop) so the same shop's table bills keep the full layout until the user moves them too.
+- [DECISION] Dropped on compact: State line, table, intra-state place of supply, SAC on B2C bills (not needed below ₹5 Cr turnover; kept with a buyer GSTIN), item heading (58 mm), `1 x` rows, Subtotal without adjustments, the tax table + Total GST (now `CGST 2.5%` / `SGST 2.5%` rows under Taxable value), amount in words, Balance due on an unpaid pre-bill, the inclusive legend, reverse charge (user's call; always "No" for B2C), the default "Thank you — visit again". FSSAI moves up under the GSTIN.
+- [DECISION] Kept because the law needs it: GSTIN, FSSAI (FSSAI order, bills since Oct 2021), bill number + date, taxable value, CGST / SGST rate + amount, the composition legend. GSTIN / FSSAI print only when set (Mazak has neither yet: the photo shows GST charged without a GSTIN — told the user).
+- [CODE_FACT] The server blanks words / place of supply / inclusive legend / default footer for compact, so a print app older than 0.9.0 already prints shorter; agent 0.9.0 (`render.build_bill`, `_compact_tax_rows`) and `ReceiptView` print the real layout. `reverse_charge`, `fssai_line`, `table_label`, `supplier.state_*` stay in the payload for older renderers.
+- [WORKAROUND] Browser check of `/pos/receipt/<id>` on a third dev port (3002) fails CORS (extra origins live in `local_settings.py`); covered by DOM tests (`tests/unit/compactReceipt.test.ts`). Dev DB keeps a suspended `compactdemo` shop (has closed bills, so it can't be deleted).
+
+Verification: backend `apps.billing.tests.test_compact_receipt` 5 new + quick sale / quick add 54 OK, `makemigrations --check` clean; print agent 184 OK (`CompactBillTests` 13 new, fixtures `bill_compact_prebill` / `bill_compact` from `build_receipt`, version 0.9.0); web tsc + eslint clean, vitest receipt suites 104 OK (5 new).

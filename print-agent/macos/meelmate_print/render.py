@@ -451,7 +451,7 @@ def to_text(doc: Doc) -> str:
 
 # --- shared blocks ----------------------------------------------------------
 
-def _supplier_block(d: Doc, supplier: dict, shop_name: str = "") -> None:
+def _supplier_block(d: Doc, supplier: dict, shop_name: str = "", compact: bool = False) -> None:
     trade = _txt(supplier.get("trade_name")) or _txt(shop_name)
     legal = _txt(supplier.get("legal_name"))
     if trade:
@@ -469,12 +469,14 @@ def _supplier_block(d: Doc, supplier: dict, shop_name: str = "") -> None:
         d.text(supplier.get("address"), align="c")
     state = _txt(supplier.get("state_name"))
     code = _txt(supplier.get("state_code"))
-    if state or code:
+    if (state or code) and not compact:  # compact: the GSTIN already starts with the code
         d.text(f"State: {state}" + (f", Code: {code}" if code else ""), align="c")
     if supplier.get("phone"):
         d.text(f"Ph: {_txt(supplier.get('phone'))}", align="c")
     if supplier.get("gstin"):
         d.text(f"GSTIN: {_txt(supplier.get('gstin'))}", align="c", bold=True)
+    if compact and supplier.get("fssai_license"):
+        d.text(f"FSSAI: {_txt(supplier.get('fssai_license'))}", align="c")
 
 
 def _buyer_block(d: Doc, buyer: Any, pos_text: str = "") -> None:
@@ -515,8 +517,11 @@ def _tax_row(d: Doc, tax: str, rate: Any, taxable: Any, amount: Any) -> None:
 
 # --- BILL -------------------------------------------------------------------
 
-def _item_lines(d: Doc, lines: list[dict]) -> None:
-    sacs = [_txt(ln.get("hsn_sac_code")) for ln in lines]
+def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = True) -> None:
+    """``compact`` (receipt.md § Compact bill): no 58 mm heading, no rule under the heading,
+    and the "2 x 160.00" row only when the quantity is not 1. ``sac`` False drops SAC codes
+    (a B2C compact bill: not needed below Rs. 5 crore turnover)."""
+    sacs = [_txt(ln.get("hsn_sac_code")) for ln in lines] if sac else []
     uniform_sac = sacs[0] if sacs and sacs[0] and len(set(sacs)) == 1 else ""
     rates = [ln.get("tax_rate") for ln in lines if ln.get("tax_rate") not in (None, "")]
     uniform_rate = len({_rate(r) for r in rates}) <= 1 and len(rates) in (0, len(lines))
@@ -527,9 +532,10 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
     if wide:
         d.columns([("Item", 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
                   bold=True)
-    else:
+    elif not compact:
         d.row("Item", "Amount", bold=True)
-    d.rule()
+    if not compact:
+        d.rule()
 
     for ln in lines:
         name = _txt(ln.get("name")) or "Item"
@@ -538,9 +544,9 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
         amount = _money(ln.get("amount") if has_new else ln.get("line_total"))
         rate = ln.get("unit_price")
         extras = []
-        sac = _txt(ln.get("hsn_sac_code"))
-        if sac and not uniform_sac:
-            extras.append(f"SAC {sac}")
+        code = _txt(ln.get("hsn_sac_code")) if sac else ""
+        if code and not uniform_sac:
+            extras.append(f"SAC {code}")
         if not uniform_rate and ln.get("tax_rate") not in (None, ""):
             extras.append(f"GST {_rate(ln.get('tax_rate'))}%")
         extra = "  ".join(extras)
@@ -564,7 +570,10 @@ def _item_lines(d: Doc, lines: list[dict]) -> None:
         d.row(name, amount)
         _modifier_lines(d, ln, prices=True)  # already inside the rate (never re-added)
         detail = f"  {qty} x {_money(rate)}" if rate is not None else f"  Qty {qty}"
-        if extra and len(detail) + 2 + len(extra) <= d.cols:
+        if compact and qty == "1":
+            if extra:
+                d.line("  " + extra)
+        elif extra and len(detail) + 2 + len(extra) <= d.cols:
             d.line(f"{detail}  {extra}")
         else:
             d.line(detail)
@@ -600,7 +609,30 @@ def _bill_tax_section(d: Doc, p: dict) -> None:
     d.row("Total GST", _money(p.get("tax_amount")), bold=True)
 
 
+def _compact_tax_rows(d: Doc, p: dict) -> None:
+    """'CGST 2.5%   18.69' per rate, no table, no Total GST (receipt.md § Compact bill).
+    Several rates name each rate's taxable value: 'CGST 9% on 21.18   1.91'."""
+    summary = p.get("tax_summary")
+    if not isinstance(summary, list):
+        _bill_tax_section(d, p)
+        return
+    on = len(summary) > 1
+    for row in summary:
+        tail = f" on {_money(row.get('taxable_value'))}" if on else ""
+        if _nonzero(row.get("igst_amount")) or (p.get("inter_state") and not _nonzero(row.get("cgst_amount"))):
+            d.row(f"IGST {_rate(row.get('igst_rate') or row.get('rate'))}%{tail}",
+                  _money(row.get("igst_amount")))
+        else:
+            d.row(f"CGST {_rate(row.get('cgst_rate'))}%{tail}", _money(row.get("cgst_amount")))
+            d.row(f"SGST {_rate(row.get('sgst_rate'))}%{tail}", _money(row.get("sgst_amount")))
+
+
 def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
+    """Full layout, or the compact one when ``layout == "compact"`` (agent 0.9.0, receipt.md
+    § Compact bill: quick-bill orders). Compact keeps the legal lines only: no State line,
+    table, place of supply (unless sent), SAC (unless a buyer GSTIN), Subtotal (unless an
+    adjustment), tax table, Total GST, words, reverse charge or rules around payments."""
+    compact = _txt(p.get("layout")).lower() == "compact"
     d = Doc(cols)
     status = _txt(p.get("status")).lower()
     if status == "void":
@@ -620,7 +652,7 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
 
     supplier = p.get("supplier")
     if isinstance(supplier, dict) and supplier:
-        _supplier_block(d, supplier, p.get("shop_name") or "")
+        _supplier_block(d, supplier, p.get("shop_name") or "", compact=compact)
     else:
         d.text(p.get("shop_name") or "MeelMate", align="c", bold=True)
         if p.get("shop_code"):
@@ -639,12 +671,20 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
         label = "Bill No" if doc_type == "bill_of_supply" else ("Invoice No" if doc_type else "Bill")
         d.row(f"{label}:", number)
     when = _txt(p.get("issued_at_local")) or _local_dt(p.get("closed_at"), _txt(p.get("timezone")))
-    if when:
-        d.row("Date:", when)
     table = _txt(p.get("table_label"))
     order = _txt(p.get("order_number"))
-    if table or order:
-        d.row(f"Table: {table}" if table else "", f"Order #{order}" if order else "")
+    if compact and (not number or provisional):
+        # Pre-bill: no bill number yet, so the order number shares the date row.
+        if when or order:
+            d.row(when, order)
+    elif compact:
+        if when:
+            d.row("Date:", when)
+    else:
+        if when:
+            d.row("Date:", when)
+        if table or order:
+            d.row(f"Table: {table}" if table else "", f"Order #{order}" if order else "")
     pos = p.get("place_of_supply")
     pos_text = _state(pos.get("state_name"), pos.get("state_code")) if isinstance(pos, dict) else ""
     if pos_text:
@@ -656,11 +696,21 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     d.rule()
 
     lines = [ln for ln in (p.get("lines") or []) if isinstance(ln, dict)]
-    _item_lines(d, lines)
+    # Compact B2C bills drop SAC; a buyer with a GSTIN (B2B) still gets it.
+    buyer_gstin = isinstance(buyer, dict) and bool(_txt(buyer.get("gstin")))
+    _item_lines(d, lines, compact=compact, sac=not compact or buyer_gstin)
     d.rule()
 
     # --- money (server values only) ---
-    d.row("Subtotal", _money(p.get("subtotal")))
+    sc = p.get("service_charge")
+    adjusted = any(_nonzero(p.get(k)) for k in (
+        "line_discount_amount", "no_charge_amount", "discount_amount", "packing_charge_amount"
+    )) or (
+        bool(sc.get("applied")) and _nonzero(sc.get("amount")) if isinstance(sc, dict)
+        else _nonzero(p.get("service_charge_amount"))
+    )
+    if not compact or adjusted:  # compact: no adjustment → Subtotal is the grand total
+        d.row("Subtotal", _money(p.get("subtotal")))
     # 0.5.0: item adjustments come off before the bill discount (line-discounts.md)
     if _nonzero(p.get("line_discount_amount")):
         d.row("Item discounts", f"-{_money(p.get('line_discount_amount'))}")
@@ -669,7 +719,6 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     if _nonzero(p.get("discount_amount")):
         reason = _txt(p.get("discount_reason"))
         d.row(f"Discount ({reason})" if reason else "Discount", f"-{_money(p.get('discount_amount'))}")
-    sc = p.get("service_charge")
     if isinstance(sc, dict):
         if sc.get("applied") and _nonzero(sc.get("amount")):
             d.row(sc.get("label") or "Service charge (voluntary)", _money(sc.get("amount")))
@@ -678,25 +727,32 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     # 0.5.0: parcel packing (packing-charge.md), already inside the taxable value
     if _nonzero(p.get("packing_charge_amount")):
         d.row("Packing charge", _money(p.get("packing_charge_amount")))
-    if p.get("taxable_value") is not None and p.get("document_type") != "bill_of_supply":
+    taxed = isinstance(p.get("tax_summary"), list) and bool(p.get("tax_summary"))
+    if (p.get("taxable_value") is not None and p.get("document_type") != "bill_of_supply"
+            and (taxed or not compact)):
         d.row("Taxable value", _money(p.get("taxable_value")))
-    _bill_tax_section(d, p)
+    if compact:
+        _compact_tax_rows(d, p)
+    else:
+        _bill_tax_section(d, p)
     if _nonzero(p.get("round_off")):
         ro = _dec(p.get("round_off"))
         d.row("Round off", ("+" if ro and ro > 0 else "") + _money(p.get("round_off")))
     d.row("GRAND TOTAL", _money(p.get("grand_total") or p.get("total")), bold=True, size="tall")
     words = _txt(p.get("amount_in_words"))
-    if words:
+    if words and not compact:
         d.text(words)
 
     payments = [x for x in (p.get("payments") or []) if isinstance(x, dict)]
     if payments:
-        d.rule()
+        if not compact:
+            d.rule()
         for pay in payments:
             d.row(f"Paid - {_txt(pay.get('method')).upper() or 'PAY'}", _money(pay.get("amount")))
             if pay.get("reference"):
                 d.line(f"  Ref: {_txt(pay.get('reference'))}")
-    if _nonzero(p.get("amount_due")):
+    # Compact: an unpaid pre-bill's balance is the grand total, so only a part payment shows it.
+    if _nonzero(p.get("amount_due")) and (payments or not compact):
         if payments and p.get("amount_paid") is not None:
             d.row("Amount paid", _money(p.get("amount_paid")))
         d.row("Balance due", _money(p.get("amount_due")), bold=True)
@@ -704,27 +760,35 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     upi = p.get("upi_qr")
     if isinstance(upi, dict) and upi.get("uri"):
         d.rule()
-        d.text("Scan to pay with any UPI app", align="c", bold=True)
+        d.text("Scan to pay" if compact else "Scan to pay with any UPI app", align="c", bold=True)
         if qr:
             d.qr(str(upi["uri"]), module=5 if cols < 40 else 6)
         d.text(f"UPI ID: {_txt(upi.get('vpa'))}", align="c")
-        if upi.get("amount"):
-            d.text(f"Amount: {_money(upi.get('amount'))}", align="c")
-        d.text("No QR? Pay to the UPI ID above.", align="c")
+        if not compact:
+            if upi.get("amount"):
+                d.text(f"Amount: {_money(upi.get('amount'))}", align="c")
+            d.text("No QR? Pay to the UPI ID above.", align="c")
 
     legal = []
     if p.get("legend"):
         legal.append(("text", p.get("legend")))
-    if "reverse_charge" in p:
+    if "reverse_charge" in p and not compact:
         legal.append(("text", f"Reverse charge: {'Yes' if p.get('reverse_charge') else 'No'}"))
-    if p.get("fssai_line"):
+    fssai_in_header = compact and isinstance(supplier, dict) and bool(supplier.get("fssai_license"))
+    if p.get("fssai_line") and not fssai_in_header:
         legal.append(("text", p.get("fssai_line")))
     if legal:
         d.rule()
         for _, value in legal:
             d.text(value, align="c")
-    d.rule()
-    d.text(p.get("footer") or "Thank you", align="c")
+    if compact:
+        footer = _txt(p.get("footer"))  # only the shop's own message (receipt.md)
+        if footer:
+            d.rule()
+            d.text(footer, align="c")
+    else:
+        d.rule()
+        d.text(p.get("footer") or "Thank you", align="c")
     d.cut()
     return d
 

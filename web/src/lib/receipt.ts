@@ -44,6 +44,8 @@ export type Receipt = {
   shop_code: string;
   currency_code: string;
   document_type: "tax_invoice" | "bill_of_supply";
+  /** receipt.md § Compact bill: "compact" for quick-bill orders. Missing on an older API → full. */
+  layout?: "full" | "compact";
   document_title: string;
   /** Open bill: provisional number, prints as a pre-bill (not a tax invoice). */
   is_provisional: boolean;

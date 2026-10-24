@@ -40,6 +40,7 @@ the payload as given; a reprint or demoted job's payload already carries `is_dup
 Receipt {
   shop_name, shop_code, currency_code
   document_type: "tax_invoice" | "bill_of_supply"
+  layout: "full" | "compact"      # § Compact bill: "compact" for a quick-bill order's bills (Order.is_quick_bill)
   document_title: "TAX INVOICE" | "BILL OF SUPPLY" | "BILL" (unregistered; document_type stays bill_of_supply, supplier.gstin "") | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR)
   is_provisional: bool            # status == open
   invoice_number, series, financial_year, status
@@ -79,12 +80,12 @@ Receipt {
   cgst_total, sgst_total, igst_total, tax_amount
   round_off                       # signed, e.g. "-0.48"
   total, grand_total              # same value (rupee-rounded for INR)
-  amount_in_words                 # "Rupees One Thousand Two Hundred Five Only" (INR only)
+  amount_in_words                 # "Rupees One Thousand Two Hundred Five Only" (INR only; "" when compact)
   amount_paid, amount_due
   payments: [{ method, amount, reference }]
   fssai_line: "FSSAI Lic. No. 11223344556677" | ""
-  legend: composition legend | "Prices are inclusive of GST" (prices_include_tax) | ""
-  footer
+  legend: composition legend | "Prices are inclusive of GST" (prices_include_tax, not compact) | ""
+  footer                          # shop's bill_footer, else "Thank you — visit again" ("" when compact)
   upi_qr: { uri, vpa, payee_name, amount } | null
   # legacy summary keys kept for the print agent: gst_total, gst_rate_percent, tax_split_halves, cgst_/sgst_rate_percent, cgst_/sgst_amount
 }
@@ -92,10 +93,40 @@ Receipt {
 
 `upi_qr` is present only when the bill is **open**, `amount_due > 0`, the currency is INR and the shop has `upi_vpa`. URI: `upi://pay?pa=<vpa>&pn=<payee>&am=<amount_due>&cu=INR&tn=<invoice number>`. Values are URL-encoded.
 
+## Compact bill (2026-10-24)
+Asked for Mazak (a quick bill printed about 40 lines): keep only what the law needs. Bills of an
+order made by the counter quick bill (`Order.is_quick_bill`, set by `POST /orders/quick-sale/`, never
+changed; table / ticket orders stay `false`) carry `layout: "compact"`, every other bill `"full"`.
+Other bills follow later.
+
+**Server** (so older print apps print shorter too): `amount_in_words` "", `place_of_supply` null
+unless inter-state or a buyer is named, no "Prices are inclusive of GST" legend (the composition
+legend stays: it is required), `footer` = the shop's own message or "" (no default thank-you).
+`reverse_charge`, `fssai_line`, `table_label` and `supplier.state_*` stay in the payload.
+
+**Renderers** (print agent ≥ 0.9.0, `ReceiptView`) on `layout == "compact"`:
+- Header: name, address, phone, GSTIN, then `FSSAI: <no>` (moved up from the footer). No `State:` line
+  (the GSTIN starts with the state code). GSTIN / FSSAI print only when set in Shop profile.
+- Title + TOKEN. Pre-bill: date and order number on one row. Paid: `Invoice No` / `Bill No` + `Date`.
+  No table, no "Payment pending".
+- Items: no 58 mm heading and no rule under the heading (80 mm keeps its column heading);
+  `3 x 160.00` only when the quantity is not 1; SAC only when the buyer has a GSTIN (a B2C bill
+  needs none below ₹5 crore turnover); `GST 18%` under a line only when rates are mixed.
+- Money: `Subtotal` only with a discount / complimentary / service charge / packing row;
+  `Taxable value` (taxed bills only); `CGST 2.5%` / `SGST 2.5%` (or `IGST 5%`) rows, `… on 747.62`
+  when there are several rates. No tax table, no Total GST, no amount in words.
+- Paid rows with no rule above; `Balance due` only after a part payment (an unpaid pre-bill's
+  balance is the grand total).
+- UPI: `Scan to pay`, QR, `UPI ID` (no amount and "No QR?" lines).
+- Footer: the composition legend and the shop's message, each only when present. No reverse
+  charge line (user's choice 2026-10-24; it is always "No" for B2C), no FSSAI line (in the header).
+
+58 mm pre-bill, 3 items with 5 % GST inside the prices: 19 printed lines (40 before).
+
 ## UI
 - POS `/pos/receipt/[invoiceId]` → `components/pos/ReceiptView.tsx`, styles `styles/receipt.css`.
 - Paper width comes from the payload's `paper_mm` (58 | 80; the branch Bills printer's paper set by superadmin, else the shop's browser-bill paper, print-jobs.md § Paper width) and sets `@page size`. No toggle: the shop doesn't choose the paper (2026-10-24; the per-device 58 / 80 toggle and `localStorage meelmate.receipt.paper` are gone).
-- Shows: DUPLICATE/VOID banner, supplier block, title, bill no/date/table/place of supply, buyer block, lines with SAC + GST %, discount, voluntary service charge, taxable value, per-rate GST table (CGST/SGST, or IGST when inter-state), round off, grand total, amount in words, payments/balance, UPI QR, composition legend, reverse-charge line, FSSAI line, footer.
+- `layout: "compact"` → the § Compact bill layout (GST as rows, no table). Else it shows: DUPLICATE/VOID banner, supplier block, title, bill no/date/table/place of supply, buyer block, lines with SAC + GST %, discount, voluntary service charge, taxable value, per-rate GST table (CGST/SGST, or IGST when inter-state), round off, grand total, amount in words, payments/balance, UPI QR, composition legend, reverse-charge line, FSSAI line, footer.
 - The UPI QR is an SVG from `lib/qr.ts`. This is a dependency-free encoder: byte mode, ECC M, versions 1–10. It was verified with Chrome's BarcodeDetector across all versions and masks.
 - Money uses `Intl.NumberFormat('en-IN', { style: 'currency', currency })`. No hardcoded symbol.
 
@@ -108,4 +139,6 @@ TOTAL, words, payments, UPI QR (native ESC/POS `GS ( k`, with the VPA as text fa
 legend, reverse charge, FSSAI, footer. Payloads without the new keys print the legacy layout.
 Agent 0.5.0 also prints item adjustments under the line, "Item discounts" / "Complimentary"
 totals rows and the `COMPLIMENTARY - NO CHARGE` banner (line-discounts.md), and a double-size
-`TOKEN 23` under the document title for takeaway bills (takeaway-tokens.md).
+`TOKEN 23` under the document title for takeaway bills (takeaway-tokens.md). Agent 0.9.0 prints
+the § Compact bill layout when `layout == "compact"`; older agents print the full layout of the
+trimmed payload.

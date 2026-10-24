@@ -193,6 +193,13 @@ Superadmin sets copies per print kind for a shop (print-jobs.md § Copies); the 
   - The test page prints `Paper 80mm - 48 columns` and a rule exactly that wide (it wraps or stops
     short when the setting does not match the roll).
 
+## Compact bill (agent 0.9.0, 2026-10-24)
+
+`build_bill` prints the short layout of `receipt.md` § Compact bill when the BILL payload has
+`layout: "compact"` (quick-bill orders). No new job kind or config. An older app prints the full
+layout of the server-trimmed payload (no words, no intra-state place of supply, no inclusive legend,
+no default footer). Fixtures `bill_compact_prebill` / `bill_compact` (tests `CompactBillTests`).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS

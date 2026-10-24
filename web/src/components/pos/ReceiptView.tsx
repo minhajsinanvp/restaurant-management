@@ -42,6 +42,25 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
   const packing = invoicePacking(r);
   const roundOff = Number(r.round_off || 0);
   const token = shownToken(r);
+  // receipt.md § Compact bill (quick-bill orders): only the lines the law needs.
+  const compact = r.layout === "compact";
+  const adjusted = itemDiscount > 0 || noCharge > 0 || discount > 0 || r.service_charge.applied || hasPacking(packing);
+  const taxed = !isBos && r.tax_summary.length > 0;
+  const manyRates = r.tax_summary.length > 1;
+  const mixedRates = new Set(r.lines.map((ln) => ln.tax_rate ?? "")).size > 1;
+  const showSac = !compact || Boolean(r.buyer?.gstin); // B2C compact bills need no SAC
+  const fssaiInHead = compact && Boolean(r.supplier.fssai_license);
+  const showRc = !isBos && !compact;
+  const lineSub = (ln: Receipt["lines"][number]) =>
+    compact
+      ? [
+          showSac && ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : "",
+          mixedRates && ln.tax_rate != null ? `GST ${pct(ln.tax_rate)}%` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : `${ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : ""}${ln.tax_rate != null ? ` · GST ${pct(ln.tax_rate)}%` : ""}`;
+  const on = (taxable: string) => (manyRates ? ` on ${formatAmount(taxable)}` : "");
 
   return (
     <article className={`rcpt rcpt-${paper}`} aria-label={r.is_provisional ? r.document_title : `${r.document_title} ${r.invoice_number}`}>
@@ -57,13 +76,14 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
         {r.supplier.address_lines.map((ln) => (
           <p key={ln}>{ln}</p>
         ))}
-        {r.supplier.state_name ? (
+        {r.supplier.state_name && !compact ? (
           <p>
             State: {r.supplier.state_name} ({r.supplier.state_code})
           </p>
         ) : null}
         {r.supplier.phone ? <p>Ph: {r.supplier.phone}</p> : null}
         {r.supplier.gstin ? <p className="rcpt-strong">GSTIN: {r.supplier.gstin}</p> : null}
+        {fssaiInHead ? <p>FSSAI: {r.supplier.fssai_license}</p> : null}
       </header>
 
       {/* Takeaway token (takeaway-tokens.md): the guest keeps the bill to collect the order. */}
@@ -77,21 +97,23 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
       {r.is_no_charge ? <div className="rcpt-nc">COMPLIMENTARY — NO CHARGE</div> : null}
 
       <dl className="rcpt-meta">
-        <div>
-          <dt>Bill No</dt>
-          <dd>{r.is_provisional ? "Draft (numbered at payment)" : r.invoice_number}</dd>
-        </div>
+        {compact && r.is_provisional ? null : (
+          <div>
+            <dt>Bill No</dt>
+            <dd>{r.is_provisional ? "Draft (numbered at payment)" : r.invoice_number}</dd>
+          </div>
+        )}
         <div>
           <dt>Date</dt>
           <dd>{r.issued_at_local}</dd>
         </div>
-        {r.table_label ? (
+        {r.table_label && !compact ? (
           <div>
             <dt>Table</dt>
             <dd>{r.table_label}</dd>
           </div>
         ) : null}
-        {r.order_number ? (
+        {r.order_number && (!compact || r.is_provisional) ? (
           <div>
             <dt>Order</dt>
             <dd>{r.order_number}</dd>
@@ -105,7 +127,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
             </dd>
           </div>
         ) : null}
-        {r.status === "open" ? (
+        {r.status === "open" && !compact ? (
           <div>
             <dt>Status</dt>
             <dd>Payment pending</dd>
@@ -145,10 +167,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
                       {isPricedModifier(m.price) ? <span className="rcpt-mod-price"> {money(m.price)}</span> : null}
                     </div>
                   ))}
-                  <div className="rcpt-sub">
-                    {ln.hsn_sac_code ? `SAC ${ln.hsn_sac_code}` : ""}
-                    {ln.tax_rate != null ? ` · GST ${pct(ln.tax_rate)}%` : ""}
-                  </div>
+                  {!compact || lineSub(ln) ? <div className="rcpt-sub">{lineSub(ln)}</div> : null}
                 </td>
                 <td>{qty(ln.quantity)}</td>
                 <td>{formatAmount(ln.unit_price)}</td>
@@ -167,10 +186,12 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
       </table>
 
       <div className="rcpt-totals">
-        <div>
-          <span>{inclusive ? "Sub total (incl. GST)" : "Sub total"}</span>
-          <span>{money(r.subtotal)}</span>
-        </div>
+        {!compact || adjusted ? (
+          <div>
+            <span>{inclusive ? "Sub total (incl. GST)" : "Sub total"}</span>
+            <span>{money(r.subtotal)}</span>
+          </div>
+        ) : null}
         {itemDiscount > 0 ? (
           <div>
             <span>Item discounts</span>
@@ -205,15 +226,43 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
             <span>{money(packing)}</span>
           </div>
         ) : null}
-        {!isBos ? (
+        {!isBos && (!compact || taxed) ? (
           <div>
             <span>Taxable value</span>
             <span>{money(r.taxable_value)}</span>
           </div>
         ) : null}
+        {/* Compact: "CGST 2.5%  18.69" rows instead of the GST table, no Total GST row. */}
+        {compact && taxed
+          ? r.tax_summary.map((row) =>
+              showIgst ? (
+                <div key={row.rate}>
+                  <span>
+                    IGST {pct(row.igst_rate || row.rate)}%{on(row.taxable_value)}
+                  </span>
+                  <span>{money(row.igst_amount)}</span>
+                </div>
+              ) : (
+                <Fragment key={row.rate}>
+                  <div>
+                    <span>
+                      CGST {pct(row.cgst_rate)}%{on(row.taxable_value)}
+                    </span>
+                    <span>{money(row.cgst_amount)}</span>
+                  </div>
+                  <div>
+                    <span>
+                      SGST {pct(row.sgst_rate)}%{on(row.taxable_value)}
+                    </span>
+                    <span>{money(row.sgst_amount)}</span>
+                  </div>
+                </Fragment>
+              ),
+            )
+          : null}
       </div>
 
-      {!isBos && r.tax_summary.length > 0 ? (
+      {!compact && !isBos && r.tax_summary.length > 0 ? (
         <table className="rcpt-tax" aria-label="GST summary">
           <thead>
             <tr>
@@ -269,7 +318,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
       ) : null}
 
       <div className="rcpt-totals">
-        {!isBos && Number(r.tax_amount) > 0 ? (
+        {!compact && !isBos && Number(r.tax_amount) > 0 ? (
           <div>
             <span>{inclusive ? "GST included" : "Total GST"}</span>
             <span>{money(r.tax_amount)}</span>
@@ -289,7 +338,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
           <span>{money(r.grand_total)}</span>
         </div>
       </div>
-      {r.amount_in_words ? <p className="rcpt-words">{r.amount_in_words}</p> : null}
+      {r.amount_in_words && !compact ? <p className="rcpt-words">{r.amount_in_words}</p> : null}
 
       {r.payments.length > 0 ? (
         <div className="rcpt-pays">
@@ -323,12 +372,14 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
         </section>
       ) : null}
 
-      <footer className="rcpt-foot">
-        {r.legend ? <p className="rcpt-strong">{r.legend}</p> : null}
-        {!isBos ? <p>Tax payable on reverse charge: No</p> : null}
-        {r.fssai_line ? <p>{r.fssai_line}</p> : null}
-        <p className="rcpt-thanks">{r.footer}</p>
-      </footer>
+      {r.legend || showRc || (r.fssai_line && !fssaiInHead) || r.footer ? (
+        <footer className="rcpt-foot">
+          {r.legend ? <p className="rcpt-strong">{r.legend}</p> : null}
+          {showRc ? <p>Tax payable on reverse charge: No</p> : null}
+          {r.fssai_line && !fssaiInHead ? <p>{r.fssai_line}</p> : null}
+          {r.footer ? <p className="rcpt-thanks">{r.footer}</p> : null}
+        </footer>
+      ) : null}
     </article>
   );
 }
