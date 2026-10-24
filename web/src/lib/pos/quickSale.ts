@@ -123,6 +123,15 @@ export function postQuickAdd(opts: {
   });
 }
 
+/**
+ * `POST /billing/invoices/<id>/print/` — send the bill to the shop's bill printer (print app):
+ * an open bill as a pre-bill, a closed one as its ORIGINAL. 409 `no_bill_printer` (no print app
+ * prints bills: use the receipt page) or `already_printed` (use Reprint on the receipt page).
+ */
+export function printOnBillPrinter(invoiceId: string): Promise<{ kind: "pre_bill" | "original"; print_job_id: string }> {
+  return api(`/billing/invoices/${invoiceId}/print/`, { method: "POST", body: {} });
+}
+
 export function listUnpaidBills(): Promise<UnpaidBill[]> {
   return api<UnpaidBill[]>("/billing/invoices/unpaid/");
 }

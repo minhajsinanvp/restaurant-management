@@ -31,6 +31,7 @@ urlpatterns = [
         views.receipt_print,
         name="billing-receipt-print",
     ),
+    path("invoices/<uuid:invoice_id>/print/", views.print_bill, name="billing-print"),
     path("invoices/<uuid:invoice_id>/buyer/", views.set_buyer, name="billing-set-buyer"),
     path(
         "invoices/<uuid:invoice_id>/no-charge/",

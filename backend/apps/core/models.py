@@ -61,10 +61,26 @@ class Tenant(models.Model):
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     # Hardware-ready prefs (agent later). Safe defaults; no printer required.
     print_bill_on_close = models.BooleanField(default=True)
-    # Closing a bill whose pre-bill has the same total prints the tax invoice too (shop
-    # setting, default on). Off: close skips the BILL job (quick-bill.md § Second print
-    # after a pre-bill). db_default for rolling deploys.
+    # DEPRECATED (2026-10-24): replaced by ``paid_bill_print`` (false → "skip_after_pre_bill",
+    # core 0027). Unused and gone from the API; kept so a rolling deploy's old code still
+    # reads/writes it. Drop in a later cleanup migration.
     print_bill_after_pre_bill = models.BooleanField(default=True, db_default=True)
+
+    class PaidBillPrint(models.TextChoices):
+        """When closing a bill prints it (quick-bill.md § Printing when a bill is paid)."""
+
+        ALWAYS = "always", "Print every time a bill is paid"
+        SKIP_AFTER_PRE_BILL = "skip_after_pre_bill", "Don't print again if the guest has the pre-bill"
+        ON_REQUEST = "on_request", "Print only when asked"
+
+    # Shop setting, default "always". ``print_bill_on_close`` off still prints nothing at all.
+    # db_default for rolling deploys.
+    paid_bill_print = models.CharField(
+        max_length=24,
+        choices=PaidBillPrint.choices,
+        default=PaidBillPrint.ALWAYS,
+        db_default=PaidBillPrint.ALWAYS.value,
+    )
     print_kot_on_send = models.BooleanField(default=True)
     # POS: waiters may open bills / pay / close when True (shop setting; default on).
     waiters_can_bill = models.BooleanField(default=True)

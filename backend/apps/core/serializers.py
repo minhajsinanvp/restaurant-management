@@ -32,7 +32,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "timezone",
             "currency_code",
             "print_bill_on_close",
-            "print_bill_after_pre_bill",  # quick-bill.md § Second print after a pre-bill
+            "paid_bill_print",  # quick-bill.md § Printing when a bill is paid
             "print_kot_on_send",
             "print_job_timeout_seconds",
             "waiters_can_bill",

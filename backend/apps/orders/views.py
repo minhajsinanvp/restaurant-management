@@ -853,8 +853,12 @@ def parcel(request, order_id):
 # --- quick bill (quick-bill.md) ------------------------------------------------------
 
 
-def _quick_sale_response(tenant, result_order_id, rid, *, replayed: bool):
-    """``{order: Order, invoice: Invoice | null}``; 201 for a new sale, 200 for a replay."""
+def _quick_sale_response(tenant, result_order_id, rid, *, replayed: bool,
+                         bill_print_skipped: bool = False):
+    """``{order: Order, invoice: Invoice | null}``; 201 for a new sale, 200 for a replay.
+    ``meta.bill_print_skipped``: this call's close skipped the bill print (quick-bill.md
+    § Printing when a bill is paid); always false for a ``client_uuid`` replay, ``bill`` and
+    ``hold``."""
     from apps.billing import selectors as billing_selectors
     from apps.billing.serializers import InvoiceSerializer
 
@@ -869,7 +873,7 @@ def _quick_sale_response(tenant, result_order_id, rid, *, replayed: bool):
                 "invoice": InvoiceSerializer(invoice).data if invoice is not None else None,
             },
             request_id=rid,
-            meta={"replayed": replayed},
+            meta={"replayed": replayed, "bill_print_skipped": bool(bill_print_skipped)},
         ),
         status=status.HTTP_200_OK if replayed else status.HTTP_201_CREATED,
     )
@@ -948,7 +952,10 @@ def quick_sale(request):
             error_envelope(code="order_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
-    return _quick_sale_response(tenant, result.order.id, rid, replayed=False)
+    return _quick_sale_response(
+        tenant, result.order.id, rid, replayed=False,
+        bill_print_skipped=result.bill_print_skipped,
+    )
 
 
 @api_view(["POST"])

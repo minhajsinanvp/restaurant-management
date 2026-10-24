@@ -210,3 +210,73 @@ def audit_close(request, invoice: Invoice | None) -> None:
             "discount_amount": str(invoice.discount_amount),
         },
     )
+
+
+# --- print on request (quick-bill.md § Print on request) --------------------------------
+
+PRINT_KIND_PRE_BILL = "pre_bill"
+PRINT_KIND_ORIGINAL = "original"
+
+
+class NoBillPrinter(Exception):
+    """No print app would print this bill → 409 ``no_bill_printer``."""
+
+    code = "no_bill_printer"
+
+    def __init__(self):
+        super().__init__("No printer prints bills here — use Print / Save PDF on the bill page.")
+
+
+class AlreadyPrinted(Exception):
+    """The closed bill's ORIGINAL was already issued (or is queued) → 409 ``already_printed``."""
+
+    code = "already_printed"
+
+    def __init__(self):
+        super().__init__("This bill was already printed — use Reprint (prints DUPLICATE).")
+
+
+def print_bill_on_request(*, tenant, invoice: Invoice):
+    """``POST …/print/``: send the bill to the shop's bill printer. Returns ``(kind, job)``.
+
+    Under the invoice row lock (serialised with close, the browser original claim and other
+    taps): a VOID bill raises ``InvoiceNotOpen``; no print app for it → ``NoBillPrinter``;
+    an OPEN bill → pre-bill job + the pre-bill marker; a CLOSED bill → its ORIGINAL BILL job
+    unless the original was issued (``receipt_original_issued``) or an original job is still
+    queued (``bill_original_queued``) → ``AlreadyPrinted``. Two taps never queue two
+    originals. Stale pending jobs are expired first, so a slip no app took never blocks."""
+    from django.db import transaction
+
+    from apps.billing.locking import InvoiceNotOpen, lock_invoice
+    from apps.billing.services import mark_pre_bill_printed
+    from apps.printjobs.services import (
+        bill_original_queued,
+        bill_printer_available,
+        enqueue_bill_if_enabled,
+        enqueue_pre_bill_if_enabled,
+        expire_stale_print_jobs,
+    )
+
+    if invoice.tenant_id != tenant.id:
+        raise ValueError("Invoice tenant mismatch")
+    expire_stale_print_jobs(tenant=tenant)
+    with transaction.atomic():
+        locked = lock_invoice(tenant, invoice.pk)
+        if locked.status == Invoice.Status.VOID:
+            raise InvoiceNotOpen(locked.status)
+        if not bill_printer_available(tenant, invoice=locked):
+            raise NoBillPrinter()
+        if locked.status == Invoice.Status.OPEN:
+            job = enqueue_pre_bill_if_enabled(tenant=tenant, invoice=locked)
+            if job is None:
+                raise NoBillPrinter()
+            mark_pre_bill_printed(tenant=tenant, invoice=locked)
+            return PRINT_KIND_PRE_BILL, job
+        if receipt_original_issued(locked) or bill_original_queued(
+            tenant_id=locked.tenant_id, invoice_id=locked.id
+        ):
+            raise AlreadyPrinted()
+        job = enqueue_bill_if_enabled(tenant=tenant, invoice=locked)
+        if job is None:
+            raise NoBillPrinter()
+        return PRINT_KIND_ORIGINAL, job

@@ -1392,3 +1392,16 @@ Verification: web tsc + eslint clean, vitest 641 OK (2 new shop-shape tests in `
 - Same ticket with `/tenant/me/` features stripped of `tables.floor` + `orders.kds` and KOT printing off (fetch patched in the browser tab):
   - Shows only the lines with qty / note / discount / void, Subtotal, Cash / UPI / Card, **Bill F4**, Cancel ticket, and "Back to Quick bill".
   - Bill → open bill with Discount / Service, Customer GST details, Add cash pay, Pay due · close. Discarded afterwards.
+
+## 2026-10-24 — "Print only when asked": three-way paid-bill printing + print on request
+
+Asked: with "Print the bill again when paid" off, a direct Cash still printed. By design (the switch
+only skips a **second** slip), so the user chose a third mode. Contract: `quick-bill.md` § Printing
+when a bill is paid (+ billing.md, shop-profile.md, audit.md, print-jobs.md, receipt.md).
+
+- [DECISION] `Tenant.paid_bill_print`: `always` (default) · `skip_after_pre_bill` (old switch off) · `on_request` (paying never prints; Print bill · pay later and Print pre-bill still do). Data migration core 0027 maps the old bool; the bool column stays, unused, for a rolling deploy and is out of the API. Admin → Shop profile → Bill printing: three radio cards.
+- [DECISION] `POST /billing/invoices/<id>/print/` sends the bill to the **print app**: open → pre-bill; closed → the ORIGINAL once (409 `already_printed` after it was issued or while an original job still waits; 409 `no_bill_printer` when no print app would take it). Quick bill: the Last bill strip of a skipped print says "No slip printed — tap Print…" and Print calls it, falling back to the receipt page; the printed-bill **Reprint** sends the pre-bill the same way. Quick sale `pay` now returns `meta.bill_print_skipped`.
+- [CODE_FACT] The original on request is claimed under the invoice row lock and counts queued agent originals (stale ones are failed first by the shop timeout), so two taps or a tap racing the browser claim never issue two originals (TransactionTestCase races in `test_paid_bill_print.py`).
+
+Verification: backend 885 OK (`test_paid_bill_print.py` 34, replaces `test_pre_bill_print.py`), `makemigrations --check` clean; web tsc + eslint clean, vitest OK. Local (`democafe`, port 3001): Admin shows the three choices → "Print only when asked" saved → Quick bill Tender coconut → Cash → "Paid · ₹53.00 Cash · 2627-0063 · Token 7 · No slip printed — tap Print…" → Print → 409 `no_bill_printer` (no print app here) → receipt page with "Print / Save PDF" (ORIGINAL, not DUPLICATE); setting restored to "always".
+

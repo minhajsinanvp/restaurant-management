@@ -91,10 +91,10 @@ class Invoice(TenantAwareModel):
     # Supplier legal details frozen at close (name, GSTIN, FSSAI, address, regime)
     supplier_snapshot = models.JSONField(default=dict, blank=True)
     reprint_count = models.PositiveIntegerField(default=0)
-    # Latest pre-bill of this bill (quick-bill.md § Second print after a pre-bill): when it
+    # Latest pre-bill of this bill (quick-bill.md § Printing when a bill is paid): when it
     # was printed and the bill total it showed. Set together, only while the bill is open
     # (``services.mark_pre_bill_printed``). Close skips the tax-invoice print when the shop's
-    # ``print_bill_after_pre_bill`` is off and ``pre_bill_total`` equals the total at close.
+    # ``paid_bill_print`` is "skip_after_pre_bill" and ``pre_bill_total`` equals the total.
     pre_bill_printed_at = models.DateTimeField(null=True, blank=True)
     pre_bill_total = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True

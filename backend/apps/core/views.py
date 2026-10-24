@@ -96,7 +96,7 @@ def tenant_settings(request):
     profile_data = {k: body[k] for k in TENANT_PROFILE_FIELDS if k in body}
     # Plain boolean shop switches (shop-profile.md; packing-charge.md; takeaway-tokens.md).
     flags = {k: body[k] for k in _SETTINGS_FLAGS if k in body}
-    numbers = {k: body[k] for k in _SETTINGS_NUMBERS if k in body}
+    numbers = {k: body[k] for k in _SETTINGS_VALUES if k in body}
     has_page = "public_page" in body
     if not flags and not numbers and not profile_data and not has_page:
         return Response(
@@ -104,7 +104,7 @@ def tenant_settings(request):
                 code="validation_error",
                 message=(
                     "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
-                    "tokens_enabled, token_max, print_bill_after_pre_bill, public_page "
+                    "tokens_enabled, token_max, paid_bill_print, public_page "
                     "and/or shop profile fields"
                 ),
                 request_id=rid,
@@ -124,7 +124,7 @@ def tenant_settings(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
     for key, raw in list(numbers.items()):
-        value, message = _SETTINGS_NUMBERS[key](raw)
+        value, message = _SETTINGS_VALUES[key](raw)
         if message:
             return Response(
                 error_envelope(
@@ -221,7 +221,6 @@ def tenant_settings(request):
 # Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
 _SETTINGS_FLAGS = (
     "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled",
-    "print_bill_after_pre_bill",
 )
 
 
@@ -245,13 +244,24 @@ def _clean_token_max(value) -> tuple[int | None, str]:
     return value, ""
 
 
-# Number shop settings PATCHed on /tenant/settings/: key → cleaner returning
+def _clean_paid_bill_print(value) -> tuple[str | None, str]:
+    """``paid_bill_print`` (quick-bill.md § Printing when a bill is paid): one of the
+    ``Tenant.PaidBillPrint`` values, exactly."""
+    from apps.core.models import Tenant
+
+    choices = Tenant.PaidBillPrint.values
+    if isinstance(value, str) and value in choices:
+        return value, ""
+    return None, f"paid_bill_print must be one of: {', '.join(choices)}"
+
+
+# Number / choice shop settings PATCHed on /tenant/settings/: key → cleaner returning
 # ``(value, error message)``. Audited with the flags.
-_SETTINGS_NUMBERS = {"token_max": _clean_token_max}
+_SETTINGS_VALUES = {"token_max": _clean_token_max, "paid_bill_print": _clean_paid_bill_print}
 
 
 def _setting_str(value) -> str:
-    """Audit before/after value: "True"/"False" for switches, the number otherwise."""
+    """Audit before/after value: "True"/"False" for switches, the number / choice otherwise."""
     return str(bool(value)) if isinstance(value, bool) else str(value)
 
 
@@ -272,9 +282,9 @@ def _settings_payload(tenant) -> dict:
         # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),
-        # quick-bill.md § Second print after a pre-bill: print the tax invoice at close even
-        # when the guest already has a pre-bill for the same total.
-        "print_bill_after_pre_bill": bool(tenant.print_bill_after_pre_bill),
+        # quick-bill.md § Printing when a bill is paid: "always" | "skip_after_pre_bill" |
+        # "on_request" (whether closing a bill prints it).
+        "paid_bill_print": tenant.paid_bill_print,
         **tenant_profile_dict(tenant),
         # shop-page.md: public landing page at {slug}.meelmate.in/ (defaults filled).
         "public_page": page_settings(tenant),

@@ -347,7 +347,7 @@ def close(request, invoice_id):
         envelope(
             data=InvoiceSerializer(inv).data,
             request_id=rid,
-            # quick-bill.md § Second print after a pre-bill: true when this close did not
+            # quick-bill.md § Printing when a bill is paid: true when this close did not
             # print the tax invoice because the guest holds a same-total pre-bill.
             meta={"bill_print_skipped": bool(getattr(closed, "bill_print_skipped", False))},
         )
@@ -557,10 +557,51 @@ def receipt_print(request, invoice_id):
     if inv.status == inv.Status.CLOSED and not claimed:
         data["is_duplicate"] = True
     if inv.status == inv.Status.OPEN:
-        # Browser pre-bill (quick-bill.md § Second print after a pre-bill). Targeted UPDATE
+        # Browser pre-bill (quick-bill.md § Printing when a bill is paid). Targeted UPDATE
         # on status=open: a bill closed meanwhile is left untouched.
         mark_pre_bill_printed(tenant=tenant, invoice=inv)
     return Response(envelope(data=data, request_id=rid, meta={"claimed": claimed}))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(read=Cap.BILLING_READ, write=Cap.BILLING_READ)])
+@idempotent
+def print_bill(request, invoice_id):
+    """Send the bill to the shop's bill printer (quick-bill.md § Print on request). Open bill
+    → pre-bill job (+ marker); closed bill → its ORIGINAL job, once. Same rights as
+    ``…/receipt/print/``. 409 ``no_bill_printer`` / ``already_printed`` / ``invoice_void``."""
+    from apps.billing.controls import AlreadyPrinted, NoBillPrinter, print_bill_on_request
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        kind, job = print_bill_on_request(tenant=tenant, invoice=inv)
+    except (NoBillPrinter, AlreadyPrinted) as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except InvoiceNotOpen as exc:
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data={"kind": kind, "print_job_id": str(job.id)}, request_id=rid)
+    )
 
 
 @api_view(["POST"])

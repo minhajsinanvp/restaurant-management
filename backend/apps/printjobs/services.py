@@ -246,6 +246,35 @@ def managed_skip(tenant: Tenant, branch_id, station: PrintStation | None) -> boo
     return branch_routing_managed(tenant, branch_id) and not station_has_printer(station)
 
 
+def bill_printer_available(tenant: Tenant, *, invoice: Invoice) -> bool:
+    """``POST …/print/`` (quick-bill.md § Print on request): would a BILL job for this bill
+    reach a print app? No when bill printing is off; managed routing → the branch's Bills
+    station has a printer; unmanaged → the shop has at least one print app that prints
+    (any can take unrouted or unserved jobs). Never queue a job nobody will ever claim."""
+    if not getattr(tenant, "print_bill_on_close", True):
+        return False
+    branch_id = _branch_id(tenant, invoice=invoice)
+    if branch_routing_managed(tenant, branch_id):
+        return station_has_printer(receipt_station(tenant, branch_id))
+    return PrintAgent.objects.for_tenant(tenant).filter(prints_nothing=False).exists()
+
+
+def bill_original_queued(*, tenant_id, invoice_id) -> bool:
+    """A pending (not yet timed out: run ``expire_stale_print_jobs`` first) ORIGINAL BILL job
+    of this bill — a print app is about to print it. ``POST …/print/`` counts it as issued;
+    the browser claim does not (it demotes it, receipt.md)."""
+    jobs = PrintJob.objects.filter(
+        tenant_id=tenant_id,
+        invoice_id=invoice_id,
+        kind=PrintJob.Kind.BILL,
+        status=PrintJob.Status.PENDING,
+    ).only("payload")
+    return any(
+        _is_original_payload(job.payload) and not _is_pre_bill_payload(job.payload)
+        for job in jobs
+    )
+
+
 # --- paper width (superadmin, print-jobs.md § Paper width) ----------------------
 
 # Browser printing when neither a Bills printer nor the shop says otherwise (the old toggle's

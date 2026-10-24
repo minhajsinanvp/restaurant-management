@@ -660,7 +660,7 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
 
 ## Triggers
 
-- Invoice close / reprint → BILL if `print_bill_on_close` (close skips it when `print_bill_after_pre_bill` is false and the bill's pre-bill has the same total — quick-bill.md § Second print after a pre-bill)
+- Invoice close / reprint → BILL if `print_bill_on_close` (close skips it per the shop's `paid_bill_print` — quick-bill.md § Printing when a bill is paid); `POST /billing/invoices/<id>/print/` → BILL (original or pre-bill) on request
 - Quick bill "Print bill" (open bill) → BILL pre-bill if `print_bill_on_close` (order-linked, never the original)
 - Credit note issue / reprint → CREDIT_NOTE if `print_bill_on_close`
 - Day close (Z) → Z_REPORT if `print_bill_on_close`

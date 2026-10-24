@@ -3900,6 +3900,13 @@ button {
   box-shadow: 0 0 0 4px rgba(184, 137, 42, 0.25);
 }
 
+.qr-print-note {
+  margin: 0 0 -0.35rem;
+  color: var(--mint);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
 /* Print bill · Cash · UPI: three equal tiles, so printing is never the small button. */
 .qr-tiles {
   display: grid;

@@ -157,7 +157,7 @@ class QuickAddTests(QuickAddFixture, TestCase):
         self.assertEqual(invoice["total"], "109.00")
 
     def test_print_pre_bill_false_prints_nothing_and_paying_prints_the_tax_invoice(self):
-        self.set_flags(print_bill_after_pre_bill=False)
+        self.set_flags(paid_bill_print="skip_after_pre_bill")
         order_id, inv = self.printed_bill()
         self.assertEqual(inv.pre_bill_total, D("67.00"))
         invoice = self.quick_add(order_id, print_pre_bill=False).data["data"]["invoice"]
@@ -171,7 +171,7 @@ class QuickAddTests(QuickAddFixture, TestCase):
         self.assertFalse(tax_job.payload["is_duplicate"])
 
     def test_updated_pre_bill_then_settle_skips_the_second_print_when_asked(self):
-        self.set_flags(print_bill_after_pre_bill=False)
+        self.set_flags(paid_bill_print="skip_after_pre_bill")
         order_id, inv = self.printed_bill()
         invoice = self.quick_add(order_id).data["data"]["invoice"]
         res = self.settle(inv.id, {"method": "cash", "expected_due": invoice["amount_due"]})

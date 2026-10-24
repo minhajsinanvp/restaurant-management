@@ -64,6 +64,9 @@ class QuickSaleBillingError(ValueError):
 class QuickSaleResult:
     order: Order
     invoice_id: UUID | None
+    # ``pay``: close skipped the BILL print per the shop's ``paid_bill_print``
+    # (quick-bill.md § Printing when a bill is paid).
+    bill_print_skipped: bool = False
 
 
 def kitchen_in_use(tenant: Tenant) -> bool:
@@ -214,12 +217,16 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
         from apps.printjobs.services import enqueue_pre_bill_if_enabled
 
         if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
-            # quick-bill.md § Second print after a pre-bill: the guest holds this total.
+            # quick-bill.md § Printing when a bill is paid: the guest holds this total.
             mark_pre_bill_printed(tenant=tenant, invoice=invoice)
         return QuickSaleResult(order=order, invoice_id=invoice.id)
 
     closed = _pay_and_close(request, tenant=tenant, invoice=invoice, data=data)
-    return QuickSaleResult(order=order, invoice_id=closed.id)
+    return QuickSaleResult(
+        order=order,
+        invoice_id=closed.id,
+        bill_print_skipped=bool(getattr(closed, "bill_print_skipped", False)),
+    )
 
 
 # --- add items to a printed bill (quick-bill.md § Add items to a printed bill) ----------

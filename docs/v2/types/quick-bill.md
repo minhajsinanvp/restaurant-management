@@ -114,7 +114,7 @@ UnpaidBill {
   currency_code: string
   created_at: datetime
   taken_by: StaffRef | null   # staff-sales.md
-  pre_bill_printed_at: datetime | null   # § Second print after a pre-bill
+  pre_bill_printed_at: datetime | null   # § Printing when a bill is paid
 }
 ```
 
@@ -214,8 +214,8 @@ it was a row above the menu and bill and cost them ~90 px of height) that opens 
 (`GET /billing/invoices/unpaid/`, every 8 s
 while visible) with label · token · amount due · age, newest first (the customer at the counter
 most likely got their bill a moment ago; day close still lists every open bill). Tap one → pay sheet with Cash / UPI / Card
-and cash given → `POST …/settle/` → the tax invoice prints (unless § Second print after a
-pre-bill skips it). **View** opens the receipt page (browser print of the pre-bill).
+and cash given → `POST …/settle/` → the tax invoice prints (unless § Printing when a bill is paid
+skips it). **View** opens the receipt page (browser print of the pre-bill).
 
 **Open as ticket**: `action: "hold"`, then opens `/pos/ticket/<id>`.
 
@@ -227,42 +227,84 @@ after sync". The job counts as a money job in the queue (offline.md).
 **409 `total_changed`** → the shown total becomes `details.total`, with "Total is now ₹X —
 tap again".
 
-## Second print after a pre-bill (2026-10-24)
+## Printing when a bill is paid (2026-10-24)
 
-Shop setting `Tenant.print_bill_after_pre_bill: bool` — default **true** (`db_default` true);
-`GET` / `PATCH /tenant/settings/` (owner/manager, `Cap.SHOP_SETTINGS_WRITE`), audited
-`tenant.settings.update` like the other switches. Admin → Shop profile: **Print the bill again
-when paid** ("after a pre-bill").
+Shop setting `Tenant.paid_bill_print: "always" | "skip_after_pre_bill" | "on_request"` — default
+**"always"** (`db_default`); `GET` / `PATCH /tenant/settings/` (owner/manager,
+`Cap.SHOP_SETTINGS_WRITE`), audited `tenant.settings.update`. PATCH any other value → 400
+`validation_error` `details.paid_bill_print`. Admin → Shop profile → **Bill printing**, three choices:
 
-- **true** (as before): paying a bill that had a pre-bill also prints the tax invoice (two slips).
-- **false**: when the guest already has a pre-bill **for the same total**, closing the bill does
-  not send the tax invoice to the printer. Payment, drawer kick, fiscal number, stock and audits
-  are unchanged. The tax invoice's ORIGINAL is still unissued, so the first **Print** from the
-  receipt page prints it as the original (receipt.md). Asked 2026-10-24 (Mazak): "print bill,
-  then no print on cash".
+- **"always"** — "Print every time a bill is paid" (as before): closing a bill prints it.
+- **"skip_after_pre_bill"** — "Don't print again if the guest has the pre-bill": closing skips
+  the BILL job when the bill's pre-bill has the **same total** (below). Asked 2026-10-24 (Mazak):
+  "print bill, then no print on cash".
+- **"on_request"** — "Print only when asked": closing **never** sends the bill to the printer, with
+  or without a pre-bill (counters where most guests don't take a slip). Asked 2026-10-24: a direct
+  Cash still printed with the second-print switch off. **Print bill · pay later** and
+  **Print pre-bill** still print (the cashier asked for them).
+
+Payment, drawer kick, fiscal number, stock and audits never change. A skipped bill's ORIGINAL is
+still unissued, so the first print on request is the ORIGINAL (receipt.md). Bill printing off
+(`print_bill_on_close` false) → nothing prints whatever the setting.
+
+Replaces the boolean `print_bill_after_pre_bill` of earlier the same day (true → "always", false →
+"skip_after_pre_bill", data migration). The column stays in the DB, unused, until a later cleanup;
+it is gone from the API.
 
 **Pre-bill marker** on the bill: `Invoice.pre_bill_printed_at: datetime | null` and
 `Invoice.pre_bill_total: decimal | null`, set together (the latest pre-bill wins), only while the
 bill is **open**, when:
 - quick sale `action: "bill"` queued a pre-bill job (`enqueue_pre_bill_if_enabled` returned a job);
 - `POST /billing/invoices/<id>/receipt/print/` is called on an open bill (browser pre-bill: the
-  ticket's **Print pre-bill**, Quick bill **Reprint** / **View** — the receipt page now calls it
-  before `window.print()` for open bills too; offline it still prints).
+  ticket's **Print pre-bill**, Quick bill **View** — the receipt page calls it before
+  `window.print()` for open bills too; offline it still prints);
+- `POST /billing/invoices/<id>/print/` (below) queued a pre-bill job.
 
-**Close** (`billing.services.close_invoice`, so `…/close/`, `…/settle/` and quick sale `pay`):
-skip the BILL job when `print_bill_after_pre_bill` is false **and** `pre_bill_total` equals the
-bill's total at close. A bill whose total changed after its pre-bill (items, discount, service
-charge) prints as usual. Bill printing off (`print_bill_on_close` false) → nothing prints, as before.
+**Close** (`billing.services.close_invoice`, so `…/close/`, `…/settle/` and quick sale `pay`)
+skips the BILL job per the setting. **Responses:** `POST …/close/`, `POST …/settle/` **and quick
+sale `pay`** carry `meta.bill_print_skipped: bool` (true only when the setting skipped the print in
+this call and bill printing is on; an already-closed bill → false; an `Idempotency-Key` repeat
+returns the stored first answer). Quick sale sends it on every answer: `meta { replayed,
+bill_print_skipped }`, false for `bill` / `hold` and for a `client_uuid` replay. `Invoice` and `UnpaidBill` add read-only `pre_bill_printed_at`;
+`pre_bill_total` is stored only.
 
-**Responses.** `POST …/close/` and `POST …/settle/` add `meta.bill_print_skipped: bool` (true
-only when this rule skipped the print in this call; an already-closed bill → false; a repeat
-with the same `Idempotency-Key` returns the stored first answer). `Invoice` and `UnpaidBill`
-add read-only `pre_bill_printed_at`; `pre_bill_total` is stored only (not in the API).
-Quick sale `pay` never skips (the bill is made and closed in the same call, no pre-bill).
+### Print on request — `POST /api/v1/billing/invoices/<id>/print/`
 
-**POS.** Quick bill: when `meta.bill_print_skipped`, the Last bill strip says "Not printed again —
-the guest has the pre-bill" and keeps **Print**. Ticket: unchanged (it opens the receipt page
-after close, where **Print** issues the original).
+Sends the bill to the shop's **bill printer** (print agent), for shops that print through the
+print app (the browser receipt page stays for shops without one). Body `{}`. Same rights as
+`…/receipt/print/` (any role that can read bills). Another shop's bill → 404. Optional
+`Idempotency-Key` (a repeat returns the stored answer, same `print_job_id`).
+
+- `print_bill_on_close` false, or no Bills printer for the bill's branch (managed routing: the
+  Bills station has no print app), or — without the printer map — the shop has no print app
+  that prints (none set up, or all "prints nothing") → 409 `no_bill_printer` "No printer prints
+  bills here — use Print / Save PDF on the bill page." A job is never queued that no app would
+  take.
+- **Open** bill → pre-bill job (`enqueue_pre_bill_if_enabled`) + the pre-bill marker →
+  `200 { kind: "pre_bill", print_job_id }`.
+- **Closed** bill whose original is not issued yet → the ORIGINAL BILL job (`enqueue_bill_if_enabled`;
+  the agent job counts as issued, receipt.md) → `200 { kind: "original", print_job_id }`.
+- Closed bill whose original was already issued → 409 `already_printed` "This bill was already
+  printed — use Reprint (prints DUPLICATE)." (reprints keep their PIN rule, `…/reprint/`).
+  Here "issued" is receipt.md's rule **plus** an original BILL job still queued (`pending`, not
+  timed out — the print app is about to print it, e.g. the job an "always" close just queued).
+  Pending jobs past the shop's print timeout are failed first (`expire_stale_print_jobs`), so a
+  slip no app took never blocks the next Print. The browser claim (`…/receipt/print/`) keeps
+  receipt.md's rule: it may still claim the original while that job is pending and demotes the
+  job to DUPLICATE (exactly one original either way).
+- Void bill → 409 `invoice_void` (`conflict_response`, `details.invoice_status`). Checked first,
+  then `no_bill_printer`, then `already_printed`.
+- The original claim runs under the invoice row lock, so two taps never issue two originals.
+
+**POS.**
+- Quick bill Last bill strip: when `meta.bill_print_skipped` (settle **or** pay), it says "No slip
+  printed — tap Print if the guest wants the bill" and its **Print** sends the bill to the printer
+  (`POST …/print/`); on 409 `no_bill_printer` it opens the receipt page (browser print), on
+  `already_printed` it opens the receipt page (Reprint). The same Print on a normal paid bill
+  (already printed) opens the receipt page as before.
+- Quick bill printed-bill panel **Reprint**: `POST …/print/` (pre-bill to the printer); on
+  `no_bill_printer` it opens the receipt page.
+- Ticket: unchanged (it opens the receipt page after close).
 
 ## Add items to a printed bill (2026-10-24)
 
@@ -307,7 +349,7 @@ One transaction (any error saves nothing):
 4. Put the new lines on the open bill: `add_invoice_line` at the order line's snapshot price,
    modifiers, `order_line_id`; packing follows the bill's `packing_applied`. Recalculate.
 5. `print_pre_bill` → `enqueue_pre_bill_if_enabled` and the pre-bill marker
-   (§ Second print after a pre-bill) with the **new** total. `false` → nothing prints, and the
+   (§ Printing when a bill is paid) with the **new** total. `false` → nothing prints, and the
    old marker no longer matches the total, so paying prints the tax invoice.
 6. Audit `invoice.add_items` `{ order_id, line_ids, total_before, total_after }`.
 

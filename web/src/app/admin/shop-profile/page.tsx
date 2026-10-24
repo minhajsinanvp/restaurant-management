@@ -12,6 +12,7 @@ import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { isManagerRole } from "@/lib/roles";
 import {
   MISSING_LABELS,
+  PAID_BILL_PRINT_CHOICES,
   fieldErrorsFrom,
   fssaiError,
   gstinError,
@@ -19,6 +20,7 @@ import {
   pincodeError,
   unregisteredGstinError,
   upiVpaError,
+  type PaidBillPrint,
   type ShopProfileField,
   type ShopSettings,
 } from "@/lib/shopProfile";
@@ -66,7 +68,7 @@ export default function ShopProfilePage() {
   const [packingBusy, setPackingBusy] = useState(false);
   const [packingNote, setPackingNote] = useState<string | null>(null);
   const [packingError, setPackingError] = useState<string | null>(null);
-  // "Print the bill again when paid" (quick-bill.md § Second print after a pre-bill), same pattern.
+  // "Bill printing" choice (quick-bill.md § Printing when a bill is paid), saves on its own.
   const [preBillBusy, setPreBillBusy] = useState(false);
   const [preBillNote, setPreBillNote] = useState<string | null>(null);
   const [preBillError, setPreBillError] = useState<string | null>(null);
@@ -198,26 +200,19 @@ export default function ShopProfilePage() {
     }
   }
 
-  async function togglePreBillReprint() {
-    if (!settings || preBillBusy) return;
-    const next = !settings.print_bill_after_pre_bill;
+  async function savePaidBillPrint(next: PaidBillPrint) {
+    if (!settings || preBillBusy || settings.paid_bill_print === next) return;
     setPreBillBusy(true);
     setPreBillError(null);
     setPreBillNote(null);
     try {
       const data = await api<ShopSettings>("/tenant/settings/", {
         method: "PATCH",
-        body: { print_bill_after_pre_bill: next },
+        body: { paid_bill_print: next },
       });
-      // Only the flag: unsaved edits in the profile form above stay as typed.
-      setSettings((prev) =>
-        prev ? { ...prev, print_bill_after_pre_bill: data.print_bill_after_pre_bill } : data,
-      );
-      setPreBillNote(
-        data.print_bill_after_pre_bill
-          ? "On — paying a pre-billed bill prints the tax invoice too."
-          : "Off — when the guest already has the pre-bill, paying doesn’t print again.",
-      );
+      // Only this choice: unsaved edits in the profile form above stay as typed.
+      setSettings((prev) => (prev ? { ...prev, paid_bill_print: data.paid_bill_print } : data));
+      setPreBillNote("Saved — applies to the next bill paid.");
     } catch (err) {
       setPreBillError(err instanceof ApiError ? err.message : "Could not save — check your connection");
     } finally {
@@ -467,27 +462,28 @@ export default function ShopProfilePage() {
         </section>
       ) : null}
 
-      {/* Second print after a pre-bill (quick-bill.md); hidden on an older API without the setting. */}
-      {settings && typeof settings.print_bill_after_pre_bill === "boolean" ? (
+      {/* Printing when a bill is paid (quick-bill.md); hidden on an older API without the setting. */}
+      {settings?.paid_bill_print ? (
         <section className="panel sp-packing" aria-labelledby="sp-prebill-title">
           <h2 id="sp-prebill-title">Bill printing</h2>
-          <label className={`sp-toggle${settings.print_bill_after_pre_bill ? " is-on" : ""}`}>
-            <input
-              type="checkbox"
-              checked={settings.print_bill_after_pre_bill}
-              disabled={!canEdit || preBillBusy}
-              onChange={() => void togglePreBillReprint()}
-              aria-describedby="sp-prebill-hint"
-            />
-            <span>
-              <strong>Print the bill again when paid</strong>
-              <span className="sp-hint" id="sp-prebill-hint">
-                For bills printed first and paid later (Print bill · pay later, Print pre-bill). On: the
-                tax invoice prints when the bill is paid. Off: nothing prints again if the guest already
-                has the pre-bill for the same total — tap Print if they want the tax invoice.
-              </span>
-            </span>
-          </label>
+          <fieldset className="sp-regimes" disabled={!canEdit || preBillBusy}>
+            <legend>When a bill is paid</legend>
+            {PAID_BILL_PRINT_CHOICES.map((c) => (
+              <label key={c.value} className={`sp-regime${settings.paid_bill_print === c.value ? " is-on" : ""}`}>
+                <input
+                  type="radio"
+                  name="paid_bill_print"
+                  value={c.value}
+                  checked={settings.paid_bill_print === c.value}
+                  onChange={() => void savePaidBillPrint(c.value)}
+                />
+                <span>
+                  <strong>{c.label}</strong>
+                  <span className="sp-hint">{c.help}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           {preBillError ? (
             <p className="sp-error" role="alert">
               {preBillError}

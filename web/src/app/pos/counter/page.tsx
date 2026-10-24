@@ -48,7 +48,14 @@ import {
   type QuickTaxContext,
   type QuickTotals,
 } from "@/lib/pos/quickBill";
-import { listUnpaidBills, postQuickAdd, postQuickSale, settleBill, type UnpaidBill } from "@/lib/pos/quickSale";
+import {
+  listUnpaidBills,
+  postQuickAdd,
+  postQuickSale,
+  printOnBillPrinter,
+  settleBill,
+  type UnpaidBill,
+} from "@/lib/pos/quickSale";
 import { clearSession } from "@/lib/pos/session";
 import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/lib/pos/types";
 import { usePosSession } from "@/lib/pos/usePosSession";
@@ -199,6 +206,8 @@ export default function QuickBillPage() {
   /** The preview's clock renders after mount only (server and device times differ). */
   const [mounted, setMounted] = useState(false);
   const [adding, setAdding] = useState<AddTarget | null>(null);
+  /** "Bill sent to the printer." after Print / Reprint on request; clears itself. */
+  const [printNote, setPrintNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
   const [pickItem, setPickItem] = useState<MenuItem | null>(null);
@@ -291,6 +300,12 @@ export default function QuickBillPage() {
     }
     void load();
   }, [load, router, session.ready, session.token]);
+
+  useEffect(() => {
+    if (!printNote) return;
+    const t = window.setTimeout(() => setPrintNote(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [printNote]);
 
   useEffect(() => {
     setMounted(true);
@@ -491,6 +506,8 @@ export default function QuickBillPage() {
         order: data?.order ?? null,
         offline: !data,
         snapshot: action === "bill" && data?.invoice ? snapshot : undefined,
+        // "Print only when asked" (quick-bill.md § Printing when a bill is paid).
+        printSkipped: "queued" in res && res.queued ? false : res.meta?.bill_print_skipped === true,
       });
       changeCart([]);
       setGiven("");
@@ -602,6 +619,25 @@ export default function QuickBillPage() {
           created_at: new Date(lastSale.snapshot.printedAt).toISOString(),
         }
       : null;
+
+  /**
+   * Print on request: the bill printer (print app) gets the pre-bill / original; a shop without
+   * one, or a bill already printed, goes to the receipt page (browser print / Reprint).
+   */
+  async function sendToPrinter(invoiceId: string, what: "bill" | "pre-bill") {
+    setError(null);
+    setPrintNote(null);
+    try {
+      await printOnBillPrinter(invoiceId);
+      setPrintNote(what === "pre-bill" ? "Pre-bill sent to the printer." : "Bill sent to the printer.");
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === "no_bill_printer" || err.code === "already_printed")) {
+        router.push(`/pos/receipt/${invoiceId}`);
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Could not print — check your connection");
+    }
+  }
 
   /** Cash / UPI / Card: add + settle in add mode, settle the printed bill, else sell the cart. */
   function pay(method: QuickPayMethod) {
@@ -1031,7 +1067,12 @@ export default function QuickBillPage() {
           <section className="panel quick-cart" id="quick-cart" aria-labelledby="quick-cart-title">
             <div className="quick-cart__body">
               {lastSale && !printedBill && !adding ? (
-                <LastSaleStrip sale={lastSale} money={money} onDismiss={() => setLastSale(null)} />
+                <LastSaleStrip
+                  sale={lastSale}
+                  money={money}
+                  onPrint={(id) => void sendToPrinter(id, "bill")}
+                  onDismiss={() => setLastSale(null)}
+                />
               ) : null}
 
               {printedBill && lastSale?.snapshot ? (
@@ -1150,6 +1191,11 @@ export default function QuickBillPage() {
                 <CashGiven total={payTotal} value={given} disabled={busy} money={money} onChange={setGiven} />
               ) : null}
 
+              {printNote ? (
+                <p className="qr-print-note" role="status">
+                  {printNote}
+                </p>
+              ) : null}
               <div className="qr-tiles">
                 {adding ? (
                   <button
@@ -1165,11 +1211,16 @@ export default function QuickBillPage() {
                     <small>updated · F4</small>
                   </button>
                 ) : printedBill ? (
-                  <Link className="qr-tile qr-tile--reprint" href={`/pos/receipt/${printedBill.id}`}>
+                  <button
+                    type="button"
+                    className="qr-tile qr-tile--reprint"
+                    disabled={busy}
+                    onClick={() => void sendToPrinter(printedBill.id, "pre-bill")}
+                  >
                     <TileIcon name="print" />
                     <span className="qr-tile__label">Reprint</span>
-                    <small>opens the bill</small>
-                  </Link>
+                    <small>pre-bill</small>
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -1332,10 +1383,13 @@ export default function QuickBillPage() {
 function LastSaleStrip({
   sale,
   money,
+  onPrint,
   onDismiss,
 }: {
   sale: LastSale;
   money: (v: string | number | null | undefined, cur?: string) => string;
+  /** Bill not printed when paid (shop setting): send it to the bill printer. */
+  onPrint: (invoiceId: string) => void;
   onDismiss: () => void;
 }) {
   const token = tokenText(sale.order);
@@ -1352,7 +1406,7 @@ function LastSaleStrip({
     const who = sale.settledTitle ? `${sale.settledTitle} paid` : "Paid";
     headline = `${who} · ${amount} ${sale.method ? METHOD_LABEL[sale.method] : ""}`;
   }
-  const note = sale.printSkipped ? "Not printed again — the guest has the pre-bill. Print if they want the tax invoice." : null;
+  const note = sale.printSkipped ? "No slip printed — tap Print if the guest wants the bill." : null;
   return (
     <div className={`quick-last${sale.offline ? " is-offline" : ""}`} role="status">
       <div className="quick-last__text">
@@ -1371,9 +1425,15 @@ function LastSaleStrip({
       </div>
       <div className="quick-last__actions">
         {sale.invoice && !sale.offline ? (
-          <Link className="btn btn-ghost" href={`/pos/receipt/${sale.invoice.id}`}>
-            {sale.action === "bill" ? "Show bill" : "Print"}
-          </Link>
+          sale.printSkipped ? (
+            <button type="button" className="btn btn-ghost" onClick={() => onPrint(sale.invoice!.id)}>
+              Print
+            </button>
+          ) : (
+            <Link className="btn btn-ghost" href={`/pos/receipt/${sale.invoice.id}`}>
+              {sale.action === "bill" ? "Show bill" : "Print"}
+            </Link>
+          )
         ) : null}
         <button type="button" className="btn btn-ghost" onClick={onDismiss} aria-label="Hide last bill">
           ✕

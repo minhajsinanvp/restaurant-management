@@ -46,7 +46,7 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
 
 `GET /api/v1/tenant/settings/` (any staff member):
 ```
-{ waiters_can_bill, packing_charge_enabled, prices_include_tax, print_bill_after_pre_bill, name, legal_name, gstin, fssai_license, tax_regime, state_code, state_name,
+{ waiters_can_bill, packing_charge_enabled, prices_include_tax, paid_bill_print, name, legal_name, gstin, fssai_license, tax_regime, state_code, state_name,
   address_line1, address_line2, city, pincode, phone, bill_footer, upi_vpa, upi_payee_name,
   currency_code, timezone,
   missing: string[],            # legal fields a valid INR bill still needs (legal_name, gstin, fssai_license, state_code, address_line1)
@@ -54,7 +54,7 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
 ```
 
 `PATCH /api/v1/tenant/settings/` (owner/manager, `Cap.SHOP_SETTINGS_WRITE`):
-- Body: any subset of the profile fields and/or `waiters_can_bill`, `packing_charge_enabled` (packing-charge.md), `prices_include_tax` (tax-profile.md § Tax-inclusive prices; new bills only), `tokens_enabled`, `token_max` (takeaway-tokens.md), `print_bill_after_pre_bill` (quick-bill.md § Second print after a pre-bill; default true).
+- Body: any subset of the profile fields and/or `waiters_can_bill`, `packing_charge_enabled` (packing-charge.md), `prices_include_tax` (tax-profile.md § Tax-inclusive prices; new bills only), `tokens_enabled`, `token_max` (takeaway-tokens.md), `paid_bill_print` ("always" | "skip_after_pre_bill" | "on_request"; quick-bill.md § Printing when a bill is paid; default "always").
 - Returns the same shape as GET.
 - 400 `validation_error` with `error.details = { field: message }`, e.g. `{ "gstin": "GSTIN check digit does not match…" }`.
 - The GSTIN's first two digits must equal `state_code`.

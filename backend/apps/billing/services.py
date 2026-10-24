@@ -597,9 +597,8 @@ def close_invoice(
     Lock the invoice row; re-check inside the lock so stock is deducted exactly once.
     Closing an already-closed bill is a no-op (``invoice.already_closed``) so offline
     replays are safe; a VOID bill raises ``InvoiceNotOpen``. The fiscal number is
-    allocated here from the gapless series (invoice-numbering.md). The BILL print is
-    skipped after a same-total pre-bill when the shop asks (``invoice.bill_print_skipped``,
-    ``skip_bill_print_after_pre_bill``).
+    allocated here from the gapless series (invoice-numbering.md). The BILL print follows
+    the shop's ``paid_bill_print`` (``invoice.bill_print_skipped``, ``skip_bill_print_at_close``).
     """
     from apps.billing.locking import assert_open, lock_invoice
 
@@ -648,12 +647,11 @@ def close_invoice(
     from apps.printjobs.services import enqueue_bill_if_enabled
     from apps.orders.services import try_finalize_order_after_invoice_close
 
-    # quick-bill.md § Second print after a pre-bill: the guest already holds a pre-bill for
-    # this total → no second slip. The ORIGINAL stays unissued (receipt page Print claims it).
+    # quick-bill.md § Printing when a bill is paid: the shop may not want a slip now. The
+    # ORIGINAL stays unissued (``…/print/`` or the receipt page's Print issues it later).
     invoice.bill_print_skipped = bool(
-        getattr(tenant, "print_bill_on_close", True) and skip_bill_print_after_pre_bill(
-            tenant=tenant, invoice=invoice
-        )
+        getattr(tenant, "print_bill_on_close", True)
+        and skip_bill_print_at_close(tenant=tenant, invoice=invoice)
     )
     if not invoice.bill_print_skipped:
         enqueue_bill_if_enabled(tenant=tenant, invoice=invoice)
@@ -661,17 +659,21 @@ def close_invoice(
     return invoice
 
 
-def skip_bill_print_after_pre_bill(*, tenant: Tenant, invoice: Invoice) -> bool:
-    """True when closing ``invoice`` should not print the tax invoice: the shop turned
-    ``print_bill_after_pre_bill`` off and the bill's latest pre-bill showed the same total
-    as the bill has now (quick-bill.md § Second print after a pre-bill)."""
-    if getattr(tenant, "print_bill_after_pre_bill", True):
-        return False
-    return invoice.pre_bill_total is not None and invoice.pre_bill_total == invoice.total
+def skip_bill_print_at_close(*, tenant: Tenant, invoice: Invoice) -> bool:
+    """True when closing ``invoice`` should not print it, per the shop's ``paid_bill_print``
+    (quick-bill.md § Printing when a bill is paid): "on_request" never prints at close;
+    "skip_after_pre_bill" skips when the bill's latest pre-bill showed the same total as the
+    bill has now; "always" prints."""
+    mode = getattr(tenant, "paid_bill_print", Tenant.PaidBillPrint.ALWAYS)
+    if mode == Tenant.PaidBillPrint.ON_REQUEST:
+        return True
+    if mode == Tenant.PaidBillPrint.SKIP_AFTER_PRE_BILL:
+        return invoice.pre_bill_total is not None and invoice.pre_bill_total == invoice.total
+    return False
 
 
 def mark_pre_bill_printed(*, tenant: Tenant, invoice: Invoice) -> bool:
-    """Record a pre-bill of an OPEN bill (quick-bill.md § Second print after a pre-bill):
+    """Record a pre-bill of an OPEN bill (quick-bill.md § Printing when a bill is paid):
     ``pre_bill_printed_at`` = now and ``pre_bill_total`` = the total the slip showed
     (``invoice.total`` as loaded); the latest pre-bill wins. One targeted UPDATE scoped to
     the shop and to ``status = open``, so a closed or void bill is never touched. Returns

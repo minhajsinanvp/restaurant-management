@@ -23,7 +23,7 @@ browser **Print** of a bill. Same payload, plus `meta.claimed`:
   must then print via `POST …/reprint/` (PIN for non-managers, `reprint_count += 1`).
 - Open bill → pre-bill payload, nothing claimed (`meta.claimed = false`, `is_duplicate = false`).
   It records the pre-bill on the bill (`pre_bill_printed_at` = now, `pre_bill_total` = total;
-  quick-bill.md § Second print after a pre-bill). The receipt page calls it for open bills too
+  quick-bill.md § Printing when a bill is paid). The receipt page calls it for open bills too
   (2026-10-24), then `window.print()` — a failed call (offline) still prints.
 
 **Original already issued** (drives `is_duplicate` on both endpoints) = `reprint_count > 0`, or a

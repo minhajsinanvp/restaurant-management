@@ -50,6 +50,27 @@ export type PublicPageSettings = {
   accent: string;
 };
 
+/** quick-bill.md § Printing when a bill is paid. */
+export type PaidBillPrint = "always" | "skip_after_pre_bill" | "on_request";
+
+export const PAID_BILL_PRINT_CHOICES: { value: PaidBillPrint; label: string; help: string }[] = [
+  {
+    value: "always",
+    label: "Print every time a bill is paid",
+    help: "Cash, UPI or Card prints the bill. A bill printed before payment prints again as the tax invoice.",
+  },
+  {
+    value: "skip_after_pre_bill",
+    label: "Don't print again if the guest has the pre-bill",
+    help: "Print bill · pay later, then Cash: one slip. Paying without a printed bill still prints it once.",
+  },
+  {
+    value: "on_request",
+    label: "Print only when asked",
+    help: "Paying never prints. Tap Print when the guest wants the bill. Print bill · pay later still prints.",
+  },
+];
+
 export type ShopSettings = ShopProfile & {
   waiters_can_bill: boolean;
   /**
@@ -70,10 +91,10 @@ export type ShopSettings = ShopProfile & {
   /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
   token_max?: number;
   /**
-   * Print the tax invoice when a bill that already had a pre-bill is paid (quick-bill.md
-   * § Second print after a pre-bill). Default true; missing on an older API (toggle hidden).
+   * What prints when a bill is paid (quick-bill.md § Printing when a bill is paid). Default
+   * "always"; missing on an older API (the choice stays hidden then).
    */
-  print_bill_after_pre_bill?: boolean;
+  paid_bill_print?: PaidBillPrint;
   /**
    * Public landing page at `{slug}.meelmate.in/` (shop-page.md), defaults filled. Missing on
    * an older API (the admin "Public page" panel stays hidden then).
