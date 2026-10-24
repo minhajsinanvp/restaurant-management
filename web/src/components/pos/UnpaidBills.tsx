@@ -134,6 +134,7 @@ export function SettleSheet({
   onSettle,
   onSplit,
   onAddItems,
+  onRemoveItems,
   onCancel,
 }: {
   bill: UnpaidBill;
@@ -145,6 +146,8 @@ export function SettleSheet({
   onSplit?: () => void;
   /** More items on this bill (quick-bill.md § Add items); missing → no button. */
   onAddItems?: () => void;
+  /** Take items off this bill (quick-bill.md § Remove items); missing → no button. */
+  onRemoveItems?: () => void;
   onCancel: () => void;
 }) {
   const titleId = useId();
@@ -217,6 +220,11 @@ export function SettleSheet({
           {onAddItems ? (
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={onAddItems}>
               + Add items
+            </button>
+          ) : null}
+          {onRemoveItems ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onRemoveItems}>
+              − Remove items
             </button>
           ) : null}
           {bill.order_id ? (

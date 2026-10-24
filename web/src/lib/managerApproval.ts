@@ -38,7 +38,11 @@
  * the URL (`/admin*` → admin, otherwise POS); override with `opts.client`.
  *
  * Action keys: void_line · cancel_order · discount · service_charge_remove ·
- * discard_invoice · refund · reprint · no_charge · price_override · cash_variance.
+ * discard_invoice · refund · reprint · no_charge · price_override · cash_variance ·
+ * remove_bill_items (bound to the invoice + removed item value, lib/pos/removeItems.ts).
+ *
+ * A shop can turn the PIN off, for every action or some (manager-approval.md § Shop setting):
+ * the server then approves the call itself and the keypad never opens.
  */
 "use client";
 
@@ -64,7 +68,8 @@ export type ApprovalAction =
   | "reprint"
   | "no_charge"
   | "price_override"
-  | "cash_variance";
+  | "cash_variance"
+  | "remove_bill_items";
 
 export type ApprovalHeaders = Record<string, string>;
 

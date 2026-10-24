@@ -286,3 +286,8 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Manager PIN (manager-approval.md § Shop setting): the per-action list under the switch. */
+.sp-pin__actions {
+  margin: 0.85rem 0 0.5rem;
+}

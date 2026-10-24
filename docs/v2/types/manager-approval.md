@@ -5,7 +5,31 @@ Sensitive floor actions need an owner/manager. Owners/managers acting themselves
 Code: `backend/apps/core/approvals.py`.
 
 ## Actions (`Approval.*`)
-`void_line` · `cancel_order` · `discount` · `service_charge_remove` · `discard_invoice` · `refund` · `reprint` · `no_charge` · `price_override` · `cash_variance` · `open_drawer`
+`void_line` · `cancel_order` · `discount` · `service_charge_remove` · `discard_invoice` · `refund` · `reprint` · `no_charge` · `price_override` · `cash_variance` · `open_drawer` · `remove_bill_items`
+
+## Shop setting: when the PIN is asked (2026-10-25)
+
+Admin → Shop profile → **Manager PIN**. Two settings on the shop (`PATCH /tenant/settings/`,
+owner/manager, audited `tenant.settings.update`):
+
+```
+manager_pin_required: bool = true   # false: no action ever asks for a PIN
+manager_pin_skip: string[] = []     # actions that don't ask (each one of the list below)
+```
+
+- `GET /tenant/settings/` returns both, plus `options.manager_pin_actions: [{ value, label,
+  help }]` — the actions a shop can switch: `remove_bill_items` · `void_line` ·
+  `cancel_order` · `discount` · `no_charge` · `refund` · `reprint` · `open_drawer` ·
+  `cash_variance` (`Approval.CONFIGURABLE`, in this order).
+- `PATCH`: `manager_pin_skip` must be a list of those values (400 `validation_error`
+  `details.manager_pin_skip` otherwise); stored de-duplicated in that order.
+- The skip list is kept while the switch is off, so turning it back on restores the choices.
+  A new action added later asks for the PIN until a shop skips it.
+- `consume_manager_approval(request, action)` returns the acting user (no token needed) when
+  the shop doesn't ask for `action`: `Approval.pin_required(tenant, action)` is false. The
+  audit rows still name the acting staff (`approved_by` = themselves), like a manager acting.
+- Unchanged: owners/managers never need a PIN; every protected action keeps its reason and
+  audit row; the PIN endpoint still issues tokens.
 
 ## Set own PIN (owner/manager)
 `POST /api/v1/auth/manager-pin/` `{ "pin": "4321", "current_password": "…" }` → `{ pin_set: true }`
@@ -51,6 +75,7 @@ record_audit(action="invoice.refund", actor=request.user, payload={"approved_by"
 |---|---|---|---|
 | `void_line` | `POST /orders/lines/<id>/void/` `{reason}` | Line already fired to kitchen (status ≠ `pending`). Voiding a pending line needs no PIN. | `object_id` = line id |
 | `void_line` | `POST /orders/lines/<id>/quantity/` `{quantity, reason}` | **Lowering** qty on a fired line (= partial void). Needs `reason` ≥ 3 chars (400 otherwise). Increases and pending-line changes are free. Audited `order.line.quantity_decrease` {before_quantity, after_quantity, voided_quantity, reason, approved_by}. | `object_id` = line id |
+| `remove_bill_items` | `POST /orders/<id>/quick-remove/` (quick-bill.md § Remove items from a printed bill) | Always (non-managers) — items taken off an open bill; reason required. Checked last, so a 403 rolls back. | `object_type` "Invoice", `object_id` = invoice id, `amount` = removed item value Σ round2(qty × unit_price) |
 | `cancel_order` | `POST /orders/<id>/cancel/` `{reason}` (reason required, ≥3 chars) | Order has any fired, non-void line | `object_id` = order id |
 | `discount` | `POST /billing/invoices/<id>/pricing/` | Discount turned on, type switched, or `discount_value` raised (configured value — see discounts.md). Requires `discount_reason`, else 400. Removing/reducing, reason-only and service-charge changes need no PIN. Rolls back when approval is missing. | `object_id` = invoice id, `amount` = new `discount_value`, `amount_unit` = `percent` / `money` |
 | `discount` | `POST /orders/quick-sale/` with `discount` (quick-bill.md § Discount and split pay) | Always when a discount is sent; reason required. Checked after the total check, so a 409 leaves the token unused. | `object_type` "QuickSale", `object_id` = the sale's `client_uuid`, `amount` = `discount.value`, `amount_unit` |

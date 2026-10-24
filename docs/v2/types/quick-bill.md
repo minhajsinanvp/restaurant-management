@@ -401,9 +401,9 @@ One transaction (any error saves nothing):
    old marker no longer matches the total, so paying prints the tax invoice.
 6. Audit `invoice.add_items` `{ order_id, line_ids, total_before, total_after }`.
 
-Removing an item or fixing a mistake is **not** here: **Fix on ticket** opens
-`/pos/ticket/<order_id>` (discard the unpaid bill there — no PIN, it has no number yet — fix the
-items, bill and print again).
+Removing an item: **− Remove items** (§ Remove items from a printed bill). Anything else
+(move, change an option): **Fix on ticket** opens `/pos/ticket/<order_id>` (discard the unpaid
+bill there — no PIN, it has no number yet — fix the items, bill and print again).
 
 **POS.** **+ Add items** on the printed-bill panel and in the Unpaid bills pay sheet.
 - Add mode: an "Adding to Token N" band with **Cancel** (Esc). The slip shows the bill's lines
@@ -521,11 +521,84 @@ Floor). Needed because a counter shop reached these only through the Floor page.
 The top bar (`.topbar`) is `position: relative; z-index: 30`: its blur made it a layer of its own, so
 its drop-downs opened under the menu tiles. Sheets (40) still cover it.
 
+## Remove items from a printed bill (2026-10-25)
+
+Asked 2026-10-25: a printed bill with a mistake (wrong item, guest changed their mind) needs
+items taken off as easily as **+ Add items** puts them on. The bill has no fiscal number until
+it is paid (invoice-numbering.md), so changing it leaves no gap; a paid bill still needs a
+credit note (credit-notes.md).
+
+```
+POST /api/v1/orders/<order_id>/quick-remove/
+  perms: Cap.ORDERS_WRITE + billing rights (billing_permissions → 403 bill_forbidden)
+         + Approval.REMOVE_BILL_ITEMS (non-managers; shop setting, manager-approval.md)
+  headers: Idempotency-Key (the POS sends one per attempt; a replay returns the stored response)
+           X-Manager-Approval (the retry after 403 manager_approval_required)
+  body: {
+    lines: [ { invoice_line_id: UUID, quantity: decimal } ]  # 1–100 rows, each id once;
+                               # quantity = how many to take off (> 0, ≤ the bill line's qty)
+    reason: string             # 3–255 after trimming
+    print_pre_bill?: bool = true   # false when the cashier takes the payment right away
+  }
+  → 200 { order: Order, invoice: Invoice }   # invoice = the same open bill, recalculated
+  errors: 400 validation_error · 404 not_found (order of another shop) · 403 bill_forbidden ·
+          409 bill_not_open · 409 split_bill (as quick-add) ·
+          409 bill_changed (a line is no longer on the bill, or has fewer than `quantity`) ·
+          400 bill_would_be_empty · 400 line_not_linked · 400 billing_error (below what is paid) ·
+          403 manager_approval_required
+```
+
+Error bodies (checked in this order: order 404 → body 400 → billing rights 403 → in the
+transaction: the 409s, then per-line checks, then the approval):
+- `bill_changed`: "This bill just changed. Open it again." `details { invoice_line_id }`.
+- `bill_would_be_empty`: "That takes every item off the bill. To cancel the whole bill, open
+  the ticket and cancel the order."
+- `line_not_linked`: "This item can't be removed here. Fix it on the ticket." (a bill line
+  with no order line: bills from before line-discounts.md, or added straight to the bill).
+- `billing_error`: "New total X would be below the Y already paid." (part-paid bill).
+
+One transaction (any error saves nothing, a 403 included):
+1. Lock the order's open bills, then the order (as quick-add). Exactly one **open** bill holds
+   its lines, else 409 `bill_not_open` / `split_bill`.
+2. Each row: the bill line must be on that bill (409 `bill_changed`), linked to an order line
+   (400 `line_not_linked`), with at least `quantity` (409 `bill_changed`).
+   - **All of it** → the bill line is deleted; the order line becomes `void` with
+     `void_reason` = reason and no bill (it counts in the day report's voids).
+   - **Part of it** → both lines lose `quantity` (order line item adjustment re-sized as
+     `set_line_quantity` does; the bill line is re-priced by the recalculation).
+3. Recalculate the bill (bill discount, packing, GST). At least one line must stay
+   (400 `bill_would_be_empty`) and the new total must not fall below what is already paid
+   (400 `billing_error`). Refresh the order status from its lines.
+4. **Manager approval** `remove_bill_items`, bound to `object_id` = the bill and `amount` =
+   the removed item value Σ round2(quantity × unit_price) (before tax, discounts and packing:
+   the POS works out the same figure). Checked last, so a 403 rolls everything back and a
+   refused body never uses the token up.
+5. **Kitchen**: rows the kitchen already got (`preparing` / `ready` / `served`) print one
+   **CANCEL** KOT with the removed quantity (print-jobs.md; gated by `print_kot_on_send`).
+   Pending rows print nothing.
+6. `print_pre_bill` → updated pre-bill + pre-bill marker with the **new** total (as quick-add).
+7. Audit `invoice.remove_items` `{ order_id, reason, lines: [{ invoice_line_id, order_line_id,
+   name, quantity_before, quantity_removed, was_status }], removed_value, total_before,
+   total_after, approved_by }`.
+
+**POS.** **− Remove items** next to **+ Add items** on the printed-bill panel and in the
+Unpaid bills pay sheet → `RemoveItemsSheet`:
+- Loads the bill (`GET /billing/invoices/<id>/`). Each row: name, options, − qty + (new
+  quantity, 0 … what is on the bill) and a trash button (all of it). A changed row shows
+  "−1" in red; a row at 0 is struck through. Taking off every row is blocked with the
+  "cancel the whole bill on the ticket" hint.
+- Reason chips (`VOID_REASONS`) + text, required. New total estimated on the device
+  (same method as add mode).
+- **Remove · print bill** (`print_pre_bill: true`) or **Remove only**. A cashier gets the
+  manager PIN pad (`withManagerApproval`, bound as above), unless the shop turned the PIN off.
+- Done → the printed-bill panel shows the updated bill ("Updated" stamp when not printed);
+  pay from there as usual. 409 → the sheet closes and Unpaid bills refresh.
+- Online only (it changes a bill on the server); offline → "Needs a connection".
+
 ## Out of this slice
 
 - Item short codes, favourites / top sellers first, Malayalam names (audit §2.1, §4)
 - Business bill (buyer GSTIN, name and address) on the quick screen (use **More → Open as
   ticket**; design steps 5–6)
-- Item discount / complimentary and removing an item from a printed bill on the quick screen
-  (next design; use **Open as ticket** / **Fix on ticket**)
+- Item discount / complimentary on the quick screen (next design; use **Open as ticket**)
 - Server-side feature gating of the endpoint (BRAIN §5 "Module switches")

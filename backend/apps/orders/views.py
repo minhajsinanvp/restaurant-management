@@ -30,6 +30,7 @@ from apps.orders.serializers import (
     OrderParcelSerializer,
     OrderSerializer,
     QuickAddSerializer,
+    QuickRemoveSerializer,
     QuickSaleSerializer,
 )
 from apps.orders.services import (
@@ -1004,6 +1005,61 @@ def quick_add(request, order_id):
                 details={"modifier_option_ids": [str(exc)]},
                 request_id=rid,
             ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except (InvoiceNotOpen, IdempotencyConflict) as exc:
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, result.order.id)
+    invoice = billing_selectors.get_invoice(tenant, result.invoice_id)
+    return Response(
+        envelope(
+            data={"order": OrderSerializer(order).data, "invoice": InvoiceSerializer(invoice).data},
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def quick_remove(request, order_id):
+    """Take items off a printed (open) bill and its order, one transaction (quick-bill.md
+    § Remove items from a printed bill). Billing rights (403 ``bill_forbidden``), manager
+    approval ``remove_bill_items`` (403, rolls back); 409 ``bill_not_open`` / ``split_bill`` /
+    ``bill_changed``; 400 ``bill_would_be_empty`` / ``line_not_linked`` / ``billing_error``."""
+    from apps.billing import selectors as billing_selectors
+    from apps.billing.locking import IdempotencyConflict
+    from apps.billing.serializers import InvoiceSerializer
+    from apps.orders import quick_remove as qr
+    from apps.orders import quick_sale as qs
+
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, QuickRemoveSerializer, rid)
+    if err:
+        return err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+
+    try:
+        with transaction.atomic():
+            result = qr.run_quick_remove(request, tenant=tenant, order=order, data=data)
+    except (qs.BillNotOpen, qs.SplitBill, qr.BillChanged) as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), details=exc.details, request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except qr.RemoveRefused as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
     except (InvoiceNotOpen, IdempotencyConflict) as exc:

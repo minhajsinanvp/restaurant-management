@@ -104,7 +104,8 @@ def tenant_settings(request):
                 code="validation_error",
                 message=(
                     "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
-                    "tokens_enabled, token_max, paid_bill_print, public_page "
+                    "tokens_enabled, token_max, paid_bill_print, manager_pin_required, "
+                    "manager_pin_skip, public_page "
                     "and/or shop profile fields"
                 ),
                 request_id=rid,
@@ -221,6 +222,7 @@ def tenant_settings(request):
 # Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
 _SETTINGS_FLAGS = (
     "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled",
+    "manager_pin_required",  # manager-approval.md § Shop setting
 )
 
 
@@ -255,19 +257,40 @@ def _clean_paid_bill_print(value) -> tuple[str | None, str]:
     return None, f"paid_bill_print must be one of: {', '.join(choices)}"
 
 
+def _clean_manager_pin_skip(value) -> tuple[list | None, str]:
+    """``manager_pin_skip`` (manager-approval.md § Shop setting): the actions that don't ask
+    for a manager PIN, from ``Approval.CONFIGURABLE_VALUES``."""
+    from apps.core.approvals import clean_pin_skip
+
+    try:
+        return clean_pin_skip(value), ""
+    except ValueError as exc:
+        return None, str(exc)
+
+
 # Number / choice shop settings PATCHed on /tenant/settings/: key → cleaner returning
 # ``(value, error message)``. Audited with the flags.
-_SETTINGS_VALUES = {"token_max": _clean_token_max, "paid_bill_print": _clean_paid_bill_print}
+_SETTINGS_VALUES = {
+    "token_max": _clean_token_max,
+    "paid_bill_print": _clean_paid_bill_print,
+    "manager_pin_skip": _clean_manager_pin_skip,
+}
 
 
 def _setting_str(value) -> str:
-    """Audit before/after value: "True"/"False" for switches, the number / choice otherwise."""
-    return str(bool(value)) if isinstance(value, bool) else str(value)
+    """Audit before/after value: "True"/"False" for switches, the number / choice otherwise
+    (a list joined with commas, "" when empty)."""
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, list):
+        return ",".join(str(v) for v in value)
+    return str(value)
 
 
 def _settings_payload(tenant) -> dict:
     """waiters_can_bill, packing_charge_enabled, prices_include_tax, tokens_enabled / token_max
     + shop legal profile (shop-profile.md) + form options."""
+    from apps.core.approvals import Approval
     from apps.core.gst import GST_STATES
     from apps.core.models import Tenant
     from apps.core.shop_page import page_settings
@@ -285,6 +308,9 @@ def _settings_payload(tenant) -> dict:
         # quick-bill.md § Printing when a bill is paid: "always" | "skip_after_pre_bill" |
         # "on_request" (whether closing a bill prints it).
         "paid_bill_print": tenant.paid_bill_print,
+        # manager-approval.md § Shop setting: PIN on/off + the actions that don't ask.
+        "manager_pin_required": bool(tenant.manager_pin_required),
+        "manager_pin_skip": list(tenant.manager_pin_skip or []),
         **tenant_profile_dict(tenant),
         # shop-page.md: public landing page at {slug}.meelmate.in/ (defaults filled).
         "public_page": page_settings(tenant),
@@ -294,6 +320,10 @@ def _settings_payload(tenant) -> dict:
                 for value, label in Tenant.TaxRegime.choices
             ],
             "states": [{"code": c, "name": n} for c, n in GST_STATES.items()],
+            "manager_pin_actions": [
+                {"value": value, "label": label, "help": help_text}
+                for value, label, help_text in Approval.CONFIGURABLE
+            ],
         },
     }
 

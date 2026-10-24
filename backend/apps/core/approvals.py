@@ -12,7 +12,8 @@ A token may be bound to a target (``object_type``/``object_id``) and a ceiling
 to anything else (or unbound); one that passes ``amount`` rejects tokens whose approved
 amount is missing, lower, or in a different unit.
 
-An owner/manager acting themselves is approved without a PIN.
+An owner/manager acting themselves is approved without a PIN, and so is anyone when the shop
+turned the PIN off for that action (manager-approval.md § Shop setting).
 """
 from __future__ import annotations
 
@@ -48,6 +49,8 @@ class Approval:
     PRICE_OVERRIDE = "price_override"
     CASH_VARIANCE = "cash_variance"
     OPEN_DRAWER = "open_drawer"  # manual "no sale" cash drawer open (print-jobs.md)
+    # Items taken off a printed, unpaid bill (quick-bill.md § Remove items from a printed bill).
+    REMOVE_BILL_ITEMS = "remove_bill_items"
 
     ALL = frozenset(
         {
@@ -62,8 +65,64 @@ class Approval:
             PRICE_OVERRIDE,
             CASH_VARIANCE,
             OPEN_DRAWER,
+            REMOVE_BILL_ITEMS,
         }
     )
+
+    # Actions a shop can stop asking the PIN for (manager-approval.md § Shop setting), in the
+    # order Admin → Shop profile lists them: (value, label, help).
+    CONFIGURABLE = (
+        (
+            REMOVE_BILL_ITEMS,
+            "Remove items from a printed bill",
+            "Taking items off a bill the guest already has, before it is paid.",
+        ),
+        (
+            VOID_LINE,
+            "Remove an item the kitchen already got",
+            "On a ticket: voiding an item, or lowering its quantity, after it went to the kitchen.",
+        ),
+        (
+            CANCEL_ORDER,
+            "Cancel an order the kitchen already got",
+            "Cancelling a whole ticket after something went to the kitchen.",
+        ),
+        (DISCOUNT, "Give a discount", "A bill or item discount, or making one bigger."),
+        (NO_CHARGE, "No charge", "Making an item or a whole bill free."),
+        (REFUND, "Refund a paid bill", "A credit note: money back or a correction after payment."),
+        (REPRINT, "Reprint a paid bill", "Printing a bill again; it prints as DUPLICATE."),
+        (OPEN_DRAWER, "Open the cash drawer without a sale", "The No sale button."),
+        (
+            CASH_VARIANCE,
+            "Cash difference at day close",
+            "When the counted cash is off by more than the limit.",
+        ),
+    )
+    CONFIGURABLE_VALUES = tuple(value for value, _label, _help in CONFIGURABLE)
+
+    @staticmethod
+    def pin_required(tenant: Tenant | None, action: str) -> bool:
+        """Does this shop ask a non-manager for a PIN for ``action``? Off when the shop's
+        switch is off or the action is in its skip list."""
+        if tenant is None:
+            return True
+        if not getattr(tenant, "manager_pin_required", True):
+            return False
+        return action not in (getattr(tenant, "manager_pin_skip", None) or [])
+
+
+def clean_pin_skip(value) -> list[str]:
+    """``manager_pin_skip`` from a PATCH: a list of ``Approval.CONFIGURABLE_VALUES``, returned
+    de-duplicated in that order. ``ValueError`` otherwise."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError("manager_pin_skip must be a list of action names")
+    unknown = sorted(set(value) - set(Approval.CONFIGURABLE_VALUES))
+    if unknown:
+        raise ValueError(
+            f"manager_pin_skip: unknown action {unknown[0]!r}; use: "
+            + ", ".join(Approval.CONFIGURABLE_VALUES)
+        )
+    return [v for v in Approval.CONFIGURABLE_VALUES if v in value]
 
 
 def _managers(tenant: Tenant):
@@ -161,9 +220,14 @@ def consume_manager_approval(
     ``object_id``: the token must be bound to exactly this target (unbound tokens fail).
     ``amount``: the token's approved amount (same ``amount_unit``) must be ≥ this.
     A mismatching token is rejected without being used up.
+
+    A shop that doesn't ask for ``action`` (``Approval.pin_required``) approves the acting
+    user too, without a token.
     """
     user = request.user
     if getattr(user, "role", None) in MANAGERS:
+        return user
+    if not Approval.pin_required(getattr(request, "tenant", None), action):
         return user
     raw = (request.META.get(APPROVAL_HEADER) or "").strip()
     if not raw:

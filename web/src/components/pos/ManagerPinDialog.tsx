@@ -38,6 +38,8 @@ const ACTION_LABELS: Record<string, string> = {
   no_charge: "No charge",
   price_override: "Price override",
   cash_variance: "Accept cash variance",
+  open_drawer: "Open cash drawer",
+  remove_bill_items: "Remove items from a bill",
 };
 
 export function approvalActionLabel(action: string): string {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { CounterTokensPanel } from "@/components/admin/CounterTokensPanel";
+import { ManagerPinPanel } from "@/components/admin/ManagerPinPanel";
 import { PublicPagePanel } from "@/components/admin/PublicPagePanel";
 import { TaxPricingPanel } from "@/components/admin/TaxPricingPanel";
 import { api, ApiError } from "@/lib/admin/api";
@@ -498,6 +499,17 @@ export default function ShopProfilePage() {
             </p>
           ) : null}
         </section>
+      ) : null}
+
+      {/* Manager PIN (manager-approval.md § Shop setting); hidden on an older API without it. */}
+      {settings && typeof settings.manager_pin_required === "boolean" ? (
+        <ManagerPinPanel
+          settings={settings}
+          actions={settings.options.manager_pin_actions ?? []}
+          canEdit={canEdit}
+          save={(body) => api<ShopSettings>("/tenant/settings/", { method: "PATCH", body })}
+          onSaved={(saved) => setSettings((prev) => (prev ? { ...prev, ...saved } : prev))}
+        />
       ) : null}
 
       {/* Takeaway token numbers (takeaway-tokens.md); hidden on an older API without the setting. */}

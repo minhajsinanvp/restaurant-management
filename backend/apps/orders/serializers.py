@@ -404,3 +404,63 @@ class MoveLinesSerializer(serializers.Serializer):
                 "Pick either a ticket or a free table to move the items to."
             )
         return attrs
+
+
+# --- remove items from a printed bill (quick-bill.md § Remove items from a printed bill) ---
+
+
+class QuickRemoveLineSerializer(serializers.Serializer):
+    """One bill row and how many to take off (> 0; the service checks ≤ the row's qty)."""
+
+    invoice_line_id = serializers.UUIDField(
+        error_messages={"required": "Pick the item to remove.", "invalid": "Unknown bill item."}
+    )
+    quantity = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        min_value=Decimal("0.001"),
+        max_value=QUICK_SALE_MAX_QTY,
+        error_messages={
+            "required": "Send how many to remove.",
+            "min_value": "Quantity must be more than 0.",
+            "max_value": "Quantity can be at most 999.",
+        },
+    )
+
+
+class QuickRemoveSerializer(serializers.Serializer):
+    """``POST /orders/<id>/quick-remove/`` body: bill rows + quantities, a reason (3–255)
+    and ``print_pre_bill`` (default true)."""
+
+    lines = QuickRemoveLineSerializer(
+        many=True,
+        min_length=1,
+        max_length=QUICK_SALE_MAX_LINES,
+        error_messages={
+            "required": "Pick at least one item to remove.",
+            "empty": "Pick at least one item to remove.",
+            "min_length": "Pick at least one item to remove.",
+            "max_length": f"Remove at most {QUICK_SALE_MAX_LINES} rows at a time.",
+        },
+    )
+    reason = serializers.CharField(
+        max_length=255,
+        error_messages={
+            "required": "Say why the items come off.",
+            "blank": "Say why the items come off.",
+            "max_length": "Reason can be at most 255 characters.",
+        },
+    )
+    print_pre_bill = serializers.BooleanField(required=False, default=True)
+
+    def validate_lines(self, value):
+        ids = [row["invoice_line_id"] for row in value]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Each item can be picked only once.")
+        return value
+
+    def validate_reason(self, value):
+        value = value.strip()
+        if len(value) < 3:
+            raise serializers.ValidationError("Reason must be at least 3 characters.")
+        return value

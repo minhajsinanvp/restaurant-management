@@ -82,6 +82,13 @@ class Tenant(models.Model):
         db_default=PaidBillPrint.ALWAYS.value,
     )
     print_kot_on_send = models.BooleanField(default=True)
+    # Manager PIN (manager-approval.md § Shop setting): off = no action asks for a PIN;
+    # ``manager_pin_skip`` lists the ``Approval.CONFIGURABLE`` actions that don't ask (kept
+    # while the switch is off). db_default for rolling deploys.
+    manager_pin_required = models.BooleanField(default=True, db_default=True)
+    manager_pin_skip = models.JSONField(
+        default=list, blank=True, db_default=models.Value([], output_field=models.JSONField())
+    )
     # POS: waiters may open bills / pay / close when True (shop setting; default on).
     waiters_can_bill = models.BooleanField(default=True)
     # Per-item packing charge on parcel bills (packing-charge.md; shop setting, default off).

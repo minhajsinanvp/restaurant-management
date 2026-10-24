@@ -4089,6 +4089,7 @@ a.qr-more__item {
 
 .qr-wait {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   padding: 0.6rem 0.75rem;
@@ -4126,6 +4127,14 @@ a.qr-more__item {
 }
 
 /* Add items mode: mint band, so it never looks like the unpaid (amber) state. */
+/* + Add items / − Remove items on the printed bill (quick-bill.md). */
+.qr-wait__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
 .qr-wait--adding {
   background: #dff3ec;
   color: #1d4d42;

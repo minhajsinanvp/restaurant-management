@@ -17,6 +17,7 @@ import { PosThumb } from "@/components/pos/PosThumb";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { QuickDiscountSheet } from "@/components/pos/QuickDiscountSheet";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
+import { RemoveItemsSheet, type RemoveItemsResult } from "@/components/pos/RemoveItemsSheet";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { SplitPaySheet } from "@/components/pos/SplitPaySheet";
 import { StaffMenu } from "@/components/pos/StaffMenu";
@@ -255,6 +256,8 @@ export default function QuickBillPage() {
   /** The preview's clock renders after mount only (server and device times differ). */
   const [mounted, setMounted] = useState(false);
   const [adding, setAdding] = useState<AddTarget | null>(null);
+  /** − Remove items (quick-bill.md § Remove items): the bill, and where Cancel goes back to. */
+  const [removing, setRemoving] = useState<{ bill: UnpaidBill; back: "panel" | "settle" } | null>(null);
   /** "Bill sent to the printer." after Print / Reprint on request; clears itself. */
   const [printNote, setPrintNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -935,6 +938,38 @@ export default function QuickBillPage() {
     setShowGiven(false);
   }
 
+  /** Items came off a bill (`quick-remove`): the panel shows the updated bill, ready to pay. */
+  function itemsRemoved(res: RemoveItemsResult) {
+    setRemoving(null);
+    setLastSale({
+      action: "bill",
+      method: null,
+      total: res.invoice.total,
+      currency: res.invoice.currency_code || currency,
+      change: null,
+      invoice: res.invoice,
+      order: res.order,
+      offline: false,
+      snapshot: {
+        lines: res.lines,
+        totals: res.totals,
+        parcel: res.parcel,
+        // Discounts on the bill: the device's GST split is only an estimate, so hide it.
+        serverTotal: !res.exact,
+        printedAt: Date.now(),
+        printed: res.printed,
+        discountLabel: res.discount
+          ? `Discount ${quickDiscountShort(res.discount, money)} · ${res.discount.reason}`
+          : undefined,
+      },
+    });
+    setError(null);
+    setGiven("");
+    setShowGiven(false);
+    void refreshUnpaid();
+    searchRef.current?.focus();
+  }
+
   /** Put the new items on the bill (`quick-add`); the panel then shows the updated bill. */
   async function addItems(printPreBill: boolean): Promise<{ order: Order; invoice: Invoice } | null> {
     const target = adding;
@@ -1354,14 +1389,24 @@ export default function QuickBillPage() {
                     {tokenText(lastSale.order) ?? "Bill"} · waiting for payment
                     <small>{clockText(lastSale.snapshot.printedAt)}</small>
                   </h2>
-                  <button
-                    type="button"
-                    className="btn btn-ghost qr-wait__btn"
-                    disabled={busy}
-                    onClick={() => void startAdding(printedBill)}
-                  >
-                    + Add items
-                  </button>
+                  <div className="qr-wait__actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost qr-wait__btn"
+                      disabled={busy}
+                      onClick={() => void startAdding(printedBill)}
+                    >
+                      + Add items
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost qr-wait__btn"
+                      disabled={busy}
+                      onClick={() => setRemoving({ bill: printedBill, back: "panel" })}
+                    >
+                      − Remove items
+                    </button>
+                  </div>
                 </div>
               ) : adding ? (
                 <div className="qr-wait qr-wait--adding" role="status">
@@ -1700,10 +1745,34 @@ export default function QuickBillPage() {
           onSettle={(m) => void settle(m)}
           onSplit={() => openSplit(settling)}
           onAddItems={settling.order_id && cart.length === 0 && !adding ? () => void startAdding(settling) : undefined}
+          onRemoveItems={
+            settling.order_id && cart.length === 0 && !adding
+              ? () => {
+                  setRemoving({ bill: settling, back: "settle" });
+                  setSettling(null);
+                  setSettleError(null);
+                }
+              : undefined
+          }
           onCancel={() => {
             if (busy) return;
             setSettling(null);
             setSettleError(null);
+          }}
+        />
+      ) : null}
+
+      {removing ? (
+        <RemoveItemsSheet
+          bill={removing.bill}
+          role={role}
+          onDone={itemsRemoved}
+          onClose={(changed) => {
+            const { bill, back } = removing;
+            setRemoving(null);
+            if (changed) void refreshUnpaid();
+            else if (back === "settle") setSettling(bill);
+            searchRef.current?.focus();
           }}
         />
       ) : null}

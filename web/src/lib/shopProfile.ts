@@ -96,6 +96,12 @@ export type ShopSettings = ShopProfile & {
    */
   paid_bill_print?: PaidBillPrint;
   /**
+   * Manager PIN (manager-approval.md § Shop setting): off = no action asks; `manager_pin_skip`
+   * = the actions that don't ask. Missing on an older API (the panel stays hidden then).
+   */
+  manager_pin_required?: boolean;
+  manager_pin_skip?: string[];
+  /**
    * Public landing page at `{slug}.meelmate.in/` (shop-page.md), defaults filled. Missing on
    * an older API (the admin "Public page" panel stays hidden then).
    */
@@ -103,6 +109,8 @@ export type ShopSettings = ShopProfile & {
   options: {
     tax_regimes: { value: TaxRegime; label: string; help: string }[];
     states: { code: string; name: string }[];
+    /** Actions a shop can stop asking the PIN for, in display order (manager-approval.md). */
+    manager_pin_actions?: { value: string; label: string; help: string }[];
   };
 };
 
