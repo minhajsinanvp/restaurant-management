@@ -198,6 +198,14 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
 - `limit` defaults to 50 (max 200).
 - `data` is still a list. Paging info is in `meta {count, limit, offset, next_offset}`.
 
+**UI** (`components/bills/BillHistory.tsx`, POS `/pos/bills` and Admin bills). The date filter is one
+**Dates** button (`components/DateRangePicker.tsx`, `lib/dateRange.ts`; 2026-10-24, replaced the
+From / To browser date boxes): quick ranges **All dates · Today · Yesterday · This week · Last
+week · Last 7 days · This month · Last month · Last 30 days** apply at once; **custom** = tap the
+first day, then the last, in a two-month calendar (one month as a bottom sheet on phones), then
+Apply. Weeks start on Monday, days are the device's calendar, future days can't be picked. The
+button shows the preset's name, else the dates ("12–16 Oct 2026"). Default stays **All dates**.
+
 ## Reprint
 
 `POST /api/v1/billing/invoices/<id>/reprint/` needs `Cap.BILLING_WRITE` plus `Approval.REPRINT` (owners and managers are auto-approved).

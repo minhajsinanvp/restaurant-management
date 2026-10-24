@@ -4,8 +4,9 @@ import "@/styles/bills.css";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { ApiError } from "@/lib/apiCore";
 import {
   billLabel,
@@ -61,6 +62,7 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
   const router = useRouter();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<BillStatus | "">("closed");
+  const datesLabelId = useId();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [bills, setBills] = useState<Bill[]>([]);
@@ -405,14 +407,17 @@ export function BillHistory({ api, surface }: { api: ApiFn; surface: "pos" | "ad
             placeholder="Bill number, customer name or phone"
           />
         </label>
-        <label className="bh-field">
-          <span>From</span>
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label className="bh-field">
-          <span>To</span>
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        </label>
+        <div className="bh-field">
+          <span id={datesLabelId}>Dates</span>
+          <DateRangePicker
+            value={{ from, to }}
+            labelledBy={datesLabelId}
+            onChange={(r) => {
+              setFrom(r.from);
+              setTo(r.to);
+            }}
+          />
+        </div>
         {showWaiterFilter && staff ? (
           <label className="bh-field">
             <span>Waiter</span>

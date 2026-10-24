@@ -1,0 +1,289 @@
+/* Date range filter (components/DateRangePicker.tsx). The trigger follows the field it sits in
+   (dark POS or light Admin); the pop-up is always a light card. Bills tokens when present. */
+
+.dr {
+  --dr-accent: var(--bh-accent, #2a6f5f);
+  --dr-border: var(--bh-border, rgba(127, 127, 127, 0.28));
+  --dr-surface: var(--bh-surface, rgba(127, 127, 127, 0.08));
+  --dr-card: #fbfbf7;
+  --dr-ink: #1f2a24;
+  --dr-muted: #5d6157;
+  --dr-soft: #dff1ea;
+  position: relative;
+}
+
+.dr-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 13.5rem;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--dr-border);
+  border-radius: 8px;
+  background: var(--dr-surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dr-trigger__text {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.dr-trigger:focus-visible,
+.dr-pop button:focus-visible {
+  outline: 2px solid var(--dr-accent);
+  outline-offset: 2px;
+}
+
+.dr-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.dr-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-columns: 11rem auto;
+  gap: 0;
+  border-radius: 12px;
+  background: var(--dr-card);
+  color: var(--dr-ink);
+  box-shadow: 0 18px 40px rgba(18, 20, 15, 0.28);
+  overflow: hidden;
+}
+
+.dr-presets {
+  list-style: none;
+  margin: 0;
+  padding: 10px;
+  border-right: 1px solid rgba(18, 20, 15, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dr-preset {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dr-preset:hover {
+  background: rgba(18, 20, 15, 0.06);
+}
+
+.dr-preset.is-on {
+  background: var(--dr-accent);
+  color: #fff;
+}
+
+.dr-custom {
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dr-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dr-nav__hint {
+  flex: 1;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--dr-muted);
+}
+
+.dr-arrow {
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(18, 20, 15, 0.18);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dr-arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dr-months {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 18px;
+}
+
+.dr-month__title {
+  margin: 2px 0 6px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.dr-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 38px);
+  row-gap: 2px;
+}
+
+.dr-wd {
+  padding-bottom: 4px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--dr-muted);
+  text-transform: uppercase;
+}
+
+.dr-day {
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.dr-day:hover:not(:disabled) {
+  background: rgba(18, 20, 15, 0.08);
+}
+
+.dr-day:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.dr-day.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--dr-accent);
+}
+
+.dr-day.in-range {
+  border-radius: 0;
+  background: var(--dr-soft);
+}
+
+.dr-day.is-start,
+.dr-day.is-end {
+  background: var(--dr-accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.dr-day.is-start:not(.is-end) {
+  border-radius: 8px 0 0 8px;
+}
+
+.dr-day.is-end:not(.is-start) {
+  border-radius: 0 8px 8px 0;
+}
+
+.dr-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(18, 20, 15, 0.1);
+}
+
+.dr-foot__text {
+  flex: 1;
+  font-weight: 700;
+}
+
+.dr-btn {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid rgba(18, 20, 15, 0.2);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dr-btn--primary {
+  border-color: var(--dr-accent);
+  background: var(--dr-accent);
+  color: #fff;
+}
+
+.dr-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Tablets and phones: one month, quick ranges as a row of chips above it. */
+@media (max-width: 760px) {
+  .dr-pop {
+    position: fixed;
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    grid-template-columns: 1fr;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+
+  .dr-presets {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(18, 20, 15, 0.1);
+  }
+
+  .dr-preset {
+    width: auto;
+    border: 1px solid rgba(18, 20, 15, 0.18);
+    border-radius: 999px;
+  }
+
+  .dr-months {
+    grid-template-columns: 1fr;
+  }
+
+  .dr-month--prev {
+    display: none;
+  }
+
+  .dr-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .dr-day {
+    height: 42px;
+  }
+}

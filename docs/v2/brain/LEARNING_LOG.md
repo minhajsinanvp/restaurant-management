@@ -1365,3 +1365,13 @@ A 6, B 8, C 8). The user picked **B**. Contract: `quick-bill.md` "Slim panel", �
 
 Verification: web tsc + eslint clean, vitest 633 OK. Local (`democafe`, 1440 × 740, port 3001): 11 rows in the bill → 5 rows visible + GST / Round off / TOTAL pinned (demo names carry the size, so many rows are 2 lines); Unpaid ▾ lists 9 bills in view, Esc closes it with the bill untouched, a bill opens its pay sheet; 375 px: full-width Unpaid button, one-row header, page scroll, no sideways scroll.
 
+## 2026-10-24 — Date range picker for Bills (quick ranges + custom)
+
+Asked: "instead of the default calendar picker, something with more UI / UX: custom range instead
+of From / To, and Today, Yesterday, last week, month …". Contract: `billing.md` § Bill history "UI".
+
+- [DECISION] One **Dates** button with quick ranges (All dates, Today, Yesterday, This week, Last week, Last 7 days, This month, Last month, Last 30 days) that apply at once, and a two-month calendar for a custom range (first day, last day, Apply). Phones: bottom sheet, chips, one month. Future days disabled; weeks start Monday; the device's calendar day (the counter is in the shop).
+- [CODE_FACT] `lib/dateRange.ts` is pure (presets, labels like "12–16 Oct 2026", Monday-first month grid) with `tests/unit/dateRange.test.ts`; `components/DateRangePicker.tsx` + `styles/date-range.css` are reusable — the pop-up is a light card on both the dark POS and the light Admin, the trigger follows the bills field tokens. Next candidates: Admin reports, day close, audit, waste, purchase orders, reservations (17 browser date boxes left).
+
+Verification: web tsc + eslint clean, `dateRange.test.ts` 6 OK. Local `/pos/bills` (port 3001): 9 quick ranges, September + October shown, today ringed, 7 future days disabled, 12 → 16 + Apply → "12–16 Oct 2026", "This week" → applies at once; 375 px → bottom sheet, chips, one month, no sideways scroll. (The list itself returned 500 while the backend agent's `paid_bill_print` migration was in progress.)
+
