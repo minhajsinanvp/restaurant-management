@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FullscreenButton } from "@/components/FullscreenButton";
 import { AddItemSheet } from "@/components/pos/AddItemSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosThumb } from "@/components/pos/PosThumb";
@@ -1446,6 +1447,7 @@ export default function TicketPage() {
           >
             Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
           </button>
+          <FullscreenButton className="btn btn-ghost hide-phone" />
           <Link className="btn btn-ghost" href="/pos/floor" onClick={onBackToFloor}>
             Back to floor
           </Link>

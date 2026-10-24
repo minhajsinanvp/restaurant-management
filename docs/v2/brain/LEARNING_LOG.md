@@ -1275,3 +1275,14 @@ Asked: a simple counter mode for small shops (waiter writes on paper, cashier bi
 - [CODE_FACT] F8 Cash · F9 UPI · F4 Print bill (`QUICK_KEYS`); `/` search, Enter adds the first match and clears the search. No ₹2,000 cash chip (RBI withdrew it in 2023).
 
 Verification: web tsc + eslint clean, vitest 616 OK (`quickBill.test.ts` 30 new). Local (`democafe`, `e2e_cash`): 2 × Tender coconut + 1 Large Lime soda = ₹163 (₹7.76 GST), ₹200 given → Return ₹37 → Cash → bill 2627-0058 · Token 1. "tender" Enter F4 → pre-bill, Token 2 in Unpaid bills → UPI → 2627-0059 TAX INVOICE (no DUPLICATE). Phone 375 px: dock with count · total · Cash · UPI, no sideways scroll, no console errors.
+
+## 2026-10-24 — Full screen button (POS and KDS)
+
+Asked: an option to make the POS full screen and leave it again. Contract `pwa.md` § 9.
+
+- [CODE_FACT] `lib/ui/useFullscreen.ts` (Fullscreen API on `document.documentElement`, `webkit` fallback, never throws) + `components/FullscreenButton.tsx` in the top bars of `/pos/floor`, `/pos/counter`, `/pos/ticket/<id>` (`hide-phone`) and `/kds/board`. The label follows `fullscreenchange`, so Esc or the browser's own exit switch it back.
+- [CODE_FACT] Next client-side navigation keeps the same document, so full screen survives Floor → ticket → Quick bill. A full reload leaves it. Browsers only enter on a tap.
+- [WORKAROUND] The Claude desktop browser pane accepts `requestFullscreen()` but never settles it, so check full screen in Playwright Chromium (or real Chrome), not in the pane.
+- [DECISION] No `title` on the button: some a11y tools read the title as its name instead of the visible "Full screen".
+
+Verification: web tsc + eslint clean; vitest `fullscreenButton.test.ts` 5 new. Playwright Chromium on local `democafe`: floor enter → "Exit full screen", stays full screen on Quick bill and a ticket, `document.exitFullscreen()` → label back, button exit works, KDS board enters; 375 px Floor / Quick bill no sideways scroll, ticket button hidden; no page errors.

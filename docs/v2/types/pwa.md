@@ -205,3 +205,21 @@ Production build served on `:3100`, Playwright Chromium:
   violation. Network-noise rejections are ignored.
 - `e2e/pwa.spec.ts` (run it against a production build:
   `E2E_WEB_URL=… E2E_API_URL=… E2E_SKIP_SEED=1 npx playwright test e2e/pwa.spec.ts`).
+
+## 9. Full screen button (POS and KDS)
+
+`components/FullscreenButton.tsx` + `lib/ui/useFullscreen.ts`. A top-bar toggle on the POS
+floor, Quick bill, ticket and the KDS board: **Full screen** → **Exit full screen**. On a phone
+(≤ 480 px) the ticket's top bar has no room, so it is only on Floor / Quick bill there.
+
+- Uses the browser Fullscreen API on the whole page (`document.documentElement`, with the
+  `webkit` prefix for older Safari on iPad). It hides the browser bars and, on Android, the
+  status / navigation bars, so it is useful in the installed app too.
+- The label follows the real state (`fullscreenchange`): Esc, the browser's own exit, or a
+  swipe on Android switch it back to **Full screen**.
+- Full screen stays on while staff move between POS screens (client-side navigation keeps the
+  same page). A full reload, or opening the KDS from the POS hub, leaves it; browsers only allow
+  entering on a tap, never on page load.
+- Hidden where the browser can't do it (iPhone Safari, a page inside an iframe). Desktop F11 is
+  the browser's own full screen and is not reported to the page, so the button keeps saying
+  **Full screen** then.

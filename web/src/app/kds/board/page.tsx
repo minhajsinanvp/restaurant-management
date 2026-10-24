@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { FullscreenButton } from "@/components/FullscreenButton";
 import { KdsSoundControls } from "@/components/kds/KdsSoundControls";
 import { KdsTicket } from "@/components/kds/KdsTicket";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
@@ -192,6 +193,7 @@ export default function BoardPage() {
             onToggleMute={alerts.toggleMute}
             onTestSound={() => void alerts.testSound()}
           />
+          <FullscreenButton className="btn-ghost btn" />
           <button type="button" className="btn-ghost btn" onClick={() => void load()}>
             Refresh
           </button>

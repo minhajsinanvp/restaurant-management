@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
@@ -618,6 +619,7 @@ export default function FloorPage() {
           <button type="button" className="btn btn-ghost" onClick={() => void requestLogout()}>
             Sign out
           </button>
+          <FullscreenButton />
           <button
             type="button"
             className="btn btn-ghost kbd-only"

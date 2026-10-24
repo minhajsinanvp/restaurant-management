@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import type { ModuleKey } from "@/lib/admin/planModules";
 import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
@@ -524,6 +525,7 @@ export default function QuickBillPage() {
               Day
             </Link>
           ) : null}
+          <FullscreenButton />
           <button
             type="button"
             className="btn btn-ghost kbd-only"
