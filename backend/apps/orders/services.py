@@ -117,9 +117,12 @@ def create_order(
     client_uuid: UUID | None = None,
     branch: Branch | None = None,
     taken_by: User | None = None,
+    is_parcel: bool | None = None,
 ) -> Order:
     """``taken_by`` (staff-sales.md): who took the order. A ``client_uuid`` replay returns
-    the existing order unchanged, so a replay never changes who is recorded."""
+    the existing order unchanged, so a replay never changes who is recorded.
+    ``is_parcel`` (packing-charge.md): ``None`` = the default (takeaway is a parcel, dine-in
+    is not); the counter quick sale passes the cashier's choice (quick-bill.md)."""
     from apps.core.branch_services import ensure_default_branch
     from apps.core.staff_attribution import staff_for_tenant
 
@@ -168,7 +171,7 @@ def create_order(
         client_uuid=client_uuid,
         status=Order.Status.OPEN,
         # packing-charge.md: takeaway (no table) is a parcel by default; dine-in is not.
-        is_parcel=table is None,
+        is_parcel=(table is None) if is_parcel is None else bool(is_parcel),
         token_number=token.number if token else None,
         token_business_date=token.business_date if token else None,
         taken_by=taken_by,

@@ -18,14 +18,18 @@ from apps.billing.serializers import (
     InvoiceLineCreateSerializer,
     InvoicePricingSerializer,
     InvoiceSerializer,
+    InvoiceSettleSerializer,
     PaymentCreateSerializer,
+    UnpaidBillSerializer,
 )
 from apps.billing.services import (
     add_invoice_line,
     close_invoice,
     create_invoice,
     discard_open_invoice,
+    invoice_amount_due,
     record_payment,
+    recalculate_invoice,
     set_invoice_pricing,
 )
 from apps.billing.receipt import build_receipt
@@ -595,3 +599,136 @@ def set_buyer(request, invoice_id):
         )
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))
+
+
+# --- quick bill: unpaid bills + settle (quick-bill.md) --------------------------------
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.BILLING_READ)])
+def unpaid_invoices(request):
+    """Open bills of the request branch (X-Branch-Id), oldest first, max 100 — the counter's
+    Unpaid bills strip. Billing rights only (403 ``bill_forbidden``)."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+    rows = selectors.list_unpaid_invoices(tenant, branch=getattr(request, "branch", None))
+    return Response(
+        envelope(
+            data=UnpaidBillSerializer(rows, many=True).data,
+            request_id=rid,
+            meta={"count": len(rows), "limit": selectors.UNPAID_BILLS_CAP},
+        )
+    )
+
+
+class _SettleAbort(Exception):
+    """Carry an error response out of the settle transaction (rolls it back)."""
+
+    def __init__(self, response: Response):
+        super().__init__("settle aborted")
+        self.response = response
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.BILLING_WRITE)])
+@idempotent
+def settle(request, invoice_id):
+    """Pay whatever is still due and close, in one transaction (quick-bill.md): the ticket's
+    "Pay due · close" made atomic. Payment key ``settle:<invoice id>`` (a repeat never pays
+    twice); an already-closed bill comes back unchanged; a void bill → 409. Same audits,
+    drawer kick, stock, fiscal number and bill print as ``…/payments/`` + ``…/close/``."""
+    from apps.billing.locking import assert_open, lock_invoice
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    if inv is None:
+        return Response(
+            error_envelope(code="not_found", message="Invoice not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    ser = InvoiceSettleSerializer(data=request.data or {})
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+
+    def _billing_error(exc):
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    already_closed = False
+    try:
+        with transaction.atomic():
+            locked = lock_invoice(tenant, inv.pk)
+            if locked.status == locked.Status.CLOSED:
+                already_closed = True
+            else:
+                assert_open(locked)  # VOID → InvoiceNotOpen → 409
+                locked = recalculate_invoice(locked)
+                due = invoice_amount_due(locked)
+                expected = data.get("expected_due")
+                if expected is not None and expected != due:
+                    raise _SettleAbort(
+                        Response(
+                            error_envelope(
+                                code="total_changed",
+                                message=f"Amount due is now {due} (the screen showed {expected}).",
+                                details={"amount_due": str(due), "expected_due": str(expected)},
+                                request_id=rid,
+                            ),
+                            status=status.HTTP_409_CONFLICT,
+                        )
+                    )
+                if due > 0:
+                    payment = record_payment(
+                        tenant=tenant,
+                        invoice=locked,
+                        method=data["method"],
+                        amount=due,
+                        reference=data.get("reference") or "",
+                        idempotency_key=f"settle:{locked.id}",
+                        received_by=acting_staff(request),  # staff-sales.md
+                    )
+                    if not getattr(payment, "replayed", False):
+                        audit_payment(request, locked, payment)
+                        from apps.printjobs.services import enqueue_drawer_kick_for_payment
+
+                        enqueue_drawer_kick_for_payment(
+                            request=request, invoice=locked, payment=payment
+                        )
+                closed = close_invoice(tenant=tenant, invoice=locked, request_id=rid or "")
+                if not getattr(closed, "already_closed", False):
+                    audit_close(request, closed)
+    except _SettleAbort as exc:
+        return exc.response
+    except (InvoiceNotOpen, IdempotencyConflict) as exc:
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return _billing_error(exc)
+
+    inv = selectors.get_invoice(tenant, invoice_id)
+    return Response(
+        envelope(
+            data=InvoiceSerializer(inv).data,
+            request_id=rid,
+            meta={"already_closed": already_closed},
+        )
+    )

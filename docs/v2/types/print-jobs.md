@@ -68,6 +68,14 @@ print or a staff retry prints DUPLICATE. An agent `failed` ack clears `claimed_a
 agent says it did not print). Retrying a claimed-then-timed-out original also demotes it to
 DUPLICATE. Net: at most one original is ever issued.
 
+**Pre-bill job** (quick-bill.md "Print bill · pay later", 2026-10-24). A BILL job for an
+**open** bill: payload = `build_receipt` of the open bill (`document_title` PRE-BILL,
+`is_provisional: true`, `upi_qr`). It is linked to the **order only** (`invoice_id` null), so
+it never counts as the bill's original and the tax invoice printed at close is still the
+ORIGINAL. As a second guard, a payload with `is_provisional: true` never holds the original
+(`_holds_original`), is never rewritten to DUPLICATE by an original claim or a retry, and
+never gets `copies` (one slip).
+
 ### KOT payload
 
 ```
@@ -598,6 +606,7 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
 ## Triggers
 
 - Invoice close / reprint → BILL if `print_bill_on_close`
+- Quick bill "Print bill" (open bill) → BILL pre-bill if `print_bill_on_close` (order-linked, never the original)
 - Credit note issue / reprint → CREDIT_NOTE if `print_bill_on_close`
 - Day close (Z) → Z_REPORT if `print_bill_on_close`
 - Send kitchen → KOT (`new`/`addon`) per station if `print_kot_on_send`

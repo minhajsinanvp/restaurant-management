@@ -127,10 +127,16 @@ def set_print_copies(tenant: Tenant, data: dict[str, Any]) -> tuple[dict, dict]:
 
 def with_copies(tenant: Tenant, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
     """Add ``copies`` to an original slip's payload once superadmin has set copies. Never on
-    a DUPLICATE (reprints print once) or a drawer kick."""
+    a DUPLICATE (reprints print once), a PRE-BILL (not a tax document, one slip) or a drawer
+    kick."""
     key = _COPIES_KEY.get(kind)
     stored = _stored_copies(tenant)
-    if not key or key not in stored or (payload or {}).get("is_duplicate"):
+    if (
+        not key
+        or key not in stored
+        or (payload or {}).get("is_duplicate")
+        or (kind == PrintJob.Kind.BILL and _is_pre_bill_payload(payload))
+    ):
         return payload
     return {**payload, "copies": stored[key]}
 
@@ -314,6 +320,41 @@ def enqueue_bill_if_enabled(*, tenant: Tenant, invoice: Invoice) -> PrintJob | N
         kind=PrintJob.Kind.BILL,
         payload=payload,
         invoice=invoice,
+        order=order,
+        station=station,
+    )
+
+
+def enqueue_pre_bill_if_enabled(
+    *, tenant: Tenant, invoice: Invoice, order: Order | None = None
+) -> PrintJob | None:
+    """PRE-BILL slip of an OPEN bill on the receipt station: quick bill "Print bill · pay
+    later" (quick-bill.md). Same gates as ``enqueue_bill_if_enabled``. The payload is
+    ``build_receipt`` of the open bill (``document_title`` PRE-BILL, ``is_provisional:
+    true``, UPI QR, never the ``OPEN-…`` number on the agent).
+
+    Never the bill's original (receipt.md): the job is linked to the **order only**, not the
+    invoice, so ``agent_issued_bill_original`` / ``claim_bill_original_from_agents`` never see
+    it and the tax invoice printed at close is still the ORIGINAL. ``_holds_original`` also
+    ignores pre-bill payloads, in case one is ever linked to its invoice."""
+    if invoice.status != Invoice.Status.OPEN:
+        return None
+    if not getattr(tenant, "print_bill_on_close", True):
+        return None
+    branch_id = _branch_id(tenant, order=order, invoice=invoice)
+    station = receipt_station(tenant, branch_id)
+    if managed_skip(tenant, branch_id, station):
+        return None
+    from apps.billing.receipt import build_receipt
+
+    payload = build_receipt(tenant=tenant, invoice=invoice)
+    if order is None:
+        order = invoice.orders.order_by("-created_at").first()
+    return enqueue_print_job(
+        tenant=tenant,
+        kind=PrintJob.Kind.BILL,
+        payload=payload,
+        invoice=None,
         order=order,
         station=station,
     )
@@ -716,8 +757,17 @@ def _is_original_payload(payload) -> bool:
     return not bool((payload or {}).get("is_duplicate"))
 
 
+def _is_pre_bill_payload(payload) -> bool:
+    """A PRE-BILL of an open bill (``build_receipt``: ``is_provisional`` while open). Not a
+    tax document, so it is never the bill's original (quick-bill.md, receipt.md)."""
+    return bool((payload or {}).get("is_provisional"))
+
+
 def _holds_original(job: PrintJob) -> bool:
-    """An agent printed, holds, or may have printed the clean original of this bill."""
+    """An agent printed, holds, or may have printed the clean original of this bill.
+    A pre-bill slip never counts, whatever its status."""
+    if _is_pre_bill_payload(job.payload):
+        return False
     if job.status == PrintJob.Status.PRINTED:
         return True
     if not _is_original_payload(job.payload):
@@ -752,7 +802,7 @@ def claim_bill_original_from_agents(*, tenant_id, invoice_id) -> bool:
     if any(_holds_original(job) for job in jobs):
         return False
     for job in jobs:
-        if _is_original_payload(job.payload):
+        if _is_original_payload(job.payload) and not _is_pre_bill_payload(job.payload):
             job.payload = _as_duplicate(job.payload)
             job.save(update_fields=["payload", "updated_at"])
     return True
@@ -1129,6 +1179,7 @@ def retry_print_jobs(*, tenant: Tenant, job_ids: list[UUID] | None = None) -> li
             job.kind == PrintJob.Kind.BILL
             and job.claimed_at is not None
             and _is_original_payload(job.payload)
+            and not _is_pre_bill_payload(job.payload)  # a pre-bill reprints as a pre-bill
         ):
             job.payload = _as_duplicate(job.payload)
         job.status = PrintJob.Status.PENDING

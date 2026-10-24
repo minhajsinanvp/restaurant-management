@@ -65,7 +65,7 @@ export default function LoginPage() {
             set: (slug, token, user) => setSession(slug, token, user as PosUser),
             setBranchId,
           },
-          "/pos/floor",
+          "/pos",
         );
         return;
       }
@@ -73,7 +73,7 @@ export default function LoginPage() {
         setError(handoff.message);
         return;
       }
-      if (getSession().token) router.replace("/pos/floor");
+      if (getSession().token) router.replace("/pos");
     });
   }, [router, moduleGate.status]);
 
@@ -130,7 +130,8 @@ export default function LoginPage() {
         }).catch(() => null);
         if (redirectToTenantApp(shop, "/pos/login", code)) return;
       }
-      router.replace("/pos/floor");
+      // /pos picks Quick bill or Floor (quick-bill.md § Opening).
+      router.replace("/pos");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Login failed");
     } finally {

@@ -35,6 +35,27 @@ export const POS_SHORTCUT_HELP: ShortcutHelpRow[] = [
   { keys: ["?", "F1"], description: "Show this list", where: "Anywhere" },
 ];
 
+/** Quick bill (`/pos/counter`, quick-bill.md): F8 keeps "pay", F9 = UPI, F4 = print bill. */
+export const QUICK_KEYS = {
+  search: "/",
+  help: "?",
+  helpAlt: "F1",
+  printBill: "F4",
+  cash: "F8",
+  upi: "F9",
+} as const;
+
+export const QUICK_SHORTCUT_HELP: ShortcutHelpRow[] = [
+  { keys: ["/"], description: "Search menu items", where: "Quick bill" },
+  { keys: ["Enter"], description: "In search: add the first match, then type the next item", where: "Quick bill" },
+  { keys: ["F8"], description: "Cash — bill, pay and print", where: "Quick bill" },
+  { keys: ["F9"], description: "UPI — bill, pay and print", where: "Quick bill" },
+  { keys: ["F4"], description: "Print bill now, take payment later", where: "Quick bill" },
+  { keys: ["Enter"], description: "Confirm the main action of an open sheet", where: "Sheet" },
+  { keys: ["Esc"], description: "Close the open sheet / clear the search", where: "Sheet" },
+  { keys: ["?", "F1"], description: "Show this list", where: "Anywhere" },
+];
+
 export function isFunctionKey(key: string): boolean {
   return /^F([1-9]|1[0-2])$/.test(key);
 }

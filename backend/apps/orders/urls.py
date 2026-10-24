@@ -5,6 +5,8 @@ from apps.orders import views
 urlpatterns = [
     path("", views.orders, name="orders-list"),
     path("kds/", views.kds, name="orders-kds"),
+    # Before the <uuid:order_id>/ routes (quick-bill.md).
+    path("quick-sale/", views.quick_sale, name="orders-quick-sale"),
     path("<uuid:order_id>/", views.order_detail, name="orders-detail"),
     path("<uuid:order_id>/lines/", views.add_line, name="orders-add-line"),
     path("<uuid:order_id>/send-kitchen/", views.send_kitchen, name="orders-send-kitchen"),

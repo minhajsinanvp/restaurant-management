@@ -58,6 +58,8 @@ export type MenuItem = {
   modifier_groups?: MenuModifierGroup[];
   /** Per-unit packing charge on parcel orders (packing-charge.md), e.g. "5.00". Missing → "0.00". */
   packing_charge?: string;
+  /** Combined GST % the bill will charge (item profile, else shop default), e.g. "5.00". */
+  tax_rate?: string;
 };
 
 /**

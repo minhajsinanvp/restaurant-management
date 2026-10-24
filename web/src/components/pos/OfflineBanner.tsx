@@ -34,6 +34,10 @@ function kindLabel(kind: string) {
       return "Payment";
     case "billing.close":
       return "Close bill";
+    case "order.quick_sale":
+      return "Quick bill";
+    case "billing.settle":
+      return "Pay & close bill";
     case "billing.pricing":
       return "Bill discount";
     default:

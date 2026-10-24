@@ -10,3 +10,5 @@ POS invoices, GST-simple tax, cash/UPI/card recording. Types: `docs/v2/types/bil
 ## Endpoints
 
 - `/api/v1/billing/invoices/` …
+- `/api/v1/billing/invoices/unpaid/` (open bills of the branch) and
+  `/api/v1/billing/invoices/<id>/settle/` (pay due + close) — `docs/v2/types/quick-bill.md`

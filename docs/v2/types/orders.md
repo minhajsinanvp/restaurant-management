@@ -88,6 +88,7 @@ OrderLine {
 - `GET /api/v1/orders/kds/` — kitchen queue
 - `POST /api/v1/orders/<id>/move-table/`, `.../merge/`, `.../move-lines/` — shift / merge / move lines (see `table-moves.md`)
 - `POST /api/v1/orders/<id>/bill/` — optional `{ line_ids?, seat?, client_uuid? }` (offline idempotent; see `split-bill.md`, `offline.md`)
+- `POST /api/v1/orders/quick-sale/` — counter quick bill: order + lines (+ kitchen, bill, pay, close) in one transaction (see `quick-bill.md`)
 
 ## Out of this slice
 

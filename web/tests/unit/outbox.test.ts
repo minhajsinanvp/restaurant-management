@@ -117,6 +117,8 @@ describe("isMoneyJob", () => {
     expect(isMoneyJob("billing.pay")).toBe(true);
     expect(isMoneyJob("billing.close")).toBe(true);
     expect(isMoneyJob("order.bill")).toBe(true);
+    expect(isMoneyJob("order.quick_sale")).toBe(true);
+    expect(isMoneyJob("billing.settle")).toBe(true);
     expect(isMoneyJob("order.items")).toBe(false);
     expect(isMoneyJob("order.create")).toBe(false);
   });

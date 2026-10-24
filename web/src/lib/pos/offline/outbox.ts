@@ -52,7 +52,14 @@ const FRESH = {
 
 /** Money-affecting jobs: never dismiss without an explicit confirm. */
 export function isMoneyJob(kind: string): boolean {
-  return kind === "billing.pay" || kind === "billing.close" || kind === "order.bill";
+  return (
+    kind === "billing.pay" ||
+    kind === "billing.close" ||
+    kind === "order.bill" ||
+    // quick-bill.md: one job makes, pays and closes a counter sale / settles an unpaid bill.
+    kind === "order.quick_sale" ||
+    kind === "billing.settle"
+  );
 }
 
 function normalizeScope(scope: string | string[] | null | undefined): string[] | null {

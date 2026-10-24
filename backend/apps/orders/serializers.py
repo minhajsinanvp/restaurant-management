@@ -133,6 +133,87 @@ class OrderLineCreateSerializer(serializers.Serializer):
     )
 
 
+# --- quick bill (quick-bill.md) ------------------------------------------------------
+
+QUICK_SALE_MAX_LINES = 100
+QUICK_SALE_MAX_QTY = Decimal("999")
+QUICK_SALE_ACTIONS = ("pay", "bill", "hold")
+QUICK_SALE_METHODS = ("cash", "upi", "card")
+
+
+class QuickSaleLineSerializer(OrderLineCreateSerializer):
+    """One cart row: the ``POST /orders/<id>/lines/`` body without ``seat``; qty > 0, ≤ 999."""
+
+    quantity = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        default=1,
+        min_value=Decimal("0.001"),
+        max_value=QUICK_SALE_MAX_QTY,
+        error_messages={
+            "min_value": "Quantity must be more than 0.",
+            "max_value": "Quantity can be at most 999.",
+        },
+    )
+    seat = None  # counter sale: no seats
+
+
+class QuickSalePaymentSerializer(serializers.Serializer):
+    method = serializers.ChoiceField(
+        choices=QUICK_SALE_METHODS,
+        error_messages={"invalid_choice": "Pay by cash, upi or card."},
+    )
+    reference = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=64,
+        error_messages={"max_length": "Payment reference can be at most 64 characters."},
+    )
+
+
+class QuickSaleSerializer(serializers.Serializer):
+    """``POST /orders/quick-sale/`` body (quick-bill.md § API)."""
+
+    client_uuid = serializers.UUIDField(required=False, allow_null=True)
+    lines = QuickSaleLineSerializer(
+        many=True,
+        min_length=1,
+        max_length=QUICK_SALE_MAX_LINES,
+        error_messages={
+            "required": "Add at least one item.",
+            "empty": "Add at least one item.",
+            "min_length": "Add at least one item.",
+            "max_length": f"A quick bill can have at most {QUICK_SALE_MAX_LINES} rows.",
+        },
+    )
+    action = serializers.ChoiceField(
+        choices=QUICK_SALE_ACTIONS,
+        error_messages={
+            "required": "Send action: pay, bill or hold.",
+            "invalid_choice": "Send action: pay, bill or hold.",
+        },
+    )
+    payment = QuickSalePaymentSerializer(required=False, allow_null=True)
+    expected_total = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True
+    )
+    is_parcel = serializers.BooleanField(required=False, default=False)
+    table_label = serializers.CharField(
+        required=False, allow_blank=True, default="Counter", max_length=64,
+        error_messages={"max_length": "Label can be at most 64 characters."},
+    )
+
+    def validate(self, attrs):
+        action = attrs["action"]
+        payment = attrs.get("payment")
+        if action == "pay" and not payment:
+            raise serializers.ValidationError({"payment": ["Pick how the customer pays."]})
+        if action != "pay" and payment:
+            raise serializers.ValidationError(
+                {"payment": [f"Do not send a payment with action {action}."]}
+            )
+        attrs["table_label"] = (attrs.get("table_label") or "").strip() or "Counter"
+        return attrs
+
+
 class OrderParcelSerializer(serializers.Serializer):
     """``POST /orders/<id>/parcel/`` (packing-charge.md)."""
 

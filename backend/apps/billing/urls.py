@@ -4,6 +4,8 @@ from apps.billing import views
 
 urlpatterns = [
     path("invoices/", views.invoices, name="billing-invoices"),
+    # Before the <uuid:invoice_id>/ routes (quick-bill.md).
+    path("invoices/unpaid/", views.unpaid_invoices, name="billing-invoices-unpaid"),
     path("invoices/<uuid:invoice_id>/", views.invoice_detail, name="billing-invoice-detail"),
     path("invoices/<uuid:invoice_id>/lines/", views.add_line, name="billing-add-line"),
     path(
@@ -12,6 +14,7 @@ urlpatterns = [
         name="billing-add-payment",
     ),
     path("invoices/<uuid:invoice_id>/close/", views.close, name="billing-close"),
+    path("invoices/<uuid:invoice_id>/settle/", views.settle, name="billing-settle"),
     path(
         "invoices/<uuid:invoice_id>/discard/",
         views.discard,

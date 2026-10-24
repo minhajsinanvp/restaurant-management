@@ -29,6 +29,7 @@ from apps.orders.serializers import (
     OrderLineCreateSerializer,
     OrderParcelSerializer,
     OrderSerializer,
+    QuickSaleSerializer,
 )
 from apps.orders.services import (
     ParcelBillForbidden,
@@ -846,3 +847,104 @@ def parcel(request, order_id):
         return _move_error(str(exc), rid)
     order = selectors.get_order(tenant, order_id)
     return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+# --- quick bill (quick-bill.md) ------------------------------------------------------
+
+
+def _quick_sale_response(tenant, result_order_id, rid, *, replayed: bool):
+    """``{order: Order, invoice: Invoice | null}``; 201 for a new sale, 200 for a replay."""
+    from apps.billing import selectors as billing_selectors
+    from apps.billing.serializers import InvoiceSerializer
+
+    order = selectors.get_order(tenant, result_order_id)
+    invoice = None
+    if order.invoice_id:
+        invoice = billing_selectors.get_invoice(tenant, order.invoice_id)
+    return Response(
+        envelope(
+            data={
+                "order": OrderSerializer(order).data,
+                "invoice": InvoiceSerializer(invoice).data if invoice is not None else None,
+            },
+            request_id=rid,
+            meta={"replayed": replayed},
+        ),
+        status=status.HTTP_200_OK if replayed else status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def quick_sale(request):
+    """Counter quick bill: order + lines (+ kitchen, bill, pay, close) in one transaction
+    (quick-bill.md). ``pay`` / ``bill`` also need billing rights (403 ``bill_forbidden``).
+    A used ``client_uuid`` returns that sale (200, ``meta.replayed``), never a second one."""
+    from apps.billing.locking import IdempotencyConflict
+    from apps.orders import quick_sale as qs
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    data, err = _move_input(request, QuickSaleSerializer, rid)
+    if err:
+        return err
+    if data["action"] in qs.BILLING_ACTIONS:
+        bill_err = bill_permission_denied_response(request)
+        if bill_err:
+            return bill_err
+
+    existing = qs.find_sale(tenant, data.get("client_uuid"))
+    if existing is not None:
+        return _quick_sale_response(tenant, existing.id, rid, replayed=True)
+
+    try:
+        with transaction.atomic():
+            result = qs.run_quick_sale(request, tenant=tenant, data=data)
+    except qs.QuickSaleReplay as exc:
+        return _quick_sale_response(tenant, exc.order.id, rid, replayed=True)
+    except qs.QuickSaleNotFound as exc:
+        return Response(
+            error_envelope(code="not_found", message=str(exc), details=exc.details, request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ItemUnavailableError as exc:
+        return _item_unavailable(exc, rid)
+    except ModifierSelectionError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=str(exc),
+                details={"modifier_option_ids": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except qs.TotalChanged as exc:
+        return Response(
+            error_envelope(
+                code="total_changed",
+                message=str(exc),
+                details={"total": str(exc.total), "expected_total": str(exc.expected_total)},
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except (InvoiceNotOpen, IdempotencyConflict) as exc:
+        return conflict_response(exc, rid)
+    except qs.QuickSaleBillingError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return _quick_sale_response(tenant, result.order.id, rid, replayed=False)

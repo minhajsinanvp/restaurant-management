@@ -221,6 +221,8 @@ Refunds and corrections go through credit notes. See **credit-notes.md**.
 - `GET  /api/v1/billing/invoices/<id>/receipt/` — GST receipt payload (receipt.md)
 - `POST /api/v1/billing/invoices/<id>/discard/` — void unpaid open bill
 - `POST /api/v1/billing/invoices/<id>/no-charge/` — whole bill complimentary (line-discounts.md)
+- `GET  /api/v1/billing/invoices/unpaid/` — open bills of the request branch, oldest first (quick-bill.md)
+- `POST /api/v1/billing/invoices/<id>/settle/` — pay what is due + close, atomic (quick-bill.md)
 
 ## Close behaviour
 

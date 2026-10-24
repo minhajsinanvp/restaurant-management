@@ -1,0 +1,109 @@
+/**
+ * Quick bill calls (docs/v2/types/quick-bill.md): the sale, the unpaid-bills list and settle.
+ *
+ * Like `mutateOrQueue`, the online attempt carries `Idempotency-Key: <client_uuid>` and a
+ * network failure queues the same job. Unlike it, the queued body can differ from the online
+ * one: the total check (`expected_total` / `expected_due`) is left out of a replay, so a sale
+ * the cashier already took money for is never refused later for a price change.
+ */
+import { api, ApiError } from "@/lib/pos/api";
+import { enqueueOutbox, IDEMPOTENCY_HEADER } from "@/lib/pos/offline/outbox";
+import { offlineQuickSaleBody, type QuickPayMethod, type QuickSaleBody } from "@/lib/pos/quickBill";
+import type { Invoice, Order } from "@/lib/pos/types";
+import type { StaffRef } from "@/lib/staffRef";
+
+export type QuickSaleResult = { order: Order; invoice: Invoice | null };
+
+/** `GET /billing/invoices/unpaid/` row. */
+export type UnpaidBill = {
+  id: string;
+  number: string;
+  order_id: string | null;
+  order_number: string;
+  label: string;
+  token_number: number | null;
+  total: string;
+  amount_paid: string;
+  amount_due: string;
+  currency_code: string;
+  created_at: string;
+  taken_by?: StaffRef | null;
+};
+
+export type Sent<T> = { data: T; queued?: false } | { queued: true };
+
+function isNetwork(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.code === "network_error");
+}
+
+async function sendOrQueue<T>(opts: {
+  path: string;
+  body: object;
+  offlineBody: object;
+  kind: string;
+  clientUuid: string;
+  /** false → a network failure is thrown, never queued. */
+  queue?: boolean;
+}): Promise<Sent<T>> {
+  try {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      throw new ApiError(0, "network_error", "Offline");
+    }
+    const data = await api<T>(opts.path, {
+      method: "POST",
+      body: opts.body,
+      headers: { [IDEMPOTENCY_HEADER]: opts.clientUuid },
+    });
+    return { data };
+  } catch (err) {
+    if (!isNetwork(err) || opts.queue === false) throw err;
+    await enqueueOutbox({
+      client_uuid: opts.clientUuid,
+      method: "POST",
+      path: opts.path,
+      body: opts.offlineBody,
+      kind: opts.kind,
+    });
+    return { queued: true };
+  }
+}
+
+/**
+ * `POST /orders/quick-sale/` — pay now, bill now (pay later) or hold. A hold opens the ticket
+ * straight away, so it is never queued: offline it fails like any other online-only action.
+ */
+export function postQuickSale(body: QuickSaleBody): Promise<Sent<QuickSaleResult>> {
+  return sendOrQueue<QuickSaleResult>({
+    path: "/orders/quick-sale/",
+    body,
+    offlineBody: offlineQuickSaleBody(body),
+    kind: "order.quick_sale",
+    clientUuid: body.client_uuid,
+    queue: body.action !== "hold",
+  });
+}
+
+/** `POST /billing/invoices/<id>/settle/` — pay what is due and close, in one call. */
+export function settleBill(opts: {
+  invoiceId: string;
+  method: QuickPayMethod;
+  reference?: string;
+  expectedDue?: string;
+  clientUuid: string;
+}): Promise<Sent<Invoice>> {
+  const body = {
+    method: opts.method,
+    ...(opts.reference?.trim() ? { reference: opts.reference.trim().slice(0, 64) } : {}),
+  };
+  return sendOrQueue<Invoice>({
+    path: `/billing/invoices/${opts.invoiceId}/settle/`,
+    body: opts.expectedDue ? { ...body, expected_due: opts.expectedDue } : body,
+    offlineBody: body,
+    kind: "billing.settle",
+    clientUuid: opts.clientUuid,
+  });
+}
+
+export function listUnpaidBills(): Promise<UnpaidBill[]> {
+  return api<UnpaidBill[]>("/billing/invoices/unpaid/");
+}

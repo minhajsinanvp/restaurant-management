@@ -50,6 +50,12 @@ Login resolves shop handle `login_name`; Django key is `{slug}__{login_name}`. E
 - Offline takeaway queues; opens ticket after sync (same as tables)
 - Types: `docs/v2/types/takeaway.md`
 
+## Screens (Quick bill)
+
+- `/pos/counter`: counter mode — tap items, **Cash** / **UPI** bills, pays, closes and prints in
+  one call; **Print bill · pay later** + **Unpaid bills**; **Open as ticket**. `/pos` and login
+  open it when the device last used it or the shop has no Tables. Types: `quick-bill.md`
+
 ## Screens (variants)
 
 - Ticket: item with **2+** variants → size picker sheet → `POST .../lines/` with `variant_id`
@@ -98,7 +104,10 @@ Source of truth: `POS_SHORTCUT_HELP` in `web/src/lib/ui/shortcuts.ts` (rendered 
 | `1`–`9`, `+`, `−` | Set / change quantity | Add-item sheet |
 | `Enter` | Primary action of the open sheet | Any sheet |
 | `Esc` | Close the top sheet (search: clear text) | Any sheet |
-| `?` or `F1` | Shortcut help overlay | Floor, Ticket |
+| `?` or `F1` | Shortcut help overlay | Floor, Ticket, Quick bill |
+| `F8` / `F9` | Cash / UPI: bill, pay and print (`QUICK_KEYS`) | Quick bill |
+| `F4` | Print bill, take payment later | Quick bill |
+| `Enter` (in search) | Add the first match and clear the search | Quick bill |
 
 Rules: never with Ctrl/Cmd/Alt; plain keys (`/`, `?`) are ignored while typing in a field,
 F-keys work from fields; all page shortcuts stand down while a sheet is open; a held key does

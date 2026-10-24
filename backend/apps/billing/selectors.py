@@ -28,6 +28,47 @@ def get_invoice(tenant: Tenant, invoice_id: UUID) -> Invoice | None:
     return with_invoice_relations(Invoice.objects.for_tenant(tenant)).filter(pk=invoice_id).first()
 
 
+#: ``GET /billing/invoices/unpaid/`` returns at most this many open bills (quick-bill.md).
+UNPAID_BILLS_CAP = 100
+
+
+def list_unpaid_invoices(tenant: Tenant, *, branch=None) -> list[Invoice]:
+    """Open bills of ``branch`` (the request branch; ``None`` = every branch), oldest first,
+    at most ``UNPAID_BILLS_CAP`` (quick-bill.md § Unpaid bills). Each row gets
+    ``unpaid_order``: the order the bill came from (``Order.invoice``, newest first; else a
+    line's order for a split bill), loaded in two queries for the page, no N+1."""
+    from apps.core.branch_services import scope_to_branch
+    from apps.orders.models import Order, OrderLine
+
+    qs = (
+        Invoice.objects.for_tenant(tenant)
+        .filter(status=Invoice.Status.OPEN)
+        .select_related("taken_by")
+        .prefetch_related("payments")
+    )
+    rows = list(scope_to_branch(qs, branch).order_by("created_at", "id")[:UNPAID_BILLS_CAP])
+    ids = [inv.id for inv in rows]
+    orders: dict = {}
+    for order in (
+        Order.objects.for_tenant(tenant).filter(invoice_id__in=ids).order_by("created_at")
+    ):
+        orders[order.invoice_id] = order  # newest wins, like receipt._linked_order
+    missing = [i for i in ids if i not in orders]
+    if missing:
+        # One line per bill (Postgres DISTINCT ON): its first line's order.
+        for line in (
+            OrderLine.objects.for_tenant(tenant)
+            .filter(invoice_id__in=missing)
+            .select_related("order")
+            .order_by("invoice_id", "created_at", "id")
+            .distinct("invoice_id")
+        ):
+            orders[line.invoice_id] = line.order
+    for inv in rows:
+        inv.unpaid_order = orders.get(inv.id)
+    return rows
+
+
 def invoice_is_no_charge(invoice: Invoice) -> bool:
     """Whole bill on the house (line-discounts.md): total 0 and every line complimentary.
     Reads ``invoice.lines.all()`` (prefetched by ``get_invoice``)."""

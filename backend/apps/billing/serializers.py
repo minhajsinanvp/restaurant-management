@@ -196,6 +196,87 @@ class InvoiceSerializer(serializers.ModelSerializer):
         return invoice_is_no_charge(obj)
 
 
+class UnpaidBillSerializer(serializers.ModelSerializer):
+    """``UnpaidBill`` (quick-bill.md): an open bill on the counter's Unpaid bills strip. Load
+    with ``selectors.list_unpaid_invoices`` (sets ``unpaid_order``, prefetches payments)."""
+
+    order_id = serializers.SerializerMethodField()
+    order_number = serializers.SerializerMethodField()
+    label = serializers.SerializerMethodField()
+    token_number = serializers.SerializerMethodField()
+    amount_paid = serializers.SerializerMethodField()
+    amount_due = serializers.SerializerMethodField()
+    taken_by = StaffRefSerializer(read_only=True, allow_null=True)
+
+    class Meta:
+        model = Invoice
+        fields = (
+            "id",
+            "number",
+            "order_id",
+            "order_number",
+            "label",
+            "token_number",
+            "total",
+            "amount_paid",
+            "amount_due",
+            "currency_code",
+            "created_at",
+            "taken_by",
+        )
+        read_only_fields = fields
+
+    @staticmethod
+    def _order(obj: Invoice):
+        return getattr(obj, "unpaid_order", None)
+
+    def get_order_id(self, obj: Invoice) -> str | None:
+        order = self._order(obj)
+        return str(order.id) if order is not None else None
+
+    def get_order_number(self, obj: Invoice) -> str:
+        order = self._order(obj)
+        return order.number if order is not None else ""
+
+    def get_label(self, obj: Invoice) -> str:
+        order = self._order(obj)
+        return order.table_label if order is not None else ""
+
+    def get_token_number(self, obj: Invoice) -> int | None:
+        # Same rule as the receipt: shown while the order is takeaway (takeaway-tokens.md).
+        order = self._order(obj)
+        return order.token_number if order is not None and order.shows_token else None
+
+    def get_amount_paid(self, obj: Invoice) -> str:
+        from apps.billing.services import invoice_amount_paid
+
+        return str(invoice_amount_paid(obj))
+
+    def get_amount_due(self, obj: Invoice) -> str:
+        from apps.billing.services import invoice_amount_due
+
+        return str(invoice_amount_due(obj))
+
+
+class InvoiceSettleSerializer(serializers.Serializer):
+    """``POST /billing/invoices/<id>/settle/`` (quick-bill.md): pay what is due + close."""
+
+    method = serializers.ChoiceField(
+        choices=Payment.Method.choices,
+        error_messages={
+            "required": "Pick how the customer pays.",
+            "invalid_choice": "Pay by cash, upi or card.",
+        },
+    )
+    reference = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=64,
+        error_messages={"max_length": "Payment reference can be at most 64 characters."},
+    )
+    expected_due = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True
+    )
+
+
 class InvoiceNoChargeSerializer(serializers.Serializer):
     """``POST /billing/invoices/<id>/no-charge/`` — reason rules in ``set_invoice_no_charge``."""
 

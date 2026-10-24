@@ -39,6 +39,7 @@ import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTic
 import { staffLabel } from "@/lib/staffLabel";
 import { anyHasTakenBy, staffRefName } from "@/lib/staffRef";
 import type { MyDayReport } from "@/lib/admin/staffSales";
+import { roleCanBill, savePosHome } from "@/lib/pos/quickBill";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
@@ -105,7 +106,9 @@ export default function FloorPage() {
   const session = usePosSession();
   const [moduleDenied, setModuleDenied] = useState(false);
   /** `GET /tenant/settings/` once per visit, for "Token on sync" on queued takeaways. */
-  const [tokenPrefs, setTokenPrefs] = useState<{ tokens_enabled?: boolean } | null>(null);
+  const [tokenPrefs, setTokenPrefs] = useState<{ tokens_enabled?: boolean; waiters_can_bill?: boolean } | null>(
+    null,
+  );
   /** Enabled plan modules (`/tenant/me/`); null until loaded → Day / Bills stay visible. */
   const [shopFeatures, setShopFeatures] = useState<string[] | null>(null);
   /** Unsynced outbox jobs of this user → confirm before sign-out. */
@@ -139,7 +142,7 @@ export default function FloorPage() {
   useEffect(() => {
     if (!session.ready || !session.token) return;
     let cancelled = false;
-    void api<{ tokens_enabled?: boolean }>("/tenant/settings/")
+    void api<{ tokens_enabled?: boolean; waiters_can_bill?: boolean }>("/tenant/settings/")
       .then((prefs) => {
         if (!cancelled) setTokenPrefs(prefs);
       })
@@ -161,6 +164,8 @@ export default function FloorPage() {
     [pendingIds],
   );
   // "Token on sync" on queued takeaways; "Find token" once any open takeaway shows one.
+  // Quick bill button (quick-bill.md): only for roles that can bill in this shop.
+  const waitersCanBill = tokenPrefs?.waiters_can_bill !== false;
   const pendingTokenText = tokenBadgeText(null, { pending: true, tokensEnabled: shopUsesTokens(tokenPrefs) });
   const takeawaysHaveTokens = useMemo(() => takeaways.some((o) => shownToken(o) !== null), [takeaways]);
 
@@ -559,6 +564,11 @@ export default function FloorPage() {
           >
             {onDuty ? "Clock out" : "Clock in"}
           </button>
+          {session.ready && roleCanBill(session.user?.role, waitersCanBill) ? (
+            <Link className="btn btn-secondary" href="/pos/counter" onClick={() => savePosHome("counter")}>
+              Quick bill
+            </Link>
+          ) : null}
           <button
             type="button"
             className="btn btn-primary hide-docked"

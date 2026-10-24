@@ -1,0 +1,219 @@
+"""Quick bill (counter mode): one call makes the order, bills it and pays + closes it.
+
+Contract: docs/v2/types/quick-bill.md. Only orchestration lives here; every step is an
+existing service (``create_order``, ``add_order_line``, ``send_to_kitchen``,
+``create_invoice_from_order``, ``record_payment``, ``close_invoice``) with the same audits
+and print jobs as the separate POS calls. The view runs ``run_quick_sale`` inside one
+``transaction.atomic()``: any exception raised here rolls the whole sale back (order,
+token, lines, KOT, bill, payment, audits, print jobs).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+from uuid import UUID
+
+from django.db import IntegrityError
+
+from apps.catalog.models import MenuItem, MenuItemVariant
+from apps.core.models import Tenant
+from apps.orders.models import Order
+from apps.orders.services import (
+    add_order_line,
+    create_invoice_from_order,
+    create_order,
+    send_to_kitchen,
+)
+
+PAY = "pay"
+BILL = "bill"
+HOLD = "hold"
+BILLING_ACTIONS = (PAY, BILL)
+
+
+class QuickSaleReplay(Exception):
+    """The ``client_uuid`` sale was committed by a concurrent request: answer with it."""
+
+    def __init__(self, order: Order):
+        super().__init__("replay")
+        self.order = order
+
+
+class QuickSaleNotFound(Exception):
+    """Item or variant not in this shop → 404 ``not_found``."""
+
+    def __init__(self, message: str, details: dict):
+        super().__init__(message)
+        self.details = details
+
+
+class TotalChanged(Exception):
+    """``expected_total`` ≠ the bill total → 409 ``total_changed``."""
+
+    def __init__(self, total: Decimal, expected_total: Decimal):
+        super().__init__(f"Total is now {total} (the screen showed {expected_total}).")
+        self.total = total
+        self.expected_total = expected_total
+
+
+class QuickSaleBillingError(ValueError):
+    """Payment / close refused by a billing service → 400 ``billing_error``."""
+
+
+@dataclass
+class QuickSaleResult:
+    order: Order
+    invoice_id: UUID | None
+
+
+def kitchen_in_use(tenant: Tenant) -> bool:
+    """Fire the lines when the shop has a kitchen: KOT printing or the kitchen screen."""
+    return bool(getattr(tenant, "print_kot_on_send", False)) or tenant.has_feature("orders.kds")
+
+
+def find_sale(tenant: Tenant, client_uuid: UUID | None) -> Order | None:
+    """The order a ``client_uuid`` already made in this shop (a replay), else ``None``."""
+    if not client_uuid:
+        return None
+    return Order.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
+
+
+def payment_key(*, client_uuid: UUID | None, invoice_id) -> str:
+    """Payment idempotency key: one payment per sale, whatever retries the POS does."""
+    return f"qs:{client_uuid or invoice_id}"
+
+
+def _load_catalog(tenant: Tenant, lines: list[dict]) -> tuple[dict, dict]:
+    """Items and variants of the cart in two tenant-scoped queries (404 on any miss)."""
+    item_ids = {ln["menu_item_id"] for ln in lines}
+    items = {i.id: i for i in MenuItem.objects.for_tenant(tenant).filter(pk__in=item_ids)}
+    for item_id in (ln["menu_item_id"] for ln in lines):
+        if item_id not in items:
+            raise QuickSaleNotFound(
+                "Menu item not found", {"menu_item_id": str(item_id)}
+            )
+    variant_ids = {ln["variant_id"] for ln in lines if ln.get("variant_id")}
+    variants = {}
+    if variant_ids:
+        variants = {
+            v.id: v
+            for v in MenuItemVariant.objects.for_tenant(tenant).filter(pk__in=variant_ids)
+        }
+        for variant_id in variant_ids:
+            if variant_id not in variants:
+                raise QuickSaleNotFound(
+                    "Menu item variant not found", {"variant_id": str(variant_id)}
+                )
+    return items, variants
+
+
+def _create_order(request, *, tenant: Tenant, data: dict) -> Order:
+    from apps.core.staff_attribution import acting_staff
+
+    client_uuid = data.get("client_uuid")
+    try:
+        order = create_order(
+            tenant=tenant,
+            table=None,
+            table_label=data["table_label"],
+            client_uuid=client_uuid,
+            branch=getattr(request, "branch", None),
+            taken_by=acting_staff(request),  # staff-sales.md
+            is_parcel=bool(data.get("is_parcel", False)),
+        )
+    except IntegrityError:
+        # Same client_uuid committed by a concurrent request (shop without tokens: no
+        # counter lock to wait on). ``create_order`` ran in its own savepoint.
+        existing = find_sale(tenant, client_uuid)
+        if existing is not None:
+            raise QuickSaleReplay(existing)
+        raise
+    if client_uuid and order.lines.exists():
+        # ``create_order`` returned a sale a concurrent request committed while this one
+        # waited on the token counter: a fresh order has no lines yet.
+        raise QuickSaleReplay(order)
+    return order
+
+
+def _pay_and_close(request, *, tenant: Tenant, invoice, data: dict):
+    """Pay the full due and close, mirroring ``POST …/payments/`` + ``POST …/close/``."""
+    from apps.billing.controls import audit_close, audit_payment
+    from apps.billing.locking import IdempotencyConflict, InvoiceNotOpen
+    from apps.billing.services import close_invoice, invoice_amount_due, record_payment
+    from apps.core.staff_attribution import acting_staff
+    from apps.printjobs.services import enqueue_drawer_kick_for_payment
+
+    payment = data["payment"]
+    rid = getattr(request, "request_id", None) or ""
+    try:
+        due = invoice_amount_due(invoice)
+        if due > 0:
+            paid = record_payment(
+                tenant=tenant,
+                invoice=invoice,
+                method=payment["method"],
+                amount=due,
+                reference=payment.get("reference") or "",
+                idempotency_key=payment_key(
+                    client_uuid=data.get("client_uuid"), invoice_id=invoice.id
+                ),
+                received_by=acting_staff(request),  # staff-sales.md
+            )
+            if not getattr(paid, "replayed", False):
+                audit_payment(request, invoice, paid)
+                enqueue_drawer_kick_for_payment(request=request, invoice=invoice, payment=paid)
+        closed = close_invoice(tenant=tenant, invoice=invoice, request_id=rid)
+    except (InvoiceNotOpen, IdempotencyConflict):
+        raise
+    except ValueError as exc:
+        raise QuickSaleBillingError(str(exc)) from exc
+    if not getattr(closed, "already_closed", False):
+        audit_close(request, closed)
+    return closed
+
+
+def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
+    """Make the sale. Call inside ``transaction.atomic()``; see the module docstring.
+
+    Raises ``QuickSaleReplay``, ``QuickSaleNotFound``, ``ItemUnavailableError``,
+    ``ModifierSelectionError``, ``TotalChanged``, ``InvoiceNotOpen`` /
+    ``IdempotencyConflict``, ``QuickSaleBillingError`` or a plain ``ValueError`` (order
+    services: stock, closed order …)."""
+    from apps.billing import selectors as billing_selectors
+
+    lines = data["lines"]
+    items, variants = _load_catalog(tenant, lines)
+    order = _create_order(request, tenant=tenant, data=data)
+    for ln in lines:
+        add_order_line(
+            tenant=tenant,
+            order=order,
+            menu_item=items[ln["menu_item_id"]],
+            quantity=ln["quantity"],
+            variant=variants.get(ln.get("variant_id")) if ln.get("variant_id") else None,
+            kitchen_note=ln.get("kitchen_note", ""),
+            modifier_option_ids=ln.get("modifier_option_ids") or [],
+        )
+
+    action = data["action"]
+    if action == HOLD:
+        return QuickSaleResult(order=order, invoice_id=None)
+
+    if kitchen_in_use(tenant):
+        send_to_kitchen(tenant=tenant, order=order)  # KOT when print_kot_on_send
+    order = create_invoice_from_order(
+        tenant=tenant, order=order, client_uuid=data.get("client_uuid")
+    )
+    invoice = billing_selectors.get_invoice(tenant, order.invoice_id)
+    expected = data.get("expected_total")
+    if expected is not None and invoice.total != expected:
+        raise TotalChanged(invoice.total, expected)
+
+    if action == BILL:
+        from apps.printjobs.services import enqueue_pre_bill_if_enabled
+
+        enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
+        return QuickSaleResult(order=order, invoice_id=invoice.id)
+
+    closed = _pay_and_close(request, tenant=tenant, invoice=invoice, data=data)
+    return QuickSaleResult(order=order, invoice_id=closed.id)
