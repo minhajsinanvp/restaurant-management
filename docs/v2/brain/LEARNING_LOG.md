@@ -1351,3 +1351,17 @@ Contract: `quick-bill.md` "Layout".
 
 Verification: web tsc + eslint clean, vitest 633 OK (`quickBill.test.ts` 3 new). Local `democafe` with photos hidden in the browser (patched `/catalog/items/`): 18 rows in 3 columns under Breakfast · Starters · Mains · Rice & meals · Beverages · Desserts, SIZES tags, tap → qty badge + slip row, Beverages → rows without headings; 375 px → 1 column, 54 px rows, no sideways scroll.
 
+## 2026-10-24 — Quick bill: taller bill panel, Unpaid bills in the top bar
+
+Asked (live screen): a bill showed only 2 items and hid the total; "suggest, give 3 designs".
+Options in `docs/v2/design/quick-bill-taller-bill.html` (A slim panel · B slim + Unpaid bills in the
+top bar · C pay bar across the bottom; measured on a 1440 × 740 mock with a 12-item bill: today 4,
+A 6, B 8, C 8). The user picked **B**. Contract: `quick-bill.md` "Slim panel", § Unpaid bills.
+
+- [DECISION] One header row (Bill · N items · small Eat here | Takeaway switch · Clear), one-line shop name, rows in the plain font, 30 px steppers, 76 px tiles. Desktop: only `.qr-slip__rows` scrolls; GST / TOTAL (`.qr-slip__totals`) stay in view. Phones keep page scroll.
+- [DECISION] Unpaid bills became `UnpaidBillsMenu`: a top-bar button "Unpaid N · ₹total ▾" (orange, hidden when none) with the list in a popover; the row above the menu and bill is gone (~90 px back for both). Tap a bill → the same pay sheet.
+- [CODE_FACT] The popover closes on Esc from a **document** keydown listener with `preventDefault`, which runs before the page's window-level shortcuts, so Esc never also clears a printed bill / add mode.
+- [WORKAROUND] No Prettier config in `web/`: running `npx prettier` rewraps to 80 columns and churns lines; format by hand in the project style.
+
+Verification: web tsc + eslint clean, vitest 633 OK. Local (`democafe`, 1440 × 740, port 3001): 11 rows in the bill → 5 rows visible + GST / Round off / TOTAL pinned (demo names carry the size, so many rows are 2 lines); Unpaid ▾ lists 9 bills in view, Esc closes it with the bill untouched, a bill opens its pay sheet; 375 px: full-width Unpaid button, one-row header, page scroll, no sideways scroll.
+

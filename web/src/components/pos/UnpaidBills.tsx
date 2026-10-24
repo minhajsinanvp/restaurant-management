@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { CashGiven } from "@/components/pos/CashGiven";
+import { moneyUnits, unitsToMoney } from "@/lib/money";
 import type { QuickPayMethod } from "@/lib/pos/quickBill";
 import type { UnpaidBill } from "@/lib/pos/quickSale";
 import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
@@ -25,8 +26,11 @@ export function billAge(createdAt: string, now: number): string {
   return `${Math.floor(min / (24 * 60))} d`;
 }
 
-/** Strip of bills printed but not paid yet (quick-bill.md § Unpaid bills). */
-export function UnpaidBills({
+/**
+ * Top-bar button "Unpaid N · ₹total ▾" with the bills printed but not paid yet
+ * (quick-bill.md § Unpaid bills). Hidden when there are none; Esc or a tap outside closes it.
+ */
+export function UnpaidBillsMenu({
   bills,
   now,
   disabled,
@@ -39,24 +43,75 @@ export function UnpaidBills({
   money: (v: string | number | null | undefined, currency?: string) => string;
   onPick: (bill: UnpaidBill) => void;
 }) {
-  if (bills.length === 0) return null;
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const count = bills.length;
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: PointerEvent) {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    // Document listeners run before the page's window shortcuts, so Esc closes only the list.
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (count === 0) setOpen(false);
+  }, [count]);
+
+  if (count === 0) return null;
+  const due = unitsToMoney(bills.reduce((sum, b) => sum + moneyUnits(b.amount_due), 0));
   return (
-    <section className="unpaid-strip" aria-label={`Unpaid bills (${bills.length})`}>
-      <h2 className="unpaid-strip__title">
-        Unpaid bills <span className="unpaid-strip__count">{bills.length}</span>
-      </h2>
-      <ul className="unpaid-strip__list">
-        {bills.map((b) => (
-          <li key={b.id}>
-            <button type="button" className="unpaid-bill" disabled={disabled} onClick={() => onPick(b)}>
-              <span className="unpaid-bill__name">{unpaidBillTitle(b)}</span>
-              <strong className="unpaid-bill__due">{money(b.amount_due, b.currency_code)}</strong>
-              <span className="unpaid-bill__age">{billAge(b.created_at, now)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <div className="unpaid-menu" ref={wrapRef}>
+      <button
+        type="button"
+        className="btn btn-ghost unpaid-menu__btn"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-label={`Unpaid bills: ${count}, ${money(due, bills[0].currency_code)} due`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        Unpaid <span className="unpaid-strip__count">{count}</span>
+        <strong>{money(due, bills[0].currency_code)}</strong>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <div className="unpaid-menu__pop" id={listId} role="region" aria-label={`Unpaid bills (${count})`}>
+          <ul className="unpaid-menu__list">
+            {bills.map((b) => (
+              <li key={b.id}>
+                <button
+                  type="button"
+                  className="unpaid-bill"
+                  disabled={disabled}
+                  onClick={() => {
+                    setOpen(false);
+                    onPick(b);
+                  }}
+                >
+                  <span className="unpaid-bill__name">{unpaidBillTitle(b)}</span>
+                  <strong className="unpaid-bill__due">{money(b.amount_due, b.currency_code)}</strong>
+                  <span className="unpaid-bill__age">{billAge(b.created_at, now)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

@@ -57,67 +57,70 @@ export function QuickReceipt({
           ))}
         </div>
         <div className="qr-rule" />
-        {fixedLines.length ? (
-          <ul className="qr-lines qr-lines--fixed" aria-label="Already on the bill">
-            {fixedLines.map((line) => (
-              <li key={line.key} className="qr-line">
-                <div className="qr-line__main">
-                  <span className="qr-line__name">{line.name}</span>
-                  {line.modifier_names.length ? (
-                    <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
-                  ) : null}
-                </div>
-                <span className="qr-line__qty">×{line.qty}</span>
-                <span className="qr-line__amt">{money(multiplyMoney(line.unit_price, line.qty))}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {fixedLines.length ? <div className="qr-new-label">+ New items</div> : null}
-        {lines.length === 0 ? (
-          <p className="qr-empty">{emptyText}</p>
-        ) : (
-          <ul className={`qr-lines${fixedLines.length ? " qr-lines--new" : ""}`}>
-            {lines.map((line) => (
-              <li key={line.key} className="qr-line">
-                <div className="qr-line__main">
-                  <span className="qr-line__name">{line.name}</span>
-                  {line.modifier_names.length ? (
-                    <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
-                  ) : null}
-                  {line.kitchen_note ? <span className="qr-line__sub">“{line.kitchen_note}”</span> : null}
-                  {line.qty > 1 ? <span className="qr-line__sub">@ {money(line.unit_price)}</span> : null}
-                </div>
-                {onQty ? (
-                  <div className="qr-step" role="group" aria-label={`${line.name} quantity`}>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={line.qty === 1 ? `Remove ${line.name}` : `One less ${line.name}`}
-                      onClick={() => onQty(line.key, line.qty - 1)}
-                    >
-                      −
-                    </button>
-                    <span aria-live="polite">{line.qty}</span>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={`One more ${line.name}`}
-                      onClick={() => onQty(line.key, line.qty + 1)}
-                    >
-                      +
-                    </button>
+        {/* Only the rows scroll (desktop); the totals below stay in view. */}
+        <div className="qr-slip__rows">
+          {fixedLines.length ? (
+            <ul className="qr-lines qr-lines--fixed" aria-label="Already on the bill">
+              {fixedLines.map((line) => (
+                <li key={line.key} className="qr-line">
+                  <div className="qr-line__main">
+                    <span className="qr-line__name">{line.name}</span>
+                    {line.modifier_names.length ? (
+                      <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
+                    ) : null}
                   </div>
-                ) : (
                   <span className="qr-line__qty">×{line.qty}</span>
-                )}
-                <span className="qr-line__amt">{money(multiplyMoney(line.unit_price, line.qty))}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+                  <span className="qr-line__amt">{money(multiplyMoney(line.unit_price, line.qty))}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {fixedLines.length ? <div className="qr-new-label">+ New items</div> : null}
+          {lines.length === 0 ? (
+            <p className="qr-empty">{emptyText}</p>
+          ) : (
+            <ul className={`qr-lines${fixedLines.length ? " qr-lines--new" : ""}`}>
+              {lines.map((line) => (
+                <li key={line.key} className="qr-line">
+                  <div className="qr-line__main">
+                    <span className="qr-line__name">{line.name}</span>
+                    {line.modifier_names.length ? (
+                      <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
+                    ) : null}
+                    {line.kitchen_note ? <span className="qr-line__sub">“{line.kitchen_note}”</span> : null}
+                    {line.qty > 1 ? <span className="qr-line__sub">@ {money(line.unit_price)}</span> : null}
+                  </div>
+                  {onQty ? (
+                    <div className="qr-step" role="group" aria-label={`${line.name} quantity`}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={line.qty === 1 ? `Remove ${line.name}` : `One less ${line.name}`}
+                        onClick={() => onQty(line.key, line.qty - 1)}
+                      >
+                        −
+                      </button>
+                      <span aria-live="polite">{line.qty}</span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`One more ${line.name}`}
+                        onClick={() => onQty(line.key, line.qty + 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="qr-line__qty">×{line.qty}</span>
+                  )}
+                  <span className="qr-line__amt">{money(multiplyMoney(line.unit_price, line.qty))}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         {lines.length || fixedLines.length ? (
-          <>
+          <div className="qr-slip__totals">
             <div className="qr-rule" />
             <dl className="qr-totals">
               {moneyUnits(totals.packing) > 0 ? (
@@ -143,7 +146,7 @@ export function QuickReceipt({
                 <dd>{totalText}</dd>
               </div>
             </dl>
-          </>
+          </div>
         ) : null}
       </div>
       {printed ? (

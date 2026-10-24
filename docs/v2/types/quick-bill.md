@@ -184,6 +184,12 @@ The cart is drawn as the slip: shop name, date and time, rows (name, options / n
 amount), packing, GST, **TOTAL**. No paper switch here: the printer's paper (58 / 80 mm) is set by
 support / superadmin on the print app, so the preview just fills the panel.
 
+**Slim panel** (2026-10-24, option B of `docs/v2/design/quick-bill-taller-bill.html`: a long bill
+showed 2 items and hid the total). One header row: **Bill · N items** · a small **Eat here |
+Takeaway** switch (F2) · **Clear**. The shop name is one line, rows use the plain font, and the
+GST / **TOTAL** lines are pinned at the bottom of the slip while only the rows scroll (desktop;
+phones scroll the page). Tiles are 76 px tall.
+
 **Three equal tiles** under it: **Print bill** (F4, pay later) · **Cash ₹X** (F8) · **UPI ₹X**
 (F9). Below them: **Card** · **Cash given…** · **Open as ticket**.
 
@@ -203,7 +209,9 @@ the tiles become **Reprint** (receipt page) · **Cash** (F8) · **UPI** (F9), wi
 the printed one stays in Unpaid bills. Offline the bill has no id yet, so the panel keeps the
 plain "Saved offline" strip.
 
-**Unpaid bills**: a strip on the counter screen (`GET /billing/invoices/unpaid/`, every 8 s
+**Unpaid bills**: a **top-bar button** "Unpaid N · ₹total ▾" (orange; hidden when none; 2026-10-24,
+it was a row above the menu and bill and cost them ~90 px of height) that opens the list
+(`GET /billing/invoices/unpaid/`, every 8 s
 while visible) with label · token · amount due · age, newest first (the customer at the counter
 most likely got their bill a moment ago; day close still lists every open bill). Tap one → pay sheet with Cash / UPI / Card
 and cash given → `POST …/settle/` → the tax invoice prints (unless § Second print after a

@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taller Bill Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #f4f2ec; --text: #1b1d18; --muted: #5d6157; --card: #fff; --rule: rgba(0,0,0,.1); --accent: #c44b16; --good: #2a6f5f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); --good: #5cc0a4; }
+}
+:root[data-theme="dark"] { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); --good: #5cc0a4; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Source Sans 3", system-ui, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 72px; }
+h1 { font: 700 38px/1.1 "Archivo Narrow", sans-serif; margin: 0 0 10px; }
+.lede { max-width: 74ch; color: var(--muted); font-size: 18px; margin: 0; }
+.opt { margin-top: 52px; }
+.opt-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.opt-letter { font: 700 20px "Archivo Narrow", sans-serif; background: var(--accent); color: #fff; border-radius: 4px; padding: 0 10px; }
+.opt-letter.now { background: #5d6157; }
+.opt h2 { font: 700 30px/1.1 "Archivo Narrow", sans-serif; margin: 0; }
+.idea { color: var(--muted); font-size: 17px; margin: 6px 0 14px; max-width: 80ch; }
+.frame { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); background: #11170f; }
+.frame > .app { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+.count { margin: 12px 0 0; font-size: 16px; }
+.count b { font: 700 22px "Archivo Narrow", sans-serif; color: var(--good); }
+.count.bad b { color: var(--accent); }
+ul.how { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+ul.how b { color: var(--text); }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--card); border-radius: 8px; overflow: hidden; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+thead th { font: 700 16px "Archivo Narrow", sans-serif; }
+tbody th { font-weight: 600; color: var(--muted); width: 22%; }
+.table-scroll { overflow-x: auto; }
+.rec { margin-top: 26px; padding: 18px 20px; border-radius: 10px; background: var(--card); border: 2px solid var(--accent); }
+.rec h3 { margin: 0 0 6px; font: 700 22px "Archivo Narrow", sans-serif; }
+.rec p { margin: 0; }
+
+/* ---------- app mock: 1440 × 820 laptop screen ---------- */
+.app { --ink: #12140f; --ink-soft: #2a2e24; --paper: #f3ecda; --chili: #c44b16; --mint: #2a6f5f; --amber: #b8892a; --line: rgba(18,20,15,.12); --grey: #5d6157;
+  width: 1440px; height: 740px; display: flex; flex-direction: column; color: var(--ink);
+  background: linear-gradient(180deg, #1b2721, #10160f); font: 16px/1.3 "Source Sans 3", sans-serif; }
+.tb { height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: var(--paper); border-bottom: 1px solid rgba(255,255,255,.08); }
+.brand b { display: block; font: 700 24px/1 "Archivo Narrow", sans-serif; }
+.brand small { font-size: 13px; opacity: .8; }
+.tbr { display: flex; gap: 8px; align-items: center; }
+.bt { border: 1px solid rgba(243,236,218,.35); border-radius: 4px; padding: 9px 14px; font: 600 16px "Source Sans 3", sans-serif; }
+.bt.unpaid { border-color: #e9a879; background: rgba(196,75,22,.18); display: flex; gap: 8px; align-items: center; }
+.bt.unpaid i { font-style: normal; background: var(--chili); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 13px; }
+.strip { flex: none; padding: 12px 18px 0; color: var(--paper); }
+.strip h3 { margin: 0 0 6px; font: 700 16px "Archivo Narrow", sans-serif; letter-spacing: .05em; }
+.strip h3 i { font-style: normal; background: var(--chili); color: #fff; border-radius: 999px; padding: 0 7px; margin-left: 4px; }
+.uc { display: inline-flex; flex-direction: column; background: var(--paper); color: var(--ink); border: 2px solid #e9c9a8; border-radius: 4px; padding: 7px 12px; }
+.uc b { font: 700 16px "Archivo Narrow", sans-serif; } .uc b em { color: var(--chili); font-style: normal; margin-left: 10px; }
+.uc small { font-size: 12px; color: var(--grey); }
+.lay { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 400px; gap: 12px; padding: 12px 18px 16px; }
+.lay.with-bar { padding-bottom: 0; }
+.menu { background: var(--paper); border-radius: 4px; padding: 12px; overflow: hidden; }
+.search { background: #fbf8ef; border: 1px solid var(--line); border-radius: 3px; padding: 11px 14px; color: #7a7d72; }
+.cats { display: flex; gap: 6px; margin: 10px 0; }
+.cat { padding: 7px 13px; border-radius: 999px; background: #fbf8ef; border: 1px solid var(--line); font-weight: 600; }
+.cat.on { background: var(--ink); color: #fff; }
+.mlist { columns: 3; column-gap: 12px; }
+.mh { font: 700 13px "Archivo Narrow", sans-serif; letter-spacing: .08em; color: var(--grey); margin: 2px 0 4px; break-after: avoid; }
+.mr { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; break-inside: avoid; }
+.mr b { flex: 1; font-weight: 700; } .mr span { color: var(--mint); font-weight: 700; font-size: 14px; }
+
+/* bill panel */
+.bill { background: var(--paper); border-radius: 4px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px 0; gap: 10px; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head h2 { flex: 1; margin: 0; font: 700 21px "Archivo Narrow", sans-serif; white-space: nowrap; }
+.gh { border: 1px solid rgba(18,20,15,.3); border-radius: 3px; padding: 7px 12px; font-weight: 600; background: #fbf8ef; }
+.ot { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ot span { text-align: center; padding: 11px 0; border: 1px solid var(--line); border-radius: 3px; font: 700 14px "Source Sans 3", sans-serif; letter-spacing: .06em; background: #fff; }
+.ot span.on { background: var(--ink); color: #fff; }
+.seg { display: inline-flex; border: 1px solid rgba(18,20,15,.3); border-radius: 3px; overflow: hidden; }
+.seg span { padding: 6px 9px; font: 700 12px "Source Sans 3", sans-serif; letter-spacing: .04em; white-space: nowrap; }
+.seg span.on { background: var(--ink); color: #fff; }
+.tray { flex: 1; min-height: 0; background: #e2d9c1; border-radius: 4px; padding: 10px 10px 0; display: flex; flex-direction: column; }
+.slip { flex: 1; min-height: 0; background: #fffefa; box-shadow: 0 6px 16px rgba(18,20,15,.14); font: 14px/1.35 ui-monospace, Menlo, monospace; display: flex; flex-direction: column; }
+.shop { text-align: center; font-weight: 700; letter-spacing: .16em; padding: 12px 12px 0; }
+.shop.big { font-size: 19px; }
+.shop.small { font-size: 14px; letter-spacing: .12em; }
+.meta { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; padding: 6px 12px 0; }
+.rule { border-top: 1.5px dashed #9a9a9a; margin: 6px 12px; }
+.scroll { flex: 1; min-height: 0; overflow: hidden; position: relative; padding: 0 12px; }
+.scroll.fade::after { content: "scroll for more ▾"; position: absolute; left: 0; right: 0; bottom: 0; height: 40px; display: grid; place-items: end center; padding-bottom: 4px; font: 700 12px "Source Sans 3", sans-serif; color: var(--chili); background: linear-gradient(transparent, #fffefa 70%); }
+.ln { display: grid; grid-template-columns: 1fr auto 70px; gap: 6px; align-items: center; padding: 3px 0; }
+.ln .st { display: inline-flex; align-items: center; gap: 4px; font-family: "Source Sans 3", sans-serif; }
+.ln .st i { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #c9c2ae; display: grid; place-items: center; font-style: normal; font-weight: 700; background: #faf6ea; }
+.ln .st b { min-width: 18px; text-align: center; }
+.ln .am { text-align: right; font-weight: 600; }
+.ln small { display: block; font-size: 11px; color: #666; }
+.compact .ln { padding: 2px 0; grid-template-columns: 1fr auto 64px; }
+.compact .ln .nm { font: 600 15px/1.2 "Source Sans 3", sans-serif; }
+.compact .ln .st i { width: 28px; height: 28px; }
+.tot { padding: 6px 12px 10px; font-size: 12px; }
+.tot div { display: flex; justify-content: space-between; }
+.tot .g { font-size: 18px; font-weight: 700; border-top: 1.5px solid #1b1b1b; margin-top: 4px; padding-top: 4px; }
+.pinned { border-top: 1.5px dashed #9a9a9a; background: #fffefa; box-shadow: 0 -6px 10px -8px rgba(0,0,0,.25); }
+.foot { flex: none; padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; background: #ece3cb; border-top: 1px solid var(--line); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.t { border-radius: 6px; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 700 19px "Archivo Narrow", sans-serif; letter-spacing: .03em; text-align: center; white-space: nowrap; }
+.t small { font: 600 12px "Source Sans 3", sans-serif; opacity: .9; letter-spacing: 0; }
+.t-p { background: var(--mint); } .t-c { background: var(--chili); } .t-u { background: var(--ink-soft); }
+.tiles.tall .t { height: 100px; } .tiles.mid .t { height: 76px; }
+.links { display: grid; grid-template-columns: .8fr 1.2fr 1.2fr; gap: 6px; }
+.links span { text-align: center; padding: 9px 0; border: 1px solid rgba(18,20,15,.3); border-radius: 3px; font-weight: 600; font-size: 14px; }
+/* C — pay bar */
+.bar { flex: none; height: 92px; margin: 10px 18px 14px; display: grid; grid-template-columns: 1fr 200px 200px 200px 150px; gap: 10px; }
+.bar .totb { background: var(--paper); border-radius: 6px; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; }
+.bar .totb small { font: 700 13px "Source Sans 3", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--grey); }
+.bar .totb b { font: 700 38px/1 "Archivo Narrow", sans-serif; }
+.bar .t { height: auto; font-size: 24px; }
+.bar .more { display: grid; grid-template-rows: repeat(3, 1fr); gap: 4px; }
+.bar .more span { background: var(--paper); border-radius: 4px; display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>A taller bill: 3 options</h1>
+  <p class="lede">The same 12-item bill on a screen the size of the one in your screenshot (about 1440 × 740). Under each screen is the number of items that show <b>without scrolling</b>, measured on the mockup itself. In every option the total stays visible at all times.</p>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter now">Now</span><h2>Today</h2></div>
+    <p class="idea">The Eat here / Takeaway switch, the two-line shop name, the tall tiles and the Unpaid bills row above the columns each take height. The total is pushed below the fold.</p>
+    <div class="frame" data-w="1440" data-h="740"><div class="app" id="now"></div></div>
+    <p class="count bad" data-for="now"></p>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">A</span><h2>Slim panel</h2></div>
+    <p class="idea">The panel stays where it is, just packed tighter.</p>
+    <div class="frame" data-w="1440" data-h="740"><div class="app" id="a"></div></div>
+    <p class="count" data-for="a"></p>
+    <ul class="how">
+      <li><b>One header row:</b> Bill · items, a small Eat here | Takeaway switch, and Clear.</li>
+      <li><b>One-line shop name,</b> and item names in a plain font on a single line.</li>
+      <li><b>Total pinned</b> to the bottom of the slip, so it never scrolls away.</li>
+      <li><b>Shorter tiles:</b> 76 px instead of 100 px. Print bill is still as big as Cash and UPI.</li>
+    </ul>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">B</span><h2>Unpaid bills in the top bar</h2></div>
+    <p class="idea">Option A, plus the Unpaid bills row moves into the top bar as a button: "Unpaid 1 · ₹810". Tapping it opens the list. Both the menu and the bill then start right under the top bar.</p>
+    <div class="frame" data-w="1440" data-h="740"><div class="app" id="b"></div></div>
+    <p class="count" data-for="b"></p>
+    <ul class="how">
+      <li><b>About 90 px more height</b> for the menu and the bill.</li>
+      <li><b>Unpaid bills are one tap away</b> instead of always on show. The button turns orange while any bill is waiting.</li>
+    </ul>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">C</span><h2>Pay bar across the bottom</h2></div>
+    <p class="idea">The bill column holds only the slip, from top to bottom. A full-width bar along the bottom carries the big total and the Print bill, Cash and UPI buttons, at the same size as each other. Card, Cash given and Open as ticket sit beside them.</p>
+    <div class="frame" data-w="1440" data-h="740"><div class="app" id="c"></div></div>
+    <p class="count" data-for="c"></p>
+    <ul class="how">
+      <li><b>Most room for the bill,</b> and the total is the largest text on the screen, easy for the guest to read too.</li>
+      <li><b>The buttons are wider</b> and sit in one line at the bottom, but they move from where cashiers tap today.</li>
+    </ul>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><h2>Side by side</h2></div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th></th><th>A · Slim panel</th><th>B · Unpaid in top bar</th><th>C · Pay bar</th></tr></thead>
+        <tbody>
+          <tr><th>Items visible (this screen)</th><td id="ta"></td><td id="tb"></td><td id="tc"></td></tr>
+          <tr><th>Total always visible</th><td>Yes, pinned</td><td>Yes, pinned</td><td>Yes, big in the bar</td></tr>
+          <tr><th>Unpaid bills</th><td>Same row as today</td><td>Button in the top bar</td><td>Same row as today</td></tr>
+          <tr><th>Buttons move?</th><td>No, just shorter</td><td>No, just shorter</td><td>Yes, to a bottom bar</td></tr>
+          <tr><th>Change</th><td>Small</td><td>Small + top bar</td><td>Medium</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="rec">
+      <h3>My pick: B</h3>
+      <p>B and C fit the same number of items here (twice today's), but B keeps every button where the cashier already taps. Unpaid bills stay one tap away, and the button turns orange while a bill is waiting. Pick A if Unpaid bills must stay on show, or C if you want the total as the biggest thing on screen.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+const BILL = [
+  ["Sulaimani tea", "", 2, 15], ["Peri peri alfaham", "Quarter", 1, 160], ["Alfaham mandhi", "Half", 1, 420],
+  ["Khubus", "", 6, 10], ["Mint lime", "", 2, 35], ["Lime juice", "", 1, 25],
+  ["Water bottle 1 L", "", 2, 20], ["Chicken madhooth", "Quarter", 1, 170],
+  ["Kanthari alfaham mandhi", "Half", 1, 450], ["Mandhi rice", "Full", 1, 300],
+  ["Alfaham", "Full", 1, 520], ["Chicken mandhi", "Quarter", 1, 160],
+];
+const TOTAL = "₹2,405.00";
+const MENU = { MANDHI: ["Chicken mandhi", "Alfaham mandhi", "Peri peri alfaham mandhi", "Kanthari alfaham mandhi", "Mandhi rice"],
+  MADHOOTH: ["Chicken madhooth"], ALFAHAM: ["Alfaham", "Peri peri alfaham", "Kanthari alfaham"],
+  EXTRAS: ["Khubus"], DRINKS: ["Sulaimani tea", "Lime juice", "Mint lime", "Water bottle 1 L"] };
+const PRICE = { "Khubus": "₹10", "Sulaimani tea": "₹15", "Lime juice": "₹25", "Mint lime": "₹35", "Water bottle 1 L": "₹20" };
+
+const tb = (unpaidBtn) => `<header class="tb"><div class="brand"><b>QUICK BILL</b><small>mazak · cashier</small></div><div class="tbr">${unpaidBtn ? '<span class="bt unpaid">Unpaid <i>1</i> ₹810 ▾</span>' : ""}<span class="bt">Open tickets</span><span class="bt">Bills</span><span class="bt">Day</span><span class="bt">Full screen</span></div></header>`;
+const strip = `<div class="strip"><h3>UNPAID BILLS <i>1</i></h3><div class="uc"><b>Token 1 · Counter<em>₹810.00</em></b><small>2 h 39 min</small></div></div>`;
+const menu = `<section class="menu"><div class="search">Search items…  ( / )</div><div class="cats"><span class="cat on">All</span><span class="cat">Mandhi</span><span class="cat">Madhooth</span><span class="cat">Alfaham</span><span class="cat">Extras</span><span class="cat">Drinks</span></div><div class="mlist">${Object.entries(MENU).map(([h, items]) => `<div class="mh">${h}</div>${items.map((n) => `<div class="mr"><b>${n}</b><span>${PRICE[n] || "Sizes"}</span></div>`).join("")}`).join("")}</div></section>`;
+const lines = () => BILL.map(([n, s, q, p]) => `<div class="ln"><div class="nm">${n}${s ? ` <small>${s}</small>` : ""}</div><span class="st"><i>−</i><b>${q}</b><i>+</i></span><span class="am">₹${(q * p).toFixed(2)}</span></div>`).join("");
+const totals = (cls = "") => `<div class="tot ${cls}"><div><span>GST (included)</span><span>₹114.52</span></div><div class="g"><span>TOTAL</span><span>${TOTAL}</span></div></div>`;
+const slip = ({ compact, pinned, shopBig }) => `<div class="tray"><div class="slip${compact ? " compact" : ""}">
+  <div class="shop ${shopBig ? "big" : "small"}">${shopBig ? "MAZAK ARABIC<br>RESTAURANT" : "MAZAK ARABIC RESTAURANT"}</div>
+  <div class="meta"><span>NEW BILL</span><span>EAT HERE</span><span>20:25</span></div><div class="rule"></div>
+  <div class="scroll${pinned ? "" : " fade"}">${lines()}${pinned ? "" : totals()}</div>${pinned ? totals("pinned") : ""}</div></div>`;
+const headTall = `<div class="head"><h2>Bill · 12 items</h2><span class="gh">Clear</span></div><div class="ot"><span class="on">EAT HERE</span><span>TAKEAWAY F2</span></div>`;
+const headSlim = `<div class="head"><h2>Bill · 12 items</h2><span class="seg"><span class="on">EAT HERE</span><span>TAKEAWAY</span></span><span class="gh">Clear</span></div>`;
+const tiles = (size) => `<div class="tiles ${size}"><div class="t t-p">PRINT BILL<small>pay later · F4</small></div><div class="t t-c">CASH<small>${TOTAL} · F8</small></div><div class="t t-u">UPI<small>${TOTAL} · F9</small></div></div><div class="links"><span>Card</span><span>Cash given…</span><span>Open as ticket</span></div>`;
+
+const screens = {
+  now: tb(false) + strip + `<div class="lay">${menu}<section class="bill"><div class="body">${headTall}${slip({ shopBig: true })}</div><div class="foot">${tiles("tall")}</div></section></div>`,
+  a: tb(false) + strip + `<div class="lay">${menu}<section class="bill"><div class="body">${headSlim}${slip({ compact: true, pinned: true })}</div><div class="foot">${tiles("mid")}</div></section></div>`,
+  b: tb(true) + `<div class="lay">${menu}<section class="bill"><div class="body">${headSlim}${slip({ compact: true, pinned: true })}</div><div class="foot">${tiles("mid")}</div></section></div>`,
+  c: tb(false) + strip + `<div class="lay with-bar">${menu}<section class="bill"><div class="body" style="padding-bottom:12px">${headSlim}${slip({ compact: true, pinned: false }).replace('class="scroll fade"', 'class="scroll"')}</div></section></div>
+     <div class="bar"><div class="totb"><small>Total · 12 items · GST incl.</small><b>${TOTAL}</b></div><div class="t t-p">PRINT BILL<small>pay later · F4</small></div><div class="t t-c">CASH<small>F8</small></div><div class="t t-u">UPI<small>F9</small></div><div class="more"><span>Card</span><span>Cash given…</span><span>Open as ticket</span></div></div>`,
+};
+for (const [id, html] of Object.entries(screens)) document.getElementById(id).innerHTML = html;
+// C: the total lives in the bar, so drop it from the slip
+document.querySelectorAll("#c .scroll .tot").forEach((t) => t.remove());
+
+function fit() {
+  document.querySelectorAll(".frame").forEach((f) => {
+    const s = f.clientWidth / +f.dataset.w;
+    f.style.height = +f.dataset.h * s + "px";
+    f.firstElementChild.style.transform = `scale(${s})`;
+  });
+}
+function count() {
+  for (const id of ["now", "a", "b", "c"]) {
+    const app = document.getElementById(id);
+    const box = app.querySelector(".scroll");
+    const limit = box.clientHeight; // .scroll is position: relative, so rows measure from its top
+    const visible = [...box.querySelectorAll(".ln")].filter((l) => l.offsetTop + l.offsetHeight <= limit + 1).length;
+    const totalShown = id === "c" || !!app.querySelector(".tot.pinned") ||
+      [...box.querySelectorAll(".tot")].some((t) => t.offsetTop + t.offsetHeight <= limit + 1);
+    const p = document.querySelector(`.count[data-for="${id}"]`);
+    p.innerHTML = `<b>${visible} of ${BILL.length}</b> items visible without scrolling · total ${totalShown ? "visible" : "<b>hidden</b>"}`;
+    const cell = document.getElementById("t" + id);
+    if (cell) cell.textContent = `${visible} of ${BILL.length}`;
+  }
+}
+new ResizeObserver(fit).observe(document.body);
+fit();
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { fit(); count(); });
+</script>
+</body>
+</html>

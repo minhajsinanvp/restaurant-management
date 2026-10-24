@@ -16,7 +16,7 @@ import { PosThumb } from "@/components/pos/PosThumb";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
-import { SettleSheet, UnpaidBills, unpaidBillTitle } from "@/components/pos/UnpaidBills";
+import { SettleSheet, UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
@@ -845,6 +845,16 @@ export default function QuickBillPage() {
           </div>
         </div>
         <div className="topbar-actions">
+          <UnpaidBillsMenu
+            bills={unpaid}
+            now={now}
+            disabled={busy}
+            money={money}
+            onPick={(b) => {
+              setSettleError(null);
+              setSettling(b);
+            }}
+          />
           <PrinterStatusPill />
           <Link className="btn btn-ghost" href="/pos/floor" onClick={() => savePosHome("floor")}>
             {has("tables.floor") ? "Floor" : "Open tickets"}
@@ -877,17 +887,6 @@ export default function QuickBillPage() {
             {error}
           </div>
         ) : null}
-
-        <UnpaidBills
-          bills={unpaid}
-          now={now}
-          disabled={busy}
-          money={money}
-          onPick={(b) => {
-            setSettleError(null);
-            setSettling(b);
-          }}
-        />
 
         <div className="quick-layout">
           <section className="panel quick-menu" aria-label="Menu">
@@ -1065,6 +1064,30 @@ export default function QuickBillPage() {
               ) : (
                 <div className="quick-cart__head">
                   <h2 id="quick-cart-title">{empty ? "New bill" : `Bill · ${count} item${count === 1 ? "" : "s"}`}</h2>
+                  <div className="qr-order-type" role="group" aria-label="Order type">
+                    <button
+                      type="button"
+                      className={!parcel ? "is-active" : undefined}
+                      aria-pressed={!parcel}
+                      disabled={busy}
+                      onClick={() => changeParcel(false)}
+                    >
+                      Eat here
+                    </button>
+                    <button
+                      type="button"
+                      className={parcel ? "is-active" : undefined}
+                      aria-pressed={parcel}
+                      aria-keyshortcuts="F2"
+                      disabled={busy}
+                      onClick={() => changeParcel(true)}
+                      title={
+                        settings?.packing_charge_enabled ? "Takeaway (F2) · adds each item's packing charge" : "Takeaway (F2)"
+                      }
+                    >
+                      Takeaway
+                    </button>
+                  </div>
                   {!empty ? (
                     <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setClearAsk(true)}>
                       Clear
@@ -1072,31 +1095,6 @@ export default function QuickBillPage() {
                   ) : null}
                 </div>
               )}
-
-              {!printedBill && !adding ? (
-                <div className="pay-methods qr-order-type" role="group" aria-label="Order type">
-                  <button
-                    type="button"
-                    className={`pay-chip${!parcel ? " is-active" : ""}`}
-                    aria-pressed={!parcel}
-                    disabled={busy}
-                    onClick={() => changeParcel(false)}
-                  >
-                    EAT HERE
-                  </button>
-                  <button
-                    type="button"
-                    className={`pay-chip${parcel ? " is-active" : ""}`}
-                    aria-pressed={parcel}
-                    aria-keyshortcuts="F2"
-                    disabled={busy}
-                    onClick={() => changeParcel(true)}
-                    title={settings?.packing_charge_enabled ? "Adds each item's packing charge" : undefined}
-                  >
-                    TAKEAWAY <span className="kbd-hint" aria-hidden="true">F2</span>
-                  </button>
-                </div>
-              ) : null}
 
               {printedBill && lastSale?.snapshot ? (
                 <QuickReceipt
