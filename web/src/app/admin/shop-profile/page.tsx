@@ -395,9 +395,13 @@ export default function ShopProfilePage() {
                 maxLength={500}
                 value={form.bill_footer}
                 onChange={(e) => set("bill_footer", e.target.value)}
-                placeholder="Thank you — visit again"
+                placeholder="e.g. Thank you — visit again"
+                aria-describedby="sp-bill_footer-hint"
                 disabled={disabled}
               />
+              <p id="sp-bill_footer-hint" className="muted">
+                Optional. Leave it empty and the bill ends at the total.
+              </p>
             </div>
           </section>
 

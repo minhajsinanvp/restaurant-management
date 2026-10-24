@@ -9,7 +9,6 @@ from decimal import Decimal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from apps.billing.amount_words import rupees_in_words
 from apps.billing.legal import effective_place_of_supply, invoice_supplier, is_gst_currency
 from apps.billing.models import Invoice
 from apps.billing.tax_engine import rate_summary
@@ -20,11 +19,8 @@ from apps.core.tax_services import invoice_tax_display
 from apps.orders.models import Order
 
 SERVICE_CHARGE_LABEL = "Service charge (voluntary)"
-# tax-profile.md § Tax-inclusive prices: printed in the legend slot (older agents too).
-INCLUSIVE_LEGEND = "Prices are inclusive of GST"
-DEFAULT_FOOTER = "Thank you — visit again"
-# receipt.md § Compact bill: quick-bill orders print the short layout.
-LAYOUT_FULL = "full"
+# receipt.md § Compact bill: every bill prints the short layout (quick bill, then table and
+# ticket bills, 2026-10-24). Renderers keep "full" for payloads without the key.
 LAYOUT_COMPACT = "compact"
 PRE_BILL_TITLE = "PRE-BILL (NOT A TAX INVOICE)"
 # Not GST registered: no tax invoice and no bill of supply (CGST Act s.31/s.32), a plain bill.
@@ -222,15 +218,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     inclusive = bool(invoice.prices_include_tax) and not no_tax
     # receipt.md § Compact bill: only the lines the law needs. The server blanks what an
     # older print app would still print (words, intra-state place of supply, the inclusive
-    # legend, the default footer); the layout itself is the renderer's.
-    compact = order is not None and order.is_quick_bill
-    show_pos = bool(pos_code) and (not compact or inter_state or buyer is not None)
-    legend = (
-        gst.COMPOSITION_LEGEND
-        if no_tax and regime == Tenant.TaxRegime.COMPOSITION
-        else (INCLUSIVE_LEGEND if inclusive and gst_mode and not compact else "")
-    )
-    footer = supplier.get("bill_footer") or ("" if compact else DEFAULT_FOOTER)
+    # legend, a default footer); the layout itself is the renderer's.
+    show_pos = bool(pos_code) and (inter_state or buyer is not None)
 
     return {
         # --- identity / header ---
@@ -238,7 +227,7 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "shop_code": tenant.slug,
         "currency_code": currency,
         "document_type": document_type,
-        "layout": LAYOUT_COMPACT if compact else LAYOUT_FULL,
+        "layout": LAYOUT_COMPACT,
         # Open bills carry a provisional number (fiscal number is allocated at close),
         # so they print as a pre-bill, never as a tax invoice.
         "document_title": PRE_BILL_TITLE
@@ -264,6 +253,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # printer, not part of the bill.
         "paper_mm": bill_paper_mm(tenant, invoice=invoice),
         "table_label": order.table_label if order else "",
+        # Compact bills print "Table: T4" only for an order at a table (receipt.md).
+        "at_table": bool(order is not None and order.table_id),
         "order_number": order.number if order else None,
         # takeaway-tokens.md: "TOKEN 23" under the header while the order is takeaway.
         "token_number": order.token_number if order is not None and order.shows_token else None,
@@ -319,9 +310,7 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "round_off": _s(invoice.round_off),
         "total": _s(invoice.total),
         "grand_total": _s(invoice.total),
-        "amount_in_words": rupees_in_words(invoice.total)
-        if currency.upper() == "INR" and not compact
-        else "",
+        "amount_in_words": "",  # receipt.md § Compact bill: not printed (kept for older apps)
         "amount_paid": _s(paid),
         "amount_due": _s(due),
         "payments": payments,
@@ -335,7 +324,10 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "sgst_amount": _s(disp["sgst_amount"]),
         # --- legal lines ---
         "fssai_line": f"FSSAI Lic. No. {fssai}" if fssai else "",
-        "legend": legend,
-        "footer": footer,
+        # The composition legend is required; "Prices are inclusive of GST" is not printed.
+        "legend": gst.COMPOSITION_LEGEND
+        if no_tax and regime == Tenant.TaxRegime.COMPOSITION
+        else "",
+        "footer": supplier.get("bill_footer") or "",  # only the shop's own message
         "upi_qr": upi_qr,
     }

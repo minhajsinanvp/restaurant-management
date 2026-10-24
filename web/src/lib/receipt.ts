@@ -44,7 +44,7 @@ export type Receipt = {
   shop_code: string;
   currency_code: string;
   document_type: "tax_invoice" | "bill_of_supply";
-  /** receipt.md § Compact bill: "compact" for quick-bill orders. Missing on an older API → full. */
+  /** receipt.md § Compact bill: "compact" on every bill. Missing on an older API → full. */
   layout?: "full" | "compact";
   document_title: string;
   /** Open bill: provisional number, prints as a pre-bill (not a tax invoice). */
@@ -63,6 +63,8 @@ export type Receipt = {
    */
   paper_mm?: 58 | 80;
   table_label: string;
+  /** The order sits at a table: compact bills print its table (receipt.md § Compact bill). */
+  at_table?: boolean;
   order_number: string | null;
   /** Takeaway token (takeaway-tokens.md) → large "TOKEN 23" block. Missing on an older API. */
   token_number?: number | null;

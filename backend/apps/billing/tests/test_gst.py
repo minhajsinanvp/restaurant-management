@@ -177,7 +177,7 @@ class GstBillTests(TestCase):
         self.assertEqual(rows["18"]["taxable_value"], "45.00")
         self.assertEqual(rows["18"]["sgst_rate"], "9")
         self.assertEqual(data["round_off"], "-0.10")
-        self.assertEqual(data["amount_in_words"], "Rupees Two Hundred Eighty Four Only")
+        self.assertEqual(data["amount_in_words"], "")  # receipt.md § Compact bill
         self.assertEqual(data["upi_qr"]["amount"], "284.00")
         self.assertIn("pa=gstcafe@okaxis", data["upi_qr"]["uri"])
         self.assertIn("am=284.00&cu=INR", data["upi_qr"]["uri"])

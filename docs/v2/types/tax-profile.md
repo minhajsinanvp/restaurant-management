@@ -71,7 +71,7 @@ Shop switch `prices_include_tax` (shop-profile.md, default **off**). On: menu pr
 
 - Copied to `Invoice.prices_include_tax` when a bill is made. Toggling affects **new bills only**; an open bill keeps its mode, a closed bill is never recomputed.
 - Maths: billing.md § Tax maths 6b. Line `tax_rate` resolution is unchanged.
-- Receipt: `prices_include_tax: true` and a legend line "Prices are inclusive of GST" (receipt.md).
+- Receipt: `prices_include_tax: true`. The legend line "Prices are inclusive of GST" is no longer printed (2026-10-24, receipt.md § Compact bill): the Taxable value + CGST / SGST rows show it.
 
 ## Out of this slice
 

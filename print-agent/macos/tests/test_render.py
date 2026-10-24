@@ -63,7 +63,7 @@ ALL = [
     "kot_modifiers", "bill_modifiers", "kot_move", "kot_move_bar",
     "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
     "bill_packing", "z_report_packing", "kot_token", "bill_token", "kot_move_token",
-    "bill_compact_prebill", "bill_compact",
+    "bill_compact_prebill", "bill_compact", "bill_compact_table_prebill", "bill_compact_table",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -231,8 +231,42 @@ class BillTests(unittest.TestCase):
 
 
 class CompactBillTests(unittest.TestCase):
-    """Agent 0.9.0: ``layout: "compact"`` (receipt.md § Compact bill, quick-bill orders).
-    Fixtures: a quick-bill pre-bill and its paid tax invoice (prices include 5 % GST)."""
+    """Agent 0.9.0: ``layout: "compact"`` (receipt.md § Compact bill, every bill).
+    Fixtures: a quick-bill pre-bill and its paid tax invoice, and the same items as a table T4
+    pre-bill and its paid (UPI) tax invoice (prices include 5 % GST)."""
+
+    def test_table_prebill_58mm(self):
+        lines = text(job("bill_compact_table_prebill")).splitlines()
+        self.assertEqual(lines[5:9], [
+            "-" * 32,
+            "  PRE-BILL (NOT A TAX INVOICE)",
+            "Table: T4    24-10-2026 11:40 PM",
+            "-" * 32,
+        ])
+        self.assertIn("GRAND TOTAL               785.00", lines)
+        self.assertNotIn("TOKEN", "".join(lines).replace(" ", ""))
+        self.assertNotIn("ORD-", "\n".join(lines))
+
+    def test_table_paid_bill_puts_the_table_on_the_date_row(self):
+        t = text(job("bill_compact_table"))
+        self.assertIn("Invoice No:            2627-0001\nTable: T4    24-10-2026 11:40 PM\n", t)
+        self.assertNotIn("Date:", t)
+        self.assertIn("Paid - UPI                785.00\n  Ref: UPI-4418", t)
+
+    def test_long_table_label_wraps(self):
+        j = job("bill_compact_table")
+        j["payload"]["table_label"] = "Garden terrace family table 12"
+        for cols in (COLS_58, COLS_80):
+            doc = build_job(j, cols=cols)
+            assert_fits(self, doc)
+            self.assertIn("Date:", to_text(doc))
+        self.assertIn("Table: Garden terrace family\ntable 12\nDate:", text(j))
+        self.assertIn("Table: Garden terrace family table 12\nDate:", text(j, cols=COLS_80))
+
+    def test_takeaway_ticket_has_no_table_row(self):
+        j = job("bill_compact_prebill")
+        self.assertIs(j["payload"]["at_table"], False)
+        self.assertNotIn("Table:", text(j))
 
     def test_prebill_58mm_is_exactly_the_agreed_slip(self):
         lines = text(job("bill_compact_prebill")).splitlines()

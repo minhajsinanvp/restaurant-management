@@ -187,7 +187,7 @@ class InclusiveBillTests(TestCase):
         api = self._client(self.cashier)
         data = api.get(f"/api/v1/billing/invoices/{inv.id}/receipt/").json()["data"]
         self.assertIs(data["prices_include_tax"], True)
-        self.assertEqual(data["legend"], "Prices are inclusive of GST")
+        self.assertEqual(data["legend"], "")  # receipt.md § Compact bill: rows show it
         self.assertEqual(data["subtotal"], "220.00")
         self.assertEqual(data["taxable_value"], "209.52")
         self.assertEqual(data["tax_summary"][0]["cgst_amount"], "5.24")

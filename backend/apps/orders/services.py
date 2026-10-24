@@ -124,7 +124,7 @@ def create_order(
     the existing order unchanged, so a replay never changes who is recorded.
     ``is_parcel`` (packing-charge.md): ``None`` = the default (takeaway is a parcel, dine-in
     is not); the counter quick sale passes the cashier's choice (quick-bill.md).
-    ``is_quick_bill``: the counter quick sale's orders print compact bills (receipt.md)."""
+    ``is_quick_bill``: the order comes from the counter quick sale (quick-bill.md)."""
     from apps.core.branch_services import ensure_default_branch
     from apps.core.staff_attribution import staff_for_tenant
 

@@ -196,9 +196,10 @@ Superadmin sets copies per print kind for a shop (print-jobs.md § Copies); the 
 ## Compact bill (agent 0.9.0, 2026-10-24)
 
 `build_bill` prints the short layout of `receipt.md` § Compact bill when the BILL payload has
-`layout: "compact"` (quick-bill orders). No new job kind or config. An older app prints the full
+`layout: "compact"` (every bill; `at_table` adds the `Table: T4` row). No new job kind or config. An older app prints the full
 layout of the server-trimmed payload (no words, no intra-state place of supply, no inclusive legend,
-no default footer). Fixtures `bill_compact_prebill` / `bill_compact` (tests `CompactBillTests`).
+no default footer). Fixtures `bill_compact_prebill` / `bill_compact` (quick bill) and
+`bill_compact_table_prebill` / `bill_compact_table` (table T4) (tests `CompactBillTests`).
 
 ## Rendering (agent 0.5.0)
 

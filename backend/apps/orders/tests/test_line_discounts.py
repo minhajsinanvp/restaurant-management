@@ -463,7 +463,7 @@ class WholeBillNoChargeTests(_Shop):
         receipt = self.boss.get(f"/api/v1/billing/invoices/{inv.id}/receipt/").json()["data"]
         self.assertTrue(receipt["is_no_charge"])
         self.assertEqual((receipt["no_charge_amount"], receipt["grand_total"]), ("300.00", "0.00"))
-        self.assertEqual(receipt["amount_in_words"], "Rupees Zero Only")
+        self.assertEqual(receipt["amount_in_words"], "")  # receipt.md § Compact bill
         self.assertEqual(receipt["lines"][0]["discount"],
                          {"type": "nc", "value": "100", "reason": "Owner's guest", "amount": "220.00"})
         self.assertEqual(receipt["tax_summary"], [])

@@ -62,8 +62,8 @@ class Order(TenantAwareModel):
     # ``POST /orders/<id>/parcel/``; shifting a takeaway onto a table turns it off.
     # db_default: pre-migration code keeps inserting during a rolling deploy.
     is_parcel = models.BooleanField(default=False, db_default=False)
-    # Made by the counter quick bill (quick-bill.md): its bills print the compact layout
-    # (receipt.md § Compact bill). Set once by ``create_order``; never changed.
+    # Made by the counter quick bill (quick-bill.md): the order's origin. Set once by
+    # ``create_order``; never changed. (Every bill prints compact, receipt.md § Compact bill.)
     is_quick_bill = models.BooleanField(default=False, db_default=False)
     # Daily takeaway token (takeaway-tokens.md): set once by ``create_order`` on a takeaway
     # when the shop has tokens on; never changed. Kept when the order moves onto a table

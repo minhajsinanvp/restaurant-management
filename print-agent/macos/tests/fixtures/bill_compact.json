@@ -20,6 +20,7 @@
     "timezone": "Asia/Kolkata",
     "paper_mm": 80,
     "table_label": "Counter",
+    "at_table": false,
     "order_number": "ORD-0001",
     "token_number": 1,
     "token_label": "Token 1",

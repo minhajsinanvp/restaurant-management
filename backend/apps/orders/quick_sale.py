@@ -123,7 +123,7 @@ def _create_order(request, *, tenant: Tenant, data: dict) -> Order:
             branch=getattr(request, "branch", None),
             taken_by=acting_staff(request),  # staff-sales.md
             is_parcel=bool(data.get("is_parcel", False)),
-            is_quick_bill=True,  # receipt.md § Compact bill
+            is_quick_bill=True,  # the order's origin (quick-bill.md)
         )
     except IntegrityError:
         # Same client_uuid committed by a concurrent request (shop without tokens: no

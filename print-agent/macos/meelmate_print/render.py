@@ -629,9 +629,9 @@ def _compact_tax_rows(d: Doc, p: dict) -> None:
 
 def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
     """Full layout, or the compact one when ``layout == "compact"`` (agent 0.9.0, receipt.md
-    § Compact bill: quick-bill orders). Compact keeps the legal lines only: no State line,
-    table, place of supply (unless sent), SAC (unless a buyer GSTIN), Subtotal (unless an
-    adjustment), tax table, Total GST, words, reverse charge or rules around payments."""
+    § Compact bill: every bill). Compact keeps the legal lines only: no State line, table
+    (unless ``at_table``), place of supply (unless sent), SAC (unless a buyer GSTIN), Subtotal
+    (unless an adjustment), tax table, Total GST, words, reverse charge or rules around payments."""
     compact = _txt(p.get("layout")).lower() == "compact"
     d = Doc(cols)
     status = _txt(p.get("status")).lower()
@@ -673,7 +673,17 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     when = _txt(p.get("issued_at_local")) or _local_dt(p.get("closed_at"), _txt(p.get("timezone")))
     table = _txt(p.get("table_label"))
     order = _txt(p.get("order_number"))
-    if compact and (not number or provisional):
+    if compact and p.get("at_table") and table:
+        # Table bill: the waiter matches the slip to its table; the date shares the row when
+        # both fit, else the table gets its own line.
+        label = f"Table: {table}"
+        if len(_txt(label)) + 1 + len(when) <= d.cols:
+            d.row(label, when)
+        else:
+            d.text(label)
+            if when:
+                d.row("Date:", when)
+    elif compact and (not number or provisional):
         # Pre-bill: no bill number yet, so the order number shares the date row.
         if when or order:
             d.row(when, order)

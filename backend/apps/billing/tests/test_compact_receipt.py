@@ -1,8 +1,8 @@
-"""Compact bill for quick-bill orders — docs/v2/types/receipt.md § Compact bill.
+"""Compact bill — docs/v2/types/receipt.md § Compact bill.
 
-A quick-sale order (``Order.is_quick_bill``) gets ``layout: "compact"`` and no amount in
+Every bill (quick bill, table and ticket bills) gets ``layout: "compact"`` and no amount in
 words, no intra-state place of supply, no "Prices are inclusive of GST" legend and no default
-footer. Every other bill keeps the full layout.
+footer. ``at_table`` is true only for an order at a table (compact prints "Table: T4").
 """
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ from decimal import Decimal
 from django.test import TestCase
 
 from apps.billing.models import Invoice
-from apps.billing.receipt import DEFAULT_FOOTER, INCLUSIVE_LEGEND, build_receipt
+from apps.billing.receipt import build_receipt
 from apps.core import gst
 from apps.orders.models import Order
 from apps.orders.services import add_order_line, create_invoice_from_order, create_order
+from apps.tables.services import create_table
 from apps.orders.tests.test_quick_sale import KL_GSTIN, QuickSaleFixture
 from apps.printjobs.models import PrintJob
 
@@ -53,6 +54,7 @@ class CompactReceiptTests(QuickSaleFixture, TestCase):
         self.assertEqual(r["fssai_line"], "FSSAI Lic. No. 11322999000123")
         self.assertTrue(r["tax_summary"])
         self.assertIs(r["reverse_charge"], False)  # key kept; compact renderers skip it
+        self.assertIs(r["at_table"], False)
 
     def test_shop_message_still_prints(self):
         self.set_flags(bill_footer="Visit again")
@@ -71,14 +73,25 @@ class CompactReceiptTests(QuickSaleFixture, TestCase):
         self.assertEqual(r["layout"], "compact")
         self.assertEqual(r["legend"], gst.COMPOSITION_LEGEND)
 
-    def test_ticket_bill_keeps_the_full_layout(self):
-        order = create_order(tenant=self.tenant, table_label="T4")
+    def ticket_receipt(self, **order_kwargs) -> dict:
+        order = create_order(tenant=self.tenant, **order_kwargs)
         self.assertFalse(order.is_quick_bill)
         add_order_line(tenant=self.tenant, order=order, menu_item=self.tea, quantity=D("2"))
         order = create_invoice_from_order(tenant=self.tenant, order=order)
-        r = build_receipt(tenant=self.tenant, invoice=order.invoice)
-        self.assertEqual(r["layout"], "full")
-        self.assertTrue(r["amount_in_words"].startswith("Rupees"))
-        self.assertEqual(r["place_of_supply"]["state_code"], "32")
-        self.assertEqual(r["legend"], INCLUSIVE_LEGEND)
-        self.assertEqual(r["footer"], DEFAULT_FOOTER)
+        return build_receipt(tenant=self.tenant, invoice=order.invoice)
+
+    def test_table_bill_is_compact_with_its_table(self):
+        table = create_table(tenant=self.tenant, code="cb4", name="CB4", capacity=4)
+        r = self.ticket_receipt(table=table)
+        self.assertEqual(r["layout"], "compact")
+        self.assertEqual((r["table_label"], r["at_table"]), ("cb4", True))
+        self.assertEqual(r["document_title"], "PRE-BILL (NOT A TAX INVOICE)")
+        self.assertEqual(r["amount_in_words"], "")
+        self.assertIsNone(r["place_of_supply"])
+        self.assertEqual(r["legend"], "")
+        self.assertEqual(r["footer"], "")
+
+    def test_ticket_takeaway_is_compact_without_a_table_row(self):
+        r = self.ticket_receipt(table_label="Parcel · Ali")
+        self.assertEqual(r["layout"], "compact")
+        self.assertIs(r["at_table"], False)

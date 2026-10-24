@@ -42,7 +42,7 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
   const packing = invoicePacking(r);
   const roundOff = Number(r.round_off || 0);
   const token = shownToken(r);
-  // receipt.md § Compact bill (quick-bill orders): only the lines the law needs.
+  // receipt.md § Compact bill (every bill): only the lines the law needs.
   const compact = r.layout === "compact";
   const adjusted = itemDiscount > 0 || noCharge > 0 || discount > 0 || r.service_charge.applied || hasPacking(packing);
   const taxed = !isBos && r.tax_summary.length > 0;
@@ -107,13 +107,13 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: Pa
           <dt>Date</dt>
           <dd>{r.issued_at_local}</dd>
         </div>
-        {r.table_label && !compact ? (
+        {r.table_label && (!compact || r.at_table) ? (
           <div>
             <dt>Table</dt>
             <dd>{r.table_label}</dd>
           </div>
         ) : null}
-        {r.order_number && (!compact || r.is_provisional) ? (
+        {r.order_number && (!compact || (r.is_provisional && !r.at_table)) ? (
           <div>
             <dt>Order</dt>
             <dd>{r.order_number}</dd>

@@ -1,5 +1,5 @@
-// Compact bill (receipt.md § Compact bill): quick-bill orders get `layout: "compact"` and the
-// browser receipt keeps only the lines the law needs. Amounts are server values only.
+// Compact bill (receipt.md § Compact bill): every bill gets `layout: "compact"` and the browser
+// receipt keeps only the lines the law needs. Amounts are server values only.
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ReceiptView } from "@/components/pos/ReceiptView";
@@ -53,6 +53,7 @@ const receipt = (extra: Partial<Receipt> = {}): Receipt => ({
   issued_at_local: "24-10-2026 10:22 PM",
   timezone: "Asia/Kolkata",
   table_label: "Counter",
+  at_table: false,
   order_number: "ORD-0001",
   supplier: {
     legal_name: "Demo Arabic Restaurant",
@@ -105,7 +106,7 @@ const view = (r: Receipt) => {
   return document.body.textContent || "";
 };
 
-describe("ReceiptView compact layout (quick bill)", () => {
+describe("ReceiptView compact layout", () => {
   it("keeps the legal lines and drops the rest", () => {
     const text = view(receipt());
     for (const kept of [
@@ -142,6 +143,16 @@ describe("ReceiptView compact layout (quick bill)", () => {
     expect(text).toContain("OrderORD-0001");
     expect(text).not.toContain("Draft");
     expect(text).not.toContain("Payment pending");
+  });
+
+  it("table bill: the table, never the order number", () => {
+    const pre = view(receipt({ table_label: "T4", at_table: true, is_provisional: true, status: "open", payments: [] }));
+    expect(pre).toContain("TableT4");
+    expect(pre).not.toContain("ORD-0001");
+    mounted?.unmount();
+    const paid = view(receipt({ table_label: "T4", at_table: true }));
+    expect(paid).toContain("TableT4");
+    expect(paid).toContain("Bill No2627-0001");
   });
 
   it("shows Sub total only with an adjustment, rates with their taxable value", () => {

@@ -1450,3 +1450,15 @@ Contract: `biometric.md` (rewritten). Caddy: `deploy/iclock.caddy`, OPS.md §3.
 - [WORKAROUND] `manage.py test --parallel 4` over the whole suite dies with "cannot pickle 'traceback' object" (some test errors in a worker); the serial run is green and `apps.biometric` passes with `--parallel 3`. Run the full suite serially.
 
 Verification: backend 936 OK (full suite, serial; 22 new in `apps.biometric.tests.test_biometric`), `makemigrations --check` clean; web tsc + eslint clean, vitest 674 (23 new `attendance.test.ts`), `next build` OK. Browser (dev `democafe`, `hr.biometric` switched on and back off): add / edit / disable / remove a device, a simulated device over `/iclock` (handshake, punches, user record), link an ID → punch replayed → Fingerprint badge on Shifts, 375 px. Caddy `iclock.caddy` validated and probed with caddy:2.11.4 in Docker.
+
+## 2026-10-24 — Compact bill for table and ticket bills too
+
+Asked right after the quick bill: "now do the same compact bill for table bills". Contract:
+`receipt.md` § Compact bill (+ shop-profile.md, tax-profile.md, print-agent.md).
+
+- [DECISION] **Every** bill is `layout: "compact"` (table, Floor takeaway, split / merged bills, reprints): one ticket flow, one layout. `Order.is_quick_bill` stays as the order's origin but no longer picks the layout.
+- [DECISION] Table bills keep the table (the waiter matches each slip to its table): new payload `at_table` (= the linked order has a table) → `Table: T4  24-10-2026 09:25 PM` on one row, no order number; a table name too long for the row gets its own line, then `Date:`. Counter / takeaway orders print no table row. 58 mm table pre-bill: 17 lines.
+- [DECISION] Server-side for all bills now: `amount_in_words` always "", no "Prices are inclusive of GST" legend, no default "Thank you — visit again" footer. Shop profile's footer field says "Optional. Leave it empty and the bill ends at the total." (placeholder "e.g. Thank you — visit again").
+- [CODE_FACT] Agent stays 0.9.0 (not released yet); renderers keep the full layout only for payloads without `layout` (older servers).
+
+Verification: backend full suite 937 OK (compact receipt 6 with table + Floor takeaway cases; GST / inclusive / line-discount asserts updated), `makemigrations --check` clean; print agent 188 OK (fixtures `bill_compact_table_prebill` / `bill_compact_table` from `build_receipt` with the seeded T4); web tsc + eslint clean, vitest 675 OK (compactReceipt 6). Not checked in a browser (third dev port blocked by CORS, as before).

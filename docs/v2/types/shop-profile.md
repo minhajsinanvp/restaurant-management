@@ -14,7 +14,7 @@ fssai_license: string     # exactly 14 digits
 tax_regime: "regular" | "specified_premises" | "composition" | "unregistered"
 state_code: string        # GST state code, e.g. "32" Kerala; derived from GSTIN when blank
 address_line1 / address_line2 / city / pincode (6 digits) / phone
-bill_footer: string       # ≤ 500 chars, default "Thank you — visit again"
+bill_footer: string       # ≤ 500 chars; "" = no message (bills end at the total, receipt.md § Compact bill)
 upi_vpa: string           # e.g. shop@okaxis — enables the UPI QR on open bills
 upi_payee_name: string
 ```
