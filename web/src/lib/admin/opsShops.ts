@@ -23,7 +23,22 @@ export type OpsShop = {
   features?: string[];
   preset?: string;
   print_agents_summary?: OpsPrintAgentsSummary;
+  /** Why the shop can't be deleted yet; null = can delete (ops-admin.md § Delete a shop). */
+  delete_blocked?: OpsDeleteBlocked | null;
 } & Partial<ShopHost>;
+
+export type OpsDeleteBlocked =
+  | "shop_has_platform_staff"
+  | "shop_has_bills"
+  | "shop_not_suspended";
+
+export const DELETE_BLOCKED_TEXT: Record<OpsDeleteBlocked, string> = {
+  shop_has_platform_staff: "A MeelMate staff login belongs to this shop, so it can't be deleted.",
+  shop_has_bills:
+    "This shop has closed bills. They must be kept for GST, so it can only be suspended.",
+  shop_not_suspended:
+    "Suspend the shop first: set Status to suspended and save. Then you can delete it.",
+};
 
 /** `print_agents_summary` on every ops shop row (print-jobs.md § Ops). */
 export type OpsPrintAgentsSummary = {

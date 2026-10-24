@@ -140,6 +140,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - `/superadmin/login` + `/superadmin` — create 14-day trials + owner credentials (`ops-admin.md`)
 - Superadmin: **Load Kerala demo** / **Clear Kerala demo** per shop; CLI `seed_kerala_shop --slug …` / `--clear`
+- Status (trial / active / expired / suspended) on the shop page; a change is audited `tenant.status.update`. **Delete shop** (`apps/core/shop_delete.py`, `DELETE /ops/tenants/<id>/`): suspended shops that never issued a bill, shop code typed to confirm, audited `tenant.delete`; shop rows carry `delete_blocked` (`ops-admin.md` § Delete a shop)
 
 ## KDS
 

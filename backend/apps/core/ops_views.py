@@ -36,6 +36,7 @@ from apps.core.services import (
     tenant_features_payload,
     update_ops_tenant,
 )
+from apps.core.shop_delete import ShopDeleteBlocked, delete_blocker, delete_shop
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
 from apps.core.throttling import OpsLoginRateThrottle
 
@@ -107,6 +108,7 @@ def _shop_payload(tenant: Tenant) -> dict:
         if tenant.print_agent_confirmed_at
         else None
     )
+    data["delete_blocked"] = delete_blocker(tenant)
     data.update(_shop_host(tenant.slug))
     return data
 
@@ -312,20 +314,40 @@ def ops_modules(request):
     )
 
 
-@api_view(["PATCH"])
+@api_view(["PATCH", "DELETE"])
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_detail(request, tenant_id):
     """
-    Update editable shop fields.
-
-    Body (any subset):
+    PATCH: update editable shop fields. Body (any subset):
       name, slug|subdomain|shop_code, status, owner_username, owner_email, trial_days
+
+    DELETE ``{ confirm_slug }``: delete a suspended shop that never issued a bill
+    (ops-admin.md § Delete a shop).
     """
     rid = getattr(request, "request_id", None)
     tenant, err = _get_cafe_tenant(tenant_id, rid)
     if err:
         return err
     data = request.data or {}
+    if request.method == "DELETE":
+        try:
+            result = delete_shop(
+                tenant,
+                confirm_slug=str(data.get("confirm_slug") or ""),
+                actor=request.user,
+                request_id=rid or "",
+            )
+        except ShopDeleteBlocked as exc:
+            return Response(
+                error_envelope(code=exc.code, message=str(exc), request_id=rid),
+                status=status.HTTP_409_CONFLICT,
+            )
+        except ValueError as exc:
+            return Response(
+                error_envelope(code="validation_error", message=str(exc), request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(envelope(data=result, request_id=rid))
     slug = data.get("slug")
     if slug is None:
         slug = data.get("subdomain")
@@ -357,7 +379,9 @@ def ops_tenant_detail(request, tenant_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     try:
-        tenant = update_ops_tenant(tenant, **kwargs)
+        tenant = update_ops_tenant(
+            tenant, actor=request.user, request_id=rid or "", **kwargs
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="validation_error", message=str(exc), request_id=rid),

@@ -179,8 +179,15 @@ def update_ops_tenant(
     owner_username: str | None = None,
     owner_email: str | None = None,
     trial_days: int | None = None,
+    actor: User | None = None,
+    request_id: str = "",
 ) -> Tenant:
-    """Ops PATCH fields for a cafe shop (name, slug/subdomain, status, owner, trial)."""
+    """Ops PATCH fields for a cafe shop (name, slug/subdomain, status, owner, trial).
+
+    A status change is audited ``tenant.status.update`` (ops-admin.md).
+    """
+    from apps.audit.services import record_audit
+
     valid_statuses = {c.value for c in Tenant.Status}
 
     with transaction.atomic():
@@ -205,8 +212,19 @@ def update_ops_tenant(
                 raise ValueError(
                     f"status must be one of {sorted(valid_statuses)}"
                 )
-            tenant.status = next_status
-            tenant.save(update_fields=["status"])
+            before = tenant.status
+            if next_status != before:
+                tenant.status = next_status
+                tenant.save(update_fields=["status"])
+                record_audit(
+                    action="tenant.status.update",
+                    tenant=tenant,
+                    actor=actor,
+                    object_type="Tenant",
+                    object_id=str(tenant.id),
+                    request_id=request_id,
+                    payload={"before": before, "after": next_status},
+                )
 
         if trial_days is not None:
             set_tenant_trial_days(tenant, trial_days)

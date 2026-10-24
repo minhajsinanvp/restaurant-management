@@ -68,6 +68,25 @@ List row: tenant fields + `owner_username` + `owner_email` + `days_left` + `subd
 `PATCH /ops/tenants/<id>/` accepts any subset of:
 `name`, `slug|subdomain|shop_code`, `status`, `owner_username`, `owner_email` (blank clears), `trial_days`.
 Slug rename rewrites staff Django usernames (`{slug}__{login_name}`) and dedicated `shop_<slug>` plan code.
+A status change writes AuditLog `tenant.status.update` (`{ before, after }`, actor = the ops user) on the shop; no row when the status stays the same.
+
+## Delete a shop
+
+`DELETE /api/v1/ops/tenants/<id>/` `{ confirm_slug }` → `{ id, slug, deleted: true }`
+
+Permanent. Only for a shop that never issued a GST document. Checked in this order, inside one transaction with the shop row locked:
+
+| Blocked when | 409 code |
+|---|---|
+| a platform staff account (`is_superuser`) belongs to the shop | `shop_has_platform_staff` |
+| any bill was closed (`closed_at` set), any credit note exists, or any document number was used (`DocumentSequence.next_value > 1`) | `shop_has_bills` — keep it and suspend it instead (bills must be kept for GST) |
+| status is not `suspended` | `shop_not_suspended` — suspend first, so nobody bills while it is deleted |
+
+`confirm_slug` must equal the shop code (case-insensitive) → else 400 `validation_error`.
+
+Deletes every row of the shop (orders, open/discarded bills, menu, stock, tables, staff, devices, print jobs…), its own `shop_<slug>` plan when no other shop uses it, and `media/catalog/<tenant_id>/` after commit. AuditLog rows stay (their `tenant` becomes null). Writes AuditLog `tenant.delete` (no tenant; `object_id` = old tenant id; payload: slug, name, status, created_at, owner_username, deleted row counts per model).
+
+Every shop row (list + PATCH) carries `delete_blocked: null | "shop_has_platform_staff" | "shop_has_bills" | "shop_not_suspended"` so the UI can explain before anyone types the code. Superadmin shop page → **Shop details** → **Delete shop** panel.
 
 `shop_code` is the login slug. `subdomain` is the host label (`{subdomain}.{domain}`). They match today but are returned as separate fields.
 

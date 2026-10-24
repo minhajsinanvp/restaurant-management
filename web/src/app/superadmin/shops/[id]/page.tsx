@@ -23,6 +23,7 @@ import { redirectToTenantApp, tenantOrigin } from "@/lib/tenantHost";
 import {
   consumeCreatedLogin,
   copyText,
+  DELETE_BLOCKED_TEXT,
   formatShopShareMessage,
   opsApi,
   shopHost,
@@ -105,6 +106,7 @@ export default function OpsShopDetailPage() {
   );
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewTab, setViewTab] = useState<ShopViewTab>("details");
 
@@ -270,6 +272,36 @@ export default function OpsShopDetailPage() {
       setError(err instanceof ApiError ? err.message : "Clear demo failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function deleteShop() {
+    if (!shop || shop.delete_blocked) return;
+    const slug = shop.slug;
+    const typed = await prompt({
+      title: `Delete ${shop.name} permanently?`,
+      body: "Removes the shop and everything in it: menu, orders, open bills, stock, tables, staff logins and print apps. This can't be undone.",
+      label: `Type the shop code ${slug} to confirm`,
+      placeholder: slug,
+      confirmLabel: "Delete shop",
+      danger: true,
+      validate: (v) =>
+        v.trim().toLowerCase() === slug ? null : "Type the shop code exactly.",
+    });
+    if (typed === null) return;
+    setBusy(true);
+    setDeleteError(null);
+    try {
+      await api(`/ops/tenants/${shop.id}/`, {
+        method: "DELETE",
+        ...opsApi,
+        body: { confirm_slug: typed.trim() },
+      });
+      router.push("/superadmin/shops");
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : "Could not delete shop");
+      setBusy(false);
+      void load(); // the shop's blocker may have changed
     }
   }
 
@@ -788,6 +820,31 @@ export default function OpsShopDetailPage() {
               ) : null}
             </dl>
             <pre className="cred-share-preview">{shareMessage}</pre>
+          </section>
+
+          <section className="panel" style={{ marginTop: "1rem" }}>
+            <div className="admin-panel-head">
+              <h2>Delete shop</h2>
+              <AdminAction
+                type="button"
+                className="btn btn-danger"
+                icon="trash"
+                label="Delete shop"
+                showLabel
+                disabled={busy || !!shop.delete_blocked}
+                onClick={() => void deleteShop()}
+              />
+              <p className="muted">
+                {shop.delete_blocked
+                  ? DELETE_BLOCKED_TEXT[shop.delete_blocked]
+                  : "Deletes the shop and all its data for good. Only for shops that never closed a bill."}
+              </p>
+            </div>
+            {deleteError ? (
+              <div className="error" role="alert">
+                {deleteError}
+              </div>
+            ) : null}
           </section>
         </>
       ) : viewTab === "printers" ? (

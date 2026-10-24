@@ -1286,3 +1286,15 @@ Asked: an option to make the POS full screen and leave it again. Contract `pwa.m
 - [DECISION] No `title` on the button: some a11y tools read the title as its name instead of the visible "Full screen".
 
 Verification: web tsc + eslint clean; vitest `fullscreenButton.test.ts` 5 new. Playwright Chromium on local `democafe`: floor enter → "Exit full screen", stays full screen on Quick bill and a ticket, `document.exitFullscreen()` → label back, button exit works, KDS board enters; 375 px Floor / Quick bill no sideways scroll, ticket button hidden; no page errors.
+
+## 2026-10-24 — Superadmin: shop status audit + safe delete
+
+Asked: can superadmin delete or suspend a shop? Suspend existed (Status on the shop page), delete didn't, and status changes weren't audited. Then: "add the safe delete and audit log for status changes". Contracts: `ops-admin.md` § Delete a shop, `audit.md`.
+
+- [DECISION] Delete only when: no platform staff login (`is_superuser`) belongs to the shop, no GST document was ever issued (closed bill, credit note, or a used document number), and the shop is already `suspended`. Suspending first means nobody can bill while it is deleted, and the suspend is itself audited. The shop code is typed to confirm. A shop with bills can only be suspended.
+- [CODE_FACT] `Tenant.delete()` alone fails on PROTECT links (e.g. `MenuItem.category`, `OrderLine.menu_item`). `apps/core/shop_delete.py` `delete_order()` builds the order from the model graph: every model with a CASCADE FK to Tenant, sorted so a model that PROTECTs X goes before X and before every model that cascades into X. New tenant models need no change there.
+- [CODE_FACT] `select_for_update()` together with `select_related("plan")` fails on Postgres ("FOR UPDATE cannot be applied to the nullable side of an outer join"). Lock the tenant row on its own.
+- [CODE_FACT] AuditLog rows of a deleted shop stay, with `tenant = NULL`. The `tenant.delete` row has no tenant; `object_id` = the old tenant id.
+- [WORKAROUND] Local browser check: `127.0.0.1:8000` is another project's runserver; `localhost:8000` (IPv6 `::1`) reaches the Docker API. Added `.claude/launch.json` `web-dev-3001` (CORS already allows :3001).
+
+Verification: backend `apps.core.tests.test_ops_shop_delete` 8 new; `apps.core` + `apps.audit` 218 OK. Web tsc (own files) + eslint clean. Local superadmin on :3001 with a throwaway shop `zz-delete-check`: "Suspend first" note, button off → set suspended (audit row `trial → suspended` with the ops user) → wrong code blocked in the dialog → right code → DELETE 500, because the parallel paper-width session's `printjobs 0009_printagent_paper_mm` isn't applied to the dev DB yet. The transaction rolled back (shop intact, no `tenant.delete` row) and the error shows in the panel. `democafe` (closed bills): GST note, button off. Not seen in the browser: a successful delete + redirect (covered by the backend test).

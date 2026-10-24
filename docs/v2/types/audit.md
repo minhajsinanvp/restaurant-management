@@ -31,6 +31,8 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `tax_profile.create` / `.update` / `.set_default` | tax views | before/after |
 | `tenant.settings.update` | tenant settings | waiters_can_bill / packing_charge_enabled / prices_include_tax / tokens before/after (changed keys only) |
 | `tenant.legal_profile.update` | tenant settings (Agent A) | changed |
+| `tenant.status.update` | core/services.py `update_ops_tenant` (superadmin, ops-admin.md) | before, after; no row when unchanged |
+| `tenant.delete` | core/shop_delete.py (superadmin, ops-admin.md § Delete a shop) | tenant is null; object_id = old tenant id; slug, name, status, created_at, owner_username, deleted{model: count} |
 | `manager_approval.issued` / `manager_pin.set` | auth views | approved_action, requested_by |
 | `cashdesk.*` | cashdesk | see day-close.md |
 
