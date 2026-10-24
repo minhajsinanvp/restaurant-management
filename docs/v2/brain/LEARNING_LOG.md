@@ -1375,3 +1375,20 @@ of From / To, and Today, Yesterday, last week, month …". Contract: `billing.md
 
 Verification: web tsc + eslint clean, `dateRange.test.ts` 6 OK. Local `/pos/bills` (port 3001): 9 quick ranges, September + October shown, today ringed, 7 future days disabled, 12 → 16 + Apply → "12–16 Oct 2026", "This week" → applies at once; 375 px → bottom sheet, chips, one month, no sideways scroll. (The list itself returned 500 while the backend agent's `paid_bill_print` migration was in progress.)
 
+## 2026-10-24 — Counter ticket: hide table / kitchen controls
+
+Asked (screenshots of Mazak's ticket after Quick bill → Open as ticket): "for a small shop, why is it
+showing open as ticket — are these needed?" Contract: `pos.md` § Counter ticket.
+
+- [DECISION] Keep **Open as ticket**: it is still the only way from Quick bill to a discount, buyer GSTIN or a part payment (`quick-bill.md` "Not in this slice"). Instead, the ticket hides what a counter shop can't use:
+  - Without tables: line check boxes, Bill selected / seat, Move / merge, the waiter, and "Status: Open".
+  - Without a kitchen: Send kitchen and the "pending" status.
+  - "Bill all unbilled" becomes **Bill**, and the back button goes to Quick bill.
+- [CODE_FACT] `usePosShopShape()` reuses the print-gate cache (`/tenant/me/` + `/print-jobs/settings/`, 5 min), so the ticket makes no extra request. `kitchen = print_kot_on_send || orders.kds`, the same as the server's `kitchen_in_use`. While unknown, the full ticket shows (fail open).
+- [CODE_FACT] `TicketLineRow` takes `showCheck` / `showStatus`. Its meta line is now built from parts, so a hidden status leaves no leading " · ".
+
+Verification: web tsc + eslint clean, vitest 641 OK (2 new shop-shape tests in `printStatus.test.ts`).
+- Local `democafe` (port 3001), unchanged: the full ticket shows (Send kitchen, Bill selected, Move / merge).
+- Same ticket with `/tenant/me/` features stripped of `tables.floor` + `orders.kds` and KOT printing off (fetch patched in the browser tab):
+  - Shows only the lines with qty / note / discount / void, Subtotal, Cash / UPI / Card, **Bill F4**, Cancel ticket, and "Back to Quick bill".
+  - Bill → open bill with Discount / Service, Customer GST details, Add cash pay, Pay due · close. Discarded afterwards.

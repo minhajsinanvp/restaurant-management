@@ -65,6 +65,7 @@ import {
   pendingSyncMessage,
   TABLE_MOVES_OFFLINE_MESSAGE,
 } from "@/lib/pos/tableMoves";
+import { usePosShopShape } from "@/lib/pos/printGate";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isManagerRole } from "@/lib/roles";
 import { waiterLabel } from "@/lib/staffRef";
@@ -160,6 +161,11 @@ export default function TicketPage() {
   /** Shop charges packing on parcel orders (packing-charge.md) → Parcel chip + preview. */
   const [packingOn, setPackingOn] = useState(false);
   const session = usePosSession();
+  // Counter shop: no tables → one bill per ticket; no kitchen → nothing to send (pos.md § Counter
+  // ticket). Unknown (loading, offline) keeps every control.
+  const shape = usePosShopShape();
+  const noTables = shape?.tables === false;
+  const noKitchen = shape?.kitchen === false;
   const online = useOnline();
   const searchRef = useRef<HTMLInputElement>(null);
   const checkHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -364,12 +370,13 @@ export default function TicketPage() {
     () => (order?.lines || []).filter((l) => l.status !== "void" && !lineHasInvoice(l)),
     [order],
   );
-  const canSendKitchen = !!order && !closed && pendingCount > 0;
+  const canSendKitchen = !noKitchen && !!order && !closed && pendingCount > 0;
   const canAdd = !!order && !closed;
   // New bill only when no open invoice (finish pay first)
   const roleCanBill =
     session.user?.role !== "waiter" || waitersCanBill;
   const canBillSelection =
+    !noTables &&
     !!order &&
     !cancelled &&
     !merged &&
@@ -390,7 +397,7 @@ export default function TicketPage() {
     !closed &&
     !(order.lines || []).some((l) => lineHasInvoice(l));
   // Shift / merge / move lines: active orders only; the API refuses the rest with a message.
-  const canMove = !!order && isOrderActive(order.status);
+  const canMove = !noTables && !!order && isOrderActive(order.status);
   // Discount / NC: unbilled lines or lines on the open (synced) bill; never a closed bill.
   const openInvoiceId = invoiceOpen && invoice && invoice.number !== "OFFLINE" ? invoice.id : null;
   const canDiscountLine = (line: Order["lines"][number]) =>
@@ -401,6 +408,9 @@ export default function TicketPage() {
   const noteLine = noteLineId && order && !closed ? order.lines.find((l) => l.id === noteLineId) ?? null : null;
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
+  // A shop without tables came here from Quick bill ("Open as ticket"), so that is the way back.
+  const backToCounter = noTables && roleCanBill;
+  const backHref = backToCounter ? "/pos/counter" : "/pos/floor";
   const seatOptions = useMemo(() => {
     const capacity = Math.max(0, Math.min(Number(order?.table_capacity) || 0, 26));
     const letters = Array.from({ length: capacity }, (_, i) =>
@@ -987,7 +997,9 @@ export default function TicketPage() {
       setPayAmount("");
       setSelectedIds(new Set(left.map((l) => l.id)));
       setNote(
-        `Paid bill closed. ${left.length} item(s) left — Bill selected / Bill seat, then pay.`,
+        noTables
+          ? `Paid bill closed. ${left.length} item(s) left — Bill (F4), then pay.`
+          : `Paid bill closed. ${left.length} item(s) left — Bill selected / Bill seat, then pay.`,
       );
       return;
     }
@@ -1241,7 +1253,7 @@ export default function TicketPage() {
       // discarding it leaves no gap. The server audits every discard.
       await api(`/billing/invoices/${invoiceId}/discard/`, { method: "POST", body: {} });
       await load();
-      setNote("Open bill discarded — pick seats/items again.");
+      setNote(noTables ? "Open bill discarded — change items and bill again." : "Open bill discarded — pick seats/items again.");
       return true;
     } catch (err) {
       if (isApprovalCancelled(err)) return false;
@@ -1266,12 +1278,12 @@ export default function TicketPage() {
     const kind = leavePrompt;
     if (kind === "paid") {
       setLeavePrompt(null);
-      router.push("/pos/floor");
+      router.push(backHref);
       return;
     }
     const discarded = await discardOpenBill();
     setLeavePrompt(null);
-    if (discarded) router.push("/pos/floor");
+    if (discarded) router.push(backHref);
   }
 
   const amountDue = Number(invoice?.amount_due ?? invoice?.total ?? 0);
@@ -1380,6 +1392,7 @@ export default function TicketPage() {
 
   function sendShortcut() {
     if (canSendKitchen) void sendKitchen();
+    else if (noKitchen) setNote("This shop has no kitchen screen or KOT printer — bill with F4.");
     else setNote(pendingCount === 0 ? "Nothing new to send to the kitchen." : "This ticket can't be sent now.");
   }
 
@@ -1411,7 +1424,7 @@ export default function TicketPage() {
           : { label: "Pay due · close", run: () => void payRemainingAndClose(), disabled: busy || !canPay }
         : canBillAll
           ? {
-              label: selectedIds.size > 0 ? `Bill selected (${selectedIds.size})` : "Bill all",
+              label: canBillSelection ? `Bill selected (${selectedIds.size})` : noTables ? "Bill" : "Bill all",
               run: billShortcut,
               disabled: busy,
             }
@@ -1448,8 +1461,8 @@ export default function TicketPage() {
             Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
           </button>
           <FullscreenButton className="btn btn-ghost hide-phone" />
-          <Link className="btn btn-ghost" href="/pos/floor" onClick={onBackToFloor}>
-            Back to floor
+          <Link className="btn btn-ghost" href={backHref} onClick={onBackToFloor}>
+            {backToCounter ? "Back to Quick bill" : "Back to floor"}
           </Link>
         </div>
       </header>
@@ -1609,11 +1622,20 @@ export default function TicketPage() {
                 />
               ) : null}
             </div>
-            <p className="muted ticket-check__status">
-              {order ? `${seatLabel} · ` : ""}
-              Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
-              {waiterLabel(order?.taken_by) ? ` · ${waiterLabel(order?.taken_by)}` : ""}
-            </p>
+            {noTables ? (
+              // Counter: who took it and a plain "Open" say nothing; show only a real change.
+              order && order.status !== "open" ? (
+                <p className="muted ticket-check__status">
+                  {seatLabel} · {ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ")}
+                </p>
+              ) : null
+            ) : (
+              <p className="muted ticket-check__status">
+                {order ? `${seatLabel} · ` : ""}
+                Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
+                {waiterLabel(order?.taken_by) ? ` · ${waiterLabel(order?.taken_by)}` : ""}
+              </p>
+            )}
             {order && activeLineCount === 0 ? (
               <p className="muted">No items yet — tap a dish to add it.</p>
             ) : null}
@@ -1628,6 +1650,8 @@ export default function TicketPage() {
                     key={line.id}
                     line={line}
                     selectable={!onBill && !voided}
+                    showCheck={!noTables}
+                    showStatus={!noKitchen}
                     selected={selectedIds.has(line.id)}
                     selectDisabled={busy || invoiceOpen}
                     canChangeQty={canVoid && !invoiceOpen}
@@ -1758,28 +1782,30 @@ export default function TicketPage() {
               </div>
             ) : null}
 
-            {invoiceOpen ? (
+            {invoiceOpen && noTables ? null : invoiceOpen ? (
               <p className="muted" style={{ marginTop: "0.75rem" }}>
                 Finish <strong>Pay due · close</strong> for this invoice first.
                 Then bill the other seat. Stay on this ticket (or come back to
                 the same table).
               </p>
-            ) : unbilledLines.length > 0 ? (
+            ) : unbilledLines.length > 0 && !noTables ? (
               <p className="muted" style={{ marginTop: "0.75rem" }}>
                 Check items (or Bill seat), then open bill. Nothing auto-selected.
               </p>
             ) : null}
 
             <div className="actions">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy || !canSendKitchen}
-                onClick={() => void sendKitchen()}
-                aria-keyshortcuts="F2"
-              >
-                {sendLabel} <span className="kbd-hint" aria-hidden="true">F2</span>
-              </button>
+              {noKitchen ? null : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy || !canSendKitchen}
+                  onClick={() => void sendKitchen()}
+                  aria-keyshortcuts="F2"
+                >
+                  {sendLabel} <span className="kbd-hint" aria-hidden="true">F2</span>
+                </button>
+              )}
               {!invoiceOpen && unbilledLines.length > 0 && !roleCanBill ? (
                 <p className="muted" style={{ marginTop: "0.75rem" }}>
                   Waiters cannot create bills in this shop. Ask a cashier or
@@ -1788,27 +1814,29 @@ export default function TicketPage() {
               ) : null}
               {!invoiceOpen && unbilledLines.length > 0 && roleCanBill ? (
                 <>
+                  {noTables ? null : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy || !canBillSelection}
+                      onClick={() => void openBillSelected()}
+                      aria-keyshortcuts={canBillSelection ? "F4" : undefined}
+                    >
+                      Bill selected ({selectedIds.size})
+                      {canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    disabled={busy || !canBillSelection}
-                    onClick={() => void openBillSelected()}
-                    aria-keyshortcuts={canBillSelection ? "F4" : undefined}
-                  >
-                    Bill selected ({selectedIds.size})
-                    {canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
+                    className={`btn ${noTables ? "btn-primary" : "btn-secondary"}`}
                     disabled={busy || !canBillAll}
                     onClick={() => void openBillAll()}
                     aria-keyshortcuts={!canBillSelection ? "F4" : undefined}
                   >
-                    Bill all unbilled
+                    {noTables ? "Bill" : "Bill all unbilled"}
                     {!canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
                   </button>
-                  {seatsOnTicket.map((s) => (
+                  {(noTables ? [] : seatsOnTicket).map((s) => (
                     <button
                       key={s}
                       type="button"
@@ -1947,8 +1975,12 @@ export default function TicketPage() {
           onCancel={() => setLeavePrompt(null)}
         >
           {leavePrompt === "paid"
-            ? "This bill already has a payment. It stays open — come back to this table to finish."
-            : "Items go back to unbilled so you can change seats or items and bill again."}
+            ? noTables
+              ? "This bill already has a payment. It stays open — finish it from Unpaid bills."
+              : "This bill already has a payment. It stays open — come back to this table to finish."
+            : noTables
+              ? "Items go back to unbilled so you can change them and bill again."
+              : "Items go back to unbilled so you can change seats or items and bill again."}
         </ConfirmSheet>
       ) : null}
       {qtyCut ? (

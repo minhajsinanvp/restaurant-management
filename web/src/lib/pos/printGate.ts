@@ -19,14 +19,18 @@ import { usePosSession } from "./usePosSession";
  *
  * `/tenant/me/` + `/print-jobs/settings/` are fetched once per session and shared by every
  * component on the page (pill + strip on the ticket) and across floor ↔ ticket navigation;
- * the answer is re-checked after `GATE_TTL_MS`.
+ * the answer is re-checked after `GATE_TTL_MS`. The same answer also says whether the shop has
+ * tables and a kitchen (`usePosShopShape`, pos.md § Counter ticket).
  */
 
 export type PosPrintGate = "checking" | "on" | "off";
 
 export type PosPrintGateScope = "printer" | "kot";
 
-type GateAnswer = Record<PosPrintGateScope, boolean>;
+/** `tables.floor` on · kitchen in use: KDS or KOT printing (server `quick_sale.kitchen_in_use`). */
+export type PosShopShape = { tables: boolean; kitchen: boolean };
+
+type GateAnswer = Record<PosPrintGateScope, boolean> & { shape: PosShopShape };
 
 const GATE_TTL_MS = 5 * 60_000;
 
@@ -45,7 +49,11 @@ export function loadPosPrintGate(key: string): Promise<GateAnswer> {
     const printers = hasPlanFeature(me.features, "hardware.print");
     const kot = settings.print_kot_on_send === true;
     const bill = settings.print_bill_on_close === true;
-    return { printer: printers && (kot || bill), kot: printers && kot };
+    const shape = {
+      tables: hasPlanFeature(me.features, "tables.floor"),
+      kitchen: kot || hasPlanFeature(me.features, "orders.kds"),
+    };
+    return { printer: printers && (kot || bill), kot: printers && kot, shape };
   });
   const entry = { key, at: now, promise };
   cache = entry;
@@ -63,6 +71,17 @@ export function resetPosPrintGate(): void {
 
 /** "checking" until known (and while the check fails), then "on" / "off" for `scope`. */
 export function usePosPrintGate(scope: PosPrintGateScope): PosPrintGate {
+  const answer = useGateAnswer();
+  if (!answer) return "checking";
+  return answer[scope] ? "on" : "off";
+}
+
+/** Tables / kitchen for the signed-in shop; null until known (callers then show everything). */
+export function usePosShopShape(): PosShopShape | null {
+  return useGateAnswer()?.shape ?? null;
+}
+
+function useGateAnswer(): GateAnswer | null {
   const session = usePosSession();
   const online = useOnline();
   const key = session.ready && session.token ? `${session.slug || ""}:${session.token}` : "";
@@ -83,6 +102,6 @@ export function usePosPrintGate(scope: PosPrintGateScope): PosPrintGate {
     };
   }, [key, online]);
 
-  if (!key || !result || result.key !== key) return "checking";
-  return result.answer[scope] ? "on" : "off";
+  if (!key || !result || result.key !== key) return null;
+  return result.answer;
 }

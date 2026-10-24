@@ -56,6 +56,22 @@ Login resolves shop handle `login_name`; Django key is `{slug}__{login_name}`. E
   one call; **Print bill · pay later** + **Unpaid bills**; **Open as ticket**. `/pos` and login
   open it when the device last used it or the shop has no Tables. Types: `quick-bill.md`
 
+## Counter ticket (2026-10-24)
+
+A shop without tables and kitchen (the `counter` preset, e.g. Mazak) reaches `/pos/ticket/<id>` only
+through Quick bill → **Open as ticket**, for a discount, buyer GSTIN or a part payment. The
+ticket hides what needs tables or a kitchen. It decides from the print-gate answer
+(`usePosShopShape()` in `lib/pos/printGate.ts`, the same cached `/tenant/me/` +
+`/print-jobs/settings/` call as the printer pill).
+
+- **No tables** (`tables.floor` off):
+  - Hidden: line check boxes, **Bill selected**, **Bill seat**, the "Check items…" hint, **Move / merge**, the waiter name and "Status: Open". Status shows only when it isn't open, e.g. "Counter · Billed".
+  - **Bill all unbilled** becomes a primary **Bill** (F4).
+  - The back button is **Back to Quick bill** (`/pos/counter`) for billing roles.
+  - Notes drop the seat and table wording.
+- **No kitchen** (no `orders.kds`, `print_kot_on_send` off; server `quick_sale.kitchen_in_use`): no **Send kitchen**, and lines don't show pending / preparing. F2 says the shop has no kitchen. Billing pending lines works as before.
+- Until the answer loads (or offline), every control shows, as before.
+
 ## Screens (variants)
 
 - Ticket: item with **2+** variants → size picker sheet → `POST .../lines/` with `variant_id`

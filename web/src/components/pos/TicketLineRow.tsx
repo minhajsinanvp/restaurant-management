@@ -13,7 +13,8 @@ type Line = Order["lines"][number];
  * under the name ("+ Extra cheese"), then the kitchen note ("> Less spicy, No onion",
  * kitchen-notes.md — read-only once fired); an item adjustment shows as a chip
  * ("Complimentary", "−10 %") with the gross struck through next to the net
- * (line-discounts.md § POS UI). Presentational — the ticket page owns the rules.
+ * (line-discounts.md § POS UI). A counter shop (no tables, no kitchen) drops the select box and
+ * the kitchen status (pos.md § Counter ticket). Presentational — the ticket page owns the rules.
  */
 export function TicketLineRow({
   line,
@@ -24,6 +25,8 @@ export function TicketLineRow({
   canVoid,
   canDiscount = false,
   canEditNote = false,
+  showCheck = true,
+  showStatus = true,
   busy,
   money,
   onToggle,
@@ -42,6 +45,10 @@ export function TicketLineRow({
   canDiscount?: boolean;
   /** Pending (not yet sent) line on an open order, kitchen notes supported (page decides). */
   canEditNote?: boolean;
+  /** Select-box column; off in a shop without tables (one bill per ticket). */
+  showCheck?: boolean;
+  /** pending / preparing / served; off in a shop without a kitchen. Void always shows. */
+  showStatus?: boolean;
   busy: boolean;
   money: (v: string | number | null | undefined) => string;
   onToggle: () => void;
@@ -61,11 +68,19 @@ export function TicketLineRow({
   // Same dish with different modifiers = separate lines; labels must tell them apart.
   const fullName = nameWithModifiers(name, line.modifiers);
   const kitchenNote = lineKitchenNote(line);
+  const meta = [
+    showStatus || voided ? line.status : "",
+    line.seat ? `seat ${line.seat}` : "",
+    onBill ? "on bill" : "",
+    voided && line.void_reason ? line.void_reason : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <li style={voided ? { opacity: 0.55, textDecoration: "line-through" } : undefined}>
       <span className="ticket-line-main">
-        {selectable ? (
+        {!showCheck ? null : selectable ? (
           <label className="ticket-line-check">
             <input type="checkbox" checked={selected} disabled={selectDisabled} onChange={onToggle} />
             <span className="sr-only">Select {fullName}</span>
@@ -103,12 +118,7 @@ export function TicketLineRow({
               {adj.reason ? <span className="ticket-line-adj-reason">{adj.reason}</span> : null}
             </span>
           ) : null}
-          <span className="ticket-line-meta">
-            {line.status}
-            {line.seat ? ` · seat ${line.seat}` : ""}
-            {onBill ? " · on bill" : ""}
-            {voided && line.void_reason ? ` · ${line.void_reason}` : ""}
-          </span>
+          {meta ? <span className="ticket-line-meta">{meta}</span> : null}
         </span>
       </span>
       {adjusted ? (

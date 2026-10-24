@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KOT_POLL_MS, KOT_POLL_WINDOW_MS, KotPrintStatus } from "@/components/pos/KotPrintStatus";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
-import { resetPosPrintGate } from "@/lib/pos/printGate";
+import { loadPosPrintGate, resetPosPrintGate } from "@/lib/pos/printGate";
 
 import { click, mount, type Mounted } from "./renderHelpers";
 
@@ -273,5 +273,21 @@ describe("PrinterStatusPill", () => {
     await advance(0);
     expect(mounted.container.innerHTML).toBe("");
     expect(calls.some((c) => c.url.endsWith("/print-jobs/agents/"))).toBe(false);
+  });
+});
+
+describe("shop shape (pos.md § Counter ticket)", () => {
+  it("says a bills-only counter has no tables and no kitchen", async () => {
+    kotOnSend = false;
+    await expect(loadPosPrintGate("a")).resolves.toMatchObject({ shape: { tables: false, kitchen: false } });
+  });
+
+  it("counts KOT printing or the kitchen screen as a kitchen, and tables.floor as tables", async () => {
+    await expect(loadPosPrintGate("b")).resolves.toMatchObject({ shape: { tables: false, kitchen: true } });
+
+    resetPosPrintGate();
+    kotOnSend = false;
+    features = ["billing.pos", "orders.kds", "tables.floor"];
+    await expect(loadPosPrintGate("c")).resolves.toMatchObject({ shape: { tables: true, kitchen: true } });
   });
 });
