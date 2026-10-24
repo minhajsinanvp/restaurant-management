@@ -1,12 +1,38 @@
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.utils import timezone
 from django.utils.text import slugify
 
-from apps.catalog.models import Category, MenuItem, MenuItemVariant
+from apps.catalog.models import (
+    RECIPE_SHARE_MAX,
+    RECIPE_SHARE_MIN,
+    SHORT_CODE_MAX,
+    SHORT_CODE_RE,
+    Category,
+    MenuItem,
+    MenuItemVariant,
+)
 from apps.core.models import Tenant
+
+
+def clean_short_code(value) -> str:
+    """Quick-bill search code (quick-bill.md § Short codes): trimmed, upper case, A–Z / 0–9,
+    at most 8; None / "" = none. Raises ``ValueError`` otherwise. Uniqueness is the
+    serializer's job (friendly 400) backed by the DB constraint."""
+    code = (value or "").strip().upper()
+    if len(code) > SHORT_CODE_MAX or not SHORT_CODE_RE.fullmatch(code):
+        raise ValueError(f"Short code: use at most {SHORT_CODE_MAX} letters or digits")
+    return code
+
+
+def clean_recipe_share(value) -> Decimal:
+    """Size share of the item's recipe (reporting.md § Item profit): 3 dp, 0.001–99.999."""
+    share = Decimal(value).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    if share < RECIPE_SHARE_MIN or share > RECIPE_SHARE_MAX:
+        raise ValueError(f"Recipe share must be from {RECIPE_SHARE_MIN} to {RECIPE_SHARE_MAX}")
+    return share
 
 
 def _unique_slug(tenant: Tenant, model, base: str, *, exclude_pk=None) -> str:
@@ -55,10 +81,12 @@ def create_menu_item(
     tax_profile=None,
     sort_order: int = 0,
     packing_charge: Decimal | None = None,
+    short_code: str | None = None,
 ) -> MenuItem:
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
     packing_charge = _clean_packing_charge(packing_charge)
+    short_code = clean_short_code(short_code)
     if tax_profile is not None and tax_profile.tenant_id != tenant.id:
         raise ValueError("Tax profile belongs to another tenant")
     return MenuItem.objects.create(
@@ -73,6 +101,7 @@ def create_menu_item(
         tax_profile=tax_profile,
         sort_order=sort_order,
         packing_charge=packing_charge,
+        short_code=short_code,
     )
 
 
@@ -271,6 +300,15 @@ def update_menu_item(
     if "packing_charge" in fields:
         item.packing_charge = _clean_packing_charge(fields["packing_charge"])
         update_fields.append("packing_charge")
+    if "short_code" in fields:
+        item.short_code = clean_short_code(fields["short_code"])
+        update_fields.append("short_code")
+    if not item.is_active and item.short_code:
+        # A removed item releases its code (quick-bill.md § Short codes): the admin menu no
+        # longer lists it, so it must not block a new item using the same code.
+        item.short_code = ""
+        if "short_code" not in update_fields:
+            update_fields.append("short_code")
     item.save(update_fields=update_fields)
     return item
 
@@ -319,9 +357,14 @@ def add_variant(
     price: Decimal,
     currency_code: str | None = None,
     sort_order: int = 0,
+    recipe_share: Decimal | None = None,
 ) -> MenuItemVariant:
+    """``recipe_share`` omitted → 1 on a new size; a re-added (reactivated) size keeps its
+    old share unless one is sent."""
     if item.tenant_id != tenant.id:
         raise ValueError("Item belongs to another tenant")
+    if recipe_share is not None:
+        recipe_share = clean_recipe_share(recipe_share)
     name = name.strip()
     if not name:
         raise ValueError("Variant name required")
@@ -337,15 +380,11 @@ def add_variant(
         existing.price = price
         existing.currency_code = currency_code or item.currency_code
         existing.sort_order = sort_order
-        existing.save(
-            update_fields=[
-                "is_active",
-                "price",
-                "currency_code",
-                "sort_order",
-                "updated_at",
-            ]
-        )
+        update_fields = ["is_active", "price", "currency_code", "sort_order", "updated_at"]
+        if recipe_share is not None:
+            existing.recipe_share = recipe_share
+            update_fields.append("recipe_share")
+        existing.save(update_fields=update_fields)
         return existing
     return MenuItemVariant.objects.create(
         tenant=tenant,
@@ -354,6 +393,7 @@ def add_variant(
         price=price,
         currency_code=currency_code or item.currency_code,
         sort_order=sort_order,
+        recipe_share=recipe_share if recipe_share is not None else Decimal("1"),
     )
 
 
@@ -389,6 +429,9 @@ def update_variant(
     if "is_active" in fields:
         variant.is_active = fields["is_active"]
         update_fields.append("is_active")
+    if "recipe_share" in fields:
+        variant.recipe_share = clean_recipe_share(fields["recipe_share"])
+        update_fields.append("recipe_share")
     variant.save(update_fields=update_fields)
     return variant
 

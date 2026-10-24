@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
@@ -26,6 +26,7 @@ from apps.catalog.modifier_services import (
     update_modifier_option,
 )
 from apps.catalog.serializers import (
+    SHORT_CODE_TAKEN,
     CategoryCreateSerializer,
     CategoryImageUploadSerializer,
     CategorySerializer,
@@ -73,11 +74,11 @@ from apps.core.roles import Cap
 # Audited on update (price changes need before/after — docs/v2/types/audit.md).
 _ITEM_AUDIT_FIELDS = (
     "name", "base_price", "packing_charge", "is_active", "is_available", "tax_profile_id",
-    "category_id",
+    "category_id", "short_code",
 )
 # Bulk availability audit keeps at most this many changed ids (item-availability.md § Bulk).
 _AVAILABILITY_AUDIT_MAX_IDS = 200
-_VARIANT_AUDIT_FIELDS = ("name", "price", "is_active")
+_VARIANT_AUDIT_FIELDS = ("name", "price", "is_active", "recipe_share")
 # Modifier changes are audited like item price changes (modifiers.md, audit.md).
 _MOD_GROUP_AUDIT_FIELDS = ("name", "min_select", "max_select", "is_active", "sort_order")
 _MOD_OPTION_AUDIT_FIELDS = ("name", "price", "is_active", "sort_order")
@@ -105,6 +106,22 @@ def _require_tenant(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     return tenant, None
+
+
+def _short_code_taken(exc: IntegrityError, rid):
+    """Two saves raced for one code: the DB constraint answers like the serializer check
+    (quick-bill.md § Short codes). Any other integrity error is re-raised."""
+    if "catalog_menuitem_tenant_short_code_uniq" not in str(exc):
+        raise exc
+    return Response(
+        error_envelope(
+            code="validation_error",
+            message="Validation failed",
+            details={"short_code": [SHORT_CODE_TAKEN]},
+            request_id=rid,
+        ),
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 def _require_auth(request, rid):
@@ -279,7 +296,7 @@ def menu_items(request):
     if auth_err:
         return auth_err
 
-    ser = MenuItemCreateSerializer(data=request.data)
+    ser = MenuItemCreateSerializer(data=request.data, context={"tenant": tenant})
     ser.is_valid(raise_exception=True)
     data = ser.validated_data
     try:
@@ -310,18 +327,23 @@ def menu_items(request):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-    item = create_menu_item(
-        tenant=tenant,
-        category=category,
-        name=data["name"],
-        base_price=data["base_price"],
-        description=data.get("description", ""),
-        currency_code=data.get("currency_code"),
-        is_veg=data.get("is_veg"),
-        tax_profile=tax_profile,
-        sort_order=data.get("sort_order", 0),
-        packing_charge=data.get("packing_charge"),
-    )
+    try:
+        with transaction.atomic():
+            item = create_menu_item(
+                tenant=tenant,
+                category=category,
+                name=data["name"],
+                base_price=data["base_price"],
+                description=data.get("description", ""),
+                currency_code=data.get("currency_code"),
+                is_veg=data.get("is_veg"),
+                tax_profile=tax_profile,
+                sort_order=data.get("sort_order", 0),
+                packing_charge=data.get("packing_charge"),
+                short_code=data.get("short_code"),
+            )
+    except IntegrityError as exc:
+        return _short_code_taken(exc, rid)
     item = selectors.get_menu_item(tenant, item.id)
     return Response(
         envelope(data=_item_data(item, request), request_id=rid),
@@ -359,7 +381,9 @@ def menu_item_detail(request, item_id):
         item = selectors.get_menu_item(tenant, item.id)
         return Response(envelope(data=_item_data(item, request), request_id=rid))
 
-    ser = MenuItemUpdateSerializer(data=request.data, partial=True)
+    ser = MenuItemUpdateSerializer(
+        data=request.data, partial=True, context={"tenant": tenant, "item": item}
+    )
     ser.is_valid(raise_exception=True)
     data = ser.validated_data
     if not data:
@@ -383,7 +407,7 @@ def menu_item_detail(request, item_id):
             )
     for key in (
         "name", "base_price", "description", "is_veg", "sort_order", "is_active", "is_available",
-        "packing_charge",
+        "packing_charge", "short_code",
     ):
         if key in data:
             fields[key] = data[key]
@@ -406,7 +430,10 @@ def menu_item_detail(request, item_id):
 
     before = snapshot(item, _ITEM_AUDIT_FIELDS)
     try:
-        update_menu_item(tenant=tenant, item=item, fields=fields)
+        with transaction.atomic():
+            update_menu_item(tenant=tenant, item=item, fields=fields)
+    except IntegrityError as exc:
+        return _short_code_taken(exc, rid)
     except ValueError as exc:
         return Response(
             error_envelope(code="catalog_error", message=str(exc), request_id=rid),
@@ -506,6 +533,59 @@ def menu_items_availability(request):
     )
 
 
+TOP_ITEMS_DEFAULT_DAYS = 30
+TOP_ITEMS_MAX_DAYS = 90
+TOP_ITEMS_LIMIT = 24
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def menu_items_top(request):
+    """Most-sold active items of the last ``days`` (quick-bill.md § Short codes and top
+    sellers): closed bills in the request branch (``X-Branch-Id``, else the whole shop)."""
+    from apps.billing.selectors import top_sold_menu_items
+    from apps.core.middleware import BRANCH_CODE_HEADER, BRANCH_ID_HEADER
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+
+    raw = (request.query_params.get("days") or "").strip()
+    days = TOP_ITEMS_DEFAULT_DAYS
+    if raw:
+        try:
+            days = int(raw)
+        except ValueError:
+            days = 0
+        if not 1 <= days <= TOP_ITEMS_MAX_DAYS:
+            message = f"days must be a whole number from 1 to {TOP_ITEMS_MAX_DAYS}"
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=message,
+                    details={"days": [message]},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    # The middleware always resolves a branch (default when no header); only an explicit
+    # header narrows the list, else the whole shop counts.
+    sent = request.META.get(BRANCH_ID_HEADER) or request.META.get(BRANCH_CODE_HEADER)
+    branch = getattr(request, "branch", None) if sent else None
+    rows = top_sold_menu_items(tenant, days=days, branch=branch, limit=TOP_ITEMS_LIMIT)
+    return Response(
+        envelope(
+            data=[
+                {"menu_item_id": str(row["menu_item_id"]), "quantity": str(row["quantity"])}
+                for row in rows
+            ],
+            request_id=rid,
+        )
+    )
+
+
 @api_view(["POST", "DELETE"])
 @permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def menu_item_image(request, item_id):
@@ -584,6 +664,7 @@ def item_variants(request, item_id):
             price=data["price"],
             sort_order=data.get("sort_order", 0),
             currency_code=data.get("currency_code"),
+            recipe_share=data.get("recipe_share"),
         )
     except ValueError as exc:
         return Response(

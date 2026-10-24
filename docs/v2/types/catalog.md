@@ -50,6 +50,7 @@ MenuItem {
   image_url: string | null  # absolute URL when set; optional dish photo
   print_station: string     # station code override ("" = use the category's) — print-jobs.md
   packing_charge: Decimal   # per unit on parcel bills, ≥ 0, default "0.00" — packing-charge.md
+  short_code: string        # 0–8 letters/digits, upper case, unique per shop when set — quick-bill.md § Short codes
   created_at: datetime
   updated_at: datetime
 }
@@ -73,6 +74,7 @@ MenuItemVariant {
   currency_code: string
   is_active: bool
   sort_order: int
+  recipe_share: Decimal     # part of the item's recipe one unit of this size uses (default 1) — reporting.md § Item profit
 }
 ```
 
@@ -92,15 +94,21 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `POST /api/v1/catalog/categories/<id>/image/` — multipart field `image` (auth); replaces prior file
 - `DELETE /api/v1/catalog/categories/<id>/image/` — clear image (auth)
 - `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional
-- `POST /api/v1/catalog/items/` — create (auth + tenant)
+- `GET  /api/v1/catalog/items/top/?days=30` — most-sold active items (quick-bill.md § Short codes and top sellers)
+- `POST /api/v1/catalog/items/` — create (auth + tenant); optional `short_code`
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
-- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / is_available / …
+- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / is_available / short_code / …
+  (`short_code` rules and errors: quick-bill.md § Short codes; removing an item clears its code)
 - `POST /api/v1/catalog/items/availability/` — bulk available / not available (item-availability.md)
 - `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)
 - `POST /api/v1/catalog/items/<id>/image/` — multipart field `image` (auth); replaces prior file
 - `DELETE /api/v1/catalog/items/<id>/image/` — clear image (auth)
-- `POST /api/v1/catalog/items/<id>/variants/` — `{ name, price, sort_order? }`
-- `PATCH /api/v1/catalog/variants/<id>/` — name / price / sort_order / is_active
+- `POST /api/v1/catalog/items/<id>/variants/` — `{ name, price, sort_order?, recipe_share? }`
+  (`recipe_share` omitted → 1; re-adding a removed size keeps its old share unless sent)
+- `PATCH /api/v1/catalog/variants/<id>/` — name / price / sort_order / is_active / recipe_share
+  (`recipe_share`: 0.001–99.999, at most 3 places, else 400 `validation_error`
+  `details.recipe_share` ["Recipe share must be from 0.001 to 99.999."]; audited in
+  `catalog.variant.update`)
 - `DELETE /api/v1/catalog/variants/<id>/` — soft-deactivate
 
 Delete is **soft** — hard delete blocked by `PROTECT` from orders/billing.

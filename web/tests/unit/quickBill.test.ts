@@ -10,6 +10,7 @@ import {
   compactPriceText,
   groupMenuRows,
   prefersMenuList,
+  searchMenu,
   changeDue,
   changedTotal,
   estimateQuickTotal,
@@ -398,6 +399,38 @@ describe("late unpaid bills", () => {
     expect(isLateBill("2026-10-24T11:30:00Z", now)).toBe(true);
     expect(isLateBill("2026-10-24T11:31:00Z", now)).toBe(false);
     expect(isLateBill("not a date", now)).toBe(false);
+  });
+});
+
+describe("quick bill search order", () => {
+  const menu = [
+    { id: "a", name: "Alfaham", short_code: "" },
+    { id: "km", name: "Kanthari mandhi", short_code: "" },
+    { id: "ppam", name: "Peri peri alfaham mandhi", short_code: "" },
+    { id: "cm", name: "Chicken mandhi", short_code: "12" },
+    { id: "kam", name: "Kanthari alfaham mandhi", short_code: "" },
+    { id: "w", name: "Water bottle 1 L", short_code: "" },
+  ];
+  const ids = (q: string, top?: Map<string, number>) => searchMenu(menu, q, top).map((m) => m.id);
+
+  it("short code first, then first letters of words", () => {
+    expect(ids("12")[0]).toBe("cm");
+    expect(ids("km")[0]).toBe("km");
+    expect(ids("KM")[0]).toBe("km");
+    expect(ids("pam")[0]).toBe("ppam"); // P(eri) A(lfaham) M(andhi): consecutive words
+    expect(ids("wb")).toEqual(["w"]);
+  });
+
+  it("then a word start, then anywhere in the name", () => {
+    // "man": word start in every mandhi; none has it as initials
+    expect(ids("man")).toEqual(["km", "ppam", "cm", "kam"]);
+    expect(ids("ham")).toEqual(["a", "ppam", "kam"]); // inside "alfaham"
+    expect(ids("zzz")).toEqual([]);
+  });
+
+  it("top sellers first within the same rank", () => {
+    const top = new Map([["kam", 0], ["cm", 1]]);
+    expect(ids("mandhi", top)).toEqual(["kam", "cm", "km", "ppam"]);
   });
 });
 

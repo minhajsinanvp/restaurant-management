@@ -3088,6 +3088,12 @@ button {
   color: var(--paper);
 }
 
+/* Top sellers chip (quick-bill.md § Short codes and top sellers). */
+.quick-cat--top:not(.is-active) {
+  border-color: var(--reserved);
+  color: #7a5512;
+}
+
 .quick-cat:focus-visible,
 .unpaid-bill:focus-visible,
 .cash-given__input:focus-visible {

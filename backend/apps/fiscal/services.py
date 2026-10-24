@@ -243,7 +243,7 @@ def create_credit_note(
     if restock and mode == CreditNote.Mode.AMOUNT:
         raise CreditNoteError("Restock needs item quantities — use full or lines mode")
 
-    inv_lines = {ln.id: ln for ln in invoice.lines.select_related("menu_item")}
+    inv_lines = {ln.id: ln for ln in invoice.lines.select_related("menu_item", "variant")}
     done = credited_by_line(invoice)
     already = credited_total(invoice)
     left_total = _money(invoice.total - already)
@@ -416,6 +416,7 @@ def create_credit_note(
             restock_for_menu_return(
                 tenant=tenant,
                 menu_item=line.menu_item,
+                variant=line.variant,  # same size share as the sale deduction
                 quantity=qty,
                 reason=f"return:{note.number}:{line.menu_item.slug}×{qty.normalize()}",
                 request_id=request_id,

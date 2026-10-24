@@ -37,6 +37,43 @@ export type QuickCartLine = {
 export const QUICK_MAX_QTY = 999;
 export const QUICK_MAX_LINES = 100;
 
+/** Words of a name for search: lower case, split on spaces and punctuation. */
+function nameWords(name: string): string[] {
+  return name
+    .toLowerCase()
+    .split(/[\s\-_/(),.&+:;'"]+/)
+    .filter(Boolean);
+}
+
+/**
+ * Quick bill search (quick-bill.md "Adding" → Search order): 1. short code exactly, 2. the first
+ * letters of consecutive words ("km" → Kanthari mandhi), 3. a word starting with the text, 4. the
+ * name containing it. Within a rank: top sellers first (`topRank`: id → place), then menu order.
+ */
+export function searchMenu<T extends Pick<MenuItem, "id" | "name" | "short_code">>(
+  items: readonly T[],
+  query: string,
+  topRank?: ReadonlyMap<string, number>,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...items];
+  const compact = q.replace(/\s+/g, "");
+  const scored: { item: T; rank: number; top: number; index: number }[] = [];
+  items.forEach((item, index) => {
+    const name = item.name.toLowerCase();
+    const words = nameWords(item.name);
+    let rank = -1;
+    if (item.short_code && item.short_code.toLowerCase() === compact) rank = 0;
+    else if (compact.length >= 2 && words.map((w) => w[0]).join("").includes(compact)) rank = 1;
+    else if (words.some((w) => w.startsWith(q)) || name.startsWith(q)) rank = 2;
+    else if (name.includes(q)) rank = 3;
+    if (rank < 0) return;
+    scored.push({ item, rank, top: topRank?.get(item.id) ?? Number.POSITIVE_INFINITY, index });
+  });
+  scored.sort((a, b) => a.rank - b.rank || a.top - b.top || a.index - b.index);
+  return scored.map((s) => s.item);
+}
+
 /**
  * Menu list instead of photo cards (quick-bill.md "Layout"): fewer than half of the items have
  * a photo, so cards would mostly show an empty photo space.

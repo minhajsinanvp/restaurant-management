@@ -149,6 +149,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Reporting
 
 - App: `apps.reporting` — `GET /api/v1/reporting/day/` (`?date=` or `?from=&to=` + `?branch=all|<id|code>`)
+- Reporting 2026-10-25: DayReport adds `avg_bill`, `by_hour` (24 rows, `ExtractHour` in the shop tz), `slow_items` (active items, fewest sold), `compare` (same-length period before); `GET /reporting/item-profit/` (`reporting/item_profit.py`: per item + size, revenue = Σ `taxable_value`, unit cost = recipe × `MenuItemVariant.recipe_share` × `StockItem.cost_per_unit`, today's recipe; `inventory.selectors.recipe_cost_components`). Catalog: `MenuItem.short_code` (unique per shop when set), `GET /catalog/items/top/` (`billing.selectors.top_sold_menu_items`). Stock deduction, restock and the oversell gate use `recipe_share`.
 - Types: `docs/v2/types/reporting.md` (v2: branch scope, tips, voids, shifts)
 - Scope explicit via `branch=` — does **not** use `X-Branch-Id`
 - Staff sales: `GET /reporting/staff/` (`Cap.REPORTING_READ`, day-report params; rows per person + "not recorded", totals reconcile with `day/`) and `GET /reporting/staff/me/` (`Cap.ORDERS_READ`, today, own row) — `reporting/staff_sales.py`, grouped aggregates only. Types `staff-sales.md`

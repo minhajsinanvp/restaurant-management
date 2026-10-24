@@ -164,6 +164,15 @@ menu has two looks, the same rule for every shop (2026-10-24, option B of
 - Long-press (½ s) or right-click a tile → the sheet (qty, size, options, kitchen note).
 - Search: Enter adds the first match and clears the search, so `/ tea Enter / vada Enter F8`
   works from the keyboard.
+- **Search order** (2026-10-24, `lib/pos/quickBill.ts` `searchMenu`): 1. the item's **short code**
+  exactly (`MenuItem.short_code`, set in Admin → Menu, e.g. `12` or `KM`); 2. the **first letters
+  of its words** ("km" → **K**anthari **m**andhi; "pam" → **P**eri peri **a**lfaham **m**andhi —
+  the letters must start consecutive words); 3. a word **starting** with the text; 4. the name
+  **containing** it. Case never matters. Within a rank, top sellers first, then menu order.
+- **Top sellers** (2026-10-24): the first category chip, before **All**, lists the shop's most-sold
+  items of the last 30 days, best first (`GET /catalog/items/top/`). Quick bill **opens on it** when
+  it has at least 4 items, else on **All**. **All** and the categories keep the menu order (positions
+  don't jump from day to day).
 
 **Cart.** Rows with − qty + and remove. **Eat here / Takeaway** switch, always shown (F2
 toggles; 2026-10-24, asked so a rush takeaway needs no Floor → New takeaway → ticket). Takeaway
@@ -227,6 +236,43 @@ after sync". The job counts as a money job in the queue (offline.md).
 
 **409 `total_changed`** → the shown total becomes `details.total`, with "Total is now ₹X —
 tap again".
+
+## Short codes and top sellers (2026-10-24)
+
+`MenuItem.short_code: string` — 0–8 letters / digits, stored upper case, blank = none; unique per
+shop when set (400 `validation_error` `details.short_code` "Another item already uses this code").
+On the catalog item read / create / update (catalog.md), on `GET /catalog/items/` for the POS and
+in the offline menu cache. Admin → Menu → item: **Short code** field.
+- Input is trimmed and upper-cased (" km " → "KM"); `""` or `null` clears it. Only A–Z / 0–9:
+  anything else → 400 `details.short_code` ["Use letters and digits only."]; more than 8 →
+  ["Use at most 8 letters or digits."]. Errors come as DRF lists:
+  `details.short_code: ["Another item already uses this code"]`.
+- Unique per shop (case never matters, it is stored upper case), by the serializer and a partial
+  unique index `catalog_menuitem_tenant_short_code_uniq` (`tenant, short_code` where not blank);
+  a race that slips past the check gets the same 400. Any number of items may have none. Another
+  shop may use the same code.
+- **Removing an item** (`DELETE` or `is_active: false`) clears its code, so a new item can take
+  it (the admin menu doesn't list removed items).
+- Audited with the item (`catalog.item.update`, `short_code` in before / after).
+
+```
+GET /api/v1/catalog/items/top/?days=30
+  perms: any staff member who can read the menu (same as GET /catalog/items/)
+  → 200 [{ menu_item_id: UUID, quantity: decimal }]   # best first, max 24
+```
+Closed bills' lines of the last `days` (1–90, default 30, shop timezone, ending today) in the
+request branch (`X-Branch-Id`, else the whole shop), summed per menu item (all sizes), inactive /
+deleted items left out. A fixed number of queries.
+- `days=1` = today; `days=30` = today and the 29 days before, from midnight shop time. Not a
+  whole number from 1 to 90 → 400 `validation_error`, message and `details.days`
+  "days must be a whole number from 1 to 90". Empty `days=` = 30.
+- Branch: only an explicit `X-Branch-Id` (or `X-Branch-Code`) header narrows it; without one
+  the whole shop counts (the middleware's default-branch fallback is not used here).
+- Counts `Invoice.status = closed` by `closed_at`; open and void bills never. Items that are
+  removed (`is_active` false) are left out; "not available right now" items stay.
+- `quantity` is the summed line quantity as a string with 3 places ("7.000"). Ties keep the
+  menu order (`sort_order`, name).
+- One query (`billing.selectors.top_sold_menu_items`) whatever the item count.
 
 ## Printing when a bill is paid (2026-10-24)
 

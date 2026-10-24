@@ -75,6 +75,21 @@ def _serialize_report(data: dict) -> dict:
             }
             for row in data["top_items"]
         ],
+        # reporting.md 2026-10-24: money and quantities as strings, like every other key.
+        "avg_bill": str(data["avg_bill"]),
+        "by_hour": [
+            {"hour": r["hour"], "bills": r["bills"], "sales": str(r["sales"])}
+            for r in data["by_hour"]
+        ],
+        "slow_items": [
+            {**r, "quantity": str(r["quantity"]), "revenue": str(r["revenue"])}
+            for r in data["slow_items"]
+        ],
+        "compare": {
+            **data["compare"],
+            "sales_total": str(data["compare"]["sales_total"]),
+            "avg_bill": str(data["compare"]["avg_bill"]),
+        },
     }
 
 
@@ -139,6 +154,32 @@ def day_report(request):
         return _validation_error(str(exc), rid)
 
     return Response(envelope(data=_serialize_report(data), request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def item_profit_report(request):
+    """Profit per item and size (reporting.md § Item profit); day-report params and rights."""
+    from apps.reporting.item_profit import (
+        build_item_profit_report,
+        serialize_item_profit_report,
+    )
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    params, err = _period_and_branch(request, tenant, rid)
+    if err:
+        return err
+    try:
+        data = build_item_profit_report(tenant=tenant, **params)
+    except ValueError as exc:
+        return _validation_error(str(exc), rid)
+    return Response(envelope(data=serialize_item_profit_report(data), request_id=rid))
 
 
 @api_view(["GET"])

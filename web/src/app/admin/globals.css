@@ -1764,3 +1764,123 @@ button {
   border-color: #d7e1cf;
   color: #2d533d;
 }
+
+/* ---- Reports: compare tiles, sales by hour, profit (reporting.md § UI, 2026-10-24) ---- */
+.report-tabs {
+  margin-top: 1rem;
+}
+
+.report-compare {
+  margin-top: 1rem;
+}
+
+.report-compare__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.85rem;
+}
+
+.report-tile {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.report-tile__delta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The arrow carries direction (sales up = good); the signed % next to it says it in text. */
+.report-delta.is-up {
+  color: var(--teal);
+}
+
+.report-delta.is-down {
+  color: #b5400f;
+}
+
+.report-delta.is-flat {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.report-flag {
+  margin: 0.85rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--amber);
+  border-radius: 0 6px 6px 0;
+  background: rgba(196, 163, 90, 0.12);
+}
+
+.hourly__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hourly__plot {
+  position: relative;
+  overflow-x: auto;
+}
+
+.hourly__plot svg {
+  display: block;
+  width: 100%;
+  min-width: 34rem;
+  height: auto;
+}
+
+.hourly__grid,
+.hourly__axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.hourly__axis {
+  stroke: rgba(15, 28, 36, 0.3);
+}
+
+.hourly__bar {
+  fill: var(--teal);
+}
+
+.hourly__bar.is-hover {
+  fill: var(--teal-deep);
+}
+
+.hourly__tick {
+  fill: currentColor;
+  opacity: 0.65;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hourly__peak {
+  fill: currentColor;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.hourly__tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  pointer-events: none;
+}

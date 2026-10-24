@@ -37,6 +37,7 @@ import {
   estimateQuickTotal,
   groupMenuRows,
   prefersMenuList,
+  searchMenu,
   quickAddNeedsSheet,
   roleCanBill,
   savePosHome,
@@ -62,6 +63,31 @@ import { usePosSession } from "@/lib/pos/usePosSession";
 import { staffLabel } from "@/lib/staffLabel";
 import { QUICK_KEYS, QUICK_SHORTCUT_HELP, useShortcuts } from "@/lib/ui/shortcuts";
 import { usePolling } from "@/lib/ui/usePolling";
+
+/** The "Top sellers" chip's value (a real category could be called "top"). */
+const TOP_SELLERS = "__top_sellers";
+/** Quick bill opens on Top sellers when it has at least this many items (quick-bill.md). */
+const TOP_SELLERS_MIN = 4;
+/** Last top-sellers list, so the chip still works offline. */
+const TOP_CACHE_KEY = "meelmate.pos.top_sellers";
+
+function readTopCache(): string[] {
+  try {
+    const raw = window.localStorage.getItem(TOP_CACHE_KEY);
+    const ids = raw ? (JSON.parse(raw) as unknown) : null;
+    return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeTopCache(ids: string[]) {
+  try {
+    window.localStorage.setItem(TOP_CACHE_KEY, JSON.stringify(ids));
+  } catch {
+    /* per-device convenience only */
+  }
+}
 
 /** Unpaid bills refresh while visible (same pace as the floor). */
 const UNPAID_POLL_MS = 8000;
@@ -190,6 +216,10 @@ export default function QuickBillPage() {
   const [loaded, setLoaded] = useState(false);
 
   const [category, setCategory] = useState("all");
+  /** The cashier picked a chip: the first top-sellers load no longer switches to it. */
+  const categoryPicked = useRef(false);
+  /** Most-sold item ids of the last 30 days, best first (GET /catalog/items/top/). */
+  const [topIds, setTopIds] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<QuickCartLine[]>([]);
   const [parcel, setParcel] = useState(false);
@@ -245,6 +275,14 @@ export default function QuickBillPage() {
         api<{ features?: string[] }>("/tenant/me/").catch(() => null),
         api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
       ]);
+      // Top sellers (quick-bill.md § Short codes and top sellers): optional, cached for offline.
+      void api<{ menu_item_id: string; quantity: string }[]>("/catalog/items/top/")
+        .then((rows) => {
+          const ids = rows.map((r) => r.menu_item_id);
+          setTopIds(ids);
+          writeTopCache(ids);
+        })
+        .catch(() => setTopIds(readTopCache()));
       setMenu(items.filter(Boolean));
       setCategories([...cats].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)));
       if (prefs) {
@@ -808,14 +846,32 @@ export default function QuickBillPage() {
   /** Menu list instead of photo cards when most items have no photo (quick-bill.md "Layout"). */
   const listLook = useMemo(() => prefersMenuList(menu), [menu]);
 
+  /** Top sellers still on the menu, best first. */
+  const topItems = useMemo(() => {
+    const byId = new Map(menu.map((m) => [m.id, m]));
+    return topIds.map((id) => byId.get(id)).filter((m): m is MenuItem => Boolean(m));
+  }, [menu, topIds]);
+  const topRank = useMemo(() => new Map(topItems.map((m, i) => [m.id, i])), [topItems]);
+  const showTopChip = topItems.length >= TOP_SELLERS_MIN;
+
+  // Open on Top sellers once they're known, unless the cashier already picked a chip.
+  useEffect(() => {
+    if (showTopChip && !categoryPicked.current) setCategory(TOP_SELLERS);
+    if (!showTopChip && category === TOP_SELLERS) setCategory("all");
+  }, [showTopChip, category]);
+
+  function pickCategory(next: string) {
+    categoryPicked.current = true;
+    setCategory(next);
+  }
+
+  // Search looks through the whole menu (short code, first letters, word, name); without it, the chip.
   const shownMenu = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return menu.filter((item) => {
-      if (category !== "all" && item.category_name !== category) return false;
-      if (q && !item.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [menu, category, query]);
+    if (query.trim()) return searchMenu(menu, query, topRank);
+    if (category === TOP_SELLERS) return topItems;
+    if (category === "all") return menu;
+    return menu.filter((item) => item.category_name === category);
+  }, [menu, category, query, topItems, topRank]);
 
   /** Tap / hold / right-click on a menu card or row (same behaviour for both looks). */
   function itemPress(item: MenuItem, inCart: number) {
@@ -960,11 +1016,21 @@ export default function QuickBillPage() {
               </label>
             </div>
             <div className="quick-cats" role="group" aria-label="Categories">
+              {showTopChip ? (
+                <button
+                  type="button"
+                  className={`quick-cat quick-cat--top${category === TOP_SELLERS ? " is-active" : ""}`}
+                  aria-pressed={category === TOP_SELLERS}
+                  onClick={() => pickCategory(TOP_SELLERS)}
+                >
+                  ★ Top sellers
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`quick-cat${category === "all" ? " is-active" : ""}`}
                 aria-pressed={category === "all"}
-                onClick={() => setCategory("all")}
+                onClick={() => pickCategory("all")}
               >
                 All
               </button>
@@ -974,7 +1040,7 @@ export default function QuickBillPage() {
                   type="button"
                   className={`quick-cat${category === name ? " is-active" : ""}`}
                   aria-pressed={category === name}
-                  onClick={() => setCategory(name)}
+                  onClick={() => pickCategory(name)}
                 >
                   {name}
                 </button>

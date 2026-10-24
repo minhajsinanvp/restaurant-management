@@ -216,7 +216,7 @@ def add_order_line(
     )
 
     assert_menu_qty_available(
-        tenant=tenant, menu_item=menu_item, quantity=quantity
+        tenant=tenant, menu_item=menu_item, quantity=quantity, variant=variant
     )
 
     if variant:
@@ -266,7 +266,7 @@ def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = Non
     pending_qs = order.lines.filter(status=OrderLine.Status.PENDING)
     if line_ids is not None:
         pending_qs = pending_qs.filter(id__in=list(line_ids))
-    pending = list(pending_qs.select_related("menu_item"))
+    pending = list(pending_qs.select_related("menu_item", "variant"))
     if not pending:
         raise ValueError("No pending lines to send")
     for line in pending:
@@ -275,6 +275,7 @@ def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = Non
             menu_item=line.menu_item,
             quantity=line.quantity,
             exclude_order_line_ids={line.id},
+            variant=line.variant,
         )
     for line in pending:
         line.status = OrderLine.Status.PREPARING
@@ -603,6 +604,7 @@ def set_line_quantity(
         menu_item=line.menu_item,
         quantity=qty,
         exclude_order_line_ids={line.id},
+        variant=line.variant,
     )
     before_qty = line.quantity
     line.quantity = qty

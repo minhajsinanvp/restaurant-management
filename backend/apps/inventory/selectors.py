@@ -101,6 +101,23 @@ def list_recipe_components(tenant: Tenant, *, menu_item_id: UUID | str | None = 
     return qs
 
 
+def recipe_cost_components(tenant: Tenant, menu_item_ids) -> dict:
+    """``{menu_item_id: [(qty_per_sale, stock name, cost_per_unit | None)]}`` for the given
+    items (stock name order) — one query; item profit costing (reporting.md § Item profit)."""
+    out: dict = {}
+    rows = (
+        RecipeComponent.objects.for_tenant(tenant)
+        .filter(menu_item_id__in=list(menu_item_ids))
+        .order_by("stock_item__name", "stock_item_id")
+        .values_list(
+            "menu_item_id", "qty_per_sale", "stock_item__name", "stock_item__cost_per_unit"
+        )
+    )
+    for menu_item_id, qty, name, cost in rows:
+        out.setdefault(menu_item_id, []).append((qty, name, cost))
+    return out
+
+
 def _day_bounds(day: date):
     start = timezone.make_aware(datetime.combine(day, time.min))
     end = timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min))

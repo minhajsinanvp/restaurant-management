@@ -228,3 +228,36 @@ def history_totals(tenant: Tenant, qs, *, count: int) -> dict:
         "total": money(total),
         "paid": {key: money(value) for key, value in paid.items()},
     }
+
+
+def top_sold_menu_items(tenant: Tenant, *, days: int, branch=None, limit: int = 24) -> list[dict]:
+    """``[{menu_item_id, quantity}]`` best first: closed bills' lines of the last ``days``
+    (shop timezone, today included) in ``branch`` (``None`` = whole shop), summed per menu
+    item (all sizes), active items only. One query (quick-bill.md § Top sellers)."""
+    from datetime import datetime, time, timedelta
+    from zoneinfo import ZoneInfo
+
+    from django.db.models import Sum
+    from django.utils import timezone
+
+    from apps.billing.models import InvoiceLine
+
+    tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
+    today = timezone.now().astimezone(tz).date()
+    start = datetime.combine(today - timedelta(days=days - 1), time.min, tzinfo=tz)
+    end = datetime.combine(today, time.max, tzinfo=tz)
+    lines = InvoiceLine.objects.for_tenant(tenant).filter(
+        invoice__status=Invoice.Status.CLOSED,
+        invoice__closed_at__gte=start,
+        invoice__closed_at__lte=end,
+        menu_item__is_active=True,
+    )
+    if branch is not None:
+        lines = lines.filter(invoice__branch=branch)
+    return list(
+        lines.values("menu_item_id")
+        .annotate(quantity=Sum("quantity"))
+        # Ties keep the menu order (functionally dependent on the item: same groups).
+        .order_by("-quantity", "menu_item__sort_order", "menu_item__name", "menu_item_id")
+        .values("menu_item_id", "quantity")[:limit]
+    )

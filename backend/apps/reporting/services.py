@@ -1,22 +1,27 @@
 """Day / period report aggregation — see docs/v2/types/reporting.md."""
 from __future__ import annotations
 
-from datetime import date, datetime, time
-from decimal import Decimal
+from datetime import date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.db.models import Count, Sum
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, ExtractHour
 from django.utils import timezone
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
+from apps.catalog.models import MenuItem
 from apps.core.branch_services import get_branch_for_tenant, scope_to_branch
 from apps.core.models import Branch, StaffShift, Tenant
 from apps.orders.models import Order, OrderLine
 from apps.tables.models import Table
 
 MAX_RANGE_DAYS = 93  # inclusive
+SLOW_ITEMS_LIMIT = 10
+TWOPLACES = Decimal("0.01")
+ZERO_MONEY = Decimal("0.00")
+ZERO_QTY = Decimal("0.000")
 
 
 def _day_bounds(tenant: Tenant, day: date) -> tuple[datetime, datetime]:
@@ -32,6 +37,119 @@ def _range_bounds(
     start, _ = _day_bounds(tenant, date_from)
     _, end = _day_bounds(tenant, date_to)
     return start, end
+
+
+def _money(value) -> Decimal:
+    return Decimal(value or 0).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+
+
+def _avg_bill(sales: Decimal, bills: int) -> Decimal:
+    """sales / bills, 2 places half-up; 0.00 when there are no bills."""
+    if not bills:
+        return ZERO_MONEY
+    return _money(Decimal(sales) / bills)
+
+
+def _closed_invoices(tenant: Tenant, start: datetime, end: datetime, branch: Branch | None):
+    return scope_to_branch(
+        Invoice.objects.for_tenant(tenant).filter(
+            status=Invoice.Status.CLOSED,
+            closed_at__gte=start,
+            closed_at__lte=end,
+        ),
+        branch,
+    )
+
+
+def _sales_by_hour(closed, tz: ZoneInfo) -> list[dict]:
+    """24 rows (hour 0–23 of closed_at in the shop timezone), one GROUP BY query."""
+    found = {
+        row["hour"]: row
+        for row in closed.order_by()
+        .annotate(hour=ExtractHour("closed_at", tzinfo=tz))
+        .values("hour")
+        .annotate(bills=Count("id"), sales=Coalesce(Sum("total"), Decimal("0")))
+    }
+    return [
+        {
+            "hour": hour,
+            "bills": found[hour]["bills"] if hour in found else 0,
+            "sales": _money(found[hour]["sales"]) if hour in found else ZERO_MONEY,
+        }
+        for hour in range(24)
+    ]
+
+
+def _slow_items(
+    tenant: Tenant,
+    start: datetime,
+    end: datetime,
+    branch: Branch | None,
+    limit: int = SLOW_ITEMS_LIMIT,
+) -> list[dict]:
+    """Active menu items (shop-wide) with the fewest sold in range, 0 sold included.
+
+    Sold = closed invoice lines in range, same branch scope as ``top_items``. Two queries
+    (sold per item in range + active items); the merge walks the menu, never the bills.
+    """
+    sold_filter = {
+        "invoice__status": Invoice.Status.CLOSED,
+        "invoice__closed_at__gte": start,
+        "invoice__closed_at__lte": end,
+    }
+    if branch is not None:
+        sold_filter["invoice__branch"] = branch
+    sold = {
+        row["menu_item_id"]: row
+        for row in InvoiceLine.objects.for_tenant(tenant)
+        .filter(**sold_filter)
+        .order_by()
+        .values("menu_item_id")
+        .annotate(
+            quantity=Coalesce(Sum("quantity"), Decimal("0")),
+            revenue=Coalesce(Sum("line_total"), Decimal("0")),
+        )
+    }
+    rows = []
+    for item_id, name in (
+        MenuItem.objects.for_tenant(tenant)
+        .filter(is_active=True)
+        .order_by()
+        .values_list("id", "name")
+    ):
+        hit = sold.get(item_id)
+        rows.append(
+            {
+                "menu_item_id": str(item_id),
+                "name": name,
+                "quantity": hit["quantity"] if hit else ZERO_QTY,
+                "revenue": hit["revenue"] if hit else ZERO_MONEY,
+            }
+        )
+    rows.sort(key=lambda r: (r["quantity"], r["name"].casefold(), r["name"], r["menu_item_id"]))
+    return rows[:limit]
+
+
+def _compare_period(
+    tenant: Tenant, start_day: date, end_day: date, branch: Branch | None
+) -> dict:
+    """The same number of days right before ``start_day``, same branch scope."""
+    span = (end_day - start_day).days + 1
+    prev_to = start_day - timedelta(days=1)
+    prev_from = prev_to - timedelta(days=span - 1)
+    start, end = _range_bounds(tenant, prev_from, prev_to)
+    agg = _closed_invoices(tenant, start, end, branch).aggregate(
+        n=Count("id"),
+        sales=Coalesce(Sum("total"), Decimal("0")),
+    )
+    bills = agg["n"] or 0
+    return {
+        "date_from": prev_from.isoformat(),
+        "date_to": prev_to.isoformat(),
+        "closed_invoices": bills,
+        "sales_total": _money(agg["sales"]),
+        "avg_bill": _avg_bill(agg["sales"], bills),
+    }
 
 
 def resolve_report_period(
@@ -96,14 +214,7 @@ def build_day_report(
     )
     start, end = _range_bounds(tenant, start_day, end_day)
 
-    closed = scope_to_branch(
-        Invoice.objects.for_tenant(tenant).filter(
-            status=Invoice.Status.CLOSED,
-            closed_at__gte=start,
-            closed_at__lte=end,
-        ),
-        branch,
-    )
+    closed = _closed_invoices(tenant, start, end, branch)
     inv_agg = closed.aggregate(
         n=Count("id"),
         sales=Coalesce(Sum("total"), Decimal("0")),
@@ -258,4 +369,9 @@ def build_day_report(
         "refunds_by_method": cn["refunds_by_method"],
         "net_sales_total": inv_agg["sales"] - cn["total"],
         "net_tax_total": inv_agg["tax"] - cn["tax_total"],
+        # 2026-10-24 ("better reports") — additive keys (reporting.md).
+        "avg_bill": _avg_bill(inv_agg["sales"], inv_agg["n"] or 0),
+        "by_hour": _sales_by_hour(closed, ZoneInfo(tz_name)),
+        "slow_items": _slow_items(tenant, start, end, branch),
+        "compare": _compare_period(tenant, start_day, end_day, branch),
     }

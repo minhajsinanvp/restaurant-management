@@ -88,7 +88,7 @@ class StockMovement(TenantAwareModel):
 
 
 class RecipeComponent(TenantAwareModel):
-    """Stock consumed per 1× MenuItem sale (base item; variants later)."""
+    """Stock consumed per 1× MenuItem sale; a size uses ``MenuItemVariant.recipe_share`` of it."""
 
     menu_item = models.ForeignKey(
         "catalog.MenuItem",

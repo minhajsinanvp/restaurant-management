@@ -46,7 +46,13 @@ StockMovement {
 
 ## RecipeComponent
 
-Links a **menu item** to stock used when one unit is sold (base item; variant scaling later).
+Links a **menu item** to stock used when one unit is sold. A size uses its share of it:
+`MenuItemVariant.recipe_share` (default 1; e.g. Quarter 0.25 — reporting.md § Item profit), so the
+deduction at close is `qty_per_sale × recipe_share × quantity` (2026-10-24). The same share is used
+by the credit-note restock (`restock_for_menu_return`) and the anti-oversell gate / reservations
+(below); a line with no size uses the whole recipe (share 1). Each component's quantity is rounded
+to the stock scale (3 places, half up) before it moves stock, so `qty_delta` and `qty_after` agree.
+The sale movement's reason names the size: `sale:<item-slug>/<size>×<qty>`.
 
 ```
 RecipeComponent {
@@ -58,7 +64,7 @@ RecipeComponent {
 }
 ```
 
-Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (simplified; variant-aware recipes later).
+Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate; its Half size with `recipe_share` 0.5 uses 0.125 kg + 0.100 kg.
 
 ## API (this slice)
 
@@ -96,7 +102,8 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate (si
 ## Anti-oversell
 
 Available = `qty_on_hand` − reserved by open tickets (order lines not void, order not
-cancelled, invoice missing or still open; plus quick-bill open invoice lines).
+cancelled, invoice missing or still open; plus quick-bill open invoice lines). Needs and
+reservations both use the line's size share (`qty_per_sale × recipe_share × qty`).
 
 `assert_menu_qty_available` runs on add order line / send kitchen / add invoice line.
 Menu items with **no recipe** are not stock-gated.

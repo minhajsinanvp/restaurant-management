@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminTabs } from "@/components/admin/AdminTabs";
+import { ItemProfitPanel } from "@/components/admin/ItemProfitPanel";
+import { HourlySalesChart, ItemRankTables, ReportCompare } from "@/components/admin/ReportInsights";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
 import { DateRangePicker } from "@/components/DateRangePicker";
 import { api, ApiError } from "@/lib/admin/api";
@@ -119,6 +122,8 @@ export default function ReportsPage() {
   const [report, setReport] = useState<DayReport | null>(null);
   const [branches, setBranches] = useState<BranchOpt[]>([]);
   const [branchFilter, setBranchFilter] = useState("all");
+  /** Sales report or profit per item (reporting.md § UI). */
+  const [tab, setTab] = useState<"sales" | "profit">("sales");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -271,7 +276,25 @@ export default function ReportsPage() {
       </section>
 
       {report ? (
+        <AdminTabs
+          className="report-tabs"
+          label="Report"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: "sales", label: "Sales" },
+            { id: "profit", label: "Profit per item" },
+          ]}
+        />
+      ) : null}
+
+      {report && tab === "profit" ? (
+        <ItemProfitPanel from={report.date_from} to={report.date_to} branch={branchFilter} />
+      ) : null}
+
+      {report && tab === "sales" ? (
         <>
+          <ReportCompare report={report} />
           <div className="grid-2" style={{ marginTop: "1rem" }}>
             <section className="panel">
               <h2>Sales</h2>
@@ -384,40 +407,26 @@ export default function ReportsPage() {
             </section>
           </div>
 
-          <section className="panel" style={{ marginTop: "1rem" }}>
-            <h2>Top items</h2>
-            {report.top_items.length === 0 ? (
+          {report.by_hour ? (
+            <div style={{ marginTop: "1rem" }}>
+              <HourlySalesChart rows={report.by_hour} currency={report.currency_code} />
+            </div>
+          ) : null}
+
+          {report.slow_items ? (
+            <ItemRankTables report={report} />
+          ) : report.top_items.length === 0 ? (
+            <section className="panel" style={{ marginTop: "1rem" }}>
+              <h2>Top items</h2>
               <AdminEmptyState
                 icon="reports"
                 title="No closed sales"
                 description="Pick another day or close tickets on POS to see top items."
               />
-            ) : (
-              <div className="admin-table-region">
-                <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-                <div className="admin-table-scroll" role="region" aria-label="Top items" tabIndex={0}>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th>Qty</th>
-                        <th>Revenue</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.top_items.map((row) => (
-                        <tr key={row.name}>
-                          <td>{row.name}</td>
-                          <td>{row.quantity}</td>
-                          <td>{formatMoney(report.currency_code, row.revenue)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </section>
+            </section>
+          ) : (
+            <ItemRankTables report={{ ...report, slow_items: [] }} />
+          )}
 
           {staffMissing ? null : (
             <StaffSalesPanel report={staffReport} loading={busy} error={staffError} />

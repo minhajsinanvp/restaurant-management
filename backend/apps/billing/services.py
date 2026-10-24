@@ -281,7 +281,7 @@ def add_invoice_line(
 
     if not skip_stock_check:
         assert_menu_qty_available(
-            tenant=tenant, menu_item=menu_item, quantity=quantity
+            tenant=tenant, menu_item=menu_item, quantity=quantity, variant=variant
         )
 
     if variant:
@@ -623,12 +623,13 @@ def close_invoice(
         )
 
     if deduct_stock:
-        for line in invoice.lines.select_related("menu_item"):
+        for line in invoice.lines.select_related("menu_item", "variant"):
             deduct_for_menu_sale(
                 tenant=tenant,
                 menu_item=line.menu_item,
                 quantity=line.quantity,
                 request_id=request_id,
+                variant=line.variant,  # size share of the recipe (inventory.md)
             )
 
     from apps.billing.legal import freeze_at_close

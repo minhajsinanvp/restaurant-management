@@ -45,6 +45,8 @@ export type MenuItem = {
   modifier_group_ids?: string[];
   /** Per-unit packing charge on parcel orders, ≥ 0 (packing-charge.md). Missing → "0.00". */
   packing_charge?: string;
+  /** Quick bill short code (quick-bill.md § Short codes); "" = none. Missing on an older API. */
+  short_code?: string;
 };
 
 /** Modifier group as embedded on a menu item (POS shape). */
@@ -97,6 +99,8 @@ export type MenuItemVariant = {
   currency_code?: string;
   is_active?: boolean;
   sort_order?: number;
+  /** Part of the item's recipe one unit of this size uses (reporting.md § Item profit); default "1.000". */
+  recipe_share?: string;
 };
 
 export type StockItem = {

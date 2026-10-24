@@ -10,6 +10,10 @@ from apps.catalog.models import (
     MODIFIER_MAX_OPTIONS_PER_GROUP,
     MODIFIER_MAX_SELECT,
     MODIFIER_NAME_MAX,
+    RECIPE_SHARE_MAX,
+    RECIPE_SHARE_MIN,
+    SHORT_CODE_MAX,
+    SHORT_CODE_RE,
     Category,
     KitchenNote,
     MenuItem,
@@ -76,6 +80,7 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
             "currency_code",
             "is_active",
             "sort_order",
+            "recipe_share",  # part of the item's recipe one unit uses (reporting.md § Item profit)
         )
         read_only_fields = ("id",)
 
@@ -111,6 +116,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "image_url",
             "print_station",  # read-only (KOT item override; print-jobs.md § Printer map)
             "packing_charge",  # packing-charge.md (per unit, parcel bills)
+            "short_code",  # quick-bill search code (quick-bill.md § Short codes)
             "variants",
             "modifier_groups",
             "modifier_group_ids",
@@ -189,7 +195,45 @@ def _packing_charge_field(**kwargs):
     )
 
 
-class MenuItemCreateSerializer(serializers.Serializer):
+# --- short code (quick-bill.md § Short codes and top sellers) ---------------------------
+
+SHORT_CODE_TAKEN = "Another item already uses this code"
+SHORT_CODE_INVALID = "Use letters and digits only."
+
+
+def _short_code_field():
+    return serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,  # null = clear, same as ""
+        max_length=SHORT_CODE_MAX,
+        error_messages={"max_length": f"Use at most {SHORT_CODE_MAX} letters or digits."},
+    )
+
+
+class _ShortCodeMixin:
+    """``short_code``: trimmed, upper-cased, A–Z / 0–9 only, unique in the shop when set.
+
+    Context: ``tenant`` (required for the uniqueness check) and ``item`` (update: itself
+    never clashes). The DB constraint backs this up under a race (view maps it to the same
+    400)."""
+
+    def validate_short_code(self, value):
+        code = (value or "").strip().upper()
+        if not SHORT_CODE_RE.fullmatch(code):
+            raise serializers.ValidationError(SHORT_CODE_INVALID)
+        tenant = self.context.get("tenant")
+        if code and tenant is not None:
+            clash = MenuItem.objects.for_tenant(tenant).filter(short_code=code)
+            item = self.context.get("item")
+            if item is not None:
+                clash = clash.exclude(pk=item.pk)
+            if clash.exists():
+                raise serializers.ValidationError(SHORT_CODE_TAKEN)
+        return code
+
+
+class MenuItemCreateSerializer(_ShortCodeMixin, serializers.Serializer):
     category_id = serializers.UUIDField()
     name = serializers.CharField(max_length=255)
     base_price = serializers.DecimalField(max_digits=12, decimal_places=2)
@@ -199,9 +243,10 @@ class MenuItemCreateSerializer(serializers.Serializer):
     tax_profile_id = serializers.UUIDField(required=False, allow_null=True)
     sort_order = serializers.IntegerField(required=False, default=0)
     packing_charge = _packing_charge_field(default=Decimal("0"))
+    short_code = _short_code_field()
 
 
-class MenuItemUpdateSerializer(serializers.Serializer):
+class MenuItemUpdateSerializer(_ShortCodeMixin, serializers.Serializer):
     category_id = serializers.UUIDField(required=False)
     name = serializers.CharField(max_length=255, required=False)
     base_price = serializers.DecimalField(
@@ -214,6 +259,7 @@ class MenuItemUpdateSerializer(serializers.Serializer):
     is_active = serializers.BooleanField(required=False)
     is_available = serializers.BooleanField(required=False)
     packing_charge = _packing_charge_field()
+    short_code = _short_code_field()
 
 
 ITEM_AVAILABILITY_MAX_IDS = 500
@@ -247,11 +293,31 @@ class MenuItemImageUploadSerializer(serializers.Serializer):
     image = serializers.ImageField()
 
 
+RECIPE_SHARE_RANGE = f"Recipe share must be from {RECIPE_SHARE_MIN} to {RECIPE_SHARE_MAX}."
+
+
+def _recipe_share_field():
+    """Size share of the item's recipe (reporting.md § Item profit): 0.001–99.999, 3 dp."""
+    return serializers.DecimalField(
+        max_digits=6,
+        decimal_places=3,
+        min_value=RECIPE_SHARE_MIN,
+        max_value=RECIPE_SHARE_MAX,
+        required=False,
+        error_messages={
+            "min_value": RECIPE_SHARE_RANGE,
+            "max_value": RECIPE_SHARE_RANGE,
+            "max_whole_digits": RECIPE_SHARE_RANGE,
+        },
+    )
+
+
 class VariantCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=64)
     price = serializers.DecimalField(max_digits=12, decimal_places=2)
     sort_order = serializers.IntegerField(required=False, default=0)
     currency_code = serializers.CharField(required=False, max_length=3)
+    recipe_share = _recipe_share_field()  # omitted → 1 (re-add keeps the old share)
 
 
 class VariantUpdateSerializer(serializers.Serializer):
@@ -261,6 +327,7 @@ class VariantUpdateSerializer(serializers.Serializer):
     )
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
+    recipe_share = _recipe_share_field()
 
 
 # --- modifiers (modifiers.md) ----------------------------------------------------------

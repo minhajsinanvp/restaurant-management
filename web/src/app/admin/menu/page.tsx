@@ -67,6 +67,12 @@ function loadStoredVariantNames(): string[] {
   }
 }
 
+/** "0.25" from the field; blank or not a positive number → "1" (the whole recipe). */
+function recipeShareValue(input: string): string {
+  const n = Number(input);
+  return Number.isFinite(n) && n > 0 ? String(n) : "1";
+}
+
 function saveStoredVariantNames(names: string[]) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(VARIANT_NAMES_KEY, JSON.stringify(names));
@@ -111,6 +117,9 @@ export default function MenuPage() {
   const [itemTaxProfile, setItemTaxProfile] = useState("");
   // Per-unit packing charge on parcel orders (packing-charge.md); "" = 0.
   const [itemPacking, setItemPacking] = useState("");
+  // Quick bill short code (quick-bill.md § Short codes): letters / digits, upper case.
+  const [itemShortCode, setItemShortCode] = useState("");
+  const [itemShortCodeError, setItemShortCodeError] = useState<string | null>(null);
   const [itemPackingTouched, setItemPackingTouched] = useState(false);
   const [itemPackingServerError, setItemPackingServerError] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -134,6 +143,8 @@ export default function MenuPage() {
   const [variantItemId, setVariantItemId] = useState("");
   const [variantName, setVariantName] = useState("");
   const [variantPrice, setVariantPrice] = useState("");
+  // Part of the item's recipe one unit of this size uses (reporting.md § Item profit).
+  const [variantShare, setVariantShare] = useState("1");
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [customVariantNames, setCustomVariantNames] = useState<string[]>([]);
   const [newVariantLabel, setNewVariantLabel] = useState("");
@@ -217,6 +228,8 @@ export default function MenuPage() {
     setItemCategory(categories[0]?.id || "");
     setItemTaxProfile("");
     setItemPacking("");
+    setItemShortCode("");
+    setItemShortCodeError(null);
     setItemPackingTouched(false);
     setItemPackingServerError(null);
     setItemImageFile(null);
@@ -344,6 +357,7 @@ export default function MenuPage() {
     setBusy(true);
     setError(null);
     setItemPackingServerError(null);
+    setItemShortCodeError(null);
     try {
       let itemId = editingItemId;
       const fields = {
@@ -352,6 +366,7 @@ export default function MenuPage() {
         base_price: itemPrice,
         tax_profile_id: itemTaxProfile || null,
         packing_charge: packingChargeValue(itemPacking),
+        short_code: itemShortCode.trim().toUpperCase(),
       };
       if (editingItemId) {
         await api(`/catalog/items/${editingItemId}/`, {
@@ -382,8 +397,12 @@ export default function MenuPage() {
     } catch (err) {
       if (err instanceof ApiError) {
         // Field error on packing_charge shows under the field (the page error sits behind the drawer).
-        const packingMsg = fieldErrorsFrom(err.details).packing_charge;
-        if (packingMsg) setItemPackingServerError(packingMsg);
+        const fieldErrs = fieldErrorsFrom(err.details);
+        if (fieldErrs.packing_charge) setItemPackingServerError(fieldErrs.packing_charge);
+        if (fieldErrs.short_code) {
+          setItemShortCodeError(fieldErrs.short_code);
+          document.getElementById("ishortcode")?.focus();
+        }
       }
       setError(err instanceof ApiError ? err.message : "Item failed");
     } finally {
@@ -399,6 +418,8 @@ export default function MenuPage() {
     setItemCategory(item.category);
     setItemTaxProfile(item.tax_profile_id || "");
     setItemPacking(packingChargeInput(item));
+    setItemShortCode(item.short_code ?? "");
+    setItemShortCodeError(null);
     setItemPackingTouched(false);
     setItemPackingServerError(null);
     setItemImageFile(null);
@@ -418,6 +439,8 @@ export default function MenuPage() {
     setItemCategory(categories[0]?.id || "");
     setItemTaxProfile("");
     setItemPacking("");
+    setItemShortCode("");
+    setItemShortCodeError(null);
     setItemPackingTouched(false);
     setItemPackingServerError(null);
     setItemImageFile(null);
@@ -543,6 +566,7 @@ export default function MenuPage() {
     setEditingVariantId(null);
     setVariantName("");
     setVariantPrice("");
+    setVariantShare("1");
   }
 
   function rememberVariantName(name: string) {
@@ -591,7 +615,7 @@ export default function MenuPage() {
       if (editingVariantId) {
         await api(`/catalog/variants/${editingVariantId}/`, {
           method: "PATCH",
-          body: { name: variantName.trim(), price: variantPrice },
+          body: { name: variantName.trim(), price: variantPrice, recipe_share: recipeShareValue(variantShare) },
         });
       } else {
         await api(`/catalog/items/${variantItemId}/variants/`, {
@@ -599,6 +623,7 @@ export default function MenuPage() {
           body: {
             name: variantName.trim(),
             price: variantPrice,
+            recipe_share: recipeShareValue(variantShare),
             sort_order: variantItem?.variants.length ?? 0,
           },
         });
@@ -617,6 +642,7 @@ export default function MenuPage() {
     setEditingVariantId(v.id);
     setVariantName(v.name);
     setVariantPrice(v.price);
+    setVariantShare(v.recipe_share ? String(Number(v.recipe_share)) : "1");
     document.getElementById("vname")?.focus({ preventScroll: true });
   }
 
@@ -1071,6 +1097,7 @@ export default function MenuPage() {
                     <tr>
                       <th>Name</th>
                       <th>Price</th>
+                      <th>Recipe share</th>
                       <th className="admin-actions-heading">Actions</th>
                     </tr>
                   </thead>
@@ -1079,6 +1106,7 @@ export default function MenuPage() {
                       <tr key={v.id}>
                         <td>{v.name}</td>
                         <td>{formatCurrency(v.price, v.currency_code || variantItem.currency_code)}</td>
+                        <td>× {v.recipe_share ? Number(v.recipe_share) : 1}</td>
                         <td>
                           <div style={{ display: "flex", gap: "0.35rem" }}>
                             <AdminAction
@@ -1103,7 +1131,7 @@ export default function MenuPage() {
                     ))}
                     {variantItem.variants.length === 0 ? (
                       <tr>
-                        <td colSpan={3} className="muted">
+                        <td colSpan={4} className="muted">
                           No variants — sells at base{" "}
                           {formatCurrency(variantItem.base_price, variantItem.currency_code)}
                         </td>
@@ -1145,6 +1173,22 @@ export default function MenuPage() {
                 placeholder="140.00"
                 required
               />
+            </div>
+            <div className="field">
+              <label htmlFor="vshare">Recipe share</label>
+              <input
+                id="vshare"
+                inputMode="decimal"
+                autoComplete="off"
+                value={variantShare}
+                onChange={(e) => setVariantShare(e.target.value.replace(/[^\d.]/g, ""))}
+                placeholder="1"
+                aria-describedby="vshare-hint"
+              />
+              <p id="vshare-hint" className="muted" style={{ margin: 0 }}>
+                How much of the item&apos;s recipe one of this size uses: Quarter 0.25, Half 0.5, Full 1.
+                Used for stock and for profit per item in Reports.
+              </p>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <AdminAction
@@ -1347,6 +1391,32 @@ export default function MenuPage() {
                 </option>
               ))}
             </select>
+          </div>
+          <div className="field">
+            <label htmlFor="ishortcode">Short code (optional)</label>
+            <input
+              id="ishortcode"
+              autoComplete="off"
+              maxLength={8}
+              value={itemShortCode}
+              onChange={(e) => {
+                setItemShortCode(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase());
+                setItemShortCodeError(null);
+              }}
+              placeholder="e.g. 12 or KM"
+              disabled={busy}
+              aria-invalid={itemShortCodeError ? true : undefined}
+              aria-describedby={itemShortCodeError ? "ishortcode-err ishortcode-hint" : "ishortcode-hint"}
+            />
+            {itemShortCodeError ? (
+              <p id="ishortcode-err" className="error" role="alert" style={{ margin: 0 }}>
+                {itemShortCodeError}
+              </p>
+            ) : null}
+            <p id="ishortcode-hint" className="muted" style={{ margin: 0 }}>
+              Up to 8 letters or numbers. Typing it in Quick bill search finds this item first. Without one,
+              the first letters of the name work too (“km” → Kanthari mandhi).
+            </p>
           </div>
           <div className="field">
             <label htmlFor="ipacking">Packing charge (per unit, parcel orders)</label>

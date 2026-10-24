@@ -1462,3 +1462,21 @@ Asked right after the quick bill: "now do the same compact bill for table bills"
 - [CODE_FACT] Agent stays 0.9.0 (not released yet); renderers keep the full layout only for payloads without `layout` (older servers).
 
 Verification: backend full suite 937 OK (compact receipt 6 with table + Floor takeaway cases; GST / inclusive / line-discount asserts updated), `makemigrations --check` clean; print agent 188 OK (fixtures `bill_compact_table_prebill` / `bill_compact_table` from `build_receipt` with the seeded T4); web tsc + eslint clean, vitest 675 OK (compactReceipt 6). Not checked in a browser (third dev port blocked by CORS, as before).
+
+## 2026-10-25 — Quick bill short codes + top sellers, better reports, profit per item
+
+Picked from the "more value" list: 5 (find items faster), 10 (better reports), 12 (profit per
+item). The user chose **size share of recipe** for costing sizes. Contracts: `quick-bill.md`
+(Search order, § Short codes and top sellers), `reporting.md` (DayReport 2026-10-24 keys, § Item
+profit, UI), `catalog.md`, `inventory.md`.
+
+- [DECISION] Quick bill search order: short code exactly → first letters of consecutive words ("km" → Kanthari mandhi, "pam" → Peri peri alfaham mandhi) → a word starting with the text → name contains; top sellers first within a rank (`searchMenu`). Search looks through the whole menu, whatever chip is on.
+- [DECISION] **★ Top sellers** chip (last 30 days, best first, max 24; `GET /catalog/items/top/`, cached for offline) is first, and Quick bill opens on it when it has ≥ 4 items. **All** and the categories keep the menu order, so positions don't jump from day to day.
+- [DECISION] `MenuItem.short_code` (0–8 letters / digits, upper case, unique per shop when set; removing an item frees it). Admin → Menu item: Short code field with the duplicate error under it.
+- [DECISION] Size costing = **`MenuItemVariant.recipe_share`** (default 1 = unchanged): Quarter 0.25 uses a quarter of the item's recipe — for profit **and** for stock deduction, restock and the oversell gate (selling a Quarter no longer needs a whole recipe in stock). Admin → Menu → Variants: Recipe share column + field.
+- [DECISION] Reports → **Sales** tab: vs previous period tiles (sales, bills, average bill; arrow + signed % + "was …"), **Sales by hour** column chart (one series: no legend; ≤ 24 px columns, 4 px rounded tops, hover tooltip, busiest hour labelled, "Show as table"), **Best sellers** + **Slow items**. **Profit per item** tab: sales before GST − food cost (today's recipes and costs), sortable, "No recipe" / "Cost missing" flags with links to fix them, totals incl. "Sales not costed".
+- [CODE_FACT] `_serialize_report` must string-ify every new money key: DRF turns a bare `Decimal` into a JSON number (the reporting test now checks `res.json()`, not just `res.data`).
+- [WORKAROUND] Verify a web change against the Docker API (`:8000`) without disturbing other sessions' dev servers: a scratch `git worktree` with `web/node_modules` symlinked, own `.next`, temporary launch config on `:3001` (one of the two CORS-allowed ports), removed afterwards. Two `next dev` in the same `web/` share `.next` and break each other.
+
+Verification: backend 988 OK (catalog short codes 20, recipe share 8, item profit 9, better reports 14 new), `makemigrations --check` clean (catalog 0011); web tsc + eslint clean, vitest 682 OK (quickBill search 3, reportsInsights 4 new). Local (`democafe`, isolated `:3001` → `:8000`): Quick bill opens on ★ Top sellers (7 items, Tender coconut first); "kf" → Kerala fish curry, "tc" → Tender coconut; Admin Dosa short code 7 → search "7" → Dosa; "7" on Idli sambar → "Another item already uses this code"; Dosa Plain share 0.5 → "× 0.5"; Reports Last 30 days: Sales ₹3,361.00 ▼ −70.5% (was ₹11,386.56), 15-hour chart with the ₹740 peak, Best sellers / Slow items; Profit tab: Tender coconut · One 41 × ₹25.00 cost → ₹855.00 profit 45.5%, totals 57.2% margin, 1 item not costed. Test data restored (code cleared, share 1).
+

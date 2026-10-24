@@ -1,6 +1,7 @@
 """Catalog models — see docs/v2/types/catalog.md."""
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 from django.db import models
@@ -18,6 +19,13 @@ MODIFIER_NAME_MAX = 64
 # Preset kitchen notes — docs/v2/types/kitchen-notes.md § Preset model
 KITCHEN_NOTE_TEXT_MAX = 30
 KITCHEN_NOTE_MAX_ACTIVE = 40
+
+# Quick-bill search code — quick-bill.md § Short codes and top sellers
+SHORT_CODE_MAX = 8
+SHORT_CODE_RE = re.compile(r"[A-Z0-9]*")  # fullmatch on the upper-cased code
+# Size share of the item's recipe — reporting.md § Item profit
+RECIPE_SHARE_MIN = Decimal("0.001")
+RECIPE_SHARE_MAX = Decimal("99.999")
 
 
 def category_image_upload_to(instance: "Category", filename: str) -> str:
@@ -100,12 +108,22 @@ class MenuItem(TenantAwareModel):
     packing_charge = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
     )
+    # Quick-bill search code ("12", "KM"): A–Z / 0–9, stored upper case, "" = none; unique per
+    # shop when set. Released ("") when the item is removed (is_active false).
+    short_code = models.CharField(
+        max_length=SHORT_CODE_MAX, blank=True, default="", db_default=""
+    )
 
     class Meta:
         ordering = ["sort_order", "name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["tenant", "slug"], name="catalog_menuitem_tenant_slug_uniq"
+            ),
+            models.UniqueConstraint(
+                fields=["tenant", "short_code"],
+                condition=~Q(short_code=""),
+                name="catalog_menuitem_tenant_short_code_uniq",
             ),
         ]
 
@@ -122,12 +140,23 @@ class MenuItemVariant(TenantAwareModel):
     currency_code = models.CharField(max_length=3, default="INR")
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
+    # Part of the item's recipe one unit of this size uses (Quarter 0.25, Full 1): stock
+    # deduction and item profit cost = qty_per_sale × recipe_share × qty. db_default: rows
+    # inserted by pre-migration code keep today's full-recipe behaviour.
+    recipe_share = models.DecimalField(
+        max_digits=6, decimal_places=3, default=Decimal("1"), db_default=Decimal("1")
+    )
 
     class Meta:
         ordering = ["sort_order", "name"]
         constraints = [
             models.UniqueConstraint(
                 fields=["item", "name"], name="catalog_variant_item_name_uniq"
+            ),
+            models.CheckConstraint(
+                condition=Q(recipe_share__gte=RECIPE_SHARE_MIN)
+                & Q(recipe_share__lte=RECIPE_SHARE_MAX),
+                name="catalog_variant_recipe_share_range",
             ),
         ]
 

@@ -51,8 +51,28 @@ DayReport {
     quantity: Decimal
     revenue: Decimal
   }>
+
+  # 2026-10-24 ("better reports") — same branch scope as the rest; Decimals are strings in JSON
+  avg_bill: Decimal            # sales_total / closed_invoices, 2 places half-up; "0.00" when none
+  by_hour: Array<{             # 24 rows, hour 0–23 of closed_at in the shop timezone
+    hour: int, bills: int, sales: Decimal    # empty hour: 0, "0.00"
+  }>
+  slow_items: Array<{          # up to 10 ACTIVE menu items with the fewest sold in range (0 included),
+    menu_item_id: UUID         #   fewest first, then name. Items are shop-wide (MenuItem.is_active);
+    name: string               #   sold counts follow the branch scope, like top_items. name = the
+    quantity: Decimal          #   item's current name; quantity Σ line quantity, revenue Σ
+    revenue: Decimal           #   line_total (as top_items); never sold: "0.000" / "0.00"
+  }>
+  compare: {                   # the same number of days right before date_from (1 day → the day
+    date_from: string,         #   before; 7 days → the 7 before), same branch scope
+    date_to: string,
+    closed_invoices: int, sales_total: Decimal, avg_bill: Decimal
+  }
 }
 ```
+
+A fixed number of queries whatever the bill or item count (by_hour is one `GROUP BY` on the
+hour of `closed_at AT TIME ZONE <shop tz>`).
 
 ## Branch scope
 
@@ -77,6 +97,61 @@ Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.
   - `?branch=` — see Branch scope
 - `GET /api/v1/reporting/staff/` — per-staff orders, sales, tips and money collected; same params as `day/`, totals reconcile with it (see **staff-sales.md**)
 - `GET /api/v1/reporting/staff/me/` — the caller's own row for today, all branches (`Cap.ORDERS_READ`; staff-sales.md)
+- `GET /api/v1/reporting/item-profit/` — profit per item, same params and rights as `day/` (§ Item profit)
+
+## Item profit (2026-10-24)
+
+```
+ItemProfitReport {
+  date_from, date_to, timezone, currency_code, branch, branch_scope   # as DayReport
+  items: Array<{               # one row per menu item + size sold in range, highest profit first
+    menu_item_id: UUID
+    variant_id: UUID | null
+    name: string               # "Alfaham" ; size in variant_name
+    variant_name: string       # "Quarter" | ""
+    quantity: Decimal          # Σ line quantity, 3 places ("4.000")
+    revenue: Decimal           # Σ line taxable value (after discounts, before GST)
+    unit_cost: Decimal | null  # recipe × size share × stock cost_per_unit, TODAY's recipe and costs
+    cost: Decimal | null       # unit_cost × quantity
+    profit: Decimal | null     # revenue − cost
+    margin_pct: Decimal | null # profit / revenue × 100, 1 decimal
+    cost_status: "ok" | "no_recipe" | "missing_cost"
+    missing_costs: string[]    # stock items in the recipe with no cost_per_unit
+  }>
+  totals: {
+    revenue: Decimal           # every row
+    costed_revenue: Decimal    # rows with cost_status "ok"
+    cost: Decimal, profit: Decimal, margin_pct: Decimal | null   # over the "ok" rows
+  }
+}
+```
+- Closed bills in range (`closed_at`), same branch scope rules (`?branch=`, `Invoice.branch`).
+  Every bill line has a menu item (direct `POST lines/` ones too), so every line counts; open
+  and void bills never. Modifiers / add-ons are not costed (no recipe for them yet). Credit notes
+  (returns) are not netted off here (the day report's `net_sales_total` does that).
+- `revenue` = Σ `InvoiceLine.taxable_value`: after the item adjustment and the line's share of
+  the bill discount; it also holds the line's share of the service charge and its parcel
+  packing charge (packing-charge.md). Never GST (inclusive-price bills too).
+- `name` / `variant_name` are the item's and size's **current** names; a removed item or size
+  still has its rows.
+- Money is 2 places half-up, `margin_pct` 1 place half-up; JSON strings, `null` when not
+  costed (and `margin_pct` null when revenue is 0). `unit_cost` is rounded first, then
+  `cost = unit_cost × quantity` (rounded), so the shown numbers multiply out.
+- `cost_status`: `"no_recipe"` = the item has no recipe component; `"missing_cost"` = a
+  component's stock item has no `cost_per_unit` (`missing_costs` = their names, A–Z); else
+  `"ok"`. A cost of 0 counts as set.
+- Order: `"ok"` rows by `profit` (highest first), then the other rows by `revenue` (highest
+  first); ties by name, size name.
+- Rights: as `day/` (owner / manager, `Cap.REPORTING_READ`; others 403 `role_forbidden`).
+  Bad `date` / `from` / `to` / `branch` → 400 `validation_error`, as `day/`.
+- **Size share**: `MenuItemVariant.recipe_share: Decimal` (0.001–99.999, default **1**, `db_default`
+  1) — the part of the item's recipe one unit of that size uses (Quarter 0.25, Half 0.5, Full 1).
+  Catalog variant read / write carry it (catalog.md); Admin → Menu → item → sizes: **Recipe share**.
+  Stock deduction at close uses it too (inventory.md § RecipeComponent): `qty_per_sale × share ×
+  quantity`. Default 1 = the deduction is unchanged until a shop sets shares.
+- A fixed number of queries whatever the item count: 2 (the grouped bill lines with item / size
+  names and shares joined in, and the recipe components of the items sold).
+  Code: `apps/reporting/item_profit.py`.
 
 ## UI
 
@@ -85,6 +160,10 @@ Admin app `/reports`:
 - **From** / **To** date pickers (load on change)
 - Presets: **Today** · **Yesterday** · **Last 7 days** · **This month**
 - Panels: Sales · Payments (+ tips) · Floor now · Voids · Shifts · Low stock · Top items
+- 2026-10-24: the **Dates** range picker (one button) replaces From / To + preset buttons; a
+  **vs previous period** row (sales, bills, average bill with ↑ / ↓ %); **Sales by hour** bars;
+  **Best sellers** and **Slow items**; a **Profit** tab: profit per item table (sortable by profit
+  / margin / quantity), "No recipe" / "Cost missing" flags with a link to fix them, totals.
 - **Download CSV** — summary + top items  
   (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day; branch code in filename when scoped)
 

@@ -207,7 +207,7 @@ def _deactivate_removed_menu_items(tenant: Tenant) -> int:
     return (
         MenuItem.objects.for_tenant(tenant)
         .filter(slug__in=REMOVED_KERALA_MENU_SLUGS, is_active=True)
-        .update(is_active=False)
+        .update(is_active=False, short_code="")  # a removed item releases its code
     )
 
 
@@ -585,7 +585,7 @@ def clear_kerala_cafe(tenant: Tenant, *, keep_tables: bool = False) -> dict:
     items = (
         MenuItem.objects.for_tenant(tenant)
         .filter(slug__in=ALL_KERALA_MENU_SLUGS, is_active=True)
-        .update(is_active=False)
+        .update(is_active=False, short_code="")  # a removed item releases its code
     )
     variants = (
         MenuItemVariant.objects.for_tenant(tenant)
