@@ -3780,6 +3780,207 @@ button {
   font-weight: 700;
 }
 
+/* Bill discount line on the slip (quick-bill.md § Discount and split pay). */
+.qr-totals > .qr-totals__discount {
+  color: var(--chili-deep);
+  font-weight: 700;
+}
+
+.qr-totals__discount dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The row under the tiles: Card · Split pay · Cash given… · Discount · More (widths follow
+   the labels, so five fit the bill column and a narrow one wraps instead of clipping). */
+.quick-actions--qb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.quick-actions--qb > .btn,
+.quick-actions--qb > .qr-more {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.quick-actions--qb .btn {
+  padding-inline: 0.35rem;
+  font-size: 0.82rem;
+}
+
+/* Phones: three, then two (Discount · More), instead of More alone on a second line. */
+@media (max-width: 600px) {
+  .quick-actions--qb {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.quick-actions .btn.qr-discount-btn.has-discount {
+  border-color: var(--chili);
+  background: var(--chili);
+  color: #fff;
+}
+
+.qr-more {
+  position: relative;
+  display: flex;
+}
+
+.qr-more__btn {
+  flex: 1 1 auto;
+}
+
+.qr-more__pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.4rem);
+  z-index: 40;
+  width: min(18rem, calc(100vw - 1.5rem));
+  padding: 0.35rem;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.qr-more__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0.5rem 0.7rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.qr-more__item + .qr-more__item {
+  border-top: 1px solid var(--line);
+}
+
+.qr-more__item:hover:not(:disabled),
+.qr-more__item:focus-visible {
+  background: rgba(18, 20, 15, 0.06);
+}
+
+.qr-more__item:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: -3px;
+}
+
+.qr-more__item:disabled {
+  opacity: 0.5;
+}
+
+.qr-more__item small {
+  font-size: 0.8rem;
+  color: #5c5f56;
+}
+
+/* Discount sheet: two tabs (% · ₹) and the new total. */
+.ld-tabs.ld-tabs--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.qd-preview__off {
+  color: var(--chili-deep);
+  font-weight: 700;
+}
+
+.qd-preview__label {
+  font-family: var(--font-body), sans-serif;
+  font-size: 0.85rem;
+  color: #5c5f56;
+}
+
+/* Split pay sheet: cash part, the rest on UPI / card. */
+.split-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.split-row__label {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.split-row__input {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.split-chips {
+  margin-left: 8.1rem;
+}
+
+.split-rest {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+}
+
+.split-rest__btn {
+  min-width: 0;
+  padding-inline: 0.3rem;
+}
+
+.split-row__rest {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  min-height: var(--tap);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper-dim);
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.split-row__rest small {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #5c5f56;
+}
+
+.split-sheet .ld-actions .btn-primary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+}
+
+.split-pay small {
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+@media (max-width: 420px) {
+  .split-row {
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+  }
+
+  .split-chips {
+    margin-left: 0;
+  }
+}
+
 /* After Print bill: the slip as printed, dimmed under a stamp. */
 .qr-paper.is-printed .qr-slip > * {
   opacity: 0.55;

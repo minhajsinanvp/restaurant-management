@@ -132,6 +132,7 @@ export function SettleSheet({
   error,
   money,
   onSettle,
+  onSplit,
   onAddItems,
   onCancel,
 }: {
@@ -140,6 +141,8 @@ export function SettleSheet({
   error: string | null;
   money: (v: string | number | null | undefined, currency?: string) => string;
   onSettle: (method: QuickPayMethod) => void;
+  /** Split pay (quick-bill.md § Discount and split pay); missing → no button. */
+  onSplit?: () => void;
   /** More items on this bill (quick-bill.md § Add items); missing → no button. */
   onAddItems?: () => void;
   onCancel: () => void;
@@ -203,6 +206,11 @@ export function SettleSheet({
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => onSettle("card")}>
             Card
           </button>
+          {onSplit ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onSplit}>
+              Split pay
+            </button>
+          ) : null}
           <Link className="btn btn-ghost" href={`/pos/receipt/${bill.id}`}>
             Show bill
           </Link>

@@ -5,7 +5,7 @@ import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
 
 /**
  * Quick bill panel drawn as the slip (quick-bill.md "Bill panel = receipt preview"): shop
- * name, token / order type / time, rows, packing, GST, TOTAL. Paper width is the printer's
+ * name, token / order type / time, rows, subtotal + discount (when there is one), packing, GST, TOTAL. Paper width is the printer's
  * (set by support on the print app), so the preview just fills the panel. Editable rows carry − qty +;
  * a printed bill is dimmed under a PRINTED · NOT PAID stamp.
  */
@@ -18,6 +18,7 @@ export function QuickReceipt({
   totalText,
   taxLabel,
   showTax,
+  discountLabel,
   money,
   printed = false,
   stamp = "Printed",
@@ -31,10 +32,12 @@ export function QuickReceipt({
   /** Left · middle · right of the meta row, e.g. ["Token 12", "Eat here", "12:41 pm"]. */
   meta: [string, string, string];
   lines: readonly QuickCartLine[];
-  totals: Pick<QuickTotals, "packing" | "tax" | "round_off">;
+  totals: Pick<QuickTotals, "packing" | "tax" | "round_off"> & Partial<Pick<QuickTotals, "subtotal" | "discount">>;
   totalText: string;
   taxLabel: string;
   showTax: boolean;
+  /** "Discount 10% · Regular customer": shown with Subtotal when `totals.discount` > 0. */
+  discountLabel?: string;
   money: (v: string | number | null | undefined) => string;
   printed?: boolean;
   /** Stamp headline over a printed slip ("Printed"; "Bill" when the update was not printed). */
@@ -123,6 +126,18 @@ export function QuickReceipt({
           <div className="qr-slip__totals">
             <div className="qr-rule" />
             <dl className="qr-totals">
+              {moneyUnits(totals.discount) > 0 ? (
+                <>
+                  <div>
+                    <dt>Subtotal</dt>
+                    <dd>{money(totals.subtotal)}</dd>
+                  </div>
+                  <div className="qr-totals__discount">
+                    <dt>{discountLabel || "Discount"}</dt>
+                    <dd>−{money(totals.discount)}</dd>
+                  </div>
+                </>
+              ) : null}
               {moneyUnits(totals.packing) > 0 ? (
                 <div>
                   <dt>Packing</dt>

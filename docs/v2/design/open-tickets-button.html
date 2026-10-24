@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Tickets Button</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #f4f2ec; --text: #1b1d18; --muted: #5d6157; --card: #fff; --rule: rgba(0,0,0,.1); --accent: #c44b16; --good: #2a6f5f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); --good: #5cc0a4; }
+}
+:root[data-theme="dark"] { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); --good: #5cc0a4; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Source Sans 3", system-ui, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 72px; }
+h1 { font: 700 38px/1.1 "Archivo Narrow", sans-serif; margin: 0 0 10px; }
+.lede { max-width: 74ch; color: var(--muted); font-size: 18px; margin: 0; }
+.opt { margin-top: 52px; }
+.opt-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.opt-letter { font: 700 20px "Archivo Narrow", sans-serif; background: var(--accent); color: #fff; border-radius: 4px; padding: 0 10px; }
+.opt-letter.now { background: #5d6157; }
+.opt h2 { font: 700 30px/1.1 "Archivo Narrow", sans-serif; margin: 0; }
+.idea { color: var(--muted); font-size: 17px; margin: 6px 0 14px; max-width: 80ch; }
+.state { font: 700 15px "Archivo Narrow", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 22px 0 8px; }
+.frame { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); background: #11170f; }
+.frame > .app { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+ul.how { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+ul.how b { color: var(--text); }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--card); border-radius: 8px; overflow: hidden; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+thead th { font: 700 16px "Archivo Narrow", sans-serif; }
+tbody th { font-weight: 600; color: var(--muted); width: 26%; }
+.table-scroll { overflow-x: auto; }
+.rec { margin-top: 26px; padding: 18px 20px; border-radius: 10px; background: var(--card); border: 2px solid var(--accent); }
+.rec h3 { margin: 0 0 6px; font: 700 22px "Archivo Narrow", sans-serif; }
+.rec p { margin: 0; }
+.rules { margin-top: 52px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.rules > div { background: var(--card); border-radius: 10px; padding: 16px 18px; border: 1px solid var(--rule); }
+.rules h3 { margin: 0 0 6px; font: 700 20px "Archivo Narrow", sans-serif; }
+.rules ul { margin: 0; padding-left: 20px; }
+.rules li { margin: 3px 0; }
+
+/* ---------- app mock: Quick bill on a 1440-wide laptop ---------- */
+.app { --ink: #12140f; --ink-soft: #2a2e24; --paper: #f3ecda; --chili: #c44b16; --chili-deep: #9a3610; --mint: #2a6f5f; --amber: #b8892a; --amber-deep: #7a5a14; --line: rgba(18,20,15,.12); --grey: #5d6157;
+  width: 1440px; height: 330px; display: flex; flex-direction: column; color: var(--ink);
+  background: linear-gradient(180deg, #1b2721, #10160f); font: 16px/1.3 "Source Sans 3", sans-serif; }
+.app.short { height: 150px; }
+.tb { height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: var(--paper); border-bottom: 1px solid rgba(255,255,255,.08); }
+.brand { display: flex; gap: 10px; align-items: center; }
+.brand .logo { width: 36px; height: 36px; border-radius: 8px; background: var(--chili); display: grid; place-items: center; font: 700 18px "Archivo Narrow", sans-serif; color: #fff; }
+.brand b { display: block; font: 700 24px/1 "Archivo Narrow", sans-serif; }
+.brand small { font-size: 13px; opacity: .8; }
+.tbr { display: flex; gap: 8px; align-items: center; }
+.bt { position: relative; border: 1px solid rgba(243,236,218,.35); border-radius: 4px; padding: 9px 14px; font: 600 16px "Source Sans 3", sans-serif; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+.bt i { font-style: normal; border-radius: 999px; padding: 0 7px; min-width: 22px; text-align: center; font-size: 13px; color: #fff; }
+.bt .late { color: #ffc7a8; font-weight: 700; }
+.bt.unpaid { border-color: rgba(233,168,121,.8); background: rgba(196,75,22,.2); }
+.bt.unpaid i { background: var(--chili); }
+.bt.open { border-color: rgba(226,190,110,.85); background: rgba(184,137,42,.22); }
+.bt.open i { background: var(--amber); }
+.bt.open.has-late { border-color: #f08a55; background: rgba(196,75,22,.42); }
+.bt.ring { outline: 3px solid #ffd166; outline-offset: 3px; }
+.bt.ghost-new { border-style: dashed; border-color: rgba(255,209,102,.7); color: #ffd166; }
+.pill { display: flex; gap: 6px; align-items: center; border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; background: rgba(42,111,95,.35); border: 1px solid rgba(92,192,164,.5); }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5cc0a4; }
+.under { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 400px; gap: 12px; padding: 12px 18px 16px; }
+.under > div { background: var(--paper); border-radius: 4px; opacity: .55; }
+.under .menu { padding: 12px; }
+.under .menu span { display: inline-block; width: 31%; height: 46px; margin: 0 1% 8px 0; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
+/* drop-down list, same box as the Unpaid list */
+.pop { position: absolute; top: calc(100% + 7px); left: 0; z-index: 4; width: 384px; padding: 8px; border-radius: 6px; background: var(--paper); box-shadow: 0 18px 40px rgba(0,0,0,.35); color: var(--ink); }
+.pop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.row { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; align-items: center; min-height: 48px; padding: 7px 12px; border: 1px solid rgba(184,137,42,.55); border-radius: 4px; background: var(--paper); white-space: nowrap; }
+.row b { font-weight: 700; }
+.row em { font-style: normal; font-weight: 700; color: var(--amber-deep); }
+.row small { grid-column: 1 / -1; font-size: 12.5px; opacity: .7; }
+.row.is-late { border-color: var(--chili); background: #fbe3d8; }
+.row.is-late small { color: var(--chili-deep); font-weight: 700; opacity: 1; }
+.pop .hint { margin: 8px 2px 0; font-size: 12.5px; color: var(--grey); }
+.tag { position: absolute; z-index: 5; font: 700 13px "Source Sans 3", sans-serif; color: #12140f; background: #ffd166; border-radius: 4px; padding: 3px 8px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Open tickets button: 2 options</h1>
+  <p class="lede">For a shop <b>without tables</b>. Today <b>Open tickets</b> sits in Quick bill's top bar all day, even when nothing is open. In both options it hides itself when the count is 0 and looks like the <b>Unpaid</b> button: same shape and a count badge, with gold (an order not billed yet) instead of orange (money owed). A shop with tables keeps its <b>Floor</b> button as it is.</p>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter now">Now</span><h2>Today</h2></div>
+    <p class="idea">A plain button that is always there. Most of the day it leads to an empty list.</p>
+    <div class="frame" data-w="1440" data-h="150"><div class="app short" data-bar="now"></div></div>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">A</span><h2>Same as Unpaid: a drop-down list</h2></div>
+    <p class="idea">Tap <b>Open tickets 2 ▾</b> and the list drops down right there, like Unpaid. Tap a row and that ticket opens. The cashier never leaves Quick bill to look for it.</p>
+
+    <p class="state">Nothing open: no button</p>
+    <div class="frame" data-w="1440" data-h="150"><div class="app short" data-bar="none"></div></div>
+
+    <p class="state">2 open, list dropped down</p>
+    <div class="frame" data-w="1440" data-h="330"><div class="app" data-bar="a-open"></div></div>
+
+    <p class="state">One open for 30 min or more: turns red, like a late Unpaid bill</p>
+    <div class="frame" data-w="1440" data-h="330"><div class="app" data-bar="a-late"></div></div>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">B</span><h2>Same look, opens the page</h2></div>
+    <p class="idea">The same gold button with the count, but tapping it goes to today's Open tickets page (the list of open orders). There is no drop-down: one more screen to open, and a <b>Back to Quick bill</b> after.</p>
+
+    <p class="state">2 open</p>
+    <div class="frame" data-w="1440" data-h="150"><div class="app short" data-bar="b"></div></div>
+  </section>
+
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th></th><th>A · drop-down</th><th>B · opens the page</th></tr></thead>
+      <tbody>
+        <tr><th>Nothing open</th><td>Button hidden</td><td>Button hidden</td></tr>
+        <tr><th>Taps to reach a ticket</th><td>2 (button, row)</td><td>2, plus a page load (button, page, ticket)</td></tr>
+        <tr><th>Late (30 min) warning</th><td>Yes: button and row turn red, "· 1 late"</td><td>Yes: on the button only</td></tr>
+        <tr><th>Looks like Unpaid</th><td>Fully: button and list</td><td>Button only</td></tr>
+        <tr><th>Work</th><td>Small: reuses the Unpaid list's look</td><td>Smallest</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="rec">
+    <h3>Recommended: A</h3>
+    <p>It works exactly like Unpaid, so the cashier learns nothing new. A forgotten order shows up as a gold count next to Unpaid and turns red after 30 minutes, so it can't be lost.</p>
+  </div>
+
+  <div class="rules">
+    <div>
+      <h3>What the count includes</h3>
+      <ul>
+        <li>Carts saved with <b>Open as ticket</b> and not billed yet</li>
+        <li>Orders whose printed bill was discarded on <b>Fix on ticket</b>, before the new bill is made</li>
+        <li>Takeaways started as a ticket by staff who can't bill</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it leaves out</h3>
+      <ul>
+        <li><b>Printed bills waiting for payment</b>: those are already in Unpaid, so nothing is counted twice</li>
+        <li>Paid sales</li>
+        <li>Shops with tables: <b>Floor</b> stays as it is</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Rows in the list</h3>
+      <ul>
+        <li>Name: <b>Token 14 · Counter</b>, the same naming as Unpaid</li>
+        <li>Right side: item count (no bill yet, so no total)</li>
+        <li>Under it: how long it has been open, with who took it</li>
+        <li>Oldest at the bottom; red after 30 min</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+const OPEN = [
+  { name: "Token 15 · Takeaway", items: "1 item", age: "4 min · Anu" },
+  { name: "Token 14 · Counter", items: "3 items", age: "12 min · Anu" },
+];
+const OPEN_LATE = [
+  { name: "Token 15 · Takeaway", items: "1 item", age: "4 min · Anu" },
+  { name: "Token 9 · Counter", items: "2 items", age: "42 min · Ravi", late: true },
+];
+
+const unpaid = `<span class="bt unpaid">Unpaid <i>2</i><strong>₹640</strong><span aria-hidden="true">▾</span></span>`;
+const rest = (openBtn) => `${unpaid}${openBtn}<span class="pill">Printer</span>
+  <span class="bt">Bills</span><span class="bt">Day</span><span class="bt">Full screen</span><span class="bt">Shortcuts ?</span>`;
+const rows = (list) => list.map((r) =>
+  `<li class="row${r.late ? " is-late" : ""}"><b>${r.name}</b><em>${r.items}</em><small>${r.age}</small></li>`).join("");
+
+function topbar(right) {
+  return `<header class="tb"><div class="brand"><span class="logo">M</span><div><b>Quick bill</b><small>mazak · Anu (cashier)</small></div></div>
+    <div class="tbr">${right}</div></header>`;
+}
+const under = `<div class="under"><div class="menu">${"<span></span>".repeat(9)}</div><div></div></div>`;
+
+const BARS = {
+  now: topbar(`${unpaid}<span class="pill">Printer</span><span class="bt ring">Open tickets</span>
+    <span class="bt">Bills</span><span class="bt">Day</span><span class="bt">Full screen</span><span class="bt">Shortcuts ?</span>`),
+  none: topbar(rest("")),
+  "a-open": topbar(rest(`<span class="bt open ring">Open tickets <i>2</i><span aria-hidden="true">▾</span>
+      <div class="pop"><ul>${rows(OPEN)}</ul><p class="hint">Tap one to open its ticket.</p></div></span>`)) + under,
+  "a-late": topbar(rest(`<span class="bt open has-late ring">Open tickets <i>2</i><span class="late">· 1 late</span><span aria-hidden="true">▾</span>
+      <div class="pop"><ul>${rows(OPEN_LATE)}</ul><p class="hint">Tap one to open its ticket.</p></div></span>`)) + under,
+  b: topbar(rest(`<span class="bt open ring">Open tickets <i>2</i><span aria-hidden="true">→</span></span>`)),
+};
+document.querySelectorAll("[data-bar]").forEach((el) => { el.innerHTML = BARS[el.dataset.bar]; });
+
+function fit() {
+  document.querySelectorAll(".frame").forEach((f) => {
+    const s = f.clientWidth / +f.dataset.w;
+    f.style.height = +f.dataset.h * s + "px";
+    f.firstElementChild.style.transform = `scale(${s})`;
+  });
+}
+new ResizeObserver(fit).observe(document.body);
+fit();
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(fit);
+</script>
+</body>
+</html>

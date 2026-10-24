@@ -32,6 +32,7 @@ from apps.billing.services import (
     record_payment,
     recalculate_invoice,
     set_invoice_pricing,
+    split_payment_amounts,
 )
 from apps.billing.receipt import build_receipt
 from apps.billing.locking import IdempotencyConflict, InvoiceNotOpen, conflict_response
@@ -703,7 +704,8 @@ class _SettleAbort(Exception):
 def settle(request, invoice_id):
     """Pay whatever is still due and close, in one transaction (quick-bill.md): the ticket's
     "Pay due · close" made atomic. Payment key ``settle:<invoice id>`` (a repeat never pays
-    twice); an already-closed bill comes back unchanged; a void bill → 409. Same audits,
+    twice); split ``payments`` use ``settle:<invoice id>:<method>``, the last part takes the
+    rest. An already-closed bill comes back unchanged; a void bill → 409. Same audits,
     drawer kick, stock, fiscal number and bill print as ``…/payments/`` + ``…/close/``."""
     from apps.billing.locking import assert_open, lock_invoice
 
@@ -759,22 +761,35 @@ def settle(request, invoice_id):
                         )
                     )
                 if due > 0:
-                    payment = record_payment(
-                        tenant=tenant,
-                        invoice=locked,
-                        method=data["method"],
-                        amount=due,
-                        reference=data.get("reference") or "",
-                        idempotency_key=f"settle:{locked.id}",
-                        received_by=acting_staff(request),  # staff-sales.md
-                    )
-                    if not getattr(payment, "replayed", False):
-                        audit_payment(request, locked, payment)
-                        from apps.printjobs.services import enqueue_drawer_kick_for_payment
+                    from apps.printjobs.services import enqueue_drawer_kick_for_payment
 
-                        enqueue_drawer_kick_for_payment(
-                            request=request, invoice=locked, payment=payment
+                    if data.get("payments"):
+                        # Split pay: typed parts, the last takes the rest (quick-bill.md).
+                        parts = [
+                            (method, amount, reference, f"settle:{locked.id}:{method}")
+                            for method, amount, reference in split_payment_amounts(
+                                due, data["payments"]
+                            )
+                        ]
+                    else:
+                        parts = [
+                            (data["method"], due, data.get("reference") or "", f"settle:{locked.id}")
+                        ]
+                    for method, amount, reference, key in parts:
+                        payment = record_payment(
+                            tenant=tenant,
+                            invoice=locked,
+                            method=method,
+                            amount=amount,
+                            reference=reference,
+                            idempotency_key=key,
+                            received_by=acting_staff(request),  # staff-sales.md
                         )
+                        if not getattr(payment, "replayed", False):
+                            audit_payment(request, locked, payment)
+                            enqueue_drawer_kick_for_payment(
+                                request=request, invoice=locked, payment=payment
+                            )
                 closed = close_invoice(tenant=tenant, invoice=locked, request_id=rid or "")
                 if not getattr(closed, "already_closed", False):
                     audit_close(request, closed)

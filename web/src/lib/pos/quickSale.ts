@@ -8,7 +8,13 @@
  */
 import { api, ApiError, apiWithMeta } from "@/lib/pos/api";
 import { enqueueOutbox, IDEMPOTENCY_HEADER } from "@/lib/pos/offline/outbox";
-import { offlineQuickSaleBody, type QuickPayMethod, type QuickSaleBody } from "@/lib/pos/quickBill";
+import {
+  offlineQuickSaleBody,
+  splitParts,
+  type QuickPayMethod,
+  type QuickSaleBody,
+  type QuickSplit,
+} from "@/lib/pos/quickBill";
 import type { Invoice, Order } from "@/lib/pos/types";
 import type { StaffRef } from "@/lib/staffRef";
 
@@ -45,6 +51,8 @@ async function sendOrQueue<T>(opts: {
   clientUuid: string;
   /** false → a network failure is thrown, never queued. */
   queue?: boolean;
+  /** Extra headers on the online attempt only (a manager approval is never replayed). */
+  headers?: Record<string, string>;
 }): Promise<Sent<T>> {
   try {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -53,7 +61,7 @@ async function sendOrQueue<T>(opts: {
     const { data, meta } = await apiWithMeta<T>(opts.path, {
       method: "POST",
       body: opts.body,
-      headers: { [IDEMPOTENCY_HEADER]: opts.clientUuid },
+      headers: { ...opts.headers, [IDEMPOTENCY_HEADER]: opts.clientUuid },
     });
     return { data, meta };
   } catch (err) {
@@ -71,31 +79,42 @@ async function sendOrQueue<T>(opts: {
 
 /**
  * `POST /orders/quick-sale/` — pay now, bill now (pay later) or hold. A hold opens the ticket
- * straight away, so it is never queued: offline it fails like any other online-only action.
+ * straight away and a discount carries a manager approval, so neither is ever queued: offline
+ * they fail like any other online-only action. `headers`: the approval (`X-Manager-Approval`).
  */
-export function postQuickSale(body: QuickSaleBody): Promise<Sent<QuickSaleResult>> {
+export function postQuickSale(
+  body: QuickSaleBody,
+  headers?: Record<string, string>,
+): Promise<Sent<QuickSaleResult>> {
   return sendOrQueue<QuickSaleResult>({
     path: "/orders/quick-sale/",
     body,
     offlineBody: offlineQuickSaleBody(body),
     kind: "order.quick_sale",
     clientUuid: body.client_uuid,
-    queue: body.action !== "hold",
+    queue: body.action !== "hold" && !body.discount,
+    headers,
   });
 }
 
-/** `POST /billing/invoices/<id>/settle/` — pay what is due and close, in one call. */
+/**
+ * `POST /billing/invoices/<id>/settle/` — pay what is due and close, in one call: one `method`,
+ * or a `split` (the typed cash part, the rest on UPI / card — quick-bill.md § Discount and split pay).
+ */
 export function settleBill(opts: {
   invoiceId: string;
   method: QuickPayMethod;
+  split?: QuickSplit | null;
   reference?: string;
   expectedDue?: string;
   clientUuid: string;
 }): Promise<Sent<Invoice>> {
-  const body = {
-    method: opts.method,
-    ...(opts.reference?.trim() ? { reference: opts.reference.trim().slice(0, 64) } : {}),
-  };
+  const body = opts.split
+    ? { payments: splitParts(opts.split) }
+    : {
+        method: opts.method,
+        ...(opts.reference?.trim() ? { reference: opts.reference.trim().slice(0, 64) } : {}),
+      };
   return sendOrQueue<Invoice>({
     path: `/billing/invoices/${opts.invoiceId}/settle/`,
     body: opts.expectedDue ? { ...body, expected_due: opts.expectedDue } : body,

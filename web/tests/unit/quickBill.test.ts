@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   addToCart,
+  allocatePaise,
   buildQuickSaleBody,
+  discountPaise,
+  quickDiscountShort,
+  splitCashChips,
+  splitCashError,
+  splitLabel,
+  splitParts,
+  splitRest,
   cartCount,
   cartEntryForItem,
   cartEntryFromSheet,
@@ -152,7 +160,7 @@ describe("cart", () => {
 describe("estimateQuickTotal (matches billing/tax_engine.py)", () => {
   it("5 % on top, rounded to the rupee", () => {
     const t = estimateQuickTotal([row("15.00", 2, "5.00"), row("12.00", 1, "5.00")], INR);
-    expect(t).toEqual({ subtotal: "42.00", packing: "0.00", tax: "2.10", round_off: "-0.10", total: "44.00" });
+    expect(t).toEqual({ subtotal: "42.00", discount: "0.00", packing: "0.00", tax: "2.10", round_off: "-0.10", total: "44.00" });
   });
 
   it("rounds each CGST / SGST half on its own", () => {
@@ -179,6 +187,7 @@ describe("estimateQuickTotal (matches billing/tax_engine.py)", () => {
     const on = { ...INR, packing_charge_enabled: true };
     expect(estimateQuickTotal(cart, on, { parcel: true })).toEqual({
       subtotal: "160.00",
+      discount: "0.00",
       packing: "10.00",
       tax: "30.60",
       round_off: "0.40",
@@ -434,3 +443,144 @@ describe("quick bill search order", () => {
   });
 });
 
+
+// Expected numbers: backend apps/billing/tax_engine.compute_bill with the discount sized like
+// services._compute_charge_amount (quick-bill.md § Discount and split pay).
+describe("estimateQuickTotal with a bill discount (matches the server)", () => {
+  const cart = [row("12.00", 3, "5.00", "0.00", "tea"), row("25.00", 1, "18.00", "5.00", "puff")];
+  const tenPercent = { type: "percent" as const, value: "10" };
+
+  it("10 % off before GST, allocated to the lines", () => {
+    expect(estimateQuickTotal(cart, INR, { discount: tenPercent })).toEqual({
+      subtotal: "61.00",
+      discount: "6.10",
+      packing: "0.00",
+      tax: "5.68",
+      round_off: "0.42",
+      total: "61.00",
+    });
+  });
+
+  it("fixed money off", () => {
+    expect(estimateQuickTotal(cart, INR, { discount: { type: "fixed", value: "20" } })).toMatchObject({
+      discount: "20.00",
+      tax: "4.24",
+      round_off: "-0.24",
+      total: "45.00",
+    });
+  });
+
+  it("tax-inclusive prices", () => {
+    expect(estimateQuickTotal(cart, { ...INR, prices_include_tax: true }, { discount: tenPercent })).toMatchObject({
+      discount: "6.10",
+      tax: "4.98",
+      total: "55.00",
+    });
+  });
+
+  it("packing is never discounted", () => {
+    expect(
+      estimateQuickTotal(cart, { ...INR, packing_charge_enabled: true }, { parcel: true, discount: tenPercent }),
+    ).toMatchObject({ discount: "6.10", packing: "5.00", tax: "6.58", round_off: "-0.48", total: "66.00" });
+  });
+
+  it("left-over paise go to the largest remainder, then the earlier line", () => {
+    const thirds = [row("10.00", 1, "5.00", "0.00", "a"), row("10.00", 1, "18.00", "0.00", "b"), row("10.00", 1, "12.00", "0.00", "c")];
+    expect(estimateQuickTotal(thirds, INR, { discount: { type: "fixed", value: "0.10" } })).toMatchObject({
+      discount: "0.10",
+      tax: "3.50",
+      round_off: "-0.40",
+      total: "33.00",
+    });
+    expect(allocatePaise(10, [1000, 1000, 1000])).toEqual([4, 3, 3]);
+    expect(allocatePaise(610, [3600, 2500])).toEqual([360, 250]);
+    expect(allocatePaise(0, [100, 200])).toEqual([0, 0]);
+  });
+
+  it("percent rounds half-up; fixed is capped at the items", () => {
+    expect(estimateQuickTotal([row("33.33", 1, "5.00")], INR, { discount: { type: "percent", value: "15" } })).toMatchObject({
+      discount: "5.00",
+      tax: "1.42",
+      total: "30.00",
+    });
+    expect(estimateQuickTotal(cart, INR, { discount: { type: "fixed", value: "500" } })).toMatchObject({
+      discount: "61.00",
+      tax: "0.00",
+      total: "0.00",
+    });
+    expect(discountPaise(3333, { type: "percent", value: "15" })).toBe(500);
+    expect(discountPaise(0, { type: "fixed", value: "5" })).toBe(0);
+    expect(discountPaise(1000, null)).toBe(0);
+  });
+
+  it("fractional percent on a tax-inclusive menu; other currencies", () => {
+    const juice = [row("40.00", 3, "5.00", "0.00", "juice"), row("230.00", 1, "5.00", "0.00", "shake")];
+    expect(
+      estimateQuickTotal(juice, { ...INR, prices_include_tax: true }, { discount: { type: "percent", value: "12.5" } }),
+    ).toMatchObject({ discount: "43.75", tax: "14.58", round_off: "-0.25", total: "306.00" });
+    expect(estimateQuickTotal([row("10.25", 2, "5.00")], { currency_code: "AED" }, { discount: tenPercent })).toMatchObject({
+      discount: "2.05",
+      tax: "0.92",
+      total: "19.37",
+    });
+  });
+
+  it("short labels", () => {
+    const money = (v: string | number | null | undefined) => `₹${Number(v).toFixed(2)}`;
+    expect(quickDiscountShort({ type: "percent", value: "10.00" }, money)).toBe("10%");
+    expect(quickDiscountShort({ type: "percent", value: "12.5" }, money)).toBe("12.5%");
+    expect(quickDiscountShort({ type: "fixed", value: "50" }, money)).toBe("₹50");
+    expect(quickDiscountShort({ type: "fixed", value: "20.50" }, money)).toBe("₹20.50");
+  });
+});
+
+describe("quick-sale body: discount and split pay", () => {
+  const cart = [{ ...row("15.00", 2, "5.00", "0.00", "tea"), menu_item_id: "tea" }];
+  const discount = { type: "percent" as const, value: "10", reason: "  Regular customer " };
+
+  it("sends the discount with pay and bill, never with hold", () => {
+    const pay = buildQuickSaleBody(cart, { clientUuid: "u", action: "pay", method: "cash", discount, expectedTotal: "28.00" });
+    expect(pay.discount).toEqual({ type: "percent", value: "10.00", reason: "Regular customer" });
+    expect(buildQuickSaleBody(cart, { clientUuid: "u", action: "bill", discount }).discount).toBeDefined();
+    expect(buildQuickSaleBody(cart, { clientUuid: "u", action: "hold", discount }).discount).toBeUndefined();
+  });
+
+  it("split pay sends payments (the cash part, then the rest) instead of payment", () => {
+    const body = buildQuickSaleBody(cart, {
+      clientUuid: "u",
+      action: "pay",
+      method: "cash",
+      split: { cash: "20", rest: "upi" },
+      expectedTotal: "32.00",
+    });
+    expect(body.payment).toBeUndefined();
+    expect(body.payments).toEqual([{ method: "cash", amount: "20.00" }, { method: "upi" }]);
+    expect(offlineQuickSaleBody(body).payments).toEqual(body.payments);
+    expect(buildQuickSaleBody(cart, { clientUuid: "u", action: "bill", split: { cash: "20", rest: "upi" } }).payments).toBeUndefined();
+  });
+});
+
+describe("split pay helpers", () => {
+  const money = (v: string | number | null | undefined) => `₹${Number(v).toFixed(2)}`;
+
+  it("works out the rest and the parts", () => {
+    expect(splitRest("737.10", "500")).toBe("237.10");
+    expect(splitRest("100.00", "150")).toBe("0.00");
+    expect(splitParts({ cash: "500", rest: "card" })).toEqual([{ method: "cash", amount: "500.00" }, { method: "card" }]);
+    expect(splitLabel({ cash: "500", rest: "upi" }, "737.10", money)).toBe("Cash ₹500.00 + UPI ₹237.10");
+  });
+
+  it("the cash part must be more than 0 and below the total", () => {
+    expect(splitCashError("100.00", "")).toBe("Type the cash part.");
+    expect(splitCashError("100.00", "0")).toBe("Type the cash part.");
+    expect(splitCashError("100.00", "100")).toMatch(/covers the whole bill/);
+    expect(splitCashError("100.00", "99.99")).toBeNull();
+  });
+
+  it("offers half (to the rupee) and round notes below the total", () => {
+    expect(splitCashChips("737.10")).toEqual(["368.00", "100.00", "200.00", "500.00"]);
+    expect(splitCashChips("53.00")).toEqual(["26.00"]);
+    expect(splitCashChips("200.00")).toEqual(["100.00"]);
+    expect(splitCashChips("1.00")).toEqual([]);
+  });
+});

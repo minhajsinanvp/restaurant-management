@@ -56,7 +56,9 @@ def discount_needs_approval(before: dict, after: dict) -> bool:
     return Decimal(after.get("discount_value") or "0") > Decimal(before.get("discount_value") or "0")
 
 
-def guard_and_audit_pricing(request, invoice: Invoice, before: dict) -> None:
+def guard_and_audit_pricing(
+    request, invoice: Invoice, before: dict, *, approval_object_id=None
+) -> None:
     """
     Call inside the same transaction as ``set_invoice_pricing``.
 
@@ -64,7 +66,9 @@ def guard_and_audit_pricing(request, invoice: Invoice, before: dict) -> None:
     needs a reason and ``Approval.DISCOUNT`` bound to this invoice and covering the new
     ``discount_value`` (unit ``percent`` for percent discounts, ``money`` for fixed) —
     raising here rolls the change back. Every change is audited; approved changes record
-    ``approved_discount`` {type, value, approved_by}.
+    ``approved_discount`` {type, value, approved_by}. ``approval_object_id``: what the token
+    is bound to when it isn't the invoice (a quick sale's ``client_uuid``: the bill did not
+    exist when the manager typed the PIN — quick-bill.md § Discount and split pay).
     """
     after = pricing_snapshot(invoice)
     if after == before:
@@ -77,7 +81,7 @@ def guard_and_audit_pricing(request, invoice: Invoice, before: dict) -> None:
         approver = consume_manager_approval(
             request,
             Approval.DISCOUNT,
-            object_id=invoice.id,
+            object_id=approval_object_id or invoice.id,
             amount=invoice.discount_value,
             amount_unit="percent" if is_percent else "money",
         )

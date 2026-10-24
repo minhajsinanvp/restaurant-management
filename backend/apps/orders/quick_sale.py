@@ -86,6 +86,21 @@ def payment_key(*, client_uuid: UUID | None, invoice_id) -> str:
     return f"qs:{client_uuid or invoice_id}"
 
 
+def _payment_parts(data: dict, *, due, invoice_id) -> list[tuple[str, object, str, str]]:
+    """``(method, amount, reference, idempotency key)`` per payment: the one ``payment`` for the
+    whole due, or the split ``payments`` (the last takes the rest; key ``…:<method>``)."""
+    from apps.billing.services import split_payment_amounts
+
+    key = payment_key(client_uuid=data.get("client_uuid"), invoice_id=invoice_id)
+    if data.get("payments"):
+        return [
+            (method, amount, reference, f"{key}:{method}")
+            for method, amount, reference in split_payment_amounts(due, data["payments"])
+        ]
+    payment = data["payment"]
+    return [(payment["method"], due, payment.get("reference") or "", key)]
+
+
 def _load_catalog(tenant: Tenant, lines: list[dict]) -> tuple[dict, dict]:
     """Items and variants of the cart in two tenant-scoped queries (404 on any miss)."""
     item_ids = {ln["menu_item_id"] for ln in lines}
@@ -140,32 +155,33 @@ def _create_order(request, *, tenant: Tenant, data: dict) -> Order:
 
 
 def _pay_and_close(request, *, tenant: Tenant, invoice, data: dict):
-    """Pay the full due and close, mirroring ``POST …/payments/`` + ``POST …/close/``."""
+    """Pay the full due (one method, or split parts) and close, mirroring
+    ``POST …/payments/`` + ``POST …/close/``."""
     from apps.billing.controls import audit_close, audit_payment
     from apps.billing.locking import IdempotencyConflict, InvoiceNotOpen
     from apps.billing.services import close_invoice, invoice_amount_due, record_payment
     from apps.core.staff_attribution import acting_staff
     from apps.printjobs.services import enqueue_drawer_kick_for_payment
 
-    payment = data["payment"]
     rid = getattr(request, "request_id", None) or ""
     try:
         due = invoice_amount_due(invoice)
         if due > 0:
-            paid = record_payment(
-                tenant=tenant,
-                invoice=invoice,
-                method=payment["method"],
-                amount=due,
-                reference=payment.get("reference") or "",
-                idempotency_key=payment_key(
-                    client_uuid=data.get("client_uuid"), invoice_id=invoice.id
-                ),
-                received_by=acting_staff(request),  # staff-sales.md
-            )
-            if not getattr(paid, "replayed", False):
-                audit_payment(request, invoice, paid)
-                enqueue_drawer_kick_for_payment(request=request, invoice=invoice, payment=paid)
+            for method, amount, reference, key in _payment_parts(
+                data, due=due, invoice_id=invoice.id
+            ):
+                paid = record_payment(
+                    tenant=tenant,
+                    invoice=invoice,
+                    method=method,
+                    amount=amount,
+                    reference=reference,
+                    idempotency_key=key,
+                    received_by=acting_staff(request),  # staff-sales.md
+                )
+                if not getattr(paid, "replayed", False):
+                    audit_payment(request, invoice, paid)
+                    enqueue_drawer_kick_for_payment(request=request, invoice=invoice, payment=paid)
         closed = close_invoice(tenant=tenant, invoice=invoice, request_id=rid)
     except (InvoiceNotOpen, IdempotencyConflict):
         raise
@@ -209,9 +225,32 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
         tenant=tenant, order=order, client_uuid=data.get("client_uuid")
     )
     invoice = billing_selectors.get_invoice(tenant, order.invoice_id)
+    discount = data.get("discount")
+    pricing_before = None
+    if discount:
+        from apps.billing.controls import pricing_snapshot
+        from apps.billing.services import set_invoice_pricing
+
+        pricing_before = pricing_snapshot(invoice)
+        set_invoice_pricing(
+            tenant=tenant,
+            invoice=invoice,
+            discount_type=discount["type"],
+            discount_value=discount["value"],
+            discount_reason=discount["reason"],
+        )
+        invoice = billing_selectors.get_invoice(tenant, invoice.id)
     expected = data.get("expected_total")
     if expected is not None and invoice.total != expected:
         raise TotalChanged(invoice.total, expected)
+    if discount:
+        from apps.billing.controls import guard_and_audit_pricing
+
+        # After the total check, so a 409 leaves the manager's single-use token unused.
+        # Missing / wrong approval → ManagerApprovalRequired (403) rolls the sale back.
+        guard_and_audit_pricing(
+            request, invoice, pricing_before, approval_object_id=data["client_uuid"]
+        )
 
     if action == BILL:
         from apps.billing.services import mark_pre_bill_printed

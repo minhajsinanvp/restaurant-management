@@ -200,10 +200,22 @@ export type QuickTaxContext = {
 
 export type QuickTotals = {
   subtotal: string;
+  /** Bill discount money (0.00 without one). */
+  discount: string;
   packing: string;
   tax: string;
   round_off: string;
   total: string;
+};
+
+/**
+ * Bill discount on a quick sale (quick-bill.md § Discount and split pay): `value` is the
+ * percent or the money off; `reason` is required by the server.
+ */
+export type QuickDiscount = {
+  type: "percent" | "fixed";
+  value: string;
+  reason: string;
 };
 
 const NO_TAX_REGIMES = new Set(["composition", "unregistered"]);
@@ -214,30 +226,69 @@ function divHalfUp(n: number, d: number): number {
 }
 
 /**
- * Bill total for a counter sale — `tax_engine.compute_bill` with no bill discount, no service
- * charge, no item adjustments and the outlet's own state (CGST + SGST). Integer paise
- * throughout, ROUND_HALF_UP like the server. INR rounds the grand total to the rupee;
- * composition / unregistered INR shops collect no tax; other currencies charge one tax.
+ * Bill discount in paise on `nets` paise (`services._compute_charge_amount`): percent of the
+ * nets rounded half-up, or the fixed money; never more than the nets.
+ */
+export function discountPaise(nets: number, discount: Pick<QuickDiscount, "type" | "value"> | null | undefined): number {
+  if (!discount || nets <= 0) return 0;
+  const units = Math.max(0, moneyUnits(discount.value));
+  // units = value × 10 000; percent: nets × value / 100 = nets × units / 1 000 000.
+  const off = discount.type === "percent" ? divHalfUp(nets * units, 1_000_000) : Math.round(units / 100);
+  return Math.min(off, nets);
+}
+
+/**
+ * `tax_engine.allocate` in paise: `amount` split across `weights` in proportion, each share
+ * floored, the paise left over handed to the largest remainders first (then the larger
+ * weight, then the earlier line). Shares sum to `amount` exactly.
+ */
+export function allocatePaise(amount: number, weights: readonly number[]): number[] {
+  const total = weights.reduce((s, w) => s + w, 0);
+  if (amount <= 0 || total <= 0) return weights.map(() => 0);
+  const shares = weights.map((w) => Math.floor((amount * w) / total));
+  const rems = weights.map((w, i) => amount * w - shares[i] * total);
+  let left = amount - shares.reduce((s, v) => s + v, 0);
+  const order = weights.map((_, i) => i).sort((a, b) => rems[b] - rems[a] || weights[b] - weights[a] || a - b);
+  for (const i of order) {
+    if (left <= 0) break;
+    shares[i] += 1;
+    left -= 1;
+  }
+  return shares;
+}
+
+/**
+ * Bill total for a counter sale — `tax_engine.compute_bill` with an optional bill discount,
+ * no service charge, no item adjustments and the outlet's own state (CGST + SGST). The
+ * discount is sized on Σ line subtotals and allocated to the lines like the server; packing is
+ * never discounted. Integer paise throughout, ROUND_HALF_UP like the server. INR rounds the
+ * grand total to the rupee; composition / unregistered INR shops collect no tax; other
+ * currencies charge one tax.
  */
 export function estimateQuickTotal(
   cart: readonly QuickCartLine[],
   ctx: QuickTaxContext,
-  opts: { parcel?: boolean } = {},
+  opts: { parcel?: boolean; discount?: Pick<QuickDiscount, "type" | "value"> | null } = {},
 ): QuickTotals {
   const gst = (ctx.currency_code || "INR").toUpperCase() === "INR";
   const collectTax = !(gst && NO_TAX_REGIMES.has(ctx.tax_regime || "regular"));
   const inclusive = !!ctx.prices_include_tax;
   const packingOn = !!opts.parcel && !!ctx.packing_charge_enabled;
 
+  // moneyUnits = 1/10 000; the API's 2-dp amounts are whole paise (÷ 100).
+  const subs = cart.map((line) => Math.round((moneyUnits(line.unit_price) * line.qty) / 100));
+  const nets = subs.reduce((s, v) => s + v, 0);
+  const discount = discountPaise(nets, opts.discount);
+  const shares = allocatePaise(discount, subs);
+
   let subtotal = 0;
   let packing = 0;
   let taxable = 0;
   let tax = 0;
-  for (const line of cart) {
-    // moneyUnits = 1/10 000; the API's 2-dp amounts are whole paise (÷ 100).
-    const sub = Math.round((moneyUnits(line.unit_price) * line.qty) / 100);
+  cart.forEach((line, i) => {
+    const sub = subs[i];
     const pk = packingOn ? Math.max(0, Math.round((moneyUnits(line.packing_unit) * line.qty) / 100)) : 0;
-    const base = sub + pk;
+    const base = sub - shares[i] + pk;
     // Rate in hundredths of a percent (5.00 % → 500) keeps the maths in integers.
     const rateH = Math.max(0, Math.round(moneyUnits(line.tax_rate) / 100));
     let lineTax = 0;
@@ -254,12 +305,13 @@ export function estimateQuickTotal(
     packing += pk;
     taxable += inclusive ? base - lineTax : base;
     tax += lineTax;
-  }
+  });
   const exact = taxable + tax;
   const total = gst ? divHalfUp(exact, 100) * 100 : exact;
   const toMoney = (paise: number) => unitsToMoney(paise * 100);
   return {
     subtotal: toMoney(subtotal),
+    discount: toMoney(discount),
     packing: toMoney(packing),
     tax: toMoney(tax),
     round_off: toMoney(total - exact),
@@ -307,11 +359,67 @@ export type QuickSaleBody = {
     kitchen_note?: string;
   }[];
   payment?: { method: QuickPayMethod; reference?: string };
+  /** Split pay: every part but the last has an amount; the last takes the rest. */
+  payments?: SplitPart[];
+  discount?: QuickDiscount;
   expected_total?: string;
   is_parcel: boolean;
   /** "Takeaway" when parcel, else "Counter": the KOT, kitchen screen and Unpaid bills show it. */
   table_label: string;
 };
+
+/** One part of a split pay as the API takes it (`amount` left out on the last part). */
+export type SplitPart = { method: QuickPayMethod; amount?: string };
+
+/** Split pay as the cashier set it: the typed cash part, the rest on UPI or card. */
+export type QuickSplit = { cash: string; rest: Exclude<QuickPayMethod, "cash"> };
+
+/** API parts for a split: cash first (typed), then the rest. */
+export function splitParts(split: QuickSplit): SplitPart[] {
+  return [{ method: "cash", amount: unitsToMoney(moneyUnits(split.cash)) }, { method: split.rest }];
+}
+
+/** What the rest comes to on `total` (never below 0). */
+export function splitRest(total: string, cash: string): string {
+  return unitsToMoney(Math.max(0, moneyUnits(total) - Math.max(0, moneyUnits(cash))));
+}
+
+/** Staff-readable reason the cash part can't be used, or null: > 0 and below the total. */
+export function splitCashError(total: string, cash: string): string | null {
+  const c = moneyUnits(cash);
+  if (!cash.trim() || !(c > 0)) return "Type the cash part.";
+  if (c >= moneyUnits(total)) return "The cash part covers the whole bill — use Cash.";
+  return null;
+}
+
+/** Quick cash parts for a split of `total`: half (to the rupee, down), then 100 / 200 / 500 / 1000 below it. */
+export function splitCashChips(total: string): string[] {
+  const t = moneyUnits(total) / 10000;
+  if (!(t > 1)) return [];
+  const out: number[] = [];
+  const half = Math.floor(t / 2);
+  if (half > 0) out.push(half);
+  for (const note of [100, 200, 500, 1000]) if (note < t && !out.includes(note)) out.push(note);
+  return out.slice(0, 5).map((v) => unitsToMoney(v * 10000));
+}
+
+/** "Cash ₹500.00 + UPI ₹237.10" for the Last bill strip and the Pay button. */
+export function splitLabel(
+  split: QuickSplit,
+  total: string,
+  money: (v: string | number | null | undefined) => string,
+): string {
+  return `Cash ${money(split.cash)} + ${split.rest === "upi" ? "UPI" : "Card"} ${money(splitRest(total, split.cash))}`;
+}
+
+/** "10%" or "₹50" — the Discount button and the slip line. */
+export function quickDiscountShort(
+  discount: Pick<QuickDiscount, "type" | "value">,
+  money: (v: string | number | null | undefined) => string,
+): string {
+  const trimmed = unitsToMoney(moneyUnits(discount.value), 0);
+  return discount.type === "percent" ? `${trimmed}%` : money(discount.value).replace(/\.00$/, "");
+}
 
 /** Order labels of a quick sale (quick-bill.md "Cart": Eat here / Takeaway). */
 export const QUICK_COUNTER_LABEL = "Counter";
@@ -324,6 +432,10 @@ export function buildQuickSaleBody(
     action: QuickSaleAction;
     method?: QuickPayMethod;
     reference?: string;
+    /** Split pay (action "pay"): sent as `payments` instead of `payment`. */
+    split?: QuickSplit | null;
+    /** Bill discount (actions "pay" / "bill"; never sent with "hold"). */
+    discount?: QuickDiscount | null;
     expectedTotal?: string;
     parcel?: boolean;
   },
@@ -341,10 +453,19 @@ export function buildQuickSaleBody(
     is_parcel: !!opts.parcel,
     table_label: opts.parcel ? QUICK_TAKEAWAY_LABEL : QUICK_COUNTER_LABEL,
   };
-  if (opts.action === "pay") {
+  if (opts.action === "pay" && opts.split) {
+    body.payments = splitParts(opts.split);
+  } else if (opts.action === "pay") {
     body.payment = {
       method: opts.method ?? "cash",
       ...(opts.reference?.trim() ? { reference: opts.reference.trim().slice(0, 64) } : {}),
+    };
+  }
+  if (opts.discount && opts.action !== "hold") {
+    body.discount = {
+      type: opts.discount.type,
+      value: unitsToMoney(moneyUnits(opts.discount.value)),
+      reason: opts.discount.reason.trim().slice(0, 255),
     };
   }
   if (opts.expectedTotal && opts.action !== "hold") body.expected_total = opts.expectedTotal;

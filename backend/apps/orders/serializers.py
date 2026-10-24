@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from apps.billing.serializers import SplitPaymentPartSerializer, validate_split_parts
 from apps.core.serializers import StaffRefSerializer
 from apps.orders.models import Order, OrderLine
 
@@ -169,8 +170,37 @@ class QuickSalePaymentSerializer(serializers.Serializer):
     )
 
 
+class QuickSaleDiscountSerializer(serializers.Serializer):
+    """Bill discount on a quick sale (quick-bill.md § Discount and split pay)."""
+
+    type = serializers.ChoiceField(
+        choices=("percent", "fixed"),
+        error_messages={"invalid_choice": "Discount type is percent or fixed."},
+    )
+    value = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0.01"),
+        error_messages={"min_value": "Discount must be more than 0."},
+    )
+    reason = serializers.CharField(
+        max_length=255,
+        error_messages={
+            "required": "A reason is required for a discount.",
+            "blank": "A reason is required for a discount.",
+            "max_length": "Reason can be at most 255 characters.",
+        },
+    )
+
+    def validate(self, attrs):
+        if attrs["type"] == "percent" and attrs["value"] > Decimal("100"):
+            raise serializers.ValidationError({"value": ["Percent must be at most 100."]})
+        attrs["reason"] = attrs["reason"].strip()
+        if not attrs["reason"]:
+            raise serializers.ValidationError({"reason": ["A reason is required for a discount."]})
+        return attrs
+
+
 class QuickSaleSerializer(serializers.Serializer):
-    """``POST /orders/quick-sale/`` body (quick-bill.md § API)."""
+    """``POST /orders/quick-sale/`` body (quick-bill.md § API, § Discount and split pay)."""
 
     client_uuid = serializers.UUIDField(required=False, allow_null=True)
     lines = QuickSaleLineSerializer(
@@ -192,6 +222,8 @@ class QuickSaleSerializer(serializers.Serializer):
         },
     )
     payment = QuickSalePaymentSerializer(required=False, allow_null=True)
+    payments = SplitPaymentPartSerializer(many=True, required=False, allow_null=True)
+    discount = QuickSaleDiscountSerializer(required=False, allow_null=True)
     expected_total = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, allow_null=True
     )
@@ -201,15 +233,33 @@ class QuickSaleSerializer(serializers.Serializer):
         error_messages={"max_length": "Label can be at most 64 characters."},
     )
 
+    def validate_payments(self, value):
+        return validate_split_parts(value) if value is not None else value
+
     def validate(self, attrs):
         action = attrs["action"]
         payment = attrs.get("payment")
-        if action == "pay" and not payment:
-            raise serializers.ValidationError({"payment": ["Pick how the customer pays."]})
-        if action != "pay" and payment:
+        parts = attrs.get("payments")
+        if payment and parts:
             raise serializers.ValidationError(
-                {"payment": [f"Do not send a payment with action {action}."]}
+                {"payments": ["Send one payment or split payments, not both."]}
             )
+        if action == "pay" and not (payment or parts):
+            raise serializers.ValidationError({"payment": ["Pick how the customer pays."]})
+        if action != "pay" and (payment or parts):
+            key = "payments" if parts else "payment"
+            raise serializers.ValidationError(
+                {key: [f"Do not send a payment with action {action}."]}
+            )
+        if attrs.get("discount"):
+            if action == "hold":
+                raise serializers.ValidationError(
+                    {"discount": ["Add the discount on the ticket (Open as ticket bills nothing)."]}
+                )
+            if not attrs.get("client_uuid"):
+                raise serializers.ValidationError(
+                    {"client_uuid": ["Send client_uuid with a discount (the approval is bound to it)."]}
+                )
         attrs["table_label"] = (attrs.get("table_label") or "").strip() or "Counter"
         return attrs
 

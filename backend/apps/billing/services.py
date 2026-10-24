@@ -517,6 +517,18 @@ def invoice_amount_due(invoice: Invoice) -> Decimal:
     return due if due > 0 else Decimal("0.00")
 
 
+def split_payment_amounts(due: Decimal, parts: list[dict]) -> list[tuple[str, Decimal, str]]:
+    """Split pay (quick-bill.md § Discount and split pay): ``(method, amount, reference)`` per
+    part. Every part but the last keeps its amount; the last takes what is left of ``due``.
+    ``ValueError`` when the first parts already cover the bill (nothing left for the last)."""
+    fixed = [_money(p["amount"]) for p in parts[:-1]]
+    rest = _money(due - sum(fixed, Decimal("0")))
+    if rest <= 0:
+        raise ValueError("The first part already covers the bill — pay with one method.")
+    amounts = [*fixed, rest]
+    return [(p["method"], amt, p.get("reference") or "") for p, amt in zip(parts, amounts)]
+
+
 @transaction.atomic
 def record_payment(
     *,

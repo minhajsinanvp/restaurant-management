@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
@@ -260,23 +262,75 @@ class UnpaidBillSerializer(serializers.ModelSerializer):
         return str(invoice_amount_due(obj))
 
 
-class InvoiceSettleSerializer(serializers.Serializer):
-    """``POST /billing/invoices/<id>/settle/`` (quick-bill.md): pay what is due + close."""
+SPLIT_PAY_MIN_PARTS = 2
+SPLIT_PAY_MAX_PARTS = 3
+
+
+class SplitPaymentPartSerializer(serializers.Serializer):
+    """One part of a split pay (quick-bill.md § Discount and split pay). ``amount`` is left out
+    on the last part only: it takes the rest."""
 
     method = serializers.ChoiceField(
         choices=Payment.Method.choices,
-        error_messages={
-            "required": "Pick how the customer pays.",
-            "invalid_choice": "Pay by cash, upi or card.",
-        },
+        error_messages={"invalid_choice": "Pay by cash, upi or card."},
+    )
+    amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True,
+        min_value=Decimal("0.01"),
+        error_messages={"min_value": "Each part must be more than 0."},
     )
     reference = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=64,
         error_messages={"max_length": "Payment reference can be at most 64 characters."},
     )
+
+
+def validate_split_parts(parts: list[dict]) -> list[dict]:
+    """2–3 parts, each method once, an amount on every part but the last (which has none)."""
+    if not SPLIT_PAY_MIN_PARTS <= len(parts) <= SPLIT_PAY_MAX_PARTS:
+        raise serializers.ValidationError(
+            f"Split pay takes {SPLIT_PAY_MIN_PARTS} or {SPLIT_PAY_MAX_PARTS} parts."
+        )
+    methods = [p["method"] for p in parts]
+    if len(set(methods)) != len(methods):
+        raise serializers.ValidationError("Use each payment method once.")
+    for part in parts[:-1]:
+        if part.get("amount") is None:
+            raise serializers.ValidationError("Send an amount for every part but the last.")
+    if parts[-1].get("amount") is not None:
+        raise serializers.ValidationError("Leave the amount out of the last part: it takes the rest.")
+    return parts
+
+
+class InvoiceSettleSerializer(serializers.Serializer):
+    """``POST /billing/invoices/<id>/settle/`` (quick-bill.md): pay what is due + close, with
+    one ``method`` or split ``payments`` (§ Discount and split pay)."""
+
+    method = serializers.ChoiceField(
+        choices=Payment.Method.choices,
+        required=False,
+        error_messages={"invalid_choice": "Pay by cash, upi or card."},
+    )
+    reference = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=64,
+        error_messages={"max_length": "Payment reference can be at most 64 characters."},
+    )
+    payments = SplitPaymentPartSerializer(many=True, required=False)
     expected_due = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, allow_null=True
     )
+
+    def validate_payments(self, value):
+        return validate_split_parts(value)
+
+    def validate(self, attrs):
+        has_method = bool(attrs.get("method"))
+        has_parts = bool(attrs.get("payments"))
+        if has_method == has_parts:
+            raise serializers.ValidationError(
+                {"method": ["Pick how the customer pays: one method or split payments."]}
+            )
+        return attrs
 
 
 class InvoiceNoChargeSerializer(serializers.Serializer):

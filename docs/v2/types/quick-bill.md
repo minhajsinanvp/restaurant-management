@@ -413,9 +413,93 @@ items, bill and print again).
   `POST …/settle/` with `expected_due` = the returned `amount_due`.
 - Online only (it changes a bill on the server); offline → "Needs a connection".
 
+## Discount and split pay (2026-10-25)
+
+Asked 2026-10-25: a counter sale should never need the ticket for a bill discount or a part-cash,
+part-UPI payment. Design: `docs/v2/design/quick-bill-discount-split.html` (steps 1–4; the business
+bill, steps 5–6, comes later).
+
+### API
+
+`POST /orders/quick-sale/` gains two optional fields:
+
+```
+discount?: {                  # actions "pay" and "bill" only (400 with "hold")
+  type: "percent" | "fixed",
+  value: decimal,             # > 0; percent ≤ 100; fixed is capped at the items (discounts.md)
+  reason: string,             # required, 1–255 after trimming
+}
+payments?: [                  # action "pay" only, instead of `payment` (never both)
+  { method: "cash" | "upi" | "card", amount?: decimal, reference?: string },
+]                             # 2–3 parts, each method once; every part but the LAST has
+                              # amount > 0; the last has no amount: it takes the rest
+```
+
+- **`discount`** needs `client_uuid` (400 otherwise): the approval is bound to it. It is the bill
+  discount of discounts.md (on Σ line nets, before GST; packing is never discounted), set on the
+  new bill before the total check, so `expected_total` is the **discounted** total.
+  - Approval: the same rule as `POST …/pricing/` (`Approval.DISCOUNT`; owners / managers approve
+    themselves). The token is bound to `object_id` = the sale's `client_uuid`
+    (`object_type` "QuickSale"), `amount` = `value`, `amount_unit` `percent` / `money`.
+    Missing or wrong → **403 `manager_approval_required`**, nothing saved.
+  - Order inside the transaction: bill → discount → `expected_total` check (409
+    `total_changed`) → approval consumed → audit `invoice.pricing` (with `approved_discount`) →
+    pre-bill or pay + close. A 409 leaves the token unused, so "tap again" needs no new PIN.
+- **`payments`** (split pay): after the total check, the parts are paid in order with
+  `amount` as sent and the last part = due − the others. The rest must be > 0, else
+  **400 `billing_error`** "The first part already covers the bill — pay with one method."
+  Payment keys `qs:<client_uuid>:<method>`; each part is audited `invoice.payment`; a cash part
+  opens the drawer. Then the bill closes as usual. An offline replay (no `expected_total`) keeps
+  the typed parts and puts any price change on the last part, like a one-method replay pays
+  whatever is due.
+
+`POST /billing/invoices/<id>/settle/` takes the same `payments` list instead of `method`
+(exactly one of the two, 400 otherwise). Rest = what is still due; `expected_due` is checked
+first as before. Keys `settle:<invoice id>:<method>`.
+
+Errors added: 400 `validation_error` (discount with `hold`, discount without `client_uuid` or
+reason, percent > 100, value ≤ 0, `payments` with 1 or 4+ parts / a repeated method / an amount
+on the last part / none on another, `payments` with `payment` or with `bill` / `hold`), 400
+`billing_error` (nothing left for the last part), 403 `manager_approval_required`.
+
+### POS
+
+The row under the three tiles (`quick-actions`), per mode:
+
+| Mode | Row |
+|---|---|
+| New bill | Card · **Split pay** (F7) · Cash given… · **Discount** (F6) · **More ▾** |
+| Printed bill | Card · **Split pay** · Cash given… · New bill (Esc) |
+| Adding items | Card · **Split pay** · Cash given… · Cancel (Esc) |
+
+- **More ▾** holds **Open as ticket** (was a button of its own). With a discount set, Open as
+  ticket asks first: the discount is not carried over (add it on the ticket).
+- **Discount** sheet: **% off** / **₹ off**, quick values (5 / 10 / 15 / 20 %; ₹10 / 20 / 50 /
+  100 under the bill), the ticket's reasons (`DISCOUNT_REASONS`) + typed (≥ 3 chars), and
+  "−₹78.00 · New total ₹737.10" before applying. **Apply**: an owner / manager just applies it;
+  anyone else gets the PIN pad there and then (`promptManagerApproval`, bound as above). The
+  token is kept with the discount and sent with the sale; when it has expired (120 s) or the
+  cart changed after a request was sent, the server's 403 opens the PIN pad again and the sale
+  retries once (`withManagerApproval`). **Remove** clears it. Online only: offline the sheet
+  says "Needs a connection" and a sale with a discount is never queued.
+- With a discount the button reads **Discount 10%** (or **Discount ₹50**) and turns orange;
+  the slip shows **Subtotal** and **Discount 10% · reason −₹78.00** above GST; Cash / UPI show
+  the discounted total, worked out on the device (`estimateQuickTotal` with `discount`: the
+  amount on Σ line subtotals, allocated to lines like `tax_engine.allocate`, GST per line after).
+- The discount clears with the cart (sale done, Clear, last item removed). It is kept on a
+  printed bill (Print bill · pay later) and shows on that slip.
+- **Split pay** sheet: total; **Cash** amount typed (chips: half to the rupee, then ₹100 / 200 / 500 /
+  1000 below the total); the **rest** goes on **UPI** (a switch makes it **Card**); **Pay
+  ₹737.10 · Cash 500.00 + UPI 237.10**. Cash must be > 0 and below the total. New bill →
+  quick-sale `payments`; printed bill / Unpaid bills (a **Split pay** button in the pay sheet) /
+  adding items → `…/settle/` `payments`. Works offline like one-method pay (queued). The Last bill
+  strip says "Paid · ₹737.10 Cash 500.00 + UPI 237.10".
+
 ## Out of this slice
 
 - Item short codes, favourites / top sellers first, Malayalam names (audit §2.1, §4)
-- Discounts on the quick screen (use **Open as ticket**)
-- Split payment (part cash, part UPI) on the quick screen (use **Open as ticket**)
+- Business bill (buyer GSTIN, name and address) on the quick screen (use **More → Open as
+  ticket**; design steps 5–6)
+- Item discount / complimentary and removing an item from a printed bill on the quick screen
+  (next design; use **Open as ticket** / **Fix on ticket**)
 - Server-side feature gating of the endpoint (BRAIN §5 "Module switches")

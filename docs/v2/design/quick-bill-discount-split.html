@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Bill Extras</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #f4f2ec; --text: #1b1d18; --muted: #5d6157; --card: #fff; --rule: rgba(0,0,0,.1); --accent: #c44b16; --good: #2a6f5f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); --good: #5cc0a4; }
+}
+:root[data-theme="dark"] { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); --good: #5cc0a4; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Source Sans 3", system-ui, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 72px; }
+h1 { font: 700 38px/1.1 "Archivo Narrow", sans-serif; margin: 0 0 10px; }
+.lede { max-width: 76ch; color: var(--muted); font-size: 18px; margin: 0; }
+.opt { margin-top: 52px; }
+.opt-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.opt-letter { font: 700 20px "Archivo Narrow", sans-serif; background: var(--accent); color: #fff; border-radius: 4px; padding: 0 10px; }
+.opt-letter.now { background: #5d6157; }
+.opt h2 { font: 700 30px/1.1 "Archivo Narrow", sans-serif; margin: 0; }
+.idea { color: var(--muted); font-size: 17px; margin: 6px 0 14px; max-width: 80ch; }
+.frame { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); background: #11170f; }
+.frame > .app { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+ul.how { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+ul.how b { color: var(--text); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 28px 22px; margin-top: 18px; }
+.step h3 { margin: 0 0 2px; font: 700 21px "Archivo Narrow", sans-serif; display: flex; gap: 8px; align-items: baseline; }
+.step h3 span { font: 700 15px "Archivo Narrow", sans-serif; background: var(--text); color: var(--bg); border-radius: 999px; min-width: 24px; text-align: center; padding: 0 7px; }
+.step h3 em { font: 700 13px "Source Sans 3", sans-serif; font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: #fff; background: #5d6157; border-radius: 4px; padding: 1px 8px; }
+.step.later .frame { opacity: .72; }
+.order { margin: 10px 0 0; padding-left: 22px; }
+.order li { margin: 4px 0; }
+.order .now { color: var(--good); font-weight: 700; }
+.step p { margin: 0 0 10px; color: var(--muted); }
+.rules { margin-top: 52px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.rules > div { background: var(--card); border-radius: 10px; padding: 16px 18px; border: 1px solid var(--rule); }
+.rules h3 { margin: 0 0 6px; font: 700 20px "Archivo Narrow", sans-serif; }
+.rules ul { margin: 0; padding-left: 20px; }
+.rules li { margin: 3px 0; }
+.rec { margin-top: 26px; padding: 18px 20px; border-radius: 10px; background: var(--card); border: 2px solid var(--accent); }
+.rec h3 { margin: 0 0 6px; font: 700 22px "Archivo Narrow", sans-serif; }
+.rec p { margin: 0; }
+
+/* ---------- app mock (same look as quick-bill-taller-bill.html, option B) ---------- */
+.app { --ink: #12140f; --ink-soft: #2a2e24; --paper: #f3ecda; --chili: #c44b16; --chili-deep: #9a3610; --mint: #2a6f5f; --amber: #b8892a; --line: rgba(18,20,15,.12); --grey: #5d6157;
+  width: 1440px; height: 740px; display: flex; flex-direction: column; color: var(--ink);
+  background: linear-gradient(180deg, #1b2721, #10160f); font: 16px/1.3 "Source Sans 3", sans-serif; }
+.app.crop { width: 432px; height: 700px; padding: 16px; }
+.tb { height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; color: var(--paper); border-bottom: 1px solid rgba(255,255,255,.08); }
+.brand b { display: block; font: 700 24px/1 "Archivo Narrow", sans-serif; }
+.brand small { font-size: 13px; opacity: .8; }
+.tbr { display: flex; gap: 8px; align-items: center; }
+.bt { border: 1px solid rgba(243,236,218,.35); border-radius: 4px; padding: 9px 14px; font: 600 16px "Source Sans 3", sans-serif; display: flex; gap: 8px; align-items: center; }
+.bt.unpaid { border-color: rgba(233,168,121,.8); background: rgba(196,75,22,.2); }
+.bt.unpaid i { font-style: normal; background: var(--chili); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 13px; }
+.lay { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 400px; gap: 12px; padding: 12px 18px 16px; }
+.menu { background: var(--paper); border-radius: 4px; padding: 12px; overflow: hidden; }
+.search { background: #fbf8ef; border: 1px solid var(--line); border-radius: 3px; padding: 11px 14px; color: #7a7d72; }
+.cats { display: flex; gap: 6px; margin: 10px 0; }
+.cat { padding: 7px 13px; border-radius: 999px; background: #fbf8ef; border: 1px solid var(--line); font-weight: 600; }
+.cat.on { background: var(--ink); color: #fff; }
+.mlist { columns: 3; column-gap: 12px; }
+.mh { font: 700 13px "Archivo Narrow", sans-serif; letter-spacing: .08em; color: var(--grey); margin: 2px 0 4px; break-after: avoid; }
+.mr { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; background: #fff; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; break-inside: avoid; }
+.mr b { flex: 1; font-weight: 700; } .mr span { color: var(--mint); font-weight: 700; font-size: 14px; }
+
+.bill { position: relative; height: 100%; background: var(--paper); border-radius: 4px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.bill.dim::after { content: ""; position: absolute; inset: 0; background: rgba(18,20,15,.42); z-index: 2; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px 0; gap: 10px; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head h2 { flex: 1; margin: 0; font: 700 21px "Archivo Narrow", sans-serif; white-space: nowrap; }
+.gh { border: 1px solid rgba(18,20,15,.3); border-radius: 3px; padding: 7px 12px; font-weight: 600; background: #fbf8ef; }
+.seg { display: inline-flex; border: 1px solid rgba(18,20,15,.3); border-radius: 3px; overflow: hidden; }
+.seg span { padding: 6px 9px; font: 700 12px "Source Sans 3", sans-serif; letter-spacing: .04em; white-space: nowrap; }
+.seg span.on { background: var(--ink); color: #fff; }
+.tray { flex: 1; min-height: 0; background: #e2d9c1; border-radius: 4px; padding: 10px 10px 0; display: flex; flex-direction: column; }
+.slip { flex: 1; min-height: 0; background: #fffefa; box-shadow: 0 6px 16px rgba(18,20,15,.14); font: 14px/1.35 ui-monospace, Menlo, monospace; display: flex; flex-direction: column; }
+.shop { text-align: center; font-weight: 700; padding: 12px 12px 0; font-size: 14px; letter-spacing: .12em; }
+.meta { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; padding: 6px 12px 0; }
+.buyer { margin: 6px 12px 0; padding: 5px 8px; border: 1.5px solid #1b1b1b; font-size: 12px; line-height: 1.35; }
+.buyer b { display: block; letter-spacing: .06em; }
+.rule { border-top: 1.5px dashed #9a9a9a; margin: 6px 12px; }
+.scroll { flex: 1; min-height: 0; overflow: hidden; position: relative; padding: 0 12px; }
+.ln { display: grid; grid-template-columns: 1fr auto 64px; gap: 6px; align-items: center; padding: 2px 0; }
+.ln .nm { font: 600 15px/1.2 "Source Sans 3", sans-serif; }
+.ln .nm small { display: block; font-size: 11px; color: #666; font-weight: 400; }
+.ln .st { display: inline-flex; align-items: center; gap: 4px; font-family: "Source Sans 3", sans-serif; }
+.ln .st i { width: 28px; height: 28px; border-radius: 50%; border: 1px solid #c9c2ae; display: grid; place-items: center; font-style: normal; font-weight: 700; background: #faf6ea; }
+.ln .st b { min-width: 18px; text-align: center; }
+.ln .am { text-align: right; font-weight: 600; }
+.tot { padding: 6px 12px 10px; font-size: 12.5px; border-top: 1.5px dashed #9a9a9a; background: #fffefa; box-shadow: 0 -6px 10px -8px rgba(0,0,0,.25); }
+.tot div { display: flex; justify-content: space-between; gap: 8px; }
+.tot .disc { color: var(--chili-deep); font-weight: 700; }
+.tot .g { font-size: 18px; font-weight: 700; border-top: 1.5px solid #1b1b1b; margin-top: 4px; padding-top: 4px; }
+.foot { flex: none; padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; background: #ece3cb; border-top: 1px solid var(--line); position: relative; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.t { height: 76px; border-radius: 6px; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 700 19px "Archivo Narrow", sans-serif; letter-spacing: .03em; text-align: center; white-space: nowrap; }
+.t small { font: 600 12px "Source Sans 3", sans-serif; opacity: .9; letter-spacing: 0; }
+.t-p { background: var(--mint); } .t-c { background: var(--chili); } .t-u { background: var(--ink-soft); }
+.links { display: grid; gap: 6px; }
+.links.old { grid-template-columns: .8fr 1.2fr 1.2fr; }
+.links.new { grid-template-columns: .7fr 1fr 1.15fr 1.15fr .85fr; }
+.links span { position: relative; text-align: center; padding: 9px 0; border: 1px solid rgba(18,20,15,.3); border-radius: 3px; font-weight: 600; font-size: 14px; white-space: nowrap; background: #f6efdc; }
+.links span.on { background: var(--chili); border-color: var(--chili); color: #fff; }
+.links span.open { background: var(--ink); border-color: var(--ink); color: #fff; }
+.links span.dot::after { content: ""; position: absolute; top: 5px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--mint); }
+.links span.new-btn { outline: 3px solid #ffd166; outline-offset: 1px; }
+
+/* sheets over the bill panel */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; background: #fbf8ef; border-radius: 12px 12px 4px 4px; box-shadow: 0 -14px 30px rgba(0,0,0,.35); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 11px; }
+.sh-head { display: flex; align-items: baseline; gap: 8px; }
+.sh-head h4 { flex: 1; margin: 0; font: 700 22px "Archivo Narrow", sans-serif; }
+.sh-head small { color: var(--grey); font-weight: 600; }
+.sh-head .x { font-size: 20px; font-weight: 700; color: var(--grey); padding-left: 6px; }
+.lbl { font: 700 12px "Source Sans 3", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--grey); margin-bottom: -5px; }
+.seg2 { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid rgba(18,20,15,.35); border-radius: 4px; overflow: hidden; }
+.seg2 span { text-align: center; padding: 9px 0; font-weight: 700; }
+.seg2 span.on { background: var(--ink); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 8px 12px; border-radius: 999px; border: 1px solid rgba(18,20,15,.3); background: #fff; font-weight: 600; font-size: 14px; white-space: nowrap; }
+.chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip.in { border-style: dashed; color: var(--grey); }
+.preview { display: flex; justify-content: space-between; align-items: baseline; padding: 9px 12px; border-radius: 6px; background: #f3e1d4; color: var(--chili-deep); font-weight: 700; }
+.preview b { font: 700 20px "Archivo Narrow", sans-serif; color: var(--ink); }
+.acts { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+.acts span { text-align: center; padding: 13px 0; border-radius: 6px; font-weight: 700; border: 1px solid rgba(18,20,15,.3); }
+.acts span.go { background: var(--chili); border-color: var(--chili); color: #fff; }
+.acts span.go.mint { background: var(--mint); border-color: var(--mint); }
+.acts span small { display: block; font-weight: 600; font-size: 12px; opacity: .9; }
+.note { margin: -3px 0 0; font-size: 12.5px; color: var(--grey); }
+.payrow { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 10px; }
+.payrow b { font: 700 18px "Archivo Narrow", sans-serif; }
+.field { padding: 10px 12px; border: 1px solid rgba(18,20,15,.35); border-radius: 4px; background: #fff; font: 600 18px "Source Sans 3", sans-serif; display: flex; justify-content: space-between; align-items: center; }
+.field.focus { border: 2px solid var(--ink); }
+.field.auto { background: #efe8d6; color: var(--ink-soft); }
+.field small { font-size: 12px; font-weight: 600; color: var(--grey); }
+.field .ok { color: var(--mint); font-size: 13px; font-weight: 700; }
+.field.txt { font-size: 16px; }
+.field.ph { color: #9a9b92; font-weight: 400; font-size: 15px; }
+.pop { position: absolute; right: 16px; bottom: 58px; z-index: 3; width: 290px; background: #fbf8ef; border-radius: 8px; box-shadow: 0 18px 40px rgba(0,0,0,.4); padding: 6px; }
+.pop div { padding: 10px 12px; border-radius: 5px; }
+.pop div + div { border-top: 1px solid var(--line); }
+.pop b { display: block; font-size: 16px; }
+.pop small { color: var(--grey); font-size: 13px; }
+.pop .muted b { color: var(--ink-soft); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Quick bill: discount, split pay and business bill</h1>
+  <p class="lede">Approved 2026-10-25 · building Discount and Split pay first. Everything a counter sale needs on one screen, so the cashier no longer leaves Quick bill for a ticket. The three big tiles (<b>Print bill · Cash · UPI</b>) stay exactly as they are. Only the small row under them changes.</p>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter now">Now</span><h2>Today</h2></div>
+    <p class="idea">For a discount, a split payment or a business bill, the cashier taps <b>Open as ticket</b> and finishes the sale on a different screen.</p>
+    <div class="frame" data-w="1440" data-h="740"><div class="app" data-screen="now"></div></div>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><span class="opt-letter">New</span><h2>One row, five buttons</h2></div>
+    <p class="idea">Left side: ways to <b>pay</b> (Card · Split pay · Cash given…). Right side: changes to the <b>bill</b> (Discount · More). <b>Open as ticket</b> moves inside <b>More</b>. The new buttons have a yellow outline here only to show what's new.</p>
+    <div class="frame" data-w="1440" data-h="740"><div class="app" data-screen="new"></div></div>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head"><h2>Step by step (bill panel only)</h2></div>
+    <div class="steps">
+      <div class="step">
+        <h3><span>1</span>Discount</h3>
+        <p>Tap <b>Discount</b>: % or ₹, quick amounts, a reason (the same reasons as the ticket). The new total shows before you apply it. A cashier's discount asks for a manager PIN, the same as today.</p>
+        <div class="frame" data-w="432" data-h="700"><div class="app crop" data-screen="discount"></div></div>
+      </div>
+      <div class="step">
+        <h3><span>2</span>Discount on the bill</h3>
+        <p>The slip shows <b>Subtotal</b> and a <b>Discount</b> line. Cash and UPI show the new total. The button turns orange with the discount on it; tap it to change or remove it.</p>
+        <div class="frame" data-w="432" data-h="700"><div class="app crop" data-screen="discounted"></div></div>
+      </div>
+      <div class="step">
+        <h3><span>3</span>Split pay</h3>
+        <p>Type the <b>cash</b> part; the rest goes on <b>UPI</b> by itself (tap it to make it Card). One tap pays both and closes the bill. Nothing is left half-paid.</p>
+        <div class="frame" data-w="432" data-h="700"><div class="app crop" data-screen="split"></div></div>
+      </div>
+      <div class="step">
+        <h3><span>4</span>More</h3>
+        <p>Rare things, one tap deeper. In this build it holds <b>Open as ticket</b> (the backup for anything Quick bill can't do yet); <b>Business bill (GSTIN)</b> joins it later.</p>
+        <div class="frame" data-w="432" data-h="700"><div class="app crop" data-screen="more"></div></div>
+      </div>
+      <div class="step later">
+        <h3><span>5</span>Business bill <em>Later</em></h3>
+        <p>Type the GSTIN; it is checked as you type and shows the state. <b>Business name and address are needed</b> (GST invoice rule 46: a bill to a registered business carries its name, address and GSTIN). Phone is optional.</p>
+        <div class="frame" data-w="432" data-h="700"><div class="app crop" data-screen="gstin"></div></div>
+      </div>
+      <div class="step later">
+        <h3><span>6</span>Business bill on the slip <em>Later</em></h3>
+        <p>A <b>BILL TO</b> box under the date, the same as the printed tax invoice. A green dot on <b>More</b> shows something is set there.</p>
+        <div class="frame" data-w="432" data-h="700"><div class="app crop" data-screen="business"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="rules">
+    <div>
+      <h3>Who sees what</h3>
+      <ul>
+        <li>Everyone who can bill sees all five buttons.</li>
+        <li><b>Owner and manager:</b> discount applies at once.</li>
+        <li><b>Cashier:</b> a manager types their PIN on <b>Apply</b> (the PIN pad the ticket already uses).</li>
+        <li>Shops with tables get the same row. Tables, seats and waiters stay on Floor → ticket.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Keys and offline</h3>
+      <ul>
+        <li><b>F6</b> Discount · <b>F7</b> Split pay. F2, F4, F8, F9 stay as they are.</li>
+        <li><b>Esc</b> closes a sheet without changing anything.</li>
+        <li><b>Offline:</b> Split pay works. Discount and Business bill say "Needs a connection".</li>
+      </ul>
+    </div>
+    <div>
+      <h3>After the sale</h3>
+      <ul>
+        <li>The discount, GSTIN and split clear with the cart, like Eat here / Takeaway does.</li>
+        <li><b>Print bill · pay later</b> keeps the discount and GSTIN on the printed bill. Paying it later from Unpaid can also be split.</li>
+        <li>Bills, reports and day close show these sales the same way as ticket sales.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="rec">
+    <h3>Build order</h3>
+    <ol class="order">
+      <li><span class="now">Now:</span> <b>Discount</b> and <b>Split pay</b> (steps 1–4).</li>
+      <li>Next design: <b>Edit a printed bill</b> (remove an item without the ticket) and <b>a discount on one item</b> (long-press a row).</li>
+      <li><b>Business bill</b> (steps 5–6), with name and address required.</li>
+      <li>Then <b>Open as ticket</b> shows only to the owner and manager.</li>
+    </ol>
+    <p style="margin-top:8px">Until each step lands, <b>More → Open as ticket</b> covers it.</p>
+  </div>
+</div>
+
+<script>
+const BILL = [
+  ["Alfaham mandhi", "Half", 1, 420], ["Peri peri alfaham", "Quarter", 1, 160], ["Khubus", "", 6, 10],
+  ["Mint lime", "", 2, 35], ["Sulaimani tea", "", 2, 15], ["Water bottle 1 L", "", 2, 20],
+];
+const MENU = { MANDHI: ["Chicken mandhi", "Alfaham mandhi", "Peri peri alfaham mandhi", "Kanthari alfaham mandhi", "Mandhi rice"],
+  MADHOOTH: ["Chicken madhooth"], ALFAHAM: ["Alfaham", "Peri peri alfaham", "Kanthari alfaham"],
+  EXTRAS: ["Khubus"], DRINKS: ["Sulaimani tea", "Lime juice", "Mint lime", "Water bottle 1 L"] };
+const PRICE = { "Khubus": "₹10", "Sulaimani tea": "₹15", "Lime juice": "₹25", "Mint lime": "₹35", "Water bottle 1 L": "₹20" };
+
+const tb = `<header class="tb"><div class="brand"><b>Quick bill</b><small>mazak · Anu (cashier)</small></div><div class="tbr"><span class="bt unpaid">Unpaid <i>1</i> ₹810 ▾</span><span class="bt">Printer</span><span class="bt">Bills</span><span class="bt">Day</span><span class="bt">Full screen</span></div></header>`;
+const menu = `<section class="menu"><div class="search">Search items…  ( / )</div><div class="cats"><span class="cat on">All</span><span class="cat">Mandhi</span><span class="cat">Madhooth</span><span class="cat">Alfaham</span><span class="cat">Extras</span><span class="cat">Drinks</span></div><div class="mlist">${Object.entries(MENU).map(([h, items]) => `<div class="mh">${h}</div>${items.map((n) => `<div class="mr"><b>${n}</b><span>${PRICE[n] || "Sizes"}</span></div>`).join("")}`).join("")}</div></section>`;
+const lines = BILL.map(([n, s, q, p]) => `<div class="ln"><div class="nm">${n}${s ? ` <small>${s}</small>` : ""}</div><span class="st"><i>−</i><b>${q}</b><i>+</i></span><span class="am">${(q * p).toFixed(2)}</span></div>`).join("");
+
+// Prices before GST, 5 % on top. 10 % off: 780 − 78 = 702 taxable, GST 35.10, total 737.10.
+const PLAIN = { total: "₹819.00", rows: `<div><span>GST 5%</span><span>39.00</span></div>` };
+const DISC = { total: "₹737.10", rows: `<div><span>Subtotal</span><span>780.00</span></div><div class="disc"><span>Discount 10% · Regular customer</span><span>−78.00</span></div><div><span>GST 5%</span><span>35.10</span></div>` };
+
+function bill({ t = PLAIN, buyer = false, row = "new", on = "", sheet = "", pop = "" } = {}) {
+  const buyerBox = buyer ? `<div class="buyer"><b>BILL TO</b>ACME TRADERS<br>MG ROAD, KOCHI<br>GSTIN 32AAACA1234F1Z5</div>` : "";
+  const slip = `<div class="tray"><div class="slip"><div class="shop">MAZAK ARABIC RESTAURANT</div>
+    <div class="meta"><span>NEW BILL</span><span>EAT HERE</span><span>20:25</span></div>${buyerBox}<div class="rule"></div>
+    <div class="scroll">${lines}</div><div class="tot">${t.rows}<div class="g"><span>TOTAL</span><span>${t.total}</span></div></div></div></div>`;
+  const head = `<div class="head"><h2>Bill · 6 items</h2><span class="seg"><span class="on">EAT HERE</span><span>TAKEAWAY</span></span><span class="gh">Clear</span></div>`;
+  const tiles = `<div class="tiles"><div class="t t-p">PRINT BILL<small>pay later · F4</small></div><div class="t t-c">CASH<small>${t.total} · F8</small></div><div class="t t-u">UPI<small>${t.total} · F9</small></div></div>`;
+  const cls = (k) => [on.includes(k) ? "on" : "", on.includes("open-" + k) ? "open" : "", row === "intro" ? "new-btn" : ""].join(" ");
+  const links = row === "old"
+    ? `<div class="links old"><span>Card</span><span>Cash given…</span><span>Open as ticket</span></div>`
+    : `<div class="links new"><span>Card</span><span class="${row === "intro" ? "new-btn" : ""}${on.includes("split") ? " open" : ""}">Split pay</span><span>Cash given…</span><span class="${cls("disc")}">${on.includes("disc") && !on.includes("open-disc") ? "Discount 10%" : "Discount"}</span><span class="${row === "intro" ? "new-btn" : ""}${on.includes("more") ? " open" : ""}${buyer ? " dot" : ""}">More ▾</span></div>`;
+  return `<section class="bill${sheet || pop ? " dim" : ""}"><div class="body">${head}${slip}</div><div class="foot">${tiles}${links}${pop}</div>${sheet}</section>`;
+}
+
+const discountSheet = `<div class="sheet">
+  <div class="sh-head"><h4>Discount</h4><small>bill ₹819.00</small><span class="x">✕</span></div>
+  <div class="seg2"><span class="on">% off</span><span>₹ off</span></div>
+  <div class="chips"><span class="chip">5%</span><span class="chip on">10%</span><span class="chip">15%</span><span class="chip">20%</span><span class="chip in">Other %</span></div>
+  <div class="lbl">Reason</div>
+  <div class="chips"><span class="chip on">Regular customer</span><span class="chip">Staff meal</span><span class="chip">Service recovery</span><span class="chip">Promotion</span><span class="chip">Manager goodwill</span><span class="chip in">Type…</span></div>
+  <div class="preview"><span>−₹78.00</span><span>New total <b>₹737.10</b></span></div>
+  <div class="acts"><span>Cancel</span><span class="go">Apply<small>manager PIN next</small></span></div>
+</div>`;
+
+const splitSheet = `<div class="sheet">
+  <div class="sh-head"><h4>Split pay</h4><small>total ₹737.10</small><span class="x">✕</span></div>
+  <div class="payrow"><b>Cash</b><div class="field focus">500.00<small>typed</small></div></div>
+  <div class="chips" style="margin-left:82px"><span class="chip">Half</span><span class="chip">₹100</span><span class="chip">₹200</span><span class="chip on">₹500</span></div>
+  <div class="payrow"><b>UPI ▾</b><div class="field auto">237.10<small>the rest</small></div></div>
+  <p class="note" style="margin-left:82px">Tap UPI to make the rest Card.</p>
+  <div class="acts"><span>Cancel</span><span class="go mint">Pay ₹737.10<small>Cash 500.00 + UPI 237.10</small></span></div>
+</div>`;
+
+const morePop = `<div class="pop">
+  <div><b>Open as ticket</b><small>For anything else; the order stays open</small></div>
+  <div class="muted" style="opacity:.55"><b>Business bill (GSTIN)…</b><small>Later: buyer's name, address and GSTIN on the bill</small></div>
+</div>`;
+
+const gstinSheet = `<div class="sheet">
+  <div class="sh-head"><h4>Business bill</h4><span class="x">✕</span></div>
+  <div class="lbl">GSTIN</div>
+  <div class="field">32AAACA1234F1Z5<span class="ok">✓ Kerala</span></div>
+  <div class="lbl">Business name</div>
+  <div class="field txt">Acme Traders</div>
+  <div class="lbl">Address</div>
+  <div class="field txt">MG Road, Kochi</div>
+  <div class="lbl">Phone · optional</div>
+  <div class="field ph">Phone number</div>
+  <div class="acts"><span>Cancel</span><span class="go mint">Add to bill</span></div>
+</div>`;
+
+const crop = (html) => html;
+const SCREENS = {
+  now: tb + `<div class="lay">${menu}${bill({ row: "old" })}</div>`,
+  new: tb + `<div class="lay">${menu}${bill({ row: "intro" })}</div>`,
+  discount: crop(bill({ on: "open-disc disc", sheet: discountSheet })),
+  discounted: crop(bill({ t: DISC, on: "disc" })),
+  split: crop(bill({ t: DISC, on: "disc split", sheet: splitSheet })),
+  more: crop(bill({ on: "more", pop: morePop })),
+  gstin: crop(bill({ on: "more", sheet: gstinSheet })),
+  business: crop(bill({ buyer: true })),
+};
+document.querySelectorAll("[data-screen]").forEach((el) => { el.innerHTML = SCREENS[el.dataset.screen]; });
+
+function fit() {
+  document.querySelectorAll(".frame").forEach((f) => {
+    const s = f.clientWidth / +f.dataset.w;
+    f.style.height = +f.dataset.h * s + "px";
+    f.firstElementChild.style.transform = `scale(${s})`;
+  });
+}
+new ResizeObserver(fit).observe(document.body);
+fit();
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(fit);
+</script>
+</body>
+</html>

@@ -47,6 +47,10 @@ export const QUICK_KEYS = {
   keepUnpaid: "Escape",
   /** Eat here ⇄ Takeaway for the bill being made. */
   takeaway: "F2",
+  /** Bill discount sheet (quick-bill.md § Discount and split pay). */
+  discount: "F6",
+  /** Split pay sheet: cash part + the rest on UPI / card. */
+  split: "F7",
 } as const;
 
 export const QUICK_SHORTCUT_HELP: ShortcutHelpRow[] = [
@@ -56,6 +60,8 @@ export const QUICK_SHORTCUT_HELP: ShortcutHelpRow[] = [
   { keys: ["F9"], description: "UPI — bill, pay and print", where: "Quick bill" },
   { keys: ["F4"], description: "Print bill now, take payment later", where: "Quick bill" },
   { keys: ["F2"], description: "Eat here ⇄ Takeaway (back to Eat here after each bill)", where: "Quick bill" },
+  { keys: ["F6"], description: "Discount on this bill (% or amount, with a reason)", where: "Quick bill" },
+  { keys: ["F7"], description: "Split pay — part cash, the rest on UPI or card", where: "Quick bill" },
   { keys: ["F8", "F9"], description: "After Print bill: take that bill's payment (Cash / UPI)", where: "Quick bill" },
   { keys: ["Esc"], description: "After Print bill: keep it unpaid and start the next bill", where: "Quick bill" },
   { keys: ["Enter"], description: "Confirm the main action of an open sheet", where: "Sheet" },
