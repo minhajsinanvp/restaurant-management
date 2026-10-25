@@ -25,6 +25,21 @@ Starting Claude Code on the Windows PC:
 | Bluetooth | 58 mm portable printer | paired in Windows, found by its Bluetooth address |
 | WiFi / LAN | kitchen printer on the shop network | IP address, port 9100 |
 
+**Requirements (user, 2026-10-25), the same on Windows and Mac:**
+
+- **Any connection:** USB, Bluetooth, WiFi, Ethernet (LAN). WiFi and Ethernet are the same to
+  the app: an IP address and port 9100.
+- **Any number of printers, mixed:** a shop may have one printer or several, on any mix of
+  connections (e.g. Food Chow on USB + a Bluetooth printer + a LAN kitchen printer on one
+  computer).
+  - **0 printers** (just installed): the app stays connected and shows "No printer yet".
+  - **1 printer:** prints everything; nothing to set in Superadmin (today's behaviour).
+  - **2+ printers:** each shows in Superadmin → shop → Printers, which ticks what each prints.
+- **Several computers in one shop:** each computer runs the app for the printers it can reach,
+  and they all show in Superadmin.
+- **Adding, removing or swapping a printer** happens in the app (find → test page → save). No
+  file editing, no restart, and the other printers keep printing.
+
 **Several printers:** inside the app each printer is its own printer to MeelMate.
 Superadmin → shop → Printers already lists printers one by one and lets MeelMate tick what each
 prints (Bills + cash drawer, KOT, KOT sections such as Bar) and its paper (58 / 80 mm).
