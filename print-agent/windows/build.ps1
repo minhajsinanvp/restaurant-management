@@ -40,14 +40,15 @@ Check "version"
 Write-Host "MeelMate Print $Version"
 
 Step "Icon"
-& $Py make_icon.py $Brand "build\app.ico"; Check "icon"
+$Icon = Join-Path $PSScriptRoot "build\app.ico"  # absolute: PyInstaller reads paths from build\
+& $Py make_icon.py $Brand $Icon; Check "icon"
 
 Step "PyInstaller"
 Remove-Item -Recurse -Force build\pyi, dist -ErrorAction SilentlyContinue
 & $Py -m PyInstaller `
   --noconfirm --clean --onedir --windowed `
   --name MeelMatePrint `
-  --icon build\app.ico `
+  --icon $Icon `
   --workpath build\pyi --specpath build `
   --paths $Core `
   --add-data "$Core\meelmate_print\ui;meelmate_print\ui" `
