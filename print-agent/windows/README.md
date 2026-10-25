@@ -2,6 +2,9 @@
 
 **Not active yet.** Use this folder when you start the Windows cafe build.
 
+**Plan (2026-10-25): [PLAN.md](PLAN.md)**: tray app, every printer of the shop (USB / Bluetooth /
+WiFi) from one app, installer. The steps below are the old command-line build it replaces.
+
 ## Setup when ready (on a Windows PC)
 
 1. Copy agent source from Mac folder (keep in sync):
