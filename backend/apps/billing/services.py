@@ -63,61 +63,16 @@ def _line_amounts(
     return subtotal, tax, total
 
 
-def _compute_charge_amount(
-    *,
-    charge_type: str,
-    charge_value: Decimal,
-    base: Decimal,
-    cap_at_base: bool,
-) -> Decimal:
-    """Percent of base, or fixed ₹. Cap fixed/percent result at base when discounting."""
-    value = charge_value if charge_value >= 0 else Decimal("0")
-    if charge_type == Invoice.ChargeType.NONE or value == 0:
-        return Decimal("0.00")
-    if charge_type == Invoice.ChargeType.PERCENT:
-        if value > Decimal("100"):
-            raise ValueError("Percent must be between 0 and 100")
-        amount = _money(base * (value / Decimal("100")))
-    elif charge_type == Invoice.ChargeType.FIXED:
-        amount = _money(value)
-    else:
-        raise ValueError(f"Unknown charge type: {charge_type}")
-    if cap_at_base and amount > base:
-        amount = _money(base)
-    if amount < 0:
-        amount = Decimal("0.00")
-    return amount
-
-
 def recalculate_invoice(invoice: Invoice) -> Invoice:
-    """Recompute discount/service charge, per-line GST and totals (see legal.apply_tax).
+    """Recompute discount/service charge, per-line GST and totals and save them
+    (``legal.apply_tax`` → the pure ``pricing.price_bill``).
 
     The bill discount is sized on Σ line nets (gross − item adjustment, line-discounts.md):
     a percent of the nets, or fixed capped at them. No item adjustments → nets == subtotal.
     """
     from apps.billing.legal import apply_tax
 
-    nets = Decimal("0")
-    for ln in invoice.lines.all():
-        gross = line_gross(ln.quantity, ln.unit_price)
-        nets += gross - line_discount_amount(ln.discount_type, ln.discount_value, gross)
-    subtotal = _money(nets)
-    discount_amount = _compute_charge_amount(
-        charge_type=invoice.discount_type,
-        charge_value=invoice.discount_value or Decimal("0"),
-        base=subtotal,
-        cap_at_base=True,
-    )
-    after_discount = _money(subtotal - discount_amount)
-    service_amount = _compute_charge_amount(
-        charge_type=invoice.service_charge_type,
-        charge_value=invoice.service_charge_value or Decimal("0"),
-        base=after_discount,
-        cap_at_base=False,
-    )
-    return apply_tax(
-        invoice, discount_amount=discount_amount, service_charge_amount=service_amount
-    )
+    return apply_tax(invoice)
 
 
 @transaction.atomic
@@ -223,19 +178,41 @@ def create_invoice(
         existing = Invoice.objects.for_tenant(tenant).filter(client_uuid=client_uuid).first()
         if existing:
             return existing
-    branch = branch or ensure_default_branch(tenant=tenant)
     # Fiscal number is assigned at close (gapless series, invoice-numbering.md);
     # an open bill carries a provisional OPEN-… reference.
-    from uuid import uuid4
-
     from apps.fiscal.numbering import provisional_number
 
-    invoice_id = uuid4()
-    return Invoice.objects.create(
-        id=invoice_id,
+    invoice = new_invoice(
+        tenant=tenant,
+        branch=branch or ensure_default_branch(tenant=tenant),
+        currency_code=currency_code,
+        notes=notes,
+        client_uuid=client_uuid,
+        packing_applied=packing_applied,
+        taken_by=taken_by,
+    )
+    invoice.number = provisional_number(invoice.id)
+    invoice.save(force_insert=True)
+    return invoice
+
+
+def new_invoice(
+    *,
+    tenant: Tenant,
+    branch: Branch | None,
+    currency_code: str | None = None,
+    notes: str = "",
+    client_uuid: UUID | None = None,
+    packing_applied: bool = False,
+    taken_by: User | None = None,
+) -> Invoice:
+    """The open bill ``create_invoice`` saves — unsaved, no number, no DB access. The
+    open-orders bill preview prices this same object (quick-bill.md § Open orders screen),
+    so whatever a new bill starts with (currency, packing, tax-inclusive prices, the
+    discount / service-charge defaults of the model) is decided here once."""
+    return Invoice(
         tenant=tenant,
         branch=branch,
-        number=provisional_number(invoice_id),
         currency_code=currency_code or tenant.currency_code,
         notes=notes,
         client_uuid=client_uuid,
@@ -243,6 +220,69 @@ def create_invoice(
         packing_applied=bool(packing_applied),
         prices_include_tax=bool(tenant.prices_include_tax),
         taken_by=taken_by,
+    )
+
+
+def new_invoice_line(
+    *,
+    tenant: Tenant,
+    invoice: Invoice,
+    menu_item: MenuItem,
+    tax_rate: Decimal,
+    quantity: Decimal = Decimal("1"),
+    variant: MenuItemVariant | None = None,
+    unit_price: Decimal | None = None,
+    modifiers: list | None = None,
+    discount_type: str = "none",
+    discount_value: Decimal | None = None,
+    discount_reason: str = "",
+    order_line_id=None,
+) -> InvoiceLine:
+    """The line ``add_invoice_line`` saves — unsaved, ``tax_rate`` already resolved
+    (``core.tax_services.resolve_tax_rate``), no DB access. Also what the open-orders bill
+    preview prices. Raises ``ValueError`` on a negative price or an unknown adjustment."""
+    if variant:
+        catalog_price = variant.price
+        name = f"{menu_item.name} ({variant.name})"
+    else:
+        catalog_price = menu_item.base_price
+        name = menu_item.name
+    if unit_price is None:
+        unit_price = catalog_price
+    unit_price = _money(Decimal(unit_price))
+    if unit_price < 0:
+        raise ValueError("unit_price must be ≥ 0")
+    subtotal, tax, total = _line_amounts(
+        quantity=quantity, unit_price=unit_price, tax_rate=tax_rate
+    )
+    if discount_type not in LineDiscountType.values:
+        raise ValueError("Invalid discount_type")
+    if discount_type == LineDiscountType.NONE:
+        discount_value, discount_reason = Decimal("0"), ""
+    discount_value = Decimal(discount_value or 0)
+    return InvoiceLine(
+        tenant=tenant,
+        invoice=invoice,
+        menu_item=menu_item,
+        variant=variant,
+        name_snapshot=name,
+        quantity=quantity,
+        unit_price=unit_price,
+        tax_rate=tax_rate,
+        line_subtotal=subtotal,
+        line_tax=tax,
+        line_total=total,
+        hsn_sac_code=menu_item.hsn_sac_code or "996331",
+        # Modifiers share the item's tax rate + HSN/SAC; no separate tax line.
+        modifiers=list(modifiers or []),
+        discount_type=discount_type,
+        discount_value=discount_value,
+        discount_reason=(discount_reason or "")[:255],
+        discount_amount=line_discount_amount(discount_type, discount_value, subtotal),
+        order_line_id=order_line_id,
+        # packing-charge.md: snapshot the item's per-unit charge; the bill decides whether it
+        # applies (``packing_applied``) and recalculation sets ``packing_amount``.
+        packing_unit_charge=_money(Decimal(menu_item.packing_charge or 0)),
     )
 
 
@@ -284,56 +324,23 @@ def add_invoice_line(
             tenant=tenant, menu_item=menu_item, quantity=quantity, variant=variant
         )
 
-    if variant:
-        catalog_price = variant.price
-        name = f"{menu_item.name} ({variant.name})"
-    else:
-        catalog_price = menu_item.base_price
-        name = menu_item.name
-    if unit_price is None:
-        unit_price = catalog_price
-    unit_price = _money(Decimal(unit_price))
-    if unit_price < 0:
-        raise ValueError("unit_price must be ≥ 0")
-
     from apps.core.tax_services import resolve_tax_rate
 
-    resolved_rate = resolve_tax_rate(
-        tenant=tenant, menu_item=menu_item, tax_rate=tax_rate
-    )
-
-    subtotal, tax, total = _line_amounts(
-        quantity=quantity, unit_price=unit_price, tax_rate=resolved_rate
-    )
-    if discount_type not in LineDiscountType.values:
-        raise ValueError("Invalid discount_type")
-    if discount_type == LineDiscountType.NONE:
-        discount_value, discount_reason = Decimal("0"), ""
-    discount_value = Decimal(discount_value or 0)
-    line = InvoiceLine.objects.create(
+    line = new_invoice_line(
         tenant=tenant,
         invoice=invoice,
         menu_item=menu_item,
-        variant=variant,
-        name_snapshot=name,
+        tax_rate=resolve_tax_rate(tenant=tenant, menu_item=menu_item, tax_rate=tax_rate),
         quantity=quantity,
+        variant=variant,
         unit_price=unit_price,
-        tax_rate=resolved_rate,
-        line_subtotal=subtotal,
-        line_tax=tax,
-        line_total=total,
-        hsn_sac_code=menu_item.hsn_sac_code or "996331",
-        # Modifiers share the item's tax rate + HSN/SAC; no separate tax line.
-        modifiers=list(modifiers or []),
+        modifiers=modifiers,
         discount_type=discount_type,
         discount_value=discount_value,
-        discount_reason=(discount_reason or "")[:255],
-        discount_amount=line_discount_amount(discount_type, discount_value, subtotal),
+        discount_reason=discount_reason,
         order_line_id=order_line_id,
-        # packing-charge.md: snapshot the item's per-unit charge; the bill decides whether it
-        # applies (``packing_applied``) and recalculation sets ``packing_amount``.
-        packing_unit_charge=_money(Decimal(menu_item.packing_charge or 0)),
     )
+    line.save(force_insert=True)
     recalculate_invoice(invoice)
     return line
 

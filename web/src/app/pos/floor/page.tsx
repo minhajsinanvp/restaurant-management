@@ -9,6 +9,7 @@ import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { SignOutWarning } from "@/components/pos/SignOutWarning";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { OpenOrdersButton } from "@/components/pos/OpenOrdersButton";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TokenFinder } from "@/components/pos/TokenFinder";
@@ -33,6 +34,7 @@ import {
   splitActiveOrders,
   type FloorView,
 } from "@/lib/pos/floorView";
+import { NO_OPEN_ORDERS, openOrdersCount, type OpenOrdersCount } from "@/lib/pos/openTickets";
 import { floorJoin } from "@/lib/pos/tableMoves";
 import { shopUsesTokens, shownToken, tokenBadgeText, tokenTileParts } from "@/lib/pos/tokens";
 import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
@@ -75,6 +77,8 @@ export default function FloorPage() {
   const [takeaways, setTakeaways] = useState<Order[]>([]);
   /** Active dine-in orders: who took each table's order (staff-sales.md). */
   const [tableOrders, setTableOrders] = useState<Order[]>([]);
+  /** Open orders with no bill yet, for the Open orders button (quick-bill.md § Open orders screen). */
+  const [openCount, setOpenCount] = useState<OpenOrdersCount>(NO_OPEN_ORDERS);
   /** Mine / All switch, remembered per device. */
   const [floorView, setFloorView] = useState<FloorView>("all");
   const [myDay, setMyDay] = useState<MyDayReport | null>(null);
@@ -225,6 +229,7 @@ export default function FloorPage() {
       const split = splitActiveOrders(activeOrders);
       setTakeaways(split.takeaways);
       setTableOrders(split.tableOrders);
+      setOpenCount(openOrdersCount(activeOrders, Date.now()));
       if (anyHasTakenBy(activeOrders)) setRecordsWaiter(true);
       setLoaded(true);
       await saveCache(menu, floor);
@@ -538,6 +543,7 @@ export default function FloorPage() {
           >
             {onDuty ? "Clock out" : "Clock in"}
           </button>
+          <OpenOrdersButton count={openCount.count} late={openCount.late} from="floor" />
           {session.ready && roleCanBill(session.user?.role, waitersCanBill) ? (
             <Link className="btn btn-secondary" href="/pos/counter" onClick={() => savePosHome("counter")}>
               Quick bill

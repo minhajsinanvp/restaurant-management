@@ -872,36 +872,16 @@ def create_invoice_from_order(
     if not lines:
         raise ValueError("No billable lines for selection")
 
-    from apps.billing.packing import packing_applies
-
     invoice = create_invoice(
-        tenant=tenant,
-        notes=f"From order {order.number}",
-        branch=order.branch,
-        client_uuid=client_uuid,
-        # staff-sales.md: the sale belongs to whoever took the order (snapshot).
-        taken_by=order.taken_by,
-        # packing-charge.md: parcel order + shop setting on → each line charges packing.
-        packing_applied=packing_applies(is_parcel=order.is_parcel, tenant=tenant),
+        tenant=tenant, client_uuid=client_uuid, **order_bill_fields(tenant=tenant, order=order)
     )
     for line in lines:
-        # Bill at the order line's snapshot price (incl. modifiers) — never re-read the
-        # catalog price (orders.md / modifiers.md § Billing).
         add_invoice_line(
             tenant=tenant,
             invoice=invoice,
-            menu_item=line.menu_item,
-            quantity=line.quantity,
             tax_rate=tax_rate,
-            variant=line.variant,
             skip_stock_check=True,
-            unit_price=line.unit_price,
-            modifiers=list(line.modifiers or []),
-            # The item adjustment travels with the line (line-discounts.md).
-            discount_type=line.discount_type,
-            discount_value=line.discount_value,
-            discount_reason=line.discount_reason,
-            order_line_id=line.id,
+            **order_line_bill_fields(line),
         )
         line.invoice = invoice
         line.save(update_fields=["invoice", "updated_at"])
@@ -910,6 +890,40 @@ def create_invoice_from_order(
     order.save(update_fields=["invoice", "updated_at"])
     # Table stays occupied until invoices are closed — see try_finalize_order_after_invoice_close
     return order
+
+
+def order_bill_fields(*, tenant: Tenant, order: Order) -> dict:
+    """The bill header a bill from ``order`` gets (``create_invoice`` / ``new_invoice``
+    arguments). Shared by ``create_invoice_from_order`` and the open-orders bill preview
+    (quick-bill.md § Open orders screen)."""
+    from apps.billing.packing import packing_applies
+
+    return {
+        "notes": f"From order {order.number}",
+        "branch": order.branch,
+        # staff-sales.md: the sale belongs to whoever took the order (snapshot).
+        "taken_by": order.taken_by,
+        # packing-charge.md: parcel order + shop setting on → each line charges packing.
+        "packing_applied": packing_applies(is_parcel=order.is_parcel, tenant=tenant),
+    }
+
+
+def order_line_bill_fields(line: OrderLine) -> dict:
+    """The bill line an order line becomes (``add_invoice_line`` / ``new_invoice_line``
+    arguments): billed at the line's snapshot price (incl. modifiers), never re-read from
+    the catalog (orders.md / modifiers.md § Billing); the item adjustment travels with it
+    (line-discounts.md). Shared by ``create_invoice_from_order`` and the bill preview."""
+    return {
+        "menu_item": line.menu_item,
+        "quantity": line.quantity,
+        "variant": line.variant,
+        "unit_price": line.unit_price,
+        "modifiers": list(line.modifiers or []),
+        "discount_type": line.discount_type,
+        "discount_value": line.discount_value,
+        "discount_reason": line.discount_reason,
+        "order_line_id": line.id,
+    }
 
 
 # --- parcel / packing charge (packing-charge.md) -----------------------------------------

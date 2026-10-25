@@ -282,6 +282,79 @@ class QuickAddSerializer(serializers.Serializer):
     print_pre_bill = serializers.BooleanField(required=False, default=True)
 
 
+# --- open orders screen (quick-bill.md § Open orders screen) ---------------------------
+
+
+def _money_field():
+    return serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+
+class BillPreviewSerializer(serializers.Serializer):
+    """The bill ``POST /orders/<id>/bill/`` (all lines) would make now
+    (``open_orders.bill_previews``); money as 2-place strings like ``Invoice``."""
+
+    subtotal = _money_field()
+    line_discount_amount = _money_field()
+    no_charge_amount = _money_field()
+    packing_charge_amount = _money_field()
+    service_charge_amount = _money_field()
+    tax_amount = _money_field()
+    round_off = _money_field()
+    total = _money_field()
+    currency_code = serializers.CharField(read_only=True)
+
+
+class OpenOrderSerializer(OrderSerializer):
+    """``GET /orders/open/`` row: ``Order`` + ``bill_preview`` (set on each order by the
+    view; ``None`` when nothing is billable)."""
+
+    bill_preview = serializers.SerializerMethodField()
+
+    class Meta(OrderSerializer.Meta):
+        fields = (*OrderSerializer.Meta.fields, "bill_preview")
+        read_only_fields = fields
+
+    def get_bill_preview(self, obj: Order) -> dict | None:
+        preview = getattr(obj, "bill_preview", None)
+        return BillPreviewSerializer(preview).data if preview is not None else None
+
+
+CHECKOUT_ACTIONS = ("pay", "bill")
+
+
+class CheckoutSerializer(serializers.Serializer):
+    """``POST /orders/<id>/checkout/`` body: ``action`` pay / bill, ``payment`` (pay only)
+    and the ``expected_total`` the card showed (required)."""
+
+    action = serializers.ChoiceField(
+        choices=CHECKOUT_ACTIONS,
+        error_messages={
+            "required": "Send action: pay or bill.",
+            "null": "Send action: pay or bill.",
+            "invalid_choice": "Send action: pay or bill.",
+        },
+    )
+    payment = QuickSalePaymentSerializer(required=False, allow_null=True)
+    expected_total = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        error_messages={
+            "required": "Send expected_total: the total the screen showed.",
+            "null": "Send expected_total: the total the screen showed.",
+        },
+    )
+
+    def validate(self, attrs):
+        payment = attrs.get("payment")
+        if attrs["action"] == "pay" and not payment:
+            raise serializers.ValidationError({"payment": ["Pick how the customer pays."]})
+        if attrs["action"] == "bill" and payment:
+            raise serializers.ValidationError(
+                {"payment": ["Do not send a payment with action bill."]}
+            )
+        return attrs
+
+
 class OrderParcelSerializer(serializers.Serializer):
     """``POST /orders/<id>/parcel/`` (packing-charge.md)."""
 

@@ -1560,3 +1560,16 @@ and checks for big server-down problems; cut the ~30 min. Contract / runbook:
 - [WORKAROUND] The deploy script was exercised in a bash 5 container (`meelmate-api:latest`) with stand-in `git` / `docker` / `curl`: success, checks fail, migrate fail, `up` fail, new release never ready → nothing changed / old release serving / auto-rollback with the log line, as intended. `shellcheck` isn't installed (not downloaded).
 
 Verification: `bash -n` OK; 5 simulated deploy scenarios as above; `docker compose config` with the example env passes `NEXT_PUBLIC_BUILD_ID` / `SKIP_BUILD_CHECKS` to the web build; `SKIP_BUILD_CHECKS=1 next build` in a scratch worktree: "Skipping validation of types / Skipping linting", build OK; web tsc + eslint clean. The first real run is the staging deploy of this commit.
+
+## 2026-10-25 — Open orders screen: every open order with its items, bill in one tap
+
+User asked for an open orders list with the items so a bill is one click (the Open tickets drop-down showed only "3 items" and billing went through the ticket). Choices: Quick bill's buttons on each card (Cash / UPI / Card = paid and closed, Print bill = pay later), all shops. Contract: `quick-bill.md` § Open orders screen.
+
+- [DECISION] `GET /orders/open/` carries a server `bill_preview` per order instead of a device estimate: open tickets can have item discounts, packing and modifiers that `estimateQuickTotal` doesn't cover. `POST /orders/<id>/checkout/` still checks `expected_total` (409 `total_changed`) like the quick sale.
+- [CODE_FACT] Bill pricing has one pure path now: `billing/pricing.price_bill` (via `legal.price_invoice`). `legal.apply_tax(invoice)` (every recalculation) and the preview both use it; `billing.services.new_invoice` / `new_invoice_line` build the unsaved bill both save or price; `orders.services.order_bill_fields` / `order_line_bill_fields` are the shared arguments of `create_invoice_from_order`. A default added in `new_invoice` shows in the preview too.
+- [CODE_FACT] `resolve_tax_rate(shop_rate=…)` + `shop_tax_rate(tenant)`: the preview looks up the shop rate once for all lines; a loaded inactive tax profile is no longer re-queried (same answer, one query less per line).
+- [CODE_FACT] Checkout fires only the lines not sent to the kitchen yet when the shop uses one (`kitchen_in_use`), then bills every non-void line; already closed / already on a bill → 409 `already_billed`.
+- [DECISION] The counter shop's Open tickets drop-down (`OpenTickets.tsx`) is gone: **Open orders N** (gold, hidden at 0, "· N late") links to `/pos/open` from Quick bill (every shop) and the Floor. Counts come from `GET /orders/?active=1`; only the screen calls the heavier `/orders/open/`.
+- [WORKAROUND] Local dev DB was missing `core.0029_tenant_manager_pin_setting` (every API call 500'd); `docker exec meelmate-api-1 python manage.py migrate` fixed it.
+
+Verification: backend 1084 tests OK (36 new, `orders/tests/test_open_orders.py`), web tsc + eslint clean, vitest 737 passed, `next build` OK. Browser (democafe, local): Floor and Quick bill show Open orders; T2 Cash → "T2 paid · ₹777.00 cash" (preview = bill, no 409); T3 Print bill → in Unpaid bills at ₹567.00; phone width one column with Back / Refresh dock.

@@ -1,5 +1,5 @@
-// Quick bill, shop without tables: Open tickets menu + name menu
-// (docs/v2/types/quick-bill.md § Open tickets and the name menu).
+// Open orders button (Quick bill + Floor top bars) and the name menu
+// (docs/v2/types/quick-bill.md § Open orders screen, § Open tickets and the name menu).
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,9 +15,13 @@ vi.mock("@/lib/surfaceHandoff", () => ({
   openAdminFromPos: (...args: unknown[]) => openAdminFromPos(...args),
 }));
 
-import { OpenTicketsMenu } from "@/components/pos/OpenTickets";
+import { OpenOrdersButton } from "@/components/pos/OpenOrdersButton";
 import { StaffMenu } from "@/components/pos/StaffMenu";
 import {
+  isOpenOrderLate,
+  openOrdersBack,
+  openOrdersCount,
+  openOrdersHref,
   openTicketItems,
   openTicketsWithoutBill,
   openTicketTitle,
@@ -98,31 +102,56 @@ function button(text: string | RegExp): HTMLButtonElement {
   return found;
 }
 
-describe("Open tickets menu", () => {
+describe("open orders count (the top-bar button)", () => {
+  it("counts open orders without a bill, and the late ones (30 min or more)", () => {
+    const list = [
+      order("late", { created_at: "2026-10-25T09:50:00Z" }),
+      order("fresh", { created_at: "2026-10-25T10:16:00Z", table: "t4", table_label: "T4" }),
+      order("noDate", { created_at: undefined }),
+      order("printed", { invoice: "inv1", created_at: "2026-10-25T09:00:00Z" }),
+      order("paid", { status: "billed", created_at: "2026-10-25T09:00:00Z" }),
+      order("merged", { status: "merged" }),
+    ];
+    expect(openOrdersCount(list, NOW)).toEqual({ count: 3, late: 1 });
+    expect(openOrdersCount([], NOW)).toEqual({ count: 0, late: 0 });
+    expect(isOpenOrderLate(order("x", { created_at: "2026-10-25T09:51:00Z" }), NOW)).toBe(false);
+    expect(isOpenOrderLate(order("x", { created_at: undefined }), NOW)).toBe(false);
+  });
+
+  it("links to /pos/open with where it came from; Back returns there", () => {
+    expect(openOrdersHref("counter")).toBe("/pos/open?from=counter");
+    expect(openOrdersHref("floor")).toBe("/pos/open?from=floor");
+    expect(openOrdersBack("counter", "/pos/floor")).toEqual({ href: "/pos/counter", label: "Back to Quick bill" });
+    expect(openOrdersBack("floor", "/pos/counter")).toEqual({ href: "/pos/floor", label: "Back to floor" });
+    // Opened directly (no ?from): the device's POS home.
+    expect(openOrdersBack(null, "/pos/counter")).toEqual({ href: "/pos/counter", label: "Back to Quick bill" });
+    expect(openOrdersBack("elsewhere", "/pos/floor")).toEqual({ href: "/pos/floor", label: "Back to floor" });
+  });
+});
+
+describe("Open orders button", () => {
   it("is hidden when nothing is open", () => {
-    mounted = mount(OpenTicketsMenu, { orders: [], now: NOW, onPick: () => {} });
+    mounted = mount(OpenOrdersButton, { count: 0, late: 0, from: "counter" });
     expect(mounted.container.innerHTML).toBe("");
   });
 
-  it("shows the count, the late ones, and opens a ticket from the list", () => {
-    const onPick = vi.fn();
-    const late = order("late", { token_label: "Token 9", created_at: "2026-10-25T09:40:00Z", taken_by: { id: "u", username: "Ravi", role: "cashier" } });
-    const fresh = order("fresh", { token_label: "Token 15", table_label: "Takeaway", created_at: "2026-10-25T10:16:00Z" });
-    mounted = mount(OpenTicketsMenu, { orders: [fresh, late], now: NOW, onPick });
-    const btn = button(/Open tickets/);
-    expect(btn.textContent).toContain("2");
-    expect(btn.textContent).toContain("· 1 late");
-    expect(btn.className).toContain("has-late");
+  it("shows the count in gold, links to the screen", () => {
+    mounted = mount(OpenOrdersButton, { count: 3, late: 0, from: "floor" });
+    const link = mounted.container.querySelector("a")!;
+    expect(link.textContent).toBe("Open orders 3");
+    expect(link.getAttribute("href")).toBe("/pos/open?from=floor");
+    expect(link.className).toContain("open-orders-btn");
+    expect(link.className).not.toContain("has-late");
+    expect(link.getAttribute("aria-label")).toBe("Open orders: 3");
+  });
 
-    click(btn);
-    const rows = Array.from(document.querySelectorAll(".open-ticket"));
-    expect(rows.map((r) => r.querySelector(".unpaid-bill__name")?.textContent)).toEqual(["Token 15 · Takeaway", "Token 9 · Counter"]);
-    expect(rows[1].className).toContain("is-late");
-    expect(rows[1].querySelector(".unpaid-bill__age")?.textContent).toBe("40 min · Ravi");
-
-    click(rows[1]);
-    expect(onPick).toHaveBeenCalledWith(late);
-    expect(document.querySelector(".open-ticket")).toBeNull();
+  it("turns red with '· N late'", () => {
+    mounted = mount(OpenOrdersButton, { count: 2, late: 1, from: "counter" });
+    const link = mounted.container.querySelector("a")!;
+    expect(link.textContent).toContain("· 1 late");
+    expect(link.className).toContain("has-late");
+    expect(link.getAttribute("aria-label")).toBe("Open orders: 2, 1 late");
+    expect(link.getAttribute("href")).toBe("/pos/open?from=counter");
   });
 });
 

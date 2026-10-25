@@ -143,8 +143,8 @@ bill print are the same as the separate calls. A void bill → 409 (`conflict_re
 
 **Opening.** `/pos` and login go to `/pos/counter` when this device last used it, else when
 Tables (`tables.floor`) is off and the role can bill; otherwise Floor. Floor's top bar has
-**Quick bill**; Quick bill has **Floor** (a shop without tables: the **Open tickets** menu instead,
-§ Open tickets and the name menu). The last choice is kept per device
+**Quick bill**; Quick bill has **Floor** (not in a shop without tables) and, in every shop,
+**Open orders N** (§ Open orders screen). The last choice is kept per device
 (`localStorage meelmate.pos.home` = `counter` | `floor`). A role that can't bill is sent to Floor.
 
 **Layout.** Category chips with full names · search · menu | cart, full screen width. The
@@ -499,6 +499,10 @@ The row under the three tiles (`quick-actions`), per mode:
 
 ## Open tickets and the name menu (2026-10-25)
 
+> The **Open tickets ▾** drop-down below was replaced the same day by the **Open orders N**
+> button and the `/pos/open` screen (§ Open orders screen). Its counting rule lives on in
+> `lib/pos/openTickets.ts`; the name menu is unchanged.
+
 Asked 2026-10-25 (design `docs/v2/design/open-tickets-button.html`, option A): in a shop
 without tables the always-on **Open tickets** link led to a list that is empty most of the day.
 
@@ -595,6 +599,149 @@ Unpaid bills pay sheet → `RemoveItemsSheet`:
 - Done → the printed-bill panel shows the updated bill ("Updated" stamp when not printed);
   pay from there as usual. 409 → the sheet closes and Unpaid bills refresh.
 - Online only (it changes a bill on the server); offline → "Needs a connection".
+
+## Open orders screen (2026-10-25)
+
+Asked 2026-10-25: one screen with every open order, its items and its total, and bill
+buttons on each, so the counter bills an order without opening its ticket first. Choices:
+the same buttons as Quick bill (**Cash / UPI / Card** = paid and closed, **Print bill** = pay
+later → Unpaid bills), for **all shops** (counter shops and table shops).
+
+### API
+
+```
+GET /api/v1/orders/open/
+  perms: Cap.ORDERS_READ (like GET /orders/)
+  query: branch from X-Branch-Id like the rest of the POS
+  → 200 [OpenOrder], meta: { count, limit: 100 }
+
+OpenOrder = Order (OrderSerializer, the same fields as GET /orders/<id>/) + {
+  bill_preview: {
+    subtotal, packing_charge_amount, service_charge_amount, tax_amount,
+    round_off, total: decimal,
+    line_discount_amount, no_charge_amount: decimal,   # added 2026-10-25 (backend), below
+    currency_code: string,
+  } | null
+}
+```
+
+Money fields are 2-place strings like `Invoice` ("67.00", "-0.30") with the same meaning as the
+bill's fields of the same name: `subtotal` is gross (Σ qty × price); `line_discount_amount` =
+item discounts (percent / fixed), `no_charge_amount` = complimentary lines (line-discounts.md),
+so exclusive-tax shops reconcile as subtotal − line_discount_amount − no_charge_amount +
+packing + service + tax + round_off = total (tax-inclusive shops: tax is inside the prices).
+
+- Which orders: the open orders of this branch with **no bill yet** — status not billed /
+  cancelled / merged, no `order.invoice`, no non-void line on a bill (the rule of
+  `lib/pos/openTickets.ts`; a printed bill waiting for payment is in Unpaid bills, never
+  here). Tables and takeaways alike. Newest first, max 100.
+- `bill_preview` = the bill `POST /orders/<id>/bill/` (all lines) would make right now: the
+  order lines' snapshot prices and modifiers, item discounts, parcel packing, the shop's
+  default service charge when a new bill gets one, GST per line and the rupee round-off. It
+  comes from the same code as the real bill (a shared pricing function; no invoice row is
+  written). `null` when nothing is billable (no non-void lines).
+  - Built (2026-10-25): `orders.open_orders.bill_previews` makes the unsaved bill and lines
+    with the builders `create_invoice_from_order` saves (`orders.services.order_bill_fields` /
+    `order_line_bill_fields` → `billing.services.new_invoice` / `new_invoice_line`) and prices
+    them with `billing.legal.price_invoice` → `billing.pricing.price_bill`, the pure function
+    every real recalculation (`recalculate_invoice` → `legal.apply_tax`) runs. No row written,
+    no lock. Service charge: none today (off by default, CCPA; a new bill starts with the
+    model defaults in `new_invoice`, so a default added there shows in the preview too).
+- A fixed number of queries, not one per order (`orders.selectors.open_orders_without_bill`
+  prefetches lines with item, tax profile and variant; one lookup of the shop's fallback tax
+  rate).
+- Any staff member with `Cap.ORDERS_READ` (no billing rights needed; a waiter who can't bill
+  sees the cards without buttons). Another shop's staff → 403.
+
+```
+POST /api/v1/orders/<id>/checkout/
+  perms: Cap.ORDERS_WRITE + billing rights (user_can_create_bills → 403 bill_forbidden)
+  headers: Idempotency-Key (the POS sends one per tap; a replay returns the stored answer)
+  body: {
+    action: "pay" | "bill"
+    payment?: { method: "cash" | "upi" | "card", reference?: string (≤ 64) }
+                              # required for "pay", refused for "bill"
+    expected_total: decimal   # required: the total the card showed
+  }
+  → 200 { order: Order, invoice: Invoice }, meta: { bill_print_skipped: bool }
+    (an Idempotency-Key replay returns the stored 200 with meta.replayed = true)
+```
+
+Checked in this order: order 404 → body 400 (`validation_error`, `details` names the field:
+`action`, `payment`, `expected_total`) → billing rights 403 → in the transaction below.
+
+Quick sale's steps 4.1–4.5 on an order that already exists, in **one transaction** (any error
+saves nothing):
+
+1. Lock the order. Closed (billed / cancelled / merged) or already has a bill (order or any
+   non-void line) → **409 `already_billed`**, `details: { invoice_id | null }` (the order's
+   bill, else a line's; null for a cancelled / merged order without one). Message: "This
+   order already has a bill. Find it in Unpaid bills or the bill list." ("This order was
+   cancelled." / "This order was merged into another ticket." for those).
+2. No non-void lines → 400 `order_error` "Nothing to bill on this order".
+3. Shop uses a kitchen (`kitchen_in_use`) → fire the lines not sent yet (a KOT for those only,
+   like **Send to kitchen**). Lines already in the kitchen are left alone.
+4. Bill every non-void line (`create_invoice_from_order`).
+5. Bill total ≠ `expected_total` → **409 `total_changed`**, `details: { total, expected_total }`.
+6. `bill`: pre-bill print when bill printing is on, `pre_bill_printed_at` set (as quick
+   sale). The bill stays open → Unpaid bills.
+7. `pay`: pay the full due (`method`, `reference`, payment key `checkout:<invoice id>`), close
+   (fiscal number, stock, bill print per `paid_bill_print`), order → `billed`. Same audits,
+   drawer kick and print jobs as the separate calls. Nothing due (a 0 total) → no payment row.
+
+Built in `orders/open_orders.py` `run_checkout`, reusing quick sale's `kitchen_in_use`,
+`check_expected_total`, `print_pre_bill` and `pay_and_close` (`orders/quick_sale.py`). The
+bill's `taken_by` is the order's taker (staff-sales.md); the payment's `received_by` is the
+cashier. No `client_uuid` (the order already exists): repeats are safe through the order lock
+(409 `already_billed`) and the Idempotency-Key.
+
+Errors as quick sale (`validation_error`, `bill_forbidden`, `order_error`, `billing_error`,
+`total_changed`, `invoice_closed` / `idempotency_conflict`) plus 404 `not_found` (order not in
+this shop) and 409 `already_billed`.
+
+### POS: `/pos/open`
+
+- **Open orders** screen: a grid of cards, newest first, refreshed every 8 s while visible.
+  Card: title (`openTicketTitle`: "Token 14 · Counter", "T4", …), age and who took it (30 min
+  or more → late, red), the items ("2 × Chicken biryani", modifiers in small text, void
+  lines left out), the total (`bill_preview.total`, shop currency), then **Cash · UPI · Card**
+  and **Print bill (pay later)**. Tap the card's title or items → `/pos/ticket/<id>` (add
+  items, discount, split).
+- Card behaves like Quick bill's Card button. Each tap sends a fresh Idempotency-Key; the
+  card is busy until the answer comes back.
+- Done → the card leaves the list and a note says what happened ("Token 14 paid · ₹410 cash",
+  "Bill printed — it's in Unpaid bills"). 409 `total_changed` → the card shows the new total
+  and "Total changed — tap again". 409 `already_billed` → the list refreshes with a note.
+- A role that can't bill (`roleCanBill` false) sees the cards without bill buttons. No bill
+  preview (nothing to bill) → "No items", no buttons. Offline → buttons off, "Reconnect to
+  bill" (never queued: the total has to be the server's).
+- Entry: **Open orders N** in Quick bill's top bar (every shop; it replaces the counter shop's
+  **Open tickets ▾** drop-down) and in the Floor's top bar. Hidden when N is 0; "· N late" in
+  red like before. Back → the page it came from.
+
+Built 2026-10-25 (web), details:
+- **Button** (`OpenOrdersButton`): a link to `/pos/open?from=counter|floor`, gold like the old
+  drop-down, red with "· N late". N is counted on the device from `GET /orders/?active=1`
+  (`openOrdersCount` in `lib/pos/openTickets.ts`, the same rule as the endpoint): Floor uses the
+  orders it already polls; Quick bill polls it every 8 s in every shop (billing roles). The
+  heavier `GET /orders/open/` (bill previews) is called only by the screen.
+- **Back**: `?from=counter` → Quick bill, `?from=floor` → Floor; opened without `from` → the
+  device's POS home (`posHomePath`). The ticket's own Back is unchanged (Quick bill / Floor).
+- **Card** (`OpenOrderCard`): the title is the link to the ticket, stretched over the items, so
+  title and items are one tap target and one tab stop. Item rows: void lines left out, the same
+  dish with the same options on two lines shown once ("1 × Tea" + "2 × Tea" → "3 × Tea"); more
+  than 8 rows → 7 rows + "+ N more". Buttons: **Cash · UPI · Card** in a row, **Print bill (pay
+  later)** under them; the tapped one reads "Saving…" / "Printing…" and the card's buttons are
+  off until the answer. Card sends no reference (like Quick bill's Card).
+- **Notes** above the cards: "Token 14 paid · ₹410.00 cash" (with **Print** when
+  `meta.bill_print_skipped`, else a link to the receipt), "Token 14: bill printed — it's in
+  Unpaid bills" (**Show bill**), "Token 14 was already billed — list updated. Check Unpaid
+  bills." (409 `already_billed`), "… is no longer open in this shop — list updated." (404).
+  Other errors stay on the card with the server message and its `Ref`.
+- A refresh that started before a bill went out is dropped (it would bring the card back);
+  the screen refreshes again at once. A non-billing role sees a one-line hint instead of buttons.
+  Offline with no list yet → "You're offline"; a failed refresh keeps the last list with "Can't
+  reach MeelMate — showing the last list".
 
 ## Out of this slice
 

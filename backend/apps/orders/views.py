@@ -14,6 +14,7 @@ from apps.core.exceptions import envelope, error_envelope
 from apps.orders import selectors
 from apps.orders.serializers import (
     BillOrderSerializer,
+    CheckoutSerializer,
     KdsOrderSerializer,
     LineDiscountSerializer,
     LineNoteSerializer,
@@ -29,6 +30,7 @@ from apps.orders.serializers import (
     OrderLineCreateSerializer,
     OrderParcelSerializer,
     OrderSerializer,
+    OpenOrderSerializer,
     QuickAddSerializer,
     QuickRemoveSerializer,
     QuickSaleSerializer,
@@ -860,24 +862,30 @@ def _quick_sale_response(tenant, result_order_id, rid, *, replayed: bool,
     ``meta.bill_print_skipped``: this call's close skipped the bill print (quick-bill.md
     § Printing when a bill is paid); always false for a ``client_uuid`` replay, ``bill`` and
     ``hold``."""
-    from apps.billing import selectors as billing_selectors
-    from apps.billing.serializers import InvoiceSerializer
-
-    order = selectors.get_order(tenant, result_order_id)
-    invoice = None
-    if order.invoice_id:
-        invoice = billing_selectors.get_invoice(tenant, order.invoice_id)
     return Response(
         envelope(
-            data={
-                "order": OrderSerializer(order).data,
-                "invoice": InvoiceSerializer(invoice).data if invoice is not None else None,
-            },
+            data=_order_and_bill(tenant, result_order_id),
             request_id=rid,
             meta={"replayed": replayed, "bill_print_skipped": bool(bill_print_skipped)},
         ),
         status=status.HTTP_200_OK if replayed else status.HTTP_201_CREATED,
     )
+
+
+def _order_and_bill(tenant, order_id) -> dict:
+    """``{order: Order, invoice: Invoice | null}`` — the order's linked bill (quick sale,
+    checkout)."""
+    from apps.billing import selectors as billing_selectors
+    from apps.billing.serializers import InvoiceSerializer
+
+    order = selectors.get_order(tenant, order_id)
+    invoice = None
+    if order.invoice_id:
+        invoice = billing_selectors.get_invoice(tenant, order.invoice_id)
+    return {
+        "order": OrderSerializer(order).data,
+        "invoice": InvoiceSerializer(invoice).data if invoice is not None else None,
+    }
 
 
 @api_view(["POST"])
@@ -1075,5 +1083,94 @@ def quick_remove(request, order_id):
         envelope(
             data={"order": OrderSerializer(order).data, "invoice": InvoiceSerializer(invoice).data},
             request_id=rid,
+        )
+    )
+
+
+# --- open orders screen (quick-bill.md § Open orders screen) ---------------------------
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ)])
+def open_orders(request):
+    """Open orders of the request branch with no bill yet, newest first, max 100, each with
+    its ``bill_preview`` (the bill it would make now). A fixed number of queries."""
+    from apps.orders.open_orders import bill_previews
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    rows = selectors.open_orders_without_bill(tenant, branch=getattr(request, "branch", None))
+    previews = bill_previews(tenant, rows)
+    for order in rows:
+        order.bill_preview = previews[order.id]
+    return Response(
+        envelope(
+            data=OpenOrderSerializer(rows, many=True).data,
+            request_id=rid,
+            meta={"count": len(rows), "limit": selectors.OPEN_ORDERS_CAP},
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def checkout(request, order_id):
+    """Bill (``bill``) or bill + pay + close (``pay``) an existing order in one transaction
+    (quick-bill.md § Open orders screen). Order 404 → body 400 → billing rights 403
+    (``bill_forbidden``); 409 ``already_billed`` / ``total_changed``. Replays only via
+    ``Idempotency-Key``."""
+    from apps.billing.locking import IdempotencyConflict
+    from apps.orders import open_orders as oo
+    from apps.orders import quick_sale as qs
+
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, CheckoutSerializer, rid)
+    if err:
+        return err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+
+    try:
+        with transaction.atomic():
+            result = oo.run_checkout(request, tenant=tenant, order=order, data=data)
+    except oo.AlreadyBilled as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), details=exc.details, request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except qs.TotalChanged as exc:
+        return Response(
+            error_envelope(
+                code="total_changed",
+                message=str(exc),
+                details={"total": str(exc.total), "expected_total": str(exc.expected_total)},
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except (InvoiceNotOpen, IdempotencyConflict) as exc:
+        return conflict_response(exc, rid)
+    except qs.QuickSaleBillingError as exc:
+        return Response(
+            error_envelope(code="billing_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(
+            data=_order_and_bill(tenant, result.order.id),
+            request_id=rid,
+            meta={"bill_print_skipped": bool(result.bill_print_skipped)},
         )
     )

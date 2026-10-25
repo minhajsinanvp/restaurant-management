@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { CashGiven } from "@/components/pos/CashGiven";
 import { moneyUnits, unitsToMoney } from "@/lib/money";
+import { billAge, isLateBill } from "@/lib/pos/billAge";
 import type { QuickPayMethod } from "@/lib/pos/quickBill";
 import type { UnpaidBill } from "@/lib/pos/quickSale";
 import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
@@ -16,23 +17,8 @@ export function unpaidBillTitle(bill: Pick<UnpaidBill, "token_number" | "label" 
   return bill.token_number ? `Token ${bill.token_number} · ${label}` : label;
 }
 
-/** A bill unpaid this long is late: red in the list, counted on the button (quick-bill.md). */
-export const LATE_AFTER_MS = 30 * 60_000;
-
-export function isLateBill(createdAt: string, now: number): boolean {
-  const ms = now - new Date(createdAt).getTime();
-  return Number.isFinite(ms) && ms >= LATE_AFTER_MS;
-}
-
-/** "now", "4 min", "1 h 5 min", "3 d" since the bill was printed. */
-export function billAge(createdAt: string, now: number): string {
-  const ms = now - new Date(createdAt).getTime();
-  if (!Number.isFinite(ms) || ms < 60_000) return "now";
-  const min = Math.floor(ms / 60_000);
-  if (min < 60) return `${min} min`;
-  if (min < 24 * 60) return `${Math.floor(min / 60)} h ${min % 60} min`;
-  return `${Math.floor(min / (24 * 60))} d`;
-}
+// The late rule and the age text live in lib (shared with Open orders); kept importable here.
+export { LATE_AFTER_MS, billAge, isLateBill } from "@/lib/pos/billAge";
 
 /**
  * Top-bar button "Unpaid N · ₹total ▾" with the bills printed but not paid yet

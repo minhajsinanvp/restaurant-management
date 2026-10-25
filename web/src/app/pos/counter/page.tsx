@@ -12,7 +12,7 @@ import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
 import { CashGiven } from "@/components/pos/CashGiven";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
-import { OpenTicketsMenu } from "@/components/pos/OpenTickets";
+import { OpenOrdersButton } from "@/components/pos/OpenOrdersButton";
 import { PosThumb } from "@/components/pos/PosThumb";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { QuickDiscountSheet } from "@/components/pos/QuickDiscountSheet";
@@ -31,7 +31,7 @@ import { api, ApiError } from "@/lib/pos/api";
 import { brand } from "@/lib/pos/brand";
 import { LINE_DISCOUNT_OFFLINE_MESSAGE } from "@/lib/pos/lineDiscounts";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
-import { openTicketsWithoutBill } from "@/lib/pos/openTickets";
+import { NO_OPEN_ORDERS, openOrdersCount, type OpenOrdersCount } from "@/lib/pos/openTickets";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   addToCart,
@@ -267,8 +267,8 @@ export default function QuickBillPage() {
 
   const [unpaid, setUnpaid] = useState<UnpaidBill[]>([]);
   const [unpaidOff, setUnpaidOff] = useState(false);
-  /** Shop without tables: open orders with no bill yet (quick-bill.md § Open tickets and the name menu). */
-  const [openTickets, setOpenTickets] = useState<Order[]>([]);
+  /** Open orders with no bill yet, for the Open orders button (quick-bill.md § Open orders screen). */
+  const [openCount, setOpenCount] = useState<OpenOrdersCount>(NO_OPEN_ORDERS);
   const [settling, setSettling] = useState<UnpaidBill | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -419,18 +419,18 @@ export default function QuickBillPage() {
   /** Known to have no Tables module (unknown → the Floor link, as before). */
   const noTables = features != null && !hasPlanFeature(features, "tables.floor");
 
-  const refreshOpenTickets = useCallback(async () => {
+  // Every shop: the Open orders button sits next to Floor (or alone without tables).
+  const refreshOpenCount = useCallback(async () => {
     try {
-      setOpenTickets(openTicketsWithoutBill(await api<Order[]>("/orders/?active=1")));
-      setNow(Date.now());
+      setOpenCount(openOrdersCount(await api<Order[]>("/orders/?active=1"), Date.now()));
     } catch {
-      /* offline: keep the last list */
+      /* offline: keep the last count */
     }
   }, []);
 
-  usePolling(refreshOpenTickets, {
+  usePolling(refreshOpenCount, {
     intervalMs: UNPAID_POLL_MS,
-    enabled: session.ready && !!session.token && canBill && noTables,
+    enabled: session.ready && !!session.token && canBill,
   });
 
   // ---- cart -------------------------------------------------------------------------
@@ -1177,14 +1177,8 @@ export default function QuickBillPage() {
             }}
           />
           <PrinterStatusPill />
-          {noTables ? (
-            <OpenTicketsMenu
-              orders={openTickets}
-              now={now}
-              disabled={busy}
-              onPick={(o) => router.push(`/pos/ticket/${o.id}`)}
-            />
-          ) : (
+          <OpenOrdersButton count={openCount.count} late={openCount.late} from="counter" />
+          {noTables ? null : (
             <Link className="btn btn-ghost" href="/pos/floor" onClick={() => savePosHome("floor")}>
               Floor
             </Link>

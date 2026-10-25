@@ -8,9 +8,9 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from apps.billing.line_discounts import LineDiscountType, line_discount_amount
 from apps.billing.models import Invoice, InvoiceLine
-from apps.billing.tax_engine import ZERO, LineInput, compute_bill, money
+from apps.billing.pricing import PricedBill, price_bill
+from apps.billing.tax_engine import money
 from apps.core import gst
 from apps.core.models import Tenant
 from apps.core.shop_profile import resolve_supplier
@@ -83,45 +83,41 @@ def tax_context(invoice: Invoice) -> dict:
     }
 
 
-def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amount: Decimal) -> Invoice:
-    """Recompute every line's item adjustment, packing charge, taxable value + GST split and
-    the invoice totals; save. ``discount_amount`` is the bill discount, already sized on Σ
-    line nets (``services.recalculate_invoice``). Packing (packing-charge.md) only when the
-    bill has ``packing_applied``; it is never part of the discount / service-charge bases."""
-    from apps.billing.packing import line_packing_amount
-
+def price_invoice(invoice: Invoice, lines: list) -> PricedBill:
+    """Price ``lines`` (bill order) as ``invoice`` — saved or not. No DB write, no lock; reads
+    only the bill's tenant / branch (``tax_context``). The shared path of every real
+    recalculation (``apply_tax``) and of the open-orders bill preview (quick-bill.md § Open
+    orders screen), so a preview equals the bill it would make."""
     ctx = tax_context(invoice)
-    lines = list(invoice.lines.all().order_by("created_at", "id"))
-    for ln in lines:
-        ln.line_subtotal = money(ln.quantity * ln.unit_price)
-        ln.discount_amount = line_discount_amount(
-            ln.discount_type, ln.discount_value, ln.line_subtotal
-        )
-        ln.packing_amount = line_packing_amount(
-            applied=invoice.packing_applied,
-            discount_type=ln.discount_type,
-            quantity=ln.quantity,
-            unit_charge=ln.packing_unit_charge,
-        )
-    bill = compute_bill(
-        lines=[
-            LineInput(
-                subtotal=ln.line_subtotal,
-                rate=ln.tax_rate,
-                discount=ln.discount_amount,
-                packing=ln.packing_amount,
-            )
-            for ln in lines
-        ],
-        discount_amount=discount_amount,
-        service_charge_amount=service_charge_amount,
+    priced = price_bill(
+        lines=lines,
+        discount_type=invoice.discount_type,
+        discount_value=invoice.discount_value or Decimal("0"),
+        service_charge_type=invoice.service_charge_type,
+        service_charge_value=invoice.service_charge_value or Decimal("0"),
+        packing_applied=invoice.packing_applied,
+        prices_include_tax=invoice.prices_include_tax,
         inter_state=ctx["inter_state"],
         collect_tax=not ctx["no_tax"],
         gst=ctx["gst"],
-        round_total=ctx["gst"],
-        prices_include_tax=invoice.prices_include_tax,
     )
-    for ln, lt in zip(lines, bill.lines):
+    priced.document_type = ctx["document_type"]
+    return priced
+
+
+def apply_tax(invoice: Invoice) -> Invoice:
+    """Recompute the bill discount / service charge (sized on Σ line nets), every line's item
+    adjustment, packing charge, taxable value + GST split and the invoice totals; save
+    (``price_invoice``). Packing (packing-charge.md) only when the bill has
+    ``packing_applied``; it is never part of the discount / service-charge bases."""
+    lines = list(invoice.lines.all().order_by("created_at", "id"))
+    priced = price_invoice(invoice, lines)
+    bill = priced.bill
+    for ln, pl in zip(lines, priced.lines):
+        lt = pl.tax
+        ln.line_subtotal = pl.line_subtotal
+        ln.discount_amount = pl.discount_amount
+        ln.packing_amount = pl.packing_amount
         ln.taxable_value = lt.taxable_value
         ln.cgst_rate = lt.cgst_rate
         ln.sgst_rate = lt.sgst_rate
@@ -135,23 +131,15 @@ def apply_tax(invoice: Invoice, *, discount_amount: Decimal, service_charge_amou
         InvoiceLine.objects.bulk_update(lines, LINE_TAX_FIELDS)
 
     invoice.subtotal = bill.subtotal
-    invoice.line_discount_amount = money(
-        sum(
-            (ln.discount_amount for ln in lines
-             if ln.discount_type in (LineDiscountType.PERCENT, LineDiscountType.FIXED)),
-            ZERO,
-        )
-    )
-    invoice.no_charge_amount = money(
-        sum((ln.discount_amount for ln in lines if ln.discount_type == LineDiscountType.NC), ZERO)
-    )
+    invoice.line_discount_amount = priced.line_discount_amount
+    invoice.no_charge_amount = priced.no_charge_amount
     invoice.discount_amount = bill.discount_amount
     invoice.service_charge_amount = bill.service_charge_amount
     invoice.packing_charge_amount = bill.packing_charge_amount
     invoice.tax_amount = bill.tax_amount
     invoice.round_off = bill.round_off
     invoice.total = bill.total
-    invoice.document_type = ctx["document_type"]
+    invoice.document_type = priced.document_type
     invoice.save(
         update_fields=[
             "subtotal",

@@ -1,9 +1,13 @@
 /**
- * Open tickets on Quick bill for a shop without tables (quick-bill.md § Open tickets and the
- * name menu): orders still open with **no bill yet** — Open as ticket, Fix on ticket after a
+ * Open orders (quick-bill.md § Open orders screen, which replaced § Open tickets' drop-down):
+ * orders still open with **no bill yet** — tables, Open as ticket, Fix on ticket after a
  * discard, takeaways started as a ticket. A printed bill waiting for payment is in Unpaid bills,
- * so it is left out here (nothing shows twice).
+ * so it is left out here (nothing shows twice). Same rule as the server's `GET /orders/open/`.
+ *
+ * The **Open orders N** button in Quick bill's and the Floor's top bars counts them from
+ * `GET /orders/?active=1` (`openOrdersCount`); the screen itself is `/pos/open`.
  */
+import { isLateBill } from "@/lib/pos/billAge";
 import type { Order } from "@/lib/pos/types";
 import { staffRefName } from "@/lib/staffRef";
 
@@ -44,4 +48,38 @@ export function openTicketTitle(order: Pick<Order, "token_label" | "token_number
 /** Who took it, for the row's second line ("Anu"), or null. */
 export function openTicketTakenBy(order: Pick<Order, "taken_by">): string | null {
   return staffRefName(order.taken_by);
+}
+
+/** Opened 30 min or more ago (Unpaid bills' rule); no `created_at` (older API) → not late. */
+export function isOpenOrderLate(order: Pick<Order, "created_at">, now: number): boolean {
+  return !!order.created_at && isLateBill(order.created_at, now);
+}
+
+export type OpenOrdersCount = { count: number; late: number };
+
+export const NO_OPEN_ORDERS: OpenOrdersCount = { count: 0, late: 0 };
+
+/** The button's numbers: open orders without a bill, and how many of them are late. */
+export function openOrdersCount(orders: readonly Order[], now: number): OpenOrdersCount {
+  const open = orders.filter((o) => !CLOSED.has(o.status) && orderHasNoBill(o));
+  return { count: open.length, late: open.filter((o) => isOpenOrderLate(o, now)).length };
+}
+
+/** Which page opened the Open orders screen (its Back goes there). */
+export type OpenOrdersFrom = "counter" | "floor";
+
+export function openOrdersHref(from: OpenOrdersFrom): string {
+  return `/pos/open?from=${from}`;
+}
+
+/**
+ * Back from `/pos/open`: the page in `?from=`, else where this device's POS opens
+ * (`posHomePath`'s answer, passed in as `home`).
+ */
+export function openOrdersBack(
+  from: string | null | undefined,
+  home: "/pos/counter" | "/pos/floor",
+): { href: "/pos/counter" | "/pos/floor"; label: string } {
+  const href = from === "counter" ? "/pos/counter" : from === "floor" ? "/pos/floor" : home;
+  return { href, label: href === "/pos/counter" ? "Back to Quick bill" : "Back to floor" };
 }

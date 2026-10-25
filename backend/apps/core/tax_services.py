@@ -125,12 +125,14 @@ def resolve_tax_rate(
     tenant: Tenant,
     menu_item=None,
     tax_rate: Decimal | None = None,
+    shop_rate: Decimal | None = None,
 ) -> Decimal:
     """
     Resolve combined GST % for an invoice line.
 
-    Explicit tax_rate wins; then item profile; then 18% when the shop is in
-    specified premises; then tenant default; else 5%.
+    Explicit tax_rate wins; then item profile; then the shop's rate (``shop_tax_rate``).
+    ``shop_rate``: that shop rate when the caller already looked it up — the open-orders
+    bill preview prices many lines with one lookup (quick-bill.md § Open orders screen).
     """
     if tax_rate is not None:
         return tax_rate
@@ -138,14 +140,21 @@ def resolve_tax_rate(
         profile = getattr(menu_item, "tax_profile", None)
         if profile is not None and profile.is_active:
             return profile.rate_percent
-        # Lazy FK if only id loaded
+        # Lazy FK if only id loaded. A loaded inactive profile needs no second look (the
+        # same row is still inactive), so prefetched items cost no query per line.
         profile_id = getattr(menu_item, "tax_profile_id", None)
-        if profile_id:
+        if profile_id and profile is None:
             p = TaxProfile.objects.for_tenant(tenant).filter(
                 pk=profile_id, is_active=True
             ).first()
             if p:
                 return p.rate_percent
+    return shop_rate if shop_rate is not None else shop_tax_rate(tenant)
+
+
+def shop_tax_rate(tenant: Tenant) -> Decimal:
+    """The rate of a line whose item has no active tax profile: 18% when the shop is in
+    specified premises; then the shop's default profile; else 5%."""
     if getattr(tenant, "tax_regime", "") == "specified_premises":
         # Restaurant service in specified premises is 18% (with ITC).
         return SPECIFIED_PREMISES_RATE

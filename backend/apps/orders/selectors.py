@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch
 
 from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
@@ -17,16 +17,46 @@ ORDERS_HISTORY_CAP = 200
 ACTIVE_ORDER_STATUSES = Order.ACTIVE_STATUSES
 
 
-def with_order_relations(qs):
+def with_order_relations(qs, *, lines=None):
     """Everything ``OrderSerializer`` reads, without N+1: table, merged-into number,
-    who took it (staff-sales.md), lines and linked tables (table-moves.md)."""
+    who took it (staff-sales.md), lines and linked tables (table-moves.md). ``lines``: a
+    line queryset to prefetch instead of the plain one (e.g. with their menu items)."""
     return qs.select_related("table", "merged_into", "taken_by").prefetch_related(
-        "lines",
+        Prefetch("lines", queryset=lines) if lines is not None else "lines",
         Prefetch(
             "table_links",
             queryset=OrderTable.objects.select_related("table").order_by("created_at"),
         ),
     )
+
+
+#: ``GET /orders/open/`` returns at most this many orders (quick-bill.md § Open orders screen).
+OPEN_ORDERS_CAP = 100
+
+
+def open_orders_without_bill(tenant: Tenant, *, branch: Branch | None = None) -> list[Order]:
+    """Open orders of ``branch`` (the request branch; ``None`` = every branch) with **no
+    bill yet**: status active (not billed / cancelled / merged), no ``Order.invoice`` and no
+    non-void line on a bill — the rule of web ``lib/pos/openTickets.ts``
+    ``openTicketsWithoutBill`` (a printed bill waiting for payment is in Unpaid bills, a
+    split-billed order is part billed). Newest first, at most ``OPEN_ORDERS_CAP``.
+
+    Loaded for ``OrderSerializer`` and the bill preview (lines with menu item, tax profile and
+    variant; the order's branch) in a fixed number of queries (quick-bill.md § Open orders
+    screen)."""
+    billed_line = (
+        OrderLine.objects.for_tenant(tenant)
+        .filter(order_id=OuterRef("pk"), invoice__isnull=False)
+        .exclude(status=OrderLine.Status.VOID)
+    )
+    lines = OrderLine.objects.select_related("menu_item__tax_profile", "variant")
+    qs = (
+        with_order_relations(Order.objects.for_tenant(tenant), lines=lines)
+        .select_related("branch")
+        .filter(status__in=ACTIVE_ORDER_STATUSES, invoice__isnull=True)
+        .filter(~Exists(billed_line))
+    )
+    return list(scope_to_branch(qs, branch).order_by("-created_at")[:OPEN_ORDERS_CAP])
 
 
 def list_orders(

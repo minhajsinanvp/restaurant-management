@@ -86,12 +86,15 @@ def payment_key(*, client_uuid: UUID | None, invoice_id) -> str:
     return f"qs:{client_uuid or invoice_id}"
 
 
-def _payment_parts(data: dict, *, due, invoice_id) -> list[tuple[str, object, str, str]]:
+def _payment_parts(
+    data: dict, *, due, invoice_id, key: str | None = None
+) -> list[tuple[str, object, str, str]]:
     """``(method, amount, reference, idempotency key)`` per payment: the one ``payment`` for the
-    whole due, or the split ``payments`` (the last takes the rest; key ``…:<method>``)."""
+    whole due, or the split ``payments`` (the last takes the rest; key ``…:<method>``).
+    ``key``: the payment key (default ``payment_key``: ``qs:…``)."""
     from apps.billing.services import split_payment_amounts
 
-    key = payment_key(client_uuid=data.get("client_uuid"), invoice_id=invoice_id)
+    key = key or payment_key(client_uuid=data.get("client_uuid"), invoice_id=invoice_id)
     if data.get("payments"):
         return [
             (method, amount, reference, f"{key}:{method}")
@@ -154,9 +157,11 @@ def _create_order(request, *, tenant: Tenant, data: dict) -> Order:
     return order
 
 
-def _pay_and_close(request, *, tenant: Tenant, invoice, data: dict):
+def pay_and_close(request, *, tenant: Tenant, invoice, data: dict, key: str | None = None):
     """Pay the full due (one method, or split parts) and close, mirroring
-    ``POST …/payments/`` + ``POST …/close/``."""
+    ``POST …/payments/`` + ``POST …/close/``. ``key``: the payment key (default
+    ``payment_key``; checkout passes ``checkout:<invoice id>``). Used by the quick sale and
+    the open-orders checkout (quick-bill.md § Open orders screen)."""
     from apps.billing.controls import audit_close, audit_payment
     from apps.billing.locking import IdempotencyConflict, InvoiceNotOpen
     from apps.billing.services import close_invoice, invoice_amount_due, record_payment
@@ -167,8 +172,8 @@ def _pay_and_close(request, *, tenant: Tenant, invoice, data: dict):
     try:
         due = invoice_amount_due(invoice)
         if due > 0:
-            for method, amount, reference, key in _payment_parts(
-                data, due=due, invoice_id=invoice.id
+            for method, amount, reference, part_key in _payment_parts(
+                data, due=due, invoice_id=invoice.id, key=key
             ):
                 paid = record_payment(
                     tenant=tenant,
@@ -176,7 +181,7 @@ def _pay_and_close(request, *, tenant: Tenant, invoice, data: dict):
                     method=method,
                     amount=amount,
                     reference=reference,
-                    idempotency_key=key,
+                    idempotency_key=part_key,
                     received_by=acting_staff(request),  # staff-sales.md
                 )
                 if not getattr(paid, "replayed", False):
@@ -190,6 +195,23 @@ def _pay_and_close(request, *, tenant: Tenant, invoice, data: dict):
     if not getattr(closed, "already_closed", False):
         audit_close(request, closed)
     return closed
+
+
+def check_expected_total(invoice, expected: Decimal | None) -> None:
+    """The total the cashier was shown must still be the bill total → else
+    ``TotalChanged`` (409 ``total_changed``; the caller's transaction rolls back)."""
+    if expected is not None and invoice.total != expected:
+        raise TotalChanged(invoice.total, expected)
+
+
+def print_pre_bill(*, tenant: Tenant, invoice, order: Order) -> None:
+    """Pre-bill of the open bill to the bill printer (when bill printing is on) and the
+    pre-bill marker with the total it shows (quick-bill.md § Printing when a bill is paid)."""
+    from apps.billing.services import mark_pre_bill_printed
+    from apps.printjobs.services import enqueue_pre_bill_if_enabled
+
+    if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
+        mark_pre_bill_printed(tenant=tenant, invoice=invoice)
 
 
 def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
@@ -240,9 +262,7 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
             discount_reason=discount["reason"],
         )
         invoice = billing_selectors.get_invoice(tenant, invoice.id)
-    expected = data.get("expected_total")
-    if expected is not None and invoice.total != expected:
-        raise TotalChanged(invoice.total, expected)
+    check_expected_total(invoice, data.get("expected_total"))
     if discount:
         from apps.billing.controls import guard_and_audit_pricing
 
@@ -253,15 +273,11 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
         )
 
     if action == BILL:
-        from apps.billing.services import mark_pre_bill_printed
-        from apps.printjobs.services import enqueue_pre_bill_if_enabled
-
-        if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
-            # quick-bill.md § Printing when a bill is paid: the guest holds this total.
-            mark_pre_bill_printed(tenant=tenant, invoice=invoice)
+        # quick-bill.md § Printing when a bill is paid: the guest holds this total.
+        print_pre_bill(tenant=tenant, invoice=invoice, order=order)
         return QuickSaleResult(order=order, invoice_id=invoice.id)
 
-    closed = _pay_and_close(request, tenant=tenant, invoice=invoice, data=data)
+    closed = pay_and_close(request, tenant=tenant, invoice=invoice, data=data)
     return QuickSaleResult(
         order=order,
         invoice_id=closed.id,

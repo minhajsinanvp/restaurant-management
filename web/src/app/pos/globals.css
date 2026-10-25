@@ -71,8 +71,8 @@ button {
   padding: 0.85rem 1.25rem;
   border-bottom: 1px solid rgba(243, 236, 218, 0.08);
   backdrop-filter: blur(10px);
-  /* The blur makes the bar its own layer; lift it so its drop-downs (Unpaid, Open tickets,
-     the name menu) open over the page, still under the sheets (z-index 40). */
+  /* The blur makes the bar its own layer; lift it so its drop-downs (Unpaid, the name menu)
+     open over the page, still under the sheets (z-index 40). */
   position: relative;
   z-index: 30;
 }
@@ -3610,29 +3610,280 @@ button {
   opacity: 0.7;
 }
 
-/* Open tickets (shop without tables): Unpaid's look in gold — an order not billed yet,
-   not money owed (quick-bill.md § Open tickets and the name menu). Late keeps Unpaid's red. */
-.btn.open-menu__btn:not(.has-late) {
+/* Open orders N (Quick bill and Floor top bars → /pos/open): Unpaid's look in gold — orders
+   not billed yet, not money owed (quick-bill.md § Open orders screen). Late keeps Unpaid's red. */
+.btn.open-orders-btn {
+  gap: 0.45rem;
+  white-space: nowrap;
   border-color: rgba(226, 190, 110, 0.85);
   background: rgba(184, 137, 42, 0.22);
 }
 
-.unpaid-strip__count.open-menu__count {
+.btn.open-orders-btn:hover {
+  background: rgba(184, 137, 42, 0.34);
+}
+
+.btn.open-orders-btn.has-late {
+  border-color: #f08a55;
+  background: rgba(196, 75, 22, 0.42);
+}
+
+.unpaid-strip__count.open-orders-btn__count {
   background: var(--reserved);
 }
 
-.unpaid-bill.open-ticket:not(.is-late) {
-  border-color: rgba(184, 137, 42, 0.55);
+@media (max-width: 480px) {
+  .topbar-actions > .open-orders-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 
-.unpaid-bill__due.open-ticket__items {
-  color: #7a5a14;
+/* ---- Open orders screen (/pos/open, quick-bill.md § Open orders screen) ---- */
+.main--open {
+  width: min(1440px, 100%);
 }
 
-.open-menu__hint {
-  margin: 0.45rem 0.15rem 0;
-  font-size: 0.8rem;
+.open-orders__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.open-orders__head h1 {
+  margin: 0;
+  font-family: var(--font-display), sans-serif;
+  letter-spacing: 0.04em;
+}
+
+.open-orders__count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.open-orders__hint {
+  margin: 0.35rem 0 1rem;
+}
+
+.open-orders__note:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.open-orders__note.is-info {
+  background: #fbeedd;
+  border-left-color: var(--reserved);
+}
+
+.open-orders__stale {
+  margin: 0 0 0.85rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 3px;
+  background: rgba(184, 137, 42, 0.22);
+  border: 1px solid rgba(226, 190, 110, 0.6);
+  font-size: 0.92rem;
+}
+
+.error .btn.open-orders__retry {
+  margin-left: 0.35rem;
+  color: #8b1e0e;
+  border-color: rgba(139, 30, 14, 0.4);
+}
+
+.open-orders__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 34rem;
+}
+
+.open-orders__empty p {
+  margin: 0;
+}
+
+.open-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
+  gap: 0.85rem;
+}
+
+.open-orders > li {
+  display: flex;
+  min-width: 0;
+}
+
+.open-order {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border-top: 4px solid var(--reserved);
+}
+
+.open-order.is-late {
+  border-top-color: var(--chili);
+}
+
+/* Title + items: one tap target, the title link stretched over it (one tab stop). */
+.open-order__open {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-height: var(--tap);
+  border-radius: 3px;
+}
+
+.open-order__open:hover {
+  background: rgba(18, 20, 15, 0.04);
+}
+
+.open-order__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+}
+
+.open-order__title {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+
+.open-order__title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+}
+
+.open-order__title:focus-visible {
+  outline: none;
+}
+
+.open-order__title:focus-visible::after {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.open-order__open:hover .open-order__title {
+  text-decoration: underline;
+}
+
+.open-order__age {
+  font-size: 0.82rem;
   color: #5c5f56;
+  white-space: nowrap;
+}
+
+.open-order.is-late .open-order__age {
+  color: var(--chili-deep);
+  font-weight: 700;
+}
+
+.open-order__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.open-order__items li {
+  display: flex;
+  gap: 0.4rem;
+  line-height: 1.3;
+}
+
+.open-order__qty {
+  flex-shrink: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.open-order__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.open-order__name small {
+  display: block;
+  font-size: 0.78rem;
+  color: #5c5f56;
+}
+
+.open-order__items .open-order__more,
+.open-order__none {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #5c5f56;
+}
+
+.open-order__total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: auto 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--line);
+}
+
+.open-order__total strong {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.open-order__notice {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: 3px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.open-order__notice.is-changed {
+  background: #fbeedd;
+  color: #6b4e10;
+  border-left: 3px solid var(--reserved);
+}
+
+.open-order__notice.is-error {
+  background: #f8d7cb;
+  color: #8b1e0e;
+}
+
+.open-order__pay {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.open-order__pay .btn {
+  min-width: 0;
+  padding: 0.5rem 0.4rem;
+}
+
+.open-order__pay .open-order__later {
+  grid-column: 1 / -1;
+}
+
+.open-order__offline {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--chili-deep);
 }
 
 /* Name menu in the top bar: Clock in / out · Admin · Account · Sign out. */
