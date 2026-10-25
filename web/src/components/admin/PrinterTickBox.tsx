@@ -11,17 +11,32 @@ type Props = {
   note?: ReactNode;
   checked: boolean;
   disabled?: boolean;
+  /**
+   * `row` (default): full-row checkbox with the hint under the title (KOT sections).
+   * `chip`: a pill (Superadmin printer cards, like the print app); the hint and note stay the
+   * checkbox's description for screen readers and show as the tooltip.
+   */
+  variant?: "row" | "chip";
   onChange: (checked: boolean) => void;
 };
 
 /**
- * A full-row checkbox (≥ 44px tap target) for the printer map and KOT sections: the title is
- * the accessible name, the hint (and note) its description.
+ * A checkbox with a ≥ 44px tap target for the printer map and KOT sections: the title is the
+ * accessible name, the hint (and note) its description.
  */
-export function PrinterTickBox({ id, title, hint, note, checked, disabled, onChange }: Props) {
+export function PrinterTickBox({ id, title, hint, note, checked, disabled, variant = "row", onChange }: Props) {
   const described = [hint ? `${id}-hint` : "", note ? `${id}-note` : ""].filter(Boolean).join(" ");
+  const chip = variant === "chip";
+  const textClass = chip ? "printer-map-sr" : undefined;
   return (
-    <label className={`printer-map-tick${disabled ? " is-disabled" : ""}`}>
+    <label
+      className={[
+        chip ? "printer-map-tick printer-map-chip-tick" : "printer-map-tick",
+        checked ? "is-on" : "",
+        disabled ? "is-disabled" : "",
+      ].filter(Boolean).join(" ")}
+      title={chip && typeof hint === "string" ? hint : undefined}
+    >
       <input
         id={id}
         type="checkbox"
@@ -36,12 +51,12 @@ export function PrinterTickBox({ id, title, hint, note, checked, disabled, onCha
           {title}
         </span>
         {hint ? (
-          <span id={`${id}-hint`} className="printer-map-tick-hint">
+          <span id={`${id}-hint`} className={textClass || "printer-map-tick-hint"}>
             {hint}
           </span>
         ) : null}
         {note ? (
-          <span id={`${id}-note`} className="printer-map-tick-note">
+          <span id={`${id}-note`} className={textClass || "printer-map-tick-note"}>
             {note}
           </span>
         ) : null}

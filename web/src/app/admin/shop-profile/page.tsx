@@ -13,7 +13,6 @@ import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { isManagerRole } from "@/lib/roles";
 import {
   MISSING_LABELS,
-  PAID_BILL_PRINT_CHOICES,
   fieldErrorsFrom,
   fssaiError,
   gstinError,
@@ -21,7 +20,6 @@ import {
   pincodeError,
   unregisteredGstinError,
   upiVpaError,
-  type PaidBillPrint,
   type ShopProfileField,
   type ShopSettings,
 } from "@/lib/shopProfile";
@@ -69,10 +67,6 @@ export default function ShopProfilePage() {
   const [packingBusy, setPackingBusy] = useState(false);
   const [packingNote, setPackingNote] = useState<string | null>(null);
   const [packingError, setPackingError] = useState<string | null>(null);
-  // "Bill printing" choice (quick-bill.md § Printing when a bill is paid), saves on its own.
-  const [preBillBusy, setPreBillBusy] = useState(false);
-  const [preBillNote, setPreBillNote] = useState<string | null>(null);
-  const [preBillError, setPreBillError] = useState<string | null>(null);
   const canEdit = isManagerRole(session.user?.role);
 
   const load = useCallback(async () => {
@@ -198,26 +192,6 @@ export default function ShopProfilePage() {
       setPackingError(err instanceof ApiError ? err.message : "Could not save — check your connection");
     } finally {
       setPackingBusy(false);
-    }
-  }
-
-  async function savePaidBillPrint(next: PaidBillPrint) {
-    if (!settings || preBillBusy || settings.paid_bill_print === next) return;
-    setPreBillBusy(true);
-    setPreBillError(null);
-    setPreBillNote(null);
-    try {
-      const data = await api<ShopSettings>("/tenant/settings/", {
-        method: "PATCH",
-        body: { paid_bill_print: next },
-      });
-      // Only this choice: unsaved edits in the profile form above stay as typed.
-      setSettings((prev) => (prev ? { ...prev, paid_bill_print: data.paid_bill_print } : data));
-      setPreBillNote("Saved — applies to the next bill paid.");
-    } catch (err) {
-      setPreBillError(err instanceof ApiError ? err.message : "Could not save — check your connection");
-    } finally {
-      setPreBillBusy(false);
     }
   }
 
@@ -467,39 +441,7 @@ export default function ShopProfilePage() {
         </section>
       ) : null}
 
-      {/* Printing when a bill is paid (quick-bill.md); hidden on an older API without the setting. */}
-      {settings?.paid_bill_print ? (
-        <section className="panel sp-packing" aria-labelledby="sp-prebill-title">
-          <h2 id="sp-prebill-title">Bill printing</h2>
-          <fieldset className="sp-regimes" disabled={!canEdit || preBillBusy}>
-            <legend>When a bill is paid</legend>
-            {PAID_BILL_PRINT_CHOICES.map((c) => (
-              <label key={c.value} className={`sp-regime${settings.paid_bill_print === c.value ? " is-on" : ""}`}>
-                <input
-                  type="radio"
-                  name="paid_bill_print"
-                  value={c.value}
-                  checked={settings.paid_bill_print === c.value}
-                  onChange={() => void savePaidBillPrint(c.value)}
-                />
-                <span>
-                  <strong>{c.label}</strong>
-                  <span className="sp-hint">{c.help}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          {preBillError ? (
-            <p className="sp-error" role="alert">
-              {preBillError}
-            </p>
-          ) : preBillNote ? (
-            <p className="sp-hint" role="status">
-              {preBillNote}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
+      {/* "Bill printing" moved to Admin → Printer (BillPrintingPanel) on 2026-10-25. */}
 
       {/* Manager PIN (manager-approval.md § Shop setting); hidden on an older API without it. */}
       {settings && typeof settings.manager_pin_required === "boolean" ? (

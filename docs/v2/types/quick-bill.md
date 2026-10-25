@@ -280,7 +280,7 @@ deleted items left out. A fixed number of queries.
 Shop setting `Tenant.paid_bill_print: "always" | "skip_after_pre_bill" | "on_request"` — default
 **"always"** (`db_default`); `GET` / `PATCH /tenant/settings/` (owner/manager,
 `Cap.SHOP_SETTINGS_WRITE`), audited `tenant.settings.update`. PATCH any other value → 400
-`validation_error` `details.paid_bill_print`. Admin → Shop profile → **Bill printing**, three choices:
+`validation_error` `details.paid_bill_print`. Admin → **Printer** → **Bill printing** (moved from Shop profile on 2026-10-25), three choices:
 
 - **"always"** — "Print every time a bill is paid" (as before): closing a bill prints it.
 - **"skip_after_pre_bill"** — "Don't print again if the guest has the pre-bill": closing skips

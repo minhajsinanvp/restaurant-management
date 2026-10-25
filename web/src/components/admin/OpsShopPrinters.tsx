@@ -28,8 +28,11 @@ import {
   parsePrintTimeout,
   printerMapDirty,
   printerMapDraft,
+  printerConnectionLabel,
+  printerDisplayName,
+  printerGroups,
   printerMapPutBody,
-  printerTransportLabel,
+  printerOsLabel,
   sectionTickKey,
   setPrinterBranch,
   setPrinterDrawerPin,
@@ -279,10 +282,12 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
               : `Printers · ${online} live${rows.length > online ? ` · ${rows.length - online} offline` : ""}`}
           </h2>
           <p className="muted">
-            Tick what each printer prints. Bills, KOT and each KOT section go to one printer
-            {multiBranch ? " per branch" : ""}: ticking one here takes it off the other printer.
-            The shop owner sees this on Admin → Printer but cannot change it. Live status
-            refreshes every 15 s.
+            Tick what each printer prints: <strong>Bills</strong> (also credit notes and the
+            day-close Z report), <strong>Cash drawer</strong> (with Bills),{" "}
+            <strong>KOT</strong> (kitchen tickets) and each <strong>KOT section</strong>. Each goes
+            to one printer{multiBranch ? " per branch" : ""}: ticking it here takes it off the
+            other printer. Printers are grouped by the computer they are on. The shop owner and
+            the print app see this but cannot change it. Live status refreshes every 15 s.
           </p>
         </div>
         {loadError ? (
@@ -327,25 +332,40 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
             description="Give the shop its print token (Superadmin → Printer) and start the MeelMate print app on the counter computer. It shows up here by itself."
           />
         ) : (
-          <ul className="printer-map-list">
-            {rows.map((row) => (
-              <PrinterCard
-                key={row.id}
-                row={row}
-                ticks={draftTicks(draft, row)}
-                map={map}
-                multiBranch={multiBranch}
-                disabled={locked}
-                deleting={deleting === row.id}
-                notes={moveNotes}
-                onTick={(key, on, what) => tick(row, key, on, what)}
-                onPin={(pin) => changePin(row, pin)}
-                onPaper={(paper) => changePaper(row, paper)}
-                onBranch={(branchId) => changeBranch(row, branchId)}
-                onDelete={() => void remove(row)}
-              />
+          <div className="printer-map-groups">
+            {printerGroups(rows).map((group) => (
+              <div key={group.key || "all"} className="printer-map-group">
+                {group.title ? (
+                  <p className="printer-map-group-title">
+                    {group.title}
+                    <span className="muted">
+                      {" "}
+                      · {group.rows.length} printer{group.rows.length === 1 ? "" : "s"}
+                    </span>
+                  </p>
+                ) : null}
+                <ul className="printer-map-list" aria-label={group.title || "Printers"}>
+                  {group.rows.map((row) => (
+                    <PrinterCard
+                      key={row.id}
+                      row={row}
+                      ticks={draftTicks(draft, row)}
+                      map={map}
+                      multiBranch={multiBranch}
+                      disabled={locked}
+                      deleting={deleting === row.id}
+                      notes={moveNotes}
+                      onTick={(key, on, what) => tick(row, key, on, what)}
+                      onPin={(pin) => changePin(row, pin)}
+                      onPaper={(paper) => changePaper(row, paper)}
+                      onBranch={(branchId) => changeBranch(row, branchId)}
+                      onDelete={() => void remove(row)}
+                    />
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
         {map ? (
           <>
@@ -480,8 +500,21 @@ function PrinterCard({
   const sectionIds = new Set(sections.map((s) => s.id));
   const printsNothing =
     !ticks.bills && !ticks.kot && !ticks.section_ids.some((s) => sectionIds.has(s));
-  const connection = [printerTransportLabel(row.transport), row.device_label].filter(Boolean).join(" · ");
+  const name = printerDisplayName(row);
+  const printerName = typeof row.meta?.printer_name === "string" ? row.meta.printer_name.trim() : "";
+  const connection = [
+    printerConnectionLabel(row.transport),
+    printerName && printerName !== name ? printerName : "",
+  ].filter(Boolean).join(" · ");
+  const tone = !row.is_online ? "off" : printerOk ? "live" : "warn";
   const note = (key: string) => notes[`${row.id}:${key}`];
+  const moved = [
+    ["Bills", note("bills")],
+    ["KOT", note("kot")],
+    ...sections.map((sec) => [`KOT: ${sec.name}`, note(sectionTickKey(sec.id))]),
+  ]
+    .filter(([, text]) => text)
+    .map(([what, text]) => `${what}: ${text}`);
   const paperUnsaved = (ticks.paper_mm ?? null) !== (row.paper_mm ?? null);
   const browserBills = ticks.bills && ticks.paper_mm != null;
   // Any app version can be set: an older app keeps its own paper until it is updated, but
@@ -499,10 +532,11 @@ function PrinterCard({
     <li className="printer-map-card" aria-labelledby={`${id}-name`}>
       <div className="printer-map-card-head">
         <h3 id={`${id}-name`} className="printer-map-name">
-          <span className="printer-map-dot" data-live={row.is_online} aria-hidden="true">
+          <span className="printer-map-dot" data-live={row.is_online} data-tone={tone} aria-hidden="true">
             {row.is_online ? "●" : "○"}
           </span>
-          {row.agent_id}
+          {name}
+          {name !== row.agent_id ? <span className="printer-map-agent">{row.agent_id}</span> : null}
         </h3>
         <span className="printer-map-card-side">
           <span className="admin-status" data-status={row.is_online ? undefined : "off"}>
@@ -528,7 +562,7 @@ function PrinterCard({
       ) : null}
       <span className="muted printer-map-meta">
         Last seen {seen ? formatDateTime(seen, "never") : "never"}
-        {row.os_name ? ` · ${row.os_name}` : ""}
+        {row.os_name ? ` · ${printerOsLabel(row.os_name)}` : ""}
         {row.agent_version ? ` · v${row.agent_version}` : ""}
       </span>
       {row.mode === "default" ? (
@@ -563,29 +597,72 @@ function PrinterCard({
           ) : null}
         </div>
       ) : null}
-      <fieldset className="printer-map-ticks">
-        <legend className="printer-map-sr">What {row.agent_id} prints</legend>
-        <PrinterTickBox
-          id={`${id}-bills`}
-          title="Bills"
-          hint="Also credit notes and the day-close Z report."
-          note={note("bills")}
-          checked={ticks.bills}
-          disabled={locked}
-          onChange={(on) => onTick("bills", on, "Bills")}
-        />
-        <PrinterTickBox
-          id={`${id}-drawer`}
-          title="Cash drawer"
-          hint={
-            ticks.bills
-              ? "Opens the cash drawer plugged into this printer on cash payments."
-              : "Tick Bills first: the drawer opens from the bills printer."
-          }
-          checked={ticks.bills && ticks.cash_drawer}
-          disabled={locked || !ticks.bills}
-          onChange={(on) => onTick("cash_drawer", on, "Cash drawer")}
-        />
+      <fieldset className="printer-map-ticks printer-map-chip-set">
+        <legend className="printer-map-chip-legend">
+          Prints<span className="printer-map-sr"> on {name}</span>
+        </legend>
+        <div className="printer-map-chip-row">
+          <PrinterTickBox
+            variant="chip"
+            id={`${id}-bills`}
+            title="Bills"
+            hint="Also credit notes and the day-close Z report."
+            note={note("bills")}
+            checked={ticks.bills}
+            disabled={locked}
+            onChange={(on) => onTick("bills", on, "Bills")}
+          />
+          <PrinterTickBox
+            variant="chip"
+            id={`${id}-drawer`}
+            title="Cash drawer"
+            hint={
+              ticks.bills
+                ? "Opens the cash drawer plugged into this printer on cash payments."
+                : "Tick Bills first: the drawer opens from the bills printer."
+            }
+            checked={ticks.bills && ticks.cash_drawer}
+            disabled={locked || !ticks.bills}
+            onChange={(on) => onTick("cash_drawer", on, "Cash drawer")}
+          />
+          <PrinterTickBox
+            variant="chip"
+            id={`${id}-kot`}
+            title="KOT"
+            hint={
+              sections.length
+                ? "Kitchen tickets for all items not in a KOT section."
+                : "Kitchen tickets for every item. Also add-ons, cancellations and table moves."
+            }
+            note={note("kot")}
+            checked={ticks.kot}
+            disabled={locked}
+            onChange={(on) => onTick("kot", on, "KOT")}
+          />
+          {sections.map((s) => {
+            const key = sectionTickKey(s.id);
+            const cats = s.category_ids.map((c) => categoryName.get(c)).filter(Boolean).join(", ");
+            return (
+              <PrinterTickBox
+                variant="chip"
+                key={s.id}
+                id={`${id}-section-${s.id}`}
+                title={`KOT: ${s.name}`}
+                hint={cats ? `Only ${cats}.` : "No categories yet: add some under KOT sections below."}
+                note={note(key)}
+                checked={ticks.section_ids.includes(s.id)}
+                disabled={locked}
+                onChange={(on) => onTick(key, on, `KOT: ${s.name}`)}
+              />
+            );
+          })}
+        </div>
+        {moved.length ? (
+          // Screen readers hear these as each chip's description; this line is for the eye.
+          <p className="printer-map-tick-note printer-map-moved" aria-hidden="true">
+            {moved.join(" · ")}
+          </p>
+        ) : null}
         {ticks.bills && ticks.cash_drawer ? (
           <div className="printer-map-subfield">
             <label htmlFor={`${id}-pin`}>Drawer pin</label>
@@ -600,35 +677,6 @@ function PrinterCard({
             </select>
           </div>
         ) : null}
-        <PrinterTickBox
-          id={`${id}-kot`}
-          title="KOT"
-          hint={
-            sections.length
-              ? "Kitchen tickets for all items not in a KOT section below."
-              : "Kitchen tickets for every item. Also add-ons, cancellations and table moves."
-          }
-          note={note("kot")}
-          checked={ticks.kot}
-          disabled={locked}
-          onChange={(on) => onTick("kot", on, "KOT")}
-        />
-        {sections.map((s) => {
-          const key = sectionTickKey(s.id);
-          const cats = s.category_ids.map((c) => categoryName.get(c)).filter(Boolean).join(", ");
-          return (
-            <PrinterTickBox
-              key={s.id}
-              id={`${id}-section-${s.id}`}
-              title={`KOT: ${s.name}`}
-              hint={cats ? `Only ${cats}.` : "No categories yet: add some under KOT sections below."}
-              note={note(key)}
-              checked={ticks.section_ids.includes(s.id)}
-              disabled={locked}
-              onChange={(on) => onTick(key, on, `KOT: ${s.name}`)}
-            />
-          );
-        })}
       </fieldset>
       <div className="field printer-map-branch printer-map-paper">
         <label htmlFor={`${id}-paper`}>Paper</label>

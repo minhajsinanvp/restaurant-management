@@ -550,16 +550,26 @@ nothing else → 400 "No fields to update").
 
 ### UI
 
-- **Superadmin → shop → Printers:** a card per printer (live dot, transport, printer status, last
-  seen, version) with ticks: Bills (also credit notes and Z report) · Cash drawer (needs Bills;
-  kick pin) · KOT (all other items) · one tick per KOT section of its branch. Branch picker only
-  when the shop has more than one branch. `mode: "default"` cards say "Not set up yet: prints
-  everything no other printer is set for". Apps below 0.4.0: ticks disabled + update warning.
-  Delete on offline cards. One **Save** for the whole map. Below: KOT sections (name + categories;
-  add / edit / delete), slip timeout, Copies per print.
-- **Admin → Printer:** printers with ● Live / ○ Offline, printer problem, "Prints: Bills, Cash
-  drawer, KOT, KOT: Bar" / "Nothing" / "Everything (not set up yet)", copies line, "Printer setup is
-  managed by MeelMate support.", then Failed / Completed slips with Retry. No edit controls.
+- **Superadmin → shop → Printers** (cards like the print app, 2026-10-25): printers **grouped by
+  computer** (heartbeat `meta.computer`, print app ≥ 1.0.0: "Dev-Mac · Mac · MeelMate Print 1.0.0 ·
+  3 printers"; apps without it last under "Older print apps"; no group titles when no printer
+  says its computer). A card per printer: dot (green live, amber live but printer not ready, grey
+  offline), the **name the shop gave it in the app** (`device_label`; old generic labels such as
+  `foodchow-auto` / `usb-printer` / `host:port` fall back to the agent_id) + agent_id in small
+  text, connection ("LAN · 127.0.0.1:9101", "Mac printer", "Bluetooth"), printer status, last seen,
+  OS (Mac / Windows), version. **Prints** ticks are chips (still checkboxes for keyboards and
+  screen readers; the hint is the chip's description and tooltip): Bills (also credit notes and
+  Z report) · Cash drawer (needs Bills; kick pin under the chips) · KOT · one chip per KOT section
+  of its branch. "Moved from Counter printer" (the other printer's name) under the chips when a
+  tick moves. Branch picker only when the shop has more than one branch. `mode: "default"` cards
+  say "Not set up yet: …". Apps below 0.4.0: ticks disabled + update warning. Delete on offline
+  cards. One **Save** for the whole map. Below: KOT sections, slip timeout, Copies per print.
+- **Admin → Printer:** printers by name (agent_id small) with ● Live / ○ Offline, printer problem,
+  "Prints: Bills, Cash drawer, KOT, KOT: Bar" / "Nothing" / "Everything (not set up yet)", copies
+  line, "Printer setup is managed by MeelMate support.", then **Bill printing** (moved from Shop
+  profile 2026-10-25: print every time a bill is paid / not again after a pre-bill / only when
+  asked; owner and manager change it, others see it; quick-bill.md), then Failed / Completed
+  slips with Retry. No printer edit controls.
 - **Admin → Menu → Categories:** the KOT station picker is removed.
 
 ## API

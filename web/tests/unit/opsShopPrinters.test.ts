@@ -451,3 +451,49 @@ describe("OpsShopPrinters (superadmin printer map)", () => {
     expect((document.getElementById("ops-receipt-paper") as HTMLSelectElement).value).toBe("58");
   });
 });
+
+describe("OpsShopPrinters cards like the print app (2026-10-25)", () => {
+  it("groups printers by computer, names them as the app does, and shows ticks as chips", async () => {
+    const map = printerMap({
+      printers: [
+        printer({
+          id: "p1", agent_id: "lab-mac", device_label: "Counter printer", transport: "network", os_name: "darwin",
+          agent_version: "1.0.0", bills: true, cash_drawer: true,
+          meta: { computer: "Dev-Mac", printer_id: "counter", printer_name: "127.0.0.1:9101" },
+        }),
+        printer({
+          id: "p2", agent_id: "lab-mac-kitchen", device_label: "Kitchen printer", transport: "cups", os_name: "darwin",
+          agent_version: "1.0.0", kot: true, printer_online: false, printer_status: "offline", printer_error: "Mac printer XP_80C is paused",
+          meta: { computer: "Dev-Mac", printer_id: "kitchen" },
+        }),
+        printer({ id: "p3", agent_id: "food-chow", device_label: "foodchow-bt", transport: "bluetooth", agent_version: "0.7.0" }),
+      ],
+    });
+    mockFetch((call) => (call.url.endsWith("/printer-map/") ? json(200, { ok: true, data: map }) : null));
+    mounted = mount(OpsShopPrinters, { shop, busy: false, onTurnOnPrinters: vi.fn() });
+    await settle();
+
+    const titles = [...document.querySelectorAll(".printer-map-group-title")].map((t) => t.textContent);
+    expect(titles).toEqual(["Dev-Mac · Mac · MeelMate Print 1.0.0 · 2 printers", "Older print apps · 1 printer"]);
+    const counter = card("lab-mac");
+    expect(counter.querySelector("h3")?.textContent).toBe("●Counter printerlab-mac");
+    expect(counter.textContent).toContain("LAN · 127.0.0.1:9101");
+    const kitchen = card("lab-mac-kitchen");
+    expect(kitchen.textContent).toContain("Mac printer");
+    expect(kitchen.textContent).toContain("Mac printer XP_80C is paused");
+    expect(kitchen.querySelector(".printer-map-dot")?.getAttribute("data-tone")).toBe("warn");
+    // An old generic label is not a name: the card shows the agent_id.
+    expect(card("food-chow").querySelector("h3")?.textContent).toBe("●food-chow");
+
+    const bills = tickBox(counter, "Bills");
+    expect(bills.closest("label")?.className).toContain("printer-map-chip-tick");
+    expect(bills.closest("label")?.className).toContain("is-on");
+    expect(bills.closest("label")?.getAttribute("title")).toBe("Also credit notes and the day-close Z report.");
+    expect(tickBox(kitchen, "Bills").closest("label")?.className).not.toContain("is-on");
+    expect(tickBox(kitchen, "Cash drawer").disabled).toBe(true);
+
+    click(tickBox(kitchen, "Bills"));
+    await flush();
+    expect(kitchen.querySelector(".printer-map-moved")?.textContent).toBe("Bills: Moved from Counter printer");
+  });
+});

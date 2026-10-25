@@ -23,8 +23,8 @@ tested, pushed and merged to staging before the next.
 | **Mac drop 1** | Shared `core/` folder, `printers:` config, one agent child per printer (`Fleet`), old config moves by itself, pretend LAN printer for tests (= Phase 0 below) | Mac | ✅ 2026-10-25, agent 0.10.0 |
 | **Mac drop 2** | Menu bar: one line per printer + worst-printer icon; **Printers window** (Connect · Printers cards · Add printer: find USB / Bluetooth / WiFi-Ethernet → test page → name → save · Replace printer · per-printer settings: paper, QR, cutter); "Prints:" shown **read-only** from the server (heartbeat sends the same text as Superadmin); warnings (2 catch-all printers, removing a printer that still prints something). Cash drawer is not an app setting: Superadmin's tick routes it | Mac | ✅ 2026-10-25, agent 0.11.0 |
 | **Mac drop 3** | "Mac printer" connection (System Settings printers, raw, waits until really printed), `MeelMate-Print-1.0.0.dmg`, guides; the user's own Mac upgraded 0.7.0 → 1.0.0 (settings moved, same `agent_id`, test page printed on the Food Chow over Bluetooth). Still to test when a second printer is on the desk: separate bills / KOTs on two real printers, printer off, restart | Mac | ✅ 2026-10-25, agent 1.0.0 |
-| **Web drop 4** | Superadmin → shop → Printers as cards grouped by computer (status, connection, paper, Prints chips you can change). Shop Admin → Printer stays as it is, plus the **Bill printing** choice moved there from Shop profile | Mac (web) | next |
-| **Windows** | Phases 1–3 below, on the Windows PC | Windows | |
+| **Web drop 4** | Superadmin → shop → Printers as cards grouped by computer (status, connection, paper, Prints chips you can change). Shop Admin → Printer stays as it is, plus the **Bill printing** choice moved there from Shop profile | Mac (web) | ✅ 2026-10-25 |
+| **Windows** | Phases 1–3 below, on the Windows PC | Windows | next |
 | **Waiter app** | Print bill / pre-bill button; bills paid on the phone that never print when the shop prints "only when asked" (meelmate-app repo) | after the print apps | |
 
 **Decided 2026-10-25:** what each printer prints is set **only in Superadmin → shop → Printers**.

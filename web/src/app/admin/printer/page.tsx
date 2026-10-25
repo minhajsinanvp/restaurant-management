@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { BillPrintingPanel } from "@/components/admin/BillPrintingPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { isManagerRole } from "@/lib/roles";
 import {
   agentPrinterOnline,
   agentPrinterStatusText,
@@ -17,10 +19,11 @@ import {
   copiesAgentWarning,
   copiesSummary,
   modifierAgentWarning,
-  printJobLabel,
   type PrintAgent,
   type PrintJobRow,
   type PrintSettings,
+  printerDisplayName,
+  printJobLabel,
 } from "@/lib/printing";
 import { usePolling } from "@/lib/ui/usePolling";
 
@@ -185,7 +188,10 @@ export default function PrinterPage() {
                       <span className="printer-map-dot" data-live={a.is_online} aria-hidden="true">
                         {a.is_online ? "●" : "○"}
                       </span>
-                      {a.agent_id}
+                      {printerDisplayName(a)}
+                      {printerDisplayName(a) !== a.agent_id ? (
+                        <span className="printer-map-agent">{a.agent_id}</span>
+                      ) : null}
                     </strong>
                     <span className="admin-status" data-status={a.is_online ? undefined : "off"}>
                       {a.is_online ? "Live" : "Offline"}
@@ -215,6 +221,8 @@ export default function PrinterPage() {
           Printer setup is managed by MeelMate support.
         </p>
       </section>
+
+      <BillPrintingPanel canEdit={isManagerRole(session.user?.role)} />
 
       <section className="panel" style={{ marginTop: "1rem" }} aria-labelledby="slips-head">
         <h2 id="slips-head" style={{ marginTop: 0 }}>

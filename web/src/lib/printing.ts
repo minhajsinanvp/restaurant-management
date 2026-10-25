@@ -518,6 +518,75 @@ export function printerTransportLabel(transport: string | null | undefined): str
   return TRANSPORT_LABELS[t.toLowerCase()] || t;
 }
 
+const TRANSPORT_LABELS_EXTRA: Record<string, string> = { cups: "Mac printer", windows: "Windows printer" };
+
+/** "usb" → "USB", "cups" → "Mac printer" (print app 1.0.0); unknown values as sent. */
+export function printerConnectionLabel(transport: string | null | undefined): string {
+  const t = (transport || "").trim().toLowerCase();
+  return TRANSPORT_LABELS_EXTRA[t] || printerTransportLabel(transport);
+}
+
+/** Labels older print apps sent as device_label: not names a person chose. */
+const GENERIC_DEVICE_LABELS = new Set([
+  "", "escpos", "foodchow-auto", "foodchow-usb", "foodchow-bt", "foodchow-wifi",
+  "usb-printer", "bluetooth-printer", "test",
+]);
+
+/**
+ * The printer's name on a card: what the shop called it in the print app (1.0.0 sends it as
+ * device_label, e.g. "Kitchen printer"), else its agent_id.
+ */
+export function printerDisplayName(row: Pick<PrintAgent, "agent_id" | "device_label">): string {
+  const label = (row.device_label || "").trim();
+  if (GENERIC_DEVICE_LABELS.has(label.toLowerCase()) || /^[\d.]+:\d+$/.test(label)) return row.agent_id;
+  return label;
+}
+
+/** The computer a printer is on (print app ≥ 1.0.0 heartbeat `meta.computer`), else null. */
+export function printerComputer(row: Pick<PrintAgent, "meta">): string | null {
+  const computer = row.meta?.computer;
+  return typeof computer === "string" && computer.trim() ? computer.trim() : null;
+}
+
+const OS_LABELS: Record<string, string> = { darwin: "Mac", windows: "Windows", linux: "Linux" };
+
+/** Heartbeat os_name → "Mac" / "Windows" / "Linux" (anything else as sent). */
+export function printerOsLabel(os: string | null | undefined): string {
+  return OS_LABELS[(os || "").toLowerCase()] || os || "";
+}
+
+export type PrinterGroup<T> = { key: string; title: string; rows: T[] };
+
+/**
+ * Superadmin → Printers: printers grouped by the computer they are on, in list order. Printers
+ * from apps older than 1.0.0 (no computer) go last under "Older print apps". When no printer
+ * says its computer there is one untitled group (the flat list as before).
+ */
+export function printerGroups<T extends Pick<PrintAgent, "meta" | "os_name" | "agent_version">>(
+  rows: T[],
+): PrinterGroup<T>[] {
+  if (!rows.some((r) => printerComputer(r))) return [{ key: "", title: "", rows }];
+  const groups: PrinterGroup<T>[] = [];
+  const older: T[] = [];
+  for (const row of rows) {
+    const computer = printerComputer(row);
+    if (!computer) {
+      older.push(row);
+      continue;
+    }
+    let group = groups.find((g) => g.key === computer);
+    if (!group) {
+      const os = printerOsLabel(row.os_name);
+      const app = row.agent_version ? `MeelMate Print ${row.agent_version}` : "";
+      group = { key: computer, title: [computer, os, app].filter(Boolean).join(" · "), rows: [] };
+      groups.push(group);
+    }
+    group.rows.push(row);
+  }
+  if (older.length) groups.push({ key: "~older", title: "Older print apps", rows: older });
+  return groups;
+}
+
 export type PrinterMapBranch = { id: string; name: string; is_default: boolean };
 
 /** Active category; `print_station` = the code of the KOT section it is in, or "". */
@@ -727,7 +796,7 @@ function claim(
     }
     if (lost) {
       draft[other.id] = ticks;
-      movedFrom.push(other.agent_id);
+      movedFrom.push(printerDisplayName(other));
     }
   }
   return movedFrom;
