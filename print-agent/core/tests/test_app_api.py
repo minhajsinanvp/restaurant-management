@@ -85,9 +85,10 @@ class ApiCase(unittest.TestCase):
             self.checked.append((server, token, agent_id, kw))
             return {"name": "Nut.Mug", "slug": "nutmug"}
 
+        self.connected = 0
         self.api = PrintersApi(
             self.cfg, fleet=self.fleet, run_helper=run_helper, check=check,
-            on_change=self._changed, work_dir=self.dir / "work",
+            on_change=self._changed, on_connected=self._connected, work_dir=self.dir / "work",
         )
 
     def tearDown(self):
@@ -95,6 +96,9 @@ class ApiCase(unittest.TestCase):
 
     def _changed(self):
         self.changes += 1
+
+    def _connected(self):
+        self.connected += 1
 
     def status(self, printer_id, **kw):
         data = {
@@ -189,7 +193,7 @@ class EditTests(ApiCase):
         self.assertEqual((raw["token"], raw["agent_id"], raw["printers"]), ("tok-9", "front-mac", []))
         self.assertEqual(self.checked[-1][2], "front-mac")
         self.assertEqual(self.checked[-1][3]["app"], "mac")
-        self.assertEqual(self.changes, 1)
+        self.assertEqual((self.changes, self.connected), (1, 1))
         self.ok("connect", server="", token="", name="")  # keep server + token on reconnect
         self.assertEqual(self.raw()["token"], "tok-9")
 

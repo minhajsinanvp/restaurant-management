@@ -46,7 +46,7 @@ from meelmate_print.discovery import network_choice
 
 PRINTS_EVERYTHING = "Everything (not set up yet)"
 SETTING_KEYS = ("paper", "print_qr", "cut", "feed_before_cut")
-CHOICE_KEYS = ("transport", "usb", "bluetooth", "network")
+CHOICE_KEYS = ("transport", "usb", "bluetooth", "network", "cups")
 
 
 class ApiError(RuntimeError):
@@ -67,6 +67,8 @@ def connection_label(entry: dict) -> str:
     if transport in ("network", "wifi"):
         net = entry.get("network") or {}
         return f"WiFi / Ethernet · {net.get('host') or '?'}:{net.get('port') or 9100}"
+    if transport == "cups":
+        return f"Mac printer · {(entry.get('cups') or {}).get('queue') or '?'}"
     if transport == "dry-run":
         return "Test mode (prints nothing)"
     return "No connection chosen"
@@ -129,6 +131,7 @@ class PrintersApi:
         fleet: Any,
         run_helper: Callable[..., tuple[int, str]],
         on_change: Callable[[], None] = lambda: None,
+        on_connected: Callable[[], None] = lambda: None,
         open_log: Callable[[], None] = lambda: None,
         check: Callable[..., dict] = check_connection,
         platform: str = "mac",
@@ -139,6 +142,7 @@ class PrintersApi:
         self.fleet = fleet
         self.run_helper = run_helper
         self.on_change = on_change
+        self.on_connected = on_connected
         self.open_log_cb = open_log
         self.check = check
         self.platform = platform
@@ -275,6 +279,7 @@ class PrintersApi:
         shop = self.check(server, token, agent_id, version=self.version, app=self.platform)
         out = with_printers_list(set_connection(raw, api_base=server, token=token, agent_id=agent_id))
         self._save(out)
+        self.on_connected()  # the app turns on "start at login" here, once
         return {"shop": shop}
 
     # --- find + add -------------------------------------------------------------------------
@@ -301,7 +306,7 @@ class PrintersApi:
 
     def _clean_choice(self, choice: dict) -> dict:
         if not isinstance(choice, dict) or str(choice.get("transport") or "") not in (
-            "usb", "bluetooth", "network", "dry-run",
+            "usb", "bluetooth", "network", "cups", "dry-run",
         ):
             raise ApiError("Pick a printer first.")
         return {k: choice[k] for k in CHOICE_KEYS if k in choice}

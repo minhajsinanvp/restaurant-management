@@ -30,6 +30,7 @@ from meelmate_print.usb_transport import DryRunTransport, UsbTransport
 
 TRANSPORT_CHOICES = (
     "auto",
+    "cups",
     "usb",
     "bluetooth",
     "bt",
@@ -118,6 +119,13 @@ def build_transport(cfg: AgentConfig):
         if not net.host:
             raise SystemExit("Set network.host in config.yaml (e.g. 192.168.1.50)")
         return NetworkTransport(net.host, net.port, net.timeout)
+    if cfg.transport == "cups":
+        from meelmate_print.cups_transport import CupsTransport, CupsTransportError
+
+        try:
+            return CupsTransport(cfg.cups.queue, timeout=cfg.cups.timeout)
+        except CupsTransportError as exc:
+            raise SystemExit(str(exc)) from exc
     if cfg.transport in ("auto", "both"):
         return AutoTransport(cfg)
     raise SystemExit(
@@ -135,6 +143,8 @@ def test_page_label(transport: str) -> str:
         return "DRY-RUN TEST OK"
     if transport in ("auto", "both"):
         return "AUTO TEST OK"
+    if transport == "cups":
+        return "MAC PRINTER TEST OK"
     return "USB TEST OK"
 
 
@@ -259,9 +269,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--discover",
         metavar="KIND",
-        choices=("usb", "bluetooth", "network"),
+        choices=("usb", "bluetooth", "network", "system"),
         default=None,
-        help="Find printers this computer can reach (usb | bluetooth | network) as JSON then exit",
+        help="Find printers this computer can reach (usb | bluetooth | network | system) as JSON "
+        "then exit (system = printers added in the computer's settings)",
     )
     parser.add_argument(
         "--virtual-printer",

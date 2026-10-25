@@ -23,7 +23,7 @@ python3 -m meelmate_print --run --printer kitchen -c config.yaml    # one printe
 python3 -m meelmate_print --virtual-printer 9101 --virtual-out /tmp/vp   # pretend LAN printer
 ```
 
-## Mac app (0.11.0)
+## Mac app (1.0.0)
 
 ```bash
 cd print-agent/macos
@@ -38,7 +38,7 @@ Café install:
    right-click → Open; it is ad-hoc signed, not notarised).
 3. The **Printers** window opens on **Connect**: paste the shop print token (Superadmin →
    Printer). The app heartbeats at once, so Superadmin and Admin → Printer show it live.
-4. **Add printer**: USB / Bluetooth / WiFi-Ethernet tabs find the printers this Mac can reach →
+4. **Add printer**: USB / Bluetooth / WiFi-Ethernet / Mac printer tabs find the printers this Mac can reach →
    test page → name it ("Kitchen printer") → save. Add as many as the shop has.
 5. MeelMate support ticks what each printer prints in Superadmin → shop → Printers. The app shows
    it read-only ("Prints: Bills, Cash drawer") and follows changes by itself.
@@ -50,6 +50,12 @@ and starts at login. The POS shows `Printer online` / which printer is offline, 
 `~/Library/Application Support/MeelMate Print/` (one `status/<printer>.json` each), logs in
 `~/Library/Logs/MeelMate/` (`print-agent.log` + `printer-<id>.log`). An older one-printer config
 moves to the printers list by itself and keeps its place in Superadmin.
+
+**Upgrading a Mac that runs an older MeelMate Print** (0.6 – 0.11): quit it (menu → Quit), drag
+the new app into Applications (Replace), open it. Settings, printer and Superadmin ticks carry
+over; the login item keeps working. To go back: quit, put the old app back, and restore
+`config.yaml` from a copy taken before (1.0.0 writes the `printers:` list, which an older app
+reads as "no printer chosen").
 
 Dev run without building: `python -m meelmate_print --app` from `print-agent/core` (set
 `MEELMATE_PRINT_HOME=/tmp/x` to keep config, status and log away from the real install;

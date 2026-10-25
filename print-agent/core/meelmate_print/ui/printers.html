@@ -323,12 +323,19 @@ async function connect() {
 }
 
 // --- add / replace --------------------------------------------------------------------------------
-const TABS = [["usb", "USB"], ["bluetooth", "Bluetooth"], ["network", "WiFi / Ethernet"]];
+const TABS = [["usb", "USB"], ["bluetooth", "Bluetooth"], ["network", "WiFi / Ethernet"], ["system", "SYSTEM"]];
 const HINTS = {
   usb: "Plug the printer in with its USB cable and switch it on.",
   bluetooth: "Pair the printer first in the computer's Bluetooth settings (PIN is often 0000 or 1234).",
   network: "The printer and this computer must be on the same WiFi / network. Its IP is on the printer's self-test slip.",
 };
+function systemLabel() { return ui.state && ui.state.app.platform === "windows" ? "Windows printer" : "Mac printer"; }
+function hint(tab) {
+  if (tab !== "system") return HINTS[tab];
+  return ui.state && ui.state.app.platform === "windows"
+    ? "Printers added in Windows Settings → Printers & scanners, for a printer that only works through its Windows driver. Don't add the same printer from the USB tab too."
+    : "Printers added in System Settings → Printers & Scanners, for a printer that only works through its Mac driver. Don't add the same printer from the USB tab too.";
+}
 
 async function search(tab) {
   const a = ui.add; a.searching[tab] = true; a.errors[tab] = ""; draw();
@@ -354,13 +361,13 @@ function drawAdd(view) {
     let list;
     if (a.searching[a.tab]) list = `<p class="muted">Searching…</p>`;
     else if (a.errors[a.tab]) list = `<div class="banner bad">${esc(a.errors[a.tab])}</div>`;
-    else if (!rows.length) list = `<p class="muted">Nothing found. ${esc(HINTS[a.tab])}</p>`;
+    else if (!rows.length) list = `<p class="muted">Nothing found. ${esc(hint(a.tab))}</p>`;
     else list = `<div class="found">${likely.map(item).join("") || `<p class="muted small">No printer found, but these devices answered.</p>`}</div>
       ${other.length ? `<details ${likely.length ? "" : "open"}><summary>Other devices (${other.length})</summary><div class="found">${other.map(item).join("")}</div></details>` : ""}`;
     const typeIp = a.tab === "network" ? `<div class="row" style="margin-top:10px"><input type="text" id="a-ip" placeholder="192.168.1.50 or 192.168.1.50:9100" value="${esc(a.ip)}" oninput="ui.add.ip=this.value"><button onclick="typeIp()">Use this IP</button></div>` : "";
-    body = `<div class="tabs">${TABS.map(([k, l]) => `<button class="${a.tab === k ? "on" : ""}" onclick="tab('${k}')">${l}</button>`).join("")}
+    body = `<div class="tabs">${TABS.map(([k, l]) => `<button class="${a.tab === k ? "on" : ""}" onclick="tab('${k}')">${k === "system" ? systemLabel() : l}</button>`).join("")}
         <button class="link" onclick="search(ui.add.tab)">Search again</button></div>
-      <p class="small muted">${esc(HINTS[a.tab])}</p>${list}${typeIp}
+      <p class="small muted">${esc(hint(a.tab))}</p>${list}${typeIp}
       <div style="margin-top:14px"><button class="primary" ${a.picked ? "" : "disabled"} onclick="ui.add.step=2;draw()">Next</button> <button onclick="go('list')">Cancel</button></div>`;
   } else if (a.step === 2) {
     const result = a.tested === "busy" ? `<p class="muted">Printing…</p>`
@@ -434,6 +441,8 @@ const DEMO_FOUND = {
         { kind: "usb", key: "usb:1a86:7523", label: "USB device", detail: "USB · 1a86:7523", likely: false, added_as: "", choice: { transport: "usb" } }],
   bluetooth: [{ kind: "bluetooth", key: "bt:66:32:D8:85:FB:52", label: "BlueTooth Printer", detail: "Bluetooth · 66:32:D8:85:FB:52", likely: true, added_as: "Bar printer", choice: {} },
               { kind: "bluetooth", key: "bt:11:22:33:44:55:66", label: "AirPods", detail: "Bluetooth · 11:22:33:44:55:66", likely: false, added_as: "", choice: { transport: "bluetooth" } }],
+  system: [{ kind: "system", key: "cups:XP_80C", label: "Xprinter XP-80C", detail: "Mac printer · Xprinter XP-80C · usb", likely: true, added_as: "", choice: { transport: "cups" } },
+           { kind: "system", key: "cups:HP_LaserJet", label: "HP LaserJet", detail: "Mac printer · dnssd", likely: false, added_as: "", choice: { transport: "cups" } }],
   network: [{ kind: "network", key: "net:192.168.1.60:9100", label: "Printer at 192.168.1.60", detail: "WiFi / Ethernet · 192.168.1.60:9100", likely: true, added_as: "Kitchen printer", choice: {} },
             { kind: "network", key: "net:192.168.1.75:9100", label: "Printer at 192.168.1.75", detail: "WiFi / Ethernet · 192.168.1.75:9100", likely: true, added_as: "", choice: { transport: "network" } }],
 };

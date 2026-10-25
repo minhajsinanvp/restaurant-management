@@ -102,6 +102,7 @@ class AppController(NSObject):
             fleet=self.fleet,
             run_helper=_run_helper,
             on_change=lambda: AppHelper.callAfter(self.sync_printers),
+            on_connected=lambda: AppHelper.callAfter(self.enable_login_item),
             open_log=lambda: AppHelper.callAfter(self.showLog_, None),
             platform="mac",
             work_dir=ms.support_dir(),
@@ -146,13 +147,18 @@ class AppController(NSObject):
         raw = read_raw(self.cfg_path)
         if ms.has_token(raw):
             self.fleet.sync(raw)
-            if self.bundle is not None and ms.test_home() is None and not ms.login_item_enabled(self.executable):
-                try:
-                    ms.set_login_item(True, self.executable)  # first connect: start at login
-                except OSError as exc:
-                    _log(f"login item: {exc}")
         else:
             self.fleet.stop_all()
+
+    @objc.python_method
+    def enable_login_item(self):
+        """After Connect: start at login (the menu's Open at login can turn it off again)."""
+        if self.bundle is None or ms.test_home() is not None:
+            return
+        try:
+            ms.set_login_item(True, self.executable)
+        except OSError as exc:
+            _log(f"login item: {exc}")
 
     @objc.python_method
     def seed_config(self):

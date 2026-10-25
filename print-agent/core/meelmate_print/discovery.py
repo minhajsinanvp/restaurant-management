@@ -231,4 +231,18 @@ def discover(kind: str, *, libusb_path: str = "") -> list[dict[str, Any]]:
         return scan_network()
     if kind in ("bluetooth", "bt"):
         return list_bluetooth()
-    raise ValueError(f"Unknown printer kind {kind!r} (usb | bluetooth | network)")
+    if kind == "system":
+        return list_system_printers()
+    raise ValueError(f"Unknown printer kind {kind!r} (usb | bluetooth | network | system)")
+
+
+def list_system_printers() -> list[dict[str, Any]]:
+    """Printers added in the computer's settings: CUPS queues on the Mac (Windows spooler
+    printers come with the Windows transports, PLAN.md Phase 1)."""
+    import sys
+
+    if sys.platform == "win32":
+        return []
+    from meelmate_print.cups_transport import list_queues
+
+    return list_queues()

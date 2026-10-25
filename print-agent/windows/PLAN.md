@@ -22,8 +22,8 @@ tested, pushed and merged to staging before the next.
 |---|---|---|---|
 | **Mac drop 1** | Shared `core/` folder, `printers:` config, one agent child per printer (`Fleet`), old config moves by itself, pretend LAN printer for tests (= Phase 0 below) | Mac | ✅ 2026-10-25, agent 0.10.0 |
 | **Mac drop 2** | Menu bar: one line per printer + worst-printer icon; **Printers window** (Connect · Printers cards · Add printer: find USB / Bluetooth / WiFi-Ethernet → test page → name → save · Replace printer · per-printer settings: paper, QR, cutter); "Prints:" shown **read-only** from the server (heartbeat sends the same text as Superadmin); warnings (2 catch-all printers, removing a printer that still prints something). Cash drawer is not an app setting: Superadmin's tick routes it | Mac | ✅ 2026-10-25, agent 0.11.0 |
-| **Mac drop 3** | "Mac printer" connection (System Settings printers, raw, waits until really printed), `MeelMate-Print-1.0.0.dmg`, guides; user tests real printers (Food Chow USB + a Bluetooth / LAN printer, separate bills / KOTs, printer off, restart) | Mac | next |
-| **Web drop 4** | Superadmin → shop → Printers as cards grouped by computer (status, connection, paper, Prints chips you can change). Shop Admin → Printer stays as it is, plus the **Bill printing** choice moved there from Shop profile | Mac (web) | |
+| **Mac drop 3** | "Mac printer" connection (System Settings printers, raw, waits until really printed), `MeelMate-Print-1.0.0.dmg`, guides; the user's own Mac upgraded 0.7.0 → 1.0.0 (settings moved, same `agent_id`, test page printed on the Food Chow over Bluetooth). Still to test when a second printer is on the desk: separate bills / KOTs on two real printers, printer off, restart | Mac | ✅ 2026-10-25, agent 1.0.0 |
+| **Web drop 4** | Superadmin → shop → Printers as cards grouped by computer (status, connection, paper, Prints chips you can change). Shop Admin → Printer stays as it is, plus the **Bill printing** choice moved there from Shop profile | Mac (web) | next |
 | **Windows** | Phases 1–3 below, on the Windows PC | Windows | |
 | **Waiter app** | Print bill / pre-bill button; bills paid on the phone that never print when the shop prints "only when asked" (meelmate-app repo) | after the print apps | |
 
@@ -282,6 +282,20 @@ print-agent/
       assumption (first task on the Windows PC).
 - Note for Windows: the Mac children exit when the app dies because they watch `getppid()`.
   That doesn't work on Windows (a dead parent's pid stays), so use the Job Object (Phase 2).
+
+### Already built on the Mac for Windows (reuse, don't rebuild)
+
+Mac drops 1–3 made most of the Windows app shared code in `print-agent/core/meelmate_print/`:
+
+| Piece | File | Windows work left |
+|---|---|---|
+| Several printers, one agent child each | `config.py`, `app_support.Fleet` | children in a Job Object; `CREATE_NO_WINDOW` |
+| Printers window (connect, cards, Add printer, replace, settings, pause, remove) | `ui/printers.html` + `app_api.PrintersApi` | show it with pywebview: `webview.create_window(..., js_api=Bridge)` where `Bridge.call(method, params)` returns `PrintersApi.call(...)`; the page already talks to `window.pywebview.api.call` |
+| Tray text (one line per printer, worst-printer tone, warning) | `app_api.menu_summary(state)` | pystray menu from it |
+| "Windows printer" tab | page tab `system` (labelled "Windows printer" when `platform == "windows"`), `discovery.list_system_printers()` | return spooler printers there (`EnumPrinters`) with `choice: {transport: windows, windows: {printer}}` |
+| Test page on a running printer | `status/<id>.test` request file (agent) | nothing |
+| WiFi / Ethernet search, pretend printers | `discovery.scan_network`, `--virtual-printer` | nothing |
+| "Prints" read-only from the server | heartbeat `prints` / `prints_from_agent_row` | nothing |
 
 ### Phase 1: Windows connections, command line only (3–4 days + printer time)
 

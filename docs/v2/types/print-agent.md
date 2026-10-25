@@ -331,7 +331,8 @@ Pages:
   none, extra paper before the cut 0–8 lines) · Rename · Replace · Pause / Resume · Remove (says
   which slips will fail when the printer prints something). Banners: can't reach MeelMate (all
   printers fail), several catch-all printers.
-- **Add printer:** 1. Find: tabs USB · Bluetooth · WiFi / Ethernet, each searches on open
+- **Add printer:** 1. Find: tabs USB · Bluetooth · WiFi / Ethernet · Mac printer (Windows printer on
+  Windows), each searches on open
   (`--discover`), printers first, "Other devices" folded, already-added ones disabled
   ("already added as Counter printer"), WiFi also "Use this IP". 2. Test page on the new
   printer (+ paper 58 / 80) → "Did it print?" (No → tips) or Skip. 3. Name → Save. New printers
@@ -339,7 +340,9 @@ Pages:
 - **Replace:** same steps 1–2, then the printer keeps its id, name and `agent_id` (Superadmin
   keeps its ticks); the old connection block is dropped.
 - **Connect:** server, shop print token (empty = keep), this computer's name → heartbeat check →
-  `printers: []` kept/created. Opens by itself when the app has no token.
+  `printers: []` kept/created. Opens by itself when the app has no token. A successful Connect
+  turns on start at login once (`on_connected`); the menu's Open at login can turn it off and
+  later printer changes don't turn it back on.
 
 The page refreshes every 2 s on the printers list and never redraws while someone is typing.
 
@@ -372,7 +375,7 @@ them to its status file (`prints: null` until the first answer). A server withou
 branch setting). Superadmin's change shows in the
 app at the next heartbeat (≤ `heartbeat_seconds`), no restart.
 
-### Finding printers (`discovery.py`, `--discover usb|bluetooth|network`)
+### Finding printers (`discovery.py`, `--discover usb|bluetooth|network|system`)
 
 - **USB:** pyusb (bundled libusb): printer-class interfaces (7) and known receipt-printer vendors
   (HOIN / Food Chow 0456, Winbond / Xprinter 0416, Epson 04b8, Star 0519, SNBC 154f, Custom 0dd4,
@@ -382,6 +385,23 @@ app at the next heartbeat (≤ `heartbeat_seconds`), no restart.
 - **Bluetooth (Mac):** paired devices (IOBluetooth), Imaging class or "print" in the name first.
 - **WiFi / Ethernet:** this computer's /24 network(s) on port 9100, 64 parallel connects,
   0.35 s timeout (≈ 1.6 s); this computer itself is included ("(this computer)": pretend printers).
+
+### Mac printer (agent 1.0.0, `transport: cups`)
+
+For a receipt printer that only works through its Mac driver: a printer added in System Settings
+→ Printers & Scanners. Add printer → **Mac printer** tab lists the CUPS queues (`lpstat -v` +
+`lpoptions`: name, make and model, URI scheme; usb / socket / serial or receipt words first, AirPrint
+office printers under "Other devices"). Config: `cups: {queue: XP_80C, timeout: 20}`; key
+`cups:<queue>`. Don't add the same printer from the USB tab too (the window says so).
+
+`write` sends the ESC/POS bytes raw (`lp -d QUEUE -o raw -t MeelMate`, stdin) and **waits for
+CUPS to say the job completed** (`lpstat -o` until the job leaves the queue, then
+`lpstat -W completed`): CUPS accepts jobs for a printer that is off, so "accepted" is not
+"printed". A paused queue (`lpstat -p … disabled` + CUPS's reason), a stopped job or no finish
+within `timeout` (20 s) **cancels the job** (it must not print late, or twice after Retry) and
+fails the slip. lp / lpstat run with `LC_ALL=C` (English messages whatever the Mac's language).
+Probe = `lpstat -p QUEUE` (idle / printing = online). Test page label `MAC PRINTER TEST OK`.
+The Windows twin is the spooler transport (`transport: windows`, windows/PLAN.md Phase 1).
 
 ### Cutter (per printer)
 
