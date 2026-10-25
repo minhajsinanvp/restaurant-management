@@ -23,33 +23,40 @@ python3 -m meelmate_print --run --printer kitchen -c config.yaml    # one printe
 python3 -m meelmate_print --virtual-printer 9101 --virtual-out /tmp/vp   # pretend LAN printer
 ```
 
-## Mac app (0.6.0)
+## Mac app (0.11.0)
 
 ```bash
 cd print-agent/macos
-./build.sh                  # → dist/MeelMate-Print-0.6.0.dmg (+ .zip), generic: no token inside
+./build.sh                  # → dist/MeelMate-Print-<version>.dmg (+ .zip), generic: no token inside
 ./build.sh --bake-config    # one shop only: bakes ./config.yaml (with its token) into the app
 ```
 
 Café install:
 
-1. Pair the printer in System Settings → Bluetooth (PIN usually **1234**).
+1. Pair any Bluetooth printer in System Settings → Bluetooth first (PIN usually **0000** or **1234**).
 2. Open the DMG → drag **MeelMate Print** to Applications → open it (first time:
    right-click → Open; it is ad-hoc signed, not notarised).
-3. **Connect to MeelMate**: paste the shop print token (Superadmin → Printer). The app
-   heartbeats at once, so Admin → Printer and the POS pill show it live.
-4. **Choose your printer** (paired Bluetooth printers are listed) → allow Bluetooth → test page.
+3. The **Printers** window opens on **Connect**: paste the shop print token (Superadmin →
+   Printer). The app heartbeats at once, so Superadmin and Admin → Printer show it live.
+4. **Add printer**: USB / Bluetooth / WiFi-Ethernet tabs find the printers this Mac can reach →
+   test page → name it ("Kitchen printer") → save. Add as many as the shop has.
+5. MeelMate support ticks what each printer prints in Superadmin → shop → Printers. The app shows
+   it read-only ("Prints: Bills, Cash drawer") and follows changes by itself.
 
-It then runs from the menu bar (printer icon, top right: green = printer online, amber =
-printer offline, red = not connected) and starts at login. The POS shows `Printer online`
-and each KOT as `Sent → Printing → Printed ✓` (or `Not printed` + Retry). Config lives in
-`~/Library/Application Support/MeelMate Print/`, log in `~/Library/Logs/MeelMate/`.
-Installing 0.6.0 replaces the old AppleScript app's background agent (same login item).
+It then runs from the menu bar (printer icon, top right: one line per printer with its status
+and what it prints; dot green = all printers online, amber = one is off, red = not connected)
+and starts at login. The POS shows `Printer online` / which printer is offline, and each KOT as
+`Sent → Printing → Printed ✓` (or `Not printed` + Retry). Config lives in
+`~/Library/Application Support/MeelMate Print/` (one `status/<printer>.json` each), logs in
+`~/Library/Logs/MeelMate/` (`print-agent.log` + `printer-<id>.log`). An older one-printer config
+moves to the printers list by itself and keeps its place in Superadmin.
 
-Dev run without building: `python -m meelmate_print --app` (set `MEELMATE_PRINT_HOME=/tmp/x`
-to keep config, status and log away from the real install). Bluetooth needs the *process*
-that runs it to have Bluetooth permission: the built app asks once; Terminal works; the
-Claude Code shell does not (macOS aborts it).
+Dev run without building: `python -m meelmate_print --app` from `print-agent/core` (set
+`MEELMATE_PRINT_HOME=/tmp/x` to keep config, status and log away from the real install;
+`MEELMATE_PRINT_OPEN=printers|add|connect` opens the window at launch). The Printers window page
+also opens in a plain browser on sample data: `core/meelmate_print/ui/printers.html`.
+Bluetooth needs the *process* that runs it to have Bluetooth permission: the built app asks once;
+Terminal works; the Claude Code shell does not (macOS aborts it).
 
 ## What it prints (agent 0.5.0)
 

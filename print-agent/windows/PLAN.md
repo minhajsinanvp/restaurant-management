@@ -21,8 +21,8 @@ tested, pushed and merged to staging before the next.
 | Step | What | Where | Status |
 |---|---|---|---|
 | **Mac drop 1** | Shared `core/` folder, `printers:` config, one agent child per printer (`Fleet`), old config moves by itself, pretend LAN printer for tests (= Phase 0 below) | Mac | ✅ 2026-10-25, agent 0.10.0 |
-| **Mac drop 2** | Menu bar: one line per printer + worst-printer icon; **Printers window** (Connect · Printers cards · Add printer: find USB / Bluetooth / WiFi-Ethernet → test page → name → save · Replace printer · per-printer settings: paper, QR, cash drawer, cutter); "Prints:" shown **read-only** from the server (heartbeat sends the same text as Superadmin); warnings (2 catch-all printers, removing a printer that still prints something) | Mac | next |
-| **Mac drop 3** | "Mac printer" connection (System Settings printers, raw, waits until really printed), `MeelMate-Print-1.0.0.dmg`, guides; user tests real printers (Food Chow USB + a Bluetooth / LAN printer, separate bills / KOTs, printer off, restart) | Mac | |
+| **Mac drop 2** | Menu bar: one line per printer + worst-printer icon; **Printers window** (Connect · Printers cards · Add printer: find USB / Bluetooth / WiFi-Ethernet → test page → name → save · Replace printer · per-printer settings: paper, QR, cutter); "Prints:" shown **read-only** from the server (heartbeat sends the same text as Superadmin); warnings (2 catch-all printers, removing a printer that still prints something). Cash drawer is not an app setting: Superadmin's tick routes it | Mac | ✅ 2026-10-25, agent 0.11.0 |
+| **Mac drop 3** | "Mac printer" connection (System Settings printers, raw, waits until really printed), `MeelMate-Print-1.0.0.dmg`, guides; user tests real printers (Food Chow USB + a Bluetooth / LAN printer, separate bills / KOTs, printer off, restart) | Mac | next |
 | **Web drop 4** | Superadmin → shop → Printers as cards grouped by computer (status, connection, paper, Prints chips you can change). Shop Admin → Printer stays as it is, plus the **Bill printing** choice moved there from Shop profile | Mac (web) | |
 | **Windows** | Phases 1–3 below, on the Windows PC | Windows | |
 | **Waiter app** | Print bill / pre-bill button; bills paid on the phone that never print when the shop prints "only when asked" (meelmate-app repo) | after the print apps | |
@@ -275,8 +275,9 @@ print-agent/
 - [x] Tests: 29 new in `tests/test_printers.py` (217 total). Verified against the local API with
       three pretend printers: food KOT → kitchen, drink KOT → bar, bill + drawer → counter.
 - [x] Contract: `docs/v2/types/print-agent.md` § Several printers.
-- [ ] Moved to Mac drop 2: `discovery.py` (USB / Bluetooth / WiFi-Ethernet scan),
-      `--print-file payload.json --printer <id>` (print a fixture through the real transport).
+- [x] Mac drop 2: `discovery.py` (USB / Bluetooth / WiFi-Ethernet scan, `--discover`).
+- [ ] `--print-file payload.json --printer <id>` (print a fixture through the real transport):
+      first Windows task with the hardware matrix (§6).
 - [ ] Windows: run the core tests on Windows and fix any `/tmp`, `chmod` or path-separator
       assumption (first task on the Windows PC).
 - Note for Windows: the Mac children exit when the app dies because they watch `getppid()`.

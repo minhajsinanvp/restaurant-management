@@ -290,10 +290,100 @@ the bar printer, the tax invoice (80 mm) and the drawer kick on the counter prin
 
 ### Mac app (0.10.0)
 
-Looks the same as 0.9.0: Printer ▸ acts on the first printer (adds one when none), the menu shows
-the first printer's line plus "(+N more printers)", the icon shows the worst printer
-(red > amber > grey > green), Show log opens the log folder. The printers list, Add printer
-and the Printers window come next (print-agent/windows/PLAN.md, Mac drops).
+Looked the same as 0.9.0 (Printer ▸ acted on the first printer). Replaced in 0.11.0 by the menu and
+Printers window below.
+
+## Printers window (agent 0.11.0, 2026-10-25)
+
+### Menu bar (Mac)
+
+```
+MeelMate Print 0.11.0
+Connected · Nut.Mug
+──────────
+● Counter printer — Bills, Cash drawer     ▸  Online · USB · 0456:0808 / Last: … / Print test page / Pause / Printer settings…
+● Kitchen printer — KOT                    ▸
+● Bar printer — KOT: Bar                   ▸  (amber dot: printer is off)
+⚠︎ Several printers print everything — ask MeelMate to set them   (only when 2+ are catch-all)
+──────────
+Printers…   Add printer…   Connect to MeelMate…
+──────────
+Open at login · Show log · Quit
+```
+
+The menu is rebuilt each time it opens (`menuNeedsUpdate:`); the icon dot = the worst enabled
+printer (red > amber > grey > green; amber when connected with no printer). Text comes from
+`app_api.menu_summary(state)` (shared with the Windows tray). "Print test page" on a running
+printer is printed by its agent (below) and the app shows the result when it comes back (≤ 30 s).
+"Pause" asks first when the printer prints something.
+
+### Printers window
+
+`meelmate_print/ui/printers.html` (one page, no build step) in a WKWebView (Mac, `mac_window.py`)
+or pywebview (Windows, later). Opened in a plain browser it runs on sample data (demo mode).
+Pages:
+
+- **Printers:** one card per printer: dot + name + status, connection · paper ("80 mm (set by
+  MeelMate)" when Superadmin set it), **Prints** chips read-only (from the heartbeat:
+  "Waiting for MeelMate…" until the first one, "Nothing yet — MeelMate support sets this" for
+  `[]`, amber "Everything (not set up yet)" for catch-all), last job / last test page. Buttons:
+  Test page · Settings (paper unless Superadmin set it, UPI QR on/off, cutter full / partial /
+  none, extra paper before the cut 0–8 lines) · Rename · Replace · Pause / Resume · Remove (says
+  which slips will fail when the printer prints something). Banners: can't reach MeelMate (all
+  printers fail), several catch-all printers.
+- **Add printer:** 1. Find: tabs USB · Bluetooth · WiFi / Ethernet, each searches on open
+  (`--discover`), printers first, "Other devices" folded, already-added ones disabled
+  ("already added as Counter printer"), WiFi also "Use this IP". 2. Test page on the new
+  printer (+ paper 58 / 80) → "Did it print?" (No → tips) or Skip. 3. Name → Save. New printers
+  get `cash_drawer: true` (the drawer is routed by Superadmin's tick).
+- **Replace:** same steps 1–2, then the printer keeps its id, name and `agent_id` (Superadmin
+  keeps its ticks); the old connection block is dropped.
+- **Connect:** server, shop print token (empty = keep), this computer's name → heartbeat check →
+  `printers: []` kept/created. Opens by itself when the app has no token.
+
+The page refreshes every 2 s on the printers list and never redraws while someone is typing.
+
+### Bridge and actions (`app_api.PrintersApi`)
+
+JS `api(method, params)` → Mac: `webkit.messageHandlers.mm.postMessage(JSON)` →
+`PrintersApi.call` → `window.mmResolve(id, {ok, data | error})`; Windows: `pywebview.api.call`.
+`connect`, `discover`, `test_new`, `test_page` run off the main thread. Methods: `state`,
+`connect`, `discover(kind)`, `parse_address(text)`, `test_new(choice, paper)`,
+`add(choice, name, paper)`, `rename`, `settings(id, paper?, print_qr?, cut?, feed_before_cut?)`
+(anything else → error: what a printer prints, cash drawer and stations are not settable here),
+`pause`, `resume`, `remove`, `replace(id, choice)`, `test_page(id)`, `open_log`, `hello`.
+Config writes call `on_change` → the app re-syncs its `Fleet` on the main thread (only the
+changed printer restarts).
+
+### Test page on a running printer
+
+The running agent holds the USB / Bluetooth link, so the app does not stop it: it creates
+`status/<id>.test`; the agent prints the test page (with the printer's name, the transport label
+and the effective paper) on its next loop, deletes the file and writes `last_test: {at, ok, error}`
+to its status file. A paused printer (no agent) or a new one (`test_new`, temp one-printer config)
+uses the `--test-page` helper.
+
+### Heartbeat `prints`
+
+The agent keeps the heartbeat response's `prints` (print-jobs.md § API) and `routing` and writes
+them to its status file (`prints: null` until the first answer). Superadmin's change shows in the
+app at the next heartbeat (≤ `heartbeat_seconds`), no restart.
+
+### Finding printers (`discovery.py`, `--discover usb|bluetooth|network`)
+
+- **USB:** pyusb (bundled libusb): printer-class interfaces (7) and known receipt-printer vendors
+  (HOIN / Food Chow 0456, Winbond / Xprinter 0416, Epson 04b8, Star 0519, SNBC 154f, Custom 0dd4,
+  Citizen 1d90, Bixolon 1504, Rongta 0fe6, Gainscha 6868, Sewoo 0525, GD32 28e9) are `likely`; HID,
+  hubs, audio / video / storage and Apple's own devices are skipped; anything else is listed as
+  "Other devices". Two identical printers on one computer show once (serial numbers: later).
+- **Bluetooth (Mac):** paired devices (IOBluetooth), Imaging class or "print" in the name first.
+- **WiFi / Ethernet:** this computer's /24 network(s) on port 9100, 64 parallel connects,
+  0.35 s timeout (≈ 1.6 s); this computer itself is included ("(this computer)": pretend printers).
+
+### Cutter (per printer)
+
+`cut: full | partial | none` (`GS V 0` / `GS V 1` / feed only) and `feed_before_cut: 0–8` extra
+lines before each cut; defaults give exactly the old bytes. Applies to jobs and test pages.
 
 ## Rendering (agent 0.5.0)
 

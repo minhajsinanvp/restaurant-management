@@ -33,6 +33,9 @@ ESC_ALIGN = {"l": b"\x1b\x61\x00", "c": b"\x1b\x61\x01", "r": b"\x1b\x61\x02"}
 GS_SIZE = {"n": b"\x1d\x21\x00", "tall": b"\x1d\x21\x01", "big": b"\x1d\x21\x11"}
 ESC_SPACING_DEFAULT = b"\x1b\x32"
 GS_CUT_FULL = b"\x1d\x56\x00"
+GS_CUT_PARTIAL = b"\x1d\x56\x01"
+# Per printer (0.10.x): full cut (default), partial cut, or no cutter (tear by hand).
+CUT_MODES = ("full", "partial", "none")
 ESC_DRAWER = b"\x1b\x70"  # ESC p m t1 t2 — pulse the cash drawer kick-out connector
 
 _TRANSLIT = {
@@ -379,7 +382,12 @@ def escpos_qr(data: str, module: int = 5, ecc: str = "M") -> bytes:
     )
 
 
-def to_escpos(doc: Doc) -> bytes:
+def to_escpos(doc: Doc, cut: str = "full", feed_before_cut: int = 0) -> bytes:
+    """``cut``: full (``GS V 0``) | partial (``GS V 1``) | none (feed only).
+    ``feed_before_cut``: extra blank lines before each cut, for printers that cut through the
+    last line. The defaults give exactly the bytes of every agent before 0.10.x."""
+    cut_bytes = {"partial": GS_CUT_PARTIAL, "none": b""}.get(cut, GS_CUT_FULL)
+    extra_feed = b"\n" * max(0, min(int(feed_before_cut or 0), 8))
     out = bytearray(ESC_INIT)
     spacing: int | None = None
     for op in doc.ops:
@@ -410,7 +418,7 @@ def to_escpos(doc: Doc) -> bytes:
             spacing = None if op[1] is None else max(16, min(int(op[1]), 60))
             out += ESC_SPACING_DEFAULT if spacing is None else bytes([0x1B, 0x33, spacing])
         elif kind == "cut":
-            out += GS_CUT_FULL
+            out += extra_feed + cut_bytes
         elif kind == "drawer":
             out += escpos_drawer(op[1], op[2], op[3])
     return bytes(out)
@@ -1346,9 +1354,34 @@ def build_job(
 
 
 def render_job(
-    job: dict[str, Any], cols: int = COLS_58, qr: bool = True, kot_layout: Any = None
+    job: dict[str, Any],
+    cols: int = COLS_58,
+    qr: bool = True,
+    kot_layout: Any = None,
+    cut: str = "full",
+    feed_before_cut: int = 0,
 ) -> bytes:
-    return to_escpos(build_job(job, cols=cols, qr=qr, kot_layout=kot_layout))
+    return to_escpos(
+        build_job(job, cols=cols, qr=qr, kot_layout=kot_layout),
+        cut=cut,
+        feed_before_cut=feed_before_cut,
+    )
+
+
+def build_test_page(label: str, paper_mm: int, cols: int, name: str = "") -> Doc:
+    """Local test page on the paper the agent prints on (0.8.0): MEELMATE, the printer's
+    name (0.10.x), the transport label, "Paper 80mm - 48 columns" and a rule exactly that
+    wide (it wraps or stops short when the paper setting does not match the roll)."""
+    doc = Doc(cols)
+    doc.text("MEELMATE", align="c", size="big")
+    if name:
+        doc.text(name, align="c", bold=True)
+    doc.text(label, align="c")
+    doc.text(f"Paper {paper_mm}mm - {cols} columns", align="c")
+    doc.rule()
+    doc.text("print-agent --test-page")
+    doc.cut(4)
+    return doc
 
 
 def preview_job(job: dict[str, Any], cols: int = COLS_58, kot_layout: Any = None) -> str:

@@ -25,7 +25,7 @@ from meelmate_print.config import (
     read_raw,
 )
 from meelmate_print.network_transport import NetworkTransport
-from meelmate_print.render import Doc, paper_cols, to_escpos
+from meelmate_print.render import Doc, build_test_page, paper_cols, to_escpos
 from meelmate_print.usb_transport import DryRunTransport, UsbTransport
 
 TRANSPORT_CHOICES = (
@@ -138,18 +138,8 @@ def test_page_label(transport: str) -> str:
     return "USB TEST OK"
 
 
-def test_page_doc(label: str, paper_mm: int, cols: int) -> Doc:
-    """Local test page on the paper the agent prints on (0.8.0): MEELMATE, the transport
-    label, "Paper 80mm - 48 columns" and a rule exactly that wide (it wraps or stops short
-    when the paper setting does not match the roll)."""
-    doc = Doc(cols)
-    doc.text("MEELMATE", align="c", size="big")
-    doc.text(label, align="c")
-    doc.text(f"Paper {paper_mm}mm - {cols} columns", align="c")
-    doc.rule()
-    doc.text("print-agent --test-page")
-    doc.cut(4)
-    return doc
+def test_page_doc(label: str, paper_mm: int, cols: int, name: str = "") -> Doc:
+    return build_test_page(label, paper_mm, cols, name)
 
 
 def read_config(config_path: Path, printer_id: str | None = None) -> AgentConfig:
@@ -267,6 +257,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Print the printers in config.yaml as JSON then exit",
     )
     parser.add_argument(
+        "--discover",
+        metavar="KIND",
+        choices=("usb", "bluetooth", "network"),
+        default=None,
+        help="Find printers this computer can reach (usb | bluetooth | network) as JSON then exit",
+    )
+    parser.add_argument(
         "--virtual-printer",
         metavar="[HOST:]PORT",
         default=None,
@@ -346,6 +343,16 @@ def main(argv: list[str] | None = None) -> None:
         run_virtual(args.virtual_printer, args.virtual_out)
         return
 
+    if args.discover:
+        from meelmate_print.discovery import discover
+
+        try:
+            found = discover(args.discover, libusb_path=bundled_libusb_path())
+        except Exception as exc:  # one clean line for the Printers window
+            raise SystemExit(str(exc)) from exc
+        sys.stdout.write(json.dumps(found) + "\n")
+        return
+
     if args.list_printers:
         sys.stdout.write(json.dumps(list_printers(config_path)) + "\n")
         return
@@ -403,7 +410,11 @@ def main(argv: list[str] | None = None) -> None:
         except Exception as exc:  # any transport: one clean line for the Mac app dialog
             raise SystemExit(str(exc)) from exc
         try:
-            data = to_escpos(test_page_doc(label, paper_mm, cols))
+            data = to_escpos(
+                test_page_doc(label, paper_mm, cols, cfg.name),
+                cut=cfg.cut,
+                feed_before_cut=cfg.feed_before_cut,
+            )
             try:
                 n = transport.write(data)
             except Exception as exc:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build MeelMate Print.app (menu-bar app, agent 0.7.0) → dist/MeelMate-Print-<v>.dmg + .zip
+# Build MeelMate Print.app (menu-bar app + Printers window) → dist/MeelMate-Print-<v>.dmg + .zip
 #
 #   ./build.sh                 generic app: the café connects it in the app (token pasted once)
 #   ./build.sh --bake-config   also bakes ./config.yaml (with its token) in, for ONE shop only
@@ -87,12 +87,14 @@ fi
   --distpath "${ROOT}/dist" \
   --paths "${CORE}" \
   --collect-submodules meelmate_print \
+  --add-data "${CORE}/meelmate_print/ui:meelmate_print/ui" \
   --hidden-import usb.backend.libusb1 \
   --hidden-import serial \
   --hidden-import IOBluetooth \
   --hidden-import AppKit \
   --hidden-import Foundation \
   --hidden-import PyObjCTools.AppHelper \
+  --hidden-import WebKit \
   --add-binary "${LIBUSB}:." \
   "${ICON_ARGS[@]+"${ICON_ARGS[@]}"}" \
   "${DATA_ARGS[@]+"${DATA_ARGS[@]}"}" \
@@ -119,9 +121,10 @@ codesign --force --deep --sign - "${APP}"
 codesign --verify --deep --strict "${APP}"
 xattr -cr "${APP}" 2>/dev/null || true
 
-# Smoke test the bundled CLI (same binary the app runs as its agent).
+# Smoke test the bundled CLI (same binary the app runs as its agent) and the Printers window page.
 "${APP}/Contents/MacOS/${NAME}" --preview "${CORE}/tests/fixtures/kot_bar.json" >/dev/null
-echo "Bundled agent preview OK"
+find "${APP}" -path "*meelmate_print/ui/printers.html" | grep -q . || { echo "printers.html missing from the app"; exit 1; }
+echo "Bundled agent preview + Printers window page OK"
 
 # --- zip + dmg ---
 SUFFIX=""

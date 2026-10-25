@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeelMate Print · Printers</title>
+<!--
+  Printers window (print-agent.md § Printers window), shared by the Mac app (WKWebView) and the
+  Windows app (pywebview). Every action goes through api(method, params) → PrintersApi.call
+  (app_api.py). Opened in a plain browser it runs on sample data (demo mode) for design review.
+  What a printer prints is read-only: Superadmin sets it.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f4; --card: #ffffff; --line: #e4e4e0; --text: #1c1c1a; --muted: #6b6b66;
+    --accent: #1d6fd6; --accent-bg: #e6f0fc; --ok: #1f9d55; --warn: #b7700d; --warn-bg: #fdf3e1;
+    --bad: #cf3a3a; --bad-bg: #fcebeb; --chip: #eef0f3; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --card: #2a2a2d; --line: #3a3a3e; --text: #f2f2f0; --muted: #a3a39e;
+      --accent: #5aa2f5; --accent-bg: #1d3352; --ok: #3cc47c; --warn: #f0a83a; --warn-bg: #3d2e12;
+      --bad: #f07070; --bad-bg: #431d1d; --chip: #36363a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 18px 20px 28px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; flex: 1; }
+  h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 12px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; background: var(--muted); }
+  .t-online { background: var(--ok); } .t-offline { background: var(--warn); } .t-error { background: var(--bad); }
+  .tc-online { color: var(--ok); } .tc-offline { color: var(--warn); } .tc-error { color: var(--bad); } .tc-idle, .tc-paused { color: var(--muted); }
+  button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--bad); }
+  button.link { border: none; background: none; color: var(--accent); padding: 2px 4px; }
+  input[type=text], input[type=password], select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); width: 100%; }
+  label.field { display: block; margin: 0 0 10px; }
+  label.field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .banner { padding: 10px 12px; border-radius: var(--radius); margin: 0 0 12px; display: flex; gap: 8px; align-items: flex-start; }
+  .banner.warn { background: var(--warn-bg); color: var(--warn); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad); }
+  .banner.ok { background: var(--accent-bg); color: var(--accent); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .card.paused { opacity: .75; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .name { font-size: 15px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .indent { margin-left: 17px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0 17px; }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--chip); }
+  .chip.on { background: var(--accent-bg); color: var(--accent); }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 17px; }
+  .panel { margin: 10px 0 0 17px; padding: 10px 12px; border-radius: 10px; background: var(--bg); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; }
+  .seg button.on { background: var(--accent-bg); color: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+  .tabs button.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+  .found { display: flex; flex-direction: column; gap: 6px; }
+  .found button.item { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px 12px; width: 100%; }
+  .found button.item.sel { border-color: var(--accent); background: var(--accent-bg); }
+  .found .grow { flex: 1; min-width: 0; }
+  .sheet { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .steps { display: flex; gap: 6px; margin: 0 0 14px; flex-wrap: wrap; }
+  .step { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--chip); color: var(--muted); }
+  .step.on { background: var(--accent-bg); color: var(--accent); }
+  .empty { text-align: center; padding: 30px 10px; }
+  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 13px; max-width: 90%; }
+  .slip { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; border: 1px dashed var(--line); border-radius: 8px; padding: 8px; text-align: center; color: var(--muted); margin: 8px 0; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin: 8px 0 6px; }
+  footer { margin-top: 18px; display: flex; gap: 12px; align-items: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Printers</h1>
+    <span id="conn" class="pill"></span>
+  </header>
+  <div id="banners"></div>
+  <section id="view"></section>
+  <footer class="small muted">
+    <span id="version"></span>
+    <button class="link small" onclick="act('open_log')">Open log</button>
+  </footer>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script>
+"use strict";
+// --- bridge ------------------------------------------------------------------------------------
+const pending = {};
+let seq = 0;
+window.mmResolve = (id, res) => { const done = pending[id]; delete pending[id]; if (done) done(res); };
+function api(method, params) {
+  params = params || {};
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mm) {
+    return new Promise((resolve) => {
+      const id = ++seq;
+      pending[id] = resolve;
+      window.webkit.messageHandlers.mm.postMessage(JSON.stringify({ id, method, params }));
+    });
+  }
+  if (window.pywebview && window.pywebview.api) return window.pywebview.api.call(method, params);
+  return demo(method, params);
+}
+
+// --- state -------------------------------------------------------------------------------------
+const ui = {
+  state: null,          // last PrintersApi.state()
+  mode: "list",         // list | add | replace | connect
+  replaceId: null,
+  open: {},             // printer id -> "settings" | "rename" | "remove"
+  busy: {},             // printer id -> text while an action runs
+  testFrom: {},         // printer id -> last_test.at when a test page was asked for
+  add: null,            // add / replace sheet state
+  drafts: {},           // unsaved settings per printer id
+};
+
+const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+function toast(text) {
+  const el = document.getElementById("toast");
+  el.textContent = text; el.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+async function act(method, params, okText) {
+  const res = await api(method, params);
+  if (!res || !res.ok) { toast((res && res.error) || "Something went wrong"); return null; }
+  if (okText) toast(okText);
+  await refresh();
+  return res.data;
+}
+
+function editing() {
+  const el = document.activeElement;
+  return el && document.getElementById("view").contains(el) && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
+}
+
+async function refresh(fromTimer) {
+  const res = await api("state");
+  if (!res || !res.ok) return;
+  ui.state = res.data;
+  if (!ui.state.connected && ui.mode === "list") ui.mode = "connect";
+  if (fromTimer && editing()) return;  // never wipe what someone is typing
+  draw();
+}
+
+// --- drawing ------------------------------------------------------------------------------------
+function draw() {
+  const s = ui.state; if (!s) return;
+  document.getElementById("version").textContent = `${s.app.name} ${s.app.version}`;
+  const conn = document.getElementById("conn");
+  if (s.connected) {
+    const shop = s.shop && s.shop.name ? `Connected to ${esc(s.shop.name)}` : "Connected to MeelMate";
+    conn.innerHTML = `<span class="dot ${s.api_error ? "t-error" : "t-online"}"></span>${shop} · ${esc(s.computer_id)} <button class="link small" onclick="go('connect')">Change</button>`;
+  } else {
+    conn.innerHTML = `<span class="dot t-error"></span>Not connected`;
+  }
+  const banners = [];
+  if (s.api_error) banners.push(`<div class="banner bad">Can't reach MeelMate: ${esc(s.api_error)}</div>`);
+  for (const w of s.warnings) banners.push(`<div class="banner warn">${esc(w.text)}</div>`);
+  document.getElementById("banners").innerHTML = ui.mode === "list" ? banners.join("") : "";
+  const view = document.getElementById("view");
+  if (ui.mode === "connect") return drawConnect(view);
+  if (ui.mode === "add" || ui.mode === "replace") return drawAdd(view);
+  drawList(view);
+}
+
+function go(mode, extra) {
+  ui.mode = mode;
+  if (mode === "add" || mode === "replace") {
+    ui.replaceId = extra || null;
+    ui.add = { step: 1, tab: "usb", results: {}, searching: {}, errors: {}, picked: null, tested: null, name: "", paper: 58, ip: "" };
+    search("usb");
+  }
+  draw();
+}
+
+function drawList(view) {
+  const s = ui.state;
+  if (!s.printers.length) {
+    view.innerHTML = `<div class="sheet empty"><h2>No printer added yet</h2>
+      <p class="muted">Add the printers this computer prints to: USB, Bluetooth, WiFi or Ethernet.</p>
+      <button class="primary" onclick="go('add')">Add printer</button></div>`;
+    return;
+  }
+  view.innerHTML = `<div class="cards">${s.printers.map(card).join("")}</div>
+    <div style="margin-top:14px"><button class="primary" onclick="go('add')">Add printer</button></div>`;
+}
+
+function printsHtml(p) {
+  if (!p.enabled) return `<span class="muted small">Paused: prints nothing until you resume it</span>`;
+  if (p.prints == null) return `<span class="muted small">Waiting for MeelMate…</span>`;
+  if (!p.prints.length) return `<span class="chip warn">Nothing yet</span><span class="muted small">MeelMate support sets this</span>`;
+  return p.prints.map((x) => `<span class="chip ${x.startsWith("Everything") ? "warn" : "on"}">${esc(x)}</span>`).join("");
+}
+
+function lastLine(p) {
+  if (ui.busy[p.id]) return `<span class="muted">${esc(ui.busy[p.id])}</span>`;
+  const t = p.last_test, j = p.last_job;
+  if (t && ui.testFrom[p.id] !== undefined && t.at !== ui.testFrom[p.id]) {
+    return t.ok ? `<span class="tc-online">Test page sent ${esc(t.time)}. Check the paper.</span>`
+                : `<span class="tc-error">Test page failed: ${esc(t.error)}</span>`;
+  }
+  if (j) return `Last: ${esc(j.label)} ${j.status === "printed" ? "printed" : "<span class='tc-error'>not printed</span>"} ${esc(j.time)}`;
+  return "";
+}
+
+function card(p) {
+  const open = ui.open[p.id];
+  const paper = p.paper.from === "superadmin" ? `${p.paper.mm} mm (set by MeelMate)` : `${p.paper.mm} mm`;
+  let panel = "";
+  if (open === "settings") panel = settingsPanel(p);
+  if (open === "rename") panel = `<div class="panel"><label class="field"><span>Printer name</span>
+      <input type="text" id="rn-${esc(p.id)}" value="${esc(p.name)}" maxlength="60"></label>
+      <button class="primary" onclick="rename('${esc(p.id)}')">Save name</button> <button onclick="closePanel('${esc(p.id)}')">Cancel</button></div>`;
+  if (open === "remove") {
+    const real = (p.prints || []).filter((x) => !x.startsWith("Everything"));
+    const warn = real.length ? `<p class="tc-offline">${esc(p.name)} prints ${esc(real.join(", "))}. After you remove it those slips fail until MeelMate moves them to another printer.</p>` : "";
+    panel = `<div class="panel">${warn}<p>Remove ${esc(p.name)} from this computer?</p>
+      <button class="danger" onclick="act('remove', {id: '${esc(p.id)}'}, 'Printer removed')">Remove printer</button> <button onclick="closePanel('${esc(p.id)}')">Cancel</button></div>`;
+  }
+  const pause = p.enabled ? `<button onclick="pauseAsk('${esc(p.id)}')">Pause</button>` : `<button onclick="act('resume', {id: '${esc(p.id)}'}, 'Printing again')">Resume</button>`;
+  return `<div class="card ${p.enabled ? "" : "paused"}">
+    <div class="row"><span class="dot t-${esc(p.status.tone)}"></span><span class="name" title="${esc(p.name)}">${esc(p.name)}</span>
+      <span class="small tc-${esc(p.status.tone)}" title="${esc(p.status.detail)}">${esc(p.status.label)}</span></div>
+    <div class="indent small muted">${esc(p.connection)} · ${esc(paper)}</div>
+    ${p.status.detail && p.status.tone !== "paused" ? `<div class="indent small tc-${esc(p.status.tone)}">${esc(p.status.detail)}</div>` : ""}
+    <div class="chips"><span class="small muted">Prints</span>${printsHtml(p)}</div>
+    <div class="indent small" style="margin-top:6px">${lastLine(p)}</div>
+    <div class="actions">
+      <button onclick="testPage('${esc(p.id)}')">Test page</button>
+      <button onclick="toggle('${esc(p.id)}','settings')">Settings</button>
+      <button onclick="toggle('${esc(p.id)}','rename')">Rename</button>
+      <button onclick="go('replace','${esc(p.id)}')">Replace</button>
+      ${pause}
+      <button class="danger" onclick="toggle('${esc(p.id)}','remove')">Remove</button>
+    </div>${panel}</div>`;
+}
+
+function settingsPanel(p) {
+  const d = ui.drafts[p.id] || (ui.drafts[p.id] = { paper: p.paper.config_mm, print_qr: p.print_qr, cut: p.cut, feed_before_cut: p.feed_before_cut });
+  const id = esc(p.id);
+  const paper = p.paper.from === "superadmin"
+    ? `<div class="small muted">${p.paper.mm} mm, set by MeelMate support</div>`
+    : `<div class="seg">${[58, 80].map((mm) => `<button class="${d.paper === mm ? "on" : ""}" onclick="draft('${id}','paper',${mm})">${mm} mm</button>`).join("")}</div>`;
+  return `<div class="panel"><div class="grid2">
+    <div><div class="small muted" style="margin-bottom:4px">Paper</div>${paper}</div>
+    <div><div class="small muted" style="margin-bottom:4px">UPI QR on bills</div>
+      <div class="seg">${[[true, "On"], [false, "Off"]].map(([v, l]) => `<button class="${d.print_qr === v ? "on" : ""}" onclick="draft('${id}','print_qr',${v})">${l}</button>`).join("")}</div></div>
+    <label class="field"><span>Cutter</span><select onchange="draft('${id}','cut',this.value)">
+      ${[["full", "Full cut"], ["partial", "Partial cut"], ["none", "No cutter (tear by hand)"]].map(([v, l]) => `<option value="${v}" ${d.cut === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="field"><span>Extra paper before the cut</span><select onchange="draft('${id}','feed_before_cut',Number(this.value))">
+      ${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option value="${n}" ${d.feed_before_cut === n ? "selected" : ""}>${n === 0 ? "None" : n + " line" + (n > 1 ? "s" : "")}</option>`).join("")}</select></label>
+    </div><div class="small muted" style="margin:0 0 10px">What this printer prints is set by MeelMate support in Superadmin.</div>
+    <button class="primary" onclick="saveSettings('${id}')">Save settings</button> <button onclick="closePanel('${id}')">Cancel</button></div>`;
+}
+
+function toggle(id, what) { ui.open[id] = ui.open[id] === what ? null : what; if (what === "settings") delete ui.drafts[id]; draw(); }
+function closePanel(id) { ui.open[id] = null; delete ui.drafts[id]; draw(); }
+function draft(id, key, value) { ui.drafts[id][key] = value; draw(); }
+async function saveSettings(id) {
+  const d = ui.drafts[id]; const p = ui.state.printers.find((x) => x.id === id);
+  const params = { id, print_qr: d.print_qr, cut: d.cut, feed_before_cut: d.feed_before_cut };
+  if (p.paper.from !== "superadmin") params.paper = d.paper;
+  if (await act("settings", params, "Settings saved. The printer restarts with them.")) closePanel(id);
+}
+async function rename(id) {
+  const name = document.getElementById(`rn-${id}`).value;
+  if (await act("rename", { id, name }, "Name saved")) closePanel(id);
+}
+function pauseAsk(id) {
+  const p = ui.state.printers.find((x) => x.id === id);
+  const real = (p.prints || []).filter((x) => !x.startsWith("Everything"));
+  if (real.length && !confirm(`${p.name} prints ${real.join(", ")}. While it is paused those slips fail. Pause it?`)) return;
+  act("pause", { id }, `${p.name} paused`);
+}
+async function testPage(id) {
+  const p = ui.state.printers.find((x) => x.id === id);
+  ui.busy[id] = "Sending test page…"; draw();
+  ui.testFrom[id] = p.last_test ? p.last_test.at : null;
+  const res = await api("test_page", { id });
+  delete ui.busy[id];
+  if (!res || !res.ok) { delete ui.testFrom[id]; toast((res && res.error) || "Test page failed"); }
+  else if (res.data.sent) toast("Test page sent. Check the paper.");
+  draw();
+}
+
+// --- connect ------------------------------------------------------------------------------------
+function drawConnect(view) {
+  const s = ui.state;
+  view.innerHTML = `<div class="sheet" style="max-width:520px">
+    <h2>${s.connected ? "Change connection" : "Connect this computer to MeelMate"}</h2>
+    <p class="muted">Paste the shop print token from MeelMate Superadmin → Printer. The name tells this computer apart in Superadmin.</p>
+    <label class="field"><span>MeelMate server</span><input type="text" id="c-server" value="${esc(s.server)}"></label>
+    <label class="field"><span>Shop print token</span><input type="password" id="c-token" placeholder="${s.connected ? "Leave empty to keep the current token" : "Paste the shop print token"}"></label>
+    <label class="field"><span>This computer's name in MeelMate</span><input type="text" id="c-name" value="${esc(s.computer_id)}"></label>
+    <button class="primary" id="c-go" onclick="connect()">Connect</button>
+    ${s.connected ? `<button onclick="go('list')">Cancel</button>` : ""}
+    <p class="small muted" id="c-msg"></p></div>`;
+}
+async function connect() {
+  const btn = document.getElementById("c-go"); btn.disabled = true; btn.textContent = "Connecting…";
+  const res = await api("connect", { server: document.getElementById("c-server").value, token: document.getElementById("c-token").value, name: document.getElementById("c-name").value });
+  btn.disabled = false; btn.textContent = "Connect";
+  if (!res || !res.ok) { document.getElementById("c-msg").textContent = (res && res.error) || "Could not connect"; return; }
+  ui.mode = "list";
+  toast(`Connected to ${res.data.shop.name || "MeelMate"}`);
+  await refresh();
+  if (!ui.state.printers.length) go("add");
+}
+
+// --- add / replace --------------------------------------------------------------------------------
+const TABS = [["usb", "USB"], ["bluetooth", "Bluetooth"], ["network", "WiFi / Ethernet"]];
+const HINTS = {
+  usb: "Plug the printer in with its USB cable and switch it on.",
+  bluetooth: "Pair the printer first in the computer's Bluetooth settings (PIN is often 0000 or 1234).",
+  network: "The printer and this computer must be on the same WiFi / network. Its IP is on the printer's self-test slip.",
+};
+
+async function search(tab) {
+  const a = ui.add; a.searching[tab] = true; a.errors[tab] = ""; draw();
+  const res = await api("discover", { kind: tab });
+  a.searching[tab] = false;
+  if (!res || !res.ok) a.errors[tab] = (res && res.error) || "Search failed";
+  else a.results[tab] = res.data;
+  if (ui.add === a) draw();
+}
+
+function drawAdd(view) {
+  const a = ui.add; const s = ui.state;
+  const replacing = ui.mode === "replace" ? s.printers.find((x) => x.id === ui.replaceId) : null;
+  const title = replacing ? `Replace ${esc(replacing.name)}` : "Add printer";
+  const steps = ["Find the printer", "Test page", replacing ? "Use it" : "Name it"]
+    .map((t, i) => `<span class="step ${a.step === i + 1 ? "on" : ""}">${i + 1}. ${t}</span>`).join("");
+  let body = "";
+  if (a.step === 1) {
+    const rows = a.results[a.tab] || [];
+    const likely = rows.filter((r) => r.likely), other = rows.filter((r) => !r.likely);
+    const item = (r) => `<button class="item ${a.picked && a.picked.key === r.key ? "sel" : ""}" ${r.added_as ? "disabled" : ""}
+        onclick="pick(${rows.indexOf(r)})"><span class="grow"><b>${esc(r.label)}</b><br><span class="small muted">${esc(r.detail)}${r.added_as ? " · already added as " + esc(r.added_as) : ""}</span></span></button>`;
+    let list;
+    if (a.searching[a.tab]) list = `<p class="muted">Searching…</p>`;
+    else if (a.errors[a.tab]) list = `<div class="banner bad">${esc(a.errors[a.tab])}</div>`;
+    else if (!rows.length) list = `<p class="muted">Nothing found. ${esc(HINTS[a.tab])}</p>`;
+    else list = `<div class="found">${likely.map(item).join("") || `<p class="muted small">No printer found, but these devices answered.</p>`}</div>
+      ${other.length ? `<details ${likely.length ? "" : "open"}><summary>Other devices (${other.length})</summary><div class="found">${other.map(item).join("")}</div></details>` : ""}`;
+    const typeIp = a.tab === "network" ? `<div class="row" style="margin-top:10px"><input type="text" id="a-ip" placeholder="192.168.1.50 or 192.168.1.50:9100" value="${esc(a.ip)}" oninput="ui.add.ip=this.value"><button onclick="typeIp()">Use this IP</button></div>` : "";
+    body = `<div class="tabs">${TABS.map(([k, l]) => `<button class="${a.tab === k ? "on" : ""}" onclick="tab('${k}')">${l}</button>`).join("")}
+        <button class="link" onclick="search(ui.add.tab)">Search again</button></div>
+      <p class="small muted">${esc(HINTS[a.tab])}</p>${list}${typeIp}
+      <div style="margin-top:14px"><button class="primary" ${a.picked ? "" : "disabled"} onclick="ui.add.step=2;draw()">Next</button> <button onclick="go('list')">Cancel</button></div>`;
+  } else if (a.step === 2) {
+    const result = a.tested === "busy" ? `<p class="muted">Printing…</p>`
+      : a.tested === true ? `<p><b>Did it print?</b></p><button class="primary" onclick="ui.add.step=3;draw()">Yes, it printed</button> <button onclick="ui.add.tested='help';draw()">No</button>`
+      : a.tested === "help" ? `<div class="banner warn">Check the printer is on and has paper (thermal side facing the print head). Bluetooth: keep it near, and disconnect it from any phone. WiFi: check the IP. Then try again.</div>`
+      : a.tested && a.tested.error ? `<div class="banner bad">${esc(a.tested.error)}</div>` : "";
+    body = `<p><b>${esc(a.picked.label)}</b><br><span class="small muted">${esc(a.picked.detail)}</span></p>
+      <div class="row"><span class="small muted">Paper</span><div class="seg">${[58, 80].map((mm) => `<button class="${a.paper === mm ? "on" : ""}" onclick="ui.add.paper=${mm};draw()">${mm} mm</button>`).join("")}</div></div>
+      <div class="slip">MEELMATE<br>TEST OK<br>Paper ${a.paper}mm</div>
+      <button ${a.tested === "busy" ? "disabled" : ""} onclick="testNew()">Print test page</button> ${result}
+      <div style="margin-top:14px"><button onclick="ui.add.step=1;ui.add.tested=null;draw()">Back</button>
+      <button class="link" onclick="ui.add.step=3;draw()">Skip the test</button></div>`;
+  } else {
+    body = replacing
+      ? `<p>${esc(replacing.name)} will print on <b>${esc(a.picked.label)}</b>. It keeps its name and what MeelMate set it to print.</p>
+         <button class="primary" onclick="finish()">Use this printer</button> <button onclick="ui.add.step=2;draw()">Back</button>`
+      : `<label class="field"><span>Name it so everyone knows which one it is</span><input type="text" id="a-name" maxlength="60" placeholder="Kitchen printer" value="${esc(a.name)}" oninput="ui.add.name=this.value"></label>
+         <p class="small muted">MeelMate support sets what it prints (bills, KOT, bar…) in Superadmin. Until then it shows here as “Nothing yet” or “Everything”.</p>
+         <button class="primary" onclick="finish()">Save printer</button> <button onclick="ui.add.step=2;draw()">Back</button>`;
+  }
+  view.innerHTML = `<div class="sheet"><h2>${title}</h2><div class="steps">${steps}</div>${body}</div>`;
+}
+
+function tab(k) { ui.add.tab = k; ui.add.picked = null; if (!ui.add.results[k]) search(k); draw(); }
+function pick(i) { const a = ui.add; a.picked = (a.results[a.tab] || [])[i] || null; a.tested = null; draw(); }
+async function typeIp() {
+  const res = await api("parse_address", { text: ui.add.ip });
+  if (!res || !res.ok) { toast((res && res.error) || "Check the address"); return; }
+  ui.add.picked = res.data; ui.add.tested = null; ui.add.step = 2; draw();
+}
+async function testNew() {
+  const a = ui.add; a.tested = "busy"; draw();
+  const res = await api("test_new", { choice: a.picked.choice, paper: a.paper });
+  a.tested = res && res.ok ? true : { error: (res && res.error) || "The printer did not answer." };
+  draw();
+}
+async function finish() {
+  const a = ui.add;
+  if (ui.mode === "replace") {
+    if (await act("replace", { id: ui.replaceId, choice: a.picked.choice }, "Printer replaced. It keeps what MeelMate set it to print.")) go("list");
+    return;
+  }
+  const name = (document.getElementById("a-name") || {}).value || a.name;
+  const data = await act("add", { choice: a.picked.choice, name, paper: a.paper }, `${name} added`);
+  if (data) go("list");
+}
+
+// --- demo mode (plain browser, no app) -------------------------------------------------------------
+const DEMO = {
+  app: { name: "MeelMate Print", version: "1.0.0", platform: "demo" }, connected: true,
+  server: "https://api.meelmate.in/api/v1", computer_id: "counter-mac", shop: { name: "Nut.Mug", slug: "nutmug" },
+  api_error: "", warnings: [],
+  printers: [
+    { id: "counter", name: "Counter printer", enabled: true, transport: "usb", connection: "USB · 0456:0808", key: "usb:0456:0808",
+      status: { tone: "online", label: "Online", detail: "" }, prints: ["Bills", "Cash drawer"], routing: "stations",
+      paper: { mm: 58, from: "config", config_mm: 58 }, print_qr: true, cut: "full", feed_before_cut: 0,
+      last_job: { label: "Bill 2627-0042", status: "printed", time: "10:42 AM" }, last_test: null },
+    { id: "kitchen", name: "Kitchen printer", enabled: true, transport: "network", connection: "WiFi / Ethernet · 192.168.1.60:9100", key: "net:192.168.1.60:9100",
+      status: { tone: "online", label: "Online", detail: "" }, prints: ["KOT"], routing: "stations",
+      paper: { mm: 80, from: "superadmin", config_mm: 58 }, print_qr: true, cut: "full", feed_before_cut: 0,
+      last_job: { label: "KOT 7 · Kitchen", status: "printed", time: "10:41 AM" }, last_test: null },
+    { id: "bar", name: "Bar printer", enabled: true, transport: "bluetooth", connection: "Bluetooth · 66:32:D8:85:FB:52", key: "bt:66:32:D8:85:FB:52",
+      status: { tone: "offline", label: "Printer is off or not reachable", detail: "Bluetooth link down" }, prints: ["KOT: Bar"], routing: "stations",
+      paper: { mm: 58, from: "config", config_mm: 58 }, print_qr: true, cut: "partial", feed_before_cut: 2,
+      last_job: { label: "KOT 6 · Bar", status: "failed", time: "10:30 AM" }, last_test: null },
+  ],
+};
+const DEMO_FOUND = {
+  usb: [{ kind: "usb", key: "usb:0456:0808", label: "USB printer", detail: "USB · 0456:0808", likely: true, added_as: "Counter printer", choice: {} },
+        { kind: "usb", key: "usb:0416:5011", label: "POS-80 Printer", detail: "USB · 0416:5011", likely: true, added_as: "", choice: { transport: "usb" } },
+        { kind: "usb", key: "usb:1a86:7523", label: "USB device", detail: "USB · 1a86:7523", likely: false, added_as: "", choice: { transport: "usb" } }],
+  bluetooth: [{ kind: "bluetooth", key: "bt:66:32:D8:85:FB:52", label: "BlueTooth Printer", detail: "Bluetooth · 66:32:D8:85:FB:52", likely: true, added_as: "Bar printer", choice: {} },
+              { kind: "bluetooth", key: "bt:11:22:33:44:55:66", label: "AirPods", detail: "Bluetooth · 11:22:33:44:55:66", likely: false, added_as: "", choice: { transport: "bluetooth" } }],
+  network: [{ kind: "network", key: "net:192.168.1.60:9100", label: "Printer at 192.168.1.60", detail: "WiFi / Ethernet · 192.168.1.60:9100", likely: true, added_as: "Kitchen printer", choice: {} },
+            { kind: "network", key: "net:192.168.1.75:9100", label: "Printer at 192.168.1.75", detail: "WiFi / Ethernet · 192.168.1.75:9100", likely: true, added_as: "", choice: { transport: "network" } }],
+};
+function demo(method, params) {
+  const wait = (ms, v) => new Promise((r) => setTimeout(() => r(v), ms));
+  const ok = (data) => ({ ok: true, data });
+  if (method === "state") return wait(20, ok(JSON.parse(JSON.stringify(DEMO))));
+  if (method === "discover") return wait(700, ok(DEMO_FOUND[params.kind] || []));
+  if (method === "test_new" || method === "test_page") return wait(900, ok({ sent: true }));
+  if (method === "parse_address") return wait(10, ok({ kind: "network", key: `net:${params.text}:9100`, label: `Printer at ${params.text}`, detail: `WiFi / Ethernet · ${params.text}:9100`, likely: true, choice: {} }));
+  if (method === "add") { DEMO.printers.push({ ...DEMO.printers[1], id: "new", name: params.name, key: "x", prints: [], routing: "none", last_job: null, status: { tone: "online", label: "Online", detail: "" } }); return wait(200, ok({ id: "new" })); }
+  return wait(200, ok({}));
+}
+
+// --- start ----------------------------------------------------------------------------------------
+// The app opens the window on a page: printers.html#add / #connect, or window.mmOpen("add").
+window.mmOpen = (mode) => {
+  if (!ui.state) { ui.startMode = mode; return; }
+  if (mode === "add") go("add"); else if (mode === "connect") go("connect"); else go("list");
+};
+ui.startMode = (location.hash || "").slice(1);
+refresh().then(() => {
+  if (ui.startMode && ui.state.connected) window.mmOpen(ui.startMode);
+  ui.startMode = "";
+  api("hello", { drawn: document.querySelectorAll(".card").length });
+});
+setInterval(() => { if (ui.mode === "list") refresh(true); }, 2000);
+</script>
+</body>
+</html>

@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from meelmate_print.api import PrintApi, PrintApiError
 from meelmate_print.config import AGENT_VERSION, AgentConfig, effective_paper, server_paper
-from meelmate_print.render import render_job
+from meelmate_print.render import build_test_page, render_job, to_escpos
 
 ONLINE, OFFLINE, UNKNOWN = "online", "offline", "unknown"
 
@@ -81,6 +81,21 @@ class UnconfiguredTransport:
 
     def probe(self) -> tuple[bool, str]:
         return False, self.reason
+
+
+def test_request_path(status_file: str | Path) -> Path:
+    """The app asks a running agent for a test page by creating this file next to its status
+    file (0.10.x): no need to stop the agent, which holds the USB / Bluetooth link."""
+    path = Path(status_file)
+    return path.with_name(path.stem + ".test")
+
+
+TRANSPORT_TEST_LABELS = {
+    "usb": "USB TEST OK",
+    "bluetooth": "BT TEST OK",
+    "network": "WIFI TEST OK",
+    "dry-run": "DRY-RUN TEST OK",
+}
 
 
 def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
@@ -140,6 +155,11 @@ class Agent:
         self.error = ""
         # Paper from Superadmin (58 | 80), None = config ``paper:`` (0.8.0).
         self.server_paper_mm: int | None = None
+        # What Superadmin set this printer to print (heartbeat ``prints`` / ``routing``,
+        # 0.10.x): the app shows it read-only. None = not heard from the server yet.
+        self.prints: list[str] | None = None
+        self.routing = ""
+        self.last_test: dict | None = None
 
         self._last_hb = -1e9
         self._last_check = -1e9
@@ -265,6 +285,52 @@ class Agent:
                 "slug": str(data["shop"].get("slug") or ""),
             }
         self._apply_server_paper(data)
+        if isinstance(data, dict):
+            prints = data.get("prints")
+            if isinstance(prints, list):
+                self.prints = [str(x)[:60] for x in prints][:20]
+            self.routing = str(data.get("routing") or "")[:16]
+
+    # --- test page on request (0.10.x) -----------------------------------------
+
+    def handle_test_request(self) -> bool:
+        """Print a test page when the app asked for one (``<id>.test`` next to the status
+        file). Returns True when it handled a request."""
+        if not self.status_file:
+            return False
+        request = test_request_path(self.status_file)
+        if not request.exists():
+            return False
+        try:
+            request.unlink()
+        except OSError:
+            pass
+        mode = getattr(self.transport, "mode", "") or self.cfg.transport
+        label = TRANSPORT_TEST_LABELS.get(mode, "TEST OK")
+        name = self.cfg.name or self.cfg.device_label
+        self.log(f"test page ({name})")
+        try:
+            if self.unconfigured:
+                raise RuntimeError(self.transport.reason)
+            data = to_escpos(
+                build_test_page(label, self.paper_mm, self.cols, name),
+                cut=self.cfg.cut,
+                feed_before_cut=self.cfg.feed_before_cut,
+            )
+            self._ensure_open()
+            self.transport.write(data)
+        except Exception as exc:
+            self._drop_transport()
+            if not self.unconfigured:
+                self._set_printer(False, str(exc))
+            self.last_test = {"at": now_iso(), "ok": False, "error": str(exc)[:300]}
+            self.log(f"  test page failed: {exc}")
+        else:
+            self._set_printer(True, self.printer_name or self.cfg.device_label)
+            self.last_test = {"at": now_iso(), "ok": True, "error": ""}
+            self.log("  test page sent")
+        self.write_status()
+        return True
 
     # --- jobs ---------------------------------------------------------------
 
@@ -286,7 +352,10 @@ class Agent:
         self.log(f"job {job_id} {label}")
         self._ack(job_id, "printing")
         try:
-            data = render_job(job, cols=self.cols, qr=self.cfg.print_qr, kot_layout=self.cfg.kot_layout)
+            data = render_job(
+                job, cols=self.cols, qr=self.cfg.print_qr, kot_layout=self.cfg.kot_layout,
+                cut=self.cfg.cut, feed_before_cut=self.cfg.feed_before_cut,
+            )
         except Exception as exc:  # a payload we cannot render is not a printer problem
             return self._finish(job, label, False, f"Render failed: {exc}")
         try:
@@ -347,6 +416,10 @@ class Agent:
             "paper_mm": self.paper_mm,
             "cols": self.cols,
             "paper_from": self.paper_from,
+            # 0.10.x: what Superadmin set it to print (read-only in the app), last test page.
+            "prints": self.prints,
+            "routing": self.routing,
+            "last_test": self.last_test,
         }
 
     def start(self) -> None:
@@ -370,6 +443,7 @@ class Agent:
             self.check_printer()
         if self._hb_due or self.clock() - self._last_hb >= self.cfg.heartbeat_seconds:
             self.heartbeat()
+        self.handle_test_request()
         try:
             jobs = [] if self.unconfigured else self.api.list_pending(limit=10)
         except PrintApiError as exc:

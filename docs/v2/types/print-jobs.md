@@ -578,6 +578,11 @@ nothing else → 400 "No fields to update").
   "Connected to <shop>" after setup). `shop.name` = `Tenant.name` (trade name), not `legal_name`.
   Plus `paper_mm: 58 | 80 | null` (2026-10-24, § Paper width; agent ≥ 0.8.0 prints on it and
   reports what it uses in `meta.paper_mm`).
+  Plus `prints: string[]` (2026-10-25, agent ≥ 0.10.0 shows it read-only): what this printer
+  prints in Superadmin's words — `["Bills", "Cash drawer", "KOT", "KOT: Bar"]`, `[]` = nothing
+  (`prints_nothing`), `["Everything (not set up yet)"]` = catch-all (`agent_prints_labels`, same
+  rules as web `agentPrintsLabels`; Cash drawer = Bills station in a branch with the drawer on).
+  The 0.10.0 app also sends `meta.printer_id` + `meta.computer` (print-agent.md § Several printers).
   A new `agent_id` (first heartbeat or first poll) switches the shop's Printers module on
   (plan-modules.md § Auto-on).
 

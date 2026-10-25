@@ -1156,6 +1156,44 @@ def effective_stations(agent: PrintAgent) -> list[PrintStation]:
     return list(qs)
 
 
+PRINTS_EVERYTHING_LABEL = "Everything (not set up yet)"
+
+
+def agent_prints_labels(agent: PrintAgent) -> list[str]:
+    """What a printer prints, in the words Superadmin and Admin → Printer show (web
+    ``agentPrintsLabels``): ``["Bills", "Cash drawer", "KOT", "KOT: Bar"]``; ``[]`` = nothing;
+    ``["Everything (not set up yet)"]`` for a catch-all printer. Sent with every heartbeat so
+    the print app shows it read-only (print-agent.md § Several printers)."""
+    if agent.prints_nothing:
+        return []
+    stations = effective_stations(agent)
+    if not stations:
+        return [PRINTS_EVERYTHING_LABEL]
+    drawer_branches = set(
+        BranchPrintSettings.objects.filter(
+            tenant_id=agent.tenant_id, cash_drawer_enabled=True
+        ).values_list("branch_id", flat=True)
+    )
+    bills = drawer = kot = False
+    sections: list[str] = []
+    for station in stations:
+        if station.is_receipt:
+            bills = True
+            drawer = drawer or station.branch_id in drawer_branches
+        if station.is_default_kitchen:
+            kot = True
+        if not station.is_receipt and not station.is_default_kitchen:
+            label = f"KOT: {station.name}"
+            if label not in sections:
+                sections.append(label)
+    return [
+        *(["Bills"] if bills else []),
+        *(["Cash drawer"] if drawer else []),
+        *(["KOT"] if kot else []),
+        *sections,
+    ]
+
+
 def _served_station_ids(tenant: Tenant, *, exclude_pk=None) -> set:
     cutoff = timezone.now() - timedelta(seconds=ONLINE_WINDOW_SECONDS)
     live = (

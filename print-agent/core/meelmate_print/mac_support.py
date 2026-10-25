@@ -6,22 +6,29 @@ from __future__ import annotations
 
 import os
 import plistlib
-import re
 import shutil
-import socket
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
 
 # The supervisor is shared with the Windows app (app_support); re-exported for the Mac app.
 from meelmate_print.app_support import (  # noqa: F401
+    APP_NAME,
     BACKOFF_SECONDS,
+    DEFAULT_API_BASE,
     HEALTHY_RUN_SECONDS,
     STALE_STATUS_SECONDS,
     AgentSupervisor,
+    ConnectError,
+    check_connection,
+    clean_agent_id,
+    default_agent_id,
+    has_token,
     last_log_line,
+    parse_host_port,
+    set_connection,
+    worst_tone,
 )
 from meelmate_print.config import (
     add_printer,
@@ -31,9 +38,7 @@ from meelmate_print.config import (
     with_printers_list,
 )
 
-APP_NAME = "MeelMate Print"
 LABEL = "com.meelmate.print"
-DEFAULT_API_BASE = "https://api.meelmate.in/api/v1"  # :8000 (old example) is closed
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -145,36 +150,6 @@ def rotate_log(path: Path, max_bytes: int = LOG_MAX_BYTES) -> None:
 # --- config edits (raw yaml dict, other keys kept) ----------------------------------
 
 
-def default_agent_id(hostname: str | None = None) -> str:
-    raw = (hostname or socket.gethostname() or "mac").split(".")[0].lower()
-    slug = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-")[:48]
-    return slug or "mac"
-
-
-def clean_agent_id(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9_-]+", "-", (value or "").strip().lower()).strip("-")[:64]
-    return slug
-
-
-def has_token(raw: dict) -> bool:
-    token = str(raw.get("token") or "").strip()
-    return bool(token) and not token.startswith("REPLACE")
-
-
-def set_connection(raw: dict, *, api_base: str, token: str, agent_id: str) -> dict:
-    out = dict(raw)
-    out["api_base"] = api_base.strip().rstrip("/")
-    out["token"] = token.strip()
-    out["agent_id"] = clean_agent_id(agent_id) or default_agent_id()
-    if not has_printers_list(out):
-        out.setdefault("transport", "none")
-        out.setdefault("paper", 58)
-    out.setdefault("poll_seconds", 2)
-    out.setdefault("heartbeat_seconds", 10)
-    out.setdefault("printer_check_seconds", 30)
-    return out
-
-
 def set_bluetooth_printer(raw: dict, *, address: str, name: str) -> dict:
     out = dict(raw)
     bt = dict(out.get("bluetooth") or {})
@@ -195,23 +170,6 @@ def set_usb_printer(raw: dict) -> dict:
     out["transport"] = "usb"
     out["device_label"] = "usb-printer"
     return out
-
-
-def parse_host_port(text: str) -> tuple[str, int]:
-    text = (text or "").strip()
-    if not text:
-        raise ValueError("Type the printer's IP address, e.g. 192.168.1.50")
-    host, _, port = text.partition(":")
-    host = host.strip()
-    if not re.fullmatch(r"[A-Za-z0-9.-]+", host):
-        raise ValueError(f"{text!r} is not an IP address or host name")
-    try:
-        number = int(port) if port else 9100
-    except ValueError as exc:
-        raise ValueError(f"Port {port!r} is not a number") from exc
-    if not 0 < number < 65536:
-        raise ValueError(f"Port {number} is out of range")
-    return host, number
 
 
 def set_network_printer(raw: dict, *, host: str, port: int) -> dict:
@@ -245,14 +203,6 @@ def apply_printer_choice(raw: dict, choice: dict, name: str) -> dict:
     return update_printer(out, first["id"], {**changes, "name": name, "device_label": None})
 
 
-def worst_tone(tones: list[str]) -> str:
-    """Menu-bar dot for several printers: the worst one shows (red > amber > grey > green)."""
-    for tone in ("error", "offline", "idle", "online"):
-        if tone in tones:
-            return tone
-    return "idle"
-
-
 def printer_choice(raw: dict) -> tuple[str, str]:
     """("bluetooth", address) | ("usb", "") | ("network", "host:port") | ("none", "")."""
     transport = str(raw.get("transport") or "none").lower()
@@ -269,55 +219,6 @@ def printer_choice(raw: dict) -> tuple[str, str]:
 
 
 # --- connect check (the first ping) -------------------------------------------------
-
-
-class ConnectError(RuntimeError):
-    pass
-
-
-def check_connection(
-    api_base: str, token: str, agent_id: str, *, post: Callable | None = None, version: str = ""
-) -> dict:
-    """POST a heartbeat with the new token: proves server + token, and makes the app show
-    up live in Admin → Printer straight away. Returns ``shop`` ({name, slug})."""
-    if post is None:
-        import requests
-
-        post = requests.post
-    url = f"{api_base.strip().rstrip('/')}/print-jobs/agent/heartbeat/"
-    body = {
-        "agent_id": clean_agent_id(agent_id) or default_agent_id(),
-        "device_label": "",
-        "transport": "none",
-        "os_name": "darwin",
-        "agent_version": version,
-        "printer_status": "unknown",
-        "meta": {"app": "mac", "printer_error": "No printer chosen yet"},
-    }
-    headers = {"Authorization": f"PrintAgent {token.strip()}", "Accept": "application/json"}
-    try:
-        res = post(url, json=body, headers=headers, timeout=(5, 10))
-    except Exception as exc:
-        host = re.sub(r"^https?://", "", api_base).split("/")[0]
-        raise ConnectError(
-            f"Can't reach {host}. Check the internet connection and the server address.\n\n{exc}"
-        ) from exc
-    if res.status_code in (401, 403):
-        raise ConnectError(
-            "MeelMate did not accept this token. Copy it again from Superadmin → Printer."
-        )
-    try:
-        payload = res.json()
-    except Exception as exc:
-        raise ConnectError(
-            f"The server answered HTTP {res.status_code}, not MeelMate. Check the server address."
-        ) from exc
-    if res.status_code >= 400 or not payload.get("ok", False):
-        msg = ((payload.get("error") or {}).get("message")) or f"HTTP {res.status_code}"
-        raise ConnectError(f"MeelMate said: {msg}")
-    data = payload.get("data") or {}
-    shop = data.get("shop") if isinstance(data, dict) else None
-    return shop if isinstance(shop, dict) else {"name": "", "slug": ""}
 
 
 # --- menu text -------------------------------------------------------------------------

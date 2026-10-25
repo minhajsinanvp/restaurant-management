@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "0.10.0"
+AGENT_VERSION = "0.11.0"
 MAIN_PRINTER = "main"  # the printer of a single-printer config (every file before 0.10.0)
 
 
@@ -76,6 +76,9 @@ class AgentConfig:
     # the app. A single-printer file is printer "main".
     printer_id: str = MAIN_PRINTER
     name: str = ""
+    # Cutter (0.10.x): full | partial | none, and extra lines before each cut (0-8).
+    cut: str = "full"
+    feed_before_cut: int = 0
 
     def job_kinds(self) -> list[str]:
         """Kinds this agent asks the server for (``kinds=`` on the poll). ``kot_move``
@@ -125,6 +128,19 @@ def effective_paper(cfg: AgentConfig, paper_mm: Any = None) -> tuple[int, int]:
     if paper is None:
         return cfg.paper_mm, cfg.cols
     return paper, cfg.cols_override or paper_cols(paper)
+
+
+def _cut_mode(value: Any) -> str:
+    text = str(value or "full").strip().lower()
+    return text if text in ("full", "partial", "none") else "full"
+
+
+def _feed_lines(value: Any) -> int:
+    try:
+        n = int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(n, 8))
 
 
 def _codes(value: Any) -> list[str]:
@@ -201,6 +217,8 @@ def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
         cash_drawer=bool(raw.get("cash_drawer", True)),
         kot_layout=raw.get("kot_layout") if isinstance(raw.get("kot_layout"), dict) else {},
         printer_check_seconds=float(raw.get("printer_check_seconds", 30) or 0),
+        cut=_cut_mode(raw.get("cut")),
+        feed_before_cut=_feed_lines(raw.get("feed_before_cut")),
     )
 
 
@@ -218,7 +236,7 @@ SHARED_KEYS = (
 # Keys a single-printer file keeps at the top that belong to its printer.
 PRINTER_KEYS = (
     "transport", "usb", "bluetooth", "network", "device_label", "paper", "cols", "print_qr",
-    "stations", "cash_drawer", "kot_layout",
+    "stations", "cash_drawer", "kot_layout", "cut", "feed_before_cut",
 )
 # Entry keys that are about the app, not the agent.
 _ENTRY_ONLY = ("id", "name", "enabled")

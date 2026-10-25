@@ -27,6 +27,7 @@ from apps.printjobs.services import (
     ack_print_job,
     branch_settings_rows,
     claim_agent_jobs,
+    agent_prints_labels,
     clean_paper_mm,
     expire_stale_print_jobs,
     open_cash_drawer,
@@ -269,10 +270,12 @@ def print_agent_heartbeat(request):
         )
     # 0.6.0 Mac app shows "Connected to <shop>" after setup (heartbeat only, not agents list).
     # 0.8.0 app prints on the superadmin paper (58 | 80; null = its config) — § Paper width.
+    # 0.10.0 app shows what each printer prints, read-only (Superadmin sets it).
     body = {
         **PrintAgentSerializer(agent).data,
         "shop": {"name": tenant.name, "slug": tenant.slug},
         "paper_mm": clean_paper_mm(agent.paper_mm),
+        "prints": agent_prints_labels(agent),
     }
     return Response(envelope(data=body, request_id=rid))
 
