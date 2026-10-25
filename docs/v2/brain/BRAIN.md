@@ -37,7 +37,7 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
   - JSON logs with `X-Request-ID`.
 - **Frontend:** one Next.js 15 / React 19 app in `web/`, plus a Dexie offline outbox.
 - **Print agent:** `print-agent/` polls print jobs and sends ESC/POS over USB, Bluetooth or LAN.
-- **Deploy:** Docker Compose on a droplet, Caddy in front, GitLab CI to staging.
+- **Deploy:** Docker Compose on a droplet, Caddy in front; merge to `staging` → GitLab job on our droplet runner (no shared minutes) deploys with checks + auto-rollback.
 - **Details:** [ARCHITECTURE.md](ARCHITECTURE.md), [CORE.md](CORE.md), contracts in `docs/v2/types/`.
 
 ## 4. Status scorecard (updated 2026-10-17)
@@ -106,7 +106,7 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [x] FE: Outbox hardening: one failure only holds jobs on the same order/invoice/table; retry vs staff-action classes with backoff. _(2026-10-17, `offline.md`.)_
 - [x] BE: Offline sync applies safely: every POS mutation is idempotent by `Idempotency-Key` (= outbox `client_uuid`) on the real endpoints. _(2026-10-17; `/sync/transactions/` stays a ledger for the RN app.)_
 - [x] Ops: Automated `pg_dump` backups + tested restore (`scripts/ops/`, weekly drill). Sentry (FE+BE, env-gated). `/health/ready/` (DB + Redis + migrations). Status page = external uptime monitor on `/health/ready/` (`docs/v2/OPS.md`). _(Needs Spaces bucket, DSNs and a monitor account.)_
-- [x] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay). _(2026-10-14: `docs/v2/TESTING.md`, `scripts/ci/backend_checks.sh`, GitLab `lint`/`test` stages gate MR + deploy. Needs a Docker-executor runner. E2E not yet in CI. 2026-10-17: jsx-a11y warnings cleared and promoted to errors.)_
+- [x] BE: CI. Tests on Postgres, `makemigrations --check`, `check --deploy`. FE: ESLint, Vitest (tax/outbox), Playwright smoke (order→bill→pay). _(2026-10-14: `docs/v2/TESTING.md`, `scripts/ci/backend_checks.sh`, GitLab `lint`/`test` stages gate MR + deploy. Needs a Docker-executor runner. E2E not yet in CI. 2026-10-17: jsx-a11y warnings cleared and promoted to errors. 2026-10-25: GitLab shared-runner minutes ran out and blocked deploys, so CI is now deploy-only on our droplet runner; the gates run on the dev machine before every push, and the deploy itself checks settings / missing migrations / the migration plan and rolls back a failed start — `docs/v2/deploy/CI_CD.md`.)_
 - [x] Ops: web Dockerfile node:22 (non-root); `npm audit` non-breaking fixes (remaining: postcss inside Next → Next 16; lint-only tooling); per-device auth tokens (`core.AuthToken`, `auth.md`).
 - [x] BE: Indexes on Invoice/Payment/Order/OrderLine/StockMovement (built concurrently). Opt-in pagination + caps (`api-envelope.md`).
 - [x] BE: Media via Caddy (`deploy/Caddyfile.example`, Django stops serving media in prod) with upload size/type limits (Pillow-verified). _(S3 media later.)_ Staging droplet got the `(media)` block on 2026-10-18 (photos had 404'd since the 10-17 deploy; LEARNING_LOG).

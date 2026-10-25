@@ -83,7 +83,7 @@ Then set up Caddy (§3), Sentry and the uptime monitor (§7), and the GitLab run
 | `API_HOST_PORT` / `WEB_HOST_PORT` | no | `8000` / `3000`, bound to 127.0.0.1 |
 | `GUNICORN_WORKERS` / `GUNICORN_TIMEOUT` / `CELERY_CONCURRENCY` | no | Memory knobs |
 | `NEXT_PUBLIC_API_BASE` / `NEXT_PUBLIC_TENANT_BASE_DOMAIN` | no | Web build args, baked in at build time. The web image no longer defaults the API base to 127.0.0.1; an empty value means same-origin `/api/v1` through Caddy |
-| `SENTRY_DSN` / `SENTRY_ENVIRONMENT` / `SENTRY_TRACES_SAMPLE_RATE` | no | Backend Sentry. Empty DSN turns it off. `SENTRY_RELEASE` (git SHA) is set by the deploy script and is also the web `NEXT_PUBLIC_BUILD_ID` (service-worker version and frontend release) |
+| `SENTRY_DSN` / `SENTRY_ENVIRONMENT` / `SENTRY_TRACES_SAMPLE_RATE` | no | Backend Sentry. Empty DSN turns it off. `SENTRY_RELEASE` (git SHA) is set by the deploy script. The web `NEXT_PUBLIC_BUILD_ID` (service-worker version and frontend release) is the `web/` tree hash `w…` (`WEB_BUILD_ID`), so an unchanged web app keeps its cached image |
 | `NEXT_PUBLIC_SENTRY_DSN` | no | Frontend Sentry, baked in at build time; empty = off. Its environment comes from `SENTRY_ENVIRONMENT` |
 | `NEXT_PUBLIC_DISABLE_SW` | no | Service-worker kill switch. `1` makes the next web build unregister every installed service worker (§4) |
 | `BACKUP_*`, `RESTORE_TEST_*` | no | See §5 |
@@ -189,7 +189,14 @@ The script runs these steps:
    - `.env.prod`, `local_settings.py` and `compose config` are valid.
    - The DB volume exists. It refuses to create an empty DB next to an existing `*_meelmate_pg`.
    - No legacy dev stack is running.
-3. **Build** the api and web images. The running containers keep serving.
+3. **Keep the serving images** (the running api / web containers' images, tagged
+   `*-rollback`), then **build** the api and web images. The running containers keep serving.
+   The web image is stamped with the `web/` tree hash (`WEB_BUILD_ID`), so a deploy that changes
+   no web file reuses the cached image; `next build` skips its type check + lint
+   (`SKIP_BUILD_CHECKS=1`: they ran before the push, `docs/v2/TESTING.md`).
+   **Checks in the new image** (one container, seconds): `check --deploy --fail-level ERROR`,
+   `makemigrations --check` (a model change without its migration file stops the deploy) and
+   `migrate --plan` in the log. A failure stops the deploy with nothing changed.
 4. **Pre-deploy backup** `db/…-predeploy-<sha>.dump`. If it fails, the deploy stops.
 5. **Migrate in a one-off container** (`compose run --rm migrate`) while the old release is still
    serving. If it fails, the deploy stops and nothing is restarted.
@@ -200,7 +207,10 @@ The script runs these steps:
      remove in a later release.
 6. **`up -d`:** recreates the services that changed. The `migrate` service runs again as a no-op.
 7. **Smoke test:** `/health/ready/` must return 200 with `"release":"<sha>"`, and web must answer.
-   It fails after `SMOKE_TIMEOUT` (180 s) and prints the rollback command.
+   If `up` or the smoke test fails (after `SMOKE_TIMEOUT`, 180 s), the script **rolls back by
+   itself**: the kept `*-rollback` images go back to the live tags, `up -d`, it waits until api
+   and web answer, writes `failed=<sha> rolled_back_to=<sha>` to the deploy log and fails the job.
+   The new release's migrations stay applied (see below). Each step prints the elapsed time.
 8. **Record:** writes to `.git/meelmate-deploys.log` and prunes dangling images.
 
 **Rollback** is the same script pinned to an earlier commit:

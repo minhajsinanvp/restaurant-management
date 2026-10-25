@@ -1,125 +1,41 @@
 # MeelMate — GitLab CI
 #
-# Flow:
-#   every pipeline (v2/foundation + staging): lint → test (quality gates)
-#   1) push to v2/foundation  → gates green → open/update MR into staging (you merge manually)
-#   2) merge to staging       → gates green → deploy on droplet (/home/meelmate/code)
+# One job: merge to `staging` → deploy on the droplet with OUR runner (tag `meelmate`), so a
+# pipeline never spends GitLab shared-runner compute minutes. Pushes to v2/foundation start no
+# pipeline. The full gates (lint, types, unit tests, backend suite, migrations) run on the dev
+# machine before every push: docs/v2/TESTING.md.
 #
-# Setup: docs/v2/deploy/CI_CD.md · Run the same gates locally: docs/v2/TESTING.md
+# What the deploy guards against (scripts/ci/deploy_staging.sh), with the live site serving the
+# old release until the new one is proven:
+#   build (a broken build changes nothing) → checks: settings that stop Django, models without a
+#   migration file, the migration plan → pre-deploy DB backup → migrate in a one-off container
+#   (a failure restarts nothing) → up → smoke (/health/ready/ on the new release + web) → a failed
+#   start rolls back to the images that were serving.
 #
-# lint/test jobs need a Docker-executor runner (GitLab SaaS shared runners, or a
-# docker runner of your own). The droplet shell runner (tag: meelmate) only deploys.
+# Setup / runner: docs/v2/deploy/CI_CD.md.
 
 stages:
-  - lint
-  - test
-  - mr
   - deploy
 
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: never
-    - if: $CI_COMMIT_BRANCH == "v2/foundation"
     - if: $CI_COMMIT_BRANCH == "staging"
     - when: never
 
 # ---------------------------------------------------------------------------
-# Quality gates
-# ---------------------------------------------------------------------------
-.web:
-  image: node:22-alpine
-  variables:
-    npm_config_cache: "$CI_PROJECT_DIR/.npm"
-    NEXT_TELEMETRY_DISABLED: "1"
-  cache:
-    key:
-      files:
-        - web/package-lock.json
-    paths:
-      - .npm/
-  before_script:
-    - cd web
-    - npm ci --no-audit --no-fund
-
-web_lint:
-  extends: .web
-  stage: lint
-  script:
-    - npm run lint
-    - npm run typecheck
-
-web_unit:
-  extends: .web
-  stage: test
-  needs: []
-  script:
-    - npm test
-
-backend_test:
-  stage: test
-  needs: []
-  image: python:3.13-slim
-  services:
-    - name: postgres:18-alpine
-      alias: db
-    - name: redis:8-alpine
-      alias: redis
-  variables:
-    # Postgres service — matches backend/config/local_settings.docker.example.py (HOST db).
-    POSTGRES_DB: meelmate
-    POSTGRES_USER: meelmate
-    POSTGRES_PASSWORD: meelmate
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip"
-    PYTHONDONTWRITEBYTECODE: "1"
-    TEST_DB: test_ci
-    COVERAGE: "1"
-  cache:
-    key:
-      files:
-        - backend/requirements.txt
-    paths:
-      - .pip/
-  before_script:
-    - pip install -q -r backend/requirements.txt "coverage[toml]>=7.6,<8"
-    - cp backend/config/local_settings.docker.example.py backend/config/local_settings.py
-  script:
-    # makemigrations --check · check · check --deploy (prod settings) · test
-    - bash scripts/ci/backend_checks.sh --direct
-  coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%$/'
-  artifacts:
-    when: always
-    expire_in: 1 week
-    reports:
-      coverage_report:
-        coverage_format: cobertura
-        path: backend/coverage.xml
-
-# ---------------------------------------------------------------------------
-# Push to v2/foundation → ensure an open MR targeting staging (only when gates pass)
-# CI/CD variable: GITLAB_TOKEN = Project Access Token (api scope, masked)
-# ---------------------------------------------------------------------------
-open_mr_to_staging:
-  stage: mr
-  image: python:3.13-alpine
-  needs: [web_lint, web_unit, backend_test]
-  rules:
-    - if: $CI_COMMIT_BRANCH == "v2/foundation"
-  script:
-    - python3 scripts/ci/open_mr_to_staging.py
-
-# ---------------------------------------------------------------------------
-# staging → deploy on droplet with docker-compose.prod.yml (only after lint + tests pass)
-# Shell runner ON meelmate with tag: meelmate. scripts/ci/deploy_staging.sh builds, takes a
-# pre-deploy DB backup, migrates (a failed migration keeps the old api), smoke-tests
-# /health/ready/ for this commit. Rollback: GitLab → Environments → staging → re-deploy an
-# older job, or on the droplet `DEPLOY_REF=<sha> scripts/ci/deploy_staging.sh` (docs/v2/OPS.md).
+# staging → deploy on the droplet (shell runner ON meelmate, tag: meelmate). Rollback by hand:
+# GitLab → Environments → staging → re-deploy an older job, or on the droplet
+# `DEPLOY_REF=<sha> scripts/ci/deploy_staging.sh` (docs/v2/OPS.md).
 # ---------------------------------------------------------------------------
 deploy_staging:
   stage: deploy
-  needs: [web_lint, web_unit, backend_test]
   tags:
     - meelmate
+  # One deploy at a time: a merge that lands mid-deploy waits for it, then deploys its commit.
+  resource_group: staging
+  timeout: 30m
   rules:
     - if: $CI_COMMIT_BRANCH == "staging"
   variables:

@@ -1,16 +1,23 @@
 # MeelMate — testing & quality gates
 
-Everything CI runs can be run locally. CI config: `.gitlab-ci.yml` (stages `lint → test → mr → deploy`).
+**Since 2026-10-25 GitLab CI runs no tests** (`.gitlab-ci.yml` has one job: deploy on the droplet
+with our own runner, so no shared-runner compute minutes). **Run these gates on the dev machine
+before every push to `v2/foundation`** — nothing after the push catches a failing test:
 
-| Gate | Local command | CI job |
-|------|---------------|--------|
-| Web lint (ESLint 9 flat config) | `cd web && npm run lint` | `web_lint` |
-| Web types | `cd web && npm run typecheck` (then `git checkout web/tsconfig.tsbuildinfo`) | `web_lint` |
-| Web unit tests (Vitest) | `cd web && npm test` | `web_unit` |
-| Web e2e smoke (Playwright) | `cd web && npm run e2e` (needs the Docker stack) | — (local only for now) |
-| Backend gates | `scripts/ci/backend_checks.sh` | `backend_test` |
+| Gate | Local command |
+|------|---------------|
+| Web lint (ESLint 9 flat config) | `cd web && npm run lint` |
+| Web types | `cd web && npm run typecheck` (then `git checkout web/tsconfig.tsbuildinfo`) |
+| Web unit tests (Vitest) | `cd web && npm test` |
+| Web e2e smoke (Playwright) | `cd web && npm run e2e` (needs the Docker stack) |
+| Backend gates (migrations check, `check`, `check --deploy`, full suite) | `scripts/ci/backend_checks.sh`, or `docker exec -e DJANGO_DB_NAME=<own> meelmate-api-1 python manage.py test` (serial) |
 
-The MR to staging opens, and the staging deploy runs, only when `web_lint`, `web_unit` and `backend_test` pass.
+What the deploy still checks on the droplet, before it touches the live site
+(`scripts/ci/deploy_staging.sh`, `docs/v2/deploy/CI_CD.md`): the images build (a real compile
+error stops it; `next build` skips its own type check + lint there), Django settings
+(`check --deploy`, errors only), no model change without a migration file, the migration plan,
+the migration itself (in a one-off container), and after the switch `/health/ready/` + web —
+a failed start rolls back to the images that were serving.
 
 ## Web (`web/`)
 

@@ -246,11 +246,15 @@ services:
       args:
         NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-https://api.meelmate.in/api/v1}
         NEXT_PUBLIC_TENANT_BASE_DOMAIN: ${NEXT_PUBLIC_TENANT_BASE_DOMAIN:-meelmate.in}
-        # Frontend Sentry (off when empty) + service-worker version / Sentry release
-        # (= deployed git SHA, exported by scripts/ci/deploy_staging.sh).
+        # Frontend Sentry (off when empty) + service-worker version / frontend Sentry release
+        # (= the web/ tree hash, WEB_BUILD_ID from scripts/ci/deploy_staging.sh: unchanged web
+        # files → same build args → the cached image is reused instead of a ~6 min rebuild).
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
         NEXT_PUBLIC_SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
-        NEXT_PUBLIC_BUILD_ID: ${SENTRY_RELEASE:-}
+        NEXT_PUBLIC_BUILD_ID: ${WEB_BUILD_ID:-}
+        # 1 = skip the type check + lint inside `next build` (they ran on the dev machine before
+        # the push, docs/v2/TESTING.md); the deploy script sets it. Empty = Next's default.
+        SKIP_BUILD_CHECKS: ${SKIP_BUILD_CHECKS:-}
         # Kill switch: 1 = this build unregisters any installed service worker (OPS.md §4).
         NEXT_PUBLIC_DISABLE_SW: ${NEXT_PUBLIC_DISABLE_SW:-}
     image: ${WEB_IMAGE:-meelmate-web:prod}

@@ -1544,3 +1544,19 @@ bill and then void the (pending) items, or drop the service charge, with no PIN.
 
 Verification: backend full suite 1048 OK (printed-bill PINs 10 new), no migration; web tsc + eslint clean, vitest 716 OK (approvalForRetry 2 new). Local (`ritest`, `:3001` → `:8002`, cashier): Quick bill Print bill ₹58 → Unpaid bills → Open ticket → Discard bill opened the keypad "Discard a printed bill · The guest has this bill · ₹58.00"; Back to floor offered "Leave with a printed bill?" (stays open); service charge 10% added free (₹64), set to None → keypad switched to "Remove service charge", PIN → ₹58; Discard + PIN → "Open bill discarded"; audit rows actor = cashier, approved_by = owner, discard `printed: true`; settings list 11 actions.
 
+
+## 2026-10-25 — CI: deploy-only on our runner, faster deploys, auto-rollback
+
+Seen: the staging server was 7 commits behind. GitLab said "The Minhaj Sinan namespace has
+reached its shared runner compute minutes quota". User: keep only deploying, the migration check
+and checks for big server-down problems; cut the ~30 min. Contract / runbook:
+`docs/v2/deploy/CI_CD.md`, `docs/v2/OPS.md` §4, `docs/v2/TESTING.md`.
+
+- [CODE_FACT] Only `deploy_staging` ran on our droplet runner (tag `meelmate`); `web_lint`, `web_unit`, `backend_test` (and `open_mr_to_staging`) ran on GitLab shared runners, ~25 min per pipeline, on every v2/foundation push AND every staging merge. The deploy `needs:` those jobs, so once the 400 free minutes were gone no deploy ran (last: 2026-10-24 17:36 UTC, `3044d25`).
+- [CODE_FACT] Droplet: 1 vCPU, 961 MB RAM (~200 MB free). Deploy jobs took 488–563 s; of the 17:28 one, the api image built in 13 s and the **web image in 6 min 17 s** (`docker history`). `NEXT_PUBLIC_BUILD_ID: ${SENTRY_RELEASE}` (the commit SHA) is a build arg, so the web image never came from cache, even for backend-only commits.
+- [DECISION] `.gitlab-ci.yml` = one job (`deploy_staging`, staging only, our runner, `resource_group: staging`); v2/foundation pushes start no pipeline. The full gates run on the dev machine before every push (TESTING.md says so now). Turn off instance runners in GitLab settings (user, once).
+- [DECISION] Deploy script: keeps the RUNNING api / web images as `*-rollback` (not the `:prod` tags — a deploy that stopped at migrate leaves `:prod` on its build); new **checks** in the new image before backup / migrate (`check --deploy --fail-level ERROR`, `makemigrations --check --dry-run`, `migrate --plan`); a failed `up` or smoke **rolls back by itself** (retag, `up -d`, wait for api + web, `failed=… rolled_back_to=…` in the deploy log, job fails); elapsed time on every step.
+- [DECISION] Web build id = `w` + `git rev-parse --short=12 HEAD:web` (`WEB_BUILD_ID`), so unchanged `web/` → same build args → cached image. `SKIP_BUILD_CHECKS=1` makes `next build` skip its type check + lint on the droplet (`next.config.ts` `eslint.ignoreDuringBuilds` / `typescript.ignoreBuildErrors`); unset elsewhere. The service-worker version now changes only when web code changes.
+- [WORKAROUND] The deploy script was exercised in a bash 5 container (`meelmate-api:latest`) with stand-in `git` / `docker` / `curl`: success, checks fail, migrate fail, `up` fail, new release never ready → nothing changed / old release serving / auto-rollback with the log line, as intended. `shellcheck` isn't installed (not downloaded).
+
+Verification: `bash -n` OK; 5 simulated deploy scenarios as above; `docker compose config` with the example env passes `NEXT_PUBLIC_BUILD_ID` / `SKIP_BUILD_CHECKS` to the web build; `SKIP_BUILD_CHECKS=1 next build` in a scratch worktree: "Skipping validation of types / Skipping linting", build OK; web tsc + eslint clean. The first real run is the staging deploy of this commit.

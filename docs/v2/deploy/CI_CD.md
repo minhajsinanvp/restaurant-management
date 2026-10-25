@@ -1,31 +1,47 @@
 # MeelMate CI/CD — plan & setup
 
-**Status (2026-10-03):** Pipeline files are in the repo. **GitLab Runner on the droplet is deferred** (SSH/internet too slow for a reliable install session). Use the checklist below when you are ready.
+**Status (2026-10-25):** the runner `meelmate-droplet` (shell executor, tag `meelmate`) is online
+and is the **only** runner the pipeline uses. GitLab shared runners ran the lint / test jobs until
+the free compute minutes ran out (400 / month; ~25 min per pipeline, two pipelines per change),
+which blocked every deploy. Now:
 
 ```text
-laptop: git push origin v2/foundation
-        └─ GitLab job open_mr_to_staging  →  MR into staging (you merge)
-                                                    │
-                                                    ▼
-                              merge to staging (manual)
-                                                    │
-                                                    ▼
-                         GitLab job deploy_staging (runner tag: meelmate)
-                                                    │
-                                                    ▼
-                    /home/meelmate/code → pull staging → rebuild api+web
+dev machine: full gates (docs/v2/TESTING.md) → git push v2/foundation   (no pipeline)
+             → merge into staging (git worktree, see the daily workflow below)
+                                   │
+                                   ▼
+          GitLab job deploy_staging — our runner on the droplet, 0 GitLab minutes
+                                   │
+                                   ▼
+   /home/meelmate/code → reset to the commit → scripts/ci/deploy_staging.sh:
+   keep serving images → build (web reused when web/ is unchanged) → checks (settings,
+   missing migrations, migration plan) → backup → migrate → up → smoke → auto-rollback on failure
 ```
+
+**Time per deploy** (1 vCPU / 1 GB droplet): it was ~30 min (≈ 20 min of shared-runner tests +
+~8 min queued + ~9 min deploy, of which ~6 min was the web build because the build id was the
+commit SHA, so the web image never came from cache). Expected now (estimates until the first
+deploys are timed): no test jobs, no queue; a deploy with no `web/` change reuses the web image
+(≈ 2 min end to end); a web change rebuilds without the type check + lint (≈ 4–5 min). The first
+deploy after this change rebuilds the web image once (new build id). The log prints the elapsed
+time at every step.
+
+**One GitLab setting (do once):** Settings → CI/CD → Runners → turn **off** "Enable instance
+runners for this project", so no job can ever spend shared minutes again. The project runner
+`meelmate-droplet` stays on. Project runners don't use the namespace's compute quota.
 
 Repo files:
 
-- `.gitlab-ci.yml`
-- `scripts/ci/open_mr_to_staging.py` (+ `.sh` helper)
-- `scripts/ci/deploy_staging.sh`: prod compose deploy with pre-deploy backup, migrate gate,
-  smoke test and rollback via `DEPLOY_REF=<sha>`. See [`docs/v2/OPS.md`](../OPS.md) §4.
+- `.gitlab-ci.yml` — one job, `deploy_staging` (staging only, tag `meelmate`, `resource_group:
+  staging` so two merges never deploy at once).
+- `scripts/ci/deploy_staging.sh`: prod compose deploy — see [`docs/v2/OPS.md`](../OPS.md) §4.
+- `scripts/ci/backend_checks.sh`: the backend gates, run on the dev machine (`docs/v2/TESTING.md`).
+- `scripts/ci/open_mr_to_staging.py`: no longer run by CI (staging is merged by hand); kept for
+  manual use.
 - `server_restart.sh` / `backend_restart.sh` / `frontend_restart.sh`: dev compose only. They
   refuse to run on a host with `.env.prod`.
 
-Until the runner is online, deploy manually on the droplet:
+Deploy by hand (same script; uses no GitLab minutes either):
 
 ```bash
 cd /home/meelmate/code
@@ -38,7 +54,7 @@ scripts/ci/deploy_staging.sh          # fetches origin/staging itself
 
 Work **on the droplet as root** (`ssh meelmate`). Cursor agents cannot.
 
-### A — Project Access Token (auto MR) — can do from laptop anytime
+### A — Project Access Token (auto MR) — not needed since 2026-10-25 (CI opens no MR)
 
 1. GitLab → project **meelmate** → **Settings → Access tokens**
 2. Create **Project Access Token**
@@ -157,15 +173,17 @@ If the runner is still offline, merge still works; deploy just won’t run until
 
 ---
 
-## Daily workflow (after runner is online)
+## Daily workflow
 
 ```bash
-# laptop, on v2/foundation
+# dev machine, on v2/foundation: run the gates first (docs/v2/TESTING.md) — CI runs none
 git push origin v2/foundation
-# → CI opens/reuses MR into staging
-
-# GitLab: Merge MR into staging
-# → deploy_staging on droplet
+# merge into staging in a throwaway worktree (never switch branches in the shared folder)
+git worktree add --detach /tmp/mm-staging origin/staging
+git -C /tmp/mm-staging merge --no-ff v2/foundation -m "Merge branch 'v2/foundation' into 'staging'"
+git -C /tmp/mm-staging push origin HEAD:staging
+git worktree remove /tmp/mm-staging
+# → deploy_staging on the droplet (GitLab → CI/CD → Pipelines shows it)
 ```
 
 Manual deploy (always works):

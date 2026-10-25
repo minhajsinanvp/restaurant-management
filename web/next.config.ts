@@ -4,8 +4,8 @@ const isDev = process.env.NODE_ENV === "development";
 
 /**
  * One id per build: names the service-worker version (`/sw.js?v=<id>`), Sentry's
- * `release`, and Next's own BUILD_ID. CI / Docker pass NEXT_PUBLIC_BUILD_ID (e.g. the
- * commit SHA); otherwise a timestamp. Stored back in process.env so Next's build
+ * `release`, and Next's own BUILD_ID. The deploy passes NEXT_PUBLIC_BUILD_ID = the web/ tree
+ * hash ("w…", so an unchanged web/ reuses the cached image); otherwise a timestamp. Stored back in process.env so Next's build
  * workers (forked after this file loads) inline the same value.
  */
 const buildId = (process.env.NEXT_PUBLIC_BUILD_ID ||
@@ -16,6 +16,14 @@ const buildId = (process.env.NEXT_PUBLIC_BUILD_ID ||
   .slice(0, 64);
 process.env.MEELMATE_BUILD_ID = buildId;
 process.env.NEXT_PUBLIC_BUILD_ID = buildId;
+
+/**
+ * Deploys on the 1-CPU droplet set SKIP_BUILD_CHECKS=1 (scripts/ci/deploy_staging.sh): the type
+ * check and lint inside `next build` already ran on the dev machine before the push
+ * (docs/v2/TESTING.md), and they are minutes of the deploy there. A real compile error still
+ * fails the build. Unset everywhere else, so local / other builds keep Next's checks.
+ */
+const skipBuildChecks = process.env.SKIP_BUILD_CHECKS === "1";
 
 /** Origin (scheme://host[:port]) of an absolute URL, or null for relative / invalid. */
 function originOf(url: string | undefined): string | null {
@@ -123,6 +131,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   env: { NEXT_PUBLIC_BUILD_ID: buildId },
   generateBuildId: async () => buildId,
+  eslint: { ignoreDuringBuilds: skipBuildChecks },
+  typescript: { ignoreBuildErrors: skipBuildChecks },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
