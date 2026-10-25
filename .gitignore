@@ -41,3 +41,6 @@ web/coverage/
 web/playwright-report/
 web/test-results/
 web/e2e/.auth/
+
+# Field-test shop notebooks (local, see .claude/skills/restaurant-field-test)
+docs/v2/field-tests/

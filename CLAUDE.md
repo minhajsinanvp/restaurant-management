@@ -20,6 +20,7 @@ Multi-tenant restaurant POS/ERP SaaS. India-first (Kerala pilot), global-ready. 
 - `meelmate-frontend` — web/ UI, UX, PWA, a11y
 - `meelmate-backend` — Django API, tenancy, billing/GST, security, deploy
 - `meelmate-research` — competitors, compliance, integrations (read-only)
+- `meelmate-shop-owner` — plays a small / medium / big Kerala shop using the app daily; checks bills vs reports, reports complaints (skill `restaurant-field-test`; local `ft-*` shops, never delete their data)
 
 ## Workflow
 Explain → update `docs/v2/types/` → smallest slice → test → append `LEARNING_LOG.md` (`[CODE_FACT]`/`[DECISION]`/`[WORKAROUND]`) → tick gap in `BRAIN.md`.
