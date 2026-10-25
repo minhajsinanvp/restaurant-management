@@ -388,8 +388,10 @@ def discard(request, invoice_id):
     from apps.audit.services import audit_request
 
     reason = str(request.data.get("reason") or "").strip()[:255]
-    # No manager PIN: the fiscal number is assigned at close, so voiding an OPEN unpaid
-    # bill never leaves a gap in the series (invoice-numbering.md). Always audited.
+    # The fiscal number is assigned at close, so voiding an OPEN unpaid bill never leaves a
+    # gap in the series (invoice-numbering.md). A bill the guest already has (pre-bill
+    # printed) needs ``Approval.DISCARD_INVOICE`` unless the shop skips it (manager-approval.md
+    # § Shop setting); checked after the discard so a 403 rolls it back. Always audited.
     with transaction.atomic():
         try:
             discarded = discard_open_invoice(tenant=tenant, invoice=inv)
@@ -400,6 +402,13 @@ def discard(request, invoice_id):
                 error_envelope(code="billing_error", message=str(exc), request_id=rid),
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        approver = None
+        if discarded.pre_bill_printed_at:
+            from apps.core.approvals import Approval, consume_manager_approval
+
+            approver = consume_manager_approval(
+                request, Approval.DISCARD_INVOICE, object_id=discarded.id
+            )
         audit_request(
             request,
             action="invoice.discard",
@@ -407,7 +416,13 @@ def discard(request, invoice_id):
             object_id=str(discarded.id),
             before={"status": "open"},
             after={"status": discarded.status},
-            payload={"number": discarded.number, "total": str(discarded.total), "reason": reason},
+            payload={
+                "number": discarded.number,
+                "total": str(discarded.total),
+                "reason": reason,
+                "printed": bool(discarded.pre_bill_printed_at),
+            },
+            approver=approver,
         )
     inv = selectors.get_invoice(tenant, invoice_id)
     return Response(envelope(data=InvoiceSerializer(inv).data, request_id=rid))

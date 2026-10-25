@@ -56,6 +56,24 @@ def discount_needs_approval(before: dict, after: dict) -> bool:
     return Decimal(after.get("discount_value") or "0") > Decimal(before.get("discount_value") or "0")
 
 
+def service_charge_lowered(before: dict, after: dict) -> bool:
+    """The service charge comes off or goes down: turned off, a lower value of the same type,
+    or another type that charges less now (manager-approval.md § Where it is enforced)."""
+    old_type = before.get("service_charge_type") or "none"
+    if old_type == Invoice.ChargeType.NONE:
+        return False
+    new_type = after.get("service_charge_type") or "none"
+    if new_type == Invoice.ChargeType.NONE:
+        return True
+    if new_type == old_type:
+        return Decimal(after.get("service_charge_value") or "0") < Decimal(
+            before.get("service_charge_value") or "0"
+        )
+    return Decimal(after.get("service_charge_amount") or "0") < Decimal(
+        before.get("service_charge_amount") or "0"
+    )
+
+
 def guard_and_audit_pricing(
     request, invoice: Invoice, before: dict, *, approval_object_id=None
 ) -> None:
@@ -65,7 +83,9 @@ def guard_and_audit_pricing(
     A discount that is added, switched to another type or whose configured value goes up
     needs a reason and ``Approval.DISCOUNT`` bound to this invoice and covering the new
     ``discount_value`` (unit ``percent`` for percent discounts, ``money`` for fixed) —
-    raising here rolls the change back. Every change is audited; approved changes record
+    raising here rolls the change back. A lower service charge on a printed bill needs
+    ``Approval.SERVICE_CHARGE_REMOVE`` (bound to the invoice) unless the discount PIN of the
+    same save already covers it. Every change is audited; approved changes record
     ``approved_discount`` {type, value, approved_by}. ``approval_object_id``: what the token
     is bound to when it isn't the invoice (a quick sale's ``client_uuid``: the bill did not
     exist when the manager typed the PIN — quick-bill.md § Discount and split pay).
@@ -74,7 +94,8 @@ def guard_and_audit_pricing(
     if after == before:
         return
     approver = None
-    if discount_needs_approval(before, after):
+    needs_discount = discount_needs_approval(before, after)
+    if needs_discount:
         if not (invoice.discount_reason or "").strip():
             raise ValidationError({"discount_reason": ["A reason is required for a discount."]})
         is_percent = invoice.discount_type == Invoice.ChargeType.PERCENT
@@ -84,6 +105,17 @@ def guard_and_audit_pricing(
             object_id=approval_object_id or invoice.id,
             amount=invoice.discount_value,
             amount_unit="percent" if is_percent else "money",
+        )
+    # Lowering the service charge on a bill the guest already has: Approval.SERVICE_CHARGE_REMOVE
+    # — unless a discount PIN was asked for this same save (one PIN per save covers both).
+    tenant = getattr(request, "tenant", None) or invoice.tenant
+    if (
+        invoice.pre_bill_printed_at
+        and service_charge_lowered(before, after)
+        and not (needs_discount and Approval.pin_required(tenant, Approval.DISCOUNT))
+    ):
+        approver = consume_manager_approval(
+            request, Approval.SERVICE_CHARGE_REMOVE, object_id=approval_object_id or invoice.id
         )
     changed = [f for f in _PRICING_FIELDS if before.get(f) != after.get(f)]
     payload = {

@@ -41,6 +41,10 @@
  * discard_invoice · refund · reprint · no_charge · price_override · cash_variance ·
  * remove_bill_items (bound to the invoice + removed item value, lib/pos/removeItems.ts).
  *
+ * The 403 names the action the server needs (`error.details.action`); when it differs from the
+ * one asked (a lower service charge in a pricing save), the keypad asks for that one, bound to
+ * the same object (`approvalForRetry`).
+ *
  * A shop can turn the PIN off, for every action or some (manager-approval.md § Shop setting):
  * the server then approves the call itself and the keypad never opens.
  */
@@ -55,7 +59,7 @@ import {
 } from "@/components/pos/ManagerPinDialog";
 import { api as adminApi } from "./admin/api";
 import { ApiError, isManagerApprovalRequired } from "./apiCore";
-import { approvalRequestBody } from "./approvalBinding";
+import { approvalForRetry, approvalRequestBody } from "./approvalBinding";
 import { api as posApi } from "./pos/api";
 
 export type ApprovalAction =
@@ -69,6 +73,7 @@ export type ApprovalAction =
   | "no_charge"
   | "price_override"
   | "cash_variance"
+  | "open_drawer"
   | "remove_bill_items";
 
 export type ApprovalHeaders = Record<string, string>;
@@ -189,11 +194,18 @@ export async function withManagerApproval<T>(
   call: (headers: ApprovalHeaders) => Promise<T>,
   opts?: ManagerApprovalOptions,
 ): Promise<T> {
+  let details: unknown = null;
   try {
     return await call({});
   } catch (err) {
     if (!isManagerApprovalRequired(err)) throw err;
+    details = err instanceof ApiError ? err.details : null;
   }
-  const approval = await promptManagerApproval(action, opts);
+  // The server may need another approval than the one asked (`error.details.action`).
+  const retry = approvalForRetry(action, opts, details);
+  const approval = await promptManagerApproval(
+    retry.action,
+    retry.switched ? { client: opts?.client, ...retry.binding } : opts,
+  );
   return call({ [APPROVAL_HEADER]: approval.approval_token });
 }

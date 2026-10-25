@@ -18,9 +18,11 @@ manager_pin_skip: string[] = []     # actions that don't ask (each one of the li
 ```
 
 - `GET /tenant/settings/` returns both, plus `options.manager_pin_actions: [{ value, label,
-  help }]` — the actions a shop can switch: `remove_bill_items` · `void_line` ·
-  `cancel_order` · `discount` · `no_charge` · `refund` · `reprint` · `open_drawer` ·
-  `cash_variance` (`Approval.CONFIGURABLE`, in this order).
+  help }]` — the actions a shop can switch: `remove_bill_items` · `discard_invoice` ·
+  `service_charge_remove` · `void_line` · `cancel_order` · `discount` · `no_charge` · `refund` ·
+  `reprint` · `open_drawer` · `cash_variance` (`Approval.CONFIGURABLE`, in this order).
+  `discard_invoice` and `service_charge_remove` joined on 2026-10-25, so they ask in every shop
+  until it unticks them.
 - `PATCH`: `manager_pin_skip` must be a list of those values (400 `validation_error`
   `details.manager_pin_skip` otherwise); stored de-duplicated in that order.
 - The skip list is kept while the switch is off, so turning it back on restores the choices.
@@ -79,7 +81,8 @@ record_audit(action="invoice.refund", actor=request.user, payload={"approved_by"
 | `cancel_order` | `POST /orders/<id>/cancel/` `{reason}` (reason required, ≥3 chars) | Order has any fired, non-void line | `object_id` = order id |
 | `discount` | `POST /billing/invoices/<id>/pricing/` | Discount turned on, type switched, or `discount_value` raised (configured value — see discounts.md). Requires `discount_reason`, else 400. Removing/reducing, reason-only and service-charge changes need no PIN. Rolls back when approval is missing. | `object_id` = invoice id, `amount` = new `discount_value`, `amount_unit` = `percent` / `money` |
 | `discount` | `POST /orders/quick-sale/` with `discount` (quick-bill.md § Discount and split pay) | Always when a discount is sent; reason required. Checked after the total check, so a 409 leaves the token unused. | `object_type` "QuickSale", `object_id` = the sale's `client_uuid`, `amount` = `discount.value`, `amount_unit` |
-| ~~`discard_invoice`~~ | `POST /billing/invoices/<id>/discard/` | **No longer required** — fiscal numbers are assigned at close, so voiding an OPEN unpaid bill leaves no gap. Reason optional; always audited `invoice.discard`. The action value stays for old tokens only. | — |
+| `discard_invoice` | `POST /billing/invoices/<id>/discard/` | **Printed bills only** (since 2026-10-25): the guest has it (`pre_bill_printed_at` set — every pre-bill print sets it). A bill not printed yet discards freely (fiscal numbers are assigned at close, so no gap either way). Checked after the discard, so a 403 rolls it back. Reason optional; always audited `invoice.discard` (`printed`, `approved_by`). | `object_id` = invoice id |
+| `service_charge_remove` | `POST /billing/invoices/<id>/pricing/` | Printed bill (as above) whose service charge is turned off, lowered (same type) or switched to a type that charges less (`billing.controls.service_charge_lowered`). Adding / raising is free. When the same save also needs the `discount` PIN (and the shop asks for it), that one token covers both. | `object_id` = invoice id |
 | `refund` | `POST /billing/invoices/<id>/credit-notes/` | Always (non-managers). Checked after the note is computed, so the real total is compared; a 403 rolls the note back. | `object_id` = invoice id, `amount` ≥ credit-note total |
 | `reprint` | `POST /billing/invoices/<id>/reprint/`, `POST /billing/credit-notes/<id>/reprint/` | Always (non-managers) | `object_id` = invoice / credit-note id |
 | `cash_variance` | `POST /cashdesk/sessions/current/close/` | \|variance\| > threshold (day-close.md) | `object_id` = cash session id (enforced; a token for another session → 403) |
@@ -96,7 +99,8 @@ and a real print goes through `POST …/reprint/` (`Approval.REPRINT` bound to t
 ## Frontend
 - `web/src/lib/managerApproval.ts` → `withManagerApproval(action, (headers) => api(..., { headers }), { objectType, objectId, amount, amountUnit, description, title, client })`.
   - Runs the call. On 403 `manager_approval_required` it opens the PIN keypad (`components/pos/ManagerPinDialog.tsx`), gets a token **bound to `objectType`/`objectId`/`amount`**, and retries once with `X-Manager-Approval`.
-  - Call sites: ticket page (void, quantity decrease, cancel, discount — discard needs no PIN), `components/pos/LineDiscountSheet.tsx` (item discount → `discount`, NC → `no_charge`, bound to the order line), `components/pos/BillNoChargeButton.tsx` (whole-bill NC → `no_charge`, bound to the invoice), `components/bills/BillHistory.tsx` (reprint), `components/bills/RefundSheet.tsx` (refund; amount = remaining for full, typed amount, or item estimate ceil + ₹1 capped at remaining), receipt page (Print: original → `POST …/receipt/print/`; duplicate → `/reprint/`), day close (`cash_variance`, object = cash session).
+  - The 403 carries `error.details.action` (the action the server needs, set by `consume_manager_approval`). When it is not the action the call site asked for (a pricing save that lowers the service charge but adds no discount → `service_charge_remove`), the keypad asks for that action bound to the same object, without the amount (`lib/approvalBinding.ts#approvalForRetry`).
+  - Call sites: ticket page (void, quantity decrease, cancel, discount / service charge, discard of a printed bill), `components/pos/LineDiscountSheet.tsx` (item discount → `discount`, NC → `no_charge`, bound to the order line), `components/pos/BillNoChargeButton.tsx` (whole-bill NC → `no_charge`, bound to the invoice), `components/bills/BillHistory.tsx` (reprint), `components/bills/RefundSheet.tsx` (refund; amount = remaining for full, typed amount, or item estimate ceil + ₹1 capped at remaining), receipt page (Print: original → `POST …/receipt/print/`; duplicate → `/reprint/`), day close (`cash_variance`, object = cash session).
   - `isApprovalCancelled(err)` is true when the user closed the keypad.
   - Works for POS and Admin (client picked from the URL, or `opts.client`).
 - Quantity "−" on a fired line opens a reason sheet (`VOID_REASONS`) then the PIN pad; it is online-only (the offline outbox cannot carry an approval).

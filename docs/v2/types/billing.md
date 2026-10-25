@@ -184,7 +184,7 @@ POS: bill creates invoice → add cash/UPI/card chunks → close when due is 0
   - `invoice_void` for a void bill.
   - The response carries `details.invoice_status`.
 - **Close is idempotent.** Closing an already-closed bill returns 200 and does nothing, so offline replays are safe. Closing a void bill returns 409 `invoice_void`.
-- **Discard** needs only `Cap.BILLING_WRITE` — no manager PIN. Fiscal numbers are assigned at close, so voiding an OPEN unpaid bill never leaves a gap in the series. An optional `{reason}` can be sent. Always audited as `invoice.discard` (actor, reason, provisional number, total).
+- **Discard** needs `Cap.BILLING_WRITE`, plus a manager PIN (`Approval.DISCARD_INVOICE`) when the bill was printed — the guest has it — unless the shop unticked it (manager-approval.md). Fiscal numbers are assigned at close, so voiding an OPEN unpaid bill never leaves a gap in the series. An optional `{reason}` can be sent. Always audited as `invoice.discard` (actor, reason, provisional number, total).
 
 ## Bill history
 

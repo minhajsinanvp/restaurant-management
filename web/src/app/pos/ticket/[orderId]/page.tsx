@@ -151,7 +151,8 @@ export default function TicketPage() {
     { id: string; name: string; from: number; to: number } | null
   >(null);
   /** In-app confirm for leaving with an open bill (replaces window.confirm). */
-  const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "discard">(null);
+  /** Leaving with an open bill: part-paid or printed (the guest has it) stays open; else discard. */
+  const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "printed" | "discard">(null);
   const [discType, setDiscType] = useState<PricingType>("none");
   const [discValue, setDiscValue] = useState("");
   const [discReason, setDiscReason] = useState("");
@@ -773,7 +774,9 @@ export default function TicketPage() {
       if (scType !== "none") {
         body.service_charge_value = scValue.trim() || "0";
       }
-      // Adding/increasing a discount needs a manager PIN; removing does not.
+      // Adding/increasing a discount needs a manager PIN; removing does not. Lowering the
+      // service charge on a printed bill needs one too: the 403 names that action and the
+      // keypad asks for it instead (approvalForRetry).
       const inv = await withManagerApproval(
         "discount",
         (headers) =>
@@ -1249,9 +1252,19 @@ export default function TicketPage() {
     setError(null);
     try {
       const invoiceId = invoice.id;
-      // No manager PIN: an open bill has no fiscal number yet (assigned at close), so
-      // discarding it leaves no gap. The server audits every discard.
-      await api(`/billing/invoices/${invoiceId}/discard/`, { method: "POST", body: {} });
+      // An open bill has no fiscal number yet (assigned at close), so discarding it leaves no
+      // gap. A printed one (the guest has it) needs a manager PIN unless the shop turned that
+      // off (manager-approval.md § Shop setting); the server decides and audits every discard.
+      await withManagerApproval(
+        "discard_invoice",
+        (headers) => api(`/billing/invoices/${invoiceId}/discard/`, { method: "POST", body: {}, headers }),
+        {
+          objectType: "Invoice",
+          objectId: invoiceId,
+          title: "Discard a printed bill",
+          description: `The guest has this bill · ${formatCurrency(invoice.total, invoice.currency_code || currency)}`,
+        },
+      );
       await load();
       setNote(noTables ? "Open bill discarded — change items and bill again." : "Open bill discarded — pick seats/items again.");
       return true;
@@ -1271,12 +1284,14 @@ export default function TicketPage() {
   function onBackToFloor(e: React.MouseEvent) {
     if (!invoiceOpen || !invoice) return;
     e.preventDefault();
-    setLeavePrompt(Number(invoice.amount_paid ?? 0) > 0 ? "paid" : "discard");
+    setLeavePrompt(
+      Number(invoice.amount_paid ?? 0) > 0 ? "paid" : invoice.pre_bill_printed_at ? "printed" : "discard",
+    );
   }
 
   async function confirmLeave() {
     const kind = leavePrompt;
-    if (kind === "paid") {
+    if (kind === "paid" || kind === "printed") {
       setLeavePrompt(null);
       router.push(backHref);
       return;
@@ -1966,8 +1981,14 @@ export default function TicketPage() {
       ) : null}
       {leavePrompt ? (
         <ConfirmSheet
-          title={leavePrompt === "paid" ? "Leave with a part-paid bill?" : "Discard the open bill?"}
-          confirmLabel={leavePrompt === "paid" ? "Go to floor" : "Discard & go to floor"}
+          title={
+            leavePrompt === "paid"
+              ? "Leave with a part-paid bill?"
+              : leavePrompt === "printed"
+                ? "Leave with a printed bill?"
+                : "Discard the open bill?"
+          }
+          confirmLabel={leavePrompt === "discard" ? "Discard & go to floor" : "Go to floor"}
           cancelLabel="Stay on bill"
           danger={leavePrompt === "discard"}
           busy={busy}
@@ -1978,7 +1999,11 @@ export default function TicketPage() {
             ? noTables
               ? "This bill already has a payment. It stays open — finish it from Unpaid bills."
               : "This bill already has a payment. It stays open — come back to this table to finish."
-            : noTables
+            : leavePrompt === "printed"
+              ? noTables
+                ? "The guest has this bill. It stays open — take the payment from Unpaid bills. To change it, use Discard bill (manager PIN)."
+                : "The guest has this bill. It stays open — come back to this table to take the payment. To change it, use Discard bill (manager PIN)."
+              : noTables
               ? "Items go back to unbilled so you can change them and bill again."
               : "Items go back to unbilled so you can change seats or items and bill again."}
         </ConfirmSheet>

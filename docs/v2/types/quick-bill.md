@@ -403,7 +403,8 @@ One transaction (any error saves nothing):
 
 Removing an item: **− Remove items** (§ Remove items from a printed bill). Anything else
 (move, change an option): **Fix on ticket** opens `/pos/ticket/<order_id>` (discard the unpaid
-bill there — no PIN, it has no number yet — fix the items, bill and print again).
+bill there — a manager PIN when it was printed, unless the shop unticked it (manager-approval.md)
+— fix the items, bill and print again). Leaving the ticket with a printed bill keeps it open.
 
 **POS.** **+ Add items** on the printed-bill panel and in the Unpaid bills pay sheet.
 - Add mode: an "Adding to Token N" band with **Cancel** (Esc). The slip shows the bill's lines

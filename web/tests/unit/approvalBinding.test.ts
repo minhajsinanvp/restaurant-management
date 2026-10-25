@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { approvalRequestBody } from "@/lib/approvalBinding";
+import { approvalForRetry, approvalRequestBody } from "@/lib/approvalBinding";
 
 describe("approvalRequestBody", () => {
   it("sends only pin + action when unbound", () => {
@@ -29,3 +29,32 @@ describe("approvalRequestBody", () => {
     });
   });
 });
+
+describe("approvalForRetry", () => {
+  const discount = { objectType: "Invoice", objectId: "inv-1", amount: "10", amountUnit: "percent" as const };
+
+  it("keeps the asked action and binding when the server names it or nothing", () => {
+    expect(approvalForRetry("discount", discount, { action: "discount" })).toEqual({
+      action: "discount",
+      binding: discount,
+      switched: false,
+    });
+    expect(approvalForRetry("discount", discount, null)).toMatchObject({ action: "discount", switched: false });
+    expect(approvalForRetry("discount", discount, { detail: "x" })).toMatchObject({ action: "discount" });
+    expect(approvalForRetry("discount", discount, { action: "  " })).toMatchObject({ action: "discount" });
+  });
+
+  it("switches to the server's action bound to the same object, without the amount", () => {
+    expect(approvalForRetry("discount", discount, { action: "service_charge_remove" })).toEqual({
+      action: "service_charge_remove",
+      binding: { objectType: "Invoice", objectId: "inv-1" },
+      switched: true,
+    });
+    expect(approvalForRetry("discount", undefined, { action: "service_charge_remove" })).toEqual({
+      action: "service_charge_remove",
+      binding: undefined,
+      switched: true,
+    });
+  });
+});
+

@@ -229,4 +229,6 @@ export type Invoice = {
   prices_include_tax?: boolean;
   /** The order's `taken_by` when the bill was made (staff-sales.md). null = not recorded; missing on an older API. */
   taken_by?: StaffRef | null;
+  /** Last pre-bill printed while open (quick-bill.md): the guest has it; discarding needs a manager PIN. */
+  pre_bill_printed_at?: string | null;
 };

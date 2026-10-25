@@ -76,6 +76,10 @@ def envelope_exception_handler(exc, context):
         else:
             code = "validation_error"
             message = "Validation failed"
+    action = getattr(exc, "approval_action", "")
+    if action and isinstance(details, dict):
+        # ManagerApprovalRequired: which approval to ask for (manager-approval.md).
+        details = {**details, "action": action}
     return Response(
         error_envelope(
             code=code,

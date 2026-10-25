@@ -1529,3 +1529,18 @@ manager things". Contracts: `quick-bill.md` § Remove items from a printed bill,
 
 Verification: backend full suite 1038 OK (quick-remove 22 + manager PIN setting 8 new), `makemigrations --check` clean (core 0029); web tsc + eslint clean, vitest 707 OK (removeItems 12 new). Local (`ritest`, `:3001` → `:8002`): cashier removed 1 of 3 tea + the puff → PIN pad "2 items off (₹40.00)" → bill ₹116 → ₹74, CANCEL KOT (1 tea, 1 puff, "Wrong item"), updated pre-bill ₹74, audit approved by the owner; with "Remove items from a printed bill" unticked in Admin the next removal (Unpaid bills → − Remove items → Remove only) needed no PIN (₹74 → ₹32, "Updated" stamp); all-rows-off blocked; a 10% discounted bill ₹104 → ₹66 after one lime juice off, the panel keeps "Discount 10% · Regular customer" (the estimate passes the bill's discount to `estimateQuickTotal`); Esc in the sheet opened from Unpaid bills goes back to the pay sheet; phone width OK.
 
+## 2026-10-25 — Manager PIN on the ticket (printed bills), switchable per shop
+
+Asked after the remove-items slice: "yes add pin on ticket also, and all these pins can be required
+for some restaurants, some not — controlled". The gap: on the ticket a cashier could discard a printed
+bill and then void the (pending) items, or drop the service charge, with no PIN. Contracts:
+`manager-approval.md` (Where it is enforced, Shop setting, Frontend), `billing.md`.
+
+- [DECISION] PIN only for a **printed** bill (`Invoice.pre_bill_printed_at` — quick bill, quick add/remove, Print on request and the browser receipt print all set it): that is when the guest holds a total. A bill nobody has seen discards / changes freely, so a waiter fixing a mistaken Bill tap isn't slowed down.
+- [DECISION] Discard of a printed bill → `Approval.DISCARD_INVOICE` (bound to the bill, checked after the discard so a 403 rolls it back; audit `printed`, `approved_by`). Lowering the service charge on one (off, lower value, or a type that charges less) → `Approval.SERVICE_CHARGE_REMOVE`; when the same pricing save also needs the discount PIN, that one token covers both (unless the shop skips the discount PIN).
+- [DECISION] Both join `Approval.CONFIGURABLE` ("Throw away a printed bill", "Remove or lower the service charge") right after "Remove items from a printed bill", so Admin → Shop profile → Manager PIN lists 11 actions. Stored skip list → they ask in every shop until unticked.
+- [DECISION] Ticket leave prompt: a **printed** bill now stays open ("Leave with a printed bill?" → Go to floor; pay from Unpaid bills / the table), like a part-paid one. Before, leaving always discarded an unpaid bill, which would now need a manager just to walk away.
+- [CODE_FACT] `ManagerApprovalRequired(action=…)` → `error.details.action` (exception handler). `withManagerApproval` asks the keypad for that action when it differs from the call site's (`approvalForRetry`: same object binding, no amount) — the ticket's pricing save asks "discount" but may need "service_charge_remove".
+
+Verification: backend full suite 1048 OK (printed-bill PINs 10 new), no migration; web tsc + eslint clean, vitest 716 OK (approvalForRetry 2 new). Local (`ritest`, `:3001` → `:8002`, cashier): Quick bill Print bill ₹58 → Unpaid bills → Open ticket → Discard bill opened the keypad "Discard a printed bill · The guest has this bill · ₹58.00"; Back to floor offered "Leave with a printed bill?" (stays open); service charge 10% added free (₹64), set to None → keypad switched to "Remove service charge", PIN → ₹58; Discard + PIN → "Open bill discarded"; audit rows actor = cashier, approved_by = owner, discard `printed: true`; settings list 11 actions.
+

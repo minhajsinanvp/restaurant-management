@@ -28,5 +28,13 @@ class RoleForbidden(PermissionDenied):
 
 
 class ManagerApprovalRequired(PermissionDenied):
+    """403 ``manager_approval_required``. ``action`` (an ``Approval`` key) goes out as
+    ``error.details.action`` so the client asks the PIN for the right action
+    (manager-approval.md § Use it)."""
+
     default_detail = "Manager approval required for this action."
     default_code = "manager_approval_required"
+
+    def __init__(self, detail=None, code=None, *, action: str = ""):
+        super().__init__(detail, code)
+        self.approval_action = action

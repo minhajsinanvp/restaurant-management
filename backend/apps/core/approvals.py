@@ -78,6 +78,17 @@ class Approval:
             "Taking items off a bill the guest already has, before it is paid.",
         ),
         (
+            DISCARD_INVOICE,
+            "Throw away a printed bill",
+            "On a ticket: discarding an unpaid bill the guest already has, to change it. "
+            "A bill not printed yet is free.",
+        ),
+        (
+            SERVICE_CHARGE_REMOVE,
+            "Remove or lower the service charge",
+            "On a bill the guest already has (printed, not paid yet).",
+        ),
+        (
             VOID_LINE,
             "Remove an item the kitchen already got",
             "On a ticket: voiding an item, or lowering its quantity, after it went to the kitchen.",
@@ -231,11 +242,13 @@ def consume_manager_approval(
         return user
     raw = (request.META.get(APPROVAL_HEADER) or "").strip()
     if not raw:
-        raise ManagerApprovalRequired()
+        raise ManagerApprovalRequired(action=action)
     try:
         data = signing.loads(raw, salt=_SALT, max_age=APPROVAL_TTL_SECONDS)
     except signing.BadSignature:
-        raise ManagerApprovalRequired("Manager approval expired or invalid; ask again.")
+        raise ManagerApprovalRequired(
+            "Manager approval expired or invalid; ask again.", action=action
+        )
     tenant = getattr(request, "tenant", None)
     if (
         tenant is None
@@ -243,25 +256,29 @@ def consume_manager_approval(
         or data.get("r") != str(user.id)
         or data.get("act") != action
     ):
-        raise ManagerApprovalRequired("Manager approval does not match this action.")
+        raise ManagerApprovalRequired("Manager approval does not match this action.", action=action)
     if object_id is not None and data.get("oid") != str(object_id):
-        raise ManagerApprovalRequired("Manager approval was given for a different item; ask again.")
+        raise ManagerApprovalRequired(
+            "Manager approval was given for a different item; ask again.", action=action
+        )
     if amount is not None:
         try:
             approved = Decimal(data["amt"])
         except (KeyError, InvalidOperation, TypeError):
-            raise ManagerApprovalRequired("Manager approval has no approved amount; ask again.")
+            raise ManagerApprovalRequired(
+                "Manager approval has no approved amount; ask again.", action=action
+            )
         if data.get("unit", "money") != (amount_unit or "money") or approved < Decimal(
             str(amount)
         ):
             raise ManagerApprovalRequired(
-                "Manager approval does not cover this amount; ask again."
+                "Manager approval does not cover this amount; ask again.", action=action
             )
     if not cache.delete(f"mm:approval:{data.get('jti')}"):
-        raise ManagerApprovalRequired("Manager approval already used; ask again.")
+        raise ManagerApprovalRequired("Manager approval already used; ask again.", action=action)
     approver = User.objects.filter(
         pk=data.get("a"), tenant=tenant, is_active=True, role__in=MANAGERS
     ).first()
     if approver is None:
-        raise ManagerApprovalRequired("Approving manager is no longer active.")
+        raise ManagerApprovalRequired("Approving manager is no longer active.", action=action)
     return approver
