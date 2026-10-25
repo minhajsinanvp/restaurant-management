@@ -76,6 +76,10 @@ login form asks for the shop code.
   set `desktop` back when done.
 - Prefer `read_page` / `get_page_text` / `find` for reading; take a screenshot when the look
   matters (layout, overlap, small buttons) or to show a bug.
+- The pane is often hidden (the user is away), and then clicks by screen position fail.
+  Click by element `ref` (from `find` / `read_page`) and fill with `form_input`. Pressing
+  buttons through `javascript_tool` is the last resort: count taps as if real, and say in
+  the diary that timings aren't human speed.
 - No printer is connected: note what the app says, use the on-screen receipt as the bill.
 
 ## Output
