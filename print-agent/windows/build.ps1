@@ -1,23 +1,21 @@
-# Build Windows print agent (onedir). Run on Windows after copying source from macos/.
+# Build Windows print agent (onedir). Run on Windows. The agent code is the shared
+# ..\core\meelmate_print package (same as the Mac app, 0.10.0) - nothing to copy.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+$Core = (Resolve-Path "..\core").Path
 
-if (-not (Test-Path "meelmate_print")) {
-  Write-Host "Copy source first:"
-  Write-Host "  Copy-Item -Recurse ..\macos\meelmate_print .\meelmate_print"
-  Write-Host "  Copy-Item ..\macos\run_agent.py .\run_agent.py"
-  exit 1
-}
-if (-not (Test-Path "run_agent.py")) {
-  Write-Host "Missing run_agent.py — copy from ..\macos\run_agent.py"
-  exit 1
-}
 if (-not (Test-Path ".venv\Scripts\pyinstaller.exe")) {
   Write-Host "Create venv first:"
   Write-Host "  py -3 -m venv .venv"
   Write-Host "  .\.venv\Scripts\pip install -r requirements.txt pyinstaller"
   exit 1
 }
+
+Write-Host "Running tests..."
+Push-Location $Core
+& "$PSScriptRoot\.venv\Scripts\python.exe" -m unittest discover -s tests
+if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
+Pop-Location
 
 & .\.venv\Scripts\Activate.ps1
 Write-Host "Building meelmate-print (Windows onedir, noconsole)..."
@@ -29,11 +27,11 @@ Remove-Item -Recurse -Force build, dist\meelmate-print -ErrorAction SilentlyCont
   --onedir `
   --noconsole `
   --name meelmate-print `
-  --paths . `
+  --paths $Core `
   --hidden-import usb.backend.libusb1 `
   --hidden-import serial `
   --collect-data tzdata `
-  .\run_agent.py
+  "$Core\run_agent.py"
 
 Copy-Item config.example.yaml dist\meelmate-print\config.example.yaml
 Copy-Item "cafe\Test Print.bat" dist\meelmate-print\

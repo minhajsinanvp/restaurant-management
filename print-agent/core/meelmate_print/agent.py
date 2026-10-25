@@ -246,6 +246,9 @@ class Agent:
                     "printer_checked_at": self.printer_checked_at,
                     "app": self.app,
                     "paper_mm": self.paper_mm,
+                    # 0.10.0: several printers per computer — Superadmin groups them.
+                    "printer_id": self.cfg.printer_id,
+                    "computer": platform.node().split(".")[0][:64],
                 },
             )
         except PrintApiError as exc:
@@ -329,6 +332,8 @@ class Agent:
             "state": self.state,
             "error": self.error,
             "agent_id": self.cfg.agent_id,
+            "printer_id": self.cfg.printer_id,
+            "name": self.cfg.name or self.cfg.device_label,
             "transport": self.cfg.transport,
             "api_ok": self.api_ok,
             "api_error": self.api_error,
@@ -346,7 +351,8 @@ class Agent:
 
     def start(self) -> None:
         self.log(
-            f"MeelMate print agent v{AGENT_VERSION} · agent_id={self.cfg.agent_id} "
+            f"MeelMate print agent v{AGENT_VERSION} · printer={self.cfg.printer_id} "
+            f"agent_id={self.cfg.agent_id} "
             f"transport={self.cfg.transport} paper={self.paper_mm}mm/{self.cols}col "
             f"poll={self.cfg.poll_seconds}s heartbeat={self.cfg.heartbeat_seconds}s "
             f"check={self.cfg.printer_check_seconds}s "

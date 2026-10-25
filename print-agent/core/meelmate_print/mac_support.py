@@ -11,17 +11,29 @@ import shutil
 import socket
 import subprocess
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
+
+# The supervisor is shared with the Windows app (app_support); re-exported for the Mac app.
+from meelmate_print.app_support import (  # noqa: F401
+    BACKOFF_SECONDS,
+    HEALTHY_RUN_SECONDS,
+    STALE_STATUS_SECONDS,
+    AgentSupervisor,
+    last_log_line,
+)
+from meelmate_print.config import (
+    add_printer,
+    enabled_printers,
+    has_printers_list,
+    update_printer,
+    with_printers_list,
+)
 
 APP_NAME = "MeelMate Print"
 LABEL = "com.meelmate.print"
 DEFAULT_API_BASE = "https://api.meelmate.in/api/v1"  # :8000 (old example) is closed
-BACKOFF_SECONDS = (2, 5, 10, 30)
-HEALTHY_RUN_SECONDS = 60  # a child that ran this long resets the backoff
-STALE_STATUS_SECONDS = 90  # status.json not rewritten for this long = hung agent
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -44,7 +56,13 @@ def config_path() -> Path:
 
 
 def status_path() -> Path:
+    """The single agent's status before 0.10.0 (one printer per Mac)."""
     return support_dir() / "status.json"
+
+
+def status_dir() -> Path:
+    """One ``<printer id>.json`` per printer (0.10.0)."""
+    return support_dir() / "status"
 
 
 def lock_path() -> Path:
@@ -54,6 +72,11 @@ def lock_path() -> Path:
 def log_path() -> Path:
     home = test_home()
     return (home / "print-agent.log") if home else Path.home() / "Library" / "Logs" / "MeelMate" / "print-agent.log"
+
+
+def logs_dir() -> Path:
+    """App log (print-agent.log) + one ``printer-<id>.log`` per printer."""
+    return log_path().parent
 
 
 def launch_agent_path() -> Path:
@@ -143,8 +166,9 @@ def set_connection(raw: dict, *, api_base: str, token: str, agent_id: str) -> di
     out["api_base"] = api_base.strip().rstrip("/")
     out["token"] = token.strip()
     out["agent_id"] = clean_agent_id(agent_id) or default_agent_id()
-    out.setdefault("transport", "none")
-    out.setdefault("paper", 58)
+    if not has_printers_list(out):
+        out.setdefault("transport", "none")
+        out.setdefault("paper", 58)
     out.setdefault("poll_seconds", 2)
     out.setdefault("heartbeat_seconds", 10)
     out.setdefault("printer_check_seconds", 30)
@@ -199,6 +223,34 @@ def set_network_printer(raw: dict, *, host: str, port: int) -> dict:
     out["transport"] = "network"
     out["device_label"] = f"{host}:{port}"
     return out
+
+
+def first_printer(raw: dict) -> dict | None:
+    """The printer the 0.10.0 menu's Printer ▸ choice acts on (the first enabled one)."""
+    printers = enabled_printers(raw)
+    if has_printers_list(raw) or str(raw.get("transport") or "none").lower() not in ("", "none"):
+        return printers[0] if printers else None
+    return None
+
+
+def apply_printer_choice(raw: dict, choice: dict, name: str) -> dict:
+    """Printer ▸ choice (``set_*_printer`` output) → the first printer, or a new one when
+    none is added yet. The printer keeps its id and agent_id, so Superadmin keeps its ticks."""
+    out = with_printers_list(raw)
+    changes = {k: choice[k] for k in ("transport", "usb", "bluetooth", "network") if k in choice}
+    first = first_printer(out)
+    if first is None:
+        out, _ = add_printer(out, {**changes, "name": name})
+        return out
+    return update_printer(out, first["id"], {**changes, "name": name, "device_label": None})
+
+
+def worst_tone(tones: list[str]) -> str:
+    """Menu-bar dot for several printers: the worst one shows (red > amber > grey > green)."""
+    for tone in ("error", "offline", "idle", "online"):
+        if tone in tones:
+            return tone
+    return "idle"
 
 
 def printer_choice(raw: dict) -> tuple[str, str]:
@@ -371,132 +423,6 @@ def menu_view(
         "last": last,
         "tooltip": tooltip,
     }
-
-
-# --- agent supervisor ------------------------------------------------------------------
-
-
-def last_log_line(path: Path, max_bytes: int = 4096) -> str:
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            fh.seek(max(0, size - max_bytes))
-            lines = [ln.strip() for ln in fh.read().decode("utf-8", "replace").splitlines()]
-    except OSError:
-        return ""
-    lines = [ln for ln in lines if ln]
-    return lines[-1] if lines else ""
-
-
-class AgentSupervisor:
-    """Runs ``--run`` as a child, restarts it with backoff when it exits, kills it when
-    status.json goes stale (hung Bluetooth call)."""
-
-    def __init__(
-        self,
-        command: Callable[[], list[str]],
-        *,
-        log_file: Path,
-        status_file: Path,
-        popen: Callable[..., Any] = subprocess.Popen,
-        clock: Callable[[], float] = time.monotonic,
-        wall: Callable[[], float] = time.time,
-        cwd: str | None = None,
-    ):
-        self.command = command
-        self.log_file = log_file
-        self.status_file = status_file
-        self.popen = popen
-        self.clock = clock
-        self.wall = wall
-        self.cwd = cwd
-        self.proc = None
-        self.started_at = 0.0
-        self.failures = 0
-        self.restart_at: float | None = None
-        self.enabled = False
-        self.last_error = ""
-
-    @property
-    def running(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
-
-    def restart_in(self) -> float | None:
-        if self.restart_at is None:
-            return None
-        return max(0.0, self.restart_at - self.clock())
-
-    def start(self) -> None:
-        self.enabled = True
-        self.restart_at = None
-        if self.running:
-            return
-        self.log_file.parent.mkdir(parents=True, exist_ok=True)
-        log = open(self.log_file, "ab", buffering=0)
-        try:
-            self.proc = self.popen(
-                self.command(), stdout=log, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, cwd=self.cwd, env={**os.environ, "PYTHONUNBUFFERED": "1"},
-            )
-        finally:
-            log.close()
-        self.started_at = self.clock()
-
-    def stop(self, timeout: float = 5.0) -> None:
-        self.enabled = False
-        self.restart_at = None
-        proc, self.proc = self.proc, None
-        if proc is None or proc.poll() is not None:
-            return
-        proc.terminate()
-        try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=2)
-
-    def restart(self) -> None:
-        self.stop()
-        self.failures = 0
-        self.last_error = ""
-        self.start()
-
-    def _status_age(self) -> float | None:
-        try:
-            return self.wall() - self.status_file.stat().st_mtime
-        except OSError:
-            return None
-
-    def poll(self) -> None:
-        """Call about once a second from the UI timer."""
-        if not self.enabled:
-            return
-        now = self.clock()
-        if self.proc is not None:
-            code = self.proc.poll()
-            if code is None:
-                age = self._status_age()
-                if now - self.started_at > STALE_STATUS_SECONDS and (
-                    age is None or age > STALE_STATUS_SECONDS
-                ):
-                    self.last_error = "Print agent stopped answering; restarted it."
-                    self.proc.kill()
-                    self.proc.wait(timeout=2)
-                    self._schedule(now, ran=now - self.started_at)
-                return
-            self.last_error = last_log_line(self.log_file) or f"exit code {code}"
-            self._schedule(now, ran=now - self.started_at)
-            return
-        if self.restart_at is not None and now >= self.restart_at:
-            self.restart_at = None
-            self.start()
-
-    def _schedule(self, now: float, *, ran: float) -> None:
-        self.proc = None
-        self.failures = 1 if ran >= HEALTHY_RUN_SECONDS else self.failures + 1
-        delay = BACKOFF_SECONDS[min(self.failures, len(BACKOFF_SECONDS)) - 1]
-        self.restart_at = now + delay
 
 
 # --- login item (LaunchAgent) -------------------------------------------------------------

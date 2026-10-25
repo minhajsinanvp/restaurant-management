@@ -675,4 +675,4 @@ cafe agent before relying on them. Station routing needs agent 0.4.0 on station 
 
 ## Agent
 
-See `docs/v2/types/print-agent.md` + `print-agent/macos/`.
+See `docs/v2/types/print-agent.md` + `print-agent/core/` (shared agent) and `print-agent/macos/` (Mac app).

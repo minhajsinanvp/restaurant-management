@@ -42,7 +42,17 @@ from Foundation import NSURL, NSMakeRect, NSObject, NSRunLoop, NSRunLoopCommonMo
 from PyObjCTools import AppHelper
 
 from meelmate_print import mac_support as ms
-from meelmate_print.config import AGENT_VERSION, read_raw, write_raw
+from meelmate_print.app_support import Fleet
+from meelmate_print.config import (
+    AGENT_VERSION,
+    ConfigError,
+    enabled_printers,
+    has_printers_list,
+    printer_name,
+    read_raw,
+    with_printers_list,
+    write_raw,
+)
 
 ON, OFF = 1, 0  # NSControlStateValueOn / Off
 
@@ -92,13 +102,14 @@ class AppController(NSObject):
         self.cfg_path = ms.config_path()
         self.bundle = ms.bundle_path() if ms.is_frozen() else None
         self.executable = sys.executable
-        self.supervisor = ms.AgentSupervisor(
-            lambda: ms.agent_command(
-                "--run", "--config", str(self.cfg_path),
-                "--status-file", str(ms.status_path()), "--app-name", "mac",
+        # 0.10.0: one agent child per printer (print-agent.md § Several printers).
+        self.fleet = Fleet(
+            lambda printer_id: ms.agent_command(
+                "--run", "--config", str(self.cfg_path), "--printer", printer_id,
+                "--status-file", str(self.fleet.status_file(printer_id)), "--app-name", "mac",
             ),
-            log_file=ms.log_path(),
-            status_file=ms.status_path(),
+            status_dir=ms.status_dir(),
+            log_dir=ms.logs_dir(),
             cwd=str(ms.package_root()),
         )
         self.bt_devices: list[dict] = []
@@ -116,8 +127,12 @@ class AppController(NSObject):
             if ms.stop_legacy_agent(self.executable):
                 _log("stopped the old MeelMate Print background agent")
         raw = read_raw(self.cfg_path)
+        if raw and not has_printers_list(raw):
+            # 0.10.0: one printer → printers: [it] (same agent_id: Superadmin keeps its ticks).
+            write_raw(self.cfg_path, with_printers_list(raw))
+            _log("config moved to the printers list")
         if ms.has_token(raw):
-            self.supervisor.start()
+            self.sync_printers()
             self.refresh_printers()
         else:
             AppHelper.callAfter(self.first_run)
@@ -128,7 +143,20 @@ class AppController(NSObject):
         self.tick_(None)
 
     def applicationWillTerminate_(self, _note):
-        self.supervisor.stop()
+        self.fleet.stop_all()
+
+    @objc.python_method
+    def sync_printers(self):
+        """Start / stop / restart printer agents to match config.yaml."""
+        raw = read_raw(self.cfg_path)
+        if ms.has_token(raw):
+            self.fleet.sync(raw)
+        else:
+            self.fleet.stop_all()
+
+    @objc.python_method
+    def first_entry(self) -> dict | None:
+        return ms.first_printer(read_raw(self.cfg_path))
 
     @objc.python_method
     def seed_config(self):
@@ -207,7 +235,7 @@ class AppController(NSObject):
     def rebuild_printers_menu(self):
         menu = self.printers_menu
         menu.removeAllItems()
-        kind, current = ms.printer_choice(read_raw(self.cfg_path))
+        kind, current = ms.printer_choice(self.first_entry() or {})
         menu.addItem_(self._item("Bluetooth printers", enabled=False))
         if self.busy == "bluetooth":
             menu.addItem_(self._item("  Looking for paired printers…", enabled=False))
@@ -238,27 +266,49 @@ class AppController(NSObject):
     # --- timer: status → menu ----------------------------------------------
 
     @objc.python_method
-    def read_status(self) -> dict | None:
+    def read_status(self, printer_id: str) -> dict | None:
         try:
-            return json.loads(ms.status_path().read_text(encoding="utf-8"))
+            return json.loads(self.fleet.status_file(printer_id).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
 
-    def tick_(self, _timer):
-        self.supervisor.poll()
-        raw = read_raw(self.cfg_path)
-        configured = ms.has_token(raw)
-        running = self.supervisor.running
-        status = self.read_status() if running else None
-        if status and status.get("pid") != getattr(self.supervisor.proc, "pid", None):
+    @objc.python_method
+    def printer_view(self, printer_id: str, configured: bool) -> dict:
+        sup = self.fleet.supervisors.get(printer_id)
+        running = bool(sup and sup.running)
+        status = self.read_status(printer_id) if running else None
+        if status and status.get("pid") != self.fleet.pid(printer_id):
             status = None  # left over from the previous agent
-        view = ms.menu_view(
+        return ms.menu_view(
             status,
             configured=configured,
             agent_running=running,
-            restart_in=self.supervisor.restart_in(),
-            agent_error=self.supervisor.last_error,
+            restart_in=sup.restart_in() if sup else None,
+            agent_error=sup.last_error if sup else "",
         )
+
+    def tick_(self, _timer):
+        self.fleet.poll()
+        raw = read_raw(self.cfg_path)
+        configured = ms.has_token(raw)
+        printers = enabled_printers(raw) if configured and has_printers_list(raw) else []
+        views = [(p, self.printer_view(p["id"], configured)) for p in printers]
+        if views:
+            view = dict(views[0][1])
+            view["tone"] = ms.worst_tone([v["tone"] for _, v in views])
+            if len(views) > 1:
+                lines = [f"{printer_name(p)}: {v['printer'] or v['connection']}" for p, v in views]
+                view["printer"] = f"{view['printer']}  (+{len(views) - 1} more printers)"
+                view["printer_tip"] = "\n".join(lines)
+                view["tooltip"] = f"{ms.APP_NAME}: " + " · ".join(lines)
+        elif configured:
+            view = {
+                "tone": "offline", "connection": "Connected to MeelMate", "connection_tip": "",
+                "printer": "No printer added yet — use Printer ▸", "printer_tip": "", "last": "",
+                "tooltip": f"{ms.APP_NAME}: no printer added yet",
+            }
+        else:
+            view = ms.menu_view(None, configured=False, agent_running=False)
         if self.busy == "test":
             view = {**view, "tone": "idle", "connection": "Printing test page…"}
         self.conn_item.setTitle_(view["connection"])
@@ -359,7 +409,7 @@ class AppController(NSObject):
         alert.setAccessoryView_(self._fields_view((
             ("MeelMate server", server),
             ("Shop print token", token),
-            ("This Mac's printer name", name),
+            ("This Mac's name in MeelMate", name),
         )))
         alert.addButtonWithTitle_("Connect")
         alert.addButtonWithTitle_("Cancel")
@@ -391,7 +441,7 @@ class AppController(NSObject):
             self.alert("Could not connect", str(result))
             self.connect_dialog(entered)  # keep server + token: usually only one is wrong
             return
-        raw = ms.set_connection(read_raw(self.cfg_path), **entered)
+        raw = with_printers_list(ms.set_connection(read_raw(self.cfg_path), **entered))
         write_raw(self.cfg_path, raw)
         _log(f"connected agent_id={raw['agent_id']} shop={result.get('slug')}")
         if self.bundle is not None and ms.test_home() is None:
@@ -399,10 +449,9 @@ class AppController(NSObject):
                 ms.set_login_item(True, self.executable)
             except OSError as exc:
                 _log(f"login item: {exc}")
-        self.supervisor.restart()
+        self.sync_printers()  # a new token / server restarts every printer
         shop = result.get("name") or "your shop"
-        kind, _ = ms.printer_choice(raw)
-        if kind == "none":
+        if ms.first_printer(raw) is None:
             self.alert(
                 f"Connected to {shop}",
                 "MeelMate can see this Mac now (Admin → Printer shows it live).\n\n"
@@ -468,8 +517,7 @@ class AppController(NSObject):
 
     @objc.python_method
     def refresh_printers(self):
-        raw = read_raw(self.cfg_path)
-        kind, _ = ms.printer_choice(raw)
+        kind, _ = ms.printer_choice(self.first_entry() or {})
         if kind not in ("bluetooth", "none") and not self.bt_devices:
             return  # USB / network shop: don't ask for Bluetooth until they open the list
         self.busy = "bluetooth"
@@ -506,16 +554,17 @@ class AppController(NSObject):
     def use_bluetooth(self, address: str):
         dev = next((d for d in self.bt_devices if d["address"] == address), None)
         name = dev["name"] if dev else address
-        self.save_printer(ms.set_bluetooth_printer(read_raw(self.cfg_path), address=address, name=name), name)
+        choice = ms.set_bluetooth_printer(self.first_entry() or {}, address=address, name=name)
+        self.save_printer(choice, name)
 
     def chooseUsb_(self, _sender):
-        self.save_printer(ms.set_usb_printer(read_raw(self.cfg_path)), "the USB printer")
+        self.save_printer(ms.set_usb_printer(self.first_entry() or {}), "USB printer")
 
     def chooseNetwork_(self, _sender):
-        raw = read_raw(self.cfg_path)
-        _, current = ms.printer_choice(raw)
+        entry = self.first_entry() or {}
+        _, current = ms.printer_choice(entry)
         field = NSTextField.alloc().initWithFrame_(NSMakeRect(0, 0, 380, 24))
-        field.setStringValue_(current if raw.get("transport") == "network" else "")
+        field.setStringValue_(current if entry.get("transport") == "network" else "")
         field.setPlaceholderString_("192.168.1.50 (port 9100) or 192.168.1.50:9100")
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
         alert = NSAlert.alloc().init()
@@ -532,15 +581,21 @@ class AppController(NSObject):
         except ValueError as exc:
             self.alert("Check the address", str(exc))
             return
-        self.save_printer(ms.set_network_printer(raw, host=host, port=port), f"{host}:{port}")
+        choice = ms.set_network_printer(entry, host=host, port=port)
+        self.save_printer(choice, "Network printer", detail=f"{host}:{port}")
 
     @objc.python_method
-    def save_printer(self, raw: dict, name: str):
+    def save_printer(self, choice: dict, name: str, detail: str = ""):
+        try:
+            raw = ms.apply_printer_choice(read_raw(self.cfg_path), choice, name)
+        except ConfigError as exc:
+            self.alert("Printer already added", str(exc))
+            return
         write_raw(self.cfg_path, raw)
-        _log(f"printer set: transport={raw.get('transport')} {name}")
+        _log(f"printer set: transport={choice.get('transport')} {detail or name}")
         self.rebuild_printers_menu()
-        if ms.has_token(raw):
-            self.supervisor.restart()
+        self.sync_printers()
+        name = detail or name
         if self.alert(
             f"Printer set: {name}",
             "Print a test page now to check paper and connection?",
@@ -556,22 +611,27 @@ class AppController(NSObject):
     def testPage_(self, _sender):
         if self.busy:
             return
+        entry = self.first_entry()
+        if entry is None:
+            self.alert("No printer yet", "Choose your printer in Printer ▸ first.")
+            return
+        printer_id = entry["id"]
         self.busy = "test"
-        self.supervisor.stop()  # a USB printer can only be opened by one process
+        self.fleet.pause(printer_id)  # a USB printer can only be opened by one process
         _in_background(
-            # status.json: print on the paper Superadmin set (the agent's last one, 0.8.0).
+            # status file: print on the paper Superadmin set (the agent's last one, 0.8.0).
             lambda: _run_helper(
-                "--test-page", "--config", str(self.cfg_path),
-                "--status-file", str(ms.status_path()), timeout=60,
+                "--test-page", "--config", str(self.cfg_path), "--printer", printer_id,
+                "--status-file", str(self.fleet.status_file(printer_id)), timeout=60,
             ),
-            self._test_done,
+            lambda result: self._test_done(printer_id, result),
         )
 
     @objc.python_method
-    def _test_done(self, result):
+    def _test_done(self, printer_id: str, result):
         self.busy = ""
         if ms.has_token(read_raw(self.cfg_path)):
-            self.supervisor.start()
+            self.fleet.resume(printer_id)
         if isinstance(result, Exception):
             code, out = 1, str(result)
         else:
@@ -599,13 +659,13 @@ class AppController(NSObject):
         self.tick_(None)
 
     def showLog_(self, _sender):
-        path = ms.log_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch(exist_ok=True)
-        NSWorkspace.sharedWorkspace().openURL_(NSURL.fileURLWithPath_(str(path)))
+        # The app log plus one printer-<id>.log per printer.
+        folder = ms.logs_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        NSWorkspace.sharedWorkspace().openURL_(NSURL.fileURLWithPath_(str(folder)))
 
     def quit_(self, _sender):
-        self.supervisor.stop()
+        self.fleet.stop_all()
         NSApplication.sharedApplication().terminate_(None)
 
 

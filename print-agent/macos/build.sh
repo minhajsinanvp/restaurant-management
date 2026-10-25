@@ -8,6 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
+CORE="$(cd "${ROOT}/../core" && pwd)"  # shared agent code + tests (Mac and Windows)
 
 BAKE=0
 for arg in "$@"; do
@@ -24,7 +25,7 @@ elif [[ -x "${ROOT}/.venv/bin/pyinstaller" ]]; then
 else
   echo "Create venv first (Python >= 3.10 for Bluetooth):"
   echo "  /opt/homebrew/bin/python3 -m venv .venv-brew"
-  echo "  .venv-brew/bin/pip install -r requirements.txt pyinstaller"
+  echo "  .venv-brew/bin/pip install -r ../core/requirements.txt pyinstaller"
   exit 1
 fi
 PY="${VENV}/bin/python"
@@ -40,12 +41,13 @@ if [[ "${BAKE}" == 1 && ! -f "${ROOT}/config.yaml" ]]; then
   exit 1
 fi
 
-VERSION="$("${PY}" -c "from meelmate_print.config import AGENT_VERSION; print(AGENT_VERSION)")"
+VERSION="$(cd "${CORE}" && "${PY}" -c "from meelmate_print.config import AGENT_VERSION; print(AGENT_VERSION)")"
 NAME="MeelMate Print"
 echo "Building ${NAME} ${VERSION} with $("${PY}" --version)"
 
 echo "Running tests…"
-"${PY}" -m unittest discover -s tests >/dev/null 2>&1 || { "${PY}" -m unittest discover -s tests; exit 1; }
+( cd "${CORE}" && "${PY}" -m unittest discover -s tests >/dev/null 2>&1 ) \
+  || { ( cd "${CORE}" && "${PY}" -m unittest discover -s tests ); exit 1; }
 
 WORK="${ROOT}/build/app"
 rm -rf "${WORK}" "dist/${NAME}.app" "dist/${NAME}"
@@ -83,7 +85,7 @@ fi
   --workpath "${WORK}/pyi" \
   --specpath "${WORK}" \
   --distpath "${ROOT}/dist" \
-  --paths "${ROOT}" \
+  --paths "${CORE}" \
   --collect-submodules meelmate_print \
   --hidden-import usb.backend.libusb1 \
   --hidden-import serial \
@@ -118,7 +120,7 @@ codesign --verify --deep --strict "${APP}"
 xattr -cr "${APP}" 2>/dev/null || true
 
 # Smoke test the bundled CLI (same binary the app runs as its agent).
-"${APP}/Contents/MacOS/${NAME}" --preview "${ROOT}/tests/fixtures/kot_bar.json" >/dev/null
+"${APP}/Contents/MacOS/${NAME}" --preview "${CORE}/tests/fixtures/kot_bar.json" >/dev/null
 echo "Bundled agent preview OK"
 
 # --- zip + dmg ---

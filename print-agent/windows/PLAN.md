@@ -12,6 +12,25 @@ Starting Claude Code on the Windows PC:
 > Read `print-agent/windows/PLAN.md`, `docs/v2/types/print-agent.md` and
 > `docs/v2/types/print-jobs.md`, then do the next unticked task.
 
+## Order of work (updated 2026-10-25)
+
+The user chose to **build every feature on the Mac first**, replace the current Mac app with it,
+then build Windows on the same shared code. The Mac part is split into drops; each drop is
+tested, pushed and merged to staging before the next.
+
+| Step | What | Where | Status |
+|---|---|---|---|
+| **Mac drop 1** | Shared `core/` folder, `printers:` config, one agent child per printer (`Fleet`), old config moves by itself, pretend LAN printer for tests (= Phase 0 below) | Mac | ✅ 2026-10-25, agent 0.10.0 |
+| **Mac drop 2** | Menu bar: one line per printer + worst-printer icon; **Printers window** (Connect · Printers cards · Add printer: find USB / Bluetooth / WiFi-Ethernet → test page → name → save · Replace printer · per-printer settings: paper, QR, cash drawer, cutter); "Prints:" shown **read-only** from the server (heartbeat sends the same text as Superadmin); warnings (2 catch-all printers, removing a printer that still prints something) | Mac | next |
+| **Mac drop 3** | "Mac printer" connection (System Settings printers, raw, waits until really printed), `MeelMate-Print-1.0.0.dmg`, guides; user tests real printers (Food Chow USB + a Bluetooth / LAN printer, separate bills / KOTs, printer off, restart) | Mac | |
+| **Web drop 4** | Superadmin → shop → Printers as cards grouped by computer (status, connection, paper, Prints chips you can change). Shop Admin → Printer stays as it is, plus the **Bill printing** choice moved there from Shop profile | Mac (web) | |
+| **Windows** | Phases 1–3 below, on the Windows PC | Windows | |
+| **Waiter app** | Print bill / pre-bill button; bills paid on the phone that never print when the shop prints "only when asked" (meelmate-app repo) | after the print apps | |
+
+**Decided 2026-10-25:** what each printer prints is set **only in Superadmin → shop → Printers**.
+The print app (Mac and Windows) shows it read-only and picks up changes by itself from the next
+heartbeat, so shop staff can't change it by accident.
+
 ---
 
 ## 1. The short version
@@ -59,13 +78,13 @@ Python and is tested on both machines.
 
 **Is the Mac app fine?** For one printer, yes. For several printers, or a USB printer other
 than the Food Chow lab model, no. Keep it (don't rewrite) and give it the same multi-printer
-pieces in Phase 4. Details in §7.
+pieces first (Mac drops 2–3, see "Order of work"). Details in §7.
 
 ---
 
 ## 2. What already exists (reuse, don't rebuild)
 
-All in `print-agent/macos/meelmate_print/` today (agent 0.9.0).
+All in `print-agent/core/meelmate_print/` (moved from `macos/` in 0.10.0).
 
 | Module | Does | Windows plan |
 |---|---|---|
@@ -218,7 +237,7 @@ printers:
 
 ### 3.6 Repo layout: one shared core
 
-Today `windows/build.ps1` copies `macos/meelmate_print`, so two copies drift apart. Change to:
+Done in 0.10.0 (Mac drop 1); `windows/build.ps1` no longer copies anything. Target layout:
 
 ```
 print-agent/
@@ -242,29 +261,26 @@ print-agent/
 
 ## 4. Phases
 
-### Phase 0: shared core + multi-printer config (1–2 days; best done on the Mac first)
+### Phase 0: shared core + multi-printer config ✅ (Mac drop 1, 2026-10-25, agent 0.10.0)
 
-- [ ] `git mv print-agent/macos/meelmate_print print-agent/core/meelmate_print` (+ `tests/`), fix
-      `build.sh`, `meelmate-print.spec`, READMEs; Mac tests and `./build.sh` still green.
-- [ ] `config.py`: `printers:` list, `load_config(path, printer_id=None)`, `printer_ids(raw)`,
-      single-printer back-compat, `agent_id` rule and dedupe (§3.1).
-- [ ] `__main__.py`: `--printer <id>` for `--run` / `--test-page`; `--list-printers`
-      (configured, JSON); `--discover` (found on this PC, JSON); `--print-file payload.json`
-      (prints a fixture through the real transport, no server).
-- [ ] `app_support.py`: `AgentSupervisor` without AppKit / Darwin imports, plus a `Fleet` that
-      keeps one supervisor per enabled printer and adds / removes them when the config changes.
-- [ ] `discovery.py`, cross-platform part: WiFi scan of the PC's own subnets on port 9100
-      (64 parallel connects, 300 ms timeout, about 2 s for a /24). Returns
-      `[{kind, key, label, detail}]`.
-- [ ] Tests: config merge + back-compat, `agent_id` rule, dedupe, fleet add / remove (fake
-      `popen`), scan with a fake connect. Core tests also pass on Windows
-      (`python -m unittest discover -s tests`). Fix `/tmp`, `chmod` and path-separator
-      assumptions.
-- [ ] Contract: `docs/v2/types/print-agent.md` § Multi-printer (config, `agent_id` rule, routing
-      warning). `AGENT_VERSION` 0.10.0.
-
-**Done when:** the Mac app still works with an old config, and on the Mac
-`python -m meelmate_print --run --printer kitchen` prints with a two-printer config.
+- [x] `print-agent/core/` holds `meelmate_print/`, `tests/`, `requirements.txt`,
+      `config.example.yaml`, `run_agent.py`; `macos/build.sh` and `windows/build.ps1` build
+      from it (no more copying).
+- [x] `config.py`: `printers:` list, `load_config(path, printer_id=None)`, single-printer
+      back-compat (printer `main`), `agent_id` rule, dedupe, `with_printers_list` (migration),
+      `add_printer` / `update_printer` / `remove_printer`, `printer_signature`.
+- [x] `__main__.py`: `--printer <id>` (run / test page / probe / once), `--list-printers`,
+      `--virtual-printer [HOST:]PORT` + `--virtual-out DIR` (pretend LAN printer).
+- [x] `app_support.py`: `AgentSupervisor` (moved from `mac_support`, re-exported there) + `Fleet`.
+- [x] Tests: 29 new in `tests/test_printers.py` (217 total). Verified against the local API with
+      three pretend printers: food KOT → kitchen, drink KOT → bar, bill + drawer → counter.
+- [x] Contract: `docs/v2/types/print-agent.md` § Several printers.
+- [ ] Moved to Mac drop 2: `discovery.py` (USB / Bluetooth / WiFi-Ethernet scan),
+      `--print-file payload.json --printer <id>` (print a fixture through the real transport).
+- [ ] Windows: run the core tests on Windows and fix any `/tmp`, `chmod` or path-separator
+      assumption (first task on the Windows PC).
+- Note for Windows: the Mac children exit when the app dies because they watch `getppid()`.
+  That doesn't work on Windows (a dead parent's pid stays), so use the Job Object (Phase 2).
 
 ### Phase 1: Windows connections, command line only (3–4 days + printer time)
 
@@ -342,9 +358,9 @@ and add a USB, a WiFi and a Bluetooth printer without touching a file.
 **Done when:** after installing on a clean Windows 10 and a clean Windows 11 PC and rebooting,
 the printers print without anyone opening anything.
 
-### Phase 4: the Mac app gets the same (3–4 days, on the Mac)
+### Phase 4: the Mac app gets the same
 
-See §7.
+Moved first: Mac drops 2 and 3 (see "Order of work" at the top and §7).
 
 ### Phase 5: later
 
@@ -376,7 +392,7 @@ git clone https://gitlab.com/minhajsinan/meelmate.git
 cd meelmate; git checkout v2/foundation
 ```
 
-4. Python environment (folder is `print-agent\macos` until Phase 0 moves it to `print-agent\core`):
+4. Python environment (the shared code is in `print-agent\core`):
 
 ```powershell
 cd print-agent\core; py -3.12 -m venv .venv

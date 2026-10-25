@@ -137,7 +137,7 @@ block), 17 on a table bill (40 before).
 
 ## Print agent
 `PrintJob(kind=BILL).payload` is this same dict (built at close / reprint). Agent ≥ 0.3.0
-(`print-agent/macos/meelmate_print/render.py`) prints every block above on 58 mm (32 cols) or
+(`print-agent/core/meelmate_print/render.py`) prints every block above on 58 mm (32 cols) or
 80 mm (48 cols): banner, supplier, title, number (never an `OPEN-…` ref), POS, buyer, lines
 (SAC once when uniform), per-rate CGST/SGST or IGST table, round off, double-height GRAND
 TOTAL, words, payments, UPI QR (native ESC/POS `GS ( k`, with the VPA as text fallback),

@@ -163,7 +163,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - POS `/receipt/[invoiceId]` — monospace slip layout + **Print** (`window.print`) + Back to floor
 - **Print agent USB:** `print-agent/` polls jobs → ESC/POS Food Chow `0456:0808` (see `print-agent.md`)
 - **Print agent Bluetooth:** `--transport bluetooth` + SPP `/dev/cu.BlueToothPrinter` (macOS); `--test-page` for local ink check
-- **Mac app (agent 0.6.0):** `MeelMate Print.app` menu bar (DMG from `print-agent/macos/build.sh`): connect with the shop token, pick a paired Bluetooth printer (`rfcomm`), test page, starts at login; agent checks the printer and heartbeats `printer_status` online/offline/unknown
+- **Mac app (agent 0.6.0):** `MeelMate Print.app` menu bar (DMG from `print-agent/macos/build.sh`, code in `print-agent/core/`): connect with the shop token, pick a paired Bluetooth printer (`rfcomm`), test page, starts at login; agent checks the printer and heartbeats `printer_status` online/offline/unknown
 
 ## Offline (POS)
 

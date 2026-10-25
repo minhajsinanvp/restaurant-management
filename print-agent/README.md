@@ -2,8 +2,26 @@
 
 | Folder | Use |
 |--------|-----|
-| [`macos/`](macos/) | Café Mac — **MeelMate Print.app** (menu bar, 0.6.0): `./build.sh` → DMG |
-| [`windows/`](windows/) | Next (Windows PCs) — copies the shared `meelmate_print/` core from `macos/` |
+| [`core/`](core/) | Shared agent code (`meelmate_print/`), tests, `requirements.txt`, `config.example.yaml`. Mac and Windows build from here (0.10.0) |
+| [`macos/`](macos/) | Café Mac — **MeelMate Print.app** (menu bar): `./build.sh` → DMG |
+| [`windows/`](windows/) | Next (Windows PCs) — plan: [`windows/PLAN.md`](windows/PLAN.md) |
+
+## Several printers on one computer (0.10.0)
+
+One app drives every printer of the computer, any mix of USB / Bluetooth / WiFi / Ethernet.
+`config.yaml` keeps the connection at the top and one entry per printer under `printers:`;
+each printer is its own print app to MeelMate (own `agent_id`), so Superadmin → shop →
+Printers lists it and ticks what it prints. The app runs one agent child per printer. An
+old one-printer config moves to `printers:` by itself on the first launch of 0.10.0 and keeps
+its `agent_id` (Superadmin keeps its ticks). Contract: `docs/v2/types/print-agent.md`
+§ Several printers.
+
+```bash
+cd print-agent/core
+python3 -m meelmate_print --list-printers -c config.yaml           # the printers, as JSON
+python3 -m meelmate_print --run --printer kitchen -c config.yaml    # one printer's agent
+python3 -m meelmate_print --virtual-printer 9101 --virtual-out /tmp/vp   # pretend LAN printer
+```
 
 ## Mac app (0.6.0)
 
@@ -43,7 +61,7 @@ KOTs, and with their price on bills / credit notes. Table moves (0.5.0): `kot_mo
 slips (`** TABLE MOVE **`, `T3 -> T5`, the moved items, "Deliver to T5 - do not cook
 again"); only agents that ask for `kot_move` get them. Kitchen notes (0.5.0) print whole
 (up to 80 chars, wrapped) as `  > Less spicy, No onion - for kid` on KOTs and move slips. UPI QR on open bills via the printer's native QR command
-(`print_qr: false` to turn off). Layout: `macos/meelmate_print/render.py`;
+(`print_qr: false` to turn off). Layout: `core/meelmate_print/render.py`;
 contract: `docs/v2/types/print-agent.md`, `receipt.md`, `print-jobs.md`.
 
 Paper (0.8.0): superadmin chooses 58 / 80 mm per printer (Superadmin → shop → Printers). It
@@ -69,7 +87,7 @@ Stations can also be assigned per agent in Admin -> Printer (that wins over the 
 ## Preview without a printer
 
 ```bash
-cd print-agent/macos
+cd print-agent/core
 python3 -m meelmate_print.preview tests/fixtures/bill_gst.json --width 58
 python3 -m meelmate_print.preview tests/fixtures/z_report.json --width 80
 python3 -m meelmate_print.preview tests/fixtures/kot_bar.json --width 58 --config config.example.yaml
@@ -81,13 +99,13 @@ python3 -m meelmate_print.preview tests/fixtures/kot_move.json --width 58
 ## Tests
 
 ```bash
-cd print-agent/macos
+cd print-agent/core
 python3 -m unittest discover -s tests -v    # stdlib only, no printer/API
 ```
 
 ## Build notes
 
-- `./build.sh` needs `.venv-brew` (or `.venv`, Python ≥ 3.10) with `requirements.txt` +
+- `./build.sh` needs `.venv-brew` (or `.venv`, Python ≥ 3.10) with `../core/requirements.txt` +
   pyinstaller, and Homebrew `libusb`. It runs the tests first, then builds a windowed
   PyInstaller app, adds `LSUIElement` + `NSBluetoothAlwaysUsageDescription` to Info.plist,
   re-signs ad-hoc and makes the DMG.

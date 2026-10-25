@@ -201,6 +201,100 @@ layout of the server-trimmed payload (no words, no intra-state place of supply, 
 no default footer). Fixtures `bill_compact_prebill` / `bill_compact` (quick bill) and
 `bill_compact_table_prebill` / `bill_compact_table` (table T4) (tests `CompactBillTests`).
 
+## Several printers (agent 0.10.0, 2026-10-25)
+
+One print app drives **every printer of its computer**, any mix of USB / Bluetooth / WiFi /
+Ethernet. Each printer is its own print app to MeelMate (own `agent_id`, own heartbeat, poll
+and claim), so the server, Superadmin → shop → Printers (printer map, paper, copies) and the POS
+pill need **no change**: a shop with three printers shows three printers.
+
+**What a printer prints is set in Superadmin only** (decided 2026-10-25, same as § Printer map in
+print-jobs.md). The app shows it read-only and picks up a change from the next heartbeat; shop
+staff can't change it from the computer.
+
+### config.yaml
+
+```yaml
+api_base: https://api.meelmate.in/api/v1
+token: "<shop print token>"
+agent_id: counter-mac          # this computer; the first printer uses it
+poll_seconds: 2
+heartbeat_seconds: 10
+printers:
+  - id: counter                # local id (slug), unique in the file
+    name: Counter printer      # shown in the app; sent as device_label (Superadmin / POS name)
+    agent_id: counter-mac
+    transport: usb
+    usb: {vendor_id: 0x0456, product_id: 0x0808}
+    cash_drawer: true
+  - id: kitchen
+    name: Kitchen printer
+    agent_id: counter-mac-kitchen
+    transport: network
+    network: {host: 192.168.1.60, port: 9100}
+    cash_drawer: false
+    paper: 80
+    enabled: true              # false = paused (its agent stops), not removed
+```
+
+- **Shared keys** (top level): `api_base`, `tenant_slug`, `token`, `poll_seconds`,
+  `heartbeat_seconds`, `printer_check_seconds`, `branch` (a printer may set its own `branch`).
+  Every other key is per printer (`transport`, `usb`, `bluetooth`, `network`, `paper`, `cols`,
+  `print_qr`, `stations`, `cash_drawer`, `kot_layout`); a stray one at the top is ignored.
+- **agent_id rule:** the first printer added takes the computer's `agent_id` (the row Connect
+  already made); the next ones get `<computer>-<printer id>` (`counter-mac-kitchen`,
+  `-kitchen-2` when taken). A printer keeps its `agent_id` for life (rename, new connection,
+  pause), so Superadmin keeps its ticks. Ids are kept exactly (`_` allowed, as the server's slug).
+- **Same printer twice** is refused (`usb:<vid>:<pid>`, `bt:<address>`, `net:<host>:<port>`).
+- **Old file** (no `printers:`) still works everywhere as printer `main`. The Mac app moves it
+  to `printers:` on its first 0.10.0 launch: the printer keys move into `printers[0]` with
+  `id: main`, `agent_id` = the old one, a readable `name` (old generic labels such as
+  `usb-printer` / `192.168.1.50:9100` become "USB printer" / "Network printer"). A connected app
+  with no printer chosen gets `printers: []`. Other keys are kept.
+- Helpers in `config.py`: `load_config(path, printer_id)`, `printer_entries`,
+  `enabled_printers`, `with_printers_list`, `add_printer`, `update_printer`, `remove_printer`,
+  `printer_signature`, `printer_key`.
+
+### One agent child per printer
+
+`app_support.Fleet` (shared with the Windows app) keeps one `AgentSupervisor` per enabled
+printer: `sync(raw)` starts new printers, stops removed / paused ones and restarts **only** the
+printers whose settings changed (a new token or server restarts all). A stuck printer (a
+Bluetooth open that hangs) blocks and restarts only itself. Per printer:
+`<support>/status/<id>.json` and `<logs>/printer-<id>.log`.
+
+Heartbeat `meta` adds `printer_id` and `computer` (host name), so Superadmin can group printers
+by computer. `status.json` adds `printer_id` and `name`.
+
+### CLI
+
+```bash
+python -m meelmate_print --list-printers -c config.yaml           # [{id, name, agent_id, transport, key, enabled}]
+python -m meelmate_print --run --printer kitchen -c config.yaml    # that printer's agent loop
+python -m meelmate_print --test-page --printer kitchen -c config.yaml
+python -m meelmate_print --virtual-printer 9101 --virtual-out /tmp/vp   # pretend LAN printer
+```
+
+`--run` / `--test-page` / `--probe` / `--once` need `--printer` when the file has more than one
+enabled printer (one = that one). `--preview` never does.
+
+### Pretend printer (testing without hardware)
+
+`--virtual-printer [HOST:]PORT` listens like a WiFi / Ethernet ESC/POS printer and saves each slip
+as text (`NNN-HHMMSS.txt`, raw bytes in `.bin`): cuts print as `~~~`, drawer kicks as
+`[OPEN DRAWER pin 2]`, QR codes as `[QR <data>]`. Point a printer at `127.0.0.1:<port>`
+(`transport: network`). Verified 2026-10-25 against the local API: three pretend printers
+(counter / kitchen / bar) in one config, printer map Bills + drawer → counter, KOT → kitchen,
+KOT section Bar → bar; one order printed the food KOT on the kitchen printer, the drink KOT on
+the bar printer, the tax invoice (80 mm) and the drawer kick on the counter printer.
+
+### Mac app (0.10.0)
+
+Looks the same as 0.9.0: Printer ▸ acts on the first printer (adds one when none), the menu shows
+the first printer's line plus "(+N more printers)", the icon shows the worst printer
+(red > amber > grey > green), Show log opens the log folder. The printers list, Add printer
+and the Printers window come next (print-agent/windows/PLAN.md, Mac drops).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -229,7 +323,7 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 ### Preview (no printer)
 
 ```bash
-cd print-agent/macos
+cd print-agent/core
 python -m meelmate_print --preview tests/fixtures/bill_gst.json --width 58
 python -m meelmate_print.preview payload.json --width 80 --escpos out.bin   # raw bytes too
 ```
@@ -242,7 +336,7 @@ applies its per-station `kot_layout`.
 ### Tests
 
 ```bash
-cd print-agent/macos && python3 -m unittest discover -s tests -v
+cd print-agent/core && python3 -m unittest discover -s tests -v
 ```
 
 Fixtures in `tests/fixtures/` are real democafe payloads (GST, IGST override, composition,
@@ -251,7 +345,7 @@ modifiers `kot_modifiers` / `bill_modifiers`, table moves `kot_move` / `kot_move
 item discounts / complimentary `bill_line_discounts` / `bill_no_charge` / `z_report_discounts`,
 drawer kicks `drawer_cash` / `drawer_no_sale`). Stdlib only (config tests skip without PyYAML).
 
-## Config (`print-agent/macos/config.yaml`)
+## Config (`config.yaml`; several printers: § Several printers)
 
 ```yaml
 api_base: https://api.meelmate.in/api/v1
@@ -298,8 +392,8 @@ again says it is already running.
 | Path | What |
 |---|---|
 | `~/Library/Application Support/MeelMate Print/config.yaml` | Same keys as the CLI config. Written by the menu. First launch copies `Contents/Resources/config.yaml` if the build baked one in (`build.sh --bake-config`) |
-| `~/Library/Application Support/MeelMate Print/status.json` | Agent → app status, rewritten atomically each loop (below) |
-| `~/Library/Logs/MeelMate/print-agent.log` | Agent + app log (menu → Show log) |
+| `~/Library/Application Support/MeelMate Print/status/<printer id>.json` | Agent → app status per printer, rewritten atomically each loop (below; `status.json` before 0.10.0) |
+| `~/Library/Logs/MeelMate/print-agent.log` + `printer-<id>.log` | App log + one log per printer (menu → Show log opens the folder; one shared log before 0.10.0) |
 | `~/Library/LaunchAgents/com.meelmate.print.plist` | Open at login: runs the app, `KeepAlive` on crash only. Same label as the old AppleScript agent, so installing 0.6.0 replaces it (one agent per Mac) |
 
 ### Menu
@@ -369,8 +463,9 @@ python -m meelmate_print --list-bluetooth   # paired devices as JSON [{address, 
 
 | Folder | Status |
 |--------|--------|
-| `print-agent/macos/` | Active — `./build.sh` → `dist/MeelMate-Print-0.6.0.dmg` (+ `.zip`) |
-| `print-agent/windows/` | Next — same `meelmate_print` core (status file + printer check are cross-platform); tray UI later |
+| `print-agent/core/` | Shared `meelmate_print` code + tests (0.10.0; was `macos/meelmate_print`) |
+| `print-agent/macos/` | Active — `./build.sh` → `dist/MeelMate-Print-<version>.dmg` (+ `.zip`), builds from `../core` |
+| `print-agent/windows/` | Next — same core, tray app + installer: `print-agent/windows/PLAN.md` |
 
 Cafe UX: Mac **MeelMate Print.app** (menu bar). Build: `print-agent/macos/build.sh`
 (generic build, setup in the app; `--bake-config` puts `config.yaml` with its token inside the
@@ -436,8 +531,8 @@ python -m meelmate_print --transport network --test-page
 ## Run
 
 ```bash
-cd print-agent/macos
-source .venv-brew/bin/activate   # or create venv — see README.md
+cd print-agent/core
+source ../macos/.venv-brew/bin/activate   # or create venv — see README.md
 python -m meelmate_print --transport usb
 ```
 
@@ -464,7 +559,7 @@ python -m meelmate_print --transport bluetooth --test-page
 
 Bundled app needs: libusb (USB) on each OS; Windows may need Zadig WinUSB once; macOS may need notarization for Gatekeeper.
 
-Lab: `cd print-agent/macos && python -m meelmate_print`. Production: cafe `.app` / zip.
+Lab: `cd print-agent/core && python -m meelmate_print`. Production: cafe `.app` / zip.
 
 ## Out of this slice
 
@@ -476,6 +571,6 @@ Lab: `cd print-agent/macos && python -m meelmate_print`. Production: cafe `.app`
 - Printing X reports / Z reprints from the agent (only day close enqueues a Z job)
 
 - Named yaml profiles (`foodchow_h58`, `generic_escpos_80mm`)
-- One agent driving several physical printers (today: one agent per printer, each with its stations)
+- ~~One agent driving several physical printers~~ (0.10.0: one app, one agent child per printer — § Several printers)
 - BLE-only printers without SPP `/dev/cu.*` (macOS)
 - Windows RFCOMM / signed installers + CI release artifacts

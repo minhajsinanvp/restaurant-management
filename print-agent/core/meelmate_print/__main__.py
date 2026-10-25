@@ -14,9 +14,15 @@ from meelmate_print.bluetooth_transport import BluetoothTransportError, bluetoot
 from meelmate_print.config import (
     AgentConfig,
     BluetoothConfig,
+    ConfigError,
     NetworkConfig,
     UsbConfig,
     load_config,
+    printer_agent_id,
+    printer_entries,
+    printer_key,
+    printer_name,
+    read_raw,
 )
 from meelmate_print.network_transport import NetworkTransport
 from meelmate_print.render import Doc, paper_cols, to_escpos
@@ -146,14 +152,42 @@ def test_page_doc(label: str, paper_mm: int, cols: int) -> Doc:
     return doc
 
 
+def read_config(config_path: Path, printer_id: str | None = None) -> AgentConfig:
+    """One printer's config (``--printer`` picks it in a several-printer file); a clear
+    one-line exit when the file or the printer is missing."""
+    try:
+        return load_config(config_path, printer_id)
+    except ConfigError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def list_printers(config_path: Path) -> list[dict]:
+    """``--list-printers``: the printers in config.yaml (the apps and support read it)."""
+    raw = read_raw(config_path)
+    return [
+        {
+            "id": entry["id"],
+            "name": printer_name(entry),
+            "agent_id": printer_agent_id(raw, entry),
+            "transport": str(entry.get("transport") or "none"),
+            "key": printer_key(entry),
+            "enabled": entry.get("enabled", True) is not False,
+        }
+        for entry in printer_entries(raw)
+    ]
+
+
 def run_loop(
     config_path: Path,
     transport_override: str | None = None,
     *,
     status_file: str | None = None,
     app: str = "cli",
+    printer_id: str | None = None,
 ) -> None:
-    cfg = apply_transport_override(with_libusb(load_config(config_path)), transport_override)
+    cfg = apply_transport_override(
+        with_libusb(read_config(config_path, printer_id)), transport_override
+    )
     if not cfg.token or cfg.token.startswith("REPLACE"):
         raise SystemExit(
             "Set token in config.yaml (Superadmin → Printer → Create token)"
@@ -185,8 +219,12 @@ def run_loop(
         print("\nstopped")
 
 
-def probe_once(config_path: Path, transport_override: str | None) -> int:
-    cfg = apply_transport_override(with_libusb(load_config(config_path)), transport_override)
+def probe_once(
+    config_path: Path, transport_override: str | None, printer_id: str | None = None
+) -> int:
+    cfg = apply_transport_override(
+        with_libusb(read_config(config_path, printer_id)), transport_override
+    )
     try:
         transport = build_transport(cfg)
     except SystemExit as exc:
@@ -215,6 +253,30 @@ def main(argv: list[str] | None = None) -> None:
         choices=TRANSPORT_CHOICES,
         default=None,
         help="Override config transport (e.g. bluetooth for BT test-page)",
+    )
+    parser.add_argument(
+        "--printer",
+        metavar="ID",
+        default=None,
+        help="Which printer of config.yaml's printers: list (--run / --test-page / --probe / "
+        "--once). Not needed when the file has one printer",
+    )
+    parser.add_argument(
+        "--list-printers",
+        action="store_true",
+        help="Print the printers in config.yaml as JSON then exit",
+    )
+    parser.add_argument(
+        "--virtual-printer",
+        metavar="[HOST:]PORT",
+        default=None,
+        help="Run a pretend LAN printer that saves each slip as text (testing, no hardware)",
+    )
+    parser.add_argument(
+        "--virtual-out",
+        metavar="DIR",
+        default="virtual-printer",
+        help="Folder for --virtual-printer slips (default ./virtual-printer)",
     )
     parser.add_argument(
         "--run",
@@ -278,6 +340,16 @@ def main(argv: list[str] | None = None) -> None:
         app_main()
         return
 
+    if args.virtual_printer:
+        from meelmate_print.virtual_printer import run as run_virtual
+
+        run_virtual(args.virtual_printer, args.virtual_out)
+        return
+
+    if args.list_printers:
+        sys.stdout.write(json.dumps(list_printers(config_path)) + "\n")
+        return
+
     if args.list_bluetooth:
         from meelmate_print.rfcomm_transport import paired_devices
 
@@ -287,15 +359,20 @@ def main(argv: list[str] | None = None) -> None:
     if args.probe:
         if not config_path.exists():
             raise SystemExit(f"Missing {config_path}")
-        raise SystemExit(probe_once(config_path, args.transport))
+        raise SystemExit(probe_once(config_path, args.transport, args.printer))
 
     if args.preview:
         from meelmate_print.preview import preview
 
         width, cols = args.width, None
         kot_layout = None
+        cfg = None
         if config_path.exists():
-            cfg = load_config(config_path)
+            try:
+                cfg = load_config(config_path, args.printer)
+            except ConfigError:
+                cfg = None  # several printers and none named: preview with default layout
+        if cfg is not None:
             kot_layout = cfg.kot_layout
             if width is None:
                 # Effective paper: Superadmin's (status.json of the running agent), else config.
@@ -307,7 +384,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.test_page:
         if config_path.exists():
             cfg = apply_transport_override(
-                with_libusb(load_config(config_path)), args.transport
+                with_libusb(read_config(config_path, args.printer)), args.transport
             )
         else:
             transport = (args.transport or "usb").strip().lower()
@@ -343,7 +420,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.once:
         cfg = apply_transport_override(
-            with_libusb(load_config(config_path)), args.transport
+            with_libusb(read_config(config_path, args.printer)), args.transport
         )
         transport = build_transport(cfg)
         print(f"once transport={cfg.transport}")
@@ -364,6 +441,7 @@ def main(argv: list[str] | None = None) -> None:
         transport_override=args.transport,
         status_file=args.status_file,
         app=args.app_name,
+        printer_id=args.printer,
     )
 
 
