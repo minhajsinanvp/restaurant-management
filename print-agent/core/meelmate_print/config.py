@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 MAIN_PRINTER = "main"  # the printer of a single-printer config (every file before 0.10.0)
 
 
@@ -50,6 +50,15 @@ class CupsConfig:
 
 
 @dataclass
+class WindowsConfig:
+    """Windows printer (1.1.0): a Windows Settings printer, printed RAW (win_spooler_transport)."""
+
+    printer: str = ""
+    timeout: float = 20.0
+    datatype: str = "RAW"
+
+
+@dataclass
 class AgentConfig:
     api_base: str
     tenant_slug: str
@@ -88,6 +97,7 @@ class AgentConfig:
     cut: str = "full"
     feed_before_cut: int = 0
     cups: CupsConfig = field(default_factory=CupsConfig)
+    windows: WindowsConfig = field(default_factory=WindowsConfig)
 
     def job_kinds(self) -> list[str]:
         """Kinds this agent asks the server for (``kinds=`` on the poll). ``kot_move``
@@ -232,6 +242,11 @@ def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
             queue=str((raw.get("cups") or {}).get("queue") or "").strip(),
             timeout=float((raw.get("cups") or {}).get("timeout") or 20.0),
         ),
+        windows=WindowsConfig(
+            printer=str((raw.get("windows") or {}).get("printer") or "").strip(),
+            timeout=float((raw.get("windows") or {}).get("timeout") or 20.0),
+            datatype=str((raw.get("windows") or {}).get("datatype") or "RAW").strip().upper(),
+        ),
     )
 
 
@@ -249,7 +264,7 @@ SHARED_KEYS = (
 # Keys a single-printer file keeps at the top that belong to its printer.
 PRINTER_KEYS = (
     "transport", "usb", "bluetooth", "network", "device_label", "paper", "cols", "print_qr",
-    "stations", "cash_drawer", "kot_layout", "cut", "feed_before_cut", "cups",
+    "stations", "cash_drawer", "kot_layout", "cut", "feed_before_cut", "cups", "windows",
 )
 # Entry keys that are about the app, not the agent.
 _ENTRY_ONLY = ("id", "name", "enabled")
@@ -367,6 +382,7 @@ def default_printer_name(entry: dict) -> str:
         "network": "Network printer",
         "wifi": "Network printer",
         "cups": "Mac printer",
+        "windows": "Windows printer",
     }.get(transport, "Printer")
 
 
@@ -393,6 +409,8 @@ def printer_key(entry: dict) -> str:
         return f"net:{str(net.get('host') or '').strip().lower()}:{int(net.get('port') or 9100)}"
     if transport == "cups":
         return f"cups:{str((entry.get('cups') or {}).get('queue') or '').strip()}"
+    if transport == "windows":
+        return f"win:{str((entry.get('windows') or {}).get('printer') or '').strip()}"
     return ""
 
 

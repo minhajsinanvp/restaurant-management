@@ -1619,3 +1619,16 @@ Verification: print agent 254 tests OK (10 new `tests/test_cups_transport.py`); 
 - [CODE_FACT] Admin → Shop profile is behind the `settings.shop_profile` plan feature (the local Small-shop trial `printlab` is sent to the dashboard); not related to this change.
 
 Verification: web 743 tests (6 new: `printerCardHelpers`, `billPrintingPanel`, grouped cards in `opsShopPrinters`), tsc, eslint clean. Browser (local, printlab with three live pretend printers on print app 1.0.0): Superadmin group "Dev-Codesap · Mac · MeelMate Print 1.0.0 · 3 printers", cards Counter / Kitchen / Bar printer with their chips; ticking Bills on Kitchen showed "Bills: Moved from lab-mac" (now the printer's name) and "Nothing ticked" on Counter, not saved. Shop owner Admin → Printer: names, Prints lines, Bill printing with three choices.
+
+## 2026-10-25 — Windows print app 1.1.0, written on the Mac, built by GitHub Actions
+
+Asked: the Windows app, but not by cloning the whole project onto the Windows PC.
+
+- [DECISION] Write the Windows code on the Mac (shared core + Windows-only modules tested with fake Win32), build it on GitHub Actions (`windows-latest`: shared tests on Windows → PyInstaller onedir → Inno Setup), download the installer artifact on the Windows PC. The Windows PC only installs and tests. GitHub, not GitLab: GitLab CI stays deploy-only (its shared minutes ran out before).
+- [DECISION] Same window and logic as the Mac: `ui/printers.html` + `PrintersApi` through pywebview's `js_api` (page waits for `pywebviewready`, 1.5 s, else demo), tray from `menu_summary` (pystray). Threads: main = pywebview, tray = pystray, worker = Fleet + tray refresh; only the worker starts / stops agents.
+- [CODE_FACT] USB on Windows goes through usbprint.sys (SetupAPI `GUID_DEVINTERFACE_USBPRINT` + CreateFile / WriteFile): nothing to install and the Windows printer queue keeps working, unlike libusb + Zadig. Same `usb: {vendor_id, product_id}` config as the Mac.
+- [CODE_FACT] Bluetooth on Windows: the config stores the address; the COM port is looked up each time (Windows renumbers ports after re-pairing). Spooler printers: RAW (XPS_PASS fallback), wait until the job leaves the queue, delete it on error / timeout.
+- [CODE_FACT] Windows agents can't watch `getppid()` (a dead parent's pid doesn't change), so they run in a Job Object with KILL_ON_JOB_CLOSE. pystray actions must take exactly (icon, item): default-argument lambdas break its arity check (`_cb` helper).
+- [WORKAROUND] A windowed (no console) Windows exe may have `sys.stdout = None`: CLI JSON output uses `print` (a no-op then) instead of `sys.stdout.write`; the agent children get real stdout (the log file) from the Fleet.
+
+Verification: print agent 276 tests on the Mac (22 new `tests/test_windows.py`: spooler wait / delete / XPS_PASS, usbprint chunks + 1284 names, Bluetooth COM lookup + registry names, Run key, Job popen, mutex, old task removal, tray menu arity). The Windows build itself is verified on the first GitHub Actions run, and the app on the Windows PC.

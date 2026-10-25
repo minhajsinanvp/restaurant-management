@@ -15,6 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+if sys.platform == "win32":  # Mac only (launchd, IOBluetooth, POSIX file modes)
+    raise unittest.SkipTest("Mac app tests")
+
 from meelmate_print.bluetooth_transport import (  # noqa: E402
     BluetoothTransport,
     BluetoothTransportError,

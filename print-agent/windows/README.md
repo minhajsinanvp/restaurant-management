@@ -1,42 +1,39 @@
 # MeelMate Print — Windows
 
-**Not active yet.** Use this folder when you start the Windows cafe build.
+The Windows app (1.1.0): a **tray icon** next to the clock and the same **Printers window** as
+the Mac app, driving every printer of the PC (USB, Bluetooth, WiFi / Ethernet, Windows printers).
+Contract: `docs/v2/types/print-agent.md` § Windows app. Plan and status: [PLAN.md](PLAN.md).
 
-**Plan (2026-10-25): [PLAN.md](PLAN.md)**: tray app, every printer of the shop (USB / Bluetooth /
-WiFi) from one app, installer. The steps below are the old command-line build it replaces.
+## Get the installer (no Windows build machine needed)
 
-## Setup when ready (on a Windows PC)
+Every push to `v2/foundation` that touches `print-agent/` builds it on GitHub
+(`.github/workflows/print-app-windows.yml`): tests on Windows, PyInstaller, Inno Setup.
 
-The agent code is the shared `..\core\meelmate_print` package (0.10.0, same as the Mac app);
-`build.ps1` runs its tests and builds from it. Nothing to copy.
+1. github.com → the project → **Actions** → **Windows print app** → the latest green run.
+2. **Artifacts** → `MeelMate-Print-Windows` → unzip → `MeelMate-Print-Setup-<version>.exe`.
+
+## Install on the shop PC (Windows 10 / 11, 64-bit)
+
+1. Bluetooth printer? Pair it first: Settings → Bluetooth & devices (PIN 0000 or 1234).
+   A printer that only works with its Windows driver: add it in Settings → Printers & scanners.
+2. Run `MeelMate-Print-Setup-<version>.exe` (no admin needed). It is not signed yet: on
+   "Windows protected your PC" click **More info → Run anyway**.
+3. The **Printers** window opens on **Connect**: paste the shop print token (Superadmin → shop →
+   Printer) → Connect. The app now starts with Windows.
+4. **Add printer**: USB / Bluetooth / WiFi-Ethernet / Windows printer → test page → name → save.
+5. MeelMate support ticks what each printer prints in Superadmin → shop → Printers.
+
+Tray icon: green = all printers online, amber = a printer is off, red = not connected. Right-click
+for the printers, test pages, pause, Printers…, Start with Windows, Open log folder, Quit.
+Closing the window keeps the app printing in the tray. Settings and logs:
+`%LOCALAPPDATA%\MeelMate Print\` (`config.yaml`, `status\`, `logs\`).
+
+Upgrade: run the newer Setup (it closes the running app first). Uninstall: Settings → Apps →
+MeelMate Print (settings stay).
+
+## Build on a Windows PC (optional)
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\pip install -r requirements.txt pyinstaller
-.\build.ps1
+cd print-agent\windows
+.\build.ps1        # Python 3.12 64-bit + Inno Setup 6 → dist\MeelMate-Print-Setup-<version>.exe
 ```
-
-Then edit `dist\meelmate-print\config.yaml` (token) → zip the folder for cafes.
-
-## Already here
-
-| Path | Role |
-|------|------|
-| `cafe\*.bat` | Test Print / Install & Start / Stop / Uninstall |
-| `config.example.yaml` | Template |
-| `requirements.txt` | Same deps as Mac + `tzdata` (Windows has no IANA zones) |
-| `build.ps1` | Runs the `..\core` tests, then PyInstaller onedir from `..\core` |
-
-Paper width / QR: set `paper: 58|80` and `print_qr` in `config.yaml` (see macOS README).
-From 0.8.0 a paper chosen in Superadmin → shop → Printers wins over `paper:` (an explicit `cols:`
-still wins for columns); it arrives with the heartbeat, no restart. `Test Print.bat` has no status
-file, so its test page uses `paper:` from config.yaml (or add `--width 80`).
-Stations / cash drawer (0.4.0): `stations: [kitchen]`, `cash_drawer: true|false`, `kot_layout`
-— same keys as the macOS config (see `config.example.yaml`). Drawer kicks are raw ESC/POS
-bytes, so they work over USB (WinUSB) and network the same way.
-Modifiers + table moves (0.5.0): nothing to configure — the build uses the current `core/meelmate_print`
-source (version comes from `meelmate_print/config.py`, `AGENT_VERSION`). Shops with modifier groups
-need an agent built from 0.5.0+ source; table move slips (`kot_move`) only reach 0.5.0+ agents.
-Preview without a printer: `meelmate-print.exe --preview payload.json --width 80`.
-
-Do not build Windows from this Mac — build on Windows.

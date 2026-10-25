@@ -19,6 +19,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+if sys.platform == "win32":  # Mac only (launchd, IOBluetooth, POSIX file modes)
+    raise unittest.SkipTest("Mac app tests")
+
 from meelmate_print import mac_support as ms  # noqa: E402
 from meelmate_print.config import load_config, read_raw, write_raw  # noqa: E402
 

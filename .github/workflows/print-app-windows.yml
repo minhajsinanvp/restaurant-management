@@ -1,0 +1,49 @@
+# MeelMate Print for Windows: tests + installer on a GitHub Windows machine (print-agent.md
+# § Windows app). Download the installer from the run's "Artifacts": MeelMate-Print-Windows.
+# GitHub only (GitLab CI stays deploy-only on the droplet).
+name: Windows print app
+
+on:
+  push:
+    branches: [v2/foundation]
+    paths:
+      - "print-agent/**"
+      - "brand/meelmate-logo.png"
+      - ".github/workflows/print-app-windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: print-app-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Test and build
+        shell: pwsh
+        run: ./print-agent/windows/build.ps1 -Ci
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeelMate-Print-Windows
+          path: print-agent/windows/dist/MeelMate-Print-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: print-agent/windows/build/
+          retention-days: 7

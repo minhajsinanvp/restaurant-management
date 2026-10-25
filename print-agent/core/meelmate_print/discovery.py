@@ -224,7 +224,15 @@ def list_bluetooth() -> list[dict[str, Any]]:
 
 
 def discover(kind: str, *, libusb_path: str = "") -> list[dict[str, Any]]:
+    import sys
+
     kind = (kind or "").strip().lower()
+    if sys.platform == "win32" and kind in ("usb", "bluetooth", "bt"):
+        if kind == "usb":
+            from meelmate_print.win_usbprint_transport import list_devices
+        else:
+            from meelmate_print.win_bluetooth_transport import list_devices
+        return list_devices()
     if kind == "usb":
         return list_usb(libusb_path)
     if kind in ("network", "wifi", "lan"):
@@ -242,7 +250,9 @@ def list_system_printers() -> list[dict[str, Any]]:
     import sys
 
     if sys.platform == "win32":
-        return []
+        from meelmate_print.win_spooler_transport import list_printers
+
+        return list_printers()
     from meelmate_print.cups_transport import list_queues
 
     return list_queues()

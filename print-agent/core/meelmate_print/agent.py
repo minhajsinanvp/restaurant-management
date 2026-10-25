@@ -96,6 +96,7 @@ TRANSPORT_TEST_LABELS = {
     "network": "WIFI TEST OK",
     "dry-run": "DRY-RUN TEST OK",
     "cups": "MAC PRINTER TEST OK",
+    "windows": "WINDOWS PRINTER TEST OK",
 }
 
 

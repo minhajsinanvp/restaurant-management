@@ -46,7 +46,7 @@ from meelmate_print.discovery import network_choice
 
 PRINTS_EVERYTHING = "Everything (not set up yet)"
 SETTING_KEYS = ("paper", "print_qr", "cut", "feed_before_cut")
-CHOICE_KEYS = ("transport", "usb", "bluetooth", "network", "cups")
+CHOICE_KEYS = ("transport", "usb", "bluetooth", "network", "cups", "windows")
 
 
 class ApiError(RuntimeError):
@@ -69,6 +69,8 @@ def connection_label(entry: dict) -> str:
         return f"WiFi / Ethernet · {net.get('host') or '?'}:{net.get('port') or 9100}"
     if transport == "cups":
         return f"Mac printer · {(entry.get('cups') or {}).get('queue') or '?'}"
+    if transport == "windows":
+        return f"Windows printer · {(entry.get('windows') or {}).get('printer') or '?'}"
     if transport == "dry-run":
         return "Test mode (prints nothing)"
     return "No connection chosen"
@@ -306,7 +308,7 @@ class PrintersApi:
 
     def _clean_choice(self, choice: dict) -> dict:
         if not isinstance(choice, dict) or str(choice.get("transport") or "") not in (
-            "usb", "bluetooth", "network", "cups", "dry-run",
+            "usb", "bluetooth", "network", "cups", "windows", "dry-run",
         ):
             raise ApiError("Pick a printer first.")
         return {k: choice[k] for k in CHOICE_KEYS if k in choice}

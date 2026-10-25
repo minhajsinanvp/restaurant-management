@@ -31,6 +31,7 @@ from meelmate_print.usb_transport import DryRunTransport, UsbTransport
 TRANSPORT_CHOICES = (
     "auto",
     "cups",
+    "windows",
     "usb",
     "bluetooth",
     "bt",
@@ -102,11 +103,41 @@ def default_test_config(transport: str) -> AgentConfig:
     )
 
 
+def build_windows_transport(cfg: AgentConfig):
+    """Windows twins of the Mac transports (1.1.0): USB through usbprint.sys (no driver
+    swap), Bluetooth through its COM port, and Windows Settings printers. None = not one of
+    those (network, dry-run … are the same everywhere)."""
+    if cfg.transport == "windows":
+        from meelmate_print.win_spooler_transport import WinSpoolerTransport, WinSpoolerTransportError
+
+        try:
+            return WinSpoolerTransport(cfg.windows.printer, timeout=cfg.windows.timeout, datatype=cfg.windows.datatype)
+        except WinSpoolerTransportError as exc:
+            raise SystemExit(str(exc)) from exc
+    if cfg.transport == "usb" and sys.platform == "win32":
+        from meelmate_print.win_usbprint_transport import UsbPrintTransport
+
+        return UsbPrintTransport(cfg.usb.vendor_id, cfg.usb.product_id)
+    if cfg.transport in ("bluetooth", "bt", "serial") and sys.platform == "win32":
+        from meelmate_print.win_bluetooth_transport import WinBluetoothError, WinBluetoothTransport
+
+        try:
+            return WinBluetoothTransport(
+                cfg.bluetooth.address, method=cfg.bluetooth.method, channel=cfg.bluetooth.channel or 1
+            )
+        except WinBluetoothError as exc:
+            raise SystemExit(str(exc)) from exc
+    return None
+
+
 def build_transport(cfg: AgentConfig):
     if cfg.transport in ("none", ""):
         return UnconfiguredTransport()
     if cfg.transport == "dry-run":
         return DryRunTransport()
+    windows = build_windows_transport(cfg)
+    if windows is not None:
+        return windows
     if cfg.transport == "usb":
         return UsbTransport(cfg.usb)
     if cfg.transport in ("bluetooth", "bt", "serial"):
@@ -145,6 +176,8 @@ def test_page_label(transport: str) -> str:
         return "AUTO TEST OK"
     if transport == "cups":
         return "MAC PRINTER TEST OK"
+    if transport == "windows":
+        return "WINDOWS PRINTER TEST OK"
     return "USB TEST OK"
 
 
@@ -315,7 +348,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--app",
         action="store_true",
-        help="Start the macOS menu-bar app",
+        help="Start the app (macOS menu bar / Windows tray)",
     )
     parser.add_argument(
         "--once",
@@ -343,7 +376,10 @@ def main(argv: list[str] | None = None) -> None:
     config_path = Path(args.config)
 
     if args.app:
-        from meelmate_print.mac_app import main as app_main
+        if sys.platform == "win32":
+            from meelmate_print.win_app import main as app_main
+        else:
+            from meelmate_print.mac_app import main as app_main
 
         app_main()
         return
@@ -361,17 +397,17 @@ def main(argv: list[str] | None = None) -> None:
             found = discover(args.discover, libusb_path=bundled_libusb_path())
         except Exception as exc:  # one clean line for the Printers window
             raise SystemExit(str(exc)) from exc
-        sys.stdout.write(json.dumps(found) + "\n")
+        print(json.dumps(found))
         return
 
     if args.list_printers:
-        sys.stdout.write(json.dumps(list_printers(config_path)) + "\n")
+        print(json.dumps(list_printers(config_path)))
         return
 
     if args.list_bluetooth:
         from meelmate_print.rfcomm_transport import paired_devices
 
-        sys.stdout.write(json.dumps(paired_devices()) + "\n")
+        print(json.dumps(paired_devices()))
         return
 
     if args.probe:
@@ -396,7 +432,7 @@ def main(argv: list[str] | None = None) -> None:
                 # Effective paper: Superadmin's (status.json of the running agent), else config.
                 paper_mm, cols = status_paper(cfg, args.status_file)
                 width = str(paper_mm)
-        sys.stdout.write(preview(args.preview, width=width or 58, kot_layout=kot_layout, cols=cols))
+        print(preview(args.preview, width=width or 58, kot_layout=kot_layout, cols=cols), end="")
         return
 
     if args.test_page:

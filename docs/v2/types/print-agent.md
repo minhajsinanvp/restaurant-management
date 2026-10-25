@@ -408,6 +408,48 @@ The Windows twin is the spooler transport (`transport: windows`, windows/PLAN.md
 `cut: full | partial | none` (`GS V 0` / `GS V 1` / feed only) and `feed_before_cut: 0–8` extra
 lines before each cut; defaults give exactly the old bytes. Applies to jobs and test pages.
 
+## Windows app (agent 1.1.0, 2026-10-25)
+
+Same core, same Printers window (`ui/printers.html`, `app_api.PrintersApi`) and the same one-agent-
+per-printer `Fleet` as the Mac app; written on the Mac, built and tested on Windows by GitHub
+Actions (`.github/workflows/print-app-windows.yml`: shared tests on Windows → PyInstaller onedir
+`MeelMatePrint.exe` → Inno Setup `MeelMate-Print-Setup-<version>.exe`, artifact
+`MeelMate-Print-Windows`). Install guide: `print-agent/windows/README.md`.
+
+| Piece | Windows | File |
+|---|---|---|
+| Tray | pystray icon (green / amber / red dot), menu = `menu_summary`: one line per printer (● online, ⚠ off, ⏸ paused) with status / last slip / Print test page / Pause / Printer settings…, warning line, Printers… (default on click), Add printer…, Connect…, Start with Windows ✓, Open log folder, Quit. Notification when a printer goes off (≤ 1 per printer per 5 min) and when a test page comes back | `win_app.py` |
+| Window | pywebview (WebView2) on the same page; `js_api` `Bridge.call` → `PrintersApi.call`; the page waits for `pywebviewready` (1.5 s, else demo). Closing hides it; the app keeps printing | `win_app.py`, `ui/printers.html` |
+| Threads | main = pywebview; tray = pystray; worker = `Fleet.poll` + tray refresh every 1 s; config changes from the window are queued to the worker (only it starts / stops agents) | `win_app.py` |
+| Agents | same exe `--run --printer <id> --app-name win`, `CREATE_NO_WINDOW`, in a **Job Object** with KILL_ON_JOB_CLOSE (a dead app takes its agents with it; `getppid` can't tell on Windows) | `win_support.py` |
+| Files | `%LOCALAPPDATA%\MeelMate Print\` `config.yaml`, `status\<id>.json`, `logs\print-agent.log` + `printer-<id>.log` (`MEELMATE_PRINT_HOME` for tests) | `win_support.py` |
+| Start with Windows | `HKCU\…\Run\MeelMate Print` = `"<exe>"`, set once after Connect, toggled in the tray, removed by the uninstaller | `win_support.py`, `installer.iss` |
+| One copy | named mutex `Local\MeelMatePrint`; a second start says "already running" | `win_support.py` |
+| Old build | the ≤ 0.9 command-line build's Task Scheduler job `MeelMatePrint` is deleted on start | `win_support.py` |
+
+Transports (the config is the same as on the Mac, so a printer entry means the same printer):
+
+- **USB** (`transport: usb`, `usb: {vendor_id, product_id}`) → `win_usbprint_transport`: Windows'
+  own printer-class driver (usbprint.sys), no Zadig / WinUSB; SetupAPI lists
+  `GUID_DEVINTERFACE_USBPRINT` paths (`vid_XXXX&pid_YYYY`), write = CreateFile + WriteFile in 4 KB
+  chunks. Add printer names it from the IEEE 1284 id (`MFG` + `MDL`, `CMD: ESC/POS`).
+- **Bluetooth** (`transport: bluetooth`, `bluetooth: {method: com, address}`) →
+  `win_bluetooth_transport`: the paired printer's outgoing COM port, found by **address** at each
+  open (pyserial `list_ports`, hwid `…&6632D885FB52_…`; incoming `000000000000` ports skipped);
+  name from `HKLM\…\BTHPORT\Parameters\Devices\<addr>\Name`. 512-byte chunks. A Mac entry
+  (`method: rfcomm`) prints through the COM port too; `method: socket` = Python RFCOMM socket.
+  Probe = paired + COM port present (the port is not opened every 30 s).
+- **Windows printer** (`transport: windows`, `windows: {printer, timeout: 20, datatype: RAW}`) →
+  `win_spooler_transport` (pywin32): RAW job (XPS_PASS when the driver refuses RAW), then
+  **wait until the job leaves the queue**; job error / offline / paper out / paused printer / no
+  finish within `timeout` deletes the job (`SetJob … JOB_CONTROL_DELETE`) and fails the slip.
+  Add printer → "Windows printer" tab lists Settings printers (PDF / XPS / OneNote / Fax left out;
+  USB / COM ports and receipt words first).
+- **WiFi / Ethernet**, pretend printers, test page on a running printer, heartbeat `prints`: shared.
+
+Not yet: code signing (SmartScreen "More info → Run anyway"), BLE-only printers, a WebView2
+bootstrapper in the installer (Windows 10 / 11 already have the runtime).
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS
@@ -578,7 +620,7 @@ python -m meelmate_print --list-bluetooth   # paired devices as JSON [{address, 
 |--------|--------|
 | `print-agent/core/` | Shared `meelmate_print` code + tests (0.10.0; was `macos/meelmate_print`) |
 | `print-agent/macos/` | Active — `./build.sh` → `dist/MeelMate-Print-<version>.dmg` (+ `.zip`), builds from `../core` |
-| `print-agent/windows/` | Next — same core, tray app + installer: `print-agent/windows/PLAN.md` |
+| `print-agent/windows/` | Windows app 1.1.0 (tray + Printers window + installer), built by GitHub Actions: `print-agent/windows/README.md` |
 
 Cafe UX: Mac **MeelMate Print.app** (menu bar). Build: `print-agent/macos/build.sh`
 (generic build, setup in the app; `--bake-config` puts `config.yaml` with its token inside the

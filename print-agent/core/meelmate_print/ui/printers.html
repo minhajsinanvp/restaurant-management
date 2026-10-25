@@ -102,16 +102,27 @@
 const pending = {};
 let seq = 0;
 window.mmResolve = (id, res) => { const done = pending[id]; delete pending[id]; if (done) done(res); };
-function api(method, params) {
+// Mac: WKWebView handler is there at once. Windows: pywebview adds window.pywebview.api a moment
+// after load ("pywebviewready"). A plain browser gets neither: sample data after 1.5 s.
+const hasMac = () => !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mm);
+const hasWin = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.call);
+const bridgeReady = new Promise((resolve) => {
+  if (hasMac() || hasWin()) return resolve();
+  window.addEventListener("pywebviewready", () => resolve(), { once: true });
+  setTimeout(resolve, 1500);
+});
+
+async function api(method, params) {
   params = params || {};
-  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mm) {
+  await bridgeReady;
+  if (hasMac()) {
     return new Promise((resolve) => {
       const id = ++seq;
       pending[id] = resolve;
       window.webkit.messageHandlers.mm.postMessage(JSON.stringify({ id, method, params }));
     });
   }
-  if (window.pywebview && window.pywebview.api) return window.pywebview.api.call(method, params);
+  if (hasWin()) return window.pywebview.api.call(method, params);
   return demo(method, params);
 }
 
