@@ -402,6 +402,24 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(agent.printer_status, "offline")
 
 
+class OlderServerPrintsTests(unittest.TestCase):
+    """A server without heartbeat ``prints``: the app works it out from the agent row."""
+
+    def test_from_routing_and_stations(self):
+        from meelmate_print.agent import prints_from_agent_row
+
+        self.assertEqual(prints_from_agent_row({"routing": "none", "prints_nothing": True}), [])
+        self.assertEqual(prints_from_agent_row({"routing": "all"}), ["Everything (not set up yet)"])
+        stations = [
+            {"name": "Bills", "is_receipt": True, "is_default_kitchen": False},
+            {"name": "Kitchen", "is_receipt": False, "is_default_kitchen": True},
+            {"name": "Bar", "is_receipt": False, "is_default_kitchen": False},
+        ]
+        self.assertEqual(prints_from_agent_row({"routing": "stations", "stations": stations}),
+                         ["Bills", "KOT", "KOT: Bar"])
+        self.assertIsNone(prints_from_agent_row({}))
+
+
 class CutTests(unittest.TestCase):
     def doc(self):
         d = Doc(32)

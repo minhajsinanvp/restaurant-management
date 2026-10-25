@@ -366,7 +366,10 @@ uses the `--test-page` helper.
 ### Heartbeat `prints`
 
 The agent keeps the heartbeat response's `prints` (print-jobs.md § API) and `routing` and writes
-them to its status file (`prints: null` until the first answer). Superadmin's change shows in the
+them to its status file (`prints: null` until the first answer). A server without `prints`
+(older than 2026-10-25) → the agent works it out from the same response's `routing` /
+`stations` / `prints_nothing` (`prints_from_agent_row`; no "Cash drawer" label, that needs the
+branch setting). Superadmin's change shows in the
 app at the next heartbeat (≤ `heartbeat_seconds`), no restart.
 
 ### Finding printers (`discovery.py`, `--discover usb|bluetooth|network`)

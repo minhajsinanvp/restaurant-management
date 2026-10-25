@@ -98,6 +98,32 @@ TRANSPORT_TEST_LABELS = {
 }
 
 
+def prints_from_agent_row(data: dict) -> list[str] | None:
+    """What the printer prints, from the heartbeat's PrintAgent row, for a server that does
+    not send ``prints`` yet (same words as Superadmin, minus "Cash drawer": that needs the
+    branch setting only the server knows). None = the row says nothing about routing."""
+    routing = data.get("routing")
+    if data.get("prints_nothing") or routing == "none":
+        return []
+    if routing == "all":
+        return ["Everything (not set up yet)"]
+    stations = data.get("stations")
+    if routing != "stations" or not isinstance(stations, list):
+        return None
+    bills = kot = False
+    sections: list[str] = []
+    for st in stations:
+        if not isinstance(st, dict):
+            continue
+        bills = bills or bool(st.get("is_receipt"))
+        kot = kot or bool(st.get("is_default_kitchen"))
+        if not st.get("is_receipt") and not st.get("is_default_kitchen"):
+            label = f"KOT: {st.get('name') or st.get('code') or '?'}"
+            if label not in sections:
+                sections.append(label)
+    return [*(["Bills"] if bills else []), *(["KOT"] if kot else []), *sections]
+
+
 def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -287,6 +313,8 @@ class Agent:
         self._apply_server_paper(data)
         if isinstance(data, dict):
             prints = data.get("prints")
+            if not isinstance(prints, list):
+                prints = prints_from_agent_row(data)  # server older than 2026-10-25
             if isinstance(prints, list):
                 self.prints = [str(x)[:60] for x in prints][:20]
             self.routing = str(data.get("routing") or "")[:16]
