@@ -1,14 +1,17 @@
 /**
- * Attendance report (Admin → Staff shifts → Attendance report).
- * Contract: docs/v2/types/staff-shifts.md § Attendance report —
- * `GET /api/v1/shifts/report/?from&to[&user][&branch][&export=daily|summary]`, owner / manager.
+ * Attendance table (Admin → Attendance → Day / Summary, Admin → Staff shifts → Attendance report).
+ * Contract: docs/v2/types/staff-shifts.md § Attendance report + § Attendance day view (report v2) —
+ * `GET /api/v1/shifts/report/?from&to | ?date [&user][&branch][&export=daily|summary]`,
+ * owner / manager.
  *
- * API calls and types, plus the pure helpers the page uses (hours text, range limits, day
- * grid, chips) so they can be unit tested without a DOM.
+ * API calls and types, plus the pure helpers the views use (status words and colours, hours text,
+ * punch lines, day counts, range limits) so they can be unit tested without a DOM.
  */
 
 import { api, apiDownload, ApiError } from "@/lib/admin/api";
+import { todayYmd } from "@/lib/datetime";
 import { saveBlob } from "@/lib/download";
+import { tenantTimeZone } from "@/lib/tenantLocale";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -16,16 +19,51 @@ import { saveBlob } from "@/lib/download";
 
 export type ShiftSourceKind = "manual" | "biometric";
 
-export type AttendanceDay = {
+export type AttendanceStatus =
+  | "present"
+  | "half_day"
+  | "still_in"
+  | "absent"
+  | "not_in"
+  | "upcoming"
+  | "not_joined";
+
+export type DayPunch = {
   /** Shop-local "HH:MM". */
-  first_in: string;
-  /** Shop-local "HH:MM"; null while a shift of that day is still open. */
+  time: string;
+  kind: "in" | "out";
+  source: ShiftSourceKind;
+  /** An out after midnight of that date (night shift). */
+  next_day: boolean;
+};
+
+export type AttendanceDay = {
+  date: string;
+  status: AttendanceStatus;
+  /** Shop-local "HH:MM". */
+  first_in: string | null;
+  /** Shop-local "HH:MM"; null while a shift is open or no real clock-out that day. */
   last_out: string | null;
+  /** "Working": closed shifts with a real clock-out. */
   worked_seconds: number;
+  /** "Break": gaps between shifts that day. */
+  break_seconds: number;
+  /** "Total": last real clock-out − first clock-in; null while open / no real clock-out. */
+  total_seconds: number | null;
   shifts: number;
   open: boolean;
   missed_out: boolean;
   sources: ShiftSourceKind[];
+  punches: DayPunch[];
+  late_minutes: number | null;
+  early_minutes: number | null;
+};
+
+export type ReportRules = {
+  work_start: string | null;
+  work_end: string | null;
+  late_grace_minutes: number;
+  half_day_minutes: number | null;
 };
 
 export type AttendanceReportRow = {
@@ -34,60 +72,112 @@ export type AttendanceReportRow = {
   role: string;
   is_active: boolean;
   device_user_id: string;
+  /** Effective shift for this person (own times or the shop's). */
+  work_start: string | null;
+  work_end: string | null;
+  /** Dates with status present / half_day / still_in. */
   days_present: number;
+  half_days: number;
+  /** Only `absent` (not not_in / upcoming / not_joined). */
+  absent_days: number;
+  late_days: number;
+  early_days: number;
   worked_seconds: number;
+  break_seconds: number;
   open_shifts: number;
   missed_punches: number;
-  /** Only dates with at least one shift. */
+  /** Every date from..to. */
   days: Record<string, AttendanceDay>;
+};
+
+export type ReportTotals = {
+  staff_count: number;
+  days_present: number;
+  worked_seconds: number;
+  half_days: number;
+  absent_days: number;
+  late_days: number;
+  early_days: number;
+  missed_punches: number;
+  break_seconds: number;
 };
 
 export type AttendanceReport = {
   from: string;
   to: string;
   timezone: string;
+  /** Shop today. */
+  today: string;
+  rules: ReportRules;
   /** Every date from..to. */
   days: string[];
   staff: AttendanceReportRow[];
-  totals: { staff_count: number; days_present: number; worked_seconds: number };
+  totals: ReportTotals;
 };
 
-export type ReportFilter = {
+/** What the server may send (v1 fields only, or v2): normalised by {@link normalizeReport}. */
+export type RawDay = Partial<AttendanceDay>;
+export type RawRow = Partial<Omit<AttendanceReportRow, "days">> & {
+  user_id: string;
+  username: string;
+  days?: Record<string, RawDay>;
+};
+export type RawReport = {
   from: string;
   to: string;
-  /** Staff user id; "" / undefined = everyone. */
-  user?: string;
-  /** Branch id; "" / undefined = all branches. */
-  branch?: string;
+  timezone?: string;
+  today?: string;
+  rules?: Partial<ReportRules> | null;
+  days?: string[];
+  staff?: RawRow[];
+  totals?: Partial<ReportTotals>;
 };
+
+export type ReportScope = { user?: string; branch?: string };
+
+/** One day (`?date=`) or a range (`?from&to`). */
+export type ReportFilter = ({ date: string } | { from: string; to: string }) & ReportScope;
 
 export type ReportExport = "daily" | "summary";
 
 /** The API refuses longer ranges (`validation_error`). */
 export const REPORT_MAX_DAYS = 31;
 
+/** Day view refresh while today is shown. */
+export const DAY_POLL_MS = 60_000;
+
 // ---------------------------------------------------------------------------
 // API
 // ---------------------------------------------------------------------------
 
+function rangeOf(f: ReportFilter): { from: string; to: string } {
+  return "date" in f ? { from: f.date, to: f.date } : { from: f.from, to: f.to };
+}
+
 /** Query string for the report (and its CSV exports). */
 export function reportQuery(f: ReportFilter, exportKind?: ReportExport): string {
   const q = new URLSearchParams();
-  q.set("from", f.from);
-  q.set("to", f.to);
+  if ("date" in f) {
+    q.set("date", f.date);
+  } else {
+    q.set("from", f.from);
+    q.set("to", f.to);
+  }
   if (f.user) q.set("user", f.user);
   if (f.branch) q.set("branch", f.branch);
   if (exportKind) q.set("export", exportKind);
   return q.toString();
 }
 
-export function fetchAttendanceReport(f: ReportFilter): Promise<AttendanceReport> {
-  return api<AttendanceReport>(`/shifts/report/?${reportQuery(f)}`);
+export async function fetchAttendanceReport(f: ReportFilter): Promise<AttendanceReport> {
+  const raw = await api<RawReport>(`/shifts/report/?${reportQuery(f)}`);
+  return normalizeReport(raw);
 }
 
 /** "attendance-2026-10-01-to-2026-10-27[-summary].csv" — the server's name, when it sends none. */
-export function fallbackCsvName(f: Pick<ReportFilter, "from" | "to">, kind: ReportExport): string {
-  return `attendance-${f.from}-to-${f.to}${kind === "summary" ? "-summary" : ""}.csv`;
+export function fallbackCsvName(f: ReportFilter, kind: ReportExport): string {
+  const { from, to } = rangeOf(f);
+  return `attendance-${from}-to-${to}${kind === "summary" ? "-summary" : ""}.csv`;
 }
 
 /** Fetch the CSV with the admin sign-in and save it under the server's filename. */
@@ -104,7 +194,112 @@ export function isReportForbidden(err: unknown): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Pure helpers
+// Normalising (a v1 server, or missing fields, still renders)
+// ---------------------------------------------------------------------------
+
+function num(v: unknown, fallback = 0): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function strOrNull(v: unknown): string | null {
+  return typeof v === "string" && v ? v : null;
+}
+
+/** Status for a day the server sent without one (v1): shifts → present / still in, else by date. */
+function deriveStatus(raw: RawDay, date: string, today: string): AttendanceStatus {
+  const shifts = num(raw.shifts);
+  if (shifts > 0 || raw.first_in) return raw.open ? "still_in" : "present";
+  if (date < today) return "absent";
+  if (date === today) return "not_in";
+  return "upcoming";
+}
+
+export function normalizeDay(raw: RawDay | undefined, date: string, today: string): AttendanceDay {
+  const r: RawDay = raw ?? {};
+  const punches = Array.isArray(r.punches)
+    ? r.punches.filter((p): p is DayPunch => !!p && typeof p.time === "string")
+    : [];
+  return {
+    date,
+    status: r.status ?? deriveStatus(r, date, today),
+    first_in: strOrNull(r.first_in),
+    last_out: strOrNull(r.last_out),
+    worked_seconds: num(r.worked_seconds),
+    break_seconds: num(r.break_seconds),
+    total_seconds: numOrNull(r.total_seconds),
+    shifts: num(r.shifts),
+    open: !!r.open,
+    missed_out: !!r.missed_out,
+    sources: Array.isArray(r.sources) ? r.sources : [],
+    punches,
+    late_minutes: numOrNull(r.late_minutes),
+    early_minutes: numOrNull(r.early_minutes),
+  };
+}
+
+export function normalizeReport(raw: RawReport): AttendanceReport {
+  const today = raw.today || todayYmd();
+  const days = raw.days && raw.days.length > 0 ? raw.days : datesBetween(raw.from, raw.to);
+  const staff: AttendanceReportRow[] = (raw.staff ?? []).map((r) => {
+    const byDate: Record<string, AttendanceDay> = {};
+    for (const d of days) byDate[d] = normalizeDay(r.days?.[d], d, today);
+    const list = Object.values(byDate);
+    const count = (s: AttendanceStatus) => list.filter((d) => d.status === s).length;
+    return {
+      user_id: r.user_id,
+      username: r.username,
+      role: r.role ?? "",
+      is_active: r.is_active ?? true,
+      device_user_id: r.device_user_id ?? "",
+      work_start: strOrNull(r.work_start),
+      work_end: strOrNull(r.work_end),
+      days_present: num(r.days_present, count("present") + count("half_day") + count("still_in")),
+      half_days: num(r.half_days, count("half_day")),
+      absent_days: num(r.absent_days, count("absent")),
+      late_days: num(r.late_days, list.filter((d) => (d.late_minutes ?? 0) > 0).length),
+      early_days: num(r.early_days, list.filter((d) => (d.early_minutes ?? 0) > 0).length),
+      worked_seconds: num(r.worked_seconds),
+      break_seconds: num(r.break_seconds),
+      open_shifts: num(r.open_shifts),
+      missed_punches: num(r.missed_punches),
+      days: byDate,
+    };
+  });
+  const sum = (pick: (row: AttendanceReportRow) => number) => staff.reduce((t, row) => t + pick(row), 0);
+  const t = raw.totals ?? {};
+  return {
+    from: raw.from,
+    to: raw.to,
+    timezone: raw.timezone ?? "",
+    today,
+    rules: {
+      work_start: strOrNull(raw.rules?.work_start),
+      work_end: strOrNull(raw.rules?.work_end),
+      late_grace_minutes: num(raw.rules?.late_grace_minutes),
+      half_day_minutes: numOrNull(raw.rules?.half_day_minutes),
+    },
+    days,
+    staff,
+    totals: {
+      staff_count: num(t.staff_count, staff.length),
+      days_present: num(t.days_present, sum((r) => r.days_present)),
+      worked_seconds: num(t.worked_seconds, sum((r) => r.worked_seconds)),
+      half_days: num(t.half_days, sum((r) => r.half_days)),
+      absent_days: num(t.absent_days, sum((r) => r.absent_days)),
+      late_days: num(t.late_days, sum((r) => r.late_days)),
+      early_days: num(t.early_days, sum((r) => r.early_days)),
+      missed_punches: num(t.missed_punches, sum((r) => r.missed_punches)),
+      break_seconds: num(t.break_seconds, sum((r) => r.break_seconds)),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Text and colours
 // ---------------------------------------------------------------------------
 
 /** "7h 30m", "45m", "0m" — same style as the Today tab. Rounded to the nearest minute. */
@@ -114,6 +309,19 @@ export function formatWorked(seconds: number | null | undefined): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** A table cell for a duration: "—" for none (null, or 0 when `blankZero`). */
+export function durationCell(seconds: number | null | undefined, blankZero = true): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "—";
+  if (blankZero && seconds <= 0) return "—";
+  return formatWorked(seconds);
+}
+
+/** "12m", "1h 5m" for late / early minutes. */
+export function minutesText(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
 }
 
 /** Shop-local "HH:MM" → "9:05 AM" (12-hour, like every other time in the app). */
@@ -128,6 +336,182 @@ export function hhmmTo12h(hhmm: string | null | undefined, fallback = "—"): st
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${min} ${suffix}`;
 }
+
+/** "9 AM", "9:30 AM" — the short form for shift times. */
+export function compactTime(hhmm: string): string {
+  const full = hhmmTo12h(hhmm, "");
+  return full.replace(/:00 /, " ");
+}
+
+/** "9 AM – 6 PM" (" (next day)" when the end is not after the start); "" when not set. */
+export function shiftText(start: string | null | undefined, end: string | null | undefined, markNextDay = false): string {
+  if (!start || !end) return "";
+  const night = markNextDay && end <= start ? " (next day)" : "";
+  return `${compactTime(start)} – ${compactTime(end)}${night}`;
+}
+
+export type Tone = "ok" | "warn" | "info" | "bad" | "muted" | "faint";
+
+const STATUS_TEXT: Record<AttendanceStatus, string> = {
+  present: "Present",
+  half_day: "Half day",
+  still_in: "Still in",
+  absent: "Absent",
+  not_in: "Not in yet",
+  upcoming: "Upcoming",
+  not_joined: "Not joined",
+};
+
+const STATUS_TONE: Record<AttendanceStatus, Tone> = {
+  present: "ok",
+  half_day: "warn",
+  still_in: "info",
+  absent: "bad",
+  not_in: "muted",
+  upcoming: "faint",
+  not_joined: "faint",
+};
+
+export function statusLabel(status: AttendanceStatus): string {
+  return STATUS_TEXT[status] ?? status;
+}
+
+export function statusTone(status: AttendanceStatus): Tone {
+  return STATUS_TONE[status] ?? "muted";
+}
+
+/** Days the person wasn't expected (shown very muted, left out of the day table). */
+export function isQuietStatus(status: AttendanceStatus): boolean {
+  return status === "upcoming" || status === "not_joined";
+}
+
+export type DayChip = { label: string; tone: Tone };
+
+/** Status, then "Late 12m", "Early 20m" and "Missed clock-out" when they apply. */
+export function dayChips(day: Pick<AttendanceDay, "status" | "late_minutes" | "early_minutes" | "missed_out">): DayChip[] {
+  const chips: DayChip[] = [{ label: statusLabel(day.status), tone: statusTone(day.status) }];
+  if ((day.late_minutes ?? 0) > 0) chips.push({ label: `Late ${minutesText(day.late_minutes ?? 0)}`, tone: "warn" });
+  if ((day.early_minutes ?? 0) > 0) chips.push({ label: `Early ${minutesText(day.early_minutes ?? 0)}`, tone: "warn" });
+  if (day.missed_out) chips.push({ label: "Missed clock-out", tone: "bad" });
+  return chips;
+}
+
+export function sourceLabel(source: ShiftSourceKind): string {
+  return source === "biometric" ? "Fingerprint" : "POS";
+}
+
+/** "9:02 AM in · Fingerprint", "1:10 AM out · POS (next day)". */
+export function punchLine(p: DayPunch): string {
+  return `${hhmmTo12h(p.time)} ${p.kind} · ${sourceLabel(p.source)}${p.next_day ? " (next day)" : ""}`;
+}
+
+// ---------------------------------------------------------------------------
+// Running time ("so far") for someone still in today
+// ---------------------------------------------------------------------------
+
+export function hhmmToMinutes(hhmm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h <= 23 && min <= 59 ? h * 60 + min : null;
+}
+
+/** The shop's current time as "HH:MM". */
+export function shopNowHHMM(timeZone: string = tenantTimeZone(), now: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(now);
+    const hour = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
+    return `${hour}:${minute}`;
+  } catch {
+    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  }
+}
+
+/**
+ * Working time including the shift still open right now: closed shifts + (now − last clock-in).
+ * Only for today's still-in days whose open shift started today; null otherwise.
+ */
+export function runningWorkedSeconds(
+  day: Pick<AttendanceDay, "status" | "date" | "worked_seconds" | "punches">,
+  today: string,
+  nowHHMM: string,
+): number | null {
+  if (day.status !== "still_in" || day.date !== today) return null;
+  const last = day.punches[day.punches.length - 1];
+  if (!last || last.kind !== "in" || last.next_day) return null;
+  const start = hhmmToMinutes(last.time);
+  const now = hhmmToMinutes(nowHHMM);
+  if (start === null || now === null || now < start) return null;
+  return day.worked_seconds + (now - start) * 60;
+}
+
+// ---------------------------------------------------------------------------
+// Counts
+// ---------------------------------------------------------------------------
+
+export type DayCounts = {
+  present: number;
+  halfDay: number;
+  absent: number;
+  stillIn: number;
+  notIn: number;
+  late: number;
+  missedOut: number;
+};
+
+/** Counts for one date across the rows (the line under the day table). */
+export function dayCounts(rows: Pick<AttendanceReportRow, "days">[], date: string): DayCounts {
+  const c: DayCounts = { present: 0, halfDay: 0, absent: 0, stillIn: 0, notIn: 0, late: 0, missedOut: 0 };
+  for (const r of rows) {
+    const d = r.days[date];
+    if (!d) continue;
+    if (d.status === "present") c.present += 1;
+    else if (d.status === "half_day") c.halfDay += 1;
+    else if (d.status === "absent") c.absent += 1;
+    else if (d.status === "still_in") c.stillIn += 1;
+    else if (d.status === "not_in") c.notIn += 1;
+    if ((d.late_minutes ?? 0) > 0) c.late += 1;
+    if (d.missed_out) c.missedOut += 1;
+  }
+  return c;
+}
+
+/** "Present 3 · Half day 1 · Absent 1 · Still in 1 · Late 2" (+ "Not in yet", "Missed clock-out" when any). */
+export function dayCountsText(c: DayCounts): string {
+  const parts = [
+    `Present ${c.present}`,
+    `Half day ${c.halfDay}`,
+    `Absent ${c.absent}`,
+    `Still in ${c.stillIn}`,
+    `Late ${c.late}`,
+  ];
+  if (c.notIn > 0) parts.push(`Not in yet ${c.notIn}`);
+  if (c.missedOut > 0) parts.push(`Missed clock-out ${c.missedOut}`);
+  return parts.join(" · ");
+}
+
+/** "Present 24 · Half day 1 · Absent 2 · Late 3 · Hours 251h 0m · Missed outs 1" for a range. */
+export function rangeTotalsText(t: ReportTotals): string {
+  return [
+    `Present ${t.days_present}`,
+    `Half day ${t.half_days}`,
+    `Absent ${t.absent_days}`,
+    `Late ${t.late_days}`,
+    `Hours ${formatWorked(t.worked_seconds)}`,
+    `Missed outs ${t.missed_punches}`,
+  ].join(" · ");
+}
+
+// ---------------------------------------------------------------------------
+// Dates and ranges
+// ---------------------------------------------------------------------------
 
 function ymdToUtc(ymd: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
@@ -166,25 +550,11 @@ export function defaultReportRange(today: string): { from: string; to: string } 
   return { from: `${today.slice(0, 8)}01`, to: today };
 }
 
-export type DayChip = { label: string; tone: "ok" | "warn" | "bad" | "muted" };
+export type DayGridRow = { date: string; day: AttendanceDay };
 
-/** Notes for one day: "Still clocked in", "Missed clock-out", "Fingerprint", "POS", "2 shifts". */
-export function dayChips(day: AttendanceDay): DayChip[] {
-  const chips: DayChip[] = [];
-  if (day.open) chips.push({ label: "Still clocked in", tone: "warn" });
-  if (day.missed_out) chips.push({ label: "Missed clock-out", tone: "bad" });
-  if (day.sources.includes("biometric")) chips.push({ label: "Fingerprint", tone: "muted" });
-  if (day.sources.includes("manual")) chips.push({ label: "POS", tone: "muted" });
-  if (day.shifts > 1) chips.push({ label: `${day.shifts} shifts`, tone: "muted" });
-  return chips;
-}
-
-export type DayGridRow = { date: string; day: AttendanceDay | null };
-
-/** Every date of the report for one person; `day` null = absent that day. */
-export function dayGrid(report: Pick<AttendanceReport, "days" | "from" | "to">, row: Pick<AttendanceReportRow, "days">): DayGridRow[] {
-  const dates = report.days.length > 0 ? report.days : datesBetween(report.from, report.to);
-  return dates.map((date) => ({ date, day: row.days[date] ?? null }));
+/** Every date of the report for one person (the Summary's click-through). */
+export function dayGrid(report: Pick<AttendanceReport, "days">, row: Pick<AttendanceReportRow, "days">): DayGridRow[] {
+  return report.days.filter((date) => row.days[date]).map((date) => ({ date, day: row.days[date] }));
 }
 
 /** "YYYY-MM-DD" list from..to (inclusive); [] for bad or reversed dates. Capped at 366. */
@@ -199,31 +569,6 @@ export function datesBetween(from: string, to: string): string[] {
   return out;
 }
 
-export type ReportTotals = {
-  staffCount: number;
-  daysPresent: number;
-  workedSeconds: number;
-  openShifts: number;
-  missedPunches: number;
-};
-
-/** Totals row: the server's totals, plus open / missed added up from the rows. */
-export function reportTotals(report: Pick<AttendanceReport, "staff" | "totals">): ReportTotals {
-  let open = 0;
-  let missed = 0;
-  for (const r of report.staff) {
-    open += r.open_shifts || 0;
-    missed += r.missed_punches || 0;
-  }
-  return {
-    staffCount: report.totals.staff_count,
-    daysPresent: report.totals.days_present,
-    workedSeconds: report.totals.worked_seconds,
-    openShifts: open,
-    missedPunches: missed,
-  };
-}
-
 export type StaffOption = { id: string; username: string };
 
 /** Staff picker options, merged from report rows seen so far, sorted by name. */
@@ -233,19 +578,33 @@ export function mergeStaffOptions(prev: StaffOption[], rows: Pick<AttendanceRepo
   return [...byId.values()].sort((a, b) => a.username.localeCompare(b.username));
 }
 
+function fmtYmd(ymd: string, opts: Intl.DateTimeFormatOptions): string {
+  const t = ymdToUtc(ymd);
+  if (t === null) return ymd;
+  return new Date(t).toLocaleDateString("en-IN", { ...opts, timeZone: "UTC" });
+}
+
 /** "1 Oct – 27 Oct 2026" style period text from two shop dates (no time zone maths). */
 export function periodText(from: string, to: string): string {
-  const fmt = (ymd: string, withYear: boolean) => {
-    const t = ymdToUtc(ymd);
-    if (t === null) return ymd;
-    return new Date(t).toLocaleDateString("en-IN", {
-      day: "numeric",
-      month: "short",
-      ...(withYear ? { year: "numeric" } : {}),
-      timeZone: "UTC",
-    });
-  };
-  if (from === to) return fmt(from, true);
+  if (from === to) return fmtYmd(from, { day: "numeric", month: "short", year: "numeric" });
   const sameYear = from.slice(0, 4) === to.slice(0, 4);
-  return `${fmt(from, !sameYear)} – ${fmt(to, true)}`;
+  const start = fmtYmd(from, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return `${start} – ${fmtYmd(to, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+
+/** "Mon, 27 Oct" — a row label in a person's day list. */
+export function dayRowLabel(ymd: string): string {
+  return fmtYmd(ymd, { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** Rows of the day table: people expected that day first (as sent), quiet ones left out. */
+export function dayTableRows(rows: AttendanceReportRow[], date: string): { shown: AttendanceReportRow[]; hidden: number } {
+  const shown: AttendanceReportRow[] = [];
+  let hidden = 0;
+  for (const r of rows) {
+    const d = r.days[date];
+    if (!d || isQuietStatus(d.status)) hidden += 1;
+    else shown.push(r);
+  }
+  return { shown, hidden };
 }

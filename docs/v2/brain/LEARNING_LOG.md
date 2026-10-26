@@ -1660,3 +1660,32 @@ Verification: `TEST_DB=test_biometric_night scripts/ci/backend_checks.sh` all ga
 - [CODE_FACT] The pilot eSSL X2008 now pushes to `api.meelmate.in` (port 80, every ~15 s) and is claimed by `bigdaycafe`; first real punch 01:03 IST (device ID 66). Live shop: never send test punches there — use `biometric_simulate` locally.
 
 Verification: web 826 tests (83 new), tsc, eslint clean. Local browser run on a throwaway shop `biolab` (never `ft-*`): simulator serial → pending card in Superadmin → "Add to shop" → simulator users + punch → Admin shows the waiting punch → Save ID 7 without the tick refused ("Tick the box…"), with the tick → "1 waiting punch was applied. Consent recorded" → report 1–27 Oct: anu 6 days 53h 10m (5 × 10h 38m + open today), night shift biju 46h 15m, rafi 14h 40m, salim 1 missed clock-out; CSV daily / summary with UTF-8 BOM.
+
+## 2026-10-27 — Attendance day view (report v2) + work hours (late / early / half day)
+
+Asked after the first real punches at bigdaycafe: a csap-erp-style daily attendance table as the
+main Attendance view, with numbers payroll can reuse. Contract: `staff-shifts.md` § Attendance day
+view, `biometric.md` § Work hours. Web screens are the frontend slice; iclock / punch processing
+untouched (bigdaycafe's device is live).
+
+- [DECISION] Same endpoint `GET /shifts/report/`, now every date per staff with `status`: a day with shifts is `still_in` > `half_day` (rule set, no missed clock-out, worked < limit) > `present`; a day without is `not_joined` first, then `absent` / `not_in` / `upcoming` against the shop's today. Working = closed real shifts, Break = next in − previous real out (≥ 0), Total = last real out − first in (null while open / no real out). Punches list every in / out in time order (stable sort: an out and the next in at the same minute stay out-first); an auto-closed shift gives only its in; `next_day` marks an out after midnight. `?date=` = one day and wins over from / to.
+- [DECISION] "Joined" = the earlier of `date_joined` and the person's first shift: punches replayed when a device ID is linked can predate the staff account, and those days must not be `not_joined` (found on the dev `biolab` data: absent days showed as not joined between worked days).
+- [DECISION] Late / early in shop-local time vs `work_start` / `work_end` (person's own times, else the shop's): whole minutes rounded down, counted only above the grace (same grace both ways), expected end on the next day when end ≤ start. Owners are listed only with a shift in the range or a device ID.
+- [DECISION] Rules live in `apps.biometric` (`AttendanceSettings` + new `StaffWorkHours`); `shift_report.load_rules` reads them with `django.apps.get_model` inside the function and `.filter().first()` (a GET never creates settings rows), and returns no rules while `hr.biometric` is off (the owner can't see or edit them then). Settings PATCH checks "both or neither, not equal" on the result of the PATCH.
+- [WORKAROUND] Django drops the DB default after adding a NOT NULL column with `default=`; then code from before the migration can't insert rows (punch processing creates `AttendanceSettings` on a shop's first punch). `late_grace_minutes` uses `db_default=0` so the column keeps `DEFAULT 0`; checked with a raw old-style INSERT on the throwaway DB.
+- [CODE_FACT] Migration `biometric.0004_work_hours`: 4 `AddField` (3 nullable, 1 with DB default) + `CreateModel StaffWorkHours` (1:1 user, check start ≠ end). Reverse to 0003 removes exactly those; forward again restores them (throwaway DB `migcheck_biometric_v2`, `-e DJANGO_DB_NAME` written literally and the target printed first).
+
+Verification: `TEST_DB=test_biometric_v2 scripts/ci/backend_checks.sh` all gates passed — makemigrations --check clean, check + check --deploy clean, full suite 1140 tests OK (`test_shift_report` rewritten for v2: 16 tests; new `test_work_hours` 6; two older assertions updated to the new settings shape / owner rule). Dev DB forward-migrated to `biometric.0004`; read-only smoke on `biolab` (night shift, still in, missed out, breaks) created no settings rows; `ft-*` + `biolab` untouched; iclock views / drivers / punch processing unchanged.
+
+## 2026-10-27 — Attendance table is the main Attendance view (web)
+
+Asked 2026-10-27 (owner, after the first real punches at bigdaycafe): a csap-erp-style daily
+attendance table instead of "device IDs + punches"; payroll later on the same numbers.
+
+- [DECISION] Admin → Attendance (`/admin/attendance`, sidebar "Attendance") = tabs Day (default) · Summary · Devices & setup (`?tab=day|summary|setup`). Day: ‹ / › / Today / date picker, staff (+ branch when > 1) filter, daily CSV for that date, rows expand to every punch ("1:15 AM out · POS (next day)"), a day line "Present N · Half day N · Absent N · Still in N · Late N"; refreshes every 60 s only for today while visible. Summary: range (1st → today), per-staff Present / Half days / Absent / Late / Early / Working / Break / Missed outs + total, click → that person's day grid.
+- [DECISION] Staff shifts → Attendance report shows the same Day / Summary components (shared `AttendanceTable`), for shops clocking in on the POS without a device; it calls only `/shifts/report/` + `/branches/`, never the biometric settings.
+- [DECISION] "Still in" today shows working time *so far* (now − last clock-in) as in the approved layout; the API's `worked_seconds` stays closed shifts only.
+- [DECISION] Work hours live under Devices & setup: Rules → Work hours (start / end, late grace, half day below N hours; "End before start = ends next day") and a Shift times list (own times / "Use shop default").
+- [CODE_FACT] The browser pane was hidden overnight, so button presses in the local check went through elements (field-test rule), not screen positions.
+
+Verification: web 849 tests (23 new), tsc, eslint clean; backend 1140 tests + all gates. Local browser on `biolab` (shop hours 9:00–18:00, grace 10, half day < 4 h; biju own 16:00–01:00): yesterday — anu 9:02 AM → 9:10 PM, Working 10h 38m, Break 1h 30m, Total 12h 8m, Present; biju 4:00 PM → 1:15 AM (next day) Present, not early; rafi Half day, Late 20m, Early 5h; salim Absent. Today — simulator punches: anu Half day, rafi Still in "so far", others Not in yet; owner without shifts / device ID not listed. Summary 1–27 Oct adds up (Present 17 · Half day 5 · Absent 3 · Late 5 · 114h 27m). Phone 375 px: no page scroll, table scrolls in its box, sticky staff column.

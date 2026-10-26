@@ -237,9 +237,9 @@ class _JsonOrCsvNegotiation(DefaultContentNegotiation):
 
 
 class AttendanceReportView(APIView):
-    """``GET /api/v1/shifts/report/`` — staff-shifts.md § Attendance report.
+    """``GET /api/v1/shifts/report/`` — staff-shifts.md § Attendance report / § Attendance day view.
 
-    ``?from=&to=`` (shop dates, ≤ 31) ``[&user=][&branch=][&export=daily|summary]``.
+    ``?from=&to=`` (shop dates, ≤ 31) or ``?date=`` (one day), ``[&user=][&branch=][&export=daily|summary]``.
     Owner / manager only (same check as ``?mine=0`` on the list).
     """
 
@@ -269,7 +269,7 @@ class AttendanceReportView(APIView):
         try:
             if export and export not in shift_report.EXPORTS:
                 raise shift_report.ReportError("export must be daily or summary")
-            date_from, date_to = shift_report.parse_range(params.get("from"), params.get("to"))
+            date_from, date_to = shift_report.parse_range(params.get("from"), params.get("to"), params.get("date"))
             user = branch = None
             if params.get("user"):
                 user = User.objects.filter(tenant=tenant, pk=params["user"]).first()

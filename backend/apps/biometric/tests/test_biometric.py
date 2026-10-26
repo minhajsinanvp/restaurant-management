@@ -397,7 +397,11 @@ class ShopApiTests(TestCase):
         self.assertEqual(kinds, ["fetch_logs", "push_user", "query_users"])
 
         s = self.client.patch("/api/v1/biometric/settings/", {"double_tap_seconds": 300}, format="json", **self.h)
-        self.assertEqual(s.data["data"], {"double_tap_seconds": 300, "max_shift_hours": 16})
+        self.assertEqual(
+            s.data["data"],
+            {"double_tap_seconds": 300, "max_shift_hours": 16, "work_start": None, "work_end": None,
+             "late_grace_minutes": 0, "half_day_minutes": None},  # work hours: 2026-10-27
+        )
         bad = self.client.patch("/api/v1/biometric/settings/", {"max_shift_hours": 40}, format="json", **self.h)
         self.assertEqual(bad.status_code, 400)
 

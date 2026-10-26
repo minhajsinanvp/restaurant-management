@@ -5,35 +5,43 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { DateRangePicker } from "@/components/DateRangePicker";
-import { api, ApiError } from "@/lib/admin/api";
+import { ApiError } from "@/lib/admin/api";
 import {
-  dayChips,
   dayGrid,
+  dayRowLabel,
   defaultReportRange,
   downloadAttendanceCsv,
   fetchAttendanceReport,
   formatWorked,
-  hhmmTo12h,
   mergeStaffOptions,
   periodText,
   rangeProblem,
+  rangeTotalsText,
   REPORT_MAX_DAYS,
-  reportTotals,
+  shiftText,
+  shopNowHHMM,
   type AttendanceReport,
   type AttendanceReportRow,
   type ReportExport,
   type StaffOption,
 } from "@/lib/attendanceReport";
 import type { DateRange, RangePresetKey } from "@/lib/dateRange";
-import { formatBusinessDate, todayYmd } from "@/lib/datetime";
+import { todayYmd } from "@/lib/datetime";
 import { useOnline } from "@/lib/ui/useOnline";
+
+import {
+  AttendanceDayRow,
+  AttendanceTable,
+  BranchFilter,
+  DownloadNote,
+  StaffFilter,
+  useBranches,
+} from "./AttendanceTable";
 
 import "@/styles/attendance.css";
 
-type BranchOption = { id: string; code: string; name: string; is_default?: boolean };
-
 /** Quick ranges that fit the 31-day limit. */
-const REPORT_PRESETS: RangePresetKey[] = [
+const SUMMARY_PRESETS: RangePresetKey[] = [
   "today",
   "yesterday",
   "this_week",
@@ -49,16 +57,16 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 /**
- * Admin → Staff shifts → Attendance report (staff-shifts.md § Attendance report): who worked
- * which days and how many hours, from POS clock in/out and fingerprint shifts. Summary table
- * per staff member; tap a name for the day grid. CSV downloads for salary.
+ * Attendance → Summary (staff-shifts.md § Attendance day view): a date range (up to 31 days),
+ * one line per staff member with present / half day / absent / late / early days, working and
+ * break hours and missed clock-outs, a total line; tap a name for that person's days. CSVs.
  */
-export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
+export function AttendanceSummaryView({ enabled, idPrefix = "att-sum" }: { enabled: boolean; idPrefix?: string }) {
   const online = useOnline();
   const [range, setRange] = useState<DateRange>(() => defaultReportRange(todayYmd()));
   const [userId, setUserId] = useState("");
   const [branchId, setBranchId] = useState("");
-  const [branches, setBranches] = useState<BranchOption[]>([]);
+  const branches = useBranches(enabled);
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [report, setReport] = useState<AttendanceReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,7 +97,7 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
       if (!filter.user) setStaffOptions((prev) => mergeStaffOptions(prev, data.staff));
     } catch (err) {
       if (gen !== generation.current) return;
-      setError(errorText(err, "Could not load the attendance report"));
+      setError(errorText(err, "Could not load the attendance summary"));
     } finally {
       if (gen === generation.current) setLoading(false);
     }
@@ -99,14 +107,6 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
     if (!enabled) return;
     void load();
   }, [enabled, load]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    // Branch picker only; a failure hides it (single-branch behaviour).
-    api<BranchOption[]>("/branches/")
-      .then(setBranches)
-      .catch(() => setBranches([]));
-  }, [enabled]);
 
   const selectedRow = report?.staff.find((r) => r.user_id === selected) ?? null;
 
@@ -132,83 +132,60 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
     }
   }
 
-  const totals = report ? reportTotals(report) : null;
-  const showBranch = branches.length > 1;
   const rows = report?.staff ?? [];
   const canDownload = online && !problem && !downloading;
+  const headId = `${idPrefix}-head`;
+  const datesId = `${idPrefix}-dates`;
 
   return (
     <div className="att-page att-report">
       {!online ? (
         <p className="att-offline" role="status">
-          You&rsquo;re offline. This shows what was last loaded; connect to load other dates or
-          download.
+          You&rsquo;re offline. This shows what was last loaded; connect to load other dates or download.
         </p>
       ) : null}
 
-      <section className="panel" aria-labelledby="att-report-head">
+      <section className="panel" aria-labelledby={headId}>
         <div className="admin-panel-head">
-          <h2 id="att-report-head">Attendance report</h2>
+          <h2 id={headId}>Attendance summary</h2>
           <AdminAction
             className="btn btn-ghost"
             icon="refresh"
-            label="Refresh report"
+            label="Refresh summary"
             disabled={!online || loading || Boolean(problem)}
             onClick={() => void load()}
           />
           <p className="muted">
-            Days and hours each staff member worked, from POS clock in/out and fingerprint
-            punches. A shift counts on the day it started. Up to {REPORT_MAX_DAYS} days at a time.
+            Days and hours per staff member for salary. A shift counts on the day it started. Up to{" "}
+            {REPORT_MAX_DAYS} days at a time.
           </p>
         </div>
 
         <div className="att-report-filters">
           <div className="field">
-            <span className="field-label" id="att-report-dates">
+            <span className="field-label" id={datesId}>
               Dates
             </span>
             <DateRangePicker
               value={range}
-              presets={REPORT_PRESETS}
-              labelledBy="att-report-dates"
+              presets={SUMMARY_PRESETS}
+              labelledBy={datesId}
               onChange={(r) => {
                 setRange(r);
                 setSelected(null);
               }}
             />
           </div>
-          <div className="field">
-            <label htmlFor="att-report-staff">Staff</label>
-            <select
-              id="att-report-staff"
-              value={userId}
-              onChange={(e) => {
-                setUserId(e.target.value);
-                setSelected(e.target.value || null);
-              }}
-            >
-              <option value="">Everyone</option>
-              {staffOptions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.username}
-                </option>
-              ))}
-            </select>
-          </div>
-          {showBranch ? (
-            <div className="field">
-              <label htmlFor="att-report-branch">Branch</label>
-              <select id="att-report-branch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-                <option value="">All branches</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name || b.code}
-                    {b.is_default ? " (default)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
+          <StaffFilter
+            id={`${idPrefix}-staff`}
+            value={userId}
+            options={staffOptions}
+            onChange={(id) => {
+              setUserId(id);
+              setSelected(id || null);
+            }}
+          />
+          <BranchFilter id={`${idPrefix}-branch`} value={branchId} branches={branches} onChange={setBranchId} />
         </div>
 
         <div className="att-actions att-report-downloads">
@@ -230,18 +207,10 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
           />
         </div>
         <p className="att-hint">
-          Daily: one line per staff member per day worked. Summary: one line per staff member
-          with total days and hours. Both open in Excel.
+          Daily: one line per staff member per day with punches. Summary: one line per staff member
+          with totals. Both open in Excel.
         </p>
-        <div aria-live="polite">
-          {downloadError ? (
-            <div className="error" role="alert">
-              {downloadError}
-            </div>
-          ) : downloadNote ? (
-            <p className="att-hint">{downloadNote}</p>
-          ) : null}
-        </div>
+        <DownloadNote error={downloadError} note={downloadNote} />
 
         {problem ? (
           <p className="att-range-note" role="alert">
@@ -257,19 +226,18 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
 
         {problem ? null : !report ? (
           <p className="muted" role="status">
-            {error ? "Could not load the report." : "Loading attendance…"}
+            {error ? "Could not load the summary." : "Loading the summary…"}
           </p>
         ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="team"
             title="No staff to show"
-            description="Add staff on the Staff page. Their clock in/out from POS or a fingerprint device shows here."
+            description="Add staff on the Staff page. Their fingerprint punches and POS clock in/out show here."
           />
         ) : (
           <>
-            <p className="muted att-report-period" aria-live="polite">
-              {periodText(report.from, report.to)}
-              {report.timezone ? ` · times in ${report.timezone}` : ""}
+            <p className="att-day-summary" aria-live="polite">
+              <strong>{periodText(report.from, report.to)}:</strong> {rangeTotalsText(report.totals)}
               {loading ? " · updating…" : ""}
             </p>
             <div className="admin-table-region">
@@ -277,15 +245,18 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
                 Scroll sideways to see all columns
               </span>
               <div className="admin-table-scroll" role="region" aria-label="Attendance summary" tabIndex={0}>
-                <table className="table att-report-table">
+                <table className="table att-table att-summary-table">
                   <thead>
                     <tr>
                       <th scope="col">Staff</th>
-                      <th scope="col">Role</th>
-                      <th scope="col" className="num">Days present</th>
-                      <th scope="col" className="num">Hours</th>
-                      <th scope="col" className="num">Open shifts</th>
-                      <th scope="col" className="num">Missed clock-outs</th>
+                      <th scope="col" className="num">Present</th>
+                      <th scope="col" className="num">Half days</th>
+                      <th scope="col" className="num">Absent</th>
+                      <th scope="col" className="num">Late</th>
+                      <th scope="col" className="num">Early</th>
+                      <th scope="col" className="num">Working</th>
+                      <th scope="col" className="num">Break</th>
+                      <th scope="col" className="num">Missed outs</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -294,6 +265,7 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
                         key={r.user_id}
                         row={r}
                         selected={selected === r.user_id}
+                        controls={`${idPrefix}-days`}
                         onOpen={() => {
                           focusGridNext.current = selected !== r.user_id;
                           setSelected((cur) => (cur === r.user_id ? null : r.user_id));
@@ -301,32 +273,32 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
                       />
                     ))}
                   </tbody>
-                  {totals ? (
-                    <tfoot>
-                      <tr>
-                        <td>
-                          Total · {totals.staffCount} staff
-                        </td>
-                        <td />
-                        <td className="num">{totals.daysPresent}</td>
-                        <td className="num">{formatWorked(totals.workedSeconds)}</td>
-                        <td className="num">{totals.openShifts}</td>
-                        <td className="num">{totals.missedPunches}</td>
-                      </tr>
-                    </tfoot>
-                  ) : null}
+                  <tfoot>
+                    <tr>
+                      <th scope="row">Total · {report.totals.staff_count} staff</th>
+                      <td className="num">{report.totals.days_present}</td>
+                      <td className="num">{report.totals.half_days}</td>
+                      <td className="num">{report.totals.absent_days}</td>
+                      <td className="num">{report.totals.late_days}</td>
+                      <td className="num">{report.totals.early_days}</td>
+                      <td className="num">{formatWorked(report.totals.worked_seconds)}</td>
+                      <td className="num">{formatWorked(report.totals.break_seconds)}</td>
+                      <td className="num">{report.totals.missed_punches}</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             </div>
-            <p className="att-hint">Tap a name to see each day.</p>
+            <p className="att-hint">Present counts every day worked, half days included. Tap a name to see each day.</p>
           </>
         )}
       </section>
 
       {report && selectedRow && !problem ? (
-        <DayGridPanel
+        <PersonDays
           report={report}
           row={selectedRow}
+          id={`${idPrefix}-days`}
           headRef={gridHeadRef}
           onClose={() => setSelected(null)}
         />
@@ -335,134 +307,112 @@ export function AttendanceReportPanel({ enabled }: { enabled: boolean }) {
   );
 }
 
+function Count({ n, tone }: { n: number; tone: "warn" | "bad" }) {
+  return n > 0 ? (
+    <span className="att-badge" data-tone={tone}>
+      {n}
+    </span>
+  ) : (
+    <>0</>
+  );
+}
+
 function SummaryRow({
   row,
   selected,
+  controls,
   onOpen,
 }: {
   row: AttendanceReportRow;
   selected: boolean;
+  controls: string;
   onOpen: () => void;
 }) {
+  const shift = shiftText(row.work_start, row.work_end);
   return (
     <tr className={selected ? "is-selected" : undefined}>
-      <td>
+      <th scope="row">
         <button
           type="button"
-          className="att-report-name"
+          className="att-expander"
           aria-expanded={selected}
-          aria-controls="att-report-days"
+          aria-controls={controls}
           onClick={onOpen}
         >
-          {row.username}
+          <span className="att-chevron" aria-hidden="true">
+            ▸
+          </span>
+          <span className="att-expander-text">{row.username}</span>
         </button>
-        {!row.is_active ? (
-          <span className="admin-staff-sub">
-            <span className="admin-status" data-status="off">
-              inactive
-            </span>
-          </span>
-        ) : null}
-      </td>
-      <td>{row.role}</td>
+        <span className="att-sub">
+          {[row.role, shift, row.is_active ? "" : "inactive"].filter(Boolean).join(" · ")}
+        </span>
+      </th>
       <td className="num">{row.days_present}</td>
-      <td className="num">{formatWorked(row.worked_seconds)}</td>
+      <td className="num">{row.half_days}</td>
       <td className="num">
-        {row.open_shifts > 0 ? (
-          <span className="att-badge" data-tone="warn">
-            {row.open_shifts}
-          </span>
-        ) : (
-          0
-        )}
+        <Count n={row.absent_days} tone="bad" />
       </td>
       <td className="num">
-        {row.missed_punches > 0 ? (
-          <span className="att-badge" data-tone="bad">
-            {row.missed_punches}
-          </span>
-        ) : (
-          0
-        )}
+        <Count n={row.late_days} tone="warn" />
+      </td>
+      <td className="num">
+        <Count n={row.early_days} tone="warn" />
+      </td>
+      <td className="num">{formatWorked(row.worked_seconds)}</td>
+      <td className="num">{row.break_seconds > 0 ? formatWorked(row.break_seconds) : "—"}</td>
+      <td className="num">
+        <Count n={row.missed_punches} tone="bad" />
       </td>
     </tr>
   );
 }
 
-function DayGridPanel({
+/** One person's days in the range (every date; days they weren't expected are faint). */
+function PersonDays({
   report,
   row,
+  id,
   headRef,
   onClose,
 }: {
   report: AttendanceReport;
   row: AttendanceReportRow;
+  id: string;
   headRef: RefObject<HTMLHeadingElement | null>;
   onClose: () => void;
 }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const grid = dayGrid(report, row);
+  const nowHHMM = shopNowHHMM();
+  const shift = shiftText(row.work_start, row.work_end);
   return (
-    <section className="panel" id="att-report-days" aria-labelledby="att-report-days-head">
+    <section className="panel" id={id} aria-labelledby={`${id}-head`}>
       <div className="admin-panel-head">
-        <h2 id="att-report-days-head" ref={headRef} tabIndex={-1}>
+        <h2 id={`${id}-head`} ref={headRef} tabIndex={-1} className="att-focus-head">
           {row.username} · each day
         </h2>
         <AdminAction className="btn btn-ghost" icon="close" label="Close day list" onClick={onClose} />
         <p className="muted">
-          {periodText(report.from, report.to)} · {row.days_present}{" "}
-          {row.days_present === 1 ? "day" : "days"} · {formatWorked(row.worked_seconds)}
+          {periodText(report.from, report.to)} · present {row.days_present} · {formatWorked(row.worked_seconds)}
+          {shift ? ` · shift ${shift}` : ""}
           {row.device_user_id ? ` · device ID ${row.device_user_id}` : ""}
         </p>
       </div>
-      <div className="admin-table-region">
-        <span className="admin-table-hint" aria-hidden="true">
-          Scroll sideways to see all columns
-        </span>
-        <div
-          className="admin-table-scroll"
-          role="region"
-          aria-label={`Days for ${row.username}`}
-          tabIndex={0}
-        >
-          <table className="table att-report-table att-report-days">
-            <thead>
-              <tr>
-                <th scope="col">Date</th>
-                <th scope="col">First in</th>
-                <th scope="col">Last out</th>
-                <th scope="col" className="num">Hours</th>
-                <th scope="col">Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grid.map(({ date, day }) =>
-                day ? (
-                  <tr key={date}>
-                    <td>{formatBusinessDate(date)}</td>
-                    <td>{hhmmTo12h(day.first_in)}</td>
-                    <td>{hhmmTo12h(day.last_out)}</td>
-                    <td className="num">{formatWorked(day.worked_seconds)}</td>
-                    <td>
-                      <span className="att-badges">
-                        {dayChips(day).map((c) => (
-                          <span key={c.label} className="att-badge" data-tone={c.tone}>
-                            {c.label}
-                          </span>
-                        ))}
-                      </span>
-                    </td>
-                  </tr>
-                ) : (
-                  <tr key={date} className="is-absent">
-                    <td>{formatBusinessDate(date)}</td>
-                    <td colSpan={4}>Absent</td>
-                  </tr>
-                ),
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <AttendanceTable label={`Days for ${row.username}`} firstColumn="Date">
+        {grid.map(({ date, day }) => (
+          <AttendanceDayRow
+            key={date}
+            rowId={`${id}-${date}`}
+            label={dayRowLabel(date)}
+            day={day}
+            today={report.today}
+            nowHHMM={nowHHMM}
+            expanded={!!expanded[date]}
+            onToggle={() => setExpanded((e) => ({ ...e, [date]: !e[date] }))}
+          />
+        ))}
+      </AttendanceTable>
     </section>
   );
 }

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
-import { AttendanceReportPanel } from "@/components/admin/AttendanceReportPanel";
+import { AttendanceDayView } from "@/components/admin/attendance/AttendanceDayView";
+import { AttendanceSummaryView } from "@/components/admin/attendance/AttendanceSummaryView";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime, todayYmd } from "@/lib/datetime";
@@ -46,7 +47,7 @@ function formatDuration(sec: number | null) {
 /** "Today" (who is on duty + closed today) or the attendance report (staff-shifts.md). */
 type ShiftsTab = "today" | "report";
 
-/** Deep link: `/admin/shifts?tab=report` (from Admin → Attendance devices). */
+/** Deep link: `/admin/shifts?tab=report` opens the attendance report. */
 function tabFromSearch(search: string): ShiftsTab {
   return new URLSearchParams(search).get("tab") === "report" ? "report" : "today";
 }
@@ -113,9 +114,41 @@ export default function ShiftsPage() {
 
       <div role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
         {tab === "report" ? (
-          <AttendanceReportPanel enabled={session.ready && !!session.token} />
+          <AttendanceReport enabled={session.ready && !!session.token} />
         ) : (
           <TodayShifts openRows={openRows} recent={recent} error={error} />
+        )}
+      </div>
+    </>
+  );
+}
+
+type ReportView = "day" | "summary";
+
+/**
+ * "Attendance report" (staff-shifts.md § Clients): the same Day / Summary views as Admin →
+ * Attendance, for shops that clock in on the POS without a device. Only the report endpoint is
+ * called (it carries its own `rules`), never the biometric settings.
+ */
+function AttendanceReport({ enabled }: { enabled: boolean }) {
+  const [view, setView] = useState<ReportView>("day");
+  return (
+    <>
+      <AdminTabs<ReportView>
+        className="att-subtabs"
+        label="Attendance report"
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: "day", label: "Day" },
+          { id: "summary", label: "Summary" },
+        ]}
+      />
+      <div role="tabpanel" aria-labelledby={`admin-tab-${view}`}>
+        {view === "day" ? (
+          <AttendanceDayView enabled={enabled} idPrefix="shift-day" />
+        ) : (
+          <AttendanceSummaryView enabled={enabled} idPrefix="shift-sum" />
         )}
       </div>
     </>

@@ -11,5 +11,6 @@ urlpatterns = [
     path("settings/", views.attendance_settings, name="biometric-settings"),
     path("staff/", views.staff, name="biometric-staff"),
     path("staff/<uuid:user_id>/", views.staff_detail, name="biometric-staff-detail"),
+    path("staff/<uuid:user_id>/hours/", views.staff_hours, name="biometric-staff-hours"),
     path("events/", views.events, name="biometric-events"),
 ]

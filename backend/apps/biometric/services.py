@@ -21,6 +21,7 @@ from apps.biometric.models import (
     DeviceCommand,
     DeviceUser,
     StaffBiometricConsent,
+    StaffWorkHours,
 )
 from apps.core.models import Branch, StaffShift, Tenant, User
 from apps.core.shift_services import AUTO_CLOSE_NOTE, clock_in, clock_out, get_open_shift
@@ -411,6 +412,26 @@ def update_staff_biometric(
             raise ConsentRequired(CONSENT_REQUIRED_MESSAGE)
         replayed = set_device_user_id(tenant=tenant, user=user, device_user_id=ref)
     return StaffBiometricResult(replayed=replayed, consent=row, consent_change=change)
+
+
+def work_hours_by_user(tenant: Tenant) -> dict:
+    """``{user_id: StaffWorkHours}`` — staff with their own shift times (biometric.md § Work hours)."""
+    return {h.user_id: h for h in StaffWorkHours.objects.for_tenant(tenant)}
+
+
+def set_staff_work_hours(*, tenant: Tenant, user: User, work_start, work_end) -> StaffWorkHours | None:
+    """Own shift times for one staff member; both ``None`` deletes the row (shop default again).
+    Callers validate the pair (both or neither, not equal). Not used by punch processing."""
+    if user.tenant_id != tenant.id:
+        raise ValueError("User tenant mismatch")
+    with transaction.atomic():
+        if work_start is None and work_end is None:
+            StaffWorkHours.objects.filter(tenant=tenant, user=user).delete()
+            return None
+        row, _ = StaffWorkHours.objects.update_or_create(
+            tenant=tenant, user=user, defaults={"work_start": work_start, "work_end": work_end}
+        )
+        return row
 
 
 def upsert_device_users(device: AttendanceDevice, users: list[tuple[str, str]]) -> int:

@@ -1,5 +1,5 @@
 /**
- * Biometric attendance devices (Admin → Attendance devices).
+ * Biometric attendance devices (Admin → Attendance → Devices & setup).
  * Contract: docs/v2/types/biometric.md § Shop API — `/api/v1/biometric/`, feature `hr.biometric`,
  * owner / manager only.
  *
@@ -40,6 +40,20 @@ export type DeviceUser = { device_user_id: string; name: string; last_seen_at: s
 
 export type AttendanceRules = { double_tap_seconds: number; max_shift_hours: number };
 
+/**
+ * Shop work hours (biometric.md § Work hours): late / early / half day on the attendance table.
+ * Times are shop-local "HH:MM" (24 h); start and end are set together or both null.
+ */
+export type WorkHours = {
+  work_start: string | null;
+  work_end: string | null;
+  late_grace_minutes: number;
+  half_day_minutes: number | null;
+};
+
+/** `GET/PATCH settings/`: punch rules + work hours. */
+export type AttendanceSettings = AttendanceRules & WorkHours;
+
 export type AttendanceStaff = {
   id: string;
   username: string;
@@ -52,6 +66,9 @@ export type AttendanceStaff = {
    * null = never given or withdrawn. Staff linked before 2026-10-27 have an ID but null.
    */
   consent_at: string | null;
+  /** Own shift times ("HH:MM"); null = the shop's work hours. */
+  work_start: string | null;
+  work_end: string | null;
 };
 
 /** Body of `PUT staff/<user_id>/`. `consent` is left out when nothing changes about it. */
@@ -88,6 +105,12 @@ export type PageInfo = { limit: number; offset: number; count: number; next_offs
 export type PunchPage = { rows: AttendancePunch[]; page: PageInfo | null };
 
 /** Bounds the API enforces on the shop rules (AttendanceSettings). */
+/** Bounds the API enforces on the work-hours rules. */
+export const WORK_LIMITS = {
+  late_grace_minutes: { min: 0, max: 120 },
+  half_day_minutes: { min: 60, max: 720 },
+} as const;
+
 export const RULE_LIMITS = {
   double_tap_seconds: { min: 10, max: 1800 },
   max_shift_hours: { min: 4, max: 24 },
@@ -149,12 +172,36 @@ export function listDeviceUsers(id: string): Promise<DeviceUser[]> {
   return api<DeviceUser[]>(`${BASE}/devices/${id}/users/`);
 }
 
-export function getRules(): Promise<AttendanceRules> {
-  return api<AttendanceRules>(`${BASE}/settings/`);
+export async function getRules(): Promise<AttendanceSettings> {
+  return readSettings(await api<Partial<AttendanceSettings> & AttendanceRules>(`${BASE}/settings/`));
 }
 
-export function saveRules(rules: AttendanceRules): Promise<AttendanceRules> {
-  return api<AttendanceRules>(`${BASE}/settings/`, { method: "PATCH", body: rules });
+/** PATCH only what is sent (punch rules, work hours or both). */
+export async function saveRules(patch: Partial<AttendanceSettings>): Promise<AttendanceSettings> {
+  return readSettings(
+    await api<Partial<AttendanceSettings> & AttendanceRules>(`${BASE}/settings/`, { method: "PATCH", body: patch }),
+  );
+}
+
+/** Per-staff shift times; both null = back to the shop's work hours. → `{staff}`. */
+export async function setStaffHours(
+  userId: string,
+  hours: { work_start: string | null; work_end: string | null },
+): Promise<AttendanceStaff> {
+  const res = await api<{ staff: AttendanceStaff }>(`${BASE}/staff/${userId}/hours/`, { method: "PUT", body: hours });
+  return res.staff;
+}
+
+/** Settings with the work-hours fields filled in (an older API sends only the punch rules). */
+export function readSettings(raw: Partial<AttendanceSettings> & AttendanceRules): AttendanceSettings {
+  return {
+    double_tap_seconds: raw.double_tap_seconds,
+    max_shift_hours: raw.max_shift_hours,
+    work_start: raw.work_start || null,
+    work_end: raw.work_end || null,
+    late_grace_minutes: typeof raw.late_grace_minutes === "number" ? raw.late_grace_minutes : 0,
+    half_day_minutes: typeof raw.half_day_minutes === "number" ? raw.half_day_minutes : null,
+  };
 }
 
 export function listAttendanceStaff(): Promise<AttendanceStaff[]> {
@@ -290,7 +337,7 @@ export function deviceStatusLabel(status: DeviceStatus): string {
   return "Pending";
 }
 
-/** Friendly text for a punch's outcome (Admin → Attendance devices → Punches). */
+/** Friendly text for a punch's outcome (Admin → Attendance → Devices & setup → Punches). */
 export function punchStatusLabel(p: Pick<AttendancePunch, "status" | "action" | "detail">): string {
   switch (p.status) {
     case "applied":
@@ -595,4 +642,94 @@ export function consentToast(username: string, body: StaffDeviceIdBody): string 
   if (body.consent === true) return `Consent recorded for ${username}.`;
   if (body.consent === false) return `Consent withdrawn for ${username}.`;
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Work hours (biometric.md § Work hours)
+// ---------------------------------------------------------------------------
+
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** "9:00" → "09:00"; "" stays ""; anything else is returned trimmed (and fails the check). */
+export function normalizeHHMM(value: string): string {
+  const v = value.trim();
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(v);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : v;
+}
+
+/**
+ * Null when a start / end pair is fine: both empty (no shift times) or two different valid
+ * times. End before start is fine (the shift ends the next day).
+ */
+export function workTimesError(start: string, end: string): string | null {
+  const a = normalizeHHMM(start);
+  const b = normalizeHHMM(end);
+  if (!a && !b) return null;
+  if (!a || !b) return "Set both a start and an end time, or leave both empty.";
+  if (!HHMM_RE.test(a) || !HHMM_RE.test(b)) return "Use times like 09:00 and 18:00.";
+  if (a === b) return "Start and end can't be the same time.";
+  return null;
+}
+
+/** The shift ends the next day (end before start, e.g. 16:00–01:00). */
+export function endsNextDay(start: string, end: string): boolean {
+  const a = normalizeHHMM(start);
+  const b = normalizeHHMM(end);
+  return HHMM_RE.test(a) && HHMM_RE.test(b) && b < a;
+}
+
+/** "4" / "4.5" hours → minutes; "" → null (no half days); NaN for junk. */
+export function halfDayMinutesFromHours(text: string): number | null {
+  const v = text.trim();
+  if (!v) return null;
+  const hours = Number(v);
+  return Number.isFinite(hours) ? Math.round(hours * 60) : Number.NaN;
+}
+
+/** Minutes → the hours text in the input ("4", "4.5"); "" for none. */
+export function halfDayHoursText(minutes: number | null): string {
+  if (minutes === null) return "";
+  const hours = minutes / 60;
+  return Number.isInteger(hours) ? String(hours) : String(Math.round(hours * 100) / 100);
+}
+
+/** Null when the work-hours form is fine. */
+export function workHoursError(w: WorkHours): string | null {
+  const times = workTimesError(w.work_start ?? "", w.work_end ?? "");
+  if (times) return times;
+  const g = WORK_LIMITS.late_grace_minutes;
+  if (!Number.isInteger(w.late_grace_minutes) || w.late_grace_minutes < g.min || w.late_grace_minutes > g.max) {
+    return `Late grace must be ${g.min}–${g.max} minutes.`;
+  }
+  const h = WORK_LIMITS.half_day_minutes;
+  if (w.half_day_minutes !== null) {
+    if (!Number.isFinite(w.half_day_minutes) || w.half_day_minutes < h.min || w.half_day_minutes > h.max) {
+      return `Half day must be between ${h.min / 60} and ${h.max / 60} hours, or empty for no half days.`;
+    }
+  }
+  return null;
+}
+
+/** The shift a staff member works: own times when set, else the shop's; null when neither. */
+export function effectiveShift(
+  staff: Pick<AttendanceStaff, "work_start" | "work_end">,
+  shop: Pick<WorkHours, "work_start" | "work_end"> | null,
+): { start: string; end: string; own: boolean } | null {
+  if (staff.work_start && staff.work_end) return { start: staff.work_start, end: staff.work_end, own: true };
+  if (shop?.work_start && shop.work_end) return { start: shop.work_start, end: shop.work_end, own: false };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Page tabs (Admin → Attendance)
+// ---------------------------------------------------------------------------
+
+export type AttendanceTab = "day" | "summary" | "setup";
+
+const ATTENDANCE_TABS: readonly AttendanceTab[] = ["day", "summary", "setup"];
+
+/** `?tab=day|summary|setup` → the tab; anything else (or none) → Day. */
+export function attendanceTabFromSearch(search: string): AttendanceTab {
+  const t = new URLSearchParams(search).get("tab");
+  return (ATTENDANCE_TABS as readonly string[]).includes(t ?? "") ? (t as AttendanceTab) : "day";
 }

@@ -77,7 +77,7 @@ const adminNavGroups: NavGroup[] = [
     links: [
       { label: "Staff", href: "/admin/staff", icon: "team" },
       { label: "Shifts", href: "/admin/shifts", icon: "calendar" },
-      { label: "Attendance devices", href: "/admin/attendance", icon: "fingerprint" },
+      { label: "Attendance", href: "/admin/attendance", icon: "fingerprint" },
     ],
   },
   {
@@ -146,7 +146,7 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/waste": "Record wastage and understand where stock is being lost.",
   "/admin/staff": "Manage your team, access, and account security.",
   "/admin/shifts": "See who’s on duty, today’s completed shifts, and the attendance report for salary.",
-  "/admin/attendance": "Fingerprint devices that clock staff in and out, their device IDs and punches.",
+  "/admin/attendance": "Who came in each day, hours worked, late and half days — plus fingerprint devices and setup.",
   "/admin/reports": "A closer look at sales, payments, and restaurant performance.",
   "/admin/bills": "Find any bill, reprint a duplicate, or issue a refund / credit note.",
   "/admin/shop-profile": "Legal name, GSTIN, FSSAI, address and UPI details printed on every bill, and parcel packing charges.",

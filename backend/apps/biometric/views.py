@@ -15,7 +15,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from apps.audit.services import audit_request
-from apps.biometric.models import AttendanceDevice, AttendanceEvent, DeviceCommand
+from apps.biometric.models import AttendanceDevice, AttendanceEvent, DeviceCommand, StaffWorkHours
 from apps.biometric.serializers import (
     AttendanceEventSerializer,
     AttendanceSettingsSerializer,
@@ -26,6 +26,7 @@ from apps.biometric.serializers import (
     DeviceRowSerializer,
     DeviceUserSerializer,
     StaffDeviceIdSerializer,
+    StaffHoursSerializer,
 )
 from apps.biometric.services import (
     FEATURE_KEY,
@@ -39,8 +40,10 @@ from apps.biometric.services import (
     queue_command,
     queue_push_staff,
     release_device,
+    set_staff_work_hours,
     shop_tz,
     update_staff_biometric,
+    work_hours_by_user,
 )
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Branch, User
@@ -255,7 +258,11 @@ def attendance_settings(request):
 _DATETIME = serializers.DateTimeField()
 
 
-def _staff_row(user: User, consent=None) -> dict:
+def _hhmm(value) -> str | None:
+    return value.strftime("%H:%M") if value is not None else None
+
+
+def _staff_row(user: User, consent=None, hours: StaffWorkHours | None = None) -> dict:
     consent_at = active_consent_at(consent)
     return {
         "id": str(user.id),
@@ -264,7 +271,14 @@ def _staff_row(user: User, consent=None) -> dict:
         "is_active": user.is_active,
         "device_user_id": user.biometric_ref,
         "consent_at": _DATETIME.to_representation(consent_at) if consent_at else None,
+        # own shift times (biometric.md § Work hours); null = the shop's default applies
+        "work_start": _hhmm(hours.work_start) if hours else None,
+        "work_end": _hhmm(hours.work_end) if hours else None,
     }
+
+
+def _own_hours(tenant, user: User) -> StaffWorkHours | None:
+    return StaffWorkHours.objects.for_tenant(tenant).filter(user=user).first()
 
 
 @api_view(["GET"])
@@ -272,9 +286,43 @@ def _staff_row(user: User, consent=None) -> dict:
 def staff(request):
     rows = User.objects.filter(tenant=request.tenant).order_by("login_name")
     consents = consents_by_user(request.tenant)
+    hours = work_hours_by_user(request.tenant)
     return Response(
-        envelope(data=[_staff_row(u, consents.get(u.id)) for u in rows], request_id=_rid(request))
+        envelope(
+            data=[_staff_row(u, consents.get(u.id), hours.get(u.id)) for u in rows], request_id=_rid(request)
+        )
     )
+
+
+@api_view(["PUT"])
+@permission_classes(PERMS)
+def staff_hours(request, user_id):
+    """Own shift times ``{work_start, work_end}`` ("HH:MM" or both null = shop default)."""
+    user = User.objects.filter(tenant=request.tenant, pk=user_id).first()
+    if user is None:
+        return _error(request, "not_found", "Staff member not found", status.HTTP_404_NOT_FOUND)
+    ser = StaffHoursSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    old = _own_hours(request.tenant, user)
+    before = {"work_start": _hhmm(old.work_start) if old else "", "work_end": _hhmm(old.work_end) if old else ""}
+    row = set_staff_work_hours(
+        tenant=request.tenant,
+        user=user,
+        work_start=ser.validated_data["work_start"],
+        work_end=ser.validated_data["work_end"],
+    )
+    after = {"work_start": _hhmm(row.work_start) if row else "", "work_end": _hhmm(row.work_end) if row else ""}
+    audit_request(
+        request,
+        action="biometric.staff_hours",
+        object_type="User",
+        object_id=user.id,
+        before=before,
+        after=after,
+        only_if_changed=True,
+    )
+    consent = consents_by_user(request.tenant).get(user.id)
+    return Response(envelope(data={"staff": _staff_row(user, consent, row)}, request_id=_rid(request)))
 
 
 @api_view(["PUT"])
@@ -319,7 +367,10 @@ def staff_detail(request, user_id):
         )
     return Response(
         envelope(
-            data={"staff": _staff_row(user, result.consent), "replayed": result.replayed},
+            data={
+                "staff": _staff_row(user, result.consent, _own_hours(request.tenant, user)),
+                "replayed": result.replayed,
+            },
             request_id=_rid(request),
         )
     )

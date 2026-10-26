@@ -55,6 +55,17 @@ class AttendanceSettings(models.Model):
     max_shift_hours = models.PositiveIntegerField(
         default=16, validators=[MinValueValidator(4), MaxValueValidator(24)]
     )
+    # Work hours for the attendance day view (biometric.md § Work hours, 2026-10-27). Shop-local
+    # times; both or neither; end ≤ start = ends the next day. Never read by punch processing.
+    work_start = models.TimeField(null=True, blank=True)
+    work_end = models.TimeField(null=True, blank=True)
+    # db_default keeps a DB-level DEFAULT 0, so code from before this column can still insert rows.
+    late_grace_minutes = models.PositiveIntegerField(
+        default=0, db_default=0, validators=[MinValueValidator(0), MaxValueValidator(120)]
+    )
+    half_day_minutes = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(60), MaxValueValidator(720)]
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:
@@ -284,3 +295,27 @@ class StaffBiometricConsent(TenantAwareModel):
     @property
     def is_active(self) -> bool:
         return self.withdrawn_at is None
+
+
+class StaffWorkHours(TenantAwareModel):
+    """A staff member's own shift times (else the shop's ``AttendanceSettings`` times apply).
+
+    Shop-local; ``work_end`` before ``work_start`` = ends the next day — biometric.md § Work hours.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="work_hours"
+    )
+    work_start = models.TimeField()
+    work_end = models.TimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(work_start=models.F("work_end")),
+                name="biometric_staffworkhours_start_ne_end",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"hours<{self.user_id}> {self.work_start:%H:%M}-{self.work_end:%H:%M}"

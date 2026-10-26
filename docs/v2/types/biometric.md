@@ -184,7 +184,8 @@ All need `hr.biometric`. Read = `Cap.SHIFTS_READ_ALL`, write = `Cap.STAFF_MANAGE
 | POST | `devices/<id>/commands/` | `{kind: "check"\|"reboot"\|"query_users"\|"push_staff"\|"fetch_logs", from?, to?}` | `push_staff` = one `push_user` per linked active staff. 201 `{queued: n}` |
 | GET | `devices/<id>/commands/` | — | last 50 |
 | GET | `devices/<id>/users/` | — | `DeviceUser[]` |
-| GET/PATCH | `settings/` | `{double_tap_seconds?, max_shift_hours?}` | |
+| GET/PATCH | `settings/` | `{double_tap_seconds?, max_shift_hours?, work_start?, work_end?, late_grace_minutes?, half_day_minutes?}` | Work hours: § Work hours |
+| PUT | `staff/<user_id>/hours/` | `{work_start: "HH:MM" \| null, work_end: "HH:MM" \| null}` | Per-staff shift times (§ Work hours) → `{staff}` |
 | GET | `staff/` | — | `AttendanceStaff[]` |
 | PUT | `staff/<user_id>/` | `{device_user_id: string \| "", consent?: bool}` | See § Staff consent. 409 `device_id_taken`, 400 `consent_required`. Replays unlinked punches → `{staff, replayed}` |
 | GET | `events/` | `?status=&device=&user=&from=&to=` (shop dates, max 31 days) | newest first, paginated |
@@ -198,7 +199,8 @@ AttendanceDeviceRow {
 
 AttendanceStaff {
   id, username, role, is_active, device_user_id: string,
-  consent_at: datetime | null            # active consent (null = never given or withdrawn)
+  consent_at: datetime | null,           # active consent (null = never given or withdrawn)
+  work_start: "HH:MM" | null, work_end: "HH:MM" | null   # own shift times; null = shop default
 }
 ```
 
@@ -236,6 +238,39 @@ StaffBiometricConsent {             # apps.biometric, tenant-scoped, one row per
   shops); the Admin screen shows "Consent not recorded" with a one-tap "Record consent"
   (`PUT` with the same ID and `consent: true`).
 - Audit: `biometric.staff_consent` (`given` / `withdrawn`) next to `biometric.staff_device_id`.
+
+## Work hours (late / early / half day) — added 2026-10-27
+
+Used by the attendance day view (`staff-shifts.md` § Attendance day view). Additive storage in
+this app (migration `biometric 0004`): new nullable / defaulted columns on `AttendanceSettings`
+and a new table, so reverting the code leaves nothing broken.
+
+```
+AttendanceSettings += {
+  work_start: time | null, work_end: time | null,   # shop default shift; null = no late / early
+  late_grace_minutes: int = 0,                      # 0–120
+  half_day_minutes: int | null                      # 60–720; null = no half days
+}
+
+StaffWorkHours {                    # tenant-scoped, one row per staff member with own times
+  tenant, user (1:1), work_start: time, work_end: time, created_at, updated_at
+}
+```
+
+- API times are shop-local `"HH:MM"` (24 h; `"09:00:00"` / `"9am"` → 400). `work_start` and
+  `work_end` are set together or both `null` → else 400 `validation_error`. Equal times → 400 (also
+  a DB check on `StaffWorkHours`). `work_end` < `work_start` = ends the next day (night shift).
+- `settings/` PATCH checks the pair on the **result**: sending only `work_end` is fine while
+  `work_start` is already set; `work_start: null` alone while `work_end` is set → 400.
+- `PUT staff/<id>/hours/`: both keys required (missing → 400); both `null` deletes the person's row
+  (back to the shop default). → `{staff: AttendanceStaff}`. 404 for staff of another shop.
+- The report reads these for every shop (without creating rows); a shop without `hr.biometric`
+  simply has no rules → no late / early / half day (rules stored earlier are ignored while the
+  module is off).
+- Revert safety: `late_grace_minutes` keeps a DB-level `DEFAULT 0`, so code from before 0004 can
+  still create `AttendanceSettings` rows (punch processing does on a shop's first punch).
+- Audit: `biometric.settings_update` (existing; changed keys) and `biometric.staff_hours`
+  (before / after `work_start` / `work_end`, `""` = none; no row when nothing changed).
 
 ## Ops / superadmin API (`/api/v1/ops/biometric/`) — added 2026-10-27
 

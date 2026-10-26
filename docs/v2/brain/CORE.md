@@ -180,6 +180,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - `GET/POST /api/v1/staff/`, `POST .../active/`, `POST .../password/`
 - Shifts: `POST /shifts/clock-in|clock-out/`, `GET /shifts/me/`, `GET /shifts/`
 - Attendance report (2026-10-27): `GET /shifts/report/?from&to[&user][&branch][&export=daily|summary]` — owner/manager, ≤ 31 dates, shift counted on its shop-local clock-in date, both sources (POS + fingerprint); CSV with BOM + injection escaping. Code `apps/core/shift_report.py` (pure) + `AttendanceReportView`. `AUTO_CLOSE_NOTE` lives in `shift_services` (biometric imports it)
+- Attendance day view = report v2 (2026-10-27): `?date=` shortcut; every date per staff with `status` (still_in / half_day / present / absent / not_in / upcoming / not_joined), working / break / total, punches (auto-closed → only the in; `next_day` outs), late / early vs shift times with grace (night shift ends next day); owners listed only with a shift or device ID; `today`, `rules`, new totals; new daily / summary CSV columns. Rules come from the biometric app via `load_rules` (`apps.get_model`, `.filter().first()`, none while `hr.biometric` is off)
 - Admin `/staff` · `/shifts`; POS floor + Account clock in/out
 - Self-serve: `POST /api/v1/auth/password/` + Account screens (admin / POS / KDS)
 - Types: `docs/v2/types/auth.md`
@@ -196,6 +197,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Staff consent (DPDP, 2026-10-27): `StaffBiometricConsent` (1 row per staff, `withdrawn_at`); `PUT staff/<id>/` needs active consent or `consent: true` for an ID (400 `consent_required`), `consent: false` with an empty ID withdraws; staff rows carry `consent_at`. Punch processing never reads consent (legacy linked staff keep punching). Audit `biometric.staff_consent`
 - Ops API (2026-10-27) `/api/v1/ops/biometric/` (superuser): all devices (pending first, `punches_7d`, `feature_on`), PATCH claim / release / branch / profile / overrides / status in one locked transaction (409 `release_first` across shops), delete pending junk, request log, commands, profiles CRUD with default flip; audited `ops.biometric.*`. Code `ops_views.py` / `ops_urls.py`
 - `manage.py biometric_simulate --base-url --serial [--users] [--punch ID[@time]]` = a fake eSSL device over HTTP (urllib; dry run for non-local hosts unless `--yes`)
+- Work hours (2026-10-27, migration 0004): `AttendanceSettings.work_start/work_end/late_grace_minutes/half_day_minutes` + `StaffWorkHours` (per-staff override); `settings/` PATCH and `PUT staff/<id>/hours/` (both or neither, not equal, both null deletes); staff rows carry `work_start/work_end`; audit `biometric.staff_hours`. Read only by the attendance report, never by punch processing
 - Never stores fingerprint / face templates (dropped; redacted from the 7-day `DeviceRequestLog`)
 
 ## Print jobs (queue only)

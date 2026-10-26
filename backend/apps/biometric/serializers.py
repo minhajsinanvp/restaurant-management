@@ -105,10 +105,55 @@ class DeviceUserSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+def _hhmm_field(**kw) -> serializers.TimeField:
+    """Shop-local ``"HH:MM"`` (24 h) in and out — biometric.md § Work hours."""
+    return serializers.TimeField(format="%H:%M", input_formats=["%H:%M"], allow_null=True, **kw)
+
+
+def check_work_hours(start, end, *, errors_key: str = "work_end") -> None:
+    """Both or neither, and not equal (end before start = ends the next day)."""
+    if (start is None) != (end is None):
+        raise serializers.ValidationError(
+            {"work_start" if start is None else "work_end": ["Set both shift start and end, or neither"]}
+        )
+    if start is not None and start == end:
+        raise serializers.ValidationError({errors_key: ["Shift end must differ from shift start"]})
+
+
 class AttendanceSettingsSerializer(serializers.ModelSerializer):
+    work_start = _hhmm_field(required=False)
+    work_end = _hhmm_field(required=False)
+    half_day_minutes = serializers.IntegerField(min_value=60, max_value=720, allow_null=True, required=False)
+    late_grace_minutes = serializers.IntegerField(min_value=0, max_value=120, required=False)
+
     class Meta:
         model = AttendanceSettings
-        fields = ("double_tap_seconds", "max_shift_hours")
+        fields = (
+            "double_tap_seconds",
+            "max_shift_hours",
+            "work_start",
+            "work_end",
+            "late_grace_minutes",
+            "half_day_minutes",
+        )
+
+    def validate(self, attrs):
+        inst = self.instance
+        start = attrs["work_start"] if "work_start" in attrs else getattr(inst, "work_start", None)
+        end = attrs["work_end"] if "work_end" in attrs else getattr(inst, "work_end", None)
+        check_work_hours(start, end)  # on the result of the PATCH
+        return attrs
+
+
+class StaffHoursSerializer(serializers.Serializer):
+    """``PUT staff/<id>/hours/``: both keys required; both null = back to the shop default."""
+
+    work_start = _hhmm_field()
+    work_end = _hhmm_field()
+
+    def validate(self, attrs):
+        check_work_hours(attrs["work_start"], attrs["work_end"])
+        return attrs
 
 
 class _OptionalBoolean(serializers.BooleanField):

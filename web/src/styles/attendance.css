@@ -1,4 +1,5 @@
-/* Admin → Attendance devices (docs/v2/types/biometric.md). Light admin theme, mobile first. */
+/* Admin → Attendance (table + devices & setup) and Staff shifts → Attendance report
+   (docs/v2/types/biometric.md, staff-shifts.md). Light admin theme, mobile first. */
 
 .att-page {
   --att-ok-bg: #e7f0e4;
@@ -9,6 +10,8 @@
   --att-bad-ink: #8f3f2c;
   --att-muted-bg: #eef1ec;
   --att-muted-ink: #4f6155;
+  --att-info-bg: #e3eef8;
+  --att-info-ink: #1f4f7a;
   --att-line: #dfe6dc;
   --att-soft: #f5f7f1;
   --att-focus: #cf8054;
@@ -145,6 +148,8 @@
 .att-badge[data-tone="ok"] { background: var(--att-ok-bg); color: var(--att-ok-ink); }
 .att-badge[data-tone="warn"] { background: var(--att-warn-bg); color: var(--att-warn-ink); }
 .att-badge[data-tone="bad"] { background: var(--att-bad-bg); color: var(--att-bad-ink); }
+.att-badge[data-tone="info"] { background: var(--att-info-bg); color: var(--att-info-ink); }
+.att-badge[data-tone="faint"] { background: transparent; color: #8a968d; border: 1px dashed #d3dbd0; font-weight: 500; }
 
 .att-meta {
   display: grid;
@@ -506,7 +511,7 @@
   margin-top: .2rem;
 }
 
-/* ----- Attendance report (Admin → Staff shifts) ----- */
+/* ----- Attendance table (Day / Summary) ----- */
 
 .att-report-filters {
   display: flex;
@@ -522,12 +527,57 @@
   margin: 0;
 }
 
-/* The dates picker is the first (left-most) filter: open its pop-up to the right. */
+.att-report-filters .att-day-field {
+  flex: 2 1 20rem;
+}
+
+.att-report-filters .att-download-field {
+  flex: 0 0 auto;
+}
+
+/* The date pickers sit at the left: open their pop-up to the right on wide screens. */
 @media (min-width: 761px) {
   .att-report-filters .dr-pop {
     left: 0;
     right: auto;
   }
+}
+
+.att-day-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+.att-day-nav .dr {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.att-day-nav .dr-trigger {
+  min-width: 0;
+}
+
+.att-nav-btn {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--att-line);
+  border-radius: 8px;
+  background: #fff;
+  color: #2f5a3d;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.att-nav-btn:disabled {
+  opacity: .4;
+}
+
+.admin-shell .att-page .att-today-btn {
+  min-height: 48px;
+  padding: 0 1rem;
 }
 
 .att-report-downloads {
@@ -547,42 +597,110 @@
   font-size: .86rem;
 }
 
-.att-report-period {
-  margin: 1rem 0 .5rem;
+.att-day-summary {
+  margin: .9rem 0 .4rem;
+  font-size: .9rem;
+  color: #2e4436;
 }
 
-.admin-shell .admin-workbench .att-report-table {
-  min-width: 560px;
+.att-stale {
+  opacity: .55;
+  transition: opacity .15s ease;
 }
 
-.admin-shell .admin-workbench .att-report-table .num {
+.admin-shell .admin-workbench .att-table {
+  min-width: 640px;
+}
+
+.admin-shell .admin-workbench .att-summary-table {
+  min-width: 760px;
+}
+
+.admin-shell .admin-workbench .att-table .num {
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.admin-shell .admin-workbench .att-report-table td {
-  padding-top: .55rem;
-  padding-bottom: .55rem;
+.admin-shell .admin-workbench .att-table td,
+.admin-shell .admin-workbench .att-table tbody th {
+  padding-top: .5rem;
+  padding-bottom: .5rem;
+  vertical-align: middle;
 }
 
-.admin-shell .admin-workbench .att-report-table tfoot td {
+.admin-shell .admin-workbench .att-table td {
+  white-space: nowrap;
+}
+
+/* First column stays put while the rest scrolls sideways (phones). */
+.att-table thead th:first-child,
+.att-table tbody th[scope="row"],
+.att-table tfoot th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 9.5rem;
+  max-width: 13rem;
+  text-align: left;
+  box-shadow: 1px 0 0 var(--line);
+}
+
+.admin-shell .admin-workbench .att-table tbody th[scope="row"],
+.admin-shell .admin-workbench .att-table tfoot th[scope="row"] {
+  text-transform: none;
+  letter-spacing: 0;
+  color: inherit;
+  opacity: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-shell .admin-workbench .att-table tbody th[scope="row"] {
+  background: #fff;
+  font-size: .86rem;
+  font-weight: 500;
+}
+
+.admin-shell .admin-workbench .att-table tbody tr:hover th[scope="row"] {
+  background: #f9fbf6;
+}
+
+.admin-shell .admin-workbench .att-table tfoot td,
+.admin-shell .admin-workbench .att-table tfoot th {
   font-weight: 600;
+  font-size: .84rem;
+  color: inherit;
+  opacity: 1;
   border-top: 2px solid var(--line);
   border-bottom: 0;
   background: #f5f7f2;
 }
 
-.att-report-table tr.is-selected td {
+.att-table tr.is-selected td,
+.admin-shell .admin-workbench .att-table tr.is-selected th[scope="row"] {
   background: var(--att-ok-bg);
 }
 
-.att-report-name {
+.att-table tr.is-absent,
+.att-table tr.is-absent td {
+  color: #7a6a63;
+}
+
+.att-table tr.is-quiet,
+.att-table tr.is-quiet td,
+.att-table tr.is-quiet .att-row-label {
+  color: #9aa49c;
+}
+
+.att-expander {
   display: inline-flex;
   align-items: center;
+  gap: .35rem;
   min-height: 44px;
-  padding: 0 .25rem;
-  margin-left: -.25rem;
+  max-width: 100%;
+  padding: 0 .3rem;
+  margin-left: -.3rem;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -590,33 +708,164 @@
   font: inherit;
   font-weight: 600;
   text-align: left;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.att-report-name:hover {
+.att-expander:hover {
   background: var(--att-soft);
 }
 
-.att-report-days tr.is-absent td {
-  color: #8a968d;
-  background: #fafbf8;
+.att-chevron {
+  flex: 0 0 auto;
+  display: inline-block;
+  font-size: .8rem;
+  color: #5f7064;
+  transition: transform .15s ease;
+}
+
+.att-expander[aria-expanded="true"] .att-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .att-chevron,
+  .att-stale { transition: none; }
+}
+
+.att-expander-text {
+  overflow-wrap: anywhere;
+}
+
+.att-row-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.att-sub {
+  display: block;
+  margin-top: .1rem;
+  color: #5f7064;
+  font-size: .74rem;
   font-weight: 400;
+  white-space: normal;
 }
 
-.att-report-days .att-badges {
+.att-table tr.att-detail td {
+  padding-top: 0;
+  background: var(--att-soft);
+  white-space: normal;
+}
+
+.att-punch-line {
+  position: sticky;
+  left: .75rem;
+  display: flex;
   flex-wrap: wrap;
+  gap: .3rem .5rem;
+  width: fit-content;
+  max-width: calc(100vw - 3rem);
+  margin: 0;
+  padding: .55rem 0 .65rem 1.4rem;
+  list-style: none;
+  font-size: .82rem;
 }
 
-.att-report [id="att-report-days-head"]:focus {
+.att-punch-line li {
+  padding: .2rem .5rem;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid var(--att-line);
+  white-space: nowrap;
+}
+
+.att-punch-line li[data-kind="out"] {
+  color: #5c4632;
+}
+
+.att-subtabs {
+  margin-top: .25rem;
+}
+
+.att-focus-head:focus {
   outline: none;
 }
 
-.att-report [id="att-report-days-head"]:focus-visible {
+.att-focus-head:focus-visible {
   outline: 2px solid var(--att-focus);
   outline-offset: 2px;
+}
+
+/* ----- Rules: work hours + punches ----- */
+
+.att-rules-pair {
+  display: grid;
+  gap: 1.75rem;
+}
+
+@media (min-width: 960px) {
+  .att-rules-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.att-subhead {
+  margin: 0;
+  font-size: .95rem;
+}
+
+.att-time-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: flex-end;
+}
+
+.att-rules .att-time-pair .field {
+  flex: 1 1 8rem;
+}
+
+.att-rules .att-time-pair .field input {
+  max-width: none;
+}
+
+.admin-shell .att-page .att-clear-times {
+  min-height: 44px;
+  padding: 0 .8rem;
+  font-size: .8rem;
+}
+
+/* ----- Shift times (per staff) ----- */
+
+.att-shift-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: flex-end;
+}
+
+.att-shift-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.att-shift-inputs label {
+  display: grid;
+  gap: .2rem;
+}
+
+.att-mini-label {
+  color: #526557;
+  font-size: .72rem;
+  font-weight: 500;
+}
+
+.att-input.att-time {
+  width: 8.5rem;
+  max-width: 100%;
 }
 
 /* ----- Toast ----- */

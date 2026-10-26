@@ -30,6 +30,8 @@ function member(over: Partial<AttendanceStaff> = {}): AttendanceStaff {
     is_active: true,
     device_user_id: "",
     consent_at: null,
+    work_start: null,
+    work_end: null,
     ...over,
   };
 }

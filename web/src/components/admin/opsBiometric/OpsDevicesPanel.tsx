@@ -127,7 +127,7 @@ export function OpsDevicesPanel({
         <AdminEmptyState
           icon="fingerprint"
           title="No devices yet"
-          description="A device shows up here the first time it connects to MeelMate. Set its server address to MeelMate (see Admin → Attendance devices → setup steps)."
+          description="A device shows up here the first time it connects to MeelMate. Set its server address to MeelMate (see Admin → Attendance → Devices & setup)."
         />
       ) : (
         <>
