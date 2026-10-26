@@ -8,6 +8,7 @@
  */
 
 import { api, apiEnvelope, ApiError, API_BASE } from "@/lib/admin/api";
+import { tenantTimeZone } from "@/lib/tenantLocale";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,7 +47,15 @@ export type AttendanceStaff = {
   is_active: boolean;
   /** "" = not set. */
   device_user_id: string;
+  /**
+   * When the staff member's fingerprint consent was recorded (DPDP, § Staff consent);
+   * null = never given or withdrawn. Staff linked before 2026-10-27 have an ID but null.
+   */
+  consent_at: string | null;
 };
+
+/** Body of `PUT staff/<user_id>/`. `consent` is left out when nothing changes about it. */
+export type StaffDeviceIdBody = { device_user_id: string; consent?: boolean };
 
 export type PunchStatus =
   | "pending"
@@ -152,14 +161,21 @@ export function listAttendanceStaff(): Promise<AttendanceStaff[]> {
   return api<AttendanceStaff[]>(`${BASE}/staff/`);
 }
 
-/** Set ("" clears) a staff member's device ID. `replayed` = waiting punches now applied. */
+/**
+ * Set ("" clears) a staff member's device ID. `consent: true` records the staff member's
+ * agreement, `consent: false` with "" withdraws it (§ Staff consent). `replayed` = waiting
+ * punches now applied.
+ */
 export function setStaffDeviceId(
   userId: string,
   deviceUserId: string,
+  consent?: boolean,
 ): Promise<{ staff: AttendanceStaff; replayed: number }> {
+  const body: StaffDeviceIdBody =
+    consent === undefined ? { device_user_id: deviceUserId } : { device_user_id: deviceUserId, consent };
   return api<{ staff: AttendanceStaff; replayed: number }>(`${BASE}/staff/${userId}/`, {
     method: "PUT",
-    body: { device_user_id: deviceUserId },
+    body,
   });
 }
 
@@ -188,6 +204,11 @@ export function isFeatureDisabled(err: unknown): boolean {
 /** 409 on PUT staff/<id>/: another staff member already has that device ID. */
 export function isDeviceIdTaken(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409 && err.code === "device_id_taken";
+}
+
+/** 400 on PUT staff/<id>/: an ID needs the staff member's recorded consent first. */
+export function isConsentRequired(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 400 && err.code === "consent_required";
 }
 
 /** 409 on POST devices/: serial already in this shop or registered to another shop. */
@@ -497,4 +518,81 @@ export function linkedMessage(username: string, deviceUserId: string, replayed: 
   const base = `Device ID ${deviceUserId} is now ${username}.`;
   if (replayed <= 0) return base;
   return `${base} ${replayed} waiting ${replayed === 1 ? "punch was" : "punches were"} applied.`;
+}
+
+// ---------------------------------------------------------------------------
+// Staff consent (DPDP) — biometric.md § Staff consent
+// ---------------------------------------------------------------------------
+
+/** What the owner ticks (and the confirm dialog says) before a staff member gets a device ID. */
+export function consentSentence(name: string): string {
+  const who = name.trim() || "This staff member";
+  return `${who} agreed to use their fingerprint for attendance. The fingerprint stays on the device; MeelMate never gets it.`;
+}
+
+/**
+ * - `given`: consent is active.
+ * - `missing`: has a device ID but no consent on record (linked before consent existed).
+ * - `none`: no device ID and no consent.
+ */
+export type ConsentState = "given" | "missing" | "none";
+
+export function consentState(m: Pick<AttendanceStaff, "device_user_id" | "consent_at">): ConsentState {
+  if (m.consent_at) return "given";
+  return m.device_user_id ? "missing" : "none";
+}
+
+/** Setting this (new) ID needs the consent tick: no active consent yet. */
+export function consentTickNeeded(
+  m: Pick<AttendanceStaff, "device_user_id" | "consent_at">,
+  value: string,
+): boolean {
+  const v = value.trim();
+  return v !== "" && v !== m.device_user_id && !m.consent_at;
+}
+
+/** Clearing the ID of someone with active consent offers "Also withdraw consent". */
+export function withdrawOffered(
+  m: Pick<AttendanceStaff, "device_user_id" | "consent_at">,
+  value: string,
+): boolean {
+  return value.trim() === "" && m.device_user_id !== "" && !!m.consent_at;
+}
+
+/**
+ * The PUT body for saving a device ID from the staff list:
+ * - a new ID for someone without consent → `consent: true` when ticked (else the server
+ *   answers `consent_required`, which the caller should stop first);
+ * - clearing with "Also withdraw consent" ticked → `consent: false`;
+ * - anything else → just the ID (consent unchanged).
+ */
+export function staffDeviceIdBody(
+  m: Pick<AttendanceStaff, "device_user_id" | "consent_at">,
+  value: string,
+  ticks: { consent?: boolean; withdraw?: boolean } = {},
+): StaffDeviceIdBody {
+  const v = value.trim();
+  if (v) {
+    return !m.consent_at && ticks.consent ? { device_user_id: v, consent: true } : { device_user_id: v };
+  }
+  return ticks.withdraw && m.consent_at ? { device_user_id: "", consent: false } : { device_user_id: "" };
+}
+
+/** "27 Oct 2026" in the shop's time zone (consent date on the staff list). */
+export function consentDateText(iso: string | null | undefined, timeZone: string = tenantTimeZone()): string {
+  if (!iso) return "";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  try {
+    return t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone });
+  } catch {
+    return t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  }
+}
+
+/** Toast after a save that also changed consent (null when consent did not change). */
+export function consentToast(username: string, body: StaffDeviceIdBody): string | null {
+  if (body.consent === true) return `Consent recorded for ${username}.`;
+  if (body.consent === false) return `Consent withdrawn for ${username}.`;
+  return null;
 }

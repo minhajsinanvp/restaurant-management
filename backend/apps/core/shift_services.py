@@ -10,6 +10,11 @@ from django.utils import timezone
 
 from apps.core.models import Branch, StaffShift, Tenant, User
 
+# Note on a shift the biometric toggle rule closed at its own start time (no clock-out punch).
+# Lives here (not in apps.biometric) so the attendance report can read it without importing
+# the biometric app — staff-shifts.md § Attendance report, biometric.md § Rules.
+AUTO_CLOSE_NOTE = "Auto-closed: no clock-out punch"
+
 
 def _tenant_tz(tenant: Tenant):
     try:

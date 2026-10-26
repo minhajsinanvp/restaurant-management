@@ -36,6 +36,8 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `tenant.delete` | core/shop_delete.py (superadmin, ops-admin.md § Delete a shop) | tenant is null; object_id = old tenant id; slug, name, status, created_at, owner_username, deleted{model: count} |
 | `manager_approval.issued` / `manager_pin.set` | auth views | approved_action, requested_by |
 | `cashdesk.*` | cashdesk | see day-close.md |
+| `biometric.device_add` / `.device_update` / `.device_remove` / `.device_command` / `.settings_update` / `.staff_device_id` / `.staff_consent` | biometric/views.py (biometric.md § Shop API, § Staff consent) | serial_number, label; before/after; kind + queued; device_user_id before/after; consent `given` / `withdrawn` |
+| `ops.biometric.device_claim` / `.device_release` / `.device_update` / `.device_delete` / `.device_command` / `.profile_create` / `.profile_update` / `.profile_delete` | biometric/ops_views.py (superadmin, biometric.md § Ops) | tenant = the device's shop (claim: new, release: old; none for profiles / deleted pending devices); serial_number; changed + before/after; profile code / settings |
 
 ## Viewer
 `GET /api/v1/audit/logs/?from=YYYY-MM-DD&to=YYYY-MM-DD&action=&actor=<user id>&page=&page_size=`

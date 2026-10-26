@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Count, Q
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import BasePermission
@@ -29,15 +29,18 @@ from apps.biometric.serializers import (
 )
 from apps.biometric.services import (
     FEATURE_KEY,
+    ConsentRequired,
     DeviceIdTaken,
     SerialTaken,
+    active_consent_at,
     claim_device,
+    consents_by_user,
     get_attendance_settings,
     queue_command,
     queue_push_staff,
     release_device,
-    set_device_user_id,
     shop_tz,
+    update_staff_biometric,
 )
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Branch, User
@@ -249,13 +252,18 @@ def attendance_settings(request):
     return Response(envelope(data=ser.data, request_id=_rid(request)))
 
 
-def _staff_row(user: User) -> dict:
+_DATETIME = serializers.DateTimeField()
+
+
+def _staff_row(user: User, consent=None) -> dict:
+    consent_at = active_consent_at(consent)
     return {
         "id": str(user.id),
         "username": user.login_name,
         "role": user.role,
         "is_active": user.is_active,
         "device_user_id": user.biometric_ref,
+        "consent_at": _DATETIME.to_representation(consent_at) if consent_at else None,
     }
 
 
@@ -263,7 +271,10 @@ def _staff_row(user: User) -> dict:
 @permission_classes(PERMS)
 def staff(request):
     rows = User.objects.filter(tenant=request.tenant).order_by("login_name")
-    return Response(envelope(data=[_staff_row(u) for u in rows], request_id=_rid(request)))
+    consents = consents_by_user(request.tenant)
+    return Response(
+        envelope(data=[_staff_row(u, consents.get(u.id)) for u in rows], request_id=_rid(request))
+    )
 
 
 @api_view(["PUT"])
@@ -276,11 +287,17 @@ def staff_detail(request, user_id):
     ser.is_valid(raise_exception=True)
     before = user.biometric_ref
     try:
-        replayed = set_device_user_id(
-            tenant=request.tenant, user=user, device_user_id=ser.validated_data["device_user_id"]
+        result = update_staff_biometric(
+            tenant=request.tenant,
+            user=user,
+            device_user_id=ser.validated_data["device_user_id"],
+            consent=ser.validated_data.get("consent"),
+            actor=request.user,
         )
     except DeviceIdTaken as exc:
         return _error(request, "device_id_taken", str(exc), status.HTTP_409_CONFLICT)
+    except ConsentRequired as exc:
+        return _error(request, "consent_required", str(exc), status.HTTP_400_BAD_REQUEST)
     except ValueError as exc:
         return _error(request, "validation_error", str(exc), status.HTTP_400_BAD_REQUEST)
     audit_request(
@@ -292,8 +309,19 @@ def staff_detail(request, user_id):
         after={"device_user_id": user.biometric_ref},
         only_if_changed=True,
     )
+    if result.consent_change:
+        audit_request(
+            request,
+            action="biometric.staff_consent",
+            object_type="User",
+            object_id=user.id,
+            payload={"consent": result.consent_change, "device_user_id": user.biometric_ref},
+        )
     return Response(
-        envelope(data={"staff": _staff_row(user), "replayed": replayed}, request_id=_rid(request))
+        envelope(
+            data={"staff": _staff_row(user, result.consent), "replayed": result.replayed},
+            request_id=_rid(request),
+        )
     )
 
 

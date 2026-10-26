@@ -163,7 +163,17 @@ that returns 200 only for existing shop slugs. That endpoint does not exist yet.
 sudo cp deploy/iclock.caddy /etc/caddy/iclock.caddy
 echo 'import /etc/caddy/iclock.caddy' | sudo tee -a /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
-curl -s -o /dev/null -w '%{http_code}\n' 'http://api.meelmate.in/iclock/cdata?SN=TEST0001'   # 403 = reaches Django
+curl -s -w ' [%{http_code}]\n' http://api.meelmate.in/iclock/cdata   # "SN required [400]" = reaches Django
+```
+
+Don't test with a made-up `?SN=`: an unknown serial is saved as a pending device (delete it in
+Superadmin → Biometric).
+
+Installed on the droplet 2026-10-27 00:37 IST, backup `/etc/caddy/Caddyfile.bak-iclock`. Checked
+afterwards: every other host still redirects HTTP → HTTPS, `/health/ready/` ok. Undo:
+
+```bash
+sudo cp /etc/caddy/Caddyfile.bak-iclock /etc/caddy/Caddyfile && sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
 Device setup and the API are in `docs/v2/types/biometric.md`.

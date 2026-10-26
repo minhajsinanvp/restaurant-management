@@ -359,12 +359,20 @@ class ShopApiTests(TestCase):
         self.assertEqual((off.status_code, off.data["error"]["code"]), (403, "feature_disabled"))
 
     def test_staff_device_ids_are_unique_per_shop(self):
-        ok = self.client.put(f"/api/v1/biometric/staff/{self.waiter.id}/", {"device_user_id": "7"}, format="json", **self.h)
+        # 2026-10-27: an ID needs recorded consent (biometric.md § Staff consent, test_consent.py)
+        ok = self.client.put(
+            f"/api/v1/biometric/staff/{self.waiter.id}/", {"device_user_id": "7", "consent": True}, format="json", **self.h
+        )
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.data["data"]["staff"]["device_user_id"], "7")
-        dup = self.client.put(f"/api/v1/biometric/staff/{self.owner.id}/", {"device_user_id": "7"}, format="json", **self.h)
+        self.assertIsNotNone(ok.data["data"]["staff"]["consent_at"])
+        dup = self.client.put(
+            f"/api/v1/biometric/staff/{self.owner.id}/", {"device_user_id": "7", "consent": True}, format="json", **self.h
+        )
         self.assertEqual((dup.status_code, dup.data["error"]["code"]), (409, "device_id_taken"))
-        bad = self.client.put(f"/api/v1/biometric/staff/{self.owner.id}/", {"device_user_id": "7 8"}, format="json", **self.h)
+        bad = self.client.put(
+            f"/api/v1/biometric/staff/{self.owner.id}/", {"device_user_id": "7 8", "consent": True}, format="json", **self.h
+        )
         self.assertEqual(bad.status_code, 400)
         # another shop may reuse the same ID
         other = make_shop("twincafe")

@@ -63,6 +63,14 @@ export function enterTriggersPrimary(target: EventTarget | null): boolean {
 const dialogStack: symbol[] = [];
 
 /**
+ * True while a sheet / dialog using {@link useDialog} is open. A drawer underneath (e.g. a
+ * confirm opened from an AdminDrawer) leaves Escape to it.
+ */
+export function hasOpenDialog(): boolean {
+  return dialogStack.length > 0;
+}
+
+/**
  * Modal behaviour for in-app sheets/dialogs: initial focus, Tab trap, Escape closes,
  * Enter clicks the `[data-dialog-primary]` button, focus goes back to the opener on
  * unmount. `onClose` may be an inline arrow — it is read through a ref, so parent

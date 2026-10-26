@@ -30,7 +30,7 @@ device ──(vendor protocol)──► driver ──► AttendanceEvent ──�
 
 | Layer | Model | Set by | Holds |
 |---|---|---|---|
-| Global | `DeviceProfile` | Superadmin (Django admin until the ops UI ships) | Driver + protocol settings as data: handshake lines, command templates, poll/retry timings, online window |
+| Global | `DeviceProfile` | Superadmin (§ Ops API / `/superadmin/biometric`; Django admin as fallback, same validation) | Driver + protocol settings as data: handshake lines, command templates, poll/retry timings, online window |
 | Shop | `AttendanceSettings` | Owner / manager | Business rules: double-tap window, max shift length. Time zone = `Tenant.timezone` |
 | Device | `AttendanceDevice` | Shop admin (claim), superadmin | Serial, branch, profile, `overrides` (any profile key), status |
 
@@ -185,8 +185,8 @@ All need `hr.biometric`. Read = `Cap.SHIFTS_READ_ALL`, write = `Cap.STAFF_MANAGE
 | GET | `devices/<id>/commands/` | — | last 50 |
 | GET | `devices/<id>/users/` | — | `DeviceUser[]` |
 | GET/PATCH | `settings/` | `{double_tap_seconds?, max_shift_hours?}` | |
-| GET | `staff/` | — | `[{id, username, role, is_active, device_user_id}]` |
-| PUT | `staff/<user_id>/` | `{device_user_id: string \| ""}` | 409 `device_id_taken`. Replays unlinked punches → `{staff, replayed}` |
+| GET | `staff/` | — | `AttendanceStaff[]` |
+| PUT | `staff/<user_id>/` | `{device_user_id: string \| "", consent?: bool}` | See § Staff consent. 409 `device_id_taken`, 400 `consent_required`. Replays unlinked punches → `{staff, replayed}` |
 | GET | `events/` | `?status=&device=&user=&from=&to=` (shop dates, max 31 days) | newest first, paginated |
 
 ```
@@ -195,12 +195,126 @@ AttendanceDeviceRow {
   online: bool, last_seen_at, last_ip, last_punch_at, claimed_at, info: object,
   pending_commands: int
 }
+
+AttendanceStaff {
+  id, username, role, is_active, device_user_id: string,
+  consent_at: datetime | null            # active consent (null = never given or withdrawn)
+}
 ```
 
-## Ops / superadmin (later slice)
+## Staff consent (DPDP) — added 2026-10-27
 
-Profiles CRUD, all devices across shops (pending list, assign shop/branch/profile/overrides), and
-the request log. Until then: Django admin (`/admin/biometric/`).
+A fingerprint is personal data. Before a staff member gets a device ID, the owner/manager records
+that the person agreed. MeelMate never sees the fingerprint (it stays on the device); the consent
+record says who agreed, when, and who recorded it.
+
+```
+StaffBiometricConsent {             # apps.biometric, tenant-scoped, one row per staff member
+  tenant, user (1:1), given_at: datetime, recorded_by: FK User | null,
+  withdrawn_at: datetime | null      # null = active
+  created_at, updated_at
+}
+```
+
+`PUT staff/<user_id>/` rules:
+
+| Body | Result |
+|---|---|
+| `{device_user_id: "7", consent: true}` | Records consent (if not already active), sets the ID |
+| `{device_user_id: "7"}` and consent already active | Sets the ID |
+| `{device_user_id: "7"}` and no active consent | 400 `consent_required` — "Tick that the staff member agreed to use their fingerprint" |
+| `{device_user_id: "7", consent: false}` | 400 `validation_error` — an ID needs consent |
+| `{device_user_id: ""}` | Clears the ID; consent unchanged |
+| `{device_user_id: "", consent: false}` | Clears the ID and withdraws consent (`withdrawn_at = now`) |
+| `{device_user_id: "", consent: true}` | Records consent (if not already active), no ID yet; the ID can follow without `consent` |
+
+- One transaction: a bad (400) or taken (409) ID records no consent. The ID format is checked
+  before consent, then consent, then "taken". `consent: true` while consent is already active keeps
+  the first `given_at` (no new audit row).
+- Giving consent again after a withdrawal reuses the row: `given_at = now`, `withdrawn_at = null`.
+- Staff linked before 2026-10-27 have no consent row: punches keep working (no change to live
+  shops); the Admin screen shows "Consent not recorded" with a one-tap "Record consent"
+  (`PUT` with the same ID and `consent: true`).
+- Audit: `biometric.staff_consent` (`given` / `withdrawn`) next to `biometric.staff_device_id`.
+
+## Ops / superadmin API (`/api/v1/ops/biometric/`) — added 2026-10-27
+
+Platform superuser only (`IsPlatformSuperuser`). Web: `/superadmin/biometric`. Django admin stays
+as a fallback. Every write is audit-logged (`ops.biometric.*`, tenant = the device's shop when it
+has one): `device_claim` (new shop), `device_release` (old shop), `device_update` (changed fields,
+before/after), `device_delete`, `device_command`, `profile_create` / `profile_update` /
+`profile_delete` (no tenant).
+
+| Method | Path | Body / query | Notes |
+|---|---|---|---|
+| GET | `devices/` | `?status=pending\|active\|disabled&q=` (`q` = serial / label / shop code) | `OpsDeviceRow[]`, pending first then shop code, max 500 |
+| GET | `devices/<id>/` | — | `OpsDeviceDetail` |
+| PATCH | `devices/<id>/` | `{tenant_id?, branch_id?, profile_code?, overrides?, label?, status?}` | Rules below |
+| DELETE | `devices/<id>/` | — | Only a `pending` device with no shop (junk / test serials) → `{id, deleted: true}`; else 409 `device_in_use` |
+| GET | `devices/<id>/log/` | `?limit=` (default 100, max 300; larger is cut to 300; not a whole number ≥ 1 → 400) | `DeviceRequestLog` rows `{id, created_at, serial, method, path, query, body, response_status, response_body, ip}`, newest first (bodies already redacted) |
+| GET | `devices/<id>/commands/` | — | last 50 (`CommandSerializer`) |
+| POST | `devices/<id>/commands/` | `{kind: "check"\|"info"\|"reboot"\|"query_users"}` | Only for a device in a shop (`active`), else 400 `validation_error`; 201 `{queued: 1}` |
+| GET | `profiles/` | — | `OpsProfile[]` (by driver, code) |
+| POST | `profiles/` | `{code, name, driver, settings?, notes?, is_default?}` | 201 `OpsProfile`. `code` slug, unique (400 `details.code`); `driver` must be a built driver. `is_default: true` makes it the driver's default (the old default is cleared in the same transaction) |
+| PATCH | `profiles/<id>/` | `{name?, settings?, notes?, is_default?}` | `code` and `driver` can't change (sent with a different value → 400; same value ignored). `is_default: true` flips the default to this profile; `is_default: false` on the default → 400 (make another profile the default instead) |
+| DELETE | `profiles/<id>/` | — | Only when no device uses it and it is not the default → `{id, deleted: true}`; else 409 `profile_in_use` |
+
+Device PATCH rules (all in one transaction; a refused field changes nothing):
+
+- `tenant_id` (UUID) on a device with no shop → claim for that shop, same as the shop claim
+  (`claim_device`: `active`, `claimed_at = apply_from = now`, queues `query_users`). 404 when the
+  shop doesn't exist (the platform / ops tenant counts as not existing). Allowed while the shop has
+  `hr.biometric` off; the row then says `feature_on: false` and the device stays refused until the
+  module is on. `branch_id` and `label` in the same body apply to the claim.
+- `tenant_id` on a device already in **another** shop → 409 `release_first` (punches stay with the
+  old shop; release, then assign). Same shop → no-op.
+- `tenant_id: null` → release to `pending` (`release_device`; the shop keeps its punches).
+- `branch_id` must be an active branch of the device's shop (after any `tenant_id` change), else
+  400; `null` = shop default branch. Not allowed on a device with no shop (also not together with
+  `tenant_id: null`).
+- `profile_code` → 400 when unknown or of another driver than the current profile.
+- `overrides` must be an object that passes the driver's `validate_settings` (below); `{}` clears.
+- `status` `active` / `disabled` only for a device in a shop (`pending` is set by releasing).
+
+Settings validation (`driver.validate_settings(obj) -> list[str]` errors, used by profile
+`settings` and device `overrides`): top-level keys must be keys of the driver `DEFAULTS`;
+`options` / `commands` = object of string (or `null`) values, keys `^[A-Za-z][A-Za-z0-9_]{0,31}$`,
+values ≤ 300 chars with no CR/LF; `line_ending` ∈ `"\r\n"`, `"\n"`; `upload_reply` string ≤ 16;
+`commands_per_poll` 1–20, `command_resend_seconds` 10–3600, `command_max_attempts` 1–20,
+`online_window_seconds` 60–86400 (ints); `log_heartbeats` bool; any key may be `null` (= remove).
+Whole JSON ≤ 8 KB. Errors → 400 `validation_error` with `details: {field: [messages]}`.
+
+```
+OpsDeviceRow = AttendanceDeviceRow + {
+  tenant: {id, slug, name, feature_on: bool} | null,
+  overrides: object, apply_from, created_at,
+  punches_7d: int                    # AttendanceEvent rows for this device, last 7 days
+}
+
+OpsDeviceDetail = OpsDeviceRow + {
+  effective_settings: object,        # driver defaults ← profile.settings ← overrides
+  device_users: int, att_stamp, op_stamp
+}
+
+OpsProfile {
+  id, code, name, driver, driver_label, settings: object, is_default, notes,
+  defaults: object,                  # the driver DEFAULTS, read-only, so the UI shows what's inherited
+  device_count: int, created_at, updated_at
+}
+```
+
+## Test without a device — `biometric_simulate` — added 2026-10-27
+
+`python manage.py biometric_simulate --base-url <url> --serial <SN> [--punch <ID>[@YYYY-MM-DDTHH:MM]]… [--users "7:Anu,8:Rafi"] [--tz Asia/Kolkata] [--yes]`
+acts like an eSSL device over plain HTTP: handshake → user upload (OPERLOG) → punches (ATTLOG,
+default time = now in the shop zone, given as device local time) → one `getrequest` poll (prints
+any queued command and acks it with `Return=0`). Prints each request and reply. Dry by default
+when `--base-url` is not `localhost` / `127.0.0.1` / `[::1]`: needs `--yes` to send to a real
+server. An unknown serial only becomes a `pending` device (delete it in Superadmin → Biometric);
+the command stops after a refused handshake. "Now in the shop zone" = the handshake's
+`ServerTime` (the server sends shop-local time); `--tz` is only the fallback when there is none.
+Example (dev): `docker compose exec api python manage.py biometric_simulate --base-url
+http://localhost:8000 --serial SIMDEV01 --users "7:Anu" --punch 7`.
 
 ## Device setup (every device, every shop — same values)
 
@@ -213,9 +327,10 @@ redirects to HTTPS (`deploy/Caddyfile.example`). Django exempts `^iclock/` from 
 
 ## Out of this slice
 
-- Status-key punch rule, breaks, rosters, attendance reports, payroll export
+- Status-key punch rule, breaks, rosters, late marks, salary maths (the attendance report +
+  CSV is in `staff-shifts.md` § Attendance report, 2026-10-27)
 - Deleting users on devices, copying fingerprints between devices
-- `zk_lan`, `csv_import`, `hik_isapi` drivers; ops API/UI for profiles and devices
+- `zk_lan`, `csv_import`, `hik_isapi` drivers
 - Lessons taken from csap-erp's eSSL integration: serial not unique (cross-tenant mix-ups),
   numeric PINs, unsaved OpStamp, unacked commands blocking the queue, processing that needed a
   separate daemon, templates stored and copied — all avoided above.

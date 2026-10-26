@@ -356,6 +356,74 @@
   min-width: 0;
 }
 
+/* ----- Consent (DPDP) ----- */
+
+.att-consent-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  margin-top: .3rem;
+}
+
+.att-consent-line .att-badge {
+  white-space: normal;
+}
+
+.admin-shell .att-page .att-consent-btn {
+  min-height: 44px;
+  padding: 0 .8rem;
+  font-size: .8rem;
+}
+
+.att-check {
+  display: flex;
+  align-items: flex-start;
+  gap: .6rem;
+  min-height: 44px;
+  padding: .55rem .7rem;
+  border: 1px solid var(--att-line);
+  border-radius: 8px;
+  background: var(--att-soft);
+  font-size: .84rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.att-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: .1rem 0 0;
+  accent-color: #2f5a3d;
+}
+
+.att-link-form .att-check,
+.att-link-form .att-row-error {
+  flex: 1 1 100%;
+}
+
+.att-report-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .6rem;
+  margin: 0 0 1rem;
+}
+
+.att-report-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: #2f5a3d;
+}
+
+.att-report-link a:focus-visible {
+  outline: 2px solid var(--att-focus);
+  outline-offset: 2px;
+}
+
 /* ----- Punches ----- */
 
 .att-punch-list {
@@ -436,6 +504,119 @@
 
 .att-rules .att-hint {
   margin-top: .2rem;
+}
+
+/* ----- Attendance report (Admin → Staff shifts) ----- */
+
+.att-report-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: flex-end;
+  margin-bottom: .75rem;
+}
+
+.att-report-filters .field {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The dates picker is the first (left-most) filter: open its pop-up to the right. */
+@media (min-width: 761px) {
+  .att-report-filters .dr-pop {
+    left: 0;
+    right: auto;
+  }
+}
+
+.att-report-downloads {
+  margin-top: .25rem;
+}
+
+.att-report .att-hint {
+  margin-top: .45rem;
+}
+
+.att-range-note {
+  margin: .9rem 0 0;
+  padding: .7rem .85rem;
+  border-radius: 8px;
+  background: var(--att-warn-bg);
+  color: var(--att-warn-ink);
+  font-size: .86rem;
+}
+
+.att-report-period {
+  margin: 1rem 0 .5rem;
+}
+
+.admin-shell .admin-workbench .att-report-table {
+  min-width: 560px;
+}
+
+.admin-shell .admin-workbench .att-report-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .admin-workbench .att-report-table td {
+  padding-top: .55rem;
+  padding-bottom: .55rem;
+}
+
+.admin-shell .admin-workbench .att-report-table tfoot td {
+  font-weight: 600;
+  border-top: 2px solid var(--line);
+  border-bottom: 0;
+  background: #f5f7f2;
+}
+
+.att-report-table tr.is-selected td {
+  background: var(--att-ok-bg);
+}
+
+.att-report-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 .25rem;
+  margin-left: -.25rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #1f4a35;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.att-report-name:hover {
+  background: var(--att-soft);
+}
+
+.att-report-days tr.is-absent td {
+  color: #8a968d;
+  background: #fafbf8;
+  font-weight: 400;
+}
+
+.att-report-days .att-badges {
+  flex-wrap: wrap;
+}
+
+.att-report [id="att-report-days-head"]:focus {
+  outline: none;
+}
+
+.att-report [id="att-report-days-head"]:focus-visible {
+  outline: 2px solid var(--att-focus);
+  outline-offset: 2px;
 }
 
 /* ----- Toast ----- */

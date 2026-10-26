@@ -255,3 +255,32 @@ class DeviceRequestLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.method} {self.path} {self.serial} → {self.response_status}"
+
+
+class StaffBiometricConsent(TenantAwareModel):
+    """The staff member agreed to use their fingerprint / face on the shop's devices (DPDP).
+
+    One row per staff member; withdrawing sets ``withdrawn_at``, giving again reuses the row.
+    Punch processing never reads this (staff linked before 2026-10-27 have no row) —
+    biometric.md § Staff consent.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="biometric_consent"
+    )
+    given_at = models.DateTimeField()
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-given_at"]
+
+    def __str__(self) -> str:
+        state = "withdrawn" if self.withdrawn_at else "active"
+        return f"consent<{self.user_id}> {state}"
+
+    @property
+    def is_active(self) -> bool:
+        return self.withdrawn_at is None

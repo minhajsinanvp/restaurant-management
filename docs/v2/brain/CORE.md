@@ -179,6 +179,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Types: `docs/v2/types/staff.md`, `docs/v2/types/staff-shifts.md`
 - `GET/POST /api/v1/staff/`, `POST .../active/`, `POST .../password/`
 - Shifts: `POST /shifts/clock-in|clock-out/`, `GET /shifts/me/`, `GET /shifts/`
+- Attendance report (2026-10-27): `GET /shifts/report/?from&to[&user][&branch][&export=daily|summary]` — owner/manager, ≤ 31 dates, shift counted on its shop-local clock-in date, both sources (POS + fingerprint); CSV with BOM + injection escaping. Code `apps/core/shift_report.py` (pure) + `AttendanceReportView`. `AUTO_CLOSE_NOTE` lives in `shift_services` (biometric imports it)
 - Admin `/staff` · `/shifts`; POS floor + Account clock in/out
 - Self-serve: `POST /api/v1/auth/password/` + Account screens (admin / POS / KDS)
 - Types: `docs/v2/types/auth.md`
@@ -187,11 +188,14 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Biometric attendance
 
 - Types: `docs/v2/types/biometric.md` · app `apps/biometric/` · feature `hr.biometric` · owner/manager only
-- Settings in three layers: `DeviceProfile` (global: driver + protocol data — handshake lines, command templates, timings; Django admin for now) ← `AttendanceDevice.overrides`; shop rules `AttendanceSettings` (double tap 120 s, max shift 16 h)
+- Settings in three layers: `DeviceProfile` (global: driver + protocol data — handshake lines, command templates, timings) ← `AttendanceDevice.overrides`; shop rules `AttendanceSettings` (double tap 120 s, max shift 16 h). Each driver has `validate_settings(obj) -> list[str]` (allowed keys / types / ranges, ≤ 8 KB) used by the ops API and the Django admin forms
 - Driver `zk_adms` (eSSL / ZKTeco push): `/iclock/cdata|getrequest|devicecmd`, plain HTTP via `deploy/iclock.caddy`, exempt from the SSL redirect, `iclock` throttle 240/min per IP. Unknown serial → `pending` device + 403 until a shop claims it
 - Punch → `AttendanceEvent` (unique serial + device ID + time) → toggle rule → `StaffShift(source=biometric)`; statuses applied / unlinked / duplicate / out_of_order / history / rejected; setting a staff device ID replays that ID's unlinked punches
 - Commands `check` `info` `reboot` `query_users` `push_user` `fetch_logs`: one per poll, re-sent after 120 s, expire after 3 sends, acks matched by id + device
 - Shop API `/api/v1/biometric/` devices · commands · users · settings · staff · events; Admin `/admin/attendance`
+- Staff consent (DPDP, 2026-10-27): `StaffBiometricConsent` (1 row per staff, `withdrawn_at`); `PUT staff/<id>/` needs active consent or `consent: true` for an ID (400 `consent_required`), `consent: false` with an empty ID withdraws; staff rows carry `consent_at`. Punch processing never reads consent (legacy linked staff keep punching). Audit `biometric.staff_consent`
+- Ops API (2026-10-27) `/api/v1/ops/biometric/` (superuser): all devices (pending first, `punches_7d`, `feature_on`), PATCH claim / release / branch / profile / overrides / status in one locked transaction (409 `release_first` across shops), delete pending junk, request log, commands, profiles CRUD with default flip; audited `ops.biometric.*`. Code `ops_views.py` / `ops_urls.py`
+- `manage.py biometric_simulate --base-url --serial [--users] [--punch ID[@time]]` = a fake eSSL device over HTTP (urllib; dry run for non-local hosts unless `--yes`)
 - Never stores fingerprint / face templates (dropped; redacted from the 7-day `DeviceRequestLog`)
 
 ## Print jobs (queue only)

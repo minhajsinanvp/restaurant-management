@@ -7,7 +7,17 @@ from __future__ import annotations
 from datetime import datetime
 from urllib.parse import parse_qs
 
-from .base import DEVICE_USER_ID_RE, Punch, clean_value, render
+from .base import (
+    DEVICE_USER_ID_RE,
+    BoolRule,
+    IntRule,
+    Punch,
+    StrRule,
+    TemplateMapRule,
+    clean_value,
+    render,
+    validate_settings_against,
+)
 
 CODE = "zk_adms"
 
@@ -45,6 +55,25 @@ DEFAULTS: dict = {
     "online_window_seconds": 600,
     "log_heartbeats": False,
 }
+
+# What a profile's ``settings`` / a device's ``overrides`` may hold (biometric.md § Ops API).
+SETTINGS_RULES: dict = {
+    "options": TemplateMapRule(),
+    "commands": TemplateMapRule(),
+    "line_ending": StrRule(max_len=2, choices=("\r\n", "\n")),
+    "upload_reply": StrRule(max_len=16),
+    "commands_per_poll": IntRule(1, 20),
+    "command_resend_seconds": IntRule(10, 3600),
+    "command_max_attempts": IntRule(1, 20),
+    "online_window_seconds": IntRule(60, 86400),
+    "log_heartbeats": BoolRule(),
+}
+
+
+def validate_settings(obj) -> list[str]:
+    """Errors for ``DeviceProfile.settings`` / ``AttendanceDevice.overrides`` (empty = valid)."""
+    return validate_settings_against(obj, DEFAULTS, SETTINGS_RULES)
+
 
 PUNCH_TABLES = {"ATTLOG"}
 USER_TABLES = {"OPERLOG", "USERINFO", "USER"}

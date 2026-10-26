@@ -6,6 +6,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import {
+  consentSentence,
   groupUnlinked,
   hintsForId,
   listPunches,
@@ -63,7 +64,8 @@ export function PunchesPanel({
   canWrite: boolean;
   /** Turns a load failure into text (and handles sign-out / feature off in the parent). */
   loadErrorText: (err: unknown, fallback: string) => string;
-  onLink: (member: AttendanceStaff, deviceUserId: string) => Promise<boolean>;
+  /** `consent: true` when the owner ticked that the staff member agreed (§ Staff consent). */
+  onLink: (member: AttendanceStaff, deviceUserId: string, consent: boolean) => Promise<boolean>;
 }) {
   const [tab, setTab] = useState<Tab>("unlinked");
   const [lists, setLists] = useState<Record<Tab, ListState>>({
@@ -73,6 +75,8 @@ export function PunchesPanel({
   const [linking, setLinking] = useState<string | null>(null);
   const [linkUserId, setLinkUserId] = useState("");
   const [linkBusy, setLinkBusy] = useState(false);
+  const [linkConsent, setLinkConsent] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const userPickedTab = useRef(false);
 
   const loadList = useCallback(
@@ -124,14 +128,21 @@ export function PunchesPanel({
   function openLink(deviceUserId: string) {
     setLinking(deviceUserId);
     setLinkUserId(suggestStaffForId(deviceUserId, hints, staff ?? []) ?? "");
+    setLinkConsent(false);
+    setLinkError(null);
   }
 
   async function submitLink(e: FormEvent, deviceUserId: string) {
     e.preventDefault();
     const member = (staff ?? []).find((s) => s.id === linkUserId);
     if (!member) return;
+    if (!member.consent_at && !linkConsent) {
+      setLinkError(`Tick the box to confirm ${member.username} agreed to use their fingerprint.`);
+      document.getElementById(`att-link-consent-${deviceUserId}`)?.focus();
+      return;
+    }
     setLinkBusy(true);
-    const ok = await onLink(member, deviceUserId);
+    const ok = await onLink(member, deviceUserId, !member.consent_at && linkConsent);
     setLinkBusy(false);
     if (ok) setLinking(null);
   }
@@ -228,7 +239,11 @@ export function PunchesPanel({
                           <select
                             id={selectId}
                             value={linkUserId}
-                            onChange={(e) => setLinkUserId(e.target.value)}
+                            onChange={(e) => {
+                              setLinkUserId(e.target.value);
+                              setLinkConsent(false);
+                              setLinkError(null);
+                            }}
                           >
                             <option value="">Choose staff…</option>
                             {activeStaff.map((s) => (
@@ -259,6 +274,27 @@ export function PunchesPanel({
                           <p className="att-hint">
                             This replaces {selected?.username}&rsquo;s device ID {replacing}. Punches
                             from ID {replacing} will need linking again.
+                          </p>
+                        ) : null}
+                        {selected && !selected.consent_at ? (
+                          <label className="att-check" htmlFor={`att-link-consent-${g.deviceUserId}`}>
+                            <input
+                              id={`att-link-consent-${g.deviceUserId}`}
+                              type="checkbox"
+                              checked={linkConsent}
+                              required
+                              aria-required="true"
+                              onChange={(e) => {
+                                setLinkConsent(e.target.checked);
+                                if (e.target.checked) setLinkError(null);
+                              }}
+                            />
+                            <span>{consentSentence(selected.username)}</span>
+                          </label>
+                        ) : null}
+                        {linkError ? (
+                          <p className="att-row-error" role="alert">
+                            {linkError}
                           </p>
                         ) : null}
                       </form>

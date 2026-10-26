@@ -163,4 +163,5 @@ urlpatterns = [
     path("shifts/me/", shift_views.shift_me, name="shifts-me"),
     path("shifts/clock-in/", shift_views.shift_clock_in, name="shifts-clock-in"),
     path("shifts/clock-out/", shift_views.shift_clock_out, name="shifts-clock-out"),
+    path("shifts/report/", shift_views.AttendanceReportView.as_view(), name="shifts-report"),
 ]

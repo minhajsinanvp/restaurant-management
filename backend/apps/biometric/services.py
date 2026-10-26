@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,16 +20,16 @@ from apps.biometric.models import (
     AttendanceSettings,
     DeviceCommand,
     DeviceUser,
+    StaffBiometricConsent,
 )
 from apps.core.models import Branch, StaffShift, Tenant, User
-from apps.core.shift_services import clock_in, clock_out, get_open_shift
+from apps.core.shift_services import AUTO_CLOSE_NOTE, clock_in, clock_out, get_open_shift
 
 logger = logging.getLogger(__name__)
 
 FEATURE_KEY = "hr.biometric"
 SERIAL_RE = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
 FUTURE_SLACK = timedelta(minutes=10)
-AUTO_CLOSE_NOTE = "Auto-closed: no clock-out punch"
 PROCESS_BATCH = 5000
 
 Status = AttendanceEvent.Status
@@ -49,6 +50,14 @@ class SerialTaken(ValueError):
 
 class DeviceIdTaken(ValueError):
     pass
+
+
+class ConsentRequired(ValueError):
+    """A device ID needs the staff member's recorded consent (biometric.md § Staff consent)."""
+
+
+CONSENT_REQUIRED_MESSAGE = "Tick that the staff member agreed to use their fingerprint"
+CONSENT_FALSE_WITH_ID_MESSAGE = "A device ID needs the staff member's consent — clear the ID to withdraw it"
 
 
 def normalize_serial(raw) -> str | None:
@@ -341,6 +350,67 @@ def set_device_user_id(*, tenant: Tenant, user: User, device_user_id: str) -> in
     if replayed:
         process_pending(tenant)
     return replayed
+
+
+def consents_by_user(tenant: Tenant) -> dict:
+    """``{user_id: StaffBiometricConsent}`` for the shop (active and withdrawn rows)."""
+    return {c.user_id: c for c in StaffBiometricConsent.objects.for_tenant(tenant)}
+
+
+def active_consent_at(consent: StaffBiometricConsent | None):
+    return consent.given_at if consent is not None and consent.withdrawn_at is None else None
+
+
+@dataclass(frozen=True)
+class StaffBiometricResult:
+    replayed: int
+    consent: StaffBiometricConsent | None
+    consent_change: str | None  # "given" | "withdrawn" | None
+
+
+def update_staff_biometric(
+    *,
+    tenant: Tenant,
+    user: User,
+    device_user_id: str,
+    consent: bool | None = None,
+    actor: User | None = None,
+) -> StaffBiometricResult:
+    """``PUT staff/<id>/``: device ID + consent rules (biometric.md § Staff consent table).
+
+    One transaction: a refused ID (taken / bad) records no consent. Punch processing never
+    looks at consent, so staff linked before consent existed keep punching.
+    """
+    ref = (device_user_id or "").strip()
+    if ref and not DEVICE_USER_ID_RE.match(ref):
+        raise ValueError("Device ID: letters and digits only, up to 32")
+    if user.tenant_id != tenant.id:
+        raise ValueError("User tenant mismatch")
+    if ref and consent is False:
+        raise ValueError(CONSENT_FALSE_WITH_ID_MESSAGE)
+    with transaction.atomic():
+        # Lock the staff row: two saves at once (double tap) can't both create the 1:1 consent row.
+        User.objects.select_for_update().filter(pk=user.pk, tenant=tenant).first()
+        row = StaffBiometricConsent.objects.select_for_update().filter(tenant=tenant, user=user).first()
+        active = row is not None and row.withdrawn_at is None
+        change = None
+        now = timezone.now()
+        if consent is True and not active:
+            if row is None:
+                row = StaffBiometricConsent(tenant=tenant, user=user)
+            row.given_at = now
+            row.withdrawn_at = None
+            row.recorded_by = actor
+            row.save()
+            change = "given"
+        elif consent is False and active:  # only reachable with ref == ""
+            row.withdrawn_at = now
+            row.save(update_fields=["withdrawn_at", "updated_at"])
+            change = "withdrawn"
+        elif ref and not active:
+            raise ConsentRequired(CONSENT_REQUIRED_MESSAGE)
+        replayed = set_device_user_id(tenant=tenant, user=user, device_user_id=ref)
+    return StaffBiometricResult(replayed=replayed, consent=row, consent_change=change)
 
 
 def upsert_device_users(device: AttendanceDevice, users: list[tuple[str, str]]) -> int:

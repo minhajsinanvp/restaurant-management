@@ -124,7 +124,10 @@ const opsNavGroups: NavGroup[] = [
   {
     label: "Hardware",
     icon: "power",
-    links: [{ label: "Printer", href: "/superadmin/printer", icon: "power" }],
+    links: [
+      { label: "Printer", href: "/superadmin/printer", icon: "power" },
+      { label: "Biometric", href: "/superadmin/biometric", icon: "fingerprint" },
+    ],
   },
 ];
 
@@ -142,7 +145,7 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/transfer": "Move stock between your restaurant locations.",
   "/admin/waste": "Record wastage and understand where stock is being lost.",
   "/admin/staff": "Manage your team, access, and account security.",
-  "/admin/shifts": "See who’s on duty and review today’s completed shifts.",
+  "/admin/shifts": "See who’s on duty, today’s completed shifts, and the attendance report for salary.",
   "/admin/attendance": "Fingerprint devices that clock staff in and out, their device IDs and punches.",
   "/admin/reports": "A closer look at sales, payments, and restaurant performance.",
   "/admin/bills": "Find any bill, reprint a duplicate, or issue a refund / credit note.",
@@ -160,6 +163,7 @@ const opsPageDescriptions: Record<string, string> = {
   "/superadmin/shops/new": "Provision a trial shop with plan modules and custom trial days.",
   "/superadmin/enquiries": "Requests from cafe subdomains that are not provisioned yet.",
   "/superadmin/printer": "Each shop’s print apps at a glance, and their print tokens.",
+  "/superadmin/biometric": "Fingerprint devices in every shop, new devices waiting to be added, and device profiles.",
 };
 
 /** Survives AdminShell remounts (sign-in, print slips and back). */

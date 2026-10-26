@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { hasOpenDialog } from "@/lib/useDialog";
+
 import { AdminAction } from "./AdminAction";
 
 type AdminDrawerProps = {
@@ -11,9 +13,18 @@ type AdminDrawerProps = {
   children: ReactNode;
   /** Wider panel for multi-field forms (suppliers, menu item). */
   wide?: boolean;
+  /** Extra class on the panel (a page's own width, e.g. Superadmin → Biometric). */
+  panelClassName?: string;
 };
 
-export function AdminDrawer({ open, title, onClose, children, wide = false }: AdminDrawerProps) {
+export function AdminDrawer({
+  open,
+  title,
+  onClose,
+  children,
+  wide = false,
+  panelClassName,
+}: AdminDrawerProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -26,7 +37,8 @@ export function AdminDrawer({ open, title, onClose, children, wide = false }: Ad
     document.body.style.overflow = "hidden";
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      // A confirm sheet opened from inside the drawer owns Escape while it is up.
+      if (e.key === "Escape" && !hasOpenDialog()) onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
 
@@ -57,7 +69,7 @@ export function AdminDrawer({ open, title, onClose, children, wide = false }: Ad
       />
       <div
         ref={panelRef}
-        className={`admin-drawer-panel${wide ? " admin-drawer-panel--wide" : ""}`}
+        className={`admin-drawer-panel${wide ? " admin-drawer-panel--wide" : ""}${panelClassName ? ` ${panelClassName}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

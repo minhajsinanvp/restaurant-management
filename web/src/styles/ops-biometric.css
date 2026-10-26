@@ -1,0 +1,328 @@
+/* Superadmin → Biometric (docs/v2/types/biometric.md § Ops API). Builds on attendance.css
+   (.att-page tokens, device cards, badges, toast); only the extras live here. Mobile first. */
+
+.ops-bio-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+}
+
+.ops-bio-filters .field {
+  flex: 1 1 14rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.ops-bio-filters .field:last-child {
+  flex: 0 1 12rem;
+}
+
+.ops-bio-section + .ops-bio-section {
+  margin-top: 1.5rem;
+}
+
+.ops-bio-section > h3 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0 0 .35rem;
+  font-size: 1rem;
+}
+
+.ops-bio-section > p {
+  margin: 0 0 .75rem;
+}
+
+.ops-bio-count {
+  display: inline-flex;
+  min-width: 1.6rem;
+  justify-content: center;
+  padding: .1rem .45rem;
+  border-radius: 999px;
+  background: var(--att-muted-bg);
+  color: var(--att-muted-ink);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.ops-bio-pending .att-device {
+  border-style: dashed;
+  border-color: #d9b784;
+  background: #fffaf1;
+}
+
+/* Toasts from inside a drawer must sit above it (drawer root is z-index 80). */
+.ops-bio .att-toast-region {
+  z-index: 90;
+}
+
+/* ----- Drawer ----- */
+
+.ops-bio-drawer {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.ops-bio-block {
+  min-width: 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--att-line);
+}
+
+.ops-bio-block:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ops-bio-block > h3 {
+  margin: 0 0 .5rem;
+  font-size: .95rem;
+}
+
+.ops-bio-block > .muted {
+  margin: 0 0 .65rem;
+}
+
+.ops-bio-drawer .field {
+  margin-bottom: .85rem;
+}
+
+.ops-bio-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: 0 0 .85rem;
+  padding: 0;
+  border: 0;
+}
+
+.ops-bio-radios legend {
+  margin-bottom: .35rem;
+  padding: 0;
+  color: #526557;
+  font-size: .76rem;
+  font-weight: 500;
+}
+
+.ops-bio-radios label {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  padding: 0 .85rem;
+  border: 1px solid var(--att-line);
+  border-radius: 8px;
+  background: #fff;
+  font-size: .85rem;
+  cursor: pointer;
+}
+
+.ops-bio-radios label:has(input:checked) {
+  border-color: #6f9a7a;
+  background: var(--att-ok-bg);
+  color: var(--att-ok-ink);
+  font-weight: 600;
+}
+
+.ops-bio-radios input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: #2f5a3d;
+}
+
+/* JSON editors */
+
+.ops-bio-json {
+  width: 100%;
+  min-width: 0;
+  min-height: 11rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .8rem;
+  line-height: 1.5;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.ops-bio-json[aria-invalid="true"] {
+  border-color: #c4553c;
+}
+
+.ops-bio-json:focus-visible {
+  outline: 2px solid var(--att-focus);
+  outline-offset: 2px;
+}
+
+.ops-bio-json-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .4rem;
+}
+
+.ops-bio-errors {
+  margin: .4rem 0 0;
+  padding-left: 1.1rem;
+  color: #8b1e0e;
+  font-size: .8rem;
+}
+
+.ops-bio-readonly {
+  min-width: 0;
+  margin-top: .75rem;
+  border: 1px solid var(--att-line);
+  border-radius: 8px;
+  background: var(--att-soft);
+}
+
+.ops-bio-readonly > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 .75rem;
+  cursor: pointer;
+  font-size: .83rem;
+  font-weight: 600;
+  color: #3f5d49;
+}
+
+.ops-bio-readonly > p {
+  margin: 0;
+  padding: 0 .75rem .5rem;
+}
+
+.ops-bio-pre {
+  max-height: 22rem;
+  margin: 0;
+  padding: .65rem .75rem;
+  overflow: auto;
+  border-top: 1px solid var(--att-line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .76rem;
+  line-height: 1.5;
+  white-space: pre;
+  overscroll-behavior: contain;
+}
+
+.ops-bio-pre:focus-visible {
+  outline: 2px solid var(--att-focus);
+  outline-offset: -2px;
+}
+
+/* Commands */
+
+.ops-bio-commands {
+  list-style: none;
+  margin: .75rem 0 0;
+  padding: 0;
+}
+
+.ops-bio-commands li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem .75rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: .83rem;
+}
+
+.ops-bio-commands li:last-child {
+  border-bottom: 0;
+}
+
+.ops-bio-commands .muted {
+  font-size: .78rem;
+}
+
+/* Request log */
+
+.admin-shell .admin-workbench .ops-bio-log {
+  min-width: 560px;
+}
+
+.admin-shell .admin-workbench .ops-bio-log td,
+.admin-shell .admin-workbench .ops-bio-log th {
+  padding: .5rem .55rem;
+  font-size: .78rem;
+}
+
+.ops-bio-log code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .76rem;
+  overflow-wrap: anywhere;
+}
+
+.ops-bio-log .ops-bio-log-time {
+  white-space: nowrap;
+}
+
+.ops-bio-log tr.ops-bio-log-detail td {
+  padding-top: 0;
+  background: var(--att-soft);
+}
+
+.ops-bio-log-detail h4 {
+  margin: .6rem 0 .3rem;
+  font-size: .72rem;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #67786c;
+}
+
+.ops-bio-log-detail .ops-bio-pre {
+  max-height: 14rem;
+  border: 1px solid var(--att-line);
+  border-radius: 6px;
+  background: #fff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ops-bio-toggle {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 .6rem;
+  border: 1px solid var(--att-line);
+  border-radius: 6px;
+  background: #fff;
+  color: #3f5d49;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.ops-bio-toggle:focus-visible {
+  outline: 2px solid var(--att-focus);
+  outline-offset: 2px;
+}
+
+/* Profiles */
+
+.ops-bio-profile-notes {
+  margin: .5rem 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.ops-bio-drawer textarea.ops-bio-notes {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.ops-bio-drawer .att-check {
+  margin-bottom: .85rem;
+}
+
+/* The device / profile drawers hold JSON editors and the request log: give them room. */
+.admin-drawer-panel.ops-bio-panel {
+  width: min(760px, 100vw);
+}

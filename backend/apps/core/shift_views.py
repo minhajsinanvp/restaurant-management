@@ -3,12 +3,17 @@ from __future__ import annotations
 
 from datetime import date
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import HttpResponse
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from apps.core import shift_report
 from apps.core.exceptions import envelope, error_envelope
-from apps.core.models import StaffShift, User
+from apps.core.models import Branch, StaffShift, User
 from apps.core.shift_services import (
     clock_in,
     clock_out,
@@ -221,3 +226,73 @@ def shifts_list(request):
     return Response(
         envelope(data=StaffShiftSerializer(rows, many=True).data, request_id=rid, meta=meta)
     )
+
+
+class _JsonOrCsvNegotiation(DefaultContentNegotiation):
+    """The report answers JSON, or a CSV attachment for ``export=``, whatever ``Accept`` says
+    (a download link may send ``Accept: text/csv``; DRF would answer 406 before the view)."""
+
+    def select_renderer(self, request, renderers, format_suffix=None):
+        return renderers[0], renderers[0].media_type
+
+
+class AttendanceReportView(APIView):
+    """``GET /api/v1/shifts/report/`` — staff-shifts.md § Attendance report.
+
+    ``?from=&to=`` (shop dates, ≤ 31) ``[&user=][&branch=][&export=daily|summary]``.
+    Owner / manager only (same check as ``?mine=0`` on the list).
+    """
+
+    permission_classes = [IsTenantMember]
+    content_negotiation_class = _JsonOrCsvNegotiation
+
+    def get(self, request):
+        tenant, err = _require_tenant(request)
+        if err:
+            return err
+        rid = getattr(request, "request_id", None)
+        auth_err = _require_auth(request, rid)
+        if auth_err:
+            return auth_err
+        if not _can_list_all(request.user):
+            return Response(
+                error_envelope(
+                    code="forbidden",
+                    message="Only owner/manager can see the attendance report",
+                    request_id=rid,
+                ),
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        params = request.query_params
+        export = (params.get("export") or "").strip()
+        try:
+            if export and export not in shift_report.EXPORTS:
+                raise shift_report.ReportError("export must be daily or summary")
+            date_from, date_to = shift_report.parse_range(params.get("from"), params.get("to"))
+            user = branch = None
+            if params.get("user"):
+                user = User.objects.filter(tenant=tenant, pk=params["user"]).first()
+                if user is None:
+                    raise shift_report.ReportError("Staff member not found")
+            if params.get("branch"):
+                branch = Branch.objects.filter(tenant=tenant, pk=params["branch"]).first()
+                if branch is None:
+                    raise shift_report.ReportError("Branch not found")
+            report = shift_report.build_report(
+                tenant=tenant, date_from=date_from, date_to=date_to, user=user, branch=branch
+            )
+        except (shift_report.ReportError, DjangoValidationError) as exc:  # bad dates / UUIDs
+            message = exc.messages[0] if isinstance(exc, DjangoValidationError) else str(exc)
+            return Response(
+                error_envelope(code="validation_error", message=message, request_id=rid),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not export:
+            return Response(envelope(data=report, request_id=rid))
+        body = shift_report.daily_csv(report) if export == "daily" else shift_report.summary_csv(report)
+        response = HttpResponse(body, content_type="text/csv; charset=utf-8")
+        filename = shift_report.csv_filename(report, export)
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response

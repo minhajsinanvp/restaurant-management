@@ -11,6 +11,8 @@ urlpatterns = [
     # Liveness (no DB) and readiness (DB + Redis + migrations): docs/v2/types/api-envelope.md
     path("health/", health, name="health"),
     path("health/ready/", health_ready, name="health-ready"),
+    # Superadmin biometric devices / profiles (biometric.md § Ops) — before the generic api/v1/.
+    path("api/v1/ops/biometric/", include("apps.biometric.ops_urls")),
     path("api/v1/", include("apps.core.urls")),
     path("api/v1/catalog/", include("apps.catalog.urls")),
     path("api/v1/inventory/", include("apps.inventory.urls")),

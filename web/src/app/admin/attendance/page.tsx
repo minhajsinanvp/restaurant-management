@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
@@ -24,10 +25,13 @@ import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import {
   commandQueuedMessage,
+  consentSentence,
+  consentToast,
   deviceName,
   deviceUserHints,
   errorText,
   getRules,
+  isConsentRequired,
   isDeviceIdTaken,
   isFeatureDisabled,
   linkedMessage,
@@ -43,6 +47,7 @@ import {
   type AttendanceRules,
   type AttendanceStaff,
   type DeviceUser,
+  type StaffDeviceIdBody,
 } from "@/lib/attendance";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 import { useOnline } from "@/lib/ui/useOnline";
@@ -266,20 +271,32 @@ export default function AttendanceDevicesPage() {
   }
 
   const saveDeviceId = useCallback(
-    async (member: AttendanceStaff, deviceUserId: string): Promise<SaveDeviceIdResult> => {
+    async (member: AttendanceStaff, body: StaffDeviceIdBody): Promise<SaveDeviceIdResult> => {
+      const deviceUserId = body.device_user_id;
       try {
-        const res = await setStaffDeviceId(member.id, deviceUserId);
+        const res = await setStaffDeviceId(member.id, deviceUserId, body.consent);
         setStaff((prev) => prev?.map((s) => (s.id === member.id ? res.staff : s)) ?? prev);
-        showToast(
-          deviceUserId
-            ? linkedMessage(res.staff.username || member.username, deviceUserId, res.replayed)
-            : `Device ID removed for ${member.username}.`,
-        );
+        const name = res.staff.username || member.username;
+        const idChanged = deviceUserId !== member.device_user_id;
+        const consentNote = consentToast(name, body);
+        const idNote = !idChanged
+          ? null
+          : deviceUserId
+            ? linkedMessage(name, deviceUserId, res.replayed)
+            : `Device ID removed for ${member.username}.`;
+        showToast([idNote, consentNote].filter(Boolean).join(" ") || `${name} saved.`);
         if (res.replayed > 0) setPunchesKey((k) => k + 1);
         return { ok: true };
       } catch (err) {
         if (isDeviceIdTaken(err)) {
           return { ok: false, error: errorText(err, "That device ID is already used by another staff member.") };
+        }
+        if (isConsentRequired(err)) {
+          return {
+            ok: false,
+            consentRequired: true,
+            error: errorText(err, "Tick that the staff member agreed to use their fingerprint."),
+          };
         }
         if (isFeatureDisabled(err)) loadErrorText(err, "");
         return { ok: false, error: errorText(err, "Could not save the device ID") };
@@ -288,9 +305,25 @@ export default function AttendanceDevicesPage() {
     [loadErrorText, showToast],
   );
 
+  const recordConsent = useCallback(
+    async (member: AttendanceStaff): Promise<SaveDeviceIdResult | null> => {
+      const ok = await confirm({
+        title: `Record consent for ${member.username}?`,
+        body: consentSentence(member.username),
+        confirmLabel: "Record consent",
+      });
+      if (!ok) return null;
+      return saveDeviceId(member, { device_user_id: member.device_user_id, consent: true });
+    },
+    [confirm, saveDeviceId],
+  );
+
   const linkToStaff = useCallback(
-    async (member: AttendanceStaff, deviceUserId: string): Promise<boolean> => {
-      const res = await saveDeviceId(member, deviceUserId);
+    async (member: AttendanceStaff, deviceUserId: string, consent: boolean): Promise<boolean> => {
+      const res = await saveDeviceId(
+        member,
+        consent ? { device_user_id: deviceUserId, consent: true } : { device_user_id: deviceUserId },
+      );
       if (!res.ok) {
         showToast(res.error, "error");
         return false;
@@ -351,6 +384,11 @@ export default function AttendanceDevicesPage() {
         </p>
       ) : null}
 
+      <p className="att-report-link">
+        <Link href="/admin/shifts?tab=report">See attendance report &rarr;</Link>
+        <span className="muted">Days and hours per staff member, with CSV for salary.</span>
+      </p>
+
       <DevicesPanel
         devices={devices}
         error={devicesError}
@@ -371,6 +409,7 @@ export default function AttendanceDevicesPage() {
         hints={hints}
         canWrite={canWrite}
         onSave={saveDeviceId}
+        onRecordConsent={recordConsent}
       />
 
       <PunchesPanel

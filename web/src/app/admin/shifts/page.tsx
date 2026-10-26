@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminTabs } from "@/components/admin/AdminTabs";
+import { AttendanceReportPanel } from "@/components/admin/AttendanceReportPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime, todayYmd } from "@/lib/datetime";
@@ -41,9 +43,18 @@ function formatDuration(sec: number | null) {
   return `${m}m`;
 }
 
+/** "Today" (who is on duty + closed today) or the attendance report (staff-shifts.md). */
+type ShiftsTab = "today" | "report";
+
+/** Deep link: `/admin/shifts?tab=report` (from Admin → Attendance devices). */
+function tabFromSearch(search: string): ShiftsTab {
+  return new URLSearchParams(search).get("tab") === "report" ? "report" : "today";
+}
+
 export default function ShiftsPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const [tab, setTab] = useState<ShiftsTab>("today");
   const [openRows, setOpenRows] = useState<StaffShift[]>([]);
   const [recent, setRecent] = useState<StaffShift[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -76,9 +87,53 @@ export default function ShiftsPage() {
     void load();
   }, [load, router, session.ready, session.token]);
 
+  useEffect(() => {
+    setTab(tabFromSearch(window.location.search));
+  }, []);
+
+  function pickTab(next: ShiftsTab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "report") url.searchParams.set("tab", "report");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
   return (
     <>
+      <AdminTabs<ShiftsTab>
+        label="Staff shifts"
+        value={tab}
+        onChange={pickTab}
+        tabs={[
+          { id: "today", label: "Today" },
+          { id: "report", label: "Attendance report" },
+        ]}
+      />
 
+      <div role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
+        {tab === "report" ? (
+          <AttendanceReportPanel enabled={session.ready && !!session.token} />
+        ) : (
+          <TodayShifts openRows={openRows} recent={recent} error={error} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The "Today" tab: who is on duty now and the shifts closed today. */
+function TodayShifts({
+  openRows,
+  recent,
+  error,
+}: {
+  openRows: StaffShift[];
+  recent: StaffShift[];
+  error: string | null;
+}) {
+  return (
+    <>
       <p className="muted">Who is on duty now · closed shifts today.</p>
       {error ? <div className="error">{error}</div> : null}
 
