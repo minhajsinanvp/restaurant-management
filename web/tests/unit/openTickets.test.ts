@@ -1,4 +1,4 @@
-// Open orders button (Quick bill + Floor top bars) and the name menu
+// Open orders (the top bar tab and /pos/open) and the name menu
 // (docs/v2/types/quick-bill.md § Open orders screen, § Open tickets and the name menu).
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,6 @@ vi.mock("@/lib/surfaceHandoff", () => ({
   openAdminFromPos: (...args: unknown[]) => openAdminFromPos(...args),
 }));
 
-import { OpenOrdersButton } from "@/components/pos/OpenOrdersButton";
 import { StaffMenu } from "@/components/pos/StaffMenu";
 import {
   isOpenOrderLate,
@@ -126,32 +125,6 @@ describe("open orders count (the top-bar button)", () => {
     // Opened directly (no ?from): the device's POS home.
     expect(openOrdersBack(null, "/pos/counter")).toEqual({ href: "/pos/counter", label: "Back to Quick bill" });
     expect(openOrdersBack("elsewhere", "/pos/floor")).toEqual({ href: "/pos/floor", label: "Back to floor" });
-  });
-});
-
-describe("Open orders button", () => {
-  it("is hidden when nothing is open", () => {
-    mounted = mount(OpenOrdersButton, { count: 0, late: 0, from: "counter" });
-    expect(mounted.container.innerHTML).toBe("");
-  });
-
-  it("shows the count in gold, links to the screen", () => {
-    mounted = mount(OpenOrdersButton, { count: 3, late: 0, from: "floor" });
-    const link = mounted.container.querySelector("a")!;
-    expect(link.textContent).toBe("Open orders 3");
-    expect(link.getAttribute("href")).toBe("/pos/open?from=floor");
-    expect(link.className).toContain("open-orders-btn");
-    expect(link.className).not.toContain("has-late");
-    expect(link.getAttribute("aria-label")).toBe("Open orders: 3");
-  });
-
-  it("turns red with '· N late'", () => {
-    mounted = mount(OpenOrdersButton, { count: 2, late: 1, from: "counter" });
-    const link = mounted.container.querySelector("a")!;
-    expect(link.textContent).toContain("· 1 late");
-    expect(link.className).toContain("has-late");
-    expect(link.getAttribute("aria-label")).toBe("Open orders: 2, 1 late");
-    expect(link.getAttribute("href")).toBe("/pos/open?from=counter");
   });
 });
 

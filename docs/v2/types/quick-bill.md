@@ -142,9 +142,9 @@ bill print are the same as the separate calls. A void bill → 409 (`conflict_re
 ## POS: `/pos/counter`
 
 **Opening.** `/pos` and login go to `/pos/counter` when this device last used it, else when
-Tables (`tables.floor`) is off and the role can bill; otherwise Floor. Floor's top bar has
-**Quick bill**; Quick bill has **Floor** (not in a shop without tables) and, in every shop,
-**Open orders N** (§ Open orders screen). The last choice is kept per device
+Tables (`tables.floor`) is off and the role can bill; otherwise Floor. Every POS screen has the
+same top bar (§ Top bar and bill strip): **Billing** (this screen), **Floor**, **Open orders N**,
+**Bills**, **Day**. The last of Billing / Floor tapped is kept per device
 (`localStorage meelmate.pos.home` = `counter` | `floor`). A role that can't bill is sent to Floor.
 
 **Layout.** Category chips with full names · search · menu | cart, full screen width. The
@@ -717,10 +717,11 @@ this shop) and 409 `already_billed`.
   bill" (never queued: the total has to be the server's).
 - Entry: **Open orders N** in Quick bill's top bar (every shop; it replaces the counter shop's
   **Open tickets ▾** drop-down) and in the Floor's top bar. Hidden when N is 0; "· N late" in
-  red like before. Back → the page it came from.
+  red like before. Back → the page it came from. (2026-10-28: now the **Open orders** tab of the
+  one top bar, on every screen — § Top bar and bill strip.)
 
 Built 2026-10-25 (web), details:
-- **Button** (`OpenOrdersButton`): a link to `/pos/open?from=counter|floor`, gold like the old
+- **Button** (`OpenOrdersButton`, removed 2026-10-28 for the top bar's tab): a link to `/pos/open?from=counter|floor`, gold like the old
   drop-down, red with "· N late". N is counted on the device from `GET /orders/?active=1`
   (`openOrdersCount` in `lib/pos/openTickets.ts`, the same rule as the endpoint): Floor uses the
   orders it already polls; Quick bill polls it every 8 s in every shop (billing roles). The
@@ -742,6 +743,57 @@ Built 2026-10-25 (web), details:
   the screen refreshes again at once. A non-billing role sees a one-line hint instead of buttons.
   Offline with no list yet → "You're offline"; a failed refresh keeps the last list with "Can't
   reach MeelMate — showing the last list".
+
+## Top bar and bill strip (2026-10-28)
+
+Asked 2026-10-28 (design B of the canvas https://claude.ai/artifact/Bk51LxgcdCqHRSV4qowhoL, with
+small photo tiles): "some menu click, header gone — I want the header always", and Floor + Quick
+bill on one screen. Cause: every POS page drew its own `<header className="topbar">` with its own
+buttons (Bills and Day had only "Back to floor"), and the bar scrolled away with the page.
+
+**Top bar** (`components/pos/PosTopBar.tsx`, every POS screen: Billing, ticket, Floor, Open
+orders, Bills, Day, Account, merged ticket):
+- Shop name (`/tenant/settings/` `name`, else the slug) and a second line the page sets ("Table
+  T4", "Bills"); then the tabs **Billing** (`/pos/counter`, roles that bill) · **Floor**
+  (`tables.floor`) · **Open orders N · M late** (always; count as before, hidden at 0) ·
+  **Bills** · **Day** (owner / manager / cashier and the plan module). The tab of the screen is lit;
+  a ticket counts as Billing for roles that bill, else Floor.
+- Then the page's own controls (Unpaid bills on Billing; branch picker, New takeaway, Refresh on
+  Floor; Refresh on Open orders), the printer pill, Full screen (icon), Shortcuts (?) where the page
+  has a list, and the name menu (Clock in / out, Admin, Account, Sign out — they left the Floor's
+  bar). Name-menu notes show in the bar when the page doesn't show them.
+- Pinned (`position: sticky`) from 861 px; phones keep it in the flow and the tabs scroll sideways.
+- Shop facts come from `lib/pos/posFrame.ts` (`/tenant/me/` + `/tenant/settings/`, once per
+  sign-in, 5 min, last answer kept on the device for offline reloads).
+
+**Bill strip** (`components/pos/BillStrip.tsx`, under the bar on Billing and the ticket):
+**Counter** (Quick bill) · **+ Takeaway** · the open takeaways (`#21`, else the order number) ·
+every table · **All tables** (→ Floor). Tap: Counter → Quick bill; a takeaway or busy table → its
+ticket; a free table → `POST /orders/ {table_id}` (queued offline like the Floor) → its ticket;
+reserved → Floor (bookings live there); blocked → off. + Takeaway on Billing switches the cart to
+Takeaway; elsewhere it opens Billing in Takeaway (roles that can't bill get a takeaway ticket, like
+the Floor). The chip of the bill on the right is ringed. Chips show **item count and age** ("3
+items", "25m", **LATE** at 30 min), not money: the order API has no running total, and a sum on the
+device could differ from the bill. Hidden in a shop without tables and with no open takeaway.
+
+**One poll** (`lib/pos/liveFloor.ts`): `GET /orders/?active=1` (+ `GET /tables/floor/` while a strip
+is shown) every 8 s while visible, shared by the bar and the strip and kept across pages; the Floor
+hands over the lists it loads itself. Quick bill no longer polls the open count on its own.
+
+**Leaving an open bill** (ticket): a tab, a strip chip or the name menu's Account asks first, like
+Back did (part-paid / printed / discard), and the tap goes through after the answer. The sheet's
+buttons now read **Leave bill open** / **Discard & leave**.
+
+**Tiles** (Billing photo cards and the ticket's menu): photo left (3.1 rem), name and price right,
+about 30 dishes on a 1366 × 768 screen instead of 12. Prices drop ".00" (`compactPriceText`); a
+range already says "sizes", so only **OPTIONS** is tagged (it wraps under the price when narrow).
+The badge for a dish in the bill and its ring are chili now.
+
+**Same menu on Billing and the ticket**: the ticket dropped its left category rail for Quick bill's
+category chips above the dishes, uses the same tile grid (`.quick-grid`), the same rows when most
+dishes have no photo (`prefersMenuList`, grouped under All), and the same bill column width. A tap
+on Counter or a table in the strip changes only the bill on the right; the menu stays in place.
+Quick bill alone keeps the ★ Top sellers chip.
 
 ## Out of this slice
 

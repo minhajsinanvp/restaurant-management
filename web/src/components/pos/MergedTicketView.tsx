@@ -1,11 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { mergedIntoId } from "@/lib/orderStatus";
-import { brand } from "@/lib/pos/brand";
 import { orderPlaceLabel } from "@/lib/pos/tableMoves";
 import type { Order } from "@/lib/pos/types";
 
@@ -22,22 +21,7 @@ export function MergedTicketView({ order, slug }: { order: Order; slug: string }
   return (
     <div className="app-shell">
       <OfflineBanner />
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>{brand.name}</strong>
-            <span>
-              {order.number} · {slug}
-            </span>
-          </div>
-        </div>
-        <div className="topbar-actions topbar-actions--ticket">
-          <Link className="btn btn-ghost" href="/pos/floor">
-            Back to floor
-          </Link>
-        </div>
-      </header>
+      <PosTopBar subtitle={`${order.number} · ${slug}`} />
       <main className="main">
         <section className="panel merged-notice" aria-labelledby="merged-notice-title">
           <h1 id="merged-notice-title">Merged into {targetNumber || "another ticket"}</h1>

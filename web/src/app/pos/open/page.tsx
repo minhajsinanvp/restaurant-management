@@ -1,19 +1,16 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { OpenOrderCard } from "@/components/pos/OpenOrderCard";
-import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { formatCurrency } from "@/lib/money";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   cardBilling,
@@ -35,7 +32,6 @@ import { loadPosHome, posHomePath, roleCanBill, type PosHome } from "@/lib/pos/q
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import { clearSession } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
-import { staffLabel } from "@/lib/staffLabel";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { isOnline, useOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
@@ -277,25 +273,11 @@ export default function OpenOrdersPage() {
   return (
     <div className="app-shell">
       <OfflineBanner />
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>Open orders</strong>
-            <span>{session.ready ? `${session.slug || "—"} · ${staffLabel(session.user)}` : "…"}</span>
-          </div>
-        </div>
-        <div className="topbar-actions">
-          <PrinterStatusPill />
-          <button type="button" className="btn btn-ghost hide-docked" onClick={() => void refresh()}>
-            Refresh
-          </button>
-          <Link className="btn btn-ghost hide-docked" href={back.href}>
-            {back.label}
-          </Link>
-          <FullscreenButton />
-        </div>
-      </header>
+      <PosTopBar>
+        <button type="button" className="btn btn-ghost hide-docked" onClick={() => void refresh()}>
+          Refresh
+        </button>
+      </PosTopBar>
 
       <main className="main main--open">
         <div className="open-orders__head">

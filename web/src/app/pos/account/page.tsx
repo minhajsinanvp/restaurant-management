@@ -1,22 +1,15 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ManagerPinSettings } from "@/components/ManagerPinSettings";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import { formatDateTime } from "@/lib/datetime";
-import { staffLabel } from "@/lib/staffLabel";
 import { getSession, setSession } from "@/lib/pos/session";
 import { usePosSession } from "@/lib/pos/usePosSession";
-import {
-  canUseAdminSurface,
-  openAdminFromPos,
-} from "@/lib/surfaceHandoff";
 
 type PasswordResult = {
   token: string;
@@ -145,41 +138,7 @@ export default function AccountPage() {
   return (
     <div className="app-shell">
       <OfflineBanner />
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>{brand.name}</strong>
-            <span>
-              Account · {session.ready ? staffLabel(session.user) : "…"}
-            </span>
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          {session.ready && canUseAdminSurface(session.user?.role) ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                const s = getSession();
-                if (!s.slug || !s.token || !s.user) return;
-                openAdminFromPos({
-                  slug: s.slug,
-                  token: s.token,
-                  user: s.user,
-                  branchId: s.branchId,
-                });
-              }}
-              title="Open Admin in a new tab"
-            >
-              Admin
-            </button>
-          ) : null}
-          <Link className="btn btn-ghost" href="/pos/floor">
-            Back to floor
-          </Link>
-        </div>
-      </header>
+      <PosTopBar subtitle="Account" />
       <main className="main" style={{ display: "grid", gap: "1rem" }}>
         <section className="panel" style={{ maxWidth: 420 }}>
           <h1>Shift</h1>

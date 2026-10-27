@@ -2,13 +2,13 @@
 
 import "@/styles/day-close.css";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { DayReportView } from "@/components/dayclose/DayReportView";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { CASH_REASONS } from "@/components/pos/ReasonSheet";
 import { formatBusinessDate, formatDateTime } from "@/lib/datetime";
 import {
@@ -23,11 +23,9 @@ import {
 import { OpenDrawerButton } from "@/components/pos/OpenDrawerButton";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import { pageModuleOffMessage, usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isProvisionalNumber } from "@/lib/receipt";
-import { staffLabel } from "@/lib/staffLabel";
 
 type Step = "idle" | "count" | "done";
 
@@ -231,20 +229,7 @@ export default function PosDayPage() {
   return (
     <div className="app-shell">
       <OfflineBanner />
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>{brand.name}</strong>
-            <span>
-              Day · {branchName || "…"} · {session.ready ? staffLabel(session.user) : "…"}
-            </span>
-          </div>
-        </div>
-        <Link className="btn btn-ghost" href="/pos/floor">
-          Back to floor
-        </Link>
-      </header>
+      <PosTopBar subtitle={`Day · ${branchName || "…"}`} />
 
       <main className="main" style={{ display: "grid", gap: "1rem", alignContent: "start" }}>
         {error ? (

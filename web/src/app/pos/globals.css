@@ -178,7 +178,6 @@ button {
 .qty-chip:focus-visible,
 .menu-tile:focus-visible,
 .table-tile:focus-visible,
-.cat-rail__item:focus-visible,
 .ticket-line-check:focus-within,
 .ticket-search input:focus-visible,
 .pricing-row select:focus-visible,
@@ -445,95 +444,13 @@ button {
   overflow-x: clip;
 }
 
+/* Menu | bill with Quick bill's column sizes, so Counter ↔ a table keeps the menu in place. */
 .ticket-layout--browse {
-  grid-template-columns: 5.25rem minmax(0, 1fr) minmax(17rem, 22rem);
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, clamp(25rem, 24vw, 32rem));
   align-items: start;
   gap: 0.75rem;
   width: 100%;
   max-width: 100%;
-}
-
-.cat-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  max-height: calc(100dvh - 5.5rem);
-  overflow: auto;
-  padding: 0.15rem 0;
-  position: sticky;
-  top: 0.5rem;
-  min-width: 0;
-  z-index: 1;
-}
-
-.cat-rail__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.45rem 0.25rem;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: rgba(243, 236, 218, 0.08);
-  color: var(--paper);
-  min-height: 4.4rem;
-  width: 100%;
-}
-
-.cat-rail__item:hover:not(:disabled) {
-  background: rgba(243, 236, 218, 0.14);
-}
-
-.cat-rail__item.is-active {
-  background: var(--paper);
-  color: var(--ink);
-  border-color: var(--mint);
-  box-shadow: inset 3px 0 0 var(--mint);
-}
-
-.cat-rail__item:disabled {
-  opacity: 0.45;
-}
-
-.cat-rail__thumb {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 4px;
-  object-fit: cover;
-  flex-shrink: 0;
-  max-width: 100%;
-}
-
-.cat-rail__thumb--all,
-.cat-rail__thumb--fallback {
-  display: grid;
-  place-items: center;
-  background: rgba(61, 154, 132, 0.35);
-  color: var(--paper);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.cat-rail__item.is-active .cat-rail__thumb--all,
-.cat-rail__item.is-active .cat-rail__thumb--fallback {
-  background: var(--mint);
-  color: #fff;
-}
-
-.cat-rail__label {
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  text-align: center;
-  line-height: 1.15;
-  max-width: 100%;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 .ticket-browse {
@@ -748,12 +665,6 @@ button {
   border: 0;
 }
 
-@media (max-width: 1200px) {
-  .ticket-layout--browse {
-    grid-template-columns: 5rem minmax(0, 1fr) minmax(16rem, 20rem);
-  }
-}
-
 /* Landscape / desktop: the ticket fits the screen. Topbar and notices take what they need,
    the three columns fill the rest and scroll on their own, and the ticket's action row stays
    pinned to the bottom — Send / Bill never need a page scroll. (≤ 860px uses .pos-dock.) */
@@ -781,7 +692,6 @@ button {
   }
 
   /* relative, not static: keeps .sr-only children inside each column's scroll box. */
-  .ticket-layout--browse > .cat-rail,
   .ticket-layout--browse > .ticket-browse,
   .ticket-layout--browse > .ticket-check {
     position: relative;
@@ -790,7 +700,9 @@ button {
     max-height: none;
   }
 
-  .ticket-browse .menu-grid {
+  .ticket-browse .menu-grid,
+  .ticket-browse .quick-list {
+    flex: 1 1 0;
     min-height: 0;
     max-height: none;
   }
@@ -836,25 +748,6 @@ button {
 
   .ticket-layout--browse {
     grid-template-columns: 1fr;
-  }
-
-  .cat-rail {
-    flex-direction: row;
-    max-height: none;
-    overflow-x: auto;
-    position: static;
-    padding-bottom: 0.25rem;
-  }
-
-  .cat-rail__item {
-    width: auto;
-    min-width: 4.6rem;
-    max-width: 6.5rem;
-    flex: 0 0 auto;
-  }
-
-  .cat-rail__item.is-active {
-    box-shadow: inset 0 -3px 0 var(--mint);
   }
 
   .ticket-browse {
@@ -3610,34 +3503,6 @@ button {
   opacity: 0.7;
 }
 
-/* Open orders N (Quick bill and Floor top bars → /pos/open): Unpaid's look in gold — orders
-   not billed yet, not money owed (quick-bill.md § Open orders screen). Late keeps Unpaid's red. */
-.btn.open-orders-btn {
-  gap: 0.45rem;
-  white-space: nowrap;
-  border-color: rgba(226, 190, 110, 0.85);
-  background: rgba(184, 137, 42, 0.22);
-}
-
-.btn.open-orders-btn:hover {
-  background: rgba(184, 137, 42, 0.34);
-}
-
-.btn.open-orders-btn.has-late {
-  border-color: #f08a55;
-  background: rgba(196, 75, 22, 0.42);
-}
-
-.unpaid-strip__count.open-orders-btn__count {
-  background: var(--reserved);
-}
-
-@media (max-width: 480px) {
-  .topbar-actions > .open-orders-btn {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-}
 
 /* ---- Open orders screen (/pos/open, quick-bill.md § Open orders screen) ---- */
 .main--open {
@@ -4725,5 +4590,502 @@ a.qr-more__item {
     position: static;
     order: -1;
     flex-shrink: 0;
+  }
+}
+
+/* ---- One POS top bar (quick-bill.md § Top bar): same tabs on every screen ---- */
+.pos-topbar {
+  flex-shrink: 0;
+  gap: 0.75rem;
+  padding: 0.5rem 0.85rem;
+  background: #191c15;
+}
+
+.pos-topbar .brand-lockup {
+  flex-shrink: 0;
+  min-width: 0;
+  gap: 0.6rem;
+}
+
+.pos-topbar .brand-lockup img {
+  width: 32px;
+  height: 32px;
+}
+
+.pos-topbar .brand-lockup strong {
+  display: block;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.1rem;
+}
+
+.pos-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(243, 236, 218, 0.07);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pos-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pos-tab {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0 0.95rem;
+  border-radius: 9px;
+  color: var(--paper);
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.pos-tab:hover {
+  background: rgba(243, 236, 218, 0.1);
+}
+
+.pos-tab.is-active {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.pos-tab:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.pos-tab__count {
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--reserved);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-tab__late {
+  color: #f08a5b;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.pos-tab.is-active .pos-tab__late {
+  color: var(--chili-deep);
+}
+
+.pos-topbar__actions {
+  margin-left: auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.btn.pos-icon-btn {
+  width: var(--tap);
+  min-width: var(--tap);
+  padding: 0;
+  border-radius: 10px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.pos-topbar .staff-menu__btn {
+  border-radius: 999px;
+}
+
+.pos-topbar__flash {
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(61, 154, 132, 0.2);
+  color: #a8e6d2;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pos-topbar__flash.is-error {
+  background: rgba(196, 75, 22, 0.25);
+  color: #ffc7a8;
+}
+
+.pos-branch {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+/* Ticket: bar + strip sit in a click-guard wrapper that must not change the layout. */
+.pos-frame {
+  display: contents;
+}
+
+/* Landscape / desktop: the bar never scrolls away (Floor, Bills, Day, Open orders scroll under it;
+   Billing and the ticket already fit the screen). Phones keep it in the flow for the room. */
+@media (min-width: 861px) {
+  .pos-topbar {
+    position: sticky;
+    top: 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .pos-topbar .brand-lockup > div {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .pos-topbar {
+    flex-wrap: wrap;
+  }
+
+  .pos-tabs {
+    order: 3;
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .pos-topbar .topbar-actions {
+    width: auto;
+    display: flex;
+    margin-left: auto;
+  }
+
+  .pos-topbar .staff-menu > .btn {
+    width: auto;
+  }
+
+  .pos-topbar .staff-menu__pop {
+    left: auto;
+    right: 0;
+  }
+}
+
+/* ---- Bill strip (quick-bill.md § Bill strip): Counter · takeaways · tables above the menu ---- */
+.bill-strip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+  padding: 0.6rem 0.85rem 0;
+  min-width: 0;
+}
+
+.bill-strip__row {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0.45rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding: 3px 3px 4px;
+}
+
+.bill-strip__rule {
+  flex-shrink: 0;
+  width: 1px;
+  margin: 0.35rem 0.15rem;
+  background: rgba(243, 236, 218, 0.18);
+}
+
+.bill-chip {
+  flex-shrink: 0;
+  min-width: 5.1rem;
+  min-height: 3.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 0.1rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid rgba(243, 236, 218, 0.22);
+  border-radius: 10px;
+  background: rgba(243, 236, 218, 0.06);
+  color: var(--paper);
+  text-align: left;
+  font: inherit;
+  touch-action: manipulation;
+}
+
+.bill-chip:hover:not(:disabled) {
+  background: rgba(243, 236, 218, 0.12);
+}
+
+.bill-chip:focus-visible,
+.bill-strip__all:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 2px;
+}
+
+.bill-chip__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.bill-chip__code {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.bill-chip__age {
+  font-size: 0.75rem;
+  font-weight: 700;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.bill-chip__late {
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: #f08a5b;
+  color: var(--ink);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.bill-chip__sub {
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: rgba(243, 236, 218, 0.75);
+}
+
+.bill-chip--counter {
+  min-width: 6.5rem;
+  border-color: rgba(243, 236, 218, 0.35);
+}
+
+.bill-chip--new {
+  border-style: dashed;
+  border-color: rgba(243, 236, 218, 0.45);
+  background: transparent;
+}
+
+.bill-chip[data-kind="free"] {
+  border-color: rgba(92, 192, 166, 0.6);
+  background: rgba(61, 154, 132, 0.1);
+}
+
+.bill-chip[data-kind="free"] .bill-chip__sub {
+  color: #8fdcc6;
+}
+
+.bill-chip[data-kind="busy"] {
+  border-color: var(--chili);
+  background: #3d1e10;
+}
+
+.bill-chip[data-kind="busy"] .bill-chip__sub {
+  color: #f6c3a8;
+}
+
+.bill-chip.is-late .bill-chip__age {
+  color: #f08a5b;
+  opacity: 1;
+}
+
+.bill-chip[data-kind="reserved"] {
+  border-style: dashed;
+  border-color: #d9ab4a;
+  background: rgba(184, 137, 42, 0.12);
+}
+
+.bill-chip[data-kind="reserved"] .bill-chip__sub {
+  color: #e8c477;
+}
+
+.bill-chip[data-kind="blocked"] {
+  color: rgba(243, 236, 218, 0.62);
+  cursor: not-allowed;
+}
+
+.bill-chip.is-active {
+  box-shadow: 0 0 0 3px var(--paper);
+}
+
+.bill-strip__all {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 3px 0 4px;
+  padding: 0 0.85rem;
+  border: 1px solid rgba(243, 236, 218, 0.28);
+  border-radius: 10px;
+  background: #1a1d16;
+  color: var(--paper);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bill-strip__all:hover {
+  background: rgba(243, 236, 218, 0.1);
+}
+
+/* The menu and bill below the strip keep the same gutter. */
+.bill-strip + .main--quick,
+.bill-strip + .main--ticket {
+  padding-top: 0.6rem;
+}
+
+@media (max-width: 860px) {
+  .bill-strip {
+    padding: 0.5rem 0.75rem 0;
+  }
+
+  .bill-strip__all {
+    padding: 0 0.6rem;
+  }
+}
+
+/* ---- Small photo tiles (Billing and the ticket): photo left, name and price right, so a
+   counter screen shows about 30 dishes instead of 12. ---- */
+.quick-grid {
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  grid-auto-rows: minmax(4.4rem, auto);
+  gap: 0.5rem;
+}
+
+.menu-grid .menu-tile,
+.quick-grid .menu-tile {
+  position: relative;
+  min-height: 4.4rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 0.65rem;
+  row-gap: 0.1rem;
+  align-content: center;
+  align-items: center;
+  padding: 0.5rem 1.6rem 0.5rem 0.5rem;
+  border-radius: 10px;
+}
+
+.menu-grid .menu-tile__img,
+.quick-grid .menu-tile__img {
+  order: 0;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  flex: none;
+  width: 3.1rem;
+  height: 3.1rem;
+  min-height: 0;
+  border-radius: 8px;
+  object-fit: cover;
+  align-self: center;
+}
+
+.menu-grid .menu-tile__name,
+.quick-grid .menu-tile__name {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  -webkit-line-clamp: 2;
+}
+
+/* Price, then "Options" beside it or on its own line when the tile is narrow. */
+.menu-grid .menu-tile__meta,
+.quick-grid .menu-tile__meta {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  font-size: 0.85rem;
+  white-space: normal;
+  overflow: visible;
+}
+
+/* No photo: the text takes the whole tile. */
+.menu-grid .menu-tile:not(:has(.menu-tile__img)),
+.quick-grid .menu-tile:not(:has(.menu-tile__img)) {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 0.75rem;
+}
+
+.menu-grid .menu-tile:not(:has(.menu-tile__img)) .menu-tile__name,
+.menu-grid .menu-tile:not(:has(.menu-tile__img)) .menu-tile__meta,
+.quick-grid .menu-tile:not(:has(.menu-tile__img)) .menu-tile__name,
+.quick-grid .menu-tile:not(:has(.menu-tile__img)) .menu-tile__meta {
+  grid-column: 1;
+}
+
+.menu-tile.is-in-cart {
+  border-color: var(--chili);
+  box-shadow: inset 0 0 0 1px var(--chili);
+}
+
+.quick-tile__badge {
+  top: 0.35rem;
+  right: 0.35rem;
+  background: var(--chili);
+}
+
+.menu-tile__tag {
+  display: inline-block;
+  white-space: nowrap;
+  margin-left: 0.35rem;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: #e7f1ec;
+  color: var(--mint);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: 0.1em;
+}
+
+@media (max-width: 860px) {
+  .quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .quick-grid .menu-tile {
+    display: grid;
+    padding-right: 0.5rem;
+  }
+
+  .quick-grid .menu-tile__img {
+    display: block;
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .quick-grid .menu-tile__meta {
+    max-width: none;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .quick-grid .quick-tile__badge {
+    position: absolute;
+    order: 0;
   }
 }

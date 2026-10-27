@@ -13,6 +13,12 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
   await expect(page).toHaveURL(/\/pos\/floor/);
   await expect(page.getByRole("heading", { name: /floor/i })).toBeVisible();
 
+  // The tables arrive after the heading: wait for them before choosing.
+  await page
+    .getByRole("button", { name: /seats? (free|occupied|reserved|blocked|pending)$/i })
+    .first()
+    .waitFor({ timeout: 15_000 })
+    .catch(() => {});
   // Prefer a free dine-in table; fall back to a takeaway so a busy demo floor can't block us.
   const freeTable = page.getByRole("button", { name: /seats? free$/i }).first();
   if (await freeTable.isVisible().catch(() => false)) {
@@ -28,10 +34,10 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
   const orderNumber = ((await heading.textContent()) || "").trim();
 
   // Single-size menu item (no size picker, no modifier groups — a required group would keep
-  // Add disabled), e.g. "Tender coconut ₹50.00 · One".
+  // Add disabled), e.g. "Tender coconut ₹50 · One" (whole prices drop ".00" on the tiles).
   const item = main
-    .getByRole("button", { name: /\d+\.\d{2} · / })
-    .filter({ hasNotText: /pick size|options/i })
+    .getByRole("button", { name: /\d(?:\.\d{2})? · / })
+    .filter({ hasNotText: /options/i })
     .first();
   await item.click();
   const addDialog = page.getByRole("dialog");

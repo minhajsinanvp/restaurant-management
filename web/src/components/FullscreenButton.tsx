@@ -4,14 +4,29 @@ import { useFullscreen } from "@/lib/ui/useFullscreen";
 
 /**
  * Top-bar **Full screen** / **Exit full screen** toggle for the POS and KDS (pwa.md § Full
- * screen). Renders nothing where the browser can't go full screen (iPhone Safari).
+ * screen). Renders nothing where the browser can't go full screen (iPhone Safari). `iconOnly`
+ * (the POS top bar) keeps the words for screen readers and the tooltip.
  */
-export function FullscreenButton({ className = "btn btn-ghost" }: { className?: string }) {
+export function FullscreenButton({
+  className = "btn btn-ghost",
+  iconOnly = false,
+}: {
+  className?: string;
+  iconOnly?: boolean;
+}) {
   const { supported, active, toggle } = useFullscreen();
   if (!supported) return null;
+  const label = active ? "Exit full screen" : "Full screen";
+  if (iconOnly) {
+    return (
+      <button type="button" className={className} onClick={toggle} aria-label={label} title={label}>
+        <FullscreenIcon exit={active} />
+      </button>
+    );
+  }
   return (
     <button type="button" className={className} onClick={toggle}>
-      <FullscreenIcon exit={active} /> {active ? "Exit full screen" : "Full screen"}
+      <FullscreenIcon exit={active} /> {label}
     </button>
   );
 }

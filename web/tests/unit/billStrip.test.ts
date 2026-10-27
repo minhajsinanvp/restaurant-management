@@ -1,0 +1,216 @@
+// Billing screen's bill strip (docs/v2/types/quick-bill.md § Bill strip).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { shortAge, stripTables, stripTakeaways } from "@/lib/pos/billStrip";
+import type { LiveFloor } from "@/lib/pos/liveFloor";
+import type { FloorRow, Order, OrderLine } from "@/lib/pos/types";
+
+const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+let live: LiveFloor | null = null;
+const refreshLiveFloor = vi.fn(async () => {});
+vi.mock("@/lib/pos/liveFloor", () => ({
+  useLiveFloor: () => live,
+  refreshLiveFloor: (...args: unknown[]) => refreshLiveFloor(...(args as [])),
+}));
+let frame: { features: string[] | null; shopName: string | null; waitersCanBill: boolean } | null = null;
+vi.mock("@/lib/pos/posFrame", () => ({ usePosFrame: () => frame }));
+let role = "cashier";
+vi.mock("@/lib/pos/usePosSession", () => ({
+  usePosSession: () => ({ ready: true, token: "t", slug: "democafe", user: { id: "u1", email: "u@x", role } }),
+}));
+const mutateOrQueue = vi.fn();
+vi.mock("@/lib/pos/offline/mutate", () => ({ mutateOrQueue: (...args: unknown[]) => mutateOrQueue(...args) }));
+vi.mock("@/lib/pos/offline/pendingTables", () => ({ getPendingTable: vi.fn(async () => null) }));
+
+import { BillStrip } from "@/components/pos/BillStrip";
+
+import { click, flush, mount, type Mounted } from "./renderHelpers";
+
+const NOW = Date.parse("2026-10-28T10:40:00Z");
+
+function line(id: string, extra: Partial<OrderLine> = {}): OrderLine {
+  return { id, name_snapshot: `Dish ${id}`, quantity: "1", unit_price: "50.00", status: "pending", invoice: null, ...extra };
+}
+
+function order(id: string, extra: Partial<Order> = {}): Order {
+  return {
+    id,
+    number: `ORD-${id}`,
+    status: "open",
+    table: null,
+    table_label: "Takeaway",
+    invoice: null,
+    lines: [line(`${id}a`)],
+    token_number: null,
+    token_label: "",
+    created_at: "2026-10-28T10:30:00Z",
+    ...extra,
+  };
+}
+
+function row(code: string, status: FloorRow["table"]["status"], extra: Partial<FloorRow> = {}): FloorRow {
+  return {
+    table: { id: `t-${code}`, code, name: code, display_name: code, capacity: 4, status },
+    current_order_id: null,
+    current_order_number: null,
+    ...extra,
+  };
+}
+
+describe("shortAge", () => {
+  it("reads like the chips: now, minutes, hours, days", () => {
+    expect(shortAge("2026-10-28T10:39:30Z", NOW)).toBe("now");
+    expect(shortAge("2026-10-28T10:28:00Z", NOW)).toBe("12m");
+    expect(shortAge("2026-10-28T09:35:00Z", NOW)).toBe("1h 5m");
+    expect(shortAge("2026-10-25T10:40:00Z", NOW)).toBe("3d");
+  });
+
+  it("is empty when the API sends no time", () => {
+    expect(shortAge(undefined, NOW)).toBe("");
+    expect(shortAge("not a date", NOW)).toBe("");
+  });
+});
+
+describe("stripTakeaways", () => {
+  it("keeps open takeaways only, tokens first in number order", () => {
+    const chips = stripTakeaways(
+      [
+        order("a", { token_number: 23, token_label: "Token 23" }),
+        order("b", { table: "t-T1", table_label: "T1" }),
+        order("c", { token_number: 21, token_label: "Token 21", lines: [line("c1", { quantity: "2" }), line("c2")] }),
+        order("d", { status: "billed", token_number: 22, token_label: "Token 22" }),
+      ],
+      NOW,
+    );
+    expect(chips.map((c) => c.code)).toEqual(["#21", "#23"]);
+    expect(chips[0]).toMatchObject({ orderId: "c", sub: "3 items", age: "10m", late: false });
+    expect(chips[0].label).toBe("Token 21, 3 items, open 10 minutes");
+  });
+
+  it("uses the order number when the shop has no tokens, and marks 30 min as late", () => {
+    const [chip] = stripTakeaways([order("e", { created_at: "2026-10-28T10:05:00Z" })], NOW);
+    expect(chip).toMatchObject({ code: "ORD-e", age: "35m", late: true });
+    expect(chip.label).toBe("Takeaway ORD-e, 1 item, open 35 minutes, late");
+  });
+});
+
+describe("stripTables", () => {
+  it("free, busy, joined, reserved, blocked and in-use tables", () => {
+    const orders = [order("o4", { table: "t-T4", table_label: "T4+T5", created_at: "2026-10-28T10:00:00Z" })];
+    const chips = stripTables(
+      [
+        row("T1", "free"),
+        row("T4", "occupied", { current_order_id: "o4", joined_with: ["T5"] }),
+        row("T5", "occupied", { current_order_id: "o4", is_linked: true, joined_with: ["T4"] }),
+        row("T3", "reserved"),
+        row("T9", "blocked"),
+        row("T8", "occupied"),
+      ],
+      orders,
+      NOW,
+    );
+    expect(chips.map((c) => [c.code, c.kind, c.sub, c.age, c.late])).toEqual([
+      ["T1", "free", "Free · 4", "", false],
+      ["T4", "busy", "1 item", "40m", true],
+      ["T5", "busy", "With T4", "40m", true],
+      ["T3", "reserved", "Reserved", "", false],
+      ["T9", "blocked", "Blocked", "", false],
+      ["T8", "busy", "In use", "", false],
+    ]);
+    expect(chips[1].orderId).toBe("o4");
+    expect(chips[1].label).toBe("T4, 1 item, open 40 minutes, late");
+  });
+});
+
+describe("BillStrip", () => {
+  let mounted: Mounted | null = null;
+
+  beforeEach(() => {
+    router.push.mockReset();
+    mutateOrQueue.mockReset();
+    refreshLiveFloor.mockClear();
+    role = "cashier";
+    frame = { features: ["tables.floor"], shopName: "Demo", waitersCanBill: true };
+    live = {
+      key: "k",
+      at: NOW,
+      orders: [
+        order("o2", { table: "t-T2", table_label: "T2" }),
+        order("tk", { token_number: 21, token_label: "Token 21" }),
+      ],
+      floor: [row("T1", "free"), row("T2", "occupied", { current_order_id: "o2" }), row("T3", "reserved")],
+    };
+  });
+
+  afterEach(() => {
+    mounted?.unmount();
+    mounted = null;
+  });
+
+  function chips() {
+    return [...mounted!.container.querySelectorAll<HTMLElement>(".bill-chip")];
+  }
+
+  it("draws Counter, + Takeaway, the takeaways and the tables; marks the bill on the right", () => {
+    mounted = mount(BillStrip, { active: "o2", onError: () => {} });
+    expect(chips().map((c) => c.querySelector(".bill-chip__code")?.textContent)).toEqual([
+      "Counter",
+      "+ Takeaway",
+      "#21",
+      "T1",
+      "T2",
+      "T3",
+    ]);
+    const t2 = chips().find((c) => c.textContent?.startsWith("T2"))!;
+    expect(t2.getAttribute("aria-current")).toBe("true");
+    expect(mounted.container.querySelector("a.bill-strip__all")?.getAttribute("href")).toBe("/pos/floor");
+  });
+
+  it("a busy table or a token opens its ticket; reserved goes to the Floor", () => {
+    mounted = mount(BillStrip, { active: "counter", onError: () => {} });
+    click(chips().find((c) => c.textContent?.startsWith("T2"))!);
+    click(chips().find((c) => c.textContent?.startsWith("#21"))!);
+    click(chips().find((c) => c.textContent?.startsWith("T3"))!);
+    expect(router.push.mock.calls.map((c) => c[0])).toEqual(["/pos/ticket/o2", "/pos/ticket/tk", "/pos/floor"]);
+  });
+
+  it("a free table starts an order on it, then opens the ticket", async () => {
+    mutateOrQueue.mockResolvedValue({ data: { id: "new1" } });
+    mounted = mount(BillStrip, { active: "counter", onError: () => {} });
+    click(chips().find((c) => c.textContent?.startsWith("T1"))!);
+    await flush();
+    await flush();
+    expect(mutateOrQueue).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "/orders/", method: "POST", body: { table_id: "t-T1" }, table_id: "t-T1" }),
+    );
+    expect(router.push).toHaveBeenCalledWith("/pos/ticket/new1");
+    expect(refreshLiveFloor).toHaveBeenCalledWith(true);
+  });
+
+  it("+ Takeaway: Quick bill's own switch when given, else Quick bill in takeaway", () => {
+    const onTakeaway = vi.fn();
+    mounted = mount(BillStrip, { active: "counter", onTakeaway, onError: () => {} });
+    click(chips()[1]);
+    expect(onTakeaway).toHaveBeenCalledTimes(1);
+    mounted.unmount();
+    mounted = mount(BillStrip, { active: "o2", onError: () => {} });
+    click(chips()[1]);
+    expect(router.push).toHaveBeenCalledWith("/pos/counter?takeaway=1");
+  });
+
+  it("a waiter who can't bill gets no Counter chip", () => {
+    role = "waiter";
+    frame = { features: ["tables.floor"], shopName: "Demo", waitersCanBill: false };
+    mounted = mount(BillStrip, { active: "o2", onError: () => {} });
+    expect(chips()[0].textContent).toContain("+ Takeaway");
+  });
+
+  it("hides for a shop with no tables and no open takeaway", () => {
+    frame = { features: [], shopName: "Demo", waitersCanBill: true };
+    live = { key: "k", at: NOW, orders: [], floor: null };
+    mounted = mount(BillStrip, { active: "counter", onError: () => {} });
+    expect(mounted.container.innerHTML).toBe("");
+  });
+});

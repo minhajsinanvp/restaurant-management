@@ -1,0 +1,120 @@
+/**
+ * Billing screen's **bill strip** (quick-bill.md § Bill strip): Counter, the open takeaways and
+ * every table in one row above the menu, so a tap switches the bill on the right without going
+ * through the Floor. Built from `GET /orders/?active=1` and `GET /tables/floor/` (liveFloor.ts).
+ *
+ * Chips show item counts and how long the order has been open, not money: the order API has no
+ * running total (discounts, tax and add-ons are worked out on the bill), so a sum here could
+ * disagree with the bill the guest gets.
+ */
+import { isLateBill } from "./billAge";
+import { openTicketItems } from "./openTickets";
+import { shownToken } from "./tokens";
+import type { FloorRow, Order } from "./types";
+
+/** Statuses `GET /orders/?active=1` may still return that are not open any more. */
+const CLOSED = new Set(["billed", "cancelled", "merged"]);
+
+export type StripKind = "free" | "busy" | "reserved" | "blocked";
+
+export type StripTable = {
+  id: string;
+  code: string;
+  kind: StripKind;
+  /** The open order to show (also on a joined table); null when the table is free. */
+  orderId: string | null;
+  /** Second line: "Free · 4", "3 items", "With T4", "Reserved", "Blocked". */
+  sub: string;
+  /** "12m", "1h 5m"; "" when nothing is open. */
+  age: string;
+  late: boolean;
+  /** Screen-reader name: "T4, 3 items, open 25 minutes, late". */
+  label: string;
+};
+
+export type StripTakeaway = {
+  orderId: string;
+  /** "#21" when the shop uses tokens, else the order number. */
+  code: string;
+  sub: string;
+  age: string;
+  late: boolean;
+  label: string;
+};
+
+/** "now", "4m", "1h 5m", "3d" since `createdAt`; "" when unknown (older API). */
+export function shortAge(createdAt: string | null | undefined, now: number): string {
+  if (!createdAt) return "";
+  const ms = now - new Date(createdAt).getTime();
+  if (!Number.isFinite(ms)) return "";
+  if (ms < 60_000) return "now";
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `${min}m`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h ${min % 60}m`;
+  return `${Math.floor(min / (24 * 60))}d`;
+}
+
+function spokenAge(age: string): string {
+  if (!age) return "";
+  if (age === "now") return "just opened";
+  return `open ${age.replace(/(\d+)h/, "$1 hours").replace(/(\d+)m/, "$1 minutes").replace(/(\d+)d/, "$1 days")}`;
+}
+
+function late(order: Order | undefined, now: number): boolean {
+  return !!order?.created_at && isLateBill(order.created_at, now);
+}
+
+/** Takeaways still open (no table), oldest token first so the late ones lead. */
+export function stripTakeaways(orders: readonly Order[], now: number): StripTakeaway[] {
+  return orders
+    .filter((o) => !o.table && !CLOSED.has(o.status))
+    .sort((a, b) => {
+      const ta = shownToken(a);
+      const tb = shownToken(b);
+      if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+      return (a.created_at ?? "").localeCompare(b.created_at ?? "");
+    })
+    .map((o) => {
+      const token = shownToken(o);
+      const code = token === null ? o.number : `#${token}`;
+      const sub = openTicketItems(o);
+      const age = shortAge(o.created_at, now);
+      const isLate = late(o, now);
+      const label = [token === null ? `Takeaway ${o.number}` : `Token ${token}`, sub, spokenAge(age), isLate ? "late" : ""]
+        .filter(Boolean)
+        .join(", ");
+      return { orderId: o.id, code, sub, age, late: isLate, label };
+    });
+}
+
+/** Every table in floor order, with its open order's items and age. */
+export function stripTables(rows: readonly FloorRow[], orders: readonly Order[], now: number): StripTable[] {
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  return rows.map((row) => {
+    const t = row.table;
+    const order = row.current_order_id ? byId.get(row.current_order_id) : undefined;
+    let kind: StripKind;
+    let sub: string;
+    if (row.current_order_id) {
+      kind = "busy";
+      sub = row.is_linked && row.joined_with?.length ? `With ${row.joined_with[0]}` : order ? openTicketItems(order) : "Open";
+    } else if (t.status === "blocked") {
+      kind = "blocked";
+      sub = "Blocked";
+    } else if (t.status === "reserved") {
+      kind = "reserved";
+      sub = "Reserved";
+    } else if (t.status === "occupied") {
+      // Occupied without an order id (older API): still busy, nothing to open from here.
+      kind = "busy";
+      sub = "In use";
+    } else {
+      kind = "free";
+      sub = t.capacity ? `Free · ${t.capacity}` : "Free";
+    }
+    const age = kind === "busy" ? shortAge(order?.created_at, now) : "";
+    const isLate = kind === "busy" && late(order, now);
+    const label = [t.code, sub, spokenAge(age), isLate ? "late" : ""].filter(Boolean).join(", ");
+    return { id: t.id, code: t.code, kind, orderId: row.current_order_id, sub, age, late: isLate, label };
+  });
+}

@@ -1,26 +1,22 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
-import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
-import type { ModuleKey } from "@/lib/admin/planModules";
 import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
+import { BillStrip } from "@/components/pos/BillStrip";
 import { CashGiven } from "@/components/pos/CashGiven";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
-import { OpenOrdersButton } from "@/components/pos/OpenOrdersButton";
 import { PosThumb } from "@/components/pos/PosThumb";
-import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { QuickDiscountSheet } from "@/components/pos/QuickDiscountSheet";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { RemoveItemsSheet, type RemoveItemsResult } from "@/components/pos/RemoveItemsSheet";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { SplitPaySheet } from "@/components/pos/SplitPaySheet";
-import { StaffMenu } from "@/components/pos/StaffMenu";
 import { SettleSheet, UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import { lineModifierNames } from "@/lib/lineModifiers";
@@ -28,10 +24,8 @@ import { APPROVAL_HEADER, isApprovalCancelled, promptManagerApproval, withManage
 import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import { LINE_DISCOUNT_OFFLINE_MESSAGE } from "@/lib/pos/lineDiscounts";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
-import { NO_OPEN_ORDERS, openOrdersCount, type OpenOrdersCount } from "@/lib/pos/openTickets";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   addToCart,
@@ -49,7 +43,6 @@ import {
   searchMenu,
   quickAddNeedsSheet,
   roleCanBill,
-  savePosHome,
   splitLabel,
   QUICK_TAKEAWAY_LABEL,
   setCartQty,
@@ -72,7 +65,6 @@ import {
 import { clearSession } from "@/lib/pos/session";
 import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/lib/pos/types";
 import { usePosSession } from "@/lib/pos/usePosSession";
-import { staffLabel } from "@/lib/staffLabel";
 import { QUICK_KEYS, QUICK_SHORTCUT_HELP, useShortcuts } from "@/lib/ui/shortcuts";
 import { isOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
@@ -231,7 +223,6 @@ export default function QuickBillPage() {
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(null);
   const [settings, setSettings] = useState<ShopSettings | null>(null);
-  const [features, setFeatures] = useState<string[] | null>(null);
   const [moduleDenied, setModuleDenied] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -267,8 +258,6 @@ export default function QuickBillPage() {
 
   const [unpaid, setUnpaid] = useState<UnpaidBill[]>([]);
   const [unpaidOff, setUnpaidOff] = useState(false);
-  /** Open orders with no bill yet, for the Open orders button (quick-bill.md § Open orders screen). */
-  const [openCount, setOpenCount] = useState<OpenOrdersCount>(NO_OPEN_ORDERS);
   const [settling, setSettling] = useState<UnpaidBill | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -300,7 +289,6 @@ export default function QuickBillPage() {
     (v: string | number | null | undefined, cur?: string) => formatCurrency(v, cur || currency),
     [currency],
   );
-  const has = (key: ModuleKey) => features == null || hasPlanFeature(features, key);
 
   // ---- load -------------------------------------------------------------------------
 
@@ -338,7 +326,6 @@ export default function QuickBillPage() {
         setSettings((prev) => prev ?? readSettingsCache());
       }
       if (me) {
-        setFeatures(me.features ?? null);
         if (me.features && !hasPlanFeature(me.features, APP_MODULE.pos)) {
           clearSession();
           setModuleDenied(true);
@@ -414,23 +401,6 @@ export default function QuickBillPage() {
   usePolling(refreshUnpaid, {
     intervalMs: UNPAID_POLL_MS,
     enabled: session.ready && !!session.token && canBill && !unpaidOff,
-  });
-
-  /** Known to have no Tables module (unknown → the Floor link, as before). */
-  const noTables = features != null && !hasPlanFeature(features, "tables.floor");
-
-  // Every shop: the Open orders button sits next to Floor (or alone without tables).
-  const refreshOpenCount = useCallback(async () => {
-    try {
-      setOpenCount(openOrdersCount(await api<Order[]>("/orders/?active=1"), Date.now()));
-    } catch {
-      /* offline: keep the last count */
-    }
-  }, []);
-
-  usePolling(refreshOpenCount, {
-    intervalMs: UNPAID_POLL_MS,
-    enabled: session.ready && !!session.token && canBill,
   });
 
   // ---- cart -------------------------------------------------------------------------
@@ -1152,61 +1122,35 @@ export default function QuickBillPage() {
   const payTotalText = payTotal ? money(payTotal, adding?.currency ?? printedBill?.currency_code) : "";
   const shopName = settings?.name || session.slug || "Bill";
   const taxLabel = settings?.prices_include_tax ? "GST (included)" : "GST";
-  const showDayBills = ["owner", "manager", "cashier"].includes(role || "");
 
   return (
     <div className="app-shell app-shell--quick">
       <OfflineBanner />
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>Quick bill</strong>
-            <span>{session.ready ? `${session.slug || "—"} · ${staffLabel(session.user)}` : "…"}</span>
-          </div>
-        </div>
-        <div className="topbar-actions">
-          <UnpaidBillsMenu
-            bills={unpaid}
-            now={now}
-            disabled={busy}
-            money={money}
-            onPick={(b) => {
-              setSettleError(null);
-              setSettling(b);
-            }}
-          />
-          <PrinterStatusPill />
-          <OpenOrdersButton count={openCount.count} late={openCount.late} from="counter" />
-          {noTables ? null : (
-            <Link className="btn btn-ghost" href="/pos/floor" onClick={() => savePosHome("floor")}>
-              Floor
-            </Link>
-          )}
-          {showDayBills && has("billing.bills") ? (
-            <Link className="btn btn-ghost" href="/pos/bills">
-              Bills
-            </Link>
-          ) : null}
-          {showDayBills && has("billing.day_close") ? (
-            <Link className="btn btn-ghost" href="/pos/day">
-              Day
-            </Link>
-          ) : null}
-          {session.ready && session.user ? (
-            <StaffMenu name={staffLabel(session.user)} role={role} onNote={setPrintNote} onError={setError} />
-          ) : null}
-          <FullscreenButton />
-          <button
-            type="button"
-            className="btn btn-ghost kbd-only"
-            onClick={() => setHelpOpen(true)}
-            aria-keyshortcuts="Shift+/ F1"
-          >
-            Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
-          </button>
-        </div>
-      </header>
+      <PosTopBar
+        onHelp={() => setHelpOpen(true)}
+        onNote={setPrintNote}
+        onError={setError}
+      >
+        <UnpaidBillsMenu
+          bills={unpaid}
+          now={now}
+          disabled={busy}
+          money={money}
+          onPick={(b) => {
+            setSettleError(null);
+            setSettling(b);
+          }}
+        />
+      </PosTopBar>
+      <BillStrip
+        active="counter"
+        onTakeaway={() => {
+          changeParcel(true);
+          searchRef.current?.focus();
+        }}
+        onError={setError}
+        onNote={setPrintNote}
+      />
 
       <main className="main main--quick">
         {error ? (
@@ -1335,6 +1279,8 @@ export default function QuickBillPage() {
                   {shownMenu.map((item) => {
                     const unavailable = isUnavailable(item);
                     const inCart = qtyByItem.get(item.id) ?? 0;
+                    // A price range already says "sizes"; Options tells a tap opens the sheet.
+                    const options = item.variants.length <= 1 && quickAddNeedsSheet(item);
                     return (
                       <button
                         key={item.id}
@@ -1347,8 +1293,8 @@ export default function QuickBillPage() {
                           <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
                         ) : (
                           <span className="menu-tile__meta">
-                            {quickAddNeedsSheet(item) ? "pick · " : ""}
-                            {priceHint(item)}
+                            {compactPriceText(priceHint(item))}
+                            {options ? <span className="menu-tile__tag">Options</span> : null}
                           </span>
                         )}
                         {inCart ? (

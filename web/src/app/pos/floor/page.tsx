@@ -1,21 +1,15 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { FullscreenButton } from "@/components/FullscreenButton";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
-import { SignOutWarning } from "@/components/pos/SignOutWarning";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
-import { OpenOrdersButton } from "@/components/pos/OpenOrdersButton";
-import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TokenFinder } from "@/components/pos/TokenFinder";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
 import {
@@ -34,24 +28,18 @@ import {
   splitActiveOrders,
   type FloorView,
 } from "@/lib/pos/floorView";
-import { NO_OPEN_ORDERS, openOrdersCount, type OpenOrdersCount } from "@/lib/pos/openTickets";
+import { publishLiveFloor } from "@/lib/pos/liveFloor";
 import { floorJoin } from "@/lib/pos/tableMoves";
 import { shopUsesTokens, shownToken, tokenBadgeText, tokenTileParts } from "@/lib/pos/tokens";
 import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTickets";
-import { staffLabel } from "@/lib/staffLabel";
 import { anyHasTakenBy, staffRefName } from "@/lib/staffRef";
 import type { MyDayReport } from "@/lib/admin/staffSales";
-import { roleCanBill, savePosHome } from "@/lib/pos/quickBill";
+import { roleCanBill } from "@/lib/pos/quickBill";
 import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
-import { signOutPos, unsyncedJobs } from "@/lib/pos/signOut";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
 import { formatTime, todayYmd } from "@/lib/datetime";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
-import {
-  canUseAdminSurface,
-  openAdminFromPos,
-} from "@/lib/surfaceHandoff";
 import { POS_KEYS, useShortcuts } from "@/lib/ui/shortcuts";
 import { usePolling } from "@/lib/ui/usePolling";
 
@@ -77,8 +65,6 @@ export default function FloorPage() {
   const [takeaways, setTakeaways] = useState<Order[]>([]);
   /** Active dine-in orders: who took each table's order (staff-sales.md). */
   const [tableOrders, setTableOrders] = useState<Order[]>([]);
-  /** Open orders with no bill yet, for the Open orders button (quick-bill.md § Open orders screen). */
-  const [openCount, setOpenCount] = useState<OpenOrdersCount>(NO_OPEN_ORDERS);
   /** Mine / All switch, remembered per device. */
   const [floorView, setFloorView] = useState<FloorView>("all");
   const [myDay, setMyDay] = useState<MyDayReport | null>(null);
@@ -94,8 +80,6 @@ export default function FloorPage() {
   const [note, setNote] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [takeawayBusy, setTakeawayBusy] = useState(false);
-  const [onDuty, setOnDuty] = useState(false);
-  const [shiftBusy, setShiftBusy] = useState(false);
   const [branches, setBranches] = useState<BranchRow[]>([]);
   const [branchId, setBranchIdState] = useState<string>("");
   const [reservations, setReservations] = useState<
@@ -114,12 +98,6 @@ export default function FloorPage() {
   const [tokenPrefs, setTokenPrefs] = useState<{ tokens_enabled?: boolean; waiters_can_bill?: boolean } | null>(
     null,
   );
-  /** Enabled plan modules (`/tenant/me/`); null until loaded → Day / Bills stay visible. */
-  const [shopFeatures, setShopFeatures] = useState<string[] | null>(null);
-  /** Unsynced outbox jobs of this user → confirm before sign-out. */
-  const [logoutWarn, setLogoutWarn] = useState<{ total: number; money: number } | null>(
-    null,
-  );
 
   useEffect(() => {
     if (!session.ready || !session.token) return;
@@ -130,7 +108,6 @@ export default function FloorPage() {
       .then((me) => {
         if (cancelled) return;
         rememberTenantLocale(me);
-        setShopFeatures(me.features ?? null);
         if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
           clearSession();
           setModuleDenied(true);
@@ -195,11 +172,10 @@ export default function FloorPage() {
       }
 
       // All active orders in one call: takeaways (no table) + who took each table's order.
-      const [floor, menu, activeOrders, meShift, resList] = await Promise.all([
+      const [floor, menu, activeOrders, resList] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
         api<MenuItem[]>("/catalog/items/"),
         api<Order[]>("/orders/?active=1"),
-        api<{ id: string } | null>("/shifts/me/").catch(() => null),
         api<
           {
             id: string;
@@ -214,7 +190,6 @@ export default function FloorPage() {
           () => [],
         ),
       ]);
-      setOnDuty(Boolean(meShift));
       setReservations(
         resList.map((r) => ({
           id: r.id,
@@ -229,7 +204,8 @@ export default function FloorPage() {
       const split = splitActiveOrders(activeOrders);
       setTakeaways(split.takeaways);
       setTableOrders(split.tableOrders);
-      setOpenCount(openOrdersCount(activeOrders, Date.now()));
+      // The top bar's Open orders count and the Billing strip read the same lists.
+      publishLiveFloor({ orders: activeOrders, floor });
       if (anyHasTakenBy(activeOrders)) setRecordsWaiter(true);
       setLoaded(true);
       await saveCache(menu, floor);
@@ -430,41 +406,6 @@ export default function FloorPage() {
     }
   }
 
-  async function requestLogout() {
-    const jobs = await unsyncedJobs();
-    if (jobs) {
-      setLogoutWarn(jobs);
-      return;
-    }
-    await logout();
-  }
-
-  async function logout() {
-    setLogoutWarn(null);
-    await signOutPos();
-    router.replace("/pos/login");
-  }
-
-  async function toggleShift() {
-    setShiftBusy(true);
-    setError(null);
-    try {
-      if (onDuty) {
-        await api("/shifts/clock-out/", { method: "POST", body: {} });
-        setOnDuty(false);
-        setNote("Clocked out");
-      } else {
-        await api("/shifts/clock-in/", { method: "POST", body: {} });
-        setOnDuty(true);
-        setNote("Clocked in");
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Shift update failed");
-    } finally {
-      setShiftBusy(false);
-    }
-  }
-
   useShortcuts(
     {
       [POS_KEYS.newTakeaway]: () => void newTakeaway(),
@@ -500,115 +441,33 @@ export default function FloorPage() {
   return (
     <div className="app-shell">
       <OfflineBanner />
-      {logoutWarn ? (
-        <SignOutWarning jobs={logoutWarn} onCancel={() => setLogoutWarn(null)} onConfirm={() => void logout()} />
-      ) : null}
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>{brand.name}</strong>
-            <span>
-              {session.ready ? `${session.slug || "—"} · ${staffLabel(session.user)}` : "…"}
-            </span>
-          </div>
-        </div>
-        <div className="topbar-actions">
-          {branches.length > 0 ? (
-            <label style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
-              <span className="muted" style={{ fontSize: "0.85rem" }}>
-                Shop
-              </span>
-              <select
-                value={branchId}
-                onChange={(e) => void onBranchChange(e.target.value)}
-                aria-label="Branch"
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                    {b.is_default ? " (default)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          <PrinterStatusPill />
-          <button
-            type="button"
-            className={onDuty ? "btn btn-secondary" : "btn btn-primary"}
-            disabled={shiftBusy}
-            onClick={() => void toggleShift()}
-            title={onDuty ? "End shift" : "Start shift"}
-          >
-            {onDuty ? "Clock out" : "Clock in"}
-          </button>
-          <OpenOrdersButton count={openCount.count} late={openCount.late} from="floor" />
-          {session.ready && roleCanBill(session.user?.role, waitersCanBill) ? (
-            <Link className="btn btn-secondary" href="/pos/counter" onClick={() => savePosHome("counter")}>
-              Quick bill
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-primary hide-docked"
-            disabled={takeawayBusy}
-            onClick={() => void newTakeaway()}
-            aria-keyshortcuts="F9"
-          >
-            New takeaway <span className="kbd-hint" aria-hidden="true">F9</span>
-          </button>
-          <button type="button" className="btn btn-ghost hide-docked" onClick={() => void load()}>
-            Refresh
-          </button>
-          {session.ready && canUseAdminSurface(session.user?.role) ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                const s = getSession();
-                if (!s.slug || !s.token || !s.user) return;
-                openAdminFromPos({
-                  slug: s.slug,
-                  token: s.token,
-                  user: s.user,
-                  branchId: s.branchId,
-                });
-              }}
-              title="Open Admin in a new tab"
-            >
-              Admin
-            </button>
-          ) : null}
-          {["owner", "manager", "cashier"].includes(session.user?.role || "") &&
-          (shopFeatures == null || hasPlanFeature(shopFeatures, "billing.day_close")) ? (
-            <Link className="btn btn-ghost" href="/pos/day">
-              Day
-            </Link>
-          ) : null}
-          {["owner", "manager", "cashier"].includes(session.user?.role || "") &&
-          (shopFeatures == null || hasPlanFeature(shopFeatures, "billing.bills")) ? (
-            <Link className="btn btn-ghost" href="/pos/bills">
-              Bills
-            </Link>
-          ) : null}
-          <Link className="btn btn-ghost" href="/pos/account">
-            Account
-          </Link>
-          <button type="button" className="btn btn-ghost" onClick={() => void requestLogout()}>
-            Sign out
-          </button>
-          <FullscreenButton />
-          <button
-            type="button"
-            className="btn btn-ghost kbd-only"
-            onClick={() => setHelpOpen(true)}
-            aria-keyshortcuts="Shift+/ F1"
-          >
-            Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
-          </button>
-        </div>
-      </header>
+      <PosTopBar onHelp={() => setHelpOpen(true)} onNote={setNote} onError={setError}>
+        {branches.length > 1 ? (
+          <label className="pos-branch">
+            <span className="muted">Shop</span>
+            <select value={branchId} onChange={(e) => void onBranchChange(e.target.value)} aria-label="Branch">
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                  {b.is_default ? " (default)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <button
+          type="button"
+          className="btn btn-primary hide-docked"
+          disabled={takeawayBusy}
+          onClick={() => void newTakeaway()}
+          aria-keyshortcuts="F9"
+        >
+          New takeaway <span className="kbd-hint" aria-hidden="true">F9</span>
+        </button>
+        <button type="button" className="btn btn-ghost hide-docked" onClick={() => void load()}>
+          Refresh
+        </button>
+      </PosTopBar>
       <main className="main">
         <div className="floor-head">
           <h1

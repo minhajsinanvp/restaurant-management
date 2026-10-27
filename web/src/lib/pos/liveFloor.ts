@@ -1,0 +1,165 @@
+"use client";
+
+/**
+ * One shared poll of the open orders (and the floor) for the POS top bar and the billing
+ * screen's bill strip (quick-bill.md § Top bar, § Bill strip). Every component that needs them
+ * reads the same snapshot, so the bar's Open orders count and the strip never disagree and the
+ * POS asks the server once per tick, not once per component. The snapshot outlives a page, so
+ * Billing ↔ ticket ↔ Floor show the last answer at once instead of an empty strip.
+ *
+ * The Floor page loads the same two lists itself and hands them over with `publishLiveFloor`,
+ * which also pushes back this store's next fetch.
+ */
+import { useEffect, useSyncExternalStore } from "react";
+
+import { isDocumentHidden } from "@/lib/ui/usePolling";
+
+import { api } from "./api";
+import { getSession } from "./session";
+import type { FloorRow, Order } from "./types";
+
+export const LIVE_FLOOR_POLL_MS = 8000;
+
+export type LiveFloor = {
+  /** Sign-in and branch the lists belong to: another sign-in or branch never sees them. */
+  key: string;
+  orders: Order[];
+  /** null until a subscriber that wants tables has loaded them (or the shop has none). */
+  floor: FloorRow[] | null;
+  at: number;
+};
+
+let snapshot: LiveFloor | null = null;
+const listeners = new Set<() => void>();
+let users = 0;
+let tableUsers = 0;
+let timer: ReturnType<typeof setInterval> | null = null;
+let inflight: Promise<void> | null = null;
+/** The fetch in flight also asks for the floor. */
+let inflightTables = false;
+
+function sessionKey(): string {
+  const s = getSession();
+  return s.token ? `${s.slug || ""}:${s.token}:${s.branchId || ""}` : "";
+}
+
+function emit() {
+  for (const fn of listeners) fn();
+}
+
+/** Lists a page loaded itself (Floor); `floor` left out keeps the last one. */
+export function publishLiveFloor(next: { orders: Order[]; floor?: FloorRow[] | null }): void {
+  const key = sessionKey();
+  if (!key) return;
+  const same = snapshot?.key === key;
+  snapshot = {
+    key,
+    orders: next.orders,
+    floor: next.floor !== undefined ? next.floor : same ? (snapshot?.floor ?? null) : null,
+    at: Date.now(),
+  };
+  emit();
+}
+
+/**
+ * Fetch now unless the snapshot is fresh (`force` skips that check, e.g. after opening a
+ * table). Offline / errors keep the last snapshot; pages handle sign-in problems themselves.
+ */
+export function refreshLiveFloor(force = false): Promise<void> {
+  // The strip mounted while the bar's orders-only fetch was out: ask again for the floor.
+  if (inflight) return tableUsers > 0 && !inflightTables ? inflight.then(() => refreshLiveFloor()) : inflight;
+  const key = sessionKey();
+  if (!key) return Promise.resolve();
+  const current = snapshot?.key === key ? snapshot : null;
+  const needTables = tableUsers > 0 && !current?.floor;
+  if (!force && !needTables && current && Date.now() - current.at < LIVE_FLOOR_POLL_MS - 500) {
+    return Promise.resolve();
+  }
+  const wantTables = tableUsers > 0;
+  inflightTables = wantTables;
+  inflight = Promise.all([
+    api<Order[]>("/orders/?active=1"),
+    wantTables
+      ? api<FloorRow[]>("/tables/floor/").catch(() => current?.floor ?? null)
+      : Promise.resolve(current?.floor ?? null),
+  ])
+    .then(([orders, floor]) => {
+      if (sessionKey() === key) publishLiveFloor({ orders, floor });
+    })
+    .catch(() => {
+      /* offline or refused: keep the last snapshot */
+    })
+    .finally(() => {
+      inflight = null;
+      inflightTables = false;
+    });
+  return inflight;
+}
+
+function onVisible() {
+  if (!isDocumentHidden()) void refreshLiveFloor();
+}
+
+function start() {
+  if (timer !== null) return;
+  timer = setInterval(() => {
+    if (!isDocumentHidden()) void refreshLiveFloor();
+  }, LIVE_FLOOR_POLL_MS);
+  document.addEventListener("visibilitychange", onVisible);
+}
+
+function stop() {
+  if (timer !== null) clearInterval(timer);
+  timer = null;
+  document.removeEventListener("visibilitychange", onVisible);
+}
+
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/**
+ * The shared snapshot for this sign-in, polled while any caller has `enabled` on. `tables`
+ * adds `/tables/floor/` to the poll (the strip; the bar only needs the orders).
+ */
+export function useLiveFloor(opts: { enabled: boolean; tables?: boolean }): LiveFloor | null {
+  const { enabled, tables = false } = opts;
+  const snap = useSyncExternalStore(
+    subscribe,
+    () => snapshot,
+    () => null,
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    users += 1;
+    if (tables) tableUsers += 1;
+    start();
+    void refreshLiveFloor();
+    return () => {
+      users -= 1;
+      if (tables) tableUsers -= 1;
+      if (users <= 0) {
+        users = 0;
+        stop();
+      }
+    };
+  }, [enabled, tables]);
+
+  if (!enabled || !snap || snap.key !== sessionKey()) return null;
+  return snap;
+}
+
+/** Test hook. */
+export function resetLiveFloor(): void {
+  stop();
+  snapshot = null;
+  users = 0;
+  tableUsers = 0;
+  inflight = null;
+  inflightTables = false;
+  listeners.clear();
+}

@@ -1,12 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { FullscreenButton } from "@/components/FullscreenButton";
 import { AddItemSheet } from "@/components/pos/AddItemSheet";
+import { BillStrip } from "@/components/pos/BillStrip";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosThumb } from "@/components/pos/PosThumb";
 import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChargeButton";
@@ -19,7 +18,7 @@ import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
 import { ParcelToggle, type ParcelOutcome } from "@/components/pos/ParcelToggle";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
-import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
 import { TicketLineRow } from "@/components/pos/TicketLineRow";
@@ -32,13 +31,13 @@ import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
 import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
-import { brand } from "@/lib/pos/brand";
 import {
   adjustmentTotals,
   canAdjustLine,
   LINE_DISCOUNT_OFFLINE_MESSAGE,
 } from "@/lib/pos/lineDiscounts";
 import { withLineKitchenNote } from "@/lib/pos/kitchenNotes";
+import { compactPriceText, groupMenuRows, prefersMenuList } from "@/lib/pos/quickBill";
 import {
   isParcelOrder,
   PARCEL_NO_BILLING_MESSAGE,
@@ -46,7 +45,6 @@ import {
   previewTicketPacking,
   shopChargesPacking,
 } from "@/lib/pos/packing";
-import { categorySampleUrl, resolveMediaUrl } from "@/lib/pos/mediaUrl";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import {
   INVOICE_RESOLVED_EVENT,
@@ -153,6 +151,9 @@ export default function TicketPage() {
   /** In-app confirm for leaving with an open bill (replaces window.confirm). */
   /** Leaving with an open bill: part-paid or printed (the guest has it) stays open; else discard. */
   const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "printed" | "discard">(null);
+  /** The top-bar / strip tap held by the leave prompt, and the flag that lets its replay through. */
+  const leaveClick = useRef<HTMLElement | null>(null);
+  const leaveReplay = useRef(false);
   const [discType, setDiscType] = useState<PricingType>("none");
   const [discValue, setDiscValue] = useState("");
   const [discReason, setDiscReason] = useState("");
@@ -1281,9 +1282,18 @@ export default function TicketPage() {
     }
   }
 
-  function onBackToFloor(e: React.MouseEvent) {
-    if (!invoiceOpen || !invoice) return;
+  /**
+   * Leaving with the bill open (a tab in the top bar, a chip in the bill strip, the name menu's
+   * Account): ask first, as Back did. The tap is held and replayed once the guest's bill is
+   * settled with them — kept open (paid / printed) or discarded.
+   */
+  function guardLeave(e: React.MouseEvent) {
+    if (leaveReplay.current || !invoiceOpen || !invoice) return;
+    const target = (e.target as HTMLElement).closest<HTMLElement>("a[href], button[data-leaves]");
+    if (!target || target.getAttribute("aria-current") === "true" || target.getAttribute("target") === "_blank") return;
     e.preventDefault();
+    e.stopPropagation();
+    leaveClick.current = target;
     setLeavePrompt(
       Number(invoice.amount_paid ?? 0) > 0 ? "paid" : invoice.pre_bill_printed_at ? "printed" : "discard",
     );
@@ -1291,14 +1301,26 @@ export default function TicketPage() {
 
   async function confirmLeave() {
     const kind = leavePrompt;
-    if (kind === "paid" || kind === "printed") {
-      setLeavePrompt(null);
-      router.push(backHref);
+    if (kind !== "paid" && kind !== "printed") {
+      const discarded = await discardOpenBill();
+      if (!discarded) {
+        setLeavePrompt(null);
+        return;
+      }
+    }
+    setLeavePrompt(null);
+    const target = leaveClick.current;
+    leaveClick.current = null;
+    if (target?.isConnected) {
+      leaveReplay.current = true;
+      try {
+        target.click();
+      } finally {
+        leaveReplay.current = false;
+      }
       return;
     }
-    const discarded = await discardOpenBill();
-    setLeavePrompt(null);
-    if (discarded) router.push(backHref);
+    router.push(backHref);
   }
 
   const amountDue = Number(invoice?.amount_due ?? invoice?.total ?? 0);
@@ -1312,39 +1334,17 @@ export default function TicketPage() {
     return Array.from(s).sort();
   }, [unbilledLines]);
 
-  const categoryRail = useMemo(() => {
-    const itemThumbByCategory = new Map<string, string>();
-    for (const item of menu) {
-      const src = resolveMediaUrl(item.image_url);
-      if (!src || !item.category_name) continue;
-      if (!itemThumbByCategory.has(item.category_name)) {
-        itemThumbByCategory.set(item.category_name, src);
-      }
+  /** Quick bill's chip list: categories in admin order that have items on the menu. */
+  const categoryChips = useMemo(() => {
+    if (categories.length > 0) {
+      const used = new Set(menu.map((m) => m.category_name));
+      return categories.map((c) => c.name).filter((n) => used.has(n));
     }
-
-    const rows =
-      categories.length > 0
-        ? categories.map((c) => ({
-            key: c.name,
-            label: c.name,
-            image_url:
-              resolveMediaUrl(c.image_url) ||
-              itemThumbByCategory.get(c.name) ||
-              categorySampleUrl(c.name),
-          }))
-        : Array.from(
-            new Set(menu.map((m) => m.category_name).filter(Boolean)),
-          )
-            .sort()
-            .map((name) => ({
-              key: name,
-              label: name,
-              image_url:
-                itemThumbByCategory.get(name) || categorySampleUrl(name),
-            }));
-
-    return rows;
+    return Array.from(new Set(menu.map((m) => m.category_name).filter(Boolean))).sort();
   }, [categories, menu]);
+
+  /** Rows instead of photo tiles when most dishes have no photo, as on Quick bill. */
+  const listLook = useMemo(() => prefersMenuList(menu), [menu]);
 
   const filteredMenu = useMemo(() => {
     const q = menuQuery.trim().toLowerCase();
@@ -1454,33 +1454,15 @@ export default function TicketPage() {
   return (
     <div className="app-shell app-shell--ticket">
       <OfflineBanner />
-      <header className="topbar">
-        <div className="brand-lockup">
-          <Image src={brand.logoSrc} alt="" width={36} height={36} />
-          <div>
-            <strong>{brand.name}</strong>
-            <span>
-              {isTakeaway ? "Takeaway" : "Table"} · {seatLabel} ·{" "}
-              {session.ready ? session.slug || "—" : "…"}
-            </span>
-          </div>
-        </div>
-        <div className="topbar-actions topbar-actions--ticket">
-          <PrinterStatusPill />
-          <button
-            type="button"
-            className="btn btn-ghost kbd-only"
-            onClick={() => setHelpOpen(true)}
-            aria-keyshortcuts="Shift+/ F1"
-          >
-            Shortcuts <span className="kbd-hint" aria-hidden="true">?</span>
-          </button>
-          <FullscreenButton className="btn btn-ghost hide-phone" />
-          <Link className="btn btn-ghost" href={backHref} onClick={onBackToFloor}>
-            {backToCounter ? "Back to Quick bill" : "Back to floor"}
-          </Link>
-        </div>
-      </header>
+      <div className="pos-frame" onClickCapture={guardLeave}>
+        <PosTopBar
+          subtitle={isTakeaway ? seatLabel : `Table ${seatLabel}`}
+          onHelp={() => setHelpOpen(true)}
+          onNote={setNote}
+          onError={setError}
+        />
+        <BillStrip active={orderId} onError={setError} onNote={setNote} />
+      </div>
       <main className="main main--ticket">
         {error ? (
           <div
@@ -1502,39 +1484,6 @@ export default function TicketPage() {
           </div>
         ) : null}
         <div className="ticket-layout ticket-layout--browse">
-          <nav className="cat-rail" aria-label="Menu categories">
-            <button
-              type="button"
-              className={`cat-rail__item${menuCategory === "all" ? " is-active" : ""}`}
-              aria-pressed={menuCategory === "all"}
-              disabled={busy || !canAdd}
-              onClick={() => setMenuCategory("all")}
-            >
-              <span className="cat-rail__thumb cat-rail__thumb--all" aria-hidden>
-                All
-              </span>
-              <span className="cat-rail__label">All</span>
-            </button>
-            {categoryRail.map((cat) => (
-              <button
-                key={cat.key}
-                type="button"
-                className={`cat-rail__item${menuCategory === cat.key ? " is-active" : ""}`}
-                aria-pressed={menuCategory === cat.key}
-                disabled={busy || !canAdd}
-                onClick={() => setMenuCategory(cat.key)}
-              >
-                <PosThumb
-                  className="cat-rail__thumb"
-                  fallbackClassName="cat-rail__thumb--fallback"
-                  src={cat.image_url}
-                  fallback={cat.label.slice(0, 1)}
-                />
-                <span className="cat-rail__label">{cat.label}</span>
-              </button>
-            ))}
-          </nav>
-
           <section className="panel ticket-browse" aria-label="Menu">
             <div className="ticket-browse__toolbar">
               <label className="ticket-search">
@@ -1578,6 +1527,30 @@ export default function TicketPage() {
                 </div>
               ) : null}
             </div>
+            {/* Quick bill's chips, tiles and list: switching Counter ↔ a table keeps the menu in place. */}
+            <div className="quick-cats" role="group" aria-label="Menu categories">
+              <button
+                type="button"
+                className={`quick-cat${menuCategory === "all" ? " is-active" : ""}`}
+                aria-pressed={menuCategory === "all"}
+                disabled={busy || !canAdd}
+                onClick={() => setMenuCategory("all")}
+              >
+                All
+              </button>
+              {categoryChips.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`quick-cat${menuCategory === name ? " is-active" : ""}`}
+                  aria-pressed={menuCategory === name}
+                  disabled={busy || !canAdd}
+                  onClick={() => setMenuCategory(name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
             {menu.length === 0 && !error ? (
               <p className="muted" style={{ marginTop: "1rem" }} role="status">
                 {order ? "No menu items yet. Add items in Admin → Menu." : "Loading menu…"}
@@ -1586,8 +1559,42 @@ export default function TicketPage() {
               <p className="muted" style={{ marginTop: "1rem" }}>
                 No items match{menuQuery.trim() ? ` “${menuQuery.trim()}”` : ""}.
               </p>
+            ) : listLook ? (
+              <div className="quick-list">
+                {(menuCategory === "all" && !menuQuery.trim()
+                  ? groupMenuRows(filteredMenu, categoryChips)
+                  : [{ name: "", items: filteredMenu }]
+                ).map((group) => (
+                  <section key={group.name || "_rows"} className="quick-list__group" aria-label={group.name || undefined}>
+                    {group.name ? <h3 className="quick-list__head">{group.name}</h3> : null}
+                    {group.items.map((item) => {
+                      const unavailable = isUnavailable(item);
+                      const choice = item.variants.length > 1 ? "Sizes" : item.modifier_groups?.length ? "Options" : null;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`menu-row${unavailable ? " is-unavailable" : ""}`}
+                          disabled={busy || !canAdd || unavailable}
+                          onClick={() => onTapAdd(item)}
+                        >
+                          <span className="menu-row__name">{item.name}</span>
+                          {unavailable ? (
+                            <span className="menu-row__price menu-tile__unavailable">Not available</span>
+                          ) : (
+                            <span className="menu-row__price">
+                              {compactPriceText(priceHint(item))}
+                              {choice ? <span className="menu-row__tag">{choice}</span> : null}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </section>
+                ))}
+              </div>
             ) : (
-              <div className="menu-grid">
+              <div className="menu-grid quick-grid">
                 {filteredMenu.map((item) => {
                   const unavailable = isUnavailable(item);
                   return (
@@ -1605,9 +1612,8 @@ export default function TicketPage() {
                         <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
                       ) : (
                         <span className="menu-tile__meta">
-                          {item.variants.length > 1 ? "pick size · " : ""}
-                          {item.modifier_groups?.length ? "options · " : ""}
-                          {priceHint(item)}
+                          {compactPriceText(priceHint(item))}
+                          {item.modifier_groups?.length ? <span className="menu-tile__tag">Options</span> : null}
                         </span>
                       )}
                     </button>
@@ -1988,7 +1994,7 @@ export default function TicketPage() {
                 ? "Leave with a printed bill?"
                 : "Discard the open bill?"
           }
-          confirmLabel={leavePrompt === "discard" ? "Discard & go to floor" : "Go to floor"}
+          confirmLabel={leavePrompt === "discard" ? "Discard & leave" : "Leave bill open"}
           cancelLabel="Stay on bill"
           danger={leavePrompt === "discard"}
           busy={busy}
