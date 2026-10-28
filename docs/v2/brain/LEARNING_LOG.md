@@ -1706,3 +1706,31 @@ small photo tiles from three options (canvas https://claude.ai/artifact/Bk51Lxgc
 
 Verification: web 867 tests (21 new), tsc, eslint clean, `next build` OK; e2e pos-flow, pwa, security-headers pass on the production build (democafe, e2e users; no ft-* shop touched). Local browser at 1366 × 768, 1280 × 800 and 375 px: same bar on Floor, Billing, ticket, Open orders, Bills, Day; bar stays at top while the Floor scrolls; strip opens T4's ticket with T4 ringed; leaving T4 with its open bill asks first from the Counter chip and the Billing tab ("Stay on bill" kept it); no sideways page scroll.
 - [DECISION] Review (same night): the ticket still had its left category rail and a 3-column grid, so Counter ↔ table moved the menu. The ticket now uses Quick bill's chips, `.quick-grid`, list rows when most dishes have no photo (`prefersMenuList`) and the same bill column width; the rail CSS is gone. Re-checked: tsc, eslint, vitest 867, `next build`, e2e pos-flow / pwa / security-headers on the production build. democafe's Coconut stock was topped up (+20, "e2e test stock top-up") because open test orders had reserved it all and pos-flow's first plain dish could not be added.
+
+## 2026-10-28 — Bill preview + table totals endpoints (backend)
+
+Asked 2026-10-28 for the ticket redesign: the table bill shows Subtotal / GST / Total before its
+bill is opened, and the bill strip shows money per table ("₹724 · 25m"). Contract:
+quick-bill.md § Bill preview and table totals.
+
+- [CODE_FACT] Before this the only priced preview was `GET /orders/open/` (`open_orders.bill_previews`), which prices every open **no-bill** order of the branch — no way to price one ticket, nor a table that already has a bill (split / printed and waiting).
+- [DECISION] `GET /orders/<id>/bill-preview/` → `{data: BillPreview | null}`: `bill_previews` for that one order (only unbilled non-void lines, so it works on split / partly billed orders); `null` when nothing is unbilled or the order is closed. Scoped like `GET /orders/<id>/` (tenant only, not filtered by the branch header); `Cap.ORDERS_READ`.
+- [DECISION] `GET /orders/totals/` → `[{order_id, unbilled_total, bill_due, currency_code}]` for every active order of the request branch (the `?active=1` set), newest first, max 100 (`OPEN_ORDERS_CAP`). `bill_due` = Σ `invoice_amount_due` of the order's open bills, found by the rule of `services._open_invoice_ids` (its `invoice` + the bills its lines are on, any line status). Table money still to come = `unbilled_total + bill_due`.
+- [CODE_FACT] New `billing.selectors.open_invoice_dues(tenant, ids)` (open bills + payments, two queries) keeps the amount-due rule in billing; the orders side only collects invoice ids from the prefetched lines.
+- [CODE_FACT] Query counts (tests pin them): bill-preview 6 (shop, branch, token, order, lines, fallback tax rate); totals 8 whatever the number of orders (+ open bills, payments). No model change, no migration.
+
+## 2026-10-28 — Table bill panel = Quick bill's bill (web, design B second slice)
+
+Owner, 10:30, with bigdaycafe screenshots: "design not matching B … still old floor kitchen is present".
+The first slice (1ecc170) shared the bar, the strip and the menu, but the table bill on the right was
+still the old panel. Picked: full match, Floor tab hidden for billing staff, money on the chips.
+
+- [CODE_FACT] Cause: Quick bill and the ticket are two pages with two right-hand panels (`quick-cart` vs `ticket-check`); the first slice only touched what sits above / left of them.
+- [DECISION] The ticket's right column is now a `quick-cart` panel: header (Table T4 · LATE · seats · waiter · status · order no. · Move), `TicketReceipt` slip (rows open their controls on tap: `TicketLineActions` pulled out of `TicketLineRow`), Send to kitchen · N new, Print bill / Cash / UPI tiles, Card · Split pay · Discount · More. `MoreMenu` / `TileIcon` moved to `BillPanelBits` so both panels share them.
+- [DECISION] One tap = the old proven steps chained (send-kitchen → `POST /orders/<id>/bill/` → payment → close), not `/checkout/`: the old steps queue offline, checkout is online-only. New lines go to the kitchen before any bill, like checkout does.
+- [DECISION] Split pay / Discount open as `BillToolSheet` sheets (inline boxes squeezed the slip off a 768 px screen); No charge / Customer-GST sit on the "Bill open" line (no sheet inside a sheet).
+- [WORKAROUND] On desktop the table slip scrolls as one (items first): a pinned open-bill summary (CGST / SGST / round off / paid / due) left no room for the items at 768 px.
+- [DECISION] Keys follow Quick bill on the ticket: F4 print bill, F8 cash, F9 UPI, F6 discount, F7 split; F2 stays send. F9 New takeaway is Floor-only now.
+- [DECISION] Chips: `stripAmounts` = unbilled_total + bill_due from `GET /orders/totals/` (polled with the floor while a strip shows), "₹724"; no totals → item count. Receipt screen got the top bar (no-print).
+
+Verification: see the commit (web tsc / eslint / vitest, next build, e2e pos-flow on the production build; backend suite).

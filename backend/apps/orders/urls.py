@@ -8,6 +8,7 @@ urlpatterns = [
     # Before the <uuid:order_id>/ routes (quick-bill.md).
     path("quick-sale/", views.quick_sale, name="orders-quick-sale"),
     path("open/", views.open_orders, name="orders-open"),
+    path("totals/", views.order_totals, name="orders-totals"),  # quick-bill.md § Bill preview
     path("<uuid:order_id>/", views.order_detail, name="orders-detail"),
     path("<uuid:order_id>/lines/", views.add_line, name="orders-add-line"),
     path("<uuid:order_id>/send-kitchen/", views.send_kitchen, name="orders-send-kitchen"),
@@ -20,6 +21,7 @@ urlpatterns = [
     path("<uuid:order_id>/quick-add/", views.quick_add, name="orders-quick-add"),
     path("<uuid:order_id>/quick-remove/", views.quick_remove, name="orders-quick-remove"),
     path("<uuid:order_id>/checkout/", views.checkout, name="orders-checkout"),
+    path("<uuid:order_id>/bill-preview/", views.bill_preview, name="orders-bill-preview"),
     path("lines/<uuid:line_id>/status/", views.line_status, name="orders-line-status"),
     path("lines/<uuid:line_id>/void/", views.line_void, name="orders-line-void"),
     path("lines/<uuid:line_id>/seat/", views.line_seat, name="orders-line-seat"),

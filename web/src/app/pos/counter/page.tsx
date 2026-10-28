@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
 import { BillStrip } from "@/components/pos/BillStrip";
+import { MoreMenu, TileIcon } from "@/components/pos/BillPanelBits";
 import { CashGiven } from "@/components/pos/CashGiven";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
@@ -1803,105 +1804,8 @@ function LastSaleStrip({
   );
 }
 
-/**
- * **More ▾** under the tiles (quick-bill.md § Discount and split pay): rare actions one tap
- * deeper. Opens upwards; Esc or a tap outside closes it.
- */
-function MoreMenu({
-  disabled,
-  items,
-}: {
-  disabled: boolean;
-  items: { label: string; hint: string; disabled?: boolean; onSelect: () => void }[];
-}) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const listId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: globalThis.PointerEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
-    }
-    // Document listeners run before the page's window shortcuts, so Esc closes only the menu.
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setOpen(false);
-      }
-    }
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-
-  return (
-    <div className="qr-more" ref={wrapRef}>
-      <button
-        type="button"
-        className={`btn btn-ghost qr-more__btn${open ? " is-active" : ""}`}
-        aria-expanded={open}
-        aria-controls={listId}
-        disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
-      >
-        More <span aria-hidden="true">▾</span>
-      </button>
-      {open ? (
-        <div className="qr-more__pop" id={listId} role="region" aria-label="More actions">
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className="qr-more__item"
-              disabled={item.disabled}
-              onClick={() => {
-                setOpen(false);
-                item.onSelect();
-              }}
-            >
-              <strong>{item.label}</strong>
-              <small>{item.hint}</small>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /** "12:41 pm" in the device's locale (receipt preview meta row). */
 function clockText(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** Line icons for the Print / Cash / UPI tiles (decorative). */
-function TileIcon({ name }: { name: "print" | "cash" | "upi" }) {
-  return (
-    <svg className="qr-tile__icon" viewBox="0 0 24 24" aria-hidden="true">
-      {name === "print" ? (
-        <path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z" />
-      ) : name === "cash" ? (
-        <>
-          <rect x="2" y="6" width="20" height="12" rx="2" />
-          <circle cx="12" cy="12" r="3" />
-          <path d="M6 10v4M18 10v4" />
-        </>
-      ) : (
-        <>
-          <rect x="3" y="3" width="7" height="7" rx="1" />
-          <rect x="14" y="3" width="7" height="7" rx="1" />
-          <rect x="3" y="14" width="7" height="7" rx="1" />
-          <path d="M14 14h3v3h-3zM21 14v.01M14 21h.01M17 21h4v-4" />
-        </>
-      )}
-    </svg>
-  );
-}

@@ -7,10 +7,15 @@ Contract: docs/v2/types/quick-bill.md § Open orders screen.
   ``order_line_bill_fields`` → ``billing.services.new_invoice`` / ``new_invoice_line``
   (unsaved) → ``billing.legal.price_invoice`` (the pure ``pricing.price_bill`` that every
   real recalculation runs). No row is written, nothing is locked.
+* ``order_bill_preview`` / ``order_totals`` — the same preview for one order
+  (``GET /orders/<id>/bill-preview/``) and per active order with its open bills' amount due
+  (``GET /orders/totals/``); quick-bill.md § Bill preview and table totals.
 * ``run_checkout`` — quick sale's steps 4.1–4.5 on an order that already exists, reusing
   ``quick_sale``'s helpers (kitchen rule, total check, pre-bill, pay + close).
 """
 from __future__ import annotations
+
+from decimal import Decimal
 
 from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
@@ -104,6 +109,55 @@ def bill_previews(tenant: Tenant, orders: list[Order]) -> dict:
             "currency_code": invoice.currency_code,
         }
     return previews
+
+
+# --- bill preview and table totals (quick-bill.md § Bill preview and table totals) ------
+
+ZERO = Decimal("0.00")
+
+
+def order_bill_preview(tenant: Tenant, order: Order) -> dict | None:
+    """``GET /orders/<id>/bill-preview/``: the bill ``POST /orders/<id>/bill/`` would make now
+    from the order's unbilled non-void lines (``bill_previews``); ``None`` when nothing is
+    unbilled or the order is closed (billed / cancelled / merged). ``order`` loaded by
+    ``selectors.order_for_bill_preview``."""
+    if order.status in Order.CLOSED_STATUSES:
+        return None
+    return bill_previews(tenant, [order])[order.id]
+
+
+def order_totals(tenant: Tenant, orders: list[Order]) -> list[dict]:
+    """``GET /orders/totals/`` rows, in ``orders``' order (loaded by
+    ``selectors.active_orders_for_totals``):
+
+    * ``unbilled_total`` — ``bill_previews`` total of the unbilled non-void lines, 0.00 if none;
+    * ``bill_due`` — Σ ``amount_due`` of the order's open bills: its own ``invoice`` and the
+      bills its lines are on (``services._open_invoice_ids``' rule), 0.00 if none.
+
+    Queries: ``bill_previews``' (≤ 2) + two for the open bills and their payments, whatever
+    the number of orders."""
+    from apps.billing.selectors import open_invoice_dues
+
+    previews = bill_previews(tenant, orders)
+    bills_of: dict = {}
+    for order in orders:
+        ids = {ln.invoice_id for ln in order.lines.all() if ln.invoice_id}
+        if order.invoice_id:
+            ids.add(order.invoice_id)
+        bills_of[order.id] = ids
+    dues = open_invoice_dues(tenant, set().union(*bills_of.values()))
+    rows = []
+    for order in orders:
+        preview = previews[order.id]
+        rows.append(
+            {
+                "order_id": order.id,
+                "unbilled_total": preview["total"] if preview else ZERO,
+                "bill_due": sum((dues.get(i, ZERO) for i in bills_of[order.id]), ZERO),
+                "currency_code": preview["currency_code"] if preview else tenant.currency_code,
+            }
+        )
+    return rows
 
 
 class AlreadyBilled(Exception):

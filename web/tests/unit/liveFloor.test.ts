@@ -67,7 +67,7 @@ describe("liveFloor", () => {
     mounted.push(mount(Probe, { enabled: true }));
     mounted.push(mount(Probe, { enabled: true, tables: true }));
     await settled(() => expect(seen.at(-1)?.floor?.map((r) => r.table.code)).toEqual(["T1"]));
-    expect(calls).toEqual(["/orders/?active=1", "/orders/?active=1", "/tables/floor/"]);
+    expect(calls).toEqual(["/orders/?active=1", "/orders/?active=1", "/tables/floor/", "/orders/totals/"]);
   });
 
   it("a fresh snapshot is not fetched again; force does", async () => {

@@ -69,6 +69,27 @@ def list_unpaid_invoices(tenant: Tenant, *, branch=None) -> list[Invoice]:
     return rows
 
 
+def open_invoice_dues(tenant: Tenant, invoice_ids) -> dict:
+    """``{invoice_id: amount_due}`` for the **open** bills of ``tenant`` among ``invoice_ids``
+    (``services.invoice_amount_due``: total − payments, never below 0). Closed / void bills and
+    other shops' ids are left out. Two queries (bills + payments); none without ids. Used by
+    ``GET /orders/totals/`` (quick-bill.md § Bill preview and table totals)."""
+    from apps.billing.services import invoice_amount_due
+
+    ids = {i for i in invoice_ids if i}
+    if not ids:
+        return {}
+    rows = (
+        Invoice.objects.for_tenant(tenant)
+        .filter(pk__in=ids, status=Invoice.Status.OPEN)
+        .only("id", "tenant_id", "total")
+        .prefetch_related(
+            Prefetch("payments", queryset=Payment.objects.only("id", "invoice_id", "amount"))
+        )
+    )
+    return {inv.id: invoice_amount_due(inv) for inv in rows}
+
+
 def invoice_is_no_charge(invoice: Invoice) -> bool:
     """Whole bill on the house (line-discounts.md): total 0 and every line complimentary.
     Reads ``invoice.lines.all()`` (prefetched by ``get_invoice``)."""

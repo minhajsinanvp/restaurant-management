@@ -8,7 +8,8 @@
  * Billing ↔ ticket ↔ Floor show the last answer at once instead of an empty strip.
  *
  * The Floor page loads the same two lists itself and hands them over with `publishLiveFloor`,
- * which also pushes back this store's next fetch.
+ * which also pushes back this store's next fetch. While a strip shows, the poll also asks
+ * `GET /orders/totals/` (what each open order still owes) for the money on its chips.
  */
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -20,12 +21,24 @@ import type { FloorRow, Order } from "./types";
 
 export const LIVE_FLOOR_POLL_MS = 8000;
 
+/** `GET /orders/totals/` row (quick-bill.md § Bill preview and table totals). */
+export type OrderTotal = {
+  order_id: string;
+  /** The unbilled items' bill, priced like the real one. */
+  unbilled_total: string;
+  /** Still due on the order's open bills. */
+  bill_due: string;
+  currency_code: string;
+};
+
 export type LiveFloor = {
   /** Sign-in and branch the lists belong to: another sign-in or branch never sees them. */
   key: string;
   orders: Order[];
   /** null until a subscriber that wants tables has loaded them (or the shop has none). */
   floor: FloorRow[] | null;
+  /** What each open order still owes; null until the strip has loaded it (or an older API). */
+  totals: OrderTotal[] | null;
   at: number;
 };
 
@@ -47,8 +60,12 @@ function emit() {
   for (const fn of listeners) fn();
 }
 
-/** Lists a page loaded itself (Floor); `floor` left out keeps the last one. */
-export function publishLiveFloor(next: { orders: Order[]; floor?: FloorRow[] | null }): void {
+/** Lists a page loaded itself (Floor); `floor` / `totals` left out keep the last ones. */
+export function publishLiveFloor(next: {
+  orders: Order[];
+  floor?: FloorRow[] | null;
+  totals?: OrderTotal[] | null;
+}): void {
   const key = sessionKey();
   if (!key) return;
   const same = snapshot?.key === key;
@@ -56,6 +73,7 @@ export function publishLiveFloor(next: { orders: Order[]; floor?: FloorRow[] | n
     key,
     orders: next.orders,
     floor: next.floor !== undefined ? next.floor : same ? (snapshot?.floor ?? null) : null,
+    totals: next.totals !== undefined ? next.totals : same ? (snapshot?.totals ?? null) : null,
     at: Date.now(),
   };
   emit();
@@ -82,9 +100,13 @@ export function refreshLiveFloor(force = false): Promise<void> {
     wantTables
       ? api<FloorRow[]>("/tables/floor/").catch(() => current?.floor ?? null)
       : Promise.resolve(current?.floor ?? null),
+    // Older API (404) or a hiccup: the chips fall back to item counts.
+    wantTables
+      ? api<OrderTotal[]>("/orders/totals/").catch(() => current?.totals ?? null)
+      : Promise.resolve(current?.totals ?? null),
   ])
-    .then(([orders, floor]) => {
-      if (sessionKey() === key) publishLiveFloor({ orders, floor });
+    .then(([orders, floor, totals]) => {
+      if (sessionKey() === key) publishLiveFloor({ orders, floor, totals });
     })
     .catch(() => {
       /* offline or refused: keep the last snapshot */

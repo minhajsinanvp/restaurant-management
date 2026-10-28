@@ -59,6 +59,39 @@ def open_orders_without_bill(tenant: Tenant, *, branch: Branch | None = None) ->
     return list(scope_to_branch(qs, branch).order_by("-created_at")[:OPEN_ORDERS_CAP])
 
 
+def _with_bill_preview_relations(qs):
+    """What ``open_orders.bill_previews`` reads and nothing more: the order's branch and taker
+    (bill header), its lines with menu item, tax profile and variant (bill lines)."""
+    return qs.select_related("branch", "taken_by").prefetch_related(
+        Prefetch(
+            "lines",
+            queryset=OrderLine.objects.select_related("menu_item__tax_profile", "variant"),
+        )
+    )
+
+
+def order_for_bill_preview(tenant: Tenant, order_id: UUID) -> Order | None:
+    """``GET /orders/<id>/bill-preview/`` (quick-bill.md § Bill preview and table totals):
+    this shop's order, any branch and status (like ``get_order``), loaded for
+    ``bill_previews`` in two queries."""
+    return (
+        _with_bill_preview_relations(Order.objects.for_tenant(tenant))
+        .filter(pk=order_id)
+        .first()
+    )
+
+
+def active_orders_for_totals(tenant: Tenant, *, branch: Branch | None = None) -> list[Order]:
+    """``GET /orders/totals/``: the active orders of ``branch`` (the request branch; ``None`` =
+    every branch) — the set of ``GET /orders/?active=1`` — newest first, at most
+    ``OPEN_ORDERS_CAP``, loaded for ``bill_previews`` (lines carry their ``invoice_id`` for the
+    open-bill lookup) in two queries."""
+    qs = _with_bill_preview_relations(Order.objects.for_tenant(tenant)).filter(
+        status__in=ACTIVE_ORDER_STATUSES
+    )
+    return list(scope_to_branch(qs, branch).order_by("-created_at")[:OPEN_ORDERS_CAP])
+
+
 def list_orders(
     tenant: Tenant,
     *,

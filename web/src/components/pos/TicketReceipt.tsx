@@ -1,0 +1,167 @@
+"use client";
+
+import type { ReactNode } from "react";
+
+import { lineModifierNames } from "@/lib/lineModifiers";
+import { lineKitchenNote } from "@/lib/pos/kitchenNotes";
+import { lineDiscountLabel, lineDiscountOf, lineGross, lineNet } from "@/lib/pos/lineDiscounts";
+import type { Order } from "@/lib/pos/types";
+
+type Line = Order["lines"][number];
+
+const LINE_STATUS: Record<string, string> = {
+  pending: "New · not sent",
+  preparing: "In kitchen",
+  in_kitchen: "In kitchen",
+  ready: "Ready",
+  served: "Served",
+};
+
+/** "New · not sent", "In kitchen", "Void · Wrong item"; "" when the shop has no kitchen. */
+export function lineStatusText(line: Pick<Line, "status" | "void_reason">, showStatus: boolean): string {
+  if (line.status === "void") return line.void_reason ? `Void · ${line.void_reason}` : "Void";
+  if (!showStatus) return "";
+  return LINE_STATUS[line.status] ?? line.status.replace(/_/g, " ");
+}
+
+/**
+ * The table bill drawn as Quick bill's slip (quick-bill.md § Table bill panel): shop name, the
+ * table / order type / time row, then one row per line — name, options, kitchen note, item
+ * discount, kitchen status ("New · not sent" in chili) — × qty and amount. A tap on a row opens
+ * its controls (`renderActions`: − qty +, note, discount, void) under it; another tap closes
+ * them. In select mode (Bill some items) the billable rows get a tick box. `totals` sits under
+ * the rows and stays in view while the rows scroll.
+ */
+export function TicketReceipt({
+  shopName,
+  meta,
+  lines,
+  money,
+  showStatus,
+  emptyText,
+  expandedId,
+  onExpand,
+  renderActions,
+  selectMode = false,
+  isSelectable,
+  selectedIds,
+  onToggle,
+  selectDisabled = false,
+  totals,
+}: {
+  shopName: string;
+  meta: [string, string, string];
+  lines: readonly Line[];
+  money: (v: string | number | null | undefined) => string;
+  /** Kitchen status on each row; off in a shop without a kitchen. */
+  showStatus: boolean;
+  emptyText: string;
+  expandedId: string | null;
+  onExpand: (lineId: string | null) => void;
+  /** The opened row's controls; null = the row has none (billed, closed). */
+  renderActions: (line: Line) => ReactNode;
+  selectMode?: boolean;
+  isSelectable?: (line: Line) => boolean;
+  selectedIds?: ReadonlySet<string>;
+  onToggle?: (lineId: string) => void;
+  selectDisabled?: boolean;
+  totals: ReactNode;
+}) {
+  return (
+    <div className="qr-paper tb-paper">
+      <div className="qr-slip">
+        <div className="qr-shop">{shopName}</div>
+        <div className="qr-meta">
+          {meta.map((m, i) => (
+            <span key={i}>{m}</span>
+          ))}
+        </div>
+        <div className="qr-rule" />
+        <div className="qr-slip__rows">
+          {lines.length === 0 ? (
+            <p className="qr-empty">{emptyText}</p>
+          ) : (
+            <ul className="qr-lines tb-lines">
+              {lines.map((line) => {
+                const voided = line.status === "void";
+                const onBill = Boolean(line.invoice);
+                const adj = lineDiscountOf(line);
+                const adjusted = !voided && adj.type !== "none";
+                const mods = lineModifierNames(line.modifiers);
+                const note = lineKitchenNote(line);
+                const status = lineStatusText(line, showStatus);
+                const sub = [status, line.seat ? `Seat ${line.seat}` : "", onBill ? "On bill" : ""]
+                  .filter(Boolean)
+                  .join(" · ");
+                const open = expandedId === line.id;
+                const actions = open ? renderActions(line) : null;
+                const selectable = selectMode && (isSelectable?.(line) ?? false);
+                const qty = Number(line.quantity);
+                return (
+                  <li
+                    key={line.id}
+                    className={`qr-line tb-line${voided ? " is-void" : ""}${line.status === "pending" && showStatus ? " is-new" : ""}${open ? " is-open" : ""}`}
+                  >
+                    {selectable ? (
+                      <label className="tb-line__check">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds?.has(line.id) ?? false}
+                          disabled={selectDisabled}
+                          onChange={() => onToggle?.(line.id)}
+                        />
+                        <span className="sr-only">Select {line.name_snapshot}</span>
+                      </label>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="tb-line__main"
+                      aria-expanded={open}
+                      disabled={voided}
+                      onClick={() => onExpand(open ? null : line.id)}
+                    >
+                      <span className="qr-line__main">
+                        <span className="qr-line__name">{line.name_snapshot}</span>
+                        {mods.length ? <span className="qr-line__sub">+ {mods.join(" + ")}</span> : null}
+                        {note ? <span className="qr-line__sub">“{note}”</span> : null}
+                        {adjusted ? (
+                          <span className={`qr-line__sub tb-line__adj${adj.type === "nc" ? " is-nc" : ""}`}>
+                            {lineDiscountLabel(adj, money)}
+                            {adj.reason ? ` · ${adj.reason}` : ""}
+                          </span>
+                        ) : null}
+                        {sub ? <span className="qr-line__sub tb-line__status">{sub}</span> : null}
+                      </span>
+                      <span className="qr-line__qty">×{Number.isInteger(qty) ? qty : qty.toFixed(3).replace(/0+$/, "")}</span>
+                      <span className="qr-line__amt">
+                        {adjusted ? (
+                          <>
+                            <s className="tb-line__gross">
+                              <span className="sr-only">was </span>
+                              {money(lineGross(line))}
+                            </s>{" "}
+                            <span className="sr-only">now </span>
+                            {money(lineNet(line))}
+                          </>
+                        ) : (
+                          money(lineGross(line))
+                        )}
+                      </span>
+                    </button>
+                    {actions ? <div className="tb-line__actions">{actions}</div> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        {lines.length ? (
+          <div className="qr-slip__totals">
+            <div className="qr-rule" />
+            {totals}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -48,7 +48,8 @@ describe("posSectionFor", () => {
     expect(posSectionFor("/pos/counter", true)).toBe("billing");
     expect(posSectionFor("/pos/ticket/abc", true)).toBe("billing");
     expect(posSectionFor("/pos/ticket/abc", false)).toBe("floor");
-    expect(posSectionFor("/pos/floor", true)).toBe("floor");
+    expect(posSectionFor("/pos/floor", true)).toBe("billing");
+    expect(posSectionFor("/pos/floor", false)).toBe("floor");
     expect(posSectionFor("/pos/open", true)).toBe("open");
     expect(posSectionFor("/pos/bills", true)).toBe("bills");
     expect(posSectionFor("/pos/day", true)).toBe("day");
@@ -69,6 +70,7 @@ describe("PosTopBar", () => {
       at: NOW,
       orders: [order("a", "2026-10-28T10:30:00Z"), order("b", "2026-10-28T09:00:00Z")],
       floor: null,
+      totals: null,
     };
   });
 
@@ -81,10 +83,10 @@ describe("PosTopBar", () => {
     return [...mounted!.container.querySelectorAll<HTMLAnchorElement>("a.pos-tab")];
   }
 
-  it("shows the same five tabs, the open count and how many are late", () => {
+  it("billing staff: Billing · Open orders · Bills · Day (no Floor tab), the open count and how many are late", () => {
     mounted = mount(PosTopBar, {});
-    expect(tabs().map((t) => t.firstChild?.textContent)).toEqual(["Billing", "Floor", "Open orders", "Bills", "Day"]);
-    const open = tabs()[2];
+    expect(tabs().map((t) => t.firstChild?.textContent)).toEqual(["Billing", "Open orders", "Bills", "Day"]);
+    const open = tabs()[1];
     expect(open.getAttribute("href")).toBe("/pos/open?from=counter");
     expect(open.querySelector(".pos-tab__count")?.textContent).toBe("2");
     expect(open.querySelector(".pos-tab__late")?.textContent).toBe("1 late");
@@ -96,8 +98,15 @@ describe("PosTopBar", () => {
     pathname = "/pos/ticket/o1";
     mounted = mount(PosTopBar, { subtitle: "Table T4" });
     expect(tabs()[0].getAttribute("aria-current")).toBe("page");
-    expect(tabs()[2].getAttribute("href")).toBe("/pos/open?from=counter");
+    expect(tabs()[1].getAttribute("href")).toBe("/pos/open?from=counter");
     expect(mounted.container.querySelector(".brand-lockup span")?.textContent).toBe("Table T4");
+  });
+
+  it("the Floor (All tables) counts as Billing for billing staff", () => {
+    pathname = "/pos/floor";
+    mounted = mount(PosTopBar, {});
+    expect(tabs()[0].textContent).toContain("Billing");
+    expect(tabs()[0].getAttribute("aria-current")).toBe("page");
   });
 
   it("a waiter who can't bill: no Billing tab, the ticket belongs to Floor; no Bills / Day", () => {
@@ -112,7 +121,7 @@ describe("PosTopBar", () => {
 
   it("leaves out modules the plan doesn't have, and the count when nothing is open", () => {
     frame = { features: ["billing.bills"], shopName: null, waitersCanBill: true };
-    live = { key: "k", at: NOW, orders: [], floor: null };
+    live = { key: "k", at: NOW, orders: [], floor: null, totals: null };
     pathname = "/pos/bills";
     mounted = mount(PosTopBar, { children: createElement("button", { id: "page-extra" }, "Unpaid") });
     expect(tabs().map((t) => t.firstChild?.textContent)).toEqual(["Billing", "Open orders", "Bills"]);

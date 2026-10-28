@@ -3,11 +3,14 @@
  * every table in one row above the menu, so a tap switches the bill on the right without going
  * through the Floor. Built from `GET /orders/?active=1` and `GET /tables/floor/` (liveFloor.ts).
  *
- * Chips show item counts and how long the order has been open, not money: the order API has no
- * running total (discounts, tax and add-ons are worked out on the bill), so a sum here could
- * disagree with the bill the guest gets.
+ * A busy chip shows what the order still owes — `GET /orders/totals/`: its unbilled items priced
+ * by the server's bill code plus what is due on its open bills — and how long it has been open.
+ * No totals yet (loading, older API) → the item count, as before.
  */
+import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
+
 import { isLateBill } from "./billAge";
+import type { OrderTotal } from "./liveFloor";
 import { openTicketItems } from "./openTickets";
 import { shownToken } from "./tokens";
 import type { FloorRow, Order } from "./types";
@@ -42,6 +45,20 @@ export type StripTakeaway = {
   label: string;
 };
 
+/**
+ * "₹724" (whole rupees lose ".00") per order that still owes money: unbilled + due on its open
+ * bills. Orders that owe nothing are left out (the chip then shows its item count).
+ */
+export function stripAmounts(totals: readonly OrderTotal[] | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of totals ?? []) {
+    const units = moneyUnits(t.unbilled_total) + moneyUnits(t.bill_due);
+    if (units <= 0) continue;
+    out.set(t.order_id, formatCurrency(unitsToMoney(units), t.currency_code).replace(/\.00(?!\d)/, ""));
+  }
+  return out;
+}
+
 /** "now", "4m", "1h 5m", "3d" since `createdAt`; "" when unknown (older API). */
 export function shortAge(createdAt: string | null | undefined, now: number): string {
   if (!createdAt) return "";
@@ -65,7 +82,11 @@ function late(order: Order | undefined, now: number): boolean {
 }
 
 /** Takeaways still open (no table), oldest token first so the late ones lead. */
-export function stripTakeaways(orders: readonly Order[], now: number): StripTakeaway[] {
+export function stripTakeaways(
+  orders: readonly Order[],
+  now: number,
+  amounts: ReadonlyMap<string, string> = new Map(),
+): StripTakeaway[] {
   return orders
     .filter((o) => !o.table && !CLOSED.has(o.status))
     .sort((a, b) => {
@@ -77,7 +98,7 @@ export function stripTakeaways(orders: readonly Order[], now: number): StripTake
     .map((o) => {
       const token = shownToken(o);
       const code = token === null ? o.number : `#${token}`;
-      const sub = openTicketItems(o);
+      const sub = amounts.get(o.id) ?? openTicketItems(o);
       const age = shortAge(o.created_at, now);
       const isLate = late(o, now);
       const label = [token === null ? `Takeaway ${o.number}` : `Token ${token}`, sub, spokenAge(age), isLate ? "late" : ""]
@@ -87,8 +108,13 @@ export function stripTakeaways(orders: readonly Order[], now: number): StripTake
     });
 }
 
-/** Every table in floor order, with its open order's items and age. */
-export function stripTables(rows: readonly FloorRow[], orders: readonly Order[], now: number): StripTable[] {
+/** Every table in floor order, with what its open order owes (else its items) and its age. */
+export function stripTables(
+  rows: readonly FloorRow[],
+  orders: readonly Order[],
+  now: number,
+  amounts: ReadonlyMap<string, string> = new Map(),
+): StripTable[] {
   const byId = new Map(orders.map((o) => [o.id, o]));
   return rows.map((row) => {
     const t = row.table;
@@ -97,7 +123,10 @@ export function stripTables(rows: readonly FloorRow[], orders: readonly Order[],
     let sub: string;
     if (row.current_order_id) {
       kind = "busy";
-      sub = row.is_linked && row.joined_with?.length ? `With ${row.joined_with[0]}` : order ? openTicketItems(order) : "Open";
+      sub =
+        row.is_linked && row.joined_with?.length
+          ? `With ${row.joined_with[0]}`
+          : (amounts.get(row.current_order_id) ?? (order ? openTicketItems(order) : "Open"));
     } else if (t.status === "blocked") {
       kind = "blocked";
       sub = "Blocked";

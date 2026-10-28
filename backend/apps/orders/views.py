@@ -29,7 +29,9 @@ from apps.orders.serializers import (
     OrderCreateSerializer,
     OrderLineCreateSerializer,
     OrderParcelSerializer,
+    BillPreviewSerializer,
     OrderSerializer,
+    OrderTotalsSerializer,
     OpenOrderSerializer,
     QuickAddSerializer,
     QuickRemoveSerializer,
@@ -1108,6 +1110,58 @@ def open_orders(request):
     return Response(
         envelope(
             data=OpenOrderSerializer(rows, many=True).data,
+            request_id=rid,
+            meta={"count": len(rows), "limit": selectors.OPEN_ORDERS_CAP},
+        )
+    )
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ)])
+def bill_preview(request, order_id):
+    """The bill ``POST /orders/<id>/bill/`` would make now from the order's unbilled lines, or
+    ``null`` (nothing unbilled / closed order). Scoped like ``order_detail`` (this shop, any
+    branch); 404 otherwise (quick-bill.md § Bill preview and table totals)."""
+    from apps.orders.open_orders import order_bill_preview
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    order = selectors.order_for_bill_preview(tenant, order_id)
+    if order is None:
+        return Response(
+            error_envelope(code="not_found", message="Order not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    preview = order_bill_preview(tenant, order)
+    return Response(
+        envelope(
+            data=BillPreviewSerializer(preview).data if preview is not None else None,
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ)])
+def order_totals(request):
+    """Per active order of the request branch (newest first, max 100): ``unbilled_total`` and
+    the open bills' ``bill_due``. A fixed number of queries (quick-bill.md § Bill preview and
+    table totals)."""
+    from apps.orders.open_orders import order_totals as totals_rows
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    rows = totals_rows(
+        tenant,
+        selectors.active_orders_for_totals(tenant, branch=getattr(request, "branch", None)),
+    )
+    return Response(
+        envelope(
+            data=OrderTotalsSerializer(rows, many=True).data,
             request_id=rid,
             meta={"count": len(rows), "limit": selectors.OPEN_ORDERS_CAP},
         )

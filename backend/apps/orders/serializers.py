@@ -319,6 +319,16 @@ class OpenOrderSerializer(OrderSerializer):
         return BillPreviewSerializer(preview).data if preview is not None else None
 
 
+class OrderTotalsSerializer(serializers.Serializer):
+    """``GET /orders/totals/`` row (``open_orders.order_totals``; quick-bill.md § Bill preview
+    and table totals): money still to come from an active order, as 2-place strings."""
+
+    order_id = serializers.UUIDField(read_only=True)
+    unbilled_total = _money_field()
+    bill_due = _money_field()
+    currency_code = serializers.CharField(read_only=True)
+
+
 CHECKOUT_ACTIONS = ("pay", "bill")
 
 

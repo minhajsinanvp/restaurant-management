@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { PosTopBar } from "@/components/pos/PosTopBar";
 import { ReceiptView } from "@/components/pos/ReceiptView";
 import { consumeJustReprinted } from "@/lib/bills";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
@@ -130,6 +130,10 @@ export default function ReceiptPage() {
     <div className="receipt-page">
       {/* Thermal paper width for the browser print dialog */}
       <style>{`@media print { @page { size: ${paper}mm auto; margin: 0; } }`}</style>
+      {/* The same top bar as every POS screen (never printed). */}
+      <div className="receipt-bar no-print">
+        <PosTopBar subtitle="Receipt" />
+      </div>
       <div className="receipt-toolbar no-print">
         {/* Back to wherever we came from (ticket for a pre-bill, bills after a reprint). */}
         <button
@@ -139,9 +143,6 @@ export default function ReceiptPage() {
         >
           Back
         </button>
-        <Link className="btn btn-ghost" href="/pos/floor">
-          Floor
-        </Link>
         <button
           type="button"
           className="btn btn-primary"

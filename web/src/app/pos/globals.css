@@ -693,7 +693,8 @@ button {
 
   /* relative, not static: keeps .sr-only children inside each column's scroll box. */
   .ticket-layout--browse > .ticket-browse,
-  .ticket-layout--browse > .ticket-check {
+  .ticket-layout--browse > .ticket-check,
+  .ticket-layout--browse > .ticket-bill {
     position: relative;
     top: auto;
     min-height: 0;
@@ -1121,6 +1122,12 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 1rem;
+}
+
+/* The POS top bar across the receipt screen (the page pads 1rem). */
+.receipt-bar {
+  align-self: stretch;
+  margin: -1rem -1rem 0;
 }
 
 .receipt-toolbar {
@@ -5087,5 +5094,301 @@ a.qr-more__item {
   .quick-grid .quick-tile__badge {
     position: absolute;
     order: 0;
+  }
+}
+
+/* ---- Table bill panel (quick-bill.md § Table bill panel): Quick bill's slip and buttons on a
+   table or takeaway ticket, so Counter ↔ a table only swaps the bill. ---- */
+.ticket-bill {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.tb-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.tb-head__id {
+  min-width: 0;
+}
+
+.tb-head__id h2 {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.35rem;
+  line-height: 1.15;
+}
+
+.tb-head__sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  color: #5d6157;
+  overflow-wrap: anywhere;
+}
+
+.tb-head__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.tb-late,
+.tb-age {
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tb-late {
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  background: var(--chili);
+  color: #fff;
+}
+
+.tb-age {
+  color: #5d6157;
+}
+
+.tb-wait {
+  margin-top: 0.6rem;
+}
+
+.tb-wait h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.tb-wait h3 small {
+  display: block;
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.85;
+}
+
+/* A slip row is one button (tap opens its controls); the grid moves onto it. */
+.qr-line.tb-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.4rem;
+  padding: 0;
+  border-bottom: 1px dotted #ddd6c2;
+}
+
+.tb-line__main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 5rem;
+  gap: 0.45rem;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.3rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tb-line__main:disabled {
+  cursor: default;
+}
+
+.tb-line__main:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 1px;
+}
+
+.tb-line.is-open {
+  background: #f6f1e2;
+}
+
+.tb-line.is-void {
+  opacity: 0.5;
+}
+
+.tb-line.is-void .qr-line__name,
+.tb-line.is-void .qr-line__amt {
+  text-decoration: line-through;
+}
+
+.tb-line.is-new .tb-line__status {
+  color: var(--chili-deep);
+  font-weight: 700;
+}
+
+.tb-line__adj {
+  color: var(--mint);
+  font-weight: 700;
+}
+
+.tb-line__adj.is-nc {
+  color: var(--chili-deep);
+}
+
+.tb-line__gross {
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+.tb-line__check {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  min-height: 2.75rem;
+}
+
+.tb-line__check input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Controls of the opened row: − qty +, note, discount, void — the ticket's own buttons. */
+.tb-line__actions {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0 0.45rem;
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+.tb-line__actions .ticket-line-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.qr-slip .lines {
+  margin: 0;
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+.tb-payments {
+  margin-top: 0.35rem;
+}
+
+.tb-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+}
+
+.quick-cart__foot > .tb-send,
+.quick-cart__foot > .tb-close {
+  width: 100%;
+  min-height: 3.25rem;
+  margin-top: 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.btn.tb-send {
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.btn.tb-send:hover:not(:disabled) {
+  background: var(--ink-soft);
+}
+
+.tb-sheet {
+  max-width: 30rem;
+}
+
+.tb-sheet__summary {
+  margin-top: 0.25rem;
+  font-weight: 700;
+}
+
+.tb-sheet__body {
+  display: grid;
+  gap: 0.75rem;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.tb-wait__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.panel .tb-wait__actions .btn {
+  width: auto;
+  min-height: 36px;
+  margin: 0;
+  padding: 0.25rem 0.65rem;
+  border-color: currentColor;
+  color: inherit;
+  font-size: 0.82rem;
+}
+
+.tb-tool__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.tb-tool__row .field {
+  flex: 1 1 8rem;
+  margin: 0;
+}
+
+.tb-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  font-weight: 600;
+}
+
+.tb-select > span {
+  flex: 1 1 100%;
+  font-size: 0.85rem;
+  color: #5d6157;
+}
+
+@media (min-width: 861px) {
+  /* Table bill: the whole slip scrolls as one (items first, then the bill's tax rows), so a
+     long open-bill summary never squeezes the items away on a 768 px screen. */
+  .quick-cart__body > .tb-paper {
+    min-height: 10rem;
+  }
+
+  .tb-paper .qr-slip {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tb-paper .qr-slip__rows {
+    flex: none;
+    overflow: visible;
   }
 }

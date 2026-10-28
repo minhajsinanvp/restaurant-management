@@ -1,15 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AddItemSheet } from "@/components/pos/AddItemSheet";
+import { MoreMenu, TileIcon } from "@/components/pos/BillPanelBits";
 import { BillStrip } from "@/components/pos/BillStrip";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosThumb } from "@/components/pos/PosThumb";
 import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChargeButton";
-import { BillSummary, TicketSubtotal } from "@/components/pos/BillSummary";
+import { BillSummary } from "@/components/pos/BillSummary";
+import { BillToolSheet } from "@/components/pos/BillToolSheet";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
@@ -21,7 +22,8 @@ import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
-import { TicketLineRow } from "@/components/pos/TicketLineRow";
+import { TicketLineActions } from "@/components/pos/TicketLineRow";
+import { TicketReceipt } from "@/components/pos/TicketReceipt";
 import { TokenBadge } from "@/components/pos/TokenBadge";
 import { nameWithModifiers } from "@/lib/lineModifiers";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
@@ -31,6 +33,10 @@ import { displayBillNumber, isProvisionalNumber } from "@/lib/receipt";
 import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/ReasonSheet";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
+import { isLateBill } from "@/lib/pos/billAge";
+import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
+import { shortAge } from "@/lib/pos/billStrip";
+import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import {
   adjustmentTotals,
   canAdjustLine,
@@ -74,7 +80,7 @@ import type {
   MenuItem,
   Order,
 } from "@/lib/pos/types";
-import { POS_KEYS, useShortcuts } from "@/lib/ui/shortcuts";
+import { POS_KEYS, QUICK_KEYS, useShortcuts } from "@/lib/ui/shortcuts";
 import { isOnline, useOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
 
@@ -85,6 +91,8 @@ type MenuVariant = MenuItem["variants"][number];
 const TICKET_POLL_MS = 15000;
 
 /** Shown instead of queueing: a fired-line cut needs a manager PIN, which needs the server. */
+const WAITER_NO_BILL = "Waiters cannot create bills in this shop. Ask a cashier or manager.";
+
 const OFFLINE_FIRED_CUT_MESSAGE =
   "You're offline. Reducing or voiding an item already sent to the kitchen needs a manager PIN, so it can't be queued. Reconnect and try again, or tell the kitchen directly.";
 
@@ -162,6 +170,18 @@ export default function TicketPage() {
   const [waitersCanBill, setWaitersCanBill] = useState(true);
   /** Shop charges packing on parcel orders (packing-charge.md) → Parcel chip + preview. */
   const [packingOn, setPackingOn] = useState(false);
+  /** Prices already include GST → the slip says "GST (included)". */
+  const [pricesIncludeTax, setPricesIncludeTax] = useState(false);
+  /** Shop name at the top of the slip (`/tenant/settings/` name; else the shop code). */
+  const [shopTitle, setShopTitle] = useState<string | null>(null);
+  /** Table bill panel (quick-bill.md § Table bill panel): the line whose controls are open. */
+  const [expandedLineId, setExpandedLineId] = useState<string | null>(null);
+  /** More → Bill some items: tick boxes on the billable lines, then Bill selected. */
+  const [selectMode, setSelectMode] = useState(false);
+  /** Split pay / Discount open under the bill (both need the bill open). */
+  const [panelTool, setPanelTool] = useState<null | "split" | "discount">(null);
+  /** The unbilled lines' bill from the server, for the lines it was asked for (`key`). */
+  const [preview, setPreview] = useState<{ key: string; data: BillPreview | null } | null>(null);
   const session = usePosSession();
   // Counter shop: no tables → one bill per ticket; no kitchen → nothing to send (pos.md § Counter
   // ticket). Unknown (loading, offline) keeps every control.
@@ -206,15 +226,17 @@ export default function TicketPage() {
         ),
         // Shop prefs (any staff may read): waiters_can_bill + packing_charge_enabled.
         // A hiccup keeps what we had (first load: waiters may bill, no packing).
-        api<{ waiters_can_bill?: boolean; packing_charge_enabled?: boolean }>("/tenant/settings/").catch(
-          () => null,
-        ),
+        api<{ waiters_can_bill?: boolean; packing_charge_enabled?: boolean; prices_include_tax?: boolean; name?: string }>(
+          "/tenant/settings/",
+        ).catch(() => null),
         // Older API (404) or a hiccup → fall back to the cached presets below.
         api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
       ]);
       if (prefs) {
         setWaitersCanBill(prefs.waiters_can_bill !== false);
         setPackingOn(shopChargesPacking(prefs));
+        setPricesIncludeTax(!!prefs.prices_include_tax);
+        setShopTitle(prefs.name || null);
       }
       setOrder(o);
       setMenu(items.filter((i) => i));
@@ -234,11 +256,10 @@ export default function TicketPage() {
           setInvoice(inv);
           setPayAmount(inv.amount_due ?? inv.total);
           syncPricingForm(inv);
-          setNote(
-            unbilled.length > 0
-              ? `Open bill — pay & close, then bill remaining ${unbilled.length} item(s)`
-              : "Open bill — pay & close to finish",
-          );
+          // The panel's "Bill open" line says it; a note only when other items wait for a bill.
+          if (unbilled.length > 0) {
+            setNote(`Bill open — take its payment (Cash / UPI), then bill the other ${unbilled.length} item(s)`);
+          }
         } else if (unbilled.length === 0) {
           setInvoice(inv);
           setPayAmount("0.00");
@@ -372,6 +393,35 @@ export default function TicketPage() {
     () => (order?.lines || []).filter((l) => l.status !== "void" && !lineHasInvoice(l)),
     [order],
   );
+
+  // The bill as it would be now (Subtotal / GST / Total before Print bill or Cash), asked again
+  // when the unbilled lines change. Offline or an older API: the slip shows the items' sum only.
+  const previewFor = useMemo(() => billPreviewKey(order?.lines ?? [], parcel), [order, parcel]);
+  const previewKnown = preview?.key === previewFor;
+  useEffect(() => {
+    if (!orderId || !order || closed || invoiceOpen || unbilledLines.length === 0 || !online) return;
+    if (previewKnown) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      fetchBillPreview(orderId)
+        .then((data) => {
+          if (live) setPreview({ key: previewFor, data });
+        })
+        .catch(() => {
+          if (live) setPreview({ key: previewFor, data: null });
+        });
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [orderId, order, closed, invoiceOpen, unbilledLines.length, online, previewFor, previewKnown]);
+  const shownPreview = previewKnown ? preview?.data ?? null : null;
+
+  useEffect(() => {
+    if (!invoiceOpen) setPanelTool(null);
+    else setSelectMode(false);
+  }, [invoiceOpen]);
   const canSendKitchen = !noKitchen && !!order && !closed && pendingCount > 0;
   const canAdd = !!order && !closed;
   // New bill only when no open invoice (finish pay first)
@@ -637,38 +687,39 @@ export default function TicketPage() {
     return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`;
   }
 
+  /** Send the new (pending) lines to the kitchen; throws on failure. Returns the note to show. */
+  async function fireKitchen(): Promise<string> {
+    if (!order) throw new Error("No order");
+    const result = await mutateOrQueue<Order>({
+      path: `/orders/${order.id}/send-kitchen/`,
+      method: "POST",
+      body: {},
+      kind: "order.send_kitchen",
+    });
+    if ("queued" in result && result.queued) {
+      // Treat the lines as fired locally: a later qty cut must take the manager-PIN
+      // path (blocked offline) instead of queueing a decrease the server will refuse.
+      setOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              lines: prev.lines.map((l) => (l.status === "pending" ? { ...l, status: "preparing" } : l)),
+            }
+          : prev,
+      );
+      return "Offline — send-kitchen queued.";
+    }
+    setOrder(result.data);
+    setKotSends((n) => n + 1);
+    return order.status === "open" ? "Sent to kitchen" : `Fired ${pendingCount} new line(s) to kitchen`;
+  }
+
   async function sendKitchen() {
     if (!order) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await mutateOrQueue<Order>({
-        path: `/orders/${order.id}/send-kitchen/`,
-        method: "POST",
-        body: {},
-        kind: "order.send_kitchen",
-      });
-      if ("queued" in result && result.queued) {
-        // Treat the lines as fired locally: a later qty cut must take the manager-PIN
-        // path (blocked offline) instead of queueing a decrease the server will refuse.
-        setOrder((prev) =>
-          prev
-            ? {
-                ...prev,
-                lines: prev.lines.map((l) => (l.status === "pending" ? { ...l, status: "preparing" } : l)),
-              }
-            : prev,
-        );
-        setNote("Offline — send-kitchen queued.");
-        return;
-      }
-      setOrder(result.data);
-      setKotSends((n) => n + 1);
-      setNote(
-        order.status === "open"
-          ? "Sent to kitchen"
-          : `Fired ${pendingCount} new line(s) to kitchen`,
-      );
+      setNote(await fireKitchen());
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Send failed");
     } finally {
@@ -887,6 +938,7 @@ export default function TicketPage() {
     setNote(null);
     try {
       const inv = await billLines({ line_ids: Array.from(selectedIds) });
+      setSelectMode(false);
       setNote(
         inv.number === "OFFLINE"
           ? "Offline bill (estimate) — pay/close queues until sync"
@@ -1001,9 +1053,7 @@ export default function TicketPage() {
       setPayAmount("");
       setSelectedIds(new Set(left.map((l) => l.id)));
       setNote(
-        noTables
-          ? `Paid bill closed. ${left.length} item(s) left — Bill (F4), then pay.`
-          : `Paid bill closed. ${left.length} item(s) left — Bill selected / Bill seat, then pay.`,
+        `Paid bill closed. ${left.length} item(s) left — tap Cash / UPI to bill them, or Print bill.`,
       );
       return;
     }
@@ -1034,63 +1084,172 @@ export default function TicketPage() {
     }
   }
 
-  async function payRemainingAndClose() {
-    if (!order || !invoice) return;
+  /**
+   * Pay what is due on `inv` with `method` (UPI reference from the split box, if typed) and
+   * close it; throws on failure. Offline: payment + close are queued.
+   */
+  async function settleInvoice(inv: Invoice, method: PayMethod) {
+    const due = Number(inv.amount_due ?? inv.total);
+    if (due > 0) {
+      const payKey = paymentAttemptKey(inv.id, method, due.toFixed(2));
+      const pay = await mutateOrQueue({
+        path: `/billing/invoices/${inv.id}/payments/`,
+        method: "POST",
+        body: {
+          method,
+          amount: due.toFixed(2),
+          reference: method === "upi" ? upiRef.trim() : "",
+          idempotency_key: payKey,
+        },
+        kind: "billing.pay",
+        client_uuid: payKey,
+      });
+      settlePaymentAttempt(inv.id, method, due.toFixed(2));
+      if ("queued" in pay && pay.queued) {
+        const closeQ = await mutateOrQueue({
+          path: `/billing/invoices/${inv.id}/close/`,
+          method: "POST",
+          body: {},
+          kind: "billing.close",
+        });
+        setNote(
+          "queued" in closeQ && closeQ.queued
+            ? "Offline — pay + close queued. Syncs when online."
+            : "Offline — payment queued.",
+        );
+        return;
+      }
+    }
+    const close = await mutateOrQueue({
+      path: `/billing/invoices/${inv.id}/close/`,
+      method: "POST",
+      body: {},
+      kind: "billing.close",
+    });
+    if ("queued" in close && close.queued) {
+      setNote("Offline — close bill queued. Syncs when online.");
+      return;
+    }
+    await afterInvoiceClosed(inv.id);
+  }
+
+  /** The open bill, or a new one for every unbilled item (new items go to the kitchen first). */
+  async function billForPanel(): Promise<Invoice> {
+    if (invoiceOpen && invoice) return invoice;
+    if (canSendKitchen) await fireKitchen();
+    return billLines({});
+  }
+
+  /**
+   * **Cash / UPI / Card** on the table bill (quick-bill.md § Table bill panel): one tap bills
+   * every unbilled item (or takes the open bill), pays what is due and closes it — the same
+   * steps as Bill all → Pay due · close, so offline still queues. A bill already paid in full
+   * (split pay) just closes.
+   */
+  async function payNow(method: PayMethod) {
+    if (!order || busy) return;
+    if (!roleCanBill) {
+      setError(WAITER_NO_BILL);
+      return;
+    }
+    if (canCloseBill) {
+      void closeBill();
+      return;
+    }
+    if (!(invoiceOpen && invoice) && !canBillAll) {
+      setNote("Nothing left to bill on this ticket.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNote(null);
+    setPayMethod(method);
     try {
-      const due = Number(invoice.amount_due ?? invoice.total);
-      if (due > 0) {
-        const payKey = paymentAttemptKey(invoice.id, payMethod, due.toFixed(2));
-        const pay = await mutateOrQueue({
-          path: `/billing/invoices/${invoice.id}/payments/`,
-          method: "POST",
-          body: {
-            method: payMethod,
-            amount: due.toFixed(2),
-            reference: payMethod === "upi" ? upiRef.trim() : "",
-            idempotency_key: payKey,
-          },
-          kind: "billing.pay",
-          client_uuid: payKey,
-        });
-        settlePaymentAttempt(invoice.id, payMethod, due.toFixed(2));
-        if ("queued" in pay && pay.queued) {
-          const closeQ = await mutateOrQueue({
-            path: `/billing/invoices/${invoice.id}/close/`,
-            method: "POST",
-            body: {},
-            kind: "billing.close",
-          });
-          setNote(
-            "queued" in closeQ && closeQ.queued
-              ? "Offline — pay + close queued. Syncs when online."
-              : "Offline — payment queued.",
-          );
-          return;
-        }
-      }
-      const close = await mutateOrQueue({
-        path: `/billing/invoices/${invoice.id}/close/`,
-        method: "POST",
-        body: {},
-        kind: "billing.close",
-      });
-      if ("queued" in close && close.queued) {
-        setNote("Offline — close bill queued. Syncs when online.");
-        return;
-      }
-      await afterInvoiceClosed(invoice.id);
+      await settleInvoice(await billForPanel(), method);
     } catch (err) {
       if (isInvoiceLocked(err)) {
         setError(invoiceLockedMessage(err));
         return;
       }
-      setError(err instanceof ApiError ? err.message : "Bill failed");
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Bill failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * **Print bill** (pay later): opens the bill for every unbilled item (or takes the open one)
+   * and sends it to the bill printer; the guest pays later with Cash / UPI. No bill printer on
+   * this shop → the receipt screen prints from the browser.
+   */
+  async function printNow() {
+    if (!order || busy) return;
+    if (!roleCanBill) {
+      setError(WAITER_NO_BILL);
+      return;
+    }
+    if (!(invoiceOpen && invoice) && !canBillAll) {
+      setNote("Nothing left to bill on this ticket.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    let inv: Invoice | null = null;
+    try {
+      inv = await billForPanel();
+      if (inv.number === "OFFLINE") {
+        setNote("Offline — bill opened (estimate). Print it when you're back online.");
+        return;
+      }
+      await printOnBillPrinter(inv.id);
+      setNote("Bill sent to the printer — take the payment with Cash / UPI when the guest pays.");
+      await refreshInvoice(inv.id).catch(() => undefined);
+    } catch (err) {
+      if (inv && err instanceof ApiError && (err.code === "no_bill_printer" || err.code === "already_printed")) {
+        router.push(`/pos/receipt/${inv.id}`);
+        return;
+      }
+      if (isInvoiceLocked(err)) {
+        setError(invoiceLockedMessage(err));
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Could not print the bill");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** **Split pay** / **Discount**: both work on the open bill, so open one first if needed. */
+  async function openTool(tool: "split" | "discount") {
+    if (!order || busy) return;
+    if (panelTool === tool) {
+      setPanelTool(null);
+      return;
+    }
+    if (!roleCanBill) {
+      setError(WAITER_NO_BILL);
+      return;
+    }
+    if (!(invoiceOpen && invoice)) {
+      if (!canBillAll) {
+        setNote("Nothing left to bill on this ticket.");
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      setNote(null);
+      try {
+        await billForPanel();
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Bill failed");
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    if (tool === "split") setPayAmount("");
+    setPanelTool(tool);
   }
 
   function toggleLine(id: string) {
@@ -1362,55 +1521,20 @@ export default function TicketPage() {
       ? "Send kitchen"
       : `Fire new (${pendingCount})`;
 
-  async function newTakeaway() {
-    if (busy) return;
-    if (invoiceOpen) {
-      setError("Finish or discard the open bill on this ticket first.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await mutateOrQueue<Order>({
-        path: "/orders/",
-        method: "POST",
-        body: { table_label: "Takeaway" },
-        kind: "order.create",
-        open_after_sync: true,
-      });
-      if ("queued" in result && result.queued) {
-        setNote("Offline — takeaway queued. It opens from the floor when synced.");
-        return;
-      }
-      router.push(`/pos/ticket/${result.data.id}`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start takeaway");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** The bill action F4 / the dock would run right now, if any. */
+  /** F4: Bill selected while ticking items (More → Bill some items), else Print bill. */
   function billShortcut() {
-    if (canBillSelection) void openBillSelected();
-    else if (canBillAll) void openBillAll();
-    else if (!roleCanBill) setError("Waiters cannot create bills in this shop. Ask a cashier or manager.");
-    else if (invoiceOpen) setNote("A bill is already open — pay & close it first (F8).");
-    else setNote("Nothing left to bill on this ticket.");
-  }
-
-  function payShortcut() {
-    if (canCloseBill) void closeBill();
-    else if (invoiceOpen && canPay) void payRemainingAndClose();
-    else if (!invoice || !invoiceOpen) setNote("Open a bill first (F4).");
+    if (selectMode && canBillSelection) void openBillSelected();
+    else void printNow();
   }
 
   function sendShortcut() {
     if (canSendKitchen) void sendKitchen();
-    else if (noKitchen) setNote("This shop has no kitchen screen or KOT printer — bill with F4.");
+    else if (noKitchen) setNote("This shop has no kitchen screen or KOT printer — take the payment with F8 / F9.");
     else setNote(pendingCount === 0 ? "Nothing new to send to the kitchen." : "This ticket can't be sent now.");
   }
 
+  // Quick bill's keys (quick-bill.md § Table bill panel): F4 print bill, F8 cash, F9 UPI,
+  // F6 discount, F7 split pay; F2 stays Send to kitchen.
   useShortcuts(
     {
       [POS_KEYS.search]: () => {
@@ -1421,30 +1545,132 @@ export default function TicketPage() {
       [POS_KEYS.help]: () => setHelpOpen(true),
       [POS_KEYS.helpAlt]: () => setHelpOpen(true),
       [POS_KEYS.sendKot]: () => !busy && sendShortcut(),
-      [POS_KEYS.bill]: () => !busy && billShortcut(),
-      [POS_KEYS.pay]: () => !busy && payShortcut(),
-      [POS_KEYS.newTakeaway]: () => void newTakeaway(),
+      [QUICK_KEYS.printBill]: () => !busy && billShortcut(),
+      [QUICK_KEYS.cash]: () => !busy && void payNow("cash"),
+      [QUICK_KEYS.upi]: () => !busy && void payNow("upi"),
+      [QUICK_KEYS.discount]: () => !busy && void openTool("discount"),
+      [QUICK_KEYS.split]: () => !busy && void openTool("split"),
     },
     !!order,
   );
+
+  /** What Cash / UPI would take now: the open bill's due, else the preview's total. */
+  const payText = invoiceOpen && invoice ? money(amountDue) : shownPreview ? money(shownPreview.total) : "";
+  const canTapPay = roleCanBill && !closed && ((invoiceOpen && !!invoice) || canBillAll);
 
   /** One contextual primary action for the phone/portrait dock. */
   const dockAction: { label: string; run: () => void; disabled: boolean } | null = !order
     ? null
     : canSendKitchen
       ? { label: sendLabel, run: () => void sendKitchen(), disabled: busy }
-      : invoiceOpen
-        ? canCloseBill
-          ? { label: "Close bill", run: () => void closeBill(), disabled: busy }
-          : { label: "Pay due · close", run: () => void payRemainingAndClose(), disabled: busy || !canPay }
-        : canBillAll
-          ? {
-              label: canBillSelection ? `Bill selected (${selectedIds.size})` : noTables ? "Bill" : "Bill all",
-              run: billShortcut,
-              disabled: busy,
-            }
+      : canCloseBill
+        ? { label: "Close bill", run: () => void closeBill(), disabled: busy }
+        : canTapPay
+          ? { label: payText ? `Cash ${payText}` : "Cash", run: () => void payNow("cash"), disabled: busy }
           : null;
   const activeLineCount = (order?.lines || []).filter((l) => l.status !== "void").length;
+
+  // ---- table bill panel (quick-bill.md § Table bill panel) ----
+  const shopName = shopTitle || session.slug || "Bill";
+  const openNow = Date.now();
+  const orderAge = order && isOrderActive(order.status) ? shortAge(order.created_at, openNow) : "";
+  const orderLate = !!order?.created_at && isOrderActive(order.status) && isLateBill(order.created_at, openNow);
+  const headSub = order
+    ? [
+        !isTakeaway && order.table_capacity ? `${order.table_capacity} seats` : "",
+        waiterLabel(order.taken_by) || "",
+        order.status !== "open" ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "",
+        order.number,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "…";
+  const taxLabel = pricesIncludeTax ? "GST (included)" : "GST";
+  const slipTotals = invoice ? (
+    <>
+      <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} />
+      {(invoice.payments || []).length > 0 ? (
+        <ul className="lines tb-payments">
+          {invoice.payments!.map((p) => (
+            <li key={p.id}>
+              <span>
+                {p.method.toUpperCase()}
+                {p.reference ? <span className="muted"> · {p.reference}</span> : null}
+              </span>
+              <strong>{money(p.amount)}</strong>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  ) : unbilledLines.length === 0 ? null : shownPreview ? (
+    <dl className="qr-totals">
+      {billPreviewRows(shownPreview, taxLabel).map((r) => (
+        <div key={r.key}>
+          <dt>{r.label}</dt>
+          <dd>
+            {r.sign}
+            {money(r.amount)}
+          </dd>
+        </div>
+      ))}
+      <div className="qr-totals__grand">
+        <dt>Total</dt>
+        <dd>{money(shownPreview.total)}</dd>
+      </div>
+    </dl>
+  ) : (
+    <dl className="qr-totals">
+      <div>
+        <dt>Items</dt>
+        <dd>{money(lineTotal)}</dd>
+      </div>
+      <div className="qr-totals__grand">
+        <dt>Total</dt>
+        <dd>{online && !previewKnown ? "…" : `${money(lineTotal)} + ${taxLabel}`}</dd>
+      </div>
+    </dl>
+  );
+  const moreItems: { label: string; hint: string; disabled?: boolean; onSelect: () => void }[] = [
+    ...(roleCanBill && !noTables && !invoiceOpen && !closed && unbilledLines.length > 1
+      ? [
+          {
+            label: "Bill some items",
+            hint: "Tick the items for a separate bill",
+            onSelect: () => {
+              setSelectedIds(new Set());
+              setSelectMode(true);
+            },
+          },
+        ]
+      : []),
+    ...(roleCanBill && !noTables && !invoiceOpen && !closed
+      ? seatsOnTicket.map((seat) => ({
+          label: `Bill seat ${seat}`,
+          hint: "Only this seat's items",
+          onSelect: () => void openBillSeat(seat),
+        }))
+      : []),
+    ...(roleCanBill && canBillAll
+      ? [{ label: "Open bill", hint: "Bill every item now; print or pay later", onSelect: () => void openBillAll() }]
+      : []),
+    ...(invoiceOpen && invoice && invoice.number !== "OFFLINE"
+      ? [
+          {
+            label: "Print from this device",
+            hint: "The pre-bill in the browser's print",
+            onSelect: () => router.push(`/pos/receipt/${invoice.id}`),
+          },
+        ]
+      : []),
+    ...(invoiceOpen && amountPaid <= 0
+      ? [{ label: "Discard bill", hint: "Items go back to unbilled", onSelect: () => void discardOpenBill() }]
+      : []),
+    ...(canMove
+      ? [{ label: "Move / merge", hint: "Another table, or join tables", onSelect: () => void openMoveSheet() }]
+      : []),
+    ...(canCancel ? [{ label: "Cancel ticket", hint: "Voids every item (needs a reason)", onSelect: cancelTicket }] : []),
+  ];
 
   // Stale tab on a merged order: read-only, with a link to the ticket that holds the items.
   if (order && merged) {
@@ -1623,307 +1849,232 @@ export default function TicketPage() {
             )}
           </section>
 
-          <section className="panel ticket-check" id="ticket-check" aria-labelledby="ticket-check-title">
-            <div className="ticket-check__head">
-              <div className="ticket-check__id">
-                <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
-                  {order?.number || "Ticket"}
-                </h2>
-                <TokenBadge order={order} />
-              </div>
-              {order && packingOn && isOrderActive(order.status) ? (
-                <ParcelToggle
-                  order={order}
-                  openInvoice={invoiceOpen && invoice ? invoice : null}
-                  disabled={busy}
-                  blockedReason={invoiceOpen && !roleCanBill ? PARCEL_NO_BILLING_MESSAGE : null}
-                  onOptimistic={setParcelLocal}
-                  onBillPending={setBusy}
-                  onSaved={onParcelSaved}
-                />
-              ) : null}
-            </div>
-            {noTables ? (
-              // Counter: who took it and a plain "Open" say nothing; show only a real change.
-              order && order.status !== "open" ? (
-                <p className="muted ticket-check__status">
-                  {seatLabel} · {ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ")}
-                </p>
-              ) : null
-            ) : (
-              <p className="muted ticket-check__status">
-                {order ? `${seatLabel} · ` : ""}
-                Status: {order ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "…"}
-                {waiterLabel(order?.taken_by) ? ` · ${waiterLabel(order?.taken_by)}` : ""}
-              </p>
-            )}
-            {order && activeLineCount === 0 ? (
-              <p className="muted">No items yet — tap a dish to add it.</p>
-            ) : null}
-            <ul className="lines">
-              {(order?.lines || []).map((line) => {
-                const onBill = lineHasInvoice(line);
-                const voided = line.status === "void";
-                // Show for any unbilled active line — open invoice on other lines OK
-                const canVoid = !voided && !onBill && !closed;
-                return (
-                  <TicketLineRow
-                    key={line.id}
-                    line={line}
-                    selectable={!onBill && !voided}
-                    showCheck={!noTables}
-                    showStatus={!noKitchen}
-                    selected={selectedIds.has(line.id)}
-                    selectDisabled={busy || invoiceOpen}
-                    canChangeQty={canVoid && !invoiceOpen}
-                    canVoid={canVoid}
-                    canDiscount={canDiscountLine(line)}
-                    canEditNote={kitchenNotes !== null && !closed && line.status === "pending"}
-                    busy={busy}
-                    money={money}
-                    onToggle={() => toggleLine(line.id)}
-                    onQty={(next) => void changeLineQty(line.id, next)}
-                    onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
-                    onDiscount={() => openDiscountSheet(line.id)}
-                    onEditNote={() => setNoteLineId(line.id)}
-                  />
-                );
-              })}
-            </ul>
-            {!online && order?.lines.some((l) => l.status !== "pending" && l.status !== "void" && !lineHasInvoice(l)) ? (
-              <p className="muted" style={{ marginTop: "0.5rem" }}>
-                Offline: items already sent to the kitchen can&apos;t be reduced or voided until you reconnect.
-              </p>
-            ) : null}
-            {/* Once a bill exists its summary below shows the sub total — no second row. */}
-            {!invoice ? <TicketSubtotal totals={ticketTotals} money={money} packing={ticketPacking} /> : null}
-
-            {invoice ? (
-              <div style={{ marginTop: "0.85rem" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    fontFamily: "var(--font-display), sans-serif",
-                    fontSize: "1.15rem",
-                  }}
-                >
-                  <span>{isProvisionalNumber(invoice.number) ? "Open bill (draft)" : `Invoice ${invoice.number}`}</span>
-                  {invoiceOpen && invoice.number !== "OFFLINE" ? (
-                    <Link
-                      className="btn btn-ghost"
-                      style={{ fontSize: "0.9rem" }}
-                      href={`/pos/receipt/${invoice.id}`}
-                    >
-                      Print pre-bill
-                    </Link>
+          <section className="panel quick-cart ticket-bill" id="ticket-check" aria-labelledby="ticket-check-title">
+            <div className="quick-cart__body">
+              <div className="tb-head">
+                <div className="tb-head__id">
+                  <h2 id="ticket-check-title" ref={checkHeadingRef} tabIndex={-1}>
+                    {isTakeaway ? seatLabel : `Table ${seatLabel}`}
+                    {orderLate ? (
+                      <span className="tb-late">Late · {orderAge}</span>
+                    ) : orderAge ? (
+                      <span className="tb-age">{orderAge}</span>
+                    ) : null}
+                  </h2>
+                  <p className="tb-head__sub">{headSub}</p>
+                </div>
+                <div className="tb-head__tools">
+                  <TokenBadge order={order} />
+                  {order && packingOn && isOrderActive(order.status) ? (
+                    <ParcelToggle
+                      order={order}
+                      openInvoice={invoiceOpen && invoice ? invoice : null}
+                      disabled={busy}
+                      blockedReason={invoiceOpen && !roleCanBill ? PARCEL_NO_BILLING_MESSAGE : null}
+                      onOptimistic={setParcelLocal}
+                      onBillPending={setBusy}
+                      onSaved={onParcelSaved}
+                    />
+                  ) : null}
+                  {canMove ? (
+                    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void openMoveSheet()}>
+                      Move
+                    </button>
                   ) : null}
                 </div>
-                <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} />
-                {(invoice.payments || []).length > 0 ? (
-                  <ul className="lines" style={{ marginTop: "0.5rem" }}>
-                    {invoice.payments!.map((p) => (
-                      <li key={p.id}>
-                        <span>
-                          {p.method.toUpperCase()}
-                          {p.reference ? <span className="muted"> · {p.reference}</span> : null}
-                        </span>
-                        <strong>{money(p.amount)}</strong>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
               </div>
-            ) : null}
 
-            {invoiceOpen && invoice ? (
-              <BuyerDetailsButton invoice={invoice} disabled={!canPay} onUpdated={setInvoice} />
-            ) : null}
+              {invoiceOpen && invoice ? (
+                <div className="qr-wait tb-wait" role="status">
+                  <span className="qr-wait__dot" aria-hidden="true" />
+                  <h3>
+                    {isProvisionalNumber(invoice.number) ? "Bill open" : `Bill ${displayBillNumber(invoice.number)}`}
+                    {" · "}
+                    {invoice.pre_bill_printed_at ? "printed, waiting for payment" : "not printed yet"}
+                    <small>
+                      {amountPaid > 0 ? `Paid ${money(amountPaid)} · due ${money(amountDue)}` : `Due ${money(amountDue)}`}
+                    </small>
+                  </h3>
+                  <div className="qr-wait__actions tb-wait__actions">
+                    {openInvoiceId && canPay && !billHasPayments(invoice) && !invoice.is_no_charge ? (
+                      <BillNoChargeButton invoice={invoice} disabled={busy} onDone={() => void onBillNoChargeDone()} />
+                    ) : null}
+                    <BuyerDetailsButton invoice={invoice} disabled={!canPay} compact onUpdated={setInvoice} />
+                  </div>
+                </div>
+              ) : null}
 
-            {invoiceOpen && invoice ? (
-              <PricingBox
-                busy={busy}
-                discType={discType}
-                discValue={discValue}
-                discReason={discReason}
-                scType={scType}
-                scValue={scValue}
-                onDiscType={setDiscType}
-                onDiscValue={setDiscValue}
-                onDiscReason={setDiscReason}
-                onScType={setScType}
-                onScValue={setScValue}
-                onApply={() => void applyPricing()}
+              <TicketReceipt
+                shopName={shopName}
+                meta={[
+                  isTakeaway ? seatLabel : `Table ${seatLabel}`,
+                  parcel ? "Parcel" : isTakeaway ? "Takeaway" : "Eat here",
+                  order?.number || "",
+                ]}
+                lines={order?.lines ?? []}
+                money={money}
+                showStatus={!noKitchen}
+                emptyText={order ? "No items yet — tap a dish to add it." : "Loading…"}
+                expandedId={expandedLineId}
+                onExpand={setExpandedLineId}
+                renderActions={(line) => {
+                  const onBill = lineHasInvoice(line);
+                  const voided = line.status === "void";
+                  const canVoid = !voided && !onBill && !closed;
+                  const canDiscount = canDiscountLine(line);
+                  const canEditNote = kitchenNotes !== null && !closed && line.status === "pending";
+                  if (!canVoid && !canDiscount && !canEditNote) return null;
+                  return (
+                    <TicketLineActions
+                      line={line}
+                      canChangeQty={canVoid && !invoiceOpen}
+                      canVoid={canVoid}
+                      canDiscount={canDiscount}
+                      canEditNote={canEditNote}
+                      busy={busy}
+                      onQty={(next) => void changeLineQty(line.id, next)}
+                      onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
+                      onDiscount={() => openDiscountSheet(line.id)}
+                      onEditNote={() => setNoteLineId(line.id)}
+                    />
+                  );
+                }}
+                selectMode={selectMode}
+                isSelectable={(line) => line.status !== "void" && !lineHasInvoice(line)}
+                selectedIds={selectedIds}
+                onToggle={toggleLine}
+                selectDisabled={busy || invoiceOpen}
+                totals={slipTotals}
               />
-            ) : null}
-
-            {openInvoiceId && invoice && canPay && !billHasPayments(invoice) && !invoice.is_no_charge ? (
-              <BillNoChargeButton invoice={invoice} disabled={busy} onDone={() => void onBillNoChargeDone()} />
-            ) : null}
-
-            <div className="pay-methods" role="group" aria-label="Payment method">
-              {(["cash", "upi", "card"] as PayMethod[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`pay-chip${payMethod === m ? " is-active" : ""}`}
-                  aria-pressed={payMethod === m}
-                  disabled={busy || !canPay}
-                  onClick={() => setPayMethod(m)}
-                >
-                  {m.toUpperCase()}
-                </button>
-              ))}
+              {!online && order?.lines.some((l) => l.status !== "pending" && l.status !== "void" && !lineHasInvoice(l)) ? (
+                <p className="muted tb-hint">
+                  Offline: items already sent to the kitchen can&apos;t be reduced or voided until you reconnect.
+                </p>
+              ) : null}
             </div>
-            {invoice && amountDue > 0 ? (
-              <div className="field" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
-                <label htmlFor="pay-amount">Pay amount</label>
-                <input
-                  id="pay-amount"
-                  inputMode="decimal"
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  placeholder={amountDue.toFixed(2)}
-                  disabled={busy || !canPay}
-                />
-              </div>
-            ) : null}
-            {payMethod === "upi" ? (
-              <div className="field" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
-                <label htmlFor="upi-ref">UPI reference (optional)</label>
-                <input
-                  id="upi-ref"
-                  value={upiRef}
-                  onChange={(e) => setUpiRef(e.target.value)}
-                  placeholder="Txn id / last 4"
-                  disabled={busy || !canPay}
-                />
-              </div>
-            ) : null}
 
-            {invoiceOpen && noTables ? null : invoiceOpen ? (
-              <p className="muted" style={{ marginTop: "0.75rem" }}>
-                Finish <strong>Pay due · close</strong> for this invoice first.
-                Then bill the other seat. Stay on this ticket (or come back to
-                the same table).
-              </p>
-            ) : unbilledLines.length > 0 && !noTables ? (
-              <p className="muted" style={{ marginTop: "0.75rem" }}>
-                Check items (or Bill seat), then open bill. Nothing auto-selected.
-              </p>
-            ) : null}
+            <div className="quick-cart__foot">
+              {selectMode ? (
+                <div className="tb-select" role="group" aria-label="Bill some items">
+                  <span>Tick the items for this bill</span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy || !canBillSelection}
+                    onClick={() => void openBillSelected()}
+                    aria-keyshortcuts="F4"
+                  >
+                    Bill selected ({selectedIds.size}) <span className="kbd-hint" aria-hidden="true">F4</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectMode(false);
+                      setSelectedIds(new Set());
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : null}
 
-            <div className="actions">
-              {noKitchen ? null : (
+              {canSendKitchen ? (
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  disabled={busy || !canSendKitchen}
+                  className="btn tb-send"
+                  disabled={busy}
                   onClick={() => void sendKitchen()}
                   aria-keyshortcuts="F2"
                 >
-                  {sendLabel} <span className="kbd-hint" aria-hidden="true">F2</span>
-                </button>
-              )}
-              {!invoiceOpen && unbilledLines.length > 0 && !roleCanBill ? (
-                <p className="muted" style={{ marginTop: "0.75rem" }}>
-                  Waiters cannot create bills in this shop. Ask a cashier or
-                  manager.
-                </p>
-              ) : null}
-              {!invoiceOpen && unbilledLines.length > 0 && roleCanBill ? (
-                <>
-                  {noTables ? null : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy || !canBillSelection}
-                      onClick={() => void openBillSelected()}
-                      aria-keyshortcuts={canBillSelection ? "F4" : undefined}
-                    >
-                      Bill selected ({selectedIds.size})
-                      {canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={`btn ${noTables ? "btn-primary" : "btn-secondary"}`}
-                    disabled={busy || !canBillAll}
-                    onClick={() => void openBillAll()}
-                    aria-keyshortcuts={!canBillSelection ? "F4" : undefined}
-                  >
-                    {noTables ? "Bill" : "Bill all unbilled"}
-                    {!canBillSelection ? <span className="kbd-hint" aria-hidden="true">F4</span> : null}
-                  </button>
-                  {(noTables ? [] : seatsOnTicket).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={busy}
-                      onClick={() => void openBillSeat(s)}
-                    >
-                      Bill seat {s}
-                    </button>
-                  ))}
-                </>
-              ) : null}
-              {invoiceOpen && invoice && amountDue > 0 ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={busy || !canPay}
-                  onClick={() => void addPayment()}
-                >
-                  Add {payMethod} pay
+                  Send to kitchen · {pendingCount} new <span className="kbd-hint" aria-hidden="true">F2</span>
                 </button>
               ) : null}
-              {canCloseBill ? (
+
+              {!roleCanBill ? (
+                <p className="muted tb-hint">{WAITER_NO_BILL}</p>
+              ) : canCloseBill ? (
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary tb-close"
                   disabled={busy}
                   onClick={() => void closeBill()}
                   aria-keyshortcuts="F8"
                 >
-                  Close bill <span className="kbd-hint" aria-hidden="true">F8</span>
+                  Paid in full · Close bill <span className="kbd-hint" aria-hidden="true">F8</span>
                 </button>
-              ) : invoiceOpen ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy || !canPay}
-                  onClick={() => void payRemainingAndClose()}
-                  aria-keyshortcuts="F8"
-                >
-                  Pay due · close <span className="kbd-hint" aria-hidden="true">F8</span>
-                </button>
-              ) : null}
-              {invoiceOpen && Number(invoice?.amount_paid ?? 0) <= 0 ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={() => void discardOpenBill()}
-                >
-                  Discard bill
-                </button>
-              ) : null}
-              {canMove ? (
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void openMoveSheet()}>
-                  Move / merge
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={busy || !canCancel}
-                onClick={() => void cancelTicket()}
-              >
-                Cancel ticket
-              </button>
+              ) : (
+                <div className="qr-tiles">
+                  <button
+                    type="button"
+                    className={`qr-tile ${invoice?.pre_bill_printed_at && invoiceOpen ? "qr-tile--reprint" : "qr-tile--print"}`}
+                    disabled={busy || !canTapPay}
+                    onClick={() => void printNow()}
+                    aria-keyshortcuts="F4"
+                    title="Print the bill now; take the payment later"
+                  >
+                    <TileIcon name="print" />
+                    <span className="qr-tile__label">
+                      {invoice?.pre_bill_printed_at && invoiceOpen ? "Reprint" : "Print bill"}
+                    </span>
+                    <small>pay later · F4</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="qr-tile qr-tile--cash qr-tile--pay"
+                    disabled={busy || !canTapPay}
+                    onClick={() => void payNow("cash")}
+                    aria-keyshortcuts="F8"
+                  >
+                    <TileIcon name="cash" />
+                    <span className="qr-tile__label">{busy ? "Saving…" : "Cash"}</span>
+                    <small>{payText ? `${payText} · F8` : "F8"}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="qr-tile qr-tile--upi qr-tile--pay"
+                    disabled={busy || !canTapPay}
+                    onClick={() => void payNow("upi")}
+                    aria-keyshortcuts="F9"
+                  >
+                    <TileIcon name="upi" />
+                    <span className="qr-tile__label">UPI</span>
+                    <small>{payText ? `${payText} · F9` : "F9"}</small>
+                  </button>
+                </div>
+              )}
+
+              <div className="quick-actions quick-actions--qb">
+                {roleCanBill ? (
+                  <>
+                    <button type="button" className="btn btn-ghost" disabled={busy || !canTapPay} onClick={() => void payNow("card")}>
+                      Card
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost${panelTool === "split" ? " is-active" : ""}`}
+                      disabled={busy || !canTapPay}
+                      onClick={() => void openTool("split")}
+                      aria-keyshortcuts="F7"
+                      title="Part cash, the rest on UPI or card (F7)"
+                    >
+                      Split pay
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost${panelTool === "discount" ? " is-active" : ""}`}
+                      disabled={busy || !canTapPay}
+                      onClick={() => void openTool("discount")}
+                      aria-keyshortcuts="F6"
+                      title="Discount, service charge, no charge or business details on this bill (F6)"
+                    >
+                      Discount
+                    </button>
+                  </>
+                ) : null}
+                <MoreMenu disabled={busy || !order || moreItems.length === 0} items={moreItems} />
+              </div>
             </div>
           </section>
         </div>
@@ -1942,7 +2093,7 @@ export default function TicketPage() {
             <span>
               {activeLineCount} item{activeLineCount === 1 ? "" : "s"}
             </span>
-            <small>{invoice ? `Due ${money(amountDue)}` : money(lineTotal)}</small>
+            <small>{invoice ? `Due ${money(amountDue)}` : payText || money(lineTotal)}</small>
           </button>
           {dockAction ? (
             <button
@@ -1952,6 +2103,12 @@ export default function TicketPage() {
               onClick={dockAction.run}
             >
               {dockAction.label}
+            </button>
+          ) : null}
+          {/* Phones hide the Cash / UPI tiles (as on Quick bill): the dock carries them. */}
+          {canTapPay && !canSendKitchen && !canCloseBill ? (
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void payNow("upi")}>
+              UPI
             </button>
           ) : null}
         </div>
@@ -2070,6 +2227,97 @@ export default function TicketPage() {
           onClose={() => setMoveOpen(false)}
           onDone={onTableMoveDone}
         />
+      ) : null}
+      {panelTool === "split" && invoiceOpen && invoice ? (
+        <BillToolSheet
+          title="Split pay"
+          summary={amountPaid > 0 ? `Paid ${money(amountPaid)} · due ${money(amountDue)}` : `Due ${money(amountDue)}`}
+          busy={busy}
+          onClose={() => setPanelTool(null)}
+        >
+          <div className="pay-methods" role="group" aria-label="Payment method">
+            {(["cash", "upi", "card"] as PayMethod[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`pay-chip${payMethod === m ? " is-active" : ""}`}
+                aria-pressed={payMethod === m}
+                disabled={busy || !canPay}
+                onClick={() => setPayMethod(m)}
+              >
+                {m.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {amountDue > 0 ? (
+            <div className="tb-tool__row">
+              <div className="field">
+                <label htmlFor="pay-amount">Amount</label>
+                <input
+                  id="pay-amount"
+                  inputMode="decimal"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  placeholder={amountDue.toFixed(2)}
+                  disabled={busy || !canPay}
+                />
+              </div>
+              {payMethod === "upi" ? (
+                <div className="field">
+                  <label htmlFor="upi-ref">UPI ref (optional)</label>
+                  <input
+                    id="upi-ref"
+                    value={upiRef}
+                    onChange={(e) => setUpiRef(e.target.value)}
+                    placeholder="Txn id / last 4"
+                    disabled={busy || !canPay}
+                  />
+                </div>
+              ) : null}
+              <button type="button" className="btn btn-secondary" disabled={busy || !canPay} onClick={() => void addPayment()}>
+                Add {payMethod.toUpperCase()} part
+              </button>
+            </div>
+          ) : (
+            <p className="muted">Paid in full — tap Done, then Close bill.</p>
+          )}
+          {(invoice.payments || []).length > 0 ? (
+            <ul className="lines tb-payments">
+              {invoice.payments!.map((p) => (
+                <li key={p.id}>
+                  <span>
+                    {p.method.toUpperCase()}
+                    {p.reference ? <span className="muted"> · {p.reference}</span> : null}
+                  </span>
+                  <strong>{money(p.amount)}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </BillToolSheet>
+      ) : null}
+      {panelTool === "discount" && invoiceOpen && invoice ? (
+        <BillToolSheet
+          title="Discount / service"
+          summary={`Bill total ${money(invoice.total)}`}
+          busy={busy}
+          onClose={() => setPanelTool(null)}
+        >
+          <PricingBox
+            busy={busy}
+            discType={discType}
+            discValue={discValue}
+            discReason={discReason}
+            scType={scType}
+            scValue={scValue}
+            onDiscType={setDiscType}
+            onDiscValue={setDiscValue}
+            onDiscReason={setDiscReason}
+            onScType={setScType}
+            onScValue={setScValue}
+            onApply={() => void applyPricing()}
+          />
+        </BillToolSheet>
       ) : null}
       {helpOpen ? <ShortcutHelp onClose={() => setHelpOpen(false)} /> : null}
     </div>

@@ -772,12 +772,13 @@ every table · **All tables** (→ Floor). Tap: Counter → Quick bill; a takeaw
 ticket; a free table → `POST /orders/ {table_id}` (queued offline like the Floor) → its ticket;
 reserved → Floor (bookings live there); blocked → off. + Takeaway on Billing switches the cart to
 Takeaway; elsewhere it opens Billing in Takeaway (roles that can't bill get a takeaway ticket, like
-the Floor). The chip of the bill on the right is ringed. Chips show **item count and age** ("3
-items", "25m", **LATE** at 30 min), not money: the order API has no running total, and a sum on the
-device could differ from the bill. Hidden in a shop without tables and with no open takeaway.
+the Floor). The chip of the bill on the right is ringed. Chips show **what the order still owes
+and its age** ("₹724", "25m", **LATE** at 30 min) — `GET /orders/totals/`, § Bill preview and table
+totals (2026-10-28 second slice); no totals yet or an older API → the item count ("3 items"), as in
+the first slice. Hidden in a shop without tables and with no open takeaway.
 
-**One poll** (`lib/pos/liveFloor.ts`): `GET /orders/?active=1` (+ `GET /tables/floor/` while a strip
-is shown) every 8 s while visible, shared by the bar and the strip and kept across pages; the Floor
+**One poll** (`lib/pos/liveFloor.ts`): `GET /orders/?active=1` (+ `GET /tables/floor/` and
+`GET /orders/totals/` while a strip is shown) every 8 s while visible, shared by the bar and the strip and kept across pages; the Floor
 hands over the lists it loads itself. Quick bill no longer polls the open count on its own.
 
 **Leaving an open bill** (ticket): a tab, a strip chip or the name menu's Account asks first, like
@@ -795,6 +796,56 @@ dishes have no photo (`prefersMenuList`, grouped under All), and the same bill c
 on Counter or a table in the strip changes only the bill on the right; the menu stays in place.
 Quick bill alone keeps the ★ Top sellers chip.
 
+## Table bill panel (2026-10-28)
+
+Asked 2026-10-28 (owner, screenshots of bigdaycafe): design B was not matched — the table bill on
+the right was still the old panel (tick boxes, Send kitchen, Bill selected, Bill all unbilled,
+Move / merge, Cancel ticket), and Billing still had a Floor tab. Picked: **full match**, **Floor tab
+hidden for billing staff**, **money on the chips**.
+
+**Top bar.** Roles that bill see **Billing · Open orders · Bills · Day**; the Floor (bookings,
+Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters (no billing) keep
+**Floor · Open orders**. The receipt screen (`/pos/receipt/<id>`) now has the bar too (not printed).
+
+**The panel** (`/pos/ticket/<id>`, right column, the same width as Quick bill's bill):
+- Header: **Table T4** (takeaway: its label) with **LATE · 25M** (or the age), then
+  "4 seats · Waiter: Arun · In kitchen · ORD-0091"; Token, Parcel and **Move** on the right.
+- **Bill open** line when the order has an open bill: printed or not, paid / due, and the small
+  **No charge (whole bill)** and **Customer / GST** buttons.
+- The slip (Quick bill's look, `TicketReceipt`): shop name, "TABLE T4 · EAT HERE / PARCEL ·
+  ORD-0091", one row per line — name, options, kitchen note, item discount, kitchen status
+  (**New · not sent** in chili, In kitchen, Ready, Served, Void), seat, On bill — × qty and amount.
+  A tap on a row opens its controls under it (− qty +, kitchen note, discount / complimentary,
+  void: the ticket's own rules and sheets). Totals before a bill: `GET /orders/<id>/bill-preview/`
+  (Subtotal, item discounts, complimentary, service, packing, GST / GST (included), round off,
+  Total), asked again when the unbilled lines change; offline / older API → "Items ₹X / Total
+  ₹X + GST". With a bill open: its own summary (CGST / SGST …) and payments. On a desktop the
+  whole slip scrolls as one, items first.
+- **Send to kitchen · N new** (F2), full width, when new lines wait.
+- **Print bill** (pay later · F4) · **Cash** (F8) · **UPI** (F9), each with the amount (the open
+  bill's due, else the preview's total). Phones: Cash / UPI move to the dock, as on Quick bill.
+- **Card · Split pay** (F7) **· Discount** (F6) **· More ▾**.
+
+**What one tap does** (the same calls as before — `POST /orders/<id>/send-kitchen/`,
+`POST /orders/<id>/bill/`, payments, close — so offline still queues them):
+- **Cash / UPI / Card**: new lines go to the kitchen first (when the shop has a kitchen), then the
+  open bill — or a new bill for every unbilled item — is paid in full and closed → the receipt. A
+  bill paid in full by Split pay shows **Paid in full · Close bill** (F8) instead of the tiles.
+- **Print bill**: the same bill, then `POST /billing/invoices/<id>/print/` to the bill printer
+  (pre-bill); no bill printer → the receipt screen prints from the browser. Pay later with Cash /
+  UPI. Offline: the bill opens (estimate) and prints once synced.
+- **Split pay** / **Discount**: open the bill first if needed, then a sheet over the screen —
+  Split pay: method, amount, UPI ref, **Add part** (payments listed); Discount: the bill's discount
+  / service charge box. **Done** closes the sheet.
+- **More ▾**: Bill some items (tick boxes on the billable rows, then **Bill selected (n)**, F4),
+  Bill seat A…, Open bill (no print), Print from this device (bill open), Discard bill (bill open,
+  nothing paid), Move / merge, Cancel ticket.
+- A waiter who can't bill sees "Waiters cannot create bills in this shop…" instead of the pay
+  buttons; Send to kitchen, line controls, Move and Cancel stay.
+
+**Keys** (`POS_SHORTCUT_HELP`): F2 send, F4 print bill (Bill selected while ticking), F8 cash
+(close when paid in full), F9 UPI, F6 discount, F7 split pay. F9 is New takeaway on the Floor only.
+
 ## Out of this slice
 
 - Item short codes, favourites / top sellers first, Malayalam names (audit §2.1, §4)
@@ -802,3 +853,106 @@ Quick bill alone keeps the ★ Top sellers chip.
   ticket**; design steps 5–6)
 - Item discount / complimentary on the quick screen (next design; use **Open as ticket**)
 - Server-side feature gating of the endpoint (BRAIN §5 "Module switches")
+
+## Bill preview and table totals (2026-10-28)
+
+Asked 2026-10-28 for the ticket redesign (the table bill looks like Quick bill): before the bill
+is opened the ticket shows **Subtotal / GST / Total**, and the bill strip shows money per table
+("₹724 · 25m"). Until now the only priced preview was `GET /orders/open/`, which prices every
+open no-bill order of the branch. Two small read-only endpoints, priced by the same code
+(`orders.open_orders.bill_previews` → `billing.legal.price_invoice`); nothing is written or locked.
+
+### API
+
+```
+GET /api/v1/orders/<id>/bill-preview/
+  perms: Cap.ORDERS_READ (like GET /orders/<id>/; no billing rights needed)
+  → 200 { data: BillPreview | null }
+  → 404 not_found (unknown id, or another shop's order)
+
+BillPreview = the `bill_preview` object of GET /orders/open/: {
+  subtotal, line_discount_amount, no_charge_amount, packing_charge_amount,
+  service_charge_amount, tax_amount, round_off, total: decimal (2-place strings),
+  currency_code: string,
+}
+```
+
+- `data` = the bill `POST /orders/<id>/bill/` (all lines) would make **now**: the order's
+  **unbilled** non-void lines only (no `invoice`). Works on a split / partly billed order (the
+  lines already on a bill are left out) and on an order whose bill is open and waiting for
+  payment (only lines added after it count).
+- `null` when nothing is unbilled (no lines, only void lines, every line on a bill) or the order
+  is closed (billed / cancelled / merged).
+- Scoped like `GET /orders/<id>/`: the shop (tenant) of the request; the branch header is not a
+  filter (an order opened by its id is found whichever branch the device has selected).
+- Queries: order + lines (with item, tax profile, variant) + the shop's fallback tax rate.
+
+Example:
+
+```json
+{ "data": { "subtotal": "61.00", "line_discount_amount": "0.00", "no_charge_amount": "0.00",
+            "packing_charge_amount": "0.00", "service_charge_amount": "0.00",
+            "tax_amount": "6.30", "round_off": "-0.30", "total": "67.00",
+            "currency_code": "INR" },
+  "meta": { "request_id": "…" } }
+```
+
+```
+GET /api/v1/orders/totals/
+  perms: Cap.ORDERS_READ (waiters too)
+  query: branch from X-Branch-Id like the rest of the POS
+  → 200 [OrderTotals], meta: { count, limit: 100 }
+
+OrderTotals = {
+  order_id: uuid,
+  unbilled_total: decimal,   # BillPreview.total of the unbilled non-void lines; "0.00" when none
+  bill_due: decimal,         # Σ amount_due of the order's OPEN bills; "0.00" when none
+  currency_code: string,     # the shop's currency (the bill's when there is a preview)
+}
+```
+
+- Which orders: every **active** order of the request branch (status open / in kitchen / ready /
+  served — the set of `GET /orders/?active=1`), newest first, at most 100 (`OPEN_ORDERS_CAP`).
+  Orders with nothing to pay are listed too, with "0.00" / "0.00".
+- `unbilled_total`: priced exactly like `bill-preview` (and `GET /orders/open/`).
+- `bill_due`: the order's open bills are its own `invoice` and the bills its lines are on (split
+  bills: several) — the rule of `orders.services._open_invoice_ids`. Each counts its
+  `amount_due` (total − payments, never below 0, `billing.services.invoice_amount_due`). Closed
+  and void bills count 0.
+- Money still to come from the table = `unbilled_total + bill_due`.
+- A fixed number of queries whatever the number of orders: orders + lines (item, tax profile,
+  variant) + fallback tax rate + open bills + their payments.
+
+Example: T7 just sat down (no items yet); T4 has a printed bill of 412.00, part-paid 100.00,
+and one puff added after it (30.00):
+
+```json
+{ "data": [
+    { "order_id": "a91d…", "unbilled_total": "0.00", "bill_due": "0.00", "currency_code": "INR" },
+    { "order_id": "6f0c…", "unbilled_total": "30.00", "bill_due": "312.00", "currency_code": "INR" }
+  ],
+  "meta": { "count": 2, "limit": 100, "request_id": "…" } }
+```
+
+### Built (2026-10-28, backend)
+
+- `orders/selectors.py`: `order_for_bill_preview(tenant, id)` and
+  `active_orders_for_totals(tenant, branch=…)` load orders with branch + taken_by and lines with
+  `menu_item__tax_profile` + `variant` (what `bill_previews` reads).
+- `orders/open_orders.py`: `order_bill_preview` (null for a closed order, else `bill_previews`
+  for that one order) and `order_totals` (previews + `billing.selectors.open_invoice_dues`).
+- `billing/selectors.py`: `open_invoice_dues(tenant, invoice_ids)` → `{invoice_id: amount_due}`
+  for the open bills among the ids (two queries; none without ids).
+- Serializers: `BillPreviewSerializer` (shared with `GET /orders/open/`), `OrderTotalsSerializer`.
+- Routes: `totals/` next to `open/` (before `<uuid:order_id>/`), `<uuid:order_id>/bill-preview/`.
+- No model change, no migration.
+
+### Web use
+
+- Ticket (`/pos/ticket/<id>`): the bill column's **Subtotal / GST / Total** before the bill is
+  opened come from `bill-preview` (refetched after each line change); once a bill is open the
+  bill's own numbers show as before.
+- Bill strip: each table / takeaway chip shows `unbilled_total + bill_due` with its age
+  ("₹724 · 25m", shop currency from `currency_code`), from one `GET /orders/totals/` per poll next
+  to `GET /orders/?active=1`. This replaces the 2026-10-28 rule "chips show item count and age,
+  not money" (§ Top bar and bill strip).

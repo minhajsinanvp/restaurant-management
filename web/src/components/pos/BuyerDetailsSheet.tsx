@@ -52,10 +52,13 @@ function fromInvoice(inv: Invoice): BuyerForm {
 export function BuyerDetailsButton({
   invoice,
   disabled = false,
+  compact = false,
   onUpdated,
 }: {
   invoice: Invoice;
   disabled?: boolean;
+  /** Small button on the table bill's "Bill open" line (quick-bill.md § Table bill panel). */
+  compact?: boolean;
   onUpdated: (inv: Invoice) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -65,13 +68,15 @@ export function BuyerDetailsButton({
       <button
         type="button"
         className="btn btn-ghost"
-        style={{ minHeight: 48, width: "100%", marginTop: "0.5rem" }}
+        style={compact ? undefined : { minHeight: 48, width: "100%", marginTop: "0.5rem" }}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
         {has
           ? `Customer: ${invoice.buyer_name || invoice.buyer_gstin}${invoice.buyer_gstin ? " (GST)" : ""}`
-          : "Customer / GST details (optional)"}
+          : compact
+            ? "Customer / GST"
+            : "Customer / GST details (optional)"}
       </button>
       {open ? (
         <BuyerDetailsSheet

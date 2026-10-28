@@ -4,8 +4,8 @@ import { USERS, login } from "./fixtures";
 
 /**
  * Golden path: POS login → floor → open a free table (or a takeaway) → add an item →
- * send to kitchen → (KDS, in a second browser context, sees the ticket) → bill →
- * pay cash → receipt.
+ * send to kitchen → (KDS, in a second browser context, sees the ticket) → one tap on Cash
+ * (bill + pay + close, quick-bill.md § Table bill panel) → receipt.
  * The KDS check happens before payment: a closed order drops off the KDS board.
  */
 test("POS order → KDS ticket → bill → cash → receipt", async ({ page, browser }) => {
@@ -29,9 +29,11 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
   await expect(page).toHaveURL(/\/pos\/ticket\//, { timeout: 20_000 });
 
   const main = page.getByRole("main");
-  const heading = main.getByRole("heading", { name: /^ORD-\d+/ });
-  await expect(heading).toBeVisible();
-  const orderNumber = ((await heading.textContent()) || "").trim();
+  // The bill panel's header: "Table T4" over "4 seats · … · ORD-0091".
+  const bill = page.locator("#ticket-check");
+  const headSub = bill.locator(".tb-head__sub");
+  await expect(headSub).toContainText(/ORD-\d+/);
+  const orderNumber = ((await headSub.textContent()) || "").match(/ORD-\d+/)![0];
 
   // Single-size menu item (no size picker, no modifier groups — a required group would keep
   // Add disabled), e.g. "Tender coconut ₹50 · One" (whole prices drop ".00" on the tiles).
@@ -45,10 +47,10 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
     await addDialog.getByRole("button", { name: /^add/i }).click();
   }
 
-  const send = page.getByRole("button", { name: /send kitchen|fire new/i }).first();
+  const send = bill.getByRole("button", { name: /send to kitchen/i });
   await expect(send).toBeEnabled();
   await send.click();
-  await expect(main.getByText(/status: in_kitchen|in kitchen/i)).toBeVisible();
+  await expect(headSub).toContainText(/in kitchen/i);
 
   await test.step("KDS: kitchen login sees the ticket", async () => {
     const kdsContext = await browser.newContext();
@@ -64,16 +66,9 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
     }
   });
 
-  const billAll = page.getByRole("button", { name: /bill all/i });
-  if (await billAll.isVisible().catch(() => false)) {
-    await billAll.click();
-  } else {
-    await page.getByRole("button", { name: /^bill/i }).and(page.locator(":enabled")).first().click();
-  }
-  await expect(main.getByText(/grand total|net total/i).first()).toBeVisible();
-
-  await page.getByRole("group", { name: /payment method/i }).getByRole("button", { name: /cash/i }).click();
-  await page.getByRole("button", { name: /pay due/i }).click();
+  // The slip shows the server's total before the bill exists; Cash bills, pays and closes.
+  await expect(bill.locator(".qr-totals__grand dd")).toHaveText(/\d/);
+  await bill.getByRole("button", { name: /^cash/i }).click();
 
   // Either we land on the receipt, or the ticket shows an API error (surface it with its Ref).
   const apiError = main.getByText(/\(Ref: [\w-]+\)/).first();

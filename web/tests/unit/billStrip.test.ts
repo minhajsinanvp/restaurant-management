@@ -1,7 +1,7 @@
 // Billing screen's bill strip (docs/v2/types/quick-bill.md § Bill strip).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { shortAge, stripTables, stripTakeaways } from "@/lib/pos/billStrip";
+import { shortAge, stripAmounts, stripTables, stripTakeaways } from "@/lib/pos/billStrip";
 import type { LiveFloor } from "@/lib/pos/liveFloor";
 import type { FloorRow, Order, OrderLine } from "@/lib/pos/types";
 
@@ -124,6 +124,38 @@ describe("stripTables", () => {
   });
 });
 
+describe("stripAmounts", () => {
+  it("what each order still owes: unbilled + due on open bills, whole rupees without .00", () => {
+    const amounts = stripAmounts([
+      { order_id: "a", unbilled_total: "724.00", bill_due: "0.00", currency_code: "INR" },
+      { order_id: "b", unbilled_total: "30.00", bill_due: "47.50", currency_code: "INR" },
+      { order_id: "c", unbilled_total: "0.00", bill_due: "0.00", currency_code: "INR" },
+    ]);
+    expect(amounts.get("a")).toBe("₹724");
+    expect(amounts.get("b")).toBe("₹77.50");
+    expect(amounts.has("c")).toBe(false);
+    expect(stripAmounts(null).size).toBe(0);
+  });
+
+  it("a busy chip shows the amount instead of the item count; joined tables keep 'With T4'", () => {
+    const orders = [order("o4", { table: "t-T4", table_label: "T4+T5", created_at: "2026-10-28T10:30:00Z" })];
+    const amounts = new Map([["o4", "₹724"]]);
+    const chips = stripTables(
+      [
+        row("T4", "occupied", { current_order_id: "o4", joined_with: ["T5"] }),
+        row("T5", "occupied", { current_order_id: "o4", is_linked: true, joined_with: ["T4"] }),
+      ],
+      orders,
+      NOW,
+      amounts,
+    );
+    expect(chips.map((c) => c.sub)).toEqual(["₹724", "With T4"]);
+    expect(chips[0].label).toBe("T4, ₹724, open 10 minutes");
+    const [take] = stripTakeaways([order("e", { created_at: "2026-10-28T10:35:00Z" })], NOW, new Map([["e", "₹53"]]));
+    expect(take.sub).toBe("₹53");
+  });
+});
+
 describe("BillStrip", () => {
   let mounted: Mounted | null = null;
 
@@ -141,6 +173,7 @@ describe("BillStrip", () => {
         order("tk", { token_number: 21, token_label: "Token 21" }),
       ],
       floor: [row("T1", "free"), row("T2", "occupied", { current_order_id: "o2" }), row("T3", "reserved")],
+      totals: null,
     };
   });
 
@@ -209,7 +242,7 @@ describe("BillStrip", () => {
 
   it("hides for a shop with no tables and no open takeaway", () => {
     frame = { features: [], shopName: "Demo", waitersCanBill: true };
-    live = { key: "k", at: NOW, orders: [], floor: null };
+    live = { key: "k", at: NOW, orders: [], floor: null, totals: null };
     mounted = mount(BillStrip, { active: "counter", onError: () => {} });
     expect(mounted.container.innerHTML).toBe("");
   });

@@ -113,10 +113,12 @@ Source of truth: `POS_SHORTCUT_HELP` in `web/src/lib/ui/shortcuts.ts` (rendered 
 |---|---|---|
 | `/` | Focus + select menu search | Ticket |
 | `Enter` (in search) | Open the first matching item | Ticket |
-| `F2` | Send KOT / Fire new | Ticket |
-| `F4` | Bill selected items, else bill all unbilled | Ticket |
-| `F8` | Pay due · close (Close bill when fully paid) | Ticket |
-| `F9` | New takeaway (ticket: only without an open bill). Floor, roles that can bill: opens Quick bill with Takeaway on (quick-bill.md) | Floor, Ticket |
+| `F2` | Send to kitchen (the new lines) | Ticket |
+| `F4` | Print bill, pay later (while ticking items: Bill selected) — quick-bill.md § Table bill panel | Ticket |
+| `F8` | Cash: bill, pay and close (Close bill when paid in full) | Ticket |
+| `F9` | UPI: bill, pay and close | Ticket |
+| `F6` / `F7` | Discount sheet / Split pay sheet | Ticket |
+| `F9` | New takeaway. Roles that can bill: opens Quick bill with Takeaway on (quick-bill.md) | Floor |
 | `1`–`9`, `+`, `−` | Set / change quantity | Add-item sheet |
 | `Enter` | Primary action of the open sheet | Any sheet |
 | `Esc` | Close the top sheet (search: clear text) | Any sheet |

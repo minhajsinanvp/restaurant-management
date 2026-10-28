@@ -24,7 +24,8 @@ export type PosSection = "billing" | "floor" | "open" | "bills" | "day" | "accou
 export function posSectionFor(pathname: string, canBill: boolean): PosSection | null {
   if (pathname.startsWith("/pos/counter")) return "billing";
   if (pathname.startsWith("/pos/ticket")) return canBill ? "billing" : "floor";
-  if (pathname.startsWith("/pos/floor")) return "floor";
+  // Billing staff reach the floor from the bill strip's All tables: it is part of Billing.
+  if (pathname.startsWith("/pos/floor")) return canBill ? "billing" : "floor";
   if (pathname.startsWith("/pos/open")) return "open";
   if (pathname.startsWith("/pos/bills")) return "bills";
   if (pathname.startsWith("/pos/day")) return "day";
@@ -79,7 +80,8 @@ export function PosTopBar({
 
   const tabs: { key: PosSection; href: string; label: string; onClick?: () => void }[] = [];
   if (canBill) tabs.push({ key: "billing", href: "/pos/counter", label: "Billing", onClick: () => savePosHome("counter") });
-  if (tables) tabs.push({ key: "floor", href: "/pos/floor", label: "Floor", onClick: () => savePosHome("floor") });
+  // Floor is a tab for waiters only; billing staff open it from the strip's All tables.
+  if (tables && !canBill) tabs.push({ key: "floor", href: "/pos/floor", label: "Floor", onClick: () => savePosHome("floor") });
   tabs.push({ key: "open", href: openOrdersHref(current === "billing" ? "counter" : "floor"), label: "Open orders" });
   if (billsRole && has("billing.bills")) tabs.push({ key: "bills", href: "/pos/bills", label: "Bills" });
   if (billsRole && has("billing.day_close")) tabs.push({ key: "day", href: "/pos/day", label: "Day" });

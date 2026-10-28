@@ -15,6 +15,9 @@ import type { Invoice, Order } from "@/lib/pos/types";
 /** The bill `POST /orders/<id>/bill/` would make right now (no invoice row written). */
 export type BillPreview = {
   subtotal: string;
+  /** Item discounts and complimentary lines (missing on an older API = 0). */
+  line_discount_amount?: string;
+  no_charge_amount?: string;
   packing_charge_amount: string;
   service_charge_amount: string;
   tax_amount: string;

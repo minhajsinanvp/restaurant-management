@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { hasPlanFeature } from "@/lib/planGates";
 import { ApiError } from "@/lib/pos/api";
-import { stripTables, stripTakeaways, type StripTable } from "@/lib/pos/billStrip";
+import { stripAmounts, stripTables, stripTakeaways, type StripTable } from "@/lib/pos/billStrip";
 import { refreshLiveFloor, useLiveFloor } from "@/lib/pos/liveFloor";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
 import { getPendingTable } from "@/lib/pos/offline/pendingTables";
@@ -48,8 +48,9 @@ export function BillStrip({
   const rowRef = useRef<HTMLDivElement>(null);
 
   const now = live?.at ?? 0;
-  const takeaways = live ? stripTakeaways(live.orders, now) : [];
-  const tableChips = live?.floor && tables ? stripTables(live.floor, live.orders, now) : [];
+  const amounts = stripAmounts(live?.totals);
+  const takeaways = live ? stripTakeaways(live.orders, now, amounts) : [];
+  const tableChips = live?.floor && tables ? stripTables(live.floor, live.orders, now, amounts) : [];
 
   // Keep the chip of the bill on the right in view (sideways only: never scroll the page).
   useEffect(() => {
