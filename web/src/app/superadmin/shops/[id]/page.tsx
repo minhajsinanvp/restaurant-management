@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminTabs } from "@/components/admin/AdminTabs";
+import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
@@ -253,7 +254,7 @@ export default function OpsShopDetailPage() {
     if (!shop) return;
     const ok = await confirm({
       title: `Clear Kerala demo on ${shop.name} (${shop.slug})?`,
-      body: "Removes demo categories, menu items, recipes, tables, stock, supplier, and cashier/kitchen/waiter. Owner login stays.",
+      body: "Hides demo categories, menu items, tables, stock, supplier, and cashier/kitchen/waiter (signed out). Recipes stay with the hidden items, so Load demo brings everything back. Owner login stays.",
       confirmLabel: "Clear demo data",
       danger: true,
     });
@@ -821,6 +822,8 @@ export default function OpsShopDetailPage() {
             </dl>
             <pre className="cred-share-preview">{shareMessage}</pre>
           </section>
+
+          <OpsShopClearData shop={shop} busy={busy} />
 
           <section className="panel" style={{ marginTop: "1rem" }}>
             <div className="admin-panel-head">

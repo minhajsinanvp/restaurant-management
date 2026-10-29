@@ -1,0 +1,99 @@
+/* Superadmin → shop → Clear data (docs/v2/types/ops-admin.md § Clear shop data).
+   Tick boxes reuse .printer-map-tick (workspace.css). Mobile first. */
+
+.ops-clear-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: .25rem 0 .25rem;
+}
+
+.ops-clear-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: .15rem .75rem;
+}
+
+@media (min-width: 720px) {
+  .ops-clear-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .ops-clear-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ops-clear-blocked {
+  margin: .75rem 0 0;
+  color: #6e4a17;
+  font-size: .88rem;
+  font-weight: 600;
+}
+
+.ops-clear-note {
+  margin: .75rem 0 0;
+  padding: .6rem .8rem;
+  border-radius: 8px;
+  background: #e8f1ea;
+  color: #24502e;
+  font-size: .9rem;
+}
+
+.ops-clear-plan {
+  margin: .35rem 0 .6rem;
+  padding-left: 1.2rem;
+}
+
+.ops-clear-history {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  padding-top: .75rem;
+}
+
+.ops-clear-history h3 {
+  margin: 0 0 .4rem;
+  font-size: .95rem;
+}
+
+.ops-clear-history ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-clear-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ops-clear-row:last-child {
+  border-bottom: 0;
+}
+
+.ops-clear-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ops-clear-row-copy .muted {
+  font-size: .82rem;
+}
+
+.ops-clear-row-note {
+  color: #6e4a17;
+  font-size: .8rem;
+}
+
+.ops-clear-row .admin-status {
+  text-transform: none;
+}

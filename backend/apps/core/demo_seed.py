@@ -569,18 +569,14 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
 
 
 def clear_kerala_cafe(tenant: Tenant, *, keep_tables: bool = False) -> dict:
-    """Soft-clear Kerala demo pack (menu, categories, tables, stock, recipes, demo staff).
+    """Soft-clear Kerala demo pack (menu, categories, tables, stock, supplier, demo staff).
 
     Owner account, branches, tax profiles, and real orders are left intact.
-    Menu items are deactivated (not deleted) because order lines PROTECT them.
+    Menu items are deactivated (not deleted) because order lines PROTECT them. Their recipe
+    links stay (the Recipes tab hides links of removed items), so Load demo brings them back.
     ``keep_tables``: leave T1–T8 active (a real shop may already seat guests on them).
     """
-    recipes = RecipeComponent.objects.for_tenant(tenant).filter(
-        menu_item__slug__in=ALL_KERALA_MENU_SLUGS
-    ).count()
-    RecipeComponent.objects.for_tenant(tenant).filter(
-        menu_item__slug__in=ALL_KERALA_MENU_SLUGS
-    ).delete()
+    from apps.core.authentication import revoke_all_tokens
 
     items = (
         MenuItem.objects.for_tenant(tenant)
@@ -613,24 +609,24 @@ def clear_kerala_cafe(tenant: Tenant, *, keep_tables: bool = False) -> dict:
         .filter(name=KERALA_SUPPLIER_NAME, is_active=True)
         .update(is_active=False)
     )
-    staff = (
+    demo_staff = list(
         User.objects.filter(
             tenant=tenant,
             login_name__in=KERALA_DEMO_STAFF_LOGINS,
             is_active=True,
-        )
-        .exclude(role=User.Role.OWNER)
-        .update(is_active=False)
+        ).exclude(role=User.Role.OWNER)
     )
+    User.objects.filter(pk__in=[u.pk for u in demo_staff]).update(is_active=False)
+    for user in demo_staff:
+        revoke_all_tokens(user)  # ``update`` skips User.save, which would sign them out
     return {
         "menu_items": items,
         "menu_variants": variants,
         "categories": categories,
         "tables": tables,
         "stock_items": stock,
-        "recipe_components": recipes,
         "suppliers": suppliers,
-        "staff": staff,
+        "staff": len(demo_staff),
     }
 
 

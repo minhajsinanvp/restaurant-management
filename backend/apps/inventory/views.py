@@ -691,7 +691,10 @@ def recipe_components(request):
 
     if request.method == "GET":
         menu_item = request.query_params.get("menu_item")
-        qs = selectors.list_recipe_components(tenant, menu_item_id=menu_item or None)
+        # Removed items keep their links for a restore, but are not listed (inventory.md).
+        qs = selectors.list_recipe_components(
+            tenant, menu_item_id=menu_item or None
+        ).filter(menu_item__is_active=True)
         return Response(
             envelope(data=RecipeComponentSerializer(qs, many=True).data, request_id=rid)
         )

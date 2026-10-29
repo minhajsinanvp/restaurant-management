@@ -17,7 +17,7 @@ from apps.core.authentication import issue_token
 from apps.core.handoff import issue_handoff_code
 from apps.core.demo_seed import clear_kerala_cafe, seed_kerala_cafe
 from apps.core.exceptions import envelope, error_envelope
-from apps.core.models import Tenant, User
+from apps.core.models import ShopDataClear, Tenant, User
 from apps.core.permissions import IsPlatformSuperuser
 from apps.core.plan_modules import (
     DEFAULT_TRIAL_DAYS,
@@ -35,6 +35,13 @@ from apps.core.services import (
     set_tenant_features,
     tenant_features_payload,
     update_ops_tenant,
+)
+from apps.core.shop_data_clear import (
+    ShopDataClearBlocked,
+    clear_overview,
+    clear_payload,
+    clear_shop_data,
+    restore_shop_data,
 )
 from apps.core.shop_delete import ShopDeleteBlocked, delete_blocker, delete_shop
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
@@ -930,3 +937,61 @@ def ops_clear_demo(request, tenant_id):
             request_id=rid,
         )
     )
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_clear_data(request, tenant_id):
+    """GET: modules with what a clear would hide + recent clears. POST ``{ modules,
+    confirm_slug }``: soft-clear them (ops-admin.md § Clear shop data)."""
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "GET":
+        return Response(envelope(data=clear_overview(tenant), request_id=rid))
+    data = request.data or {}
+    try:
+        record = clear_shop_data(
+            tenant,
+            modules=data.get("modules"),
+            confirm_slug=str(data.get("confirm_slug") or ""),
+            actor=request.user,
+            request_id=rid or "",
+        )
+    except ShopDataClearBlocked as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data={"clear": clear_payload(record)}, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_clear_data_restore(request, tenant_id, clear_id):
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    try:
+        record = restore_shop_data(tenant, clear_id, actor=request.user, request_id=rid or "")
+    except ShopDataClear.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="Clear not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except ShopDataClearBlocked as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    return Response(envelope(data={"clear": clear_payload(record)}, request_id=rid))

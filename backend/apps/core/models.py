@@ -453,3 +453,35 @@ class ShopEnquiry(models.Model):
 
     def __str__(self) -> str:
         return f"{self.requested_slug}:{self.phone or self.email}"
+
+
+class ShopDataClear(TenantAwareModel):
+    """One Superadmin "Clear data" run on a shop — docs/v2/types/ops-admin.md § Clear shop data.
+
+    Keeps what the clear hid so restore can switch back on exactly those rows.
+    """
+
+    modules = models.JSONField(default=list)
+    # "<app_label>.<Model>" → ids hidden (as strings)
+    rows = models.JSONField(default=dict)
+    # Released menu item quick codes {item_id: code}
+    short_codes = models.JSONField(default=dict)
+    # Recipe links taken off with their stock items [{menu_item_id, stock_item_id, qty_per_sale}]
+    recipes = models.JSONField(default=list)
+    counts = models.JSONField(default=dict)
+    cleared_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    restored_at = models.DateTimeField(null=True, blank=True)
+    restored_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    restore_counts = models.JSONField(default=dict)
+    restore_notes = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["tenant", "-created_at"], name="core_dataclear_t_created")]
+
+    def __str__(self) -> str:
+        return f"{self.tenant_id}:{','.join(self.modules)}@{self.created_at:%Y-%m-%d}"

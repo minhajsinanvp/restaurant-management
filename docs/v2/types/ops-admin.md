@@ -27,7 +27,8 @@ meelmate.ops.user
 - `GET  /api/v1/ops/tenants/` — shops (excludes platform slugs)
 - `POST /api/v1/ops/tenants/` — 14-day trial + owner + default branch + tax profiles. Menu, tables, stock and staff start **empty**; `seed_demo: true` also loads the **Kerala demo pack** (categories, menu + portion prices + images, recipes → stock, tables, stock, demo staff). Opt-in since 2026-10-18 (was always on).
 - `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop (idempotent; re-activates cleared pack)
-- `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, recipes, tables, stock, demo staff; owner kept)
+- `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, tables, stock, supplier, demo staff — signed out; owner kept). Recipe links stay on the hidden items, so Load demo brings them back as they were (since 2026-10-29; before, they were deleted).
+- `GET|POST /api/v1/ops/tenants/<id>/clear-data/` · `POST …/clear-data/<clear_id>/restore/` — soft-clear any shop data module by module, and restore it (§ Clear shop data)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
 - `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
   - **create** — mint/show token (default)
@@ -87,6 +88,47 @@ Permanent. Only for a shop that never issued a GST document. Checked in this ord
 Deletes every row of the shop (orders, open/discarded bills, menu, stock, tables, staff, devices, print jobs…), its own `shop_<slug>` plan when no other shop uses it, and `media/catalog/<tenant_id>/` after commit. AuditLog rows stay (their `tenant` becomes null). Writes AuditLog `tenant.delete` (no tenant; `object_id` = old tenant id; payload: slug, name, status, created_at, owner_username, deleted row counts per model).
 
 Every shop row (list + PATCH) carries `delete_blocked: null | "shop_has_platform_staff" | "shop_has_bills" | "shop_not_suspended"` so the UI can explain before anyone types the code. Superadmin shop page → **Shop details** → **Delete shop** panel.
+
+## Clear shop data (soft)
+
+Superadmin shop page → **Shop details** → **Clear data** panel (above Delete shop). Hides a shop's data module by module, for any shop status. Nothing is deleted: rows get `is_active=false`, exactly as the shop admin's own Remove does, and every clear can be restored once.
+
+```
+GET  /api/v1/ops/tenants/<id>/clear-data/
+  → { modules: ClearModule[], open_table_tickets: int, history: ShopDataClear[] }   # history: newest 10
+POST /api/v1/ops/tenants/<id>/clear-data/  { modules: string[], confirm_slug }
+  → 201 { clear: ShopDataClear }
+POST /api/v1/ops/tenants/<id>/clear-data/<clear_id>/restore/
+  → 200 { clear: ShopDataClear }
+
+ClearModule   { key, label, hint, count, summary }   # count = active rows a clear would hide now;
+                                                     # summary e.g. "6 categories · 42 menu items"
+ShopDataClear { id, modules: string[], counts: { <module>: int }, created_at, cleared_by: string | null,
+                restored_at: string | null, restored_by: string | null,
+                restore_counts: { <module>: int }, restore_notes: string[] }
+```
+
+Modules run in this order, inside one transaction with the shop row locked:
+
+| key | Hides | Kept / rules |
+|---|---|---|
+| `menu` | categories, menu items | Sizes and recipe links stay on the hidden items. Item quick codes are released (as Remove does) and saved; restore puts each back when no active item uses it. |
+| `addons` | add-on groups | Options stay inside the hidden group. |
+| `kitchen_notes` | kitchen note presets | Restore stops at the 40-active limit. |
+| `tables` | tables (status → `free`, blocked stays blocked) | 409 `tables_in_use` while any table has an open ticket. |
+| `stock` | stock items | The recipe links that use them are taken off and saved in the clear, then put back on restore. A hidden stock item would otherwise still block sales ("Insufficient stock for …") that nobody can top up. |
+| `suppliers` | suppliers | — |
+| `staff` | staff logins, signed out on every device | Owner and MeelMate staff (`is_superuser`) logins. |
+| `branches` | branches | The default branch. |
+| `tax_rates` | GST rates | The default rate, and any rate an active menu item still uses (`menu` runs first, so ticking both frees them). |
+
+Never touched: orders, bills, credit notes, cash desk, stock movements, purchase orders / receipts / transfers, reservations, attendance, print jobs, audit log, shop settings.
+
+Restore switches back on exactly the rows that clear hid and that are still off (the owner may have re-added some). Skipped rows are listed in `restore_notes` in plain words: a quick code another item took, kitchen notes over the limit, a recipe link whose item or stock is gone or already linked.
+
+Errors: 400 `validation_error` (no or unknown module, wrong `confirm_slug`, platform shop); 409 `tables_in_use`; 409 `already_restored`; 404 `not_found`.
+
+Audit: `tenant.data.clear` (payload `modules`, `counts`) and `tenant.data.restore` (`modules`, `counts`, `notes`), tenant = the shop, actor = the ops user, object = the `ShopDataClear` row. `ShopDataClear` (core, tenant-owned) keeps the hidden row ids, released codes and recipe links, so it is deleted with the shop.
 
 `shop_code` is the login slug. `subdomain` is the host label (`{subdomain}.{domain}`). They match today but are returned as separate fields.
 

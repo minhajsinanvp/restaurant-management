@@ -140,7 +140,8 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 ## Superadmin
 
 - `/superadmin/login` + `/superadmin` — create 14-day trials + owner credentials (`ops-admin.md`)
-- Superadmin: **Load Kerala demo** / **Clear Kerala demo** per shop; CLI `seed_kerala_shop --slug …` / `--clear`
+- Superadmin: **Load Kerala demo** / **Clear Kerala demo** per shop; CLI `seed_kerala_shop --slug …` / `--clear` (Clear keeps recipe links on the hidden items; demo staff signed out)
+- **Clear data** (`apps/core/shop_data_clear.py`, `GET|POST /ops/tenants/<id>/clear-data/`, `…/<clear_id>/restore/`): tick menu · add-ons · kitchen notes · tables · stock · suppliers · staff · branches · tax rates → rows set `is_active=false` (never deleted; owner, default branch, default / in-use tax rate kept; tables refused while a table ticket is open; stock's recipe links set aside). `ShopDataClear` keeps ids, released quick codes and recipe links, so each clear restores once; audited `tenant.data.clear` / `tenant.data.restore`. Web `OpsShopClearData` on Shop details (`ops-admin.md` § Clear shop data)
 - Status (trial / active / expired / suspended) on the shop page; a change is audited `tenant.status.update`. **Delete shop** (`apps/core/shop_delete.py`, `DELETE /ops/tenants/<id>/`): suspended shops that never issued a bill, shop code typed to confirm, audited `tenant.delete`; shop rows carry `delete_blocked` (`ops-admin.md` § Delete a shop)
 
 ## KDS

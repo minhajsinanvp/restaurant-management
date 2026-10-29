@@ -80,7 +80,7 @@ Example: Chicken Biryani → Chicken 0.250 kg + Rice 0.200 kg per Full plate; it
 - `GET /api/v1/inventory/low-stock/summary/` — banner count + sample (`low-stock-alerts.md`)
 - `POST /api/v1/inventory/low-stock/notify/` — email stub (log only)
 - `GET /api/v1/inventory/movements/` — `?stock_item=<uuid>&kind=&limit=` (default 100, max 500)
-- `GET/POST /api/v1/inventory/recipe-components/` — `?menu_item=<uuid>`
+- `GET/POST /api/v1/inventory/recipe-components/` — `?menu_item=<uuid>`. GET lists links of menu items still on the menu only (`menu_item.is_active`); a removed item keeps its links, so restoring it (Load demo, Superadmin restore) brings its recipe back. Links to a removed stock item are still listed, because they still gate sales of an active item.
 
 ## Admin UI
 

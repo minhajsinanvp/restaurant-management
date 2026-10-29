@@ -108,7 +108,6 @@ export type OpsCreated = {
     categories: number;
     tables: number;
     stock_items: number;
-    recipe_components?: number;
     suppliers: number;
     staff: number;
   };
