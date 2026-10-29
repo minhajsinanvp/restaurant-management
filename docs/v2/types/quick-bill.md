@@ -810,8 +810,11 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
 **The panel** (`/pos/ticket/<id>`, right column, the same width as Quick bill's bill):
 - Header: **Table T4** (takeaway: its label) with **LATE · 25M** (or the age), then
   "4 seats · Waiter: Arun · In kitchen · ORD-0091"; Token, Parcel and **Move** on the right.
-- **Bill open** line when the order has an open bill: printed or not, paid / due, and the small
-  **No charge (whole bill)** and **Customer / GST** buttons.
+- **Bill open** bar, one line, when the order has an open bill: "Bill open · printed · due ₹567"
+  (+ the customer's name / GSTIN when set). **No charge (whole bill)** and **Customer / GST
+  details** live in **More ▾** (2026-10-29: most shops rarely use them; there is no plan module
+  for them, and a GST-registered shop must still be able to give a business customer a GSTIN
+  bill, so they stay one tap away rather than switchable off).
 - The slip (Quick bill's look, `TicketReceipt`): shop name, "TABLE T4 · EAT HERE / PARCEL ·
   ORD-0091", one row per line — name, options, kitchen note, item discount, kitchen status
   (**New · not sent** in chili, In kitchen, Ready, Served, Void), seat, On bill — × qty and amount.
@@ -846,8 +849,13 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
   Split pay: method, amount, UPI ref, **Add part** (payments listed); Discount: the bill's discount
   / service charge box. **Done** closes the sheet.
 - **More ▾**: Bill some items (tick boxes on the billable rows, then **Bill selected (n)**, F4),
-  Bill seat A…, Open bill (no print), Print from this device (bill open), Discard bill (bill open,
-  nothing paid), Move / merge, Cancel ticket.
+  Bill seat A…, Open bill (no print), Print from this device (bill open or paid), No charge (whole
+  bill) and Customer / GST details (bill open), Discard bill (bill open, nothing paid), Move /
+  merge, Cancel ticket.
+- **Messages** (2026-10-29) are pop-up notes over the menu, bottom-left (above the dock on
+  phones), so they never push the bill down: a note fades after 6 s, an error stays until ✕, the
+  KOT print chip fades 4 s after every KOT of the send printed (a failure stays with Retry). At
+  1366 × 768 the slip went from about 1½ items to 5–6 visible without scrolling.
 - A waiter who can't bill sees "Waiters cannot create bills in this shop…" instead of the pay
   buttons; Send to kitchen, line controls, Move and Cancel stay.
 

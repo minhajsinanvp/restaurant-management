@@ -29,6 +29,9 @@ type Props = {
   orderId: string;
   /** Bump after each successful online send-kitchen to start watching the new KOTs. */
   refreshKey: number;
+  /** Hide the chips this long after every KOT of the send printed (the ticket's pop-up note);
+   * a failure stays until retried. Unset = they stay. */
+  fadeDoneAfterMs?: number;
 };
 
 /**
@@ -39,7 +42,7 @@ type Props = {
  * jobs, the Printers module or "Print KOT on send" is off, or this device is offline
  * (offline-queued sends show up once synced and the ticket is reopened / sent again).
  */
-export function KotPrintStatus({ orderId, refreshKey }: Props) {
+export function KotPrintStatus({ orderId, refreshKey, fadeDoneAfterMs }: Props) {
   const gate = usePosPrintGate("kot");
   const online = useOnline();
   const ready = gate === "on" && online && UUID_RE.test(orderId);
@@ -107,7 +110,18 @@ export function KotPrintStatus({ orderId, refreshKey }: Props) {
   }
 
   const jobs = ready && batch.orderId === orderId ? batch.jobs : [];
-  if (jobs.length === 0) return null;
+  // Every KOT of the send printed: fade out after a moment (a new send shows again).
+  const doneKey =
+    fadeDoneAfterMs && jobs.length > 0 && !retryError && jobs.every((j) => kotChip(j).status === "printed")
+      ? jobs.map((j) => j.id).join(",")
+      : "";
+  const [fadedKey, setFadedKey] = useState("");
+  useEffect(() => {
+    if (!doneKey || !fadeDoneAfterMs) return;
+    const t = window.setTimeout(() => setFadedKey(doneKey), fadeDoneAfterMs);
+    return () => window.clearTimeout(t);
+  }, [doneKey, fadeDoneAfterMs]);
+  if (jobs.length === 0 || (doneKey && fadedKey === doneKey)) return null;
 
   return (
     <div className="kot-status" aria-live="polite">

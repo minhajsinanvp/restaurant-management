@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { NC_REASONS, ReasonSheet } from "@/components/pos/ReasonSheet";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
@@ -29,10 +29,16 @@ export function billHasPayments(invoice: Pick<Invoice, "amount_paid" | "payments
 export function BillNoChargeButton({
   invoice,
   disabled = false,
+  hideTrigger = false,
+  openRequest = 0,
   onDone,
 }: {
   invoice: Invoice;
   disabled?: boolean;
+  /** No button of its own: the table bill opens the sheet from More (quick-bill.md § Table bill panel). */
+  hideTrigger?: boolean;
+  /** Bump to open the sheet (with `hideTrigger`). */
+  openRequest?: number;
   /** The bill is now ₹0 — refetch the invoice and the order (lines are nc now). */
   onDone: (reason: string) => void;
 }) {
@@ -40,6 +46,18 @@ export function BillNoChargeButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const currency = invoice.currency_code || "INR";
+  const seenRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === seenRequest.current) return;
+    seenRequest.current = openRequest;
+    if (disabled) return;
+    setError(null);
+    if (!isOnline()) {
+      setError(LINE_DISCOUNT_OFFLINE_MESSAGE);
+      return;
+    }
+    setOpen(true);
+  }, [openRequest, disabled]);
 
   function openSheet() {
     setError(null);
@@ -92,14 +110,16 @@ export function BillNoChargeButton({
 
   return (
     <>
-      <button
-        type="button"
-        className="btn btn-ghost bill-nc-btn"
-        disabled={disabled || busy}
-        onClick={openSheet}
-      >
-        No charge (whole bill)
-      </button>
+      {hideTrigger ? null : (
+        <button
+          type="button"
+          className="btn btn-ghost bill-nc-btn"
+          disabled={disabled || busy}
+          onClick={openSheet}
+        >
+          No charge (whole bill)
+        </button>
+      )}
       {error && !open ? (
         <p className="add-sheet-error bill-nc-error" role="alert">
           {error}

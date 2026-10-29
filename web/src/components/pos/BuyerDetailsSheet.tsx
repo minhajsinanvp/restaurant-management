@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useId, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/pos/api";
 import type { Invoice } from "@/lib/pos/types";
@@ -52,32 +52,41 @@ function fromInvoice(inv: Invoice): BuyerForm {
 export function BuyerDetailsButton({
   invoice,
   disabled = false,
-  compact = false,
+  hideTrigger = false,
+  openRequest = 0,
   onUpdated,
 }: {
   invoice: Invoice;
   disabled?: boolean;
-  /** Small button on the table bill's "Bill open" line (quick-bill.md § Table bill panel). */
-  compact?: boolean;
+  /** No button of its own: the table bill opens the sheet from More (quick-bill.md § Table bill panel). */
+  hideTrigger?: boolean;
+  /** Bump to open the sheet (with `hideTrigger`). */
+  openRequest?: number;
   onUpdated: (inv: Invoice) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const seenRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === seenRequest.current) return;
+    seenRequest.current = openRequest;
+    if (!disabled) setOpen(true);
+  }, [openRequest, disabled]);
   const has = !!(invoice.buyer_name || invoice.buyer_gstin);
   return (
     <>
-      <button
-        type="button"
-        className="btn btn-ghost"
-        style={compact ? undefined : { minHeight: 48, width: "100%", marginTop: "0.5rem" }}
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-      >
-        {has
-          ? `Customer: ${invoice.buyer_name || invoice.buyer_gstin}${invoice.buyer_gstin ? " (GST)" : ""}`
-          : compact
-            ? "Customer / GST"
+      {hideTrigger ? null : (
+        <button
+          type="button"
+          className="btn btn-ghost"
+          style={{ minHeight: 48, width: "100%", marginTop: "0.5rem" }}
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        >
+          {has
+            ? `Customer: ${invoice.buyer_name || invoice.buyer_gstin}${invoice.buyer_gstin ? " (GST)" : ""}`
             : "Customer / GST details (optional)"}
-      </button>
+        </button>
+      )}
       {open ? (
         <BuyerDetailsSheet
           invoice={invoice}

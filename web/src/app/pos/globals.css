@@ -624,12 +624,6 @@ button {
   margin-top: 0.65rem;
 }
 
-/* Ticket notice ("Open bill — pay & close to finish"): one slim strip. */
-.ticket-note {
-  padding: 0.6rem 0.9rem;
-  margin-bottom: 0.6rem;
-}
-
 /* Row 1: check · name · price. Row 2: the buttons — every line stays two rows tall. */
 .ticket-check .ticket-line-main {
   flex: 1 1 0;
@@ -5161,28 +5155,6 @@ a.qr-more__item {
   color: #5d6157;
 }
 
-.tb-wait {
-  margin-top: 0.6rem;
-}
-
-.tb-wait h3 {
-  flex: 1;
-  margin: 0;
-  font-size: 1rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.tb-wait h3 small {
-  display: block;
-  font-family: var(--font-body), system-ui, sans-serif;
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  opacity: 0.85;
-}
-
 /* A slip row is one button (tap opens its controls); the grid moves onto it. */
 .qr-line.tb-line {
   display: flex;
@@ -5332,22 +5304,6 @@ a.qr-more__item {
   overflow-y: auto;
 }
 
-.tb-wait__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.panel .tb-wait__actions .btn {
-  width: auto;
-  min-height: 36px;
-  margin: 0;
-  padding: 0.25rem 0.65rem;
-  border-color: currentColor;
-  color: inherit;
-  font-size: 0.82rem;
-}
-
 .tb-tool__row {
   display: flex;
   flex-wrap: wrap;
@@ -5458,4 +5414,111 @@ a.qr-more__item {
 
 .tb-paid__text small {
   font-size: 0.82rem;
+}
+
+/* ---- Table bill (2026-10-29): more room for the bill ---- */
+/* One line for an open bill; No charge / Customer · GST moved into More. */
+.tb-billbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: #f8e3bb;
+  color: #5c3f0a;
+  font-size: 0.88rem;
+  line-height: 1.3;
+}
+
+.tb-billbar.is-printed {
+  background: #fbe0d4;
+  color: var(--chili-deep);
+}
+
+.tb-billbar__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Pop-up notes (errors, notes, KOT status) float over the menu, bottom-left: they never push
+   the bill down. Under the sheets (z-index 40). */
+.pos-toasts {
+  position: fixed;
+  left: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 35;
+  display: grid;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: min(34rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.pos-toasts > * {
+  pointer-events: auto;
+}
+
+.pos-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.6rem 0.6rem 0.85rem;
+  border-radius: 8px;
+  background: #dff3ec;
+  color: #1d4d42;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  animation: pos-toast-in 160ms ease-out;
+}
+
+.pos-toast.is-error {
+  background: #fbe3d8;
+  color: #8b2d0b;
+}
+
+.pos-toast__close {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.95rem;
+}
+
+.pos-toast__close:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.pos-toast__close:focus-visible {
+  outline: 3px solid var(--mint-bright);
+  outline-offset: 1px;
+}
+
+.pos-toasts .kot-status {
+  margin: 0;
+}
+
+@keyframes pos-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-toast {
+    animation: none;
+  }
+}
+
+/* Phones: above the bottom dock. */
+@media (max-width: 860px) {
+  .pos-toasts {
+    bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }

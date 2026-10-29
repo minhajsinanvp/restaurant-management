@@ -185,6 +185,9 @@ export default function TicketPage() {
   const [selectMode, setSelectMode] = useState(false);
   /** Split pay / Discount open under the bill (both need the bill open). */
   const [panelTool, setPanelTool] = useState<null | "split" | "discount">(null);
+  /** More → No charge / Customer · GST: bumped to open those sheets (their buttons are hidden). */
+  const [ncRequest, setNcRequest] = useState(0);
+  const [buyerRequest, setBuyerRequest] = useState(0);
   /** The unbilled lines' bill from the server, for the lines it was asked for (`key`). */
   const [preview, setPreview] = useState<{ key: string; data: BillPreview | null } | null>(null);
   const session = usePosSession();
@@ -427,6 +430,13 @@ export default function TicketPage() {
     if (!invoiceOpen) setPanelTool(null);
     else setSelectMode(false);
   }, [invoiceOpen]);
+
+  // A note is a pop-up: it fades after a few seconds (errors stay until closed).
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [note]);
   const canSendKitchen = !noKitchen && !!order && !closed && pendingCount > 0;
   const canAdd = !!order && !closed;
   // New bill only when no open invoice (finish pay first)
@@ -1722,6 +1732,24 @@ export default function TicketPage() {
           },
         ]
       : []),
+    ...(openInvoiceId && invoice && canPay && !billHasPayments(invoice) && !invoice.is_no_charge
+      ? [
+          {
+            label: "No charge (whole bill)",
+            hint: "Complimentary: total 0 (reason, manager PIN)",
+            onSelect: () => setNcRequest((n) => n + 1),
+          },
+        ]
+      : []),
+    ...(invoiceOpen && invoice && canPay
+      ? [
+          {
+            label: invoice.buyer_name || invoice.buyer_gstin ? "Customer / GST: change" : "Customer / GST details",
+            hint: "Business bill with the customer's GSTIN",
+            onSelect: () => setBuyerRequest((n) => n + 1),
+          },
+        ]
+      : []),
     ...(invoiceOpen && amountPaid <= 0
       ? [{ label: "Discard bill", hint: "Items go back to unbilled", onSelect: () => void discardOpenBill() }]
       : []),
@@ -1749,20 +1777,31 @@ export default function TicketPage() {
         <BillStrip active={orderId} onError={setError} onNote={setNote} />
       </div>
       <main className="main main--ticket">
-        {error ? (
-          <div
-            className={`error${error === OFFLINE_FIRED_CUT_MESSAGE || error === TABLE_MOVES_OFFLINE_MESSAGE || error === LINE_DISCOUNT_OFFLINE_MESSAGE ? " offline-block" : ""}`}
-            role="alert"
-          >
-            {error}
-          </div>
-        ) : null}
-        {note ? (
-          <div className="panel ticket-note" role="status" style={{ background: "#dff3ec", color: "var(--mint)" }}>
-            {note}
-          </div>
-        ) : null}
-        <KotPrintStatus orderId={orderId} refreshKey={kotSends} />
+        {/* Pop-up notes over the screen (quick-bill.md § Table bill panel): they never push the
+            bill down. A note fades by itself, an error stays until closed, the KOT chip fades
+            once everything printed. */}
+        <div className="pos-toasts">
+          {error ? (
+            <div
+              className={`pos-toast is-error${error === OFFLINE_FIRED_CUT_MESSAGE || error === TABLE_MOVES_OFFLINE_MESSAGE || error === LINE_DISCOUNT_OFFLINE_MESSAGE ? " offline-block" : ""}`}
+              role="alert"
+            >
+              <span>{error}</span>
+              <button type="button" className="pos-toast__close" aria-label="Close message" onClick={() => setError(null)}>
+                ✕
+              </button>
+            </div>
+          ) : null}
+          {note ? (
+            <div className="pos-toast" role="status">
+              <span>{note}</span>
+              <button type="button" className="pos-toast__close" aria-label="Close message" onClick={() => setNote(null)}>
+                ✕
+              </button>
+            </div>
+          ) : null}
+          <KotPrintStatus orderId={orderId} refreshKey={kotSends} fadeDoneAfterMs={4000} />
+        </div>
         {!order && !error ? (
           <div className="panel" role="status" style={{ marginBottom: "1rem" }}>
             Loading ticket…
@@ -1944,22 +1983,18 @@ export default function TicketPage() {
               </div>
 
               {invoiceOpen && invoice ? (
-                <div className="qr-wait tb-wait" role="status">
+                <div className={`tb-billbar${invoice.pre_bill_printed_at ? " is-printed" : ""}`} role="status">
                   <span className="qr-wait__dot" aria-hidden="true" />
-                  <h3>
-                    {isProvisionalNumber(invoice.number) ? "Bill open" : `Bill ${displayBillNumber(invoice.number)}`}
+                  <span className="tb-billbar__text">
+                    <strong>
+                      {isProvisionalNumber(invoice.number) ? "Bill open" : `Bill ${displayBillNumber(invoice.number)}`}
+                    </strong>
                     {" · "}
-                    {invoice.pre_bill_printed_at ? "printed, waiting for payment" : "not printed yet"}
-                    <small>
-                      {amountPaid > 0 ? `Paid ${money(amountPaid)} · due ${money(amountDue)}` : `Due ${money(amountDue)}`}
-                    </small>
-                  </h3>
-                  <div className="qr-wait__actions tb-wait__actions">
-                    {openInvoiceId && canPay && !billHasPayments(invoice) && !invoice.is_no_charge ? (
-                      <BillNoChargeButton invoice={invoice} disabled={busy} onDone={() => void onBillNoChargeDone()} />
-                    ) : null}
-                    <BuyerDetailsButton invoice={invoice} disabled={!canPay} compact onUpdated={setInvoice} />
-                  </div>
+                    {invoice.pre_bill_printed_at ? "printed" : "not printed"}
+                    {" · "}
+                    {amountPaid > 0 ? `paid ${money(amountPaid)} · due ${money(amountDue)}` : `due ${money(amountDue)}`}
+                    {invoice.buyer_name || invoice.buyer_gstin ? ` · ${invoice.buyer_name || invoice.buyer_gstin}` : ""}
+                  </span>
                 </div>
               ) : null}
 
@@ -2128,6 +2163,25 @@ export default function TicketPage() {
                   </button>
                 </div>
               )}
+
+              {invoiceOpen && invoice ? (
+                <>
+                  <BillNoChargeButton
+                    invoice={invoice}
+                    disabled={busy}
+                    hideTrigger
+                    openRequest={ncRequest}
+                    onDone={() => void onBillNoChargeDone()}
+                  />
+                  <BuyerDetailsButton
+                    invoice={invoice}
+                    disabled={!canPay}
+                    hideTrigger
+                    openRequest={buyerRequest}
+                    onUpdated={setInvoice}
+                  />
+                </>
+              ) : null}
 
               <div className="quick-actions quick-actions--qb">
                 {roleCanBill && !paidBill ? (

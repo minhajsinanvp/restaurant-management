@@ -1755,3 +1755,11 @@ Owner: "is there clear data option to select specific module data and clear it i
 - [WORKAROUND] Clear demo (and this clear) hide staff with `.update()`, which skips `User.save` and so never signed them out; both now call `revoke_all_tokens` for each.
 
 Verification: backend `apps.core.tests.test_ops_clear_data` 11 new; web tsc + eslint clean, vitest `opsClearData` 6 new. Local (`:3001` → `:8000`, throwaway shop `cleartest`, deleted after): ticked Menu / Tables / Stock / Staff → "Cleared: Menu 24 · Tables 8 · Stock items 6 · Staff logins 3"; DB 0 active of 18 items / 8 tables / 6 stock, owner only, 33 recipe links + code "7" saved; Restore → all back, 33 links, "7" on Ada pradhaman; 375 px no sideways scroll.
+
+## 2026-10-29 — Table bill: more room for the items
+
+Owner (bigdaycafe screenshot): "the bill area is very small"; asked whether No charge / Customer-GST can be switched off per shop.
+
+- [CODE_FACT] Cause: the ticket's error / note banners and the KOT chip sat above the whole layout (pushing the bill panel down), and the Bill open box carried two full buttons; at 1366 × 768 the slip kept ~1½ rows.
+- [DECISION] Messages are fixed pop-up notes bottom-left (`.pos-toasts`; note fades 6 s, error until ✕, `KotPrintStatus fadeDoneAfterMs`); Bill open = one line (`.tb-billbar`); No charge / Customer · GST open from More (`hideTrigger` + `openRequest` on `BillNoChargeButton` / `BuyerDetailsButton`). Slip 120 → 291 px at 768 px.
+- [CODE_FACT] There is no plan module or shop setting for No charge / buyer GSTIN; kept reachable in More (B2B GSTIN bills must stay possible for registered shops) instead of adding a switch.
