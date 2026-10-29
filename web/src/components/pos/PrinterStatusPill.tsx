@@ -4,12 +4,9 @@ import { useCallback, useState } from "react";
 
 import { api, ApiError } from "@/lib/pos/api";
 import { usePosPrintGate } from "@/lib/pos/printGate";
-import { printerPillState, type PrintAgent } from "@/lib/printing";
+import { printerPillPollMs, printerPillState, type PrintAgent } from "@/lib/printing";
 import { useOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
-
-/** Agent presence refresh (the agent heartbeats every ~15 s). Paused while the tab is hidden. */
-const AGENTS_POLL_MS = 15_000;
 
 /**
  * POS header pill — contract: docs/v2/types/print-jobs.md § POS print status.
@@ -35,9 +32,11 @@ export function PrinterStatusPill() {
     }
   }, []);
 
-  usePolling(load, { intervalMs: AGENTS_POLL_MS, enabled });
-
   const state = printerPillState(enabled ? agents : null);
+  // Every 15 s, every 3 s while amber so a printer switched back on goes green quickly.
+  // Paused while the tab is hidden.
+  usePolling(load, { intervalMs: printerPillPollMs(state.tone), enabled });
+
   if (state.tone === "hidden") return null;
 
   return (

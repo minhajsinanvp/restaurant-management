@@ -10,6 +10,7 @@ import {
   kotChip,
   latestKotBatch,
   modifierAgentWarning,
+  printerPillPollMs,
   printerPillState,
   printJobKindLabel,
   printJobLabel,
@@ -200,6 +201,17 @@ describe("printerPillState", () => {
     const s = printerPillState([agent({ agent_id: "counter-mac", is_online: false, printer_online: false })]);
     expect(s).toMatchObject({ tone: "app-offline", label: "Print app offline" });
     expect(s.title).toContain("counter-mac");
+  });
+});
+
+describe("printerPillPollMs (print app 1.2.2)", () => {
+  it("re-checks every 3 s while the printer is offline, else every 15 s", () => {
+    const off = printerPillState([agent({ printer_online: false, printer_status: "offline" })]);
+    expect(printerPillPollMs(off.tone)).toBe(3_000);
+    const on = printerPillState([agent({ printer_online: true })]);
+    expect(printerPillPollMs(on.tone)).toBe(15_000);
+    expect(printerPillPollMs("app-offline")).toBe(15_000);
+    expect(printerPillPollMs("hidden")).toBe(15_000);
   });
 });
 

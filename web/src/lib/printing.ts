@@ -307,6 +307,16 @@ export type PrinterPillState = {
 
 const HIDDEN_PILL: PrinterPillState = { tone: "hidden", label: "", title: "" };
 
+/** Printer pill refresh (print-jobs.md § POS print status): every 15 s, every 3 s while it is
+ *  amber. The print app (1.2.2) re-checks an offline printer every 3 s, so a printer switched
+ *  back on turns the pill green within ~6 s instead of up to 45 s. */
+export const PRINTER_PILL_POLL_MS = 15_000;
+export const PRINTER_PILL_OFFLINE_POLL_MS = 3_000;
+
+export function printerPillPollMs(tone: PrinterPillTone): number {
+  return tone === "offline" ? PRINTER_PILL_OFFLINE_POLL_MS : PRINTER_PILL_POLL_MS;
+}
+
 /**
  * POS / Admin printer pill (print-jobs.md § POS print status):
  * - hidden while loading (`null`) or when the shop has no agents; printers set to print

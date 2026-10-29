@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "1.2.1"
+AGENT_VERSION = "1.2.2"
 MAIN_PRINTER = "main"  # the printer of a single-printer config (every file before 0.10.0)
 
 
@@ -191,6 +191,20 @@ def load_config(path: str | Path, printer_id: str | None = None) -> AgentConfig:
     return cfg
 
 
+# Ask the server for jobs every second (1.2.2, was 2 s). Apps before 1.2.2 wrote their default
+# ``poll_seconds: 2`` into config.yaml on Connect, so a saved 2 means 1 now; any other value
+# someone typed is kept.
+DEFAULT_POLL_SECONDS = 1.0
+_OLD_DEFAULT_POLL_SECONDS = 2.0
+
+
+def _poll_seconds(value: Any) -> float:
+    seconds = float(value or 0)
+    if seconds <= 0 or seconds == _OLD_DEFAULT_POLL_SECONDS:
+        return DEFAULT_POLL_SECONDS
+    return seconds
+
+
 def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
     usb_raw = raw.get("usb") or {}
     bt_raw = raw.get("bluetooth") or {}
@@ -202,7 +216,7 @@ def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
         api_base=(raw.get("api_base") or "http://127.0.0.1:8000/api/v1").rstrip("/"),
         tenant_slug=str(raw.get("tenant_slug") or "").strip(),
         token=str(raw.get("token") or "").strip(),
-        poll_seconds=float(raw.get("poll_seconds") or 2),
+        poll_seconds=_poll_seconds(raw.get("poll_seconds")),
         heartbeat_seconds=float(raw.get("heartbeat_seconds") or 10),
         agent_id=str(raw.get("agent_id") or "cafe-main").strip().lower(),
         device_label=str(raw.get("device_label") or "escpos"),

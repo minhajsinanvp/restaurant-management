@@ -76,6 +76,8 @@ class ConfigEditTests(TempHome):
         self.assertEqual((cfg.paper_mm, cfg.stations), (80, ["kitchen"]))
         self.assertEqual(cfg.kot_layout, {"default": {"copies": 2}})
         self.assertEqual(cfg.printer_check_seconds, 30)
+        self.assertNotIn("poll_seconds", raw)  # 1.2.2: the app's default, not frozen in the file
+        self.assertEqual(cfg.poll_seconds, 1)
 
     def test_config_file_is_owner_only(self):
         write_raw(ms.config_path(), {"token": "secret"})

@@ -8,7 +8,7 @@ tenant_slug: ""   # optional; leave blank — token is enough
 agent_id: cafe-main
 device_label: foodchow-usb
 
-poll_seconds: 2
+poll_seconds: 1
 heartbeat_seconds: 10
 
 # Paper width: 58 (32 columns) or 80 (48 columns, Font A). Optional cols: override.

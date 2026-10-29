@@ -1,9 +1,10 @@
 """Agent run loop with printer check + status file (agent 0.6.0).
 
 poll → print → ack → heartbeat, as before, plus:
-- ``probe()`` the printer every ``printer_check_seconds`` while idle (and learn from each
-  job), and send ``printer_status`` online | offline | unknown in the heartbeat
-  (print-jobs.md § Printer status);
+- ``probe()`` the printer every ``printer_check_seconds`` while idle, every
+  ``OFFLINE_CHECK_SECONDS`` while it is offline (1.2.2), and learn from each job; send
+  ``printer_status`` online | offline | unknown in the heartbeat (print-jobs.md § Printer
+  status);
 - never exit because the printer is missing: keep heartbeating ``offline`` and keep
   polling, so Admin / POS say *why* nothing prints;
 - write ``status.json`` for the Mac menu-bar app (print-agent.md § status.json);
@@ -28,6 +29,9 @@ from meelmate_print.config import AGENT_VERSION, AgentConfig, effective_paper, s
 from meelmate_print.render import build_test_page, render_job, to_escpos
 
 ONLINE, OFFLINE, UNKNOWN = "online", "offline", "unknown"
+# While the printer is offline, check it this often (1.2.2) instead of every
+# ``printer_check_seconds``: a printer switched back on shows online within ~3 s.
+OFFLINE_CHECK_SECONDS = 3.0
 
 
 def now_iso() -> str:
@@ -469,6 +473,8 @@ class Agent:
     def tick(self) -> int:
         """One loop pass; returns how many jobs it handled."""
         check_every = self.cfg.printer_check_seconds
+        if check_every and self.printer_status == OFFLINE:
+            check_every = min(check_every, OFFLINE_CHECK_SECONDS)
         if check_every and self.clock() - self._last_check >= check_every:
             self.check_printer()
         if self._hb_due or self.clock() - self._last_hb >= self.cfg.heartbeat_seconds:

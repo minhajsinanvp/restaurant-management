@@ -131,7 +131,7 @@ class StartTests(unittest.TestCase):
         agent.start()
         hb = agent.api.heartbeats[-1]
         self.assertEqual(hb["printer_status"], "online")
-        self.assertEqual(hb["agent_version"], "1.2.1")
+        self.assertEqual(hb["agent_version"], "1.2.2")
         self.assertEqual(hb["meta"]["paper_mm"], 58)  # config paper until Superadmin says otherwise
         self.assertEqual(hb["meta"]["printer_name"], "BlueTooth Printer")
         self.assertEqual(hb["meta"]["printer_error"], "")
@@ -267,6 +267,45 @@ class CadenceTests(unittest.TestCase):
         agent.tick()
         self.assertEqual(t.probes, 1)  # only the start check
 
+    def test_offline_printer_checked_every_3_s_then_back_to_30(self):
+        t = FakeTransport(probe=(False, "USB printer not found"))
+        agent, clock = make_agent(transport=t)
+        agent.start()
+        self.assertEqual((agent.printer_status, t.probes), ("offline", 1))
+        clock.t += 2
+        agent.tick()
+        self.assertEqual(t.probes, 1)
+        t.probe_result = (True, "USB 0x0456:0x0808")  # switched on
+        clock.t += 1
+        agent.tick()
+        self.assertEqual((agent.printer_status, t.probes), ("online", 2))
+        self.assertEqual(agent.api.heartbeats[-1]["printer_status"], "online")  # told at once
+        clock.t += 29
+        agent.tick()
+        self.assertEqual(t.probes, 2)  # online again: every 30 s
+        clock.t += 1
+        agent.tick()
+        self.assertEqual(t.probes, 3)
+
+    def test_failed_job_marks_offline_and_rechecks_in_3_s(self):
+        t = FakeTransport(write_error="USB write timed out")
+        api = FakeApi(jobs=[fixture("kot_new.json")])
+        agent, clock = make_agent(transport=t, api=api)
+        agent.start()
+        agent.tick()
+        self.assertEqual((agent.printer_status, t.probes), ("offline", 1))
+        clock.t += 3
+        agent.tick()
+        self.assertEqual(t.probes, 2)
+
+    def test_zero_disables_checks_while_offline_too(self):
+        t = FakeTransport(probe=(False, "USB printer not found"))
+        agent, clock = make_agent(transport=t, printer_check_seconds=0)
+        agent.start()
+        clock.t += 60
+        agent.tick()
+        self.assertEqual(t.probes, 1)
+
     def test_heartbeat_every_heartbeat_seconds(self):
         agent, clock = make_agent()
         agent.start()
@@ -277,6 +316,17 @@ class CadenceTests(unittest.TestCase):
         clock.t += 5
         agent.tick()
         self.assertEqual(len(agent.api.heartbeats), n + 1)
+
+
+class PollSecondsTests(unittest.TestCase):
+    def test_default_is_1_s_and_old_saved_2_means_1(self):
+        from meelmate_print.config import config_from_raw
+
+        self.assertEqual(config_from_raw({}).poll_seconds, 1)
+        self.assertEqual(config_from_raw({"poll_seconds": 2}).poll_seconds, 1)  # app < 1.2.2
+        self.assertEqual(config_from_raw({"poll_seconds": 0}).poll_seconds, 1)
+        self.assertEqual(config_from_raw({"poll_seconds": 5}).poll_seconds, 5)
+        self.assertEqual(config_from_raw({"poll_seconds": 0.5}).poll_seconds, 0.5)
 
 
 class StatusFileTests(unittest.TestCase):

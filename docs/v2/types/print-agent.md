@@ -218,7 +218,7 @@ staff can't change it from the computer.
 api_base: https://api.meelmate.in/api/v1
 token: "<shop print token>"
 agent_id: counter-mac          # this computer; the first printer uses it
-poll_seconds: 2
+poll_seconds: 1                # 1.2.2 (was 2); left out = 1
 heartbeat_seconds: 10
 printers:
   - id: counter                # local id (slug), unique in the file
@@ -582,7 +582,7 @@ again says it is already running.
 }
 ```
 
-The app treats a status file older than 3 × `poll_seconds` + 10 s as a hung agent and restarts it.
+The app treats a status file older than 90 s (`STALE_STATUS_SECONDS`) as a hung agent and restarts it.
 
 ### Printer check (`printer_status`, all transports)
 
@@ -590,6 +590,19 @@ Every transport has `probe() -> (ok, detail)`; the loop calls it every `printer_
 (default 30, yaml) while idle and sends the result in the next heartbeat
 (print-jobs.md § Printer status). A job's outcome also sets it (printed → online; transport
 error → offline).
+
+**1.2.2:** while the printer is `offline` the loop checks it every 3 s (`OFFLINE_CHECK_SECONDS`,
+never slower than `printer_check_seconds`; 0 still means no checks), and a change sends a
+heartbeat at once, so a printer switched back on shows online in about 3 s (was up to 30 s).
+Once online it goes back to every `printer_check_seconds`. A slip that failed while it was off
+is not printed by itself: the cashier taps Retry (a slip never prints late).
+
+### Job poll (1.2.2)
+
+The loop asks `GET /print-jobs/` every `poll_seconds`, default **1 s** (was 2 s), and 0.3 s
+after a poll that returned jobs. Apps before 1.2.2 wrote `poll_seconds: 2` into config.yaml on
+Connect, so a saved `2` (or 0 / missing) loads as 1; any other value is kept. Connect no longer
+writes `poll_seconds`.
 
 | Transport | Check |
 |---|---|

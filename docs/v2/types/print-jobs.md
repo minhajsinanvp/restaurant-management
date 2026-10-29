@@ -644,9 +644,10 @@ Both need the shop's Printers module. The **printer pill** shows when anything p
 itself (`print_bill_on_close` or `print_kot_on_send`, 2026-10-18: a bills-only counter keeps
 its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrintGate("printer" | "kot")`).
 
-- **Printer pill** (POS floor + ticket header): `GET /print-jobs/agents/` every 15 s (paused
-  while the tab is hidden). Only agents with `is_online` count; retired agents whose app is
-  off are ignored while any agent runs.
+- **Printer pill** (POS floor + ticket header): `GET /print-jobs/agents/` every 15 s, every
+  3 s while the pill is amber (2026-10-30, `printerPillPollMs`; with print app 1.2.2 a printer
+  switched back on turns it green in ~6 s), paused while the tab is hidden. Only agents with
+  `is_online` count; retired agents whose app is off are ignored while any agent runs.
 
   | State | Pill |
   |---|---|
