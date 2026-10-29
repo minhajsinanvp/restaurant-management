@@ -34,6 +34,10 @@ GS_SIZE = {"n": b"\x1d\x21\x00", "tall": b"\x1d\x21\x01", "big": b"\x1d\x21\x11"
 ESC_SPACING_DEFAULT = b"\x1b\x32"
 GS_CUT_FULL = b"\x1d\x56\x00"
 GS_CUT_PARTIAL = b"\x1d\x56\x01"
+# Blank lines before every cut (agent 1.2.0, receipt.md § Bill looks): about 2 cm, so the
+# knife (1-1.5 cm above the print head) cuts below the last line. Was 2. The printer's
+# "Extra paper before the cut" adds to it.
+CUT_FEED = 5
 # Per printer (0.10.x): full cut (default), partial cut, or no cutter (tear by hand).
 CUT_MODES = ("full", "partial", "none")
 ESC_DRAWER = b"\x1b\x70"  # ESC p m t1 t2 — pulse the cash drawer kick-out connector
@@ -92,6 +96,22 @@ def _money(value: Any) -> str:
     if d is None:
         return _txt(value) or "0.00"
     return f"{d.quantize(Decimal('0.01')):f}"
+
+
+def _whole_money(value: Any) -> str:
+    """'180.00' -> '180' (receipt.md § Bill looks: Khamang style item rows); paise stay."""
+    text = _money(value)
+    return text[:-3] if text.endswith(".00") else text
+
+
+def _all_whole(lines: list[dict]) -> bool:
+    """Every item row's rate and amount is whole rupees (then the rows drop '.00')."""
+    for ln in lines:
+        for key in ("unit_price", "amount", "line_total"):
+            d = _dec(ln.get(key))
+            if d is not None and d != d.to_integral_value():
+                return False
+    return True
 
 
 def _nonzero(value: Any) -> bool:
@@ -316,6 +336,17 @@ class Doc:
         for rest in parts[1:]:
             self.line("  " + rest, bold=bold, size=size)
 
+    def segs(self, parts: list[tuple[Any, bool]], align: str = "l", size: str = "n") -> None:
+        """One line of (text, bold) parts, e.g. label normal + value bold (agent 1.2.0).
+        Pre-formatted (must already fit); cut at the width as a safety net."""
+        room, out = self.width(size), []
+        for value, bold in parts:
+            value = str(value)[:room]  # callers pass _txt() values; padding is kept
+            room -= len(value)
+            if value:
+                out.append((value, bool(bold)))
+        self.ops.append(("segs", out, align, size))
+
     def columns(self, cells: list[tuple[Any, int, str]], bold: bool = False) -> None:
         """Fixed columns: [(text, width, 'l'|'r')]. Widths must sum to cols."""
         out = []
@@ -339,7 +370,7 @@ class Doc:
     def spacing(self, n: int | None) -> None:
         self.ops.append(("spacing", n))
 
-    def cut(self, feed: int = 2) -> None:
+    def cut(self, feed: int = CUT_FEED) -> None:
         self.blank(feed)
         self.ops.append(("cut",))
 
@@ -410,6 +441,23 @@ def to_escpos(doc: Doc, cut: str = "full", feed_before_cut: int = 0) -> bytes:
                 out += ESC_BOLD_OFF
             if align != "l":
                 out += ESC_ALIGN["l"]
+        elif kind == "segs":
+            _, parts, align, size = op
+            if size != "n" and spacing is not None:
+                out += ESC_SPACING_DEFAULT
+            out += ESC_ALIGN[align]
+            if size != "n":
+                out += GS_SIZE[size]
+            for value, bold in parts:
+                encoded = value.encode("ascii", errors="replace")
+                out += (ESC_BOLD_ON + encoded + ESC_BOLD_OFF) if bold else encoded
+            out += b"\n"
+            if size != "n":
+                out += GS_SIZE["n"]
+                if spacing is not None:
+                    out += bytes([0x1B, 0x33, spacing])
+            if align != "l":
+                out += ESC_ALIGN["l"]
         elif kind == "feed":
             out += b"\n" * op[1]
         elif kind == "qr":
@@ -429,6 +477,9 @@ def to_text(doc: Doc) -> str:
     lines: list[str] = []
     for op in doc.ops:
         kind = op[0]
+        if kind == "segs":
+            op = ("text", "".join(v for v, _ in op[1]), op[2], False, op[3])
+            kind = "text"
         if kind == "text":
             _, line, align, _bold, size = op
             w = doc.width(size)
@@ -459,10 +510,14 @@ def to_text(doc: Doc) -> str:
 
 # --- shared blocks ----------------------------------------------------------
 
-def _supplier_block(d: Doc, supplier: dict, shop_name: str = "", compact: bool = False) -> None:
+def _supplier_block(d: Doc, supplier: dict, shop_name: str = "", compact: bool = False,
+                    big_name: bool = False) -> None:
+    """``big_name``: Khamang style, the trade name double size in capitals."""
     trade = _txt(supplier.get("trade_name")) or _txt(shop_name)
     legal = _txt(supplier.get("legal_name"))
-    if trade:
+    if trade and big_name:
+        d.text(trade.upper(), align="c", bold=True, size="big")
+    elif trade:
         d.text(trade, align="c", bold=True, size="tall")
     if legal and legal.lower() != trade.lower():
         d.text(legal, align="c")
@@ -525,10 +580,16 @@ def _tax_row(d: Doc, tax: str, rate: Any, taxable: Any, amount: Any) -> None:
 
 # --- BILL -------------------------------------------------------------------
 
-def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = True) -> None:
+def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = True,
+                heading: str = "", upper: bool = False, whole: bool = False) -> None:
     """``compact`` (receipt.md § Compact bill): no 58 mm heading, no rule under the heading,
     and the "2 x 160.00" row only when the quantity is not 1. ``sac`` False drops SAC codes
-    (a B2C compact bill: not needed below Rs. 5 crore turnover)."""
+    (a B2C compact bill: not needed below Rs. 5 crore turnover).
+
+    Khamang style (receipt.md § Bill looks): ``heading`` "Particulars" on both paper widths with
+    a rule under it, ``upper`` item names in capitals, ``whole`` rates and amounts without
+    '.00' (the caller checks that every row is whole rupees)."""
+    fmt = _whole_money if whole else _money
     sacs = [_txt(ln.get("hsn_sac_code")) for ln in lines] if sac else []
     uniform_sac = sacs[0] if sacs and sacs[0] and len(set(sacs)) == 1 else ""
     rates = [ln.get("tax_rate") for ln in lines if ln.get("tax_rate") not in (None, "")]
@@ -537,19 +598,22 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
         d.text(f"SAC {uniform_sac} (all items)")
     wide = d.cols >= 40
 
+    head = heading or "Item"
     if wide:
-        d.columns([("Item", 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
+        d.columns([(head, 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
                   bold=True)
-    elif not compact:
-        d.row("Item", "Amount", bold=True)
-    if not compact:
+    elif heading or not compact:
+        d.row(head, "Amount", bold=True)
+    if heading or not compact:
         d.rule()
 
     for ln in lines:
         name = _txt(ln.get("name")) or "Item"
+        if upper:
+            name = name.upper()
         qty = _qty(ln.get("quantity"))
         has_new = "amount" in ln
-        amount = _money(ln.get("amount") if has_new else ln.get("line_total"))
+        amount = fmt(ln.get("amount") if has_new else ln.get("line_total"))
         rate = ln.get("unit_price")
         extras = []
         code = _txt(ln.get("hsn_sac_code")) if sac else ""
@@ -562,7 +626,7 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
         if wide:
             parts = _wrap(name, 21) or [name]
             d.columns([(parts[0], 22, "l"), (qty, 5, "r"),
-                       (_money(rate) if rate is not None else "", 10, "r"), (amount, 11, "r")])
+                       (fmt(rate) if rate is not None else "", 10, "r"), (amount, 11, "r")])
             for rest in parts[1:]:
                 d.line("  " + rest)
             _modifier_lines(d, ln, prices=True)
@@ -577,7 +641,7 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
             continue
         d.row(name, amount)
         _modifier_lines(d, ln, prices=True)  # already inside the rate (never re-added)
-        detail = f"  {qty} x {_money(rate)}" if rate is not None else f"  Qty {qty}"
+        detail = f"  {qty} x {fmt(rate)}" if rate is not None else f"  Qty {qty}"
         if compact and qty == "1":
             if extra:
                 d.line("  " + extra)
@@ -617,31 +681,28 @@ def _bill_tax_section(d: Doc, p: dict) -> None:
     d.row("Total GST", _money(p.get("tax_amount")), bold=True)
 
 
-def _compact_tax_rows(d: Doc, p: dict) -> None:
+def _compact_tax_rows(d: Doc, p: dict, row: Any = None) -> None:
     """'CGST 2.5%   18.69' per rate, no table, no Total GST (receipt.md § Compact bill).
-    Several rates name each rate's taxable value: 'CGST 9% on 21.18   1.91'."""
+    Several rates name each rate's taxable value: 'CGST 9% on 21.18   1.91'.
+    ``row``: how a label + value prints (Khamang style pushes them right)."""
+    put = row or d.row
     summary = p.get("tax_summary")
     if not isinstance(summary, list):
         _bill_tax_section(d, p)
         return
     on = len(summary) > 1
-    for row in summary:
-        tail = f" on {_money(row.get('taxable_value'))}" if on else ""
-        if _nonzero(row.get("igst_amount")) or (p.get("inter_state") and not _nonzero(row.get("cgst_amount"))):
-            d.row(f"IGST {_rate(row.get('igst_rate') or row.get('rate'))}%{tail}",
-                  _money(row.get("igst_amount")))
+    for r in summary:
+        tail = f" on {_money(r.get('taxable_value'))}" if on else ""
+        if _nonzero(r.get("igst_amount")) or (p.get("inter_state") and not _nonzero(r.get("cgst_amount"))):
+            put(f"IGST {_rate(r.get('igst_rate') or r.get('rate'))}%{tail}",
+                _money(r.get("igst_amount")))
         else:
-            d.row(f"CGST {_rate(row.get('cgst_rate'))}%{tail}", _money(row.get("cgst_amount")))
-            d.row(f"SGST {_rate(row.get('sgst_rate'))}%{tail}", _money(row.get("sgst_amount")))
+            put(f"CGST {_rate(r.get('cgst_rate'))}%{tail}", _money(r.get("cgst_amount")))
+            put(f"SGST {_rate(r.get('sgst_rate'))}%{tail}", _money(r.get("sgst_amount")))
 
 
-def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
-    """Full layout, or the compact one when ``layout == "compact"`` (agent 0.9.0, receipt.md
-    § Compact bill: every bill). Compact keeps the legal lines only: no State line, table
-    (unless ``at_table``), place of supply (unless sent), SAC (unless a buyer GSTIN), Subtotal
-    (unless an adjustment), tax table, Total GST, words, reverse charge or rules around payments."""
-    compact = _txt(p.get("layout")).lower() == "compact"
-    d = Doc(cols)
+def _bill_banners(d: Doc, p: dict, copy_label: str = "") -> None:
+    """VOID / DUPLICATE / COMPLIMENTARY banners and the copy label, above the shop name."""
     status = _txt(p.get("status")).lower()
     if status == "void":
         d.banner("*** VOID ***")
@@ -657,6 +718,94 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
         d.text(copy_label, align="c", bold=True)
     if status == "void" or p.get("is_duplicate") or p.get("is_no_charge") or copy_label:
         d.blank()
+
+
+def _number_label(p: dict) -> str:
+    """'Bill No' under a BILL heading (every bill since 2026-10-29, receipt.md § Bill looks);
+    older payloads keep 'Invoice No' on a tax invoice."""
+    if _txt(p.get("document_title")).upper() == "BILL":
+        return "Bill No"
+    doc_type = p.get("document_type")
+    return "Bill No" if doc_type == "bill_of_supply" else ("Invoice No" if doc_type else "Bill")
+
+
+def _bill_money_rows(d: Doc, p: dict, compact: bool, row: Any = None) -> None:
+    """Subtotal .. Round off, server values only. ``row(label, value)`` prints each one
+    (Khamang style pushes them right)."""
+    put = row or d.row
+    sc = p.get("service_charge")
+    adjusted = any(_nonzero(p.get(k)) for k in (
+        "line_discount_amount", "no_charge_amount", "discount_amount", "packing_charge_amount"
+    )) or (
+        bool(sc.get("applied")) and _nonzero(sc.get("amount")) if isinstance(sc, dict)
+        else _nonzero(p.get("service_charge_amount"))
+    )
+    if not compact or adjusted:  # compact: no adjustment → Subtotal is the grand total
+        put("Subtotal", _money(p.get("subtotal")))
+    # 0.5.0: item adjustments come off before the bill discount (line-discounts.md)
+    if _nonzero(p.get("line_discount_amount")):
+        put("Item discounts", f"-{_money(p.get('line_discount_amount'))}")
+    if _nonzero(p.get("no_charge_amount")):
+        put("Complimentary", f"-{_money(p.get('no_charge_amount'))}")
+    if _nonzero(p.get("discount_amount")):
+        reason = _txt(p.get("discount_reason"))
+        put(f"Discount ({reason})" if reason else "Discount", f"-{_money(p.get('discount_amount'))}")
+    if isinstance(sc, dict):
+        if sc.get("applied") and _nonzero(sc.get("amount")):
+            put(sc.get("label") or "Service charge (voluntary)", _money(sc.get("amount")))
+    elif _nonzero(p.get("service_charge_amount")):
+        put("Service charge (voluntary)", _money(p.get("service_charge_amount")))
+    # 0.5.0: parcel packing (packing-charge.md), already inside the taxable value
+    if _nonzero(p.get("packing_charge_amount")):
+        put("Packing charge", _money(p.get("packing_charge_amount")))
+    taxed = isinstance(p.get("tax_summary"), list) and bool(p.get("tax_summary"))
+    if (p.get("taxable_value") is not None and p.get("document_type") != "bill_of_supply"
+            and (taxed or not compact)):
+        put("Taxable value", _money(p.get("taxable_value")))
+    if compact:
+        _compact_tax_rows(d, p, row=put)
+    else:
+        _bill_tax_section(d, p)
+    if _nonzero(p.get("round_off")):
+        ro = _dec(p.get("round_off"))
+        put("Round off", ("+" if ro and ro > 0 else "") + _money(p.get("round_off")))
+
+
+def _grand_total(d: Doc, label: str, value: str) -> None:
+    """Double width + height (agent 1.2.0): double height alone looked squeezed. When label and
+    amount don't fit half the columns (58 mm), the label prints bold on its own line and the
+    amount double size under it, right-aligned."""
+    half = d.width("big")
+    if len(label) + 1 + len(value) <= half:
+        d.row(label, value, bold=True, size="big")
+    else:
+        d.text(label, bold=True)
+        d.line(value.rjust(half), bold=True, size="big")
+
+
+def _brand_line(d: Doc, p: dict) -> None:
+    """receipt.md § Bill looks: 'Billing software: MeelMate' as the bill's last line, when
+    the shop has it on (the server sends "" when superadmin switched it off)."""
+    brand = _txt(p.get("brand_line"))
+    if brand:
+        d.blank()
+        d.text(brand, align="c")
+
+
+def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
+    """Full layout, or the compact one when ``layout == "compact"`` (agent 0.9.0, receipt.md
+    § Compact bill: every bill). Compact keeps the legal lines only: no State line, table
+    (unless ``at_table``), place of supply (unless sent), SAC (unless a buyer GSTIN), Subtotal
+    (unless an adjustment), tax table, Total GST, words, reverse charge or rules around payments.
+
+    Agent 1.2.0 (receipt.md § Bill looks): this is the Classic look. GRAND TOTAL prints double
+    width + height, a ``BILL`` heading numbers the bill ``Bill No``, ``brand_line`` ends it, and
+    ``bill_look == "khamang"`` hands the payload to ``build_bill_khamang``."""
+    if _txt(p.get("bill_look")).lower() == "khamang":
+        return build_bill_khamang(p, cols=cols, qr=qr, copy_label=copy_label)
+    compact = _txt(p.get("layout")).lower() == "compact"
+    d = Doc(cols)
+    _bill_banners(d, p, copy_label)
 
     supplier = p.get("supplier")
     if isinstance(supplier, dict) and supplier:
@@ -675,9 +824,7 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     number = _txt(p.get("invoice_number"))
     provisional = bool(p.get("is_provisional")) or number.upper().startswith("OPEN-")
     if number and not provisional:
-        doc_type = p.get("document_type")
-        label = "Bill No" if doc_type == "bill_of_supply" else ("Invoice No" if doc_type else "Bill")
-        d.row(f"{label}:", number)
+        d.row(f"{_number_label(p)}:", number)
     when = _txt(p.get("issued_at_local")) or _local_dt(p.get("closed_at"), _txt(p.get("timezone")))
     table = _txt(p.get("table_label"))
     order = _txt(p.get("order_number"))
@@ -719,44 +866,8 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     _item_lines(d, lines, compact=compact, sac=not compact or buyer_gstin)
     d.rule()
 
-    # --- money (server values only) ---
-    sc = p.get("service_charge")
-    adjusted = any(_nonzero(p.get(k)) for k in (
-        "line_discount_amount", "no_charge_amount", "discount_amount", "packing_charge_amount"
-    )) or (
-        bool(sc.get("applied")) and _nonzero(sc.get("amount")) if isinstance(sc, dict)
-        else _nonzero(p.get("service_charge_amount"))
-    )
-    if not compact or adjusted:  # compact: no adjustment → Subtotal is the grand total
-        d.row("Subtotal", _money(p.get("subtotal")))
-    # 0.5.0: item adjustments come off before the bill discount (line-discounts.md)
-    if _nonzero(p.get("line_discount_amount")):
-        d.row("Item discounts", f"-{_money(p.get('line_discount_amount'))}")
-    if _nonzero(p.get("no_charge_amount")):
-        d.row("Complimentary", f"-{_money(p.get('no_charge_amount'))}")
-    if _nonzero(p.get("discount_amount")):
-        reason = _txt(p.get("discount_reason"))
-        d.row(f"Discount ({reason})" if reason else "Discount", f"-{_money(p.get('discount_amount'))}")
-    if isinstance(sc, dict):
-        if sc.get("applied") and _nonzero(sc.get("amount")):
-            d.row(sc.get("label") or "Service charge (voluntary)", _money(sc.get("amount")))
-    elif _nonzero(p.get("service_charge_amount")):
-        d.row("Service charge (voluntary)", _money(p.get("service_charge_amount")))
-    # 0.5.0: parcel packing (packing-charge.md), already inside the taxable value
-    if _nonzero(p.get("packing_charge_amount")):
-        d.row("Packing charge", _money(p.get("packing_charge_amount")))
-    taxed = isinstance(p.get("tax_summary"), list) and bool(p.get("tax_summary"))
-    if (p.get("taxable_value") is not None and p.get("document_type") != "bill_of_supply"
-            and (taxed or not compact)):
-        d.row("Taxable value", _money(p.get("taxable_value")))
-    if compact:
-        _compact_tax_rows(d, p)
-    else:
-        _bill_tax_section(d, p)
-    if _nonzero(p.get("round_off")):
-        ro = _dec(p.get("round_off"))
-        d.row("Round off", ("+" if ro and ro > 0 else "") + _money(p.get("round_off")))
-    d.row("GRAND TOTAL", _money(p.get("grand_total") or p.get("total")), bold=True, size="tall")
+    _bill_money_rows(d, p, compact)
+    _grand_total(d, "GRAND TOTAL", _money(p.get("grand_total") or p.get("total")))
     words = _txt(p.get("amount_in_words"))
     if words and not compact:
         d.text(words)
@@ -807,6 +918,122 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     else:
         d.rule()
         d.text(p.get("footer") or "Thank you", align="c")
+    _brand_line(d, p)
+    d.cut()
+    return d
+
+KHAMANG_THANKS = "Thank You, Visit Again!"
+_DETAIL_LABEL = 10  # 'BILL NO   ', 'ORDER NO  ', 'DATE      '
+
+
+def _right_row(d: Doc, label: Any, value: Any, bold: bool = False) -> None:
+    """Khamang style totals: the label ends at column 34 of 48 (22 of 32), the value is
+    right-aligned. Too long for that → an ordinary left / right row."""
+    split = d.cols * 34 // 48
+    label, value = _txt(label), _txt(value)
+    if len(label) > split or len(value) > d.cols - split:
+        d.row(label, value, bold=bold)
+        return
+    d.line(label.rjust(split) + value.rjust(d.cols - split), bold=bold)
+
+
+def _detail_row(d: Doc, label: str, value: str, right: tuple[str, str] | None = None) -> None:
+    """'BILL NO   2627-0081': label normal, value bold. ``right`` ('TABLE', 'T2') shares the
+    line from 5/8 of the width when it fits, else gets its own line."""
+    value = _txt(value)
+    left = [(label.ljust(_DETAIL_LABEL), False), (value, True)]
+    if not right:
+        d.segs(left)
+        return
+    r_label, r_value = right[0], _txt(right[1])
+    used = _DETAIL_LABEL + len(value)
+    start = max(used + 2, d.cols * 5 // 8)
+    if start + len(r_label) + 2 + len(r_value) <= d.cols:
+        d.segs(left + [(" " * (start - used) + r_label + "  ", False), (r_value, True)])
+        return
+    d.segs(left)
+    d.segs([(r_label.ljust(_DETAIL_LABEL), False), (r_value, True)])
+
+
+def build_bill_khamang(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
+    """Khamang style (agent 1.2.0, receipt.md § Bill looks; the shop's superadmin picks it).
+    Same values as the Classic compact bill, laid out like the Kolhapur bill the user chose:
+    big name and BILL, a label / value details block, CAPITAL item names (whole rupees without
+    .00), totals pushed right, a double-size BILL AMOUNT and a thank-you line."""
+    d = Doc(cols)
+    _bill_banners(d, p, copy_label)
+    supplier = p.get("supplier")
+    if isinstance(supplier, dict) and supplier:
+        _supplier_block(d, supplier, p.get("shop_name") or "", compact=True, big_name=True)
+    else:
+        d.text(_txt(p.get("shop_name") or "MeelMate").upper(), align="c", bold=True, size="big")
+    d.rule()
+    d.text(_txt(p.get("document_title")) or "BILL", align="c", bold=True, size="big")
+    _token_block(d, p)
+    d.rule()
+
+    number = _txt(p.get("invoice_number"))
+    provisional = bool(p.get("is_provisional")) or number.upper().startswith("OPEN-")
+    order = _txt(p.get("order_number"))
+    table = _txt(p.get("table_label")) if p.get("at_table") else ""
+    first = ("BILL NO", number) if number and not provisional else (
+        ("ORDER NO", order) if order else None)
+    right = ("TABLE", table) if table else None
+    if first:
+        _detail_row(d, *first, right=right)
+    elif right:
+        _detail_row(d, *right)
+    when = _txt(p.get("issued_at_local")) or _local_dt(p.get("closed_at"), _txt(p.get("timezone")))
+    if when:
+        _detail_row(d, "DATE", when)
+    pos = p.get("place_of_supply")
+    pos_text = _state(pos.get("state_name"), pos.get("state_code")) if isinstance(pos, dict) else ""
+    if pos_text:
+        d.text(f"Place of supply: {pos_text}")
+    buyer = p.get("buyer")
+    if isinstance(buyer, dict) and any(buyer.get(k) for k in ("name", "gstin", "address", "phone")):
+        d.rule()
+        _buyer_block(d, buyer)
+    d.rule("=")
+
+    lines = [ln for ln in (p.get("lines") or []) if isinstance(ln, dict)]
+    buyer_gstin = isinstance(buyer, dict) and bool(_txt(buyer.get("gstin")))
+    _item_lines(d, lines, compact=True, sac=buyer_gstin, heading="Particulars", upper=True,
+                whole=_all_whole(lines))
+    d.rule()
+
+    _bill_money_rows(d, p, compact=True, row=lambda label, value: _right_row(d, label, value))
+    d.blank()
+    _grand_total(d, "BILL AMOUNT", _money(p.get("grand_total") or p.get("total")))
+
+    payments = [x for x in (p.get("payments") or []) if isinstance(x, dict)]
+    if payments:
+        d.blank()
+    for pay in payments:
+        _right_row(d, f"Paid by {_txt(pay.get('method')).upper() or 'PAY'}", _money(pay.get("amount")))
+        if pay.get("reference"):
+            d.text(f"Ref: {_txt(pay.get('reference'))}", align="r")
+    if _nonzero(p.get("amount_due")) and payments:
+        if p.get("amount_paid") is not None:
+            _right_row(d, "Amount paid", _money(p.get("amount_paid")))
+        _right_row(d, "Balance due", _money(p.get("amount_due")), bold=True)
+
+    upi = p.get("upi_qr")
+    if isinstance(upi, dict) and upi.get("uri"):
+        d.rule()
+        d.text("Scan to pay", align="c", bold=True)
+        if qr:
+            d.qr(str(upi["uri"]), module=5 if cols < 40 else 6)
+        d.text(f"UPI ID: {_txt(upi.get('vpa'))}", align="c")
+    fssai_in_header = isinstance(supplier, dict) and bool(supplier.get("fssai_license"))
+    legal = [x for x in (p.get("legend"), None if fssai_in_header else p.get("fssai_line")) if x]
+    if legal:
+        d.rule()
+        for value in legal:
+            d.text(value, align="c")
+    d.rule()
+    d.text(_txt(p.get("footer")) or KHAMANG_THANKS, align="c", bold=True)
+    _brand_line(d, p)
     d.cut()
     return d
 

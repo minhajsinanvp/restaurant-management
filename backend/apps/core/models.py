@@ -81,6 +81,25 @@ class Tenant(models.Model):
         default=PaidBillPrint.ALWAYS,
         db_default=PaidBillPrint.ALWAYS.value,
     )
+
+    class BillLook(models.TextChoices):
+        """How the shop's bills look (receipt.md § Bill looks; superadmin's choice)."""
+
+        CLASSIC = "classic", "Classic"
+        KHAMANG = "khamang", "Khamang style"
+
+    # Superadmin only (receipt.md § Bill looks). db_default for rolling deploys.
+    bill_look = models.CharField(
+        max_length=16,
+        choices=BillLook.choices,
+        default=BillLook.CLASSIC,
+        db_default=BillLook.CLASSIC.value,
+    )
+    # "Billing software: MeelMate" as the bill's last line (superadmin, default on).
+    bill_brand_line = models.BooleanField(default=True, db_default=True)
+    # Scan to pay UPI QR on bills printed before payment (superadmin, default off since
+    # 2026-10-29: "no need now").
+    bill_upi_qr = models.BooleanField(default=False, db_default=False)
     print_kot_on_send = models.BooleanField(default=True)
     # Manager PIN (manager-approval.md § Shop setting): off = no action asks for a PIN;
     # ``manager_pin_skip`` lists the ``Approval.CONFIGURABLE`` actions that don't ask (kept

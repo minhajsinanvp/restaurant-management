@@ -51,10 +51,24 @@ def text(j: dict, cols: int = COLS_58) -> str:
 
 def assert_fits(tc: unittest.TestCase, doc: Doc) -> None:
     for op in doc.ops:
-        if op[0] == "text":
-            limit = doc.cols // 2 if op[4] == "big" else doc.cols
-            tc.assertLessEqual(len(op[1]), limit, f"too wide for {doc.cols}: {op[1]!r}")
-            op[1].encode("ascii")  # printable ASCII only
+        if op[0] in ("text", "segs"):
+            line = op[1] if op[0] == "text" else "".join(v for v, _ in op[1])
+            size = op[4] if op[0] == "text" else op[3]
+            limit = doc.cols // 2 if size == "big" else doc.cols
+            tc.assertLessEqual(len(line), limit, f"too wide for {doc.cols}: {line!r}")
+            line.encode("ascii")  # printable ASCII only
+
+
+def total_amount(lines: list[str], label: str = "GRAND TOTAL") -> str:
+    """The double-size total (agent 1.2.0): 'GRAND TOTAL 785.00' on one row when it fits half
+    the columns (80 mm), else the label and then the amount on the next row (58 mm). Returns
+    the amount without the doubling spaces of ``to_text``."""
+    key = label.replace(" ", "")
+    for i, ln in enumerate(lines):
+        flat = ln.replace(" ", "")
+        if flat.startswith(key):
+            return flat[len(key):] or lines[i + 1].replace(" ", "")
+    raise AssertionError(f"no {label} in {lines!r}")
 
 
 ALL = [
@@ -108,15 +122,26 @@ class BillTests(unittest.TestCase):
         self.assertTrue(any(l.startswith("CGST   2.5%") and l.endswith("21.74") for l in lines))
         self.assertTrue(any(l.startswith("SGST   2.5%") for l in lines))
         self.assertNotIn("IGST", t)
-        self.assertTrue(any(l.startswith("GRAND TOTAL") and l.endswith("913.00") for l in lines))
+        self.assertEqual(total_amount(lines), "913.00")
         self.assertIn("  2 x 80.00", lines)
         self.assertNotIn("DUPLICATE", t)
 
-    def test_grand_total_is_double_height_bold(self):
-        doc = build_job(job("bill_gst"))
+    def test_grand_total_is_double_size_bold(self):
+        # 1.2.0 (receipt.md § Bill looks): double width + height; double height alone looked
+        # squeezed. 80 mm: one row of 24 double-size letters.
+        doc = build_job(job("bill_gst"), cols=COLS_80)
         ops = [op for op in doc.ops if op[0] == "text" and op[1].startswith("GRAND TOTAL")]
-        self.assertEqual(ops[0][3:], (True, "tall"))
-        self.assertIn(b"\x1d\x21\x01GRAND TOTAL", render_job(job("bill_gst")).replace(b"\x1b\x45\x01", b""))
+        self.assertEqual(ops[0][1], "GRAND TOTAL       913.00")
+        self.assertEqual(ops[0][3:], (True, "big"))
+        data = render_job(job("bill_gst"), cols=COLS_80).replace(b"\x1b\x45\x01", b"")
+        self.assertIn(b"\x1d\x21\x11GRAND TOTAL", data)
+        # 58 mm: 'GRAND TOTAL 913.00' is more than 16 double-size letters → bold label, then
+        # the amount double size, right-aligned, on the next row.
+        doc = build_job(job("bill_gst"))
+        i = next(n for n, op in enumerate(doc.ops) if op[0] == "text" and op[1] == "GRAND TOTAL")
+        self.assertEqual(doc.ops[i][3:], (True, "n"))
+        self.assertEqual(doc.ops[i + 1][1], "          913.00")
+        self.assertEqual(doc.ops[i + 1][3:], (True, "big"))
 
     def test_80mm_columns(self):
         lines = text(job("bill_gst"), COLS_80).splitlines()
@@ -243,7 +268,7 @@ class CompactBillTests(unittest.TestCase):
             "Table: T4    24-10-2026 11:40 PM",
             "-" * 32,
         ])
-        self.assertIn("GRAND TOTAL               785.00", lines)
+        self.assertEqual(total_amount(lines), "785.00")
         self.assertNotIn("TOKEN", "".join(lines).replace(" ", ""))
         self.assertNotIn("ORD-", "\n".join(lines))
 
@@ -270,7 +295,7 @@ class CompactBillTests(unittest.TestCase):
 
     def test_prebill_58mm_is_exactly_the_agreed_slip(self):
         lines = text(job("bill_compact_prebill")).splitlines()
-        self.assertEqual(lines[: lines.index("GRAND TOTAL               785.00") + 1], [
+        self.assertEqual(lines[: lines.index("GRAND TOTAL") + 2], [
             "     Demo Arabic Restaurant",
             "         MG Road, Kochi",
             "         Ph: 9000000000",
@@ -289,9 +314,10 @@ class CompactBillTests(unittest.TestCase):
             "Taxable value             747.62",
             "CGST 2.5%                  18.69",
             "SGST 2.5%                  18.69",
-            "GRAND TOTAL               785.00",
+            "GRAND TOTAL",
+            "                    7 8 5 . 0 0",  # 1.2.0: double size under the label (58 mm)
         ])
-        self.assertNotIn("-" * 32, lines[lines.index("GRAND TOTAL               785.00"):])
+        self.assertNotIn("-" * 32, lines[lines.index("GRAND TOTAL"):])
 
     def test_paid_bill_keeps_only_the_legal_lines(self):
         t = text(job("bill_compact"))
@@ -757,8 +783,7 @@ class LineDiscountTests(unittest.TestCase):
         t = to_text(doc)
         self.assertEqual(t.splitlines()[0].strip(), "COMPLIMENTARY - NO CHARGE")
         self.assertIn("Rupees Zero Only", t)
-        grand = next(ln for ln in t.splitlines() if ln.startswith("GRAND TOTAL"))
-        self.assertTrue(grand.endswith("0.00"))
+        self.assertEqual(total_amount(t.splitlines()), "0.00")
         self.assertEqual(t.count("    (Owner's guest)"), 2)  # reason row under each item (58 mm)
         self.assertEqual(to_text(build_job(job("bill_no_charge"), cols=COLS_80)).count(
             "Complimentary (Owner's guest)"), 2)
@@ -800,8 +825,9 @@ class PackingChargeTests(unittest.TestCase):
     def _rows(self, j, cols=COLS_58):
         lines = text(j, cols=cols).splitlines()
 
-        def at(prefix):
-            return next(i for i, ln in enumerate(lines) if ln.startswith(prefix))
+        def at(prefix):  # double-size rows print with a space after every letter
+            key = prefix.replace(" ", "")
+            return next(i for i, ln in enumerate(lines) if ln.replace(" ", "").startswith(key))
 
         return lines, at
 
@@ -818,7 +844,7 @@ class PackingChargeTests(unittest.TestCase):
                 self.assertTrue(row.endswith("25.00"))
                 self.assertEqual(len(row), cols)
                 self.assertTrue(lines[order[3]].endswith("655.00"))
-                self.assertTrue(lines[order[4]].endswith("688.00"))
+                self.assertEqual(total_amount(lines), "688.00")
                 self.assertEqual(sum(ln.startswith("Packing charge") for ln in lines), 1)  # totals only
 
     def test_bill_row_follows_the_service_charge(self):
@@ -1070,7 +1096,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "1.1.0")
+        self.assertEqual(AGENT_VERSION, "1.2.0")
 
 
 class CopiesTests(unittest.TestCase):
@@ -1151,3 +1177,137 @@ class PreviewCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def looked(name: str, look: str = "khamang", **payload) -> dict:
+    """A fixture job as the server sends it since 2026-10-29 (receipt.md § Bill looks)."""
+    j = job(name)
+    j["payload"].update({"bill_look": look, "document_title": "BILL",
+                         "brand_line": "Billing software: MeelMate", **payload})
+    return j
+
+
+BILL_FIXTURES = [n for n in ALL if n.startswith("bill_")]
+
+
+class BillLookTests(unittest.TestCase):
+    """Agent 1.2.0, receipt.md § Bill looks: Classic fixes, Khamang style, 2 cm before the cut."""
+
+    def test_khamang_80mm_table_bill(self):
+        lines = text(looked("bill_compact_table"), COLS_80).splitlines()
+        self.assertEqual(lines[: lines.index("=" * 48) + 1], [
+            "  D E M O   A R A B I C   R E S T A U R A N T",
+            "                 MG Road, Kochi",
+            "                 Ph: 9000000000",
+            "             GSTIN: 32ABCDE1234F1Z9",
+            "             FSSAI: 11322999000123",
+            "-" * 48,
+            "                    B I L L",
+            "-" * 48,
+            "BILL NO   2627-0001           TABLE  T4",
+            "DATE      24-10-2026 11:40 PM",
+            "=" * 48,
+        ])
+        tail = lines[lines.index("=" * 48) + 1:]
+        self.assertEqual(tail[:20], [
+            "Particulars             Qty      Rate     Amount",
+            "-" * 48,
+            "CHICKEN MANDHI            3       160        480",
+            "  (QUARTER)",
+            "ALFAHAM (HALF)            1       270        270",
+            "MINT LIME                 1        35         35",
+            "-" * 48,
+            "                     Taxable value        747.62",
+            "                         CGST 2.5%         18.69",
+            "                         SGST 2.5%         18.69",
+            "",
+            "B I L L   A M O U N T               7 8 5 . 0 0",
+            "",
+            "                       Paid by UPI        785.00",
+            "                                   Ref: UPI-4418",
+            "-" * 48,
+            "            Thank You, Visit Again!",
+            "",
+            "           Billing software: MeelMate",
+            "",
+        ])
+
+    def test_khamang_58mm_takeaway_prebill(self):
+        lines = text(looked("bill_compact_prebill")).splitlines()
+        self.assertEqual(lines[7:23], [  # under the 2-line shop name, the address and a rule
+            "            B I L L",
+            "         T O K E N   1",
+            "-" * 32,
+            "ORDER NO  ORD-0001",
+            "DATE      24-10-2026 10:22 PM",
+            "=" * 32,
+            "Particulars               Amount",
+            "-" * 32,
+            "CHICKEN MANDHI (QUARTER)     480",
+            "  3 x 160",
+            "ALFAHAM (HALF)               270",
+            "MINT LIME                     35",
+            "-" * 32,
+            "         Taxable value    747.62",
+            "             CGST 2.5%     18.69",
+            "             SGST 2.5%     18.69",
+        ])
+        self.assertEqual(total_amount(lines, "BILL AMOUNT"), "785.00")
+        self.assertNotIn("BILL NO", "\n".join(lines))  # no bill number before payment
+
+    def test_details_print_label_normal_value_bold(self):
+        data = render_job(looked("bill_compact_table"), cols=COLS_80)
+        self.assertIn(b"BILL NO   \x1b\x45\x012627-0001\x1b\x45\x00           TABLE  "
+                      b"\x1b\x45\x01T4\x1b\x45\x00\n", data)
+        self.assertIn(b"\x1d\x21\x11BILL AMOUNT", data.replace(b"\x1b\x45\x01", b""))
+
+    def test_paise_keep_every_row_in_paise(self):
+        j = looked("bill_compact_table")
+        j["payload"]["lines"][2].update(unit_price="35.50", amount="35.50")
+        lines = text(j, COLS_80).splitlines()
+        self.assertIn("CHICKEN MANDHI            3    160.00     480.00", lines)
+        self.assertIn("MINT LIME                 1     35.50      35.50", lines)
+
+    def test_shop_footer_replaces_the_thank_you(self):
+        t = text(looked("bill_compact", footer="Visit us at MG Road"))
+        self.assertIn("Visit us at MG Road", t)
+        self.assertNotIn("Thank You", t)
+
+    def test_no_brand_line_when_switched_off(self):
+        for look in ("khamang", "classic"):
+            with self.subTest(look=look):
+                self.assertNotIn("MeelMate", text(looked("bill_compact", look, brand_line="")))
+
+    def test_every_bill_fixture_fits_in_both_looks(self):
+        for name in BILL_FIXTURES:
+            for look in ("khamang", "classic"):
+                for cols in (COLS_58, COLS_80):
+                    with self.subTest(name=name, look=look, cols=cols):
+                        doc = build_job(looked(name, look), cols=cols)
+                        assert_fits(self, doc)
+                        self.assertEqual(sum(1 for op in doc.ops if op[0] == "cut"), 1)
+
+    def test_classic_says_bill_no_and_ends_with_the_brand_line(self):
+        lines = text(looked("bill_compact", "classic")).splitlines()
+        self.assertTrue(any(ln.startswith("Bill No:") for ln in lines))
+        self.assertNotIn("Invoice No", "\n".join(lines))
+        printed = [ln for ln in lines if ln.strip() and not ln.startswith("~")]
+        self.assertEqual(printed[-1].strip(), "Billing software: MeelMate")
+        # an older payload (no BILL heading, no look) still says Invoice No and has no brand
+        old = text(job("bill_compact"))
+        self.assertIn("Invoice No:", old)
+        self.assertNotIn("MeelMate", old)
+
+    def test_unknown_look_prints_classic(self):
+        self.assertEqual(text(looked("bill_compact", "fancy")),
+                         text(looked("bill_compact", "classic")))
+
+    def test_five_lines_before_every_cut(self):
+        for name in ALL:
+            doc = build_job(job(name))
+            for i, op in enumerate(doc.ops):
+                if op[0] == "cut":
+                    with self.subTest(name=name):
+                        self.assertEqual(doc.ops[i - 1], ("feed", 5))
+        data = render_job(job("kot_new"))
+        self.assertTrue(data.endswith(b"\n" * 5 + b"\x1d\x56\x00"), data[-12:])

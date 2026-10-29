@@ -5,6 +5,7 @@ from apps.core import (
     branch_views,
     enquiry_views,
     onboarding_views,
+    ops_bill_look,
     ops_views,
     public_views,
     shift_views,
@@ -61,6 +62,11 @@ urlpatterns = [
         "ops/tenants/<uuid:tenant_id>/print-copies/",
         ops_views.ops_tenant_print_copies,
         name="ops-tenant-print-copies",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/bill-look/",
+        ops_bill_look.ops_tenant_bill_look,
+        name="ops-tenant-bill-look",
     ),
     path(
         "ops/tenants/<uuid:tenant_id>/print-agents/",

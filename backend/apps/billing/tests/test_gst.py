@@ -134,6 +134,7 @@ class GstBillTests(TestCase):
         t.pincode = "682001"
         t.upi_vpa = "gstcafe@okaxis"
         t.upi_payee_name = "GST Cafe"
+        t.bill_upi_qr = True  # superadmin switch (receipt.md § Bill looks), off by default
         t.save()
         self.user = User.objects.get(email="owner@gstcafe.test")
         self.biryani = MenuItem.objects.for_tenant(t).get(slug="chicken-biryani")  # 220
@@ -170,7 +171,7 @@ class GstBillTests(TestCase):
         self.assertEqual(inv.round_off, D("-0.10"))
         self.assertEqual(inv.document_type, Invoice.DocumentType.TAX_INVOICE)
         data = self._receipt(inv)
-        self.assertEqual(data["document_title"], "PRE-BILL (NOT A TAX INVOICE)")
+        self.assertEqual(data["document_title"], "BILL")
         self.assertTrue(data["is_provisional"])
         rows = {r["rate"]: r for r in data["tax_summary"]}
         self.assertEqual(rows["5"]["cgst_amount"], "5.50")
@@ -227,7 +228,7 @@ class GstBillTests(TestCase):
         self.assertTrue(inv.number.startswith("BS"), inv.number)
         self.assertEqual(inv.document_type, Invoice.DocumentType.BILL_OF_SUPPLY)
         data = self._receipt(inv)
-        self.assertEqual(data["document_title"], "BILL OF SUPPLY")
+        self.assertEqual(data["document_title"], "BILL")
         self.assertEqual(data["invoice_number"], inv.number)
         self.assertFalse(data["is_provisional"])
         self.assertEqual(data["tax_summary"], [])
@@ -244,7 +245,7 @@ class GstBillTests(TestCase):
         self.assertEqual(inv.tax_amount, D("0.00"))
         self.assertEqual(inv.total, D("250.00"))
         self.assertEqual(inv.document_type, Invoice.DocumentType.BILL_OF_SUPPLY)
-        self.assertEqual(self._receipt(inv)["document_title"], "PRE-BILL (NOT A TAX INVOICE)")
+        self.assertEqual(self._receipt(inv)["document_title"], "BILL")
         self._pay_close(inv)
         inv.refresh_from_db()
         self.assertEqual(inv.supplier_snapshot["tax_regime"], "unregistered")
@@ -371,7 +372,7 @@ class GstBillTests(TestCase):
         self.assertEqual(after["supplier"], before["supplier"])
         self.assertEqual(after["supplier"]["legal_name"], "GST Cafe Pvt Ltd")
         self.assertEqual(after["fssai_line"], f"FSSAI Lic. No. {FSSAI}")
-        self.assertEqual(after["document_title"], "TAX INVOICE")
+        self.assertEqual(after["document_title"], "BILL")
         self.assertEqual(after["footer"], before["footer"])
         self.assertIsNone(after["upi_qr"])  # closed bill → no pay QR
         self.assertFalse(after["is_duplicate"])  # viewing never claims the original

@@ -293,7 +293,7 @@ class QuickSaleBillLaterTests(QuickSaleFixture, TestCase):
 
     def setUp(self):
         super().setUp()
-        self.set_flags(upi_vpa="qbbill@okaxis", print_copies={"bill": 2})
+        self.set_flags(upi_vpa="qbbill@okaxis", bill_upi_qr=True, print_copies={"bill": 2})
 
     def test_bill_leaves_it_open_and_prints_a_pre_bill(self):
         res = self.sale("bill", client_uuid=str(uuid.uuid4()), expected_total="67.00")
@@ -313,7 +313,7 @@ class QuickSaleBillLaterTests(QuickSaleFixture, TestCase):
         # Linked to the order, never to the invoice: it can't be the bill's original.
         self.assertIsNone(job.invoice_id)
         self.assertEqual(str(job.order_id), data["order"]["id"])
-        self.assertEqual(job.payload["document_title"], "PRE-BILL (NOT A TAX INVOICE)")
+        self.assertEqual(job.payload["document_title"], "BILL")
         self.assertIs(job.payload["is_provisional"], True)
         self.assertIs(job.payload["is_duplicate"], False)
         self.assertEqual(job.payload["upi_qr"]["amount"], "67.00")
@@ -347,7 +347,7 @@ class QuickSaleBillLaterTests(QuickSaleFixture, TestCase):
         self.assertEqual(tax_job.payload["copies"], 2)
         receipt = api.get(f"/api/v1/billing/invoices/{inv.id}/receipt/").data["data"]
         self.assertFalse(receipt["is_duplicate"])
-        self.assertEqual(receipt["document_title"], "TAX INVOICE")
+        self.assertEqual(receipt["document_title"], "BILL")
         # A browser print still claims the original (the agent job is pending).
         printed = api.post(f"/api/v1/billing/invoices/{inv.id}/receipt/print/", {}, format="json")
         self.assertTrue(printed.data["meta"]["claimed"])

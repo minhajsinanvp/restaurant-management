@@ -1,5 +1,8 @@
 /** Receipt payload — contract: docs/v2/types/receipt.md. All money values are strings. */
 
+/** receipt.md § Bill looks: how a shop's bills are laid out (superadmin picks it per shop). */
+export type BillLook = "classic" | "khamang";
+
 export type ReceiptLine = {
   name: string;
   hsn_sac_code: string;
@@ -46,7 +49,12 @@ export type Receipt = {
   document_type: "tax_invoice" | "bill_of_supply";
   /** receipt.md § Compact bill: "compact" on every bill. Missing on an older API → full. */
   layout?: "full" | "compact";
+  /** "BILL" on every bill since 2026-10-29 (receipt.md § Bill looks). */
   document_title: string;
+  /** receipt.md § Bill looks. Missing (older API) or unknown → classic; see {@link billLook}. */
+  bill_look?: BillLook;
+  /** "Billing software: MeelMate" or "": the bill's last line when not empty. Missing → none. */
+  brand_line?: string;
   /** Open bill: provisional number, prints as a pre-bill (not a tax invoice). */
   is_provisional: boolean;
   invoice_number: string;
@@ -131,12 +139,40 @@ export function receiptPaper(receipt: Pick<Receipt, "paper_mm"> | null | undefin
   return receipt?.paper_mm === 58 ? "58" : "80";
 }
 
-/** Plain 2-dp number with Indian grouping (for dense receipt columns). */
-export function formatAmount(amount: string | number | null | undefined): string {
+/** The look to print: "khamang" only when the server says so; missing / unknown → "classic". */
+export function billLook(receipt: { bill_look?: unknown } | null | undefined): BillLook {
+  return receipt?.bill_look === "khamang" ? "khamang" : "classic";
+}
+
+/** Khamang style footer when the shop has no message of its own (receipt.md § Bill looks). */
+export const KHAMANG_THANKS = "Thank You, Visit Again!";
+
+const amountFormatters = {
+  0: new Intl.NumberFormat("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+  2: new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+} as const;
+
+/**
+ * Plain number with Indian grouping (for dense receipt columns), no currency sign: 2 dp, or
+ * `fractionDigits` 0 for a whole amount ("180"; Khamang item rows, receipt.md § Bill looks).
+ */
+export function formatAmount(amount: string | number | null | undefined, fractionDigits: 0 | 2 = 2): string {
   const n = Number(amount ?? 0);
-  return new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
-    Number.isFinite(n) ? n : 0,
-  );
+  return amountFormatters[fractionDigits].format(Number.isFinite(n) ? n : 0);
+}
+
+/** A money value with no paise: "180.00" → true, "179.50" → false. */
+export function isWholeAmount(amount: string | number | null | undefined): boolean {
+  const n = Number(amount ?? 0);
+  return Number.isFinite(n) && Math.round(n * 100) % 100 === 0;
+}
+
+/**
+ * Khamang style (receipt.md § Bill looks): rates and amounts drop ".00" only when every item
+ * row (rate and amount) is whole; one row with paise keeps paise on every row.
+ */
+export function itemRowsWhole(lines: ReadonlyArray<Pick<ReceiptLine, "unit_price" | "amount">>): boolean {
+  return lines.length > 0 && lines.every((ln) => isWholeAmount(ln.unit_price) && isWholeAmount(ln.amount));
 }
 
 /** Open bills carry a provisional `OPEN-…` reference until close (invoice-numbering.md). */

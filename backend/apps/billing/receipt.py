@@ -22,13 +22,11 @@ SERVICE_CHARGE_LABEL = "Service charge (voluntary)"
 # receipt.md § Compact bill: every bill prints the short layout (quick bill, then table and
 # ticket bills, 2026-10-24). Renderers keep "full" for payloads without the key.
 LAYOUT_COMPACT = "compact"
-PRE_BILL_TITLE = "PRE-BILL (NOT A TAX INVOICE)"
-# Not GST registered: no tax invoice and no bill of supply (CGST Act s.31/s.32), a plain bill.
-UNREGISTERED_TITLE = "BILL"
-DOCUMENT_TITLES = {
-    Invoice.DocumentType.TAX_INVOICE: "TAX INVOICE",
-    Invoice.DocumentType.BILL_OF_SUPPLY: "BILL OF SUPPLY",
-}
+# receipt.md § Bill looks (2026-10-29, user's choice): every bill, open or closed, tax invoice,
+# bill of supply or unregistered, prints the heading BILL. ``document_type`` still says which
+# document it is in law; open bills are told apart by ``is_provisional``, never by the heading.
+BILL_TITLE = "BILL"
+BRAND_LINE = "Billing software: MeelMate"
 
 
 def _s(value) -> str | None:
@@ -196,7 +194,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     upi_qr = None
     vpa = tenant.upi_vpa
     if (
-        invoice.status == Invoice.Status.OPEN
+        tenant.bill_upi_qr  # superadmin switch, off by default (receipt.md § Bill looks)
+        and invoice.status == Invoice.Status.OPEN
         and vpa
         and due > 0
         and currency.upper() == "INR"
@@ -228,15 +227,10 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         "currency_code": currency,
         "document_type": document_type,
         "layout": LAYOUT_COMPACT,
-        # Open bills carry a provisional number (fiscal number is allocated at close),
-        # so they print as a pre-bill, never as a tax invoice.
-        "document_title": PRE_BILL_TITLE
-        if invoice.status == Invoice.Status.OPEN
-        else (
-            UNREGISTERED_TITLE
-            if unregistered
-            else (DOCUMENT_TITLES.get(document_type, "TAX INVOICE") if gst_mode else "INVOICE")
-        ),
+        "document_title": BILL_TITLE,
+        # receipt.md § Bill looks: the superadmin's look for this shop (today's, not frozen).
+        "bill_look": tenant.bill_look,
+        "brand_line": BRAND_LINE if tenant.bill_brand_line else "",
         "is_provisional": invoice.status == Invoice.Status.OPEN,
         "invoice_number": invoice.number,
         "series": invoice.series,

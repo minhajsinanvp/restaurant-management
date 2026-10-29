@@ -42,7 +42,7 @@ class CompactReceiptTests(QuickSaleFixture, TestCase):
         r = self.paid_receipt()
         self.assertTrue(Order.objects.for_tenant(self.tenant).get().is_quick_bill)
         self.assertEqual(r["layout"], "compact")
-        self.assertEqual(r["document_title"], "TAX INVOICE")
+        self.assertEqual(r["document_title"], "BILL")
         self.assertEqual(r["amount_in_words"], "")
         self.assertIsNone(r["place_of_supply"])  # intra-state B2C
         self.assertIs(r["inter_state"], False)
@@ -85,7 +85,7 @@ class CompactReceiptTests(QuickSaleFixture, TestCase):
         r = self.ticket_receipt(table=table)
         self.assertEqual(r["layout"], "compact")
         self.assertEqual((r["table_label"], r["at_table"]), ("cb4", True))
-        self.assertEqual(r["document_title"], "PRE-BILL (NOT A TAX INVOICE)")
+        self.assertEqual(r["document_title"], "BILL")
         self.assertEqual(r["amount_in_words"], "")
         self.assertIsNone(r["place_of_supply"])
         self.assertEqual(r["legend"], "")

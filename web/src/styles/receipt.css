@@ -1,4 +1,5 @@
-/* GST receipt (POS /pos/receipt/[id]) — 58 mm and 80 mm thermal layouts. */
+/* GST receipt (POS /pos/receipt/[id]) — 58 mm and 80 mm thermal layouts, in two looks
+   (receipt.md § Bill looks): Classic (.rcpt-classic) and the Khamang style (.rcpt-khamang). */
 
 .receipt-toolbar {
   width: min(560px, 100%);
@@ -17,7 +18,8 @@
   width: min(var(--rcpt-width), 100%);
   background: #fff;
   color: #000;
-  padding: 4mm 3mm 6mm;
+  /* § Bill looks: about 2 cm of blank paper under the last line, before the cut (was 6 mm). */
+  padding: 4mm 3mm 20mm;
   box-shadow: var(--shadow, 0 2px 10px rgba(0, 0, 0, 0.12));
   font-family: "Courier New", Courier, monospace;
   font-size: 12px;
@@ -28,7 +30,7 @@
 .rcpt-58 {
   --rcpt-width: 58mm;
   font-size: 10.5px;
-  padding: 3mm 2mm 5mm;
+  padding: 3mm 2mm 20mm;
 }
 
 .rcpt p {
@@ -127,6 +129,14 @@
   border-bottom: 1px dashed #000;
 }
 
+/* Numbers never split across lines ("180.0 / 0" on 58 mm) and keep a gap between columns;
+   the item name wraps instead. */
+.rcpt-lines th:not(:first-child),
+.rcpt-lines td:not(:first-child) {
+  white-space: nowrap;
+  padding-left: 1ch;
+}
+
 .rcpt-sub {
   font-size: 0.85em;
   color: #222;
@@ -208,13 +218,47 @@
   font-weight: 700;
 }
 
-.rcpt-grand {
+/* GRAND TOTAL (Classic) / BILL AMOUNT (Khamang): double-size letters, not tall squeezed ones
+   (§ Bill looks). When label and amount don't fit one line the amount wraps under the label,
+   right-aligned. (".rcpt" so it wins over ".rcpt-totals > div".) */
+.rcpt .rcpt-grand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 2mm;
   font-weight: 700;
-  font-size: 1.2em;
+  font-size: 1.8em;
+  line-height: 1.2;
   border-top: 1px solid #000;
   border-bottom: 1px solid #000;
   padding: 1mm 0;
   margin-top: 1mm;
+}
+
+.rcpt-grand > span:first-child {
+  text-transform: uppercase;
+}
+
+.rcpt-grand > span:last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* 58 mm: the label bold on its own line, the amount double size, right-aligned, under it. */
+.rcpt-58 .rcpt-grand {
+  display: block;
+  font-size: 1.1em;
+}
+
+.rcpt-58 .rcpt-grand > span {
+  display: block;
+}
+
+.rcpt-58 .rcpt-grand > span:last-child {
+  text-align: right;
+  font-size: 1.8em;
+  line-height: 1.15;
 }
 
 .rcpt-words {
@@ -248,6 +292,157 @@
 
 .rcpt-thanks {
   margin-top: 1.5mm !important;
+}
+
+/* "Billing software: MeelMate": last line, small, centred, after a blank line (§ Bill looks). */
+.rcpt .rcpt-brand {
+  margin-top: 4mm;
+  text-align: center;
+  font-size: 0.85em;
+}
+
+/* ---- Khamang style (receipt.md § Bill looks) ---- */
+
+/* Banners above the shop name. */
+.rcpt-khamang .rcpt-nc {
+  margin: 0 0 2mm;
+}
+
+.rcpt-k-head h1 {
+  font-size: 2em;
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+}
+
+.rcpt-58 .rcpt-k-head h1 {
+  font-size: 1.7em;
+}
+
+/* BILL (and TOKEN 23 for a takeaway), double size, between dashed rules. */
+.rcpt-k-heading {
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.15;
+  padding: 1.5mm 0;
+  border-bottom: 1px dashed #000;
+}
+
+.rcpt-k-title {
+  font-size: 2em;
+  letter-spacing: 0.12em;
+}
+
+.rcpt-k-token {
+  font-size: 2em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* Details: labels normal, values bold. BILL NO + TABLE on one row (TABLE from about 5/8 of the
+   width, its own row when it doesn't fit), then DATE. */
+.rcpt-k-meta {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 1.5mm 0;
+}
+
+.rcpt-k-meta > div {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rcpt-k-meta dt {
+  flex: 0 0 auto;
+  min-width: 10ch;
+  margin: 0;
+  padding-right: 1ch;
+}
+
+.rcpt-k-meta dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+}
+
+.rcpt-k-meta > .rcpt-k-no {
+  flex: 0 0 auto;
+  min-width: 62.5%;
+}
+
+.rcpt-k-meta > .rcpt-k-table {
+  flex: 0 1 auto;
+}
+
+.rcpt-k-table dt {
+  min-width: 0;
+  padding-right: 2ch;
+}
+
+.rcpt-k-meta > .rcpt-k-wide {
+  flex: 0 0 100%;
+}
+
+/* Strong double rule above the items, bold Particulars / Qty / Rate / Amount heads. */
+.rcpt-k-lines thead th {
+  border-top: 3px double #000;
+  padding-top: 1mm;
+}
+
+.rcpt-80 .rcpt-k-lines th:not(:first-child),
+.rcpt-80 .rcpt-k-lines td:not(:first-child) {
+  padding-left: 1.5ch;
+}
+
+.rcpt-k-qty {
+  padding-left: 1.5mm;
+}
+
+/* Totals and payments pushed right: label ends at about 70 % (34 of 48 columns), value right. */
+.rcpt-k-totals > div,
+.rcpt-k-pays > div {
+  justify-content: flex-end;
+}
+
+.rcpt-k-totals > div > span:first-child,
+.rcpt-k-pays > div > span:first-child {
+  text-align: right;
+}
+
+.rcpt-k-totals > div > span:last-child,
+.rcpt-k-pays > div > span:last-child {
+  flex: 0 0 auto;
+  min-width: 29%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 58 mm: label ends at column 20 of 32. */
+.rcpt-58 .rcpt-k-totals > div > span:last-child,
+.rcpt-58 .rcpt-k-pays > div > span:last-child {
+  min-width: 37.5%;
+}
+
+/* A blank line, BILL AMOUNT, a blank line; no rules (the photo's look). */
+.rcpt-khamang .rcpt-k-amount {
+  border: 0;
+  padding: 0;
+  margin: 4mm 0 3mm;
+}
+
+.rcpt-khamang .rcpt-k-pays {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.rcpt-k-note {
+  text-align: center;
+  padding-top: 1.5mm;
+}
+
+.rcpt-k-foot .rcpt-thanks {
+  font-weight: 700;
 }
 
 @media print {

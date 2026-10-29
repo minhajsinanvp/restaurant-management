@@ -419,7 +419,7 @@ class TaxOffTests(_Shop, TestCase):
         self.assertEqual(inv.total, D("100.00"))
         self.assertIn("BS", inv.number)
         receipt = build_receipt(tenant=self.tenant, invoice=inv)
-        self.assertEqual(receipt["document_title"], "BILL OF SUPPLY")
+        self.assertEqual(receipt["document_type"], "bill_of_supply")
         self.assertEqual(receipt["tax_summary"], [])
         self.assertEqual(receipt["tax_amount"], "0.00")
         self.assertTrue(all(line["tax_rate"] is None for line in receipt["lines"]))
@@ -429,14 +429,14 @@ class TaxOffTests(_Shop, TestCase):
         self.assertEqual(old.document_type, Invoice.DocumentType.TAX_INVOICE)
         self.assertEqual(old.tax_amount, D("5.00"))
         old_receipt = build_receipt(tenant=self.tenant, invoice=old)
-        self.assertEqual(old_receipt["document_title"], "TAX INVOICE")
+        self.assertEqual(old_receipt["document_type"], "tax_invoice")
         self.assertTrue(old_receipt["tax_summary"])
 
         # And the Bill of supply stays one after Tax is back on.
         self.features(EVERYTHING)
         inv.refresh_from_db()
         self.assertEqual(inv.document_type, Invoice.DocumentType.BILL_OF_SUPPLY)
-        self.assertEqual(build_receipt(tenant=self.tenant, invoice=inv)["document_title"], "BILL OF SUPPLY")
+        self.assertEqual(build_receipt(tenant=self.tenant, invoice=inv)["document_type"], "bill_of_supply")
 
     def test_open_bill_and_previews_match_no_gst(self):
         self.features(_off("settings.tax"))

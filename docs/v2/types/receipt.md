@@ -1,13 +1,13 @@
 # Receipt (GST bill) — MeelMate ERP V2
 
-The printable bill: a Tax Invoice, a Bill of Supply (composition), a plain BILL (not GST registered), or a pre-bill while the bill is still open. One payload feeds the browser print page and the ESC/POS print agent.
+The printable bill: a Tax Invoice, a Bill of Supply (composition), a plain bill (not GST registered), or a pre-bill while the bill is still open. Every one prints the heading **BILL** (§ Bill looks, 2026-10-29). One payload feeds the browser print page and the ESC/POS print agent.
 
 Feature key: `billing.pos` · Code: `backend/apps/billing/receipt.py`
 
 ## Rules
 - The client renders **only** server values. It never computes tax.
 - Closed/void bills render from `Invoice.supplier_snapshot` (frozen at close). Editing the shop profile later never changes an old bill.
-- Open bills carry a provisional number (the fiscal number is allocated at close, see `invoice-numbering.md`). They print as **"PRE-BILL (NOT A TAX INVOICE)"**.
+- Open bills carry a provisional number (the fiscal number is allocated at close, see `invoice-numbering.md`). They print no bill number (the order number instead) and are recognised by `is_provisional`, never by the heading. Until 2026-10-29 they printed **"PRE-BILL (NOT A TAX INVOICE)"**.
 - All money values are strings with 2 dp. Rates are short strings (`"5"`, `"2.5"`).
 
 ## API
@@ -41,7 +41,13 @@ Receipt {
   shop_name, shop_code, currency_code
   document_type: "tax_invoice" | "bill_of_supply"
   layout: "full" | "compact"      # § Compact bill: always "compact" (renderers keep "full" for payloads without the key)
-  document_title: "TAX INVOICE" | "BILL OF SUPPLY" | "BILL" (unregistered; document_type stays bill_of_supply, supplier.gstin "") | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR)
+  document_title: "BILL"          # every bill, open or closed (§ Bill looks, 2026-10-29). Was "TAX INVOICE" |
+                                  # "BILL OF SUPPLY" | "BILL" (unregistered) | "PRE-BILL (NOT A TAX INVOICE)" | "INVOICE" (non-INR).
+                                  # document_type still says which document it is in law.
+  bill_look: "classic" | "khamang"   # § Bill looks: Tenant.bill_look (superadmin), default "classic";
+                                  # renderers treat a missing / unknown value as "classic"
+  brand_line: "Billing software: MeelMate" | ""   # § Bill looks: last line of the bill when
+                                  # Tenant.bill_brand_line (superadmin, default on)
   is_provisional: bool            # status == open
   invoice_number, series, financial_year, status
   is_duplicate: bool              # original already issued (see above) → print a "DUPLICATE" banner
@@ -92,7 +98,7 @@ Receipt {
 }
 ```
 
-`upi_qr` is present only when the bill is **open**, `amount_due > 0`, the currency is INR and the shop has `upi_vpa`. URI: `upi://pay?pa=<vpa>&pn=<payee>&am=<amount_due>&cu=INR&tn=<invoice number>`. Values are URL-encoded.
+`upi_qr` is present only when the shop's superadmin switch `Tenant.bill_upi_qr` is on (default **off** since 2026-10-29: no Scan to pay QR on bills for now), the bill is **open**, `amount_due > 0`, the currency is INR and the shop has `upi_vpa`. URI: `upi://pay?pa=<vpa>&pn=<payee>&am=<amount_due>&cu=INR&tn=<invoice number>`. Values are URL-encoded.
 
 ## Compact bill (2026-10-24)
 Asked for Mazak (a quick bill printed about 40 lines): keep only what the law needs. First the quick
@@ -127,6 +133,52 @@ legend stays: it is required), `footer` = the shop's own message or "" (no defau
 
 58 mm pre-bill, 3 items with 5 % GST inside the prices: 19 printed lines on the quick bill (token
 block), 17 on a table bill (40 before).
+
+## Bill looks (2026-10-29)
+Asked from a photo of a Kolhapur restaurant bill ("Khamang"). Mockup:
+`docs/v2/design/bill-print-design.html`. Superadmin picks a look per shop on the shop's printer card
+(`GET/PATCH /ops/tenants/<id>/bill-look/`, § Superadmin below); every shop starts on Classic.
+
+**Both looks**
+- Heading `BILL` (server `document_title`). Paid: `Bill No`; open: the order number, never `OPEN-…`.
+- No Scan to pay QR unless the shop's `bill_upi_qr` switch is on (server sends `upi_qr: null`).
+- `brand_line` (when not "") is the bill's last printed line, centred, after a blank line.
+- About 2 cm of paper before the cut: the print agent (≥ 1.2.0) feeds 5 lines before every cut (bills,
+  KOT, KOT move, credit note, Z / X report; was 2), plus the printer's own "Extra paper before the
+  cut". The browser bill leaves 20 mm under the last line.
+
+**Classic** (`bill_look` "classic", missing or unknown) = § Compact bill, except:
+- `GRAND TOTAL` prints double width + double height (ESC/POS `GS ! 0x11`), not double height only
+  (that looked squeezed). When `GRAND TOTAL <amount>` does not fit half the columns (58 mm), the
+  label prints bold on its own line and the amount double size, right-aligned, under it.
+- `Bill No:` label for every paid bill (was `Invoice No:` on tax invoices).
+
+**Khamang style** (`bill_look` "khamang"), same values as Classic, laid out as:
+1. Shop name double size, capitals, centred; then legal name, branch, address, `Ph:`, `GSTIN:` (bold),
+   `FSSAI:` as Classic. Dashed rule.
+2. `BILL` double size, centred; takeaway `TOKEN 23` double size under it. Dashed rule. Banners
+   (VOID, DUPLICATE, COMPLIMENTARY, copy label) stay above the shop name.
+3. Details: label normal, value bold. Paid: `BILL NO   2627-0081` with `TABLE  T2` on the same line
+   (from column 30 on 80 mm, own line on 58 mm when it does not fit); open: `ORDER NO  <order no>`.
+   Then `DATE      29-10-2026  10:01 PM`. Place of supply and the buyer block as Classic.
+4. `=` rule; bold heads `Particulars  Qty  Rate  Amount` (80 mm: 22/5/10/11 columns; 58 mm:
+   `Particulars` / `Amount` and the `2 x 40` row as Classic); `-` rule.
+5. Item names in CAPITALS. Rates and amounts drop `.00` when every item row is whole rupees
+   (`180`), else every row keeps paise. Add-ons, notes, SAC / mixed GST and item discounts under the
+   item as Classic. `-` rule.
+6. Totals right-aligned (label ends at column 34 of 48, 22 of 32; value right): `Subtotal`,
+   adjustments, `Taxable value`, CGST / SGST / IGST rows and `Round off` exactly when Classic prints them.
+7. Blank line, `BILL AMOUNT <grand total>` double size (58 mm: two lines as Classic's GRAND TOTAL).
+8. Payments right-aligned: `Paid by CASH  557.00`; `Amount paid` / `Balance due` as Classic.
+9. UPI block (only when `upi_qr`), composition legend, dashed rule, then the shop's `footer`, or
+   `Thank You, Visit Again!` when it has none, bold, centred. Then `brand_line`.
+No `E & O.E`, no FOOD section / FOOD TOTAL, no WAITER / PAX (not recorded), no ₹ sign.
+
+**Superadmin**: `GET /api/v1/ops/tenants/<id>/bill-look/` → `{ bill_look, bill_brand_line,
+bill_upi_qr }`; `PATCH` any of them (`bill_look` one of `classic` | `khamang`, the switches
+booleans, else 400 `validation_error` naming the field). Platform superuser only. Audited as
+`tenant.settings.update` with before / after when something changes. New bills use it at once;
+jobs already queued keep the payload they were built with.
 
 ## UI
 - POS `/pos/receipt/[invoiceId]` → `components/pos/ReceiptView.tsx`, styles `styles/receipt.css`.
