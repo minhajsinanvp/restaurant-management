@@ -7,10 +7,18 @@ import { api, ApiError } from "@/lib/admin/api";
 import { opsApi } from "@/lib/admin/opsShops";
 
 export type BillLook = "classic" | "khamang";
-export type BillLookState = { bill_look: BillLook; bill_brand_line: boolean; bill_upi_qr: boolean };
+export type BillLookState = {
+  bill_look: BillLook;
+  bill_brand_line: boolean;
+  bill_upi_qr: boolean;
+  /** "WAITER  Anu" on bills when a staff member with the Waiter role took the order (default off). */
+  bill_waiter_name: boolean;
+};
+
+type BillSwitch = "bill_brand_line" | "bill_upi_qr" | "bill_waiter_name";
 
 export const BILL_LOOK_CHOICES: { value: BillLook; label: string; help: string }[] = [
-  { value: "classic", label: "Classic", help: "Today's bill. GRAND TOTAL in big letters." },
+  { value: "classic", label: "Classic", help: "Today's bill. BILL AMOUNT in big letters." },
   {
     value: "khamang",
     label: "Khamang style",
@@ -18,17 +26,33 @@ export const BILL_LOOK_CHOICES: { value: BillLook; label: string; help: string }
   },
 ];
 
-const SWITCHES: { key: "bill_brand_line" | "bill_upi_qr"; label: string; help: string }[] = [
+const SWITCHES: { key: BillSwitch; label: string; help: string }[] = [
   { key: "bill_brand_line", label: "“Billing software: MeelMate” line", help: "Last line of every bill." },
   { key: "bill_upi_qr", label: "Scan to pay QR on bills", help: "UPI QR on bills printed before payment (needs the shop's UPI ID)." },
+  {
+    key: "bill_waiter_name",
+    label: "Waiter name on bills",
+    help: "Prints WAITER and the name when a staff member with the Waiter role took the order.",
+  },
 ];
 
+/** An older API without `bill_waiter_name` reads as off, so Save sends a real boolean. */
+function withDefaults(data: Partial<BillLookState> & Pick<BillLookState, "bill_look">): BillLookState {
+  return {
+    bill_look: data.bill_look,
+    bill_brand_line: data.bill_brand_line === true,
+    bill_upi_qr: data.bill_upi_qr === true,
+    bill_waiter_name: data.bill_waiter_name === true,
+  };
+}
+
 const same = (a: BillLookState, b: BillLookState) =>
-  a.bill_look === b.bill_look && a.bill_brand_line === b.bill_brand_line && a.bill_upi_qr === b.bill_upi_qr;
+  a.bill_look === b.bill_look && SWITCHES.every((s) => a[s.key] === b[s.key]);
 
 /**
  * Superadmin → shop → Printers → **Bill look** (receipt.md § Bill looks, 2026-10-29): Classic or
- * Khamang style, the MeelMate last line and the Scan to pay QR. The shop owner doesn't see it.
+ * Khamang style, the MeelMate last line, the Scan to pay QR and the waiter's name (2026-10-30).
+ * The shop owner doesn't see it.
  * Loads and saves on `/ops/tenants/<id>/bill-look/`; the print app and the browser bill follow
  * from the shop's next bill.
  */
@@ -45,8 +69,9 @@ export function OpsBillLook({ shopId }: { shopId: string }) {
     api<BillLookState>(url, opsApi)
       .then((data) => {
         if (cancelled) return;
-        setSaved(data);
-        setDraft(data);
+        const state = withDefaults(data);
+        setSaved(state);
+        setDraft(state);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Could not load bill look");
@@ -62,7 +87,7 @@ export function OpsBillLook({ shopId }: { shopId: string }) {
     setError(null);
     setNote(null);
     try {
-      const data = await api<BillLookState>(url, { method: "PATCH", ...opsApi, body: draft });
+      const data = withDefaults(await api<BillLookState>(url, { method: "PATCH", ...opsApi, body: draft }));
       setSaved(data);
       setDraft(data);
       setNote("Saved. Applies from the shop's next bill.");

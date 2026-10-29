@@ -1,5 +1,6 @@
 """Superadmin → shop → Printer → Bill look (receipt.md § Bill looks): the look, the MeelMate
-line and the Scan to pay QR switch per shop, platform superuser only, audited."""
+line, the Scan to pay QR and the waiter name switches per shop, platform superuser only,
+audited."""
 from __future__ import annotations
 
 from django.core.cache import cache
@@ -33,7 +34,10 @@ class OpsBillLookTests(FiscalFixture, TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(
             res.data["data"],
-            {"bill_look": "classic", "bill_brand_line": True, "bill_upi_qr": False},
+            {
+                "bill_look": "classic", "bill_brand_line": True, "bill_upi_qr": False,
+                "bill_waiter_name": False,
+            },
         )
 
     def test_patch_saves_audits_and_reaches_the_bill(self):
@@ -43,7 +47,10 @@ class OpsBillLookTests(FiscalFixture, TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(
             res.data["data"],
-            {"bill_look": "khamang", "bill_brand_line": False, "bill_upi_qr": False},
+            {
+                "bill_look": "khamang", "bill_brand_line": False, "bill_upi_qr": False,
+                "bill_waiter_name": False,
+            },
         )
         self.tenant.refresh_from_db()
         self.assertEqual((self.tenant.bill_look, self.tenant.bill_brand_line), ("khamang", False))
@@ -70,12 +77,31 @@ class OpsBillLookTests(FiscalFixture, TestCase):
         self.assertEqual(self.tenant.bill_look, "classic")  # untouched
         self.assertEqual(build_receipt(tenant=self.tenant, invoice=self.closed_bill())["brand_line"], BRAND_LINE)
 
+    def test_waiter_name_switch(self):
+        res = self.ops.patch(self.url, {"bill_waiter_name": True}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertIs(res.data["data"]["bill_waiter_name"], True)
+        self.tenant.refresh_from_db()
+        self.assertTrue(self.tenant.bill_waiter_name)
+        self.assertEqual((self.tenant.bill_look, self.tenant.bill_brand_line), ("classic", True))
+        log = AuditLog.objects.get(tenant=self.tenant, action="tenant.settings.update")
+        self.assertEqual(log.payload["before"], {"bill_waiter_name": False})
+        self.assertEqual(log.payload["after"], {"bill_waiter_name": True})
+        self.assertIs(self.ops.get(self.url).data["data"]["bill_waiter_name"], True)
+        # The bill's order was taken by nobody recorded → still no waiter line.
+        self.assertEqual(
+            build_receipt(tenant=self.tenant, invoice=self.closed_bill())["waiter_name"], ""
+        )
+
     def test_bad_values_are_refused(self):
         for body, field in (
             ({"bill_look": "fancy"}, "bill_look"),
             ({"bill_look": None}, "bill_look"),
             ({"bill_brand_line": "yes"}, "bill_brand_line"),
             ({"bill_upi_qr": 1}, "bill_upi_qr"),
+            ({"bill_waiter_name": "yes"}, "bill_waiter_name"),
+            ({"bill_waiter_name": None}, "bill_waiter_name"),
+            ({"bill_look": "classic", "bill_waiter_name": 0}, "bill_waiter_name"),
             ({}, "bill_look"),
         ):
             with self.subTest(body=body):
@@ -85,13 +111,20 @@ class OpsBillLookTests(FiscalFixture, TestCase):
                 self.assertIn(field, res.data["error"]["details"])
         self.tenant.refresh_from_db()
         self.assertEqual(
-            (self.tenant.bill_look, self.tenant.bill_brand_line, self.tenant.bill_upi_qr),
-            ("classic", True, False),
+            (
+                self.tenant.bill_look, self.tenant.bill_brand_line, self.tenant.bill_upi_qr,
+                self.tenant.bill_waiter_name,
+            ),
+            ("classic", True, False, False),
         )
 
     def test_shop_staff_cannot_use_it(self):
         owner = self.client_for(self.owner)
         self.assertEqual(owner.get(self.url).status_code, 403)
         self.assertEqual(owner.patch(self.url, {"bill_look": "khamang"}, format="json").status_code, 403)
+        self.assertEqual(
+            owner.patch(self.url, {"bill_waiter_name": True}, format="json").status_code, 403
+        )
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.bill_look, "classic")
+        self.assertFalse(self.tenant.bill_waiter_name)

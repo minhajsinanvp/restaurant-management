@@ -1,5 +1,7 @@
 // Bill looks (receipt.md § Bill looks, 2026-10-29): the browser bill prints Classic (default)
 // or the Khamang style from the server's `bill_look`, plus `brand_line` as the last line.
+// 2026-10-30: Item | Qty | Rate | Amount heads on both looks (58 mm: Item | Qty | Amount, no
+// "2 x 40" row), BILL AMOUNT on both looks, and the optional `waiter_name` line.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -12,6 +14,7 @@ import {
   isWholeAmount,
   itemRowsWhole,
   KHAMANG_THANKS,
+  receiptWaiter,
   type Receipt,
   type ReceiptLine,
 } from "@/lib/receipt";
@@ -131,6 +134,11 @@ function view(r: Receipt, paper: "58" | "80" = "80"): HTMLElement {
 
 const text = (el: Element | null | undefined) => el?.textContent ?? "";
 const rows = (selector: string) => [...document.querySelectorAll(selector)].map((el) => el.textContent);
+const itemCells = () =>
+  [...document.querySelectorAll(".rcpt-lines tbody tr:not(.rcpt-adj)")].map((tr) => [...tr.children].map((td) => td.textContent));
+const LIME_58_DISCOUNT: Partial<ReceiptLine> = {
+  discount: { type: "fixed", value: "10.00", reason: "", amount: "10.00" },
+};
 const metaPairs = () =>
   [...document.querySelectorAll(".rcpt-k-meta > div")].map((div) => [
     text(div.querySelector("dt")),
@@ -157,20 +165,90 @@ describe("bill look helpers", () => {
     expect(formatAmount("1234.00", 0)).toBe("1,234");
     expect(formatAmount("1234")).toBe("1,234.00");
   });
+
+  it("prints a waiter only when the server sends a name", () => {
+    expect(receiptWaiter({ waiter_name: " Anu " })).toBe("Anu");
+    expect(receiptWaiter({ waiter_name: "" })).toBe("");
+    expect(receiptWaiter({ waiter_name: "   " })).toBe("");
+    expect(receiptWaiter({})).toBe("");
+    expect(receiptWaiter({ waiter_name: 7 })).toBe("");
+    expect(receiptWaiter(null)).toBe("");
+  });
 });
 
 describe("Classic look", () => {
-  it("is the default: compact bill, Bill No, big GRAND TOTAL, brand line last", () => {
+  it("is the default: compact bill, Bill No, big BILL AMOUNT, brand line last", () => {
     const article = view(receipt({ bill_look: undefined }));
     expect(article.classList.contains("rcpt-classic")).toBe(true);
     expect(text(document.querySelector(".rcpt-title"))).toBe("BILL");
     expect(text(article)).toContain("Bill No2627-0081");
     expect(text(article)).not.toContain("Invoice No");
-    expect(text(document.querySelector(".rcpt-grand"))).toBe("Grand total₹557.00");
+    expect(text(document.querySelector(".rcpt-grand"))).toBe("BILL AMOUNT₹557.00");
+    expect(text(article)).not.toMatch(/grand total/i);
     expect(rows(".rcpt-totals > div")).toContain("Round off+₹0.50");
     const last = article.lastElementChild;
     expect(last?.classList.contains("rcpt-brand")).toBe(true);
     expect(text(last)).toBe(BRAND);
+  });
+
+  it("80 mm: Item | Qty | Rate | Amount", () => {
+    view(receipt());
+    expect(rows(".rcpt-lines thead th")).toEqual(["Item", "Qty", "Rate", "Amount"]);
+    expect(itemCells()[2]).toEqual(["Lime Juice", "2", "40.00", "80.00"]);
+  });
+
+  it("58 mm: Item | Qty | Amount, the quantity on the item's row, no Rate", () => {
+    const article = view(
+      receipt({
+        lines: [
+          line("Mandi Rice (Q)", "1", "180.00", "180.00"),
+          line("Lime Juice", "2", "40.00", "80.00", LIME_58_DISCOUNT),
+        ],
+      }),
+      "58",
+    );
+    expect(article.classList.contains("rcpt-58")).toBe(true);
+    expect(rows(".rcpt-lines thead th")).toEqual(["Item", "Qty", "Amount"]);
+    expect(itemCells()).toEqual([
+      ["Mandi Rice (Q)", "1", "180.00"],
+      ["Lime Juice", "2", "80.00"],
+    ]);
+    expect(text(article)).not.toContain("2 x 40");
+    // The item adjustment spans Item + Qty, its amount under Amount.
+    const adj = document.querySelector<HTMLTableCellElement>(".rcpt-adj td");
+    expect(adj?.colSpan).toBe(2);
+    expect(rows(".rcpt-adj")).toEqual(["Discount−10.00"]);
+    // BILL AMOUNT label and amount each on their own line.
+    expect(rows(".rcpt-grand > span")).toEqual(["BILL AMOUNT", "₹557.00"]);
+  });
+
+  it("waiter: 'Waiter: Anu' on its own line after the table / date rows", () => {
+    view(receipt({ waiter_name: "Anu" }));
+    const meta = [...document.querySelectorAll(".rcpt-meta > div")].map((d) => d.textContent);
+    expect(meta).toEqual(["Bill No2627-0081", "Date29-10-2026 10:01 PM", "TableT2", "Waiter: Anu"]);
+    expect(document.querySelector(".rcpt-meta > .rcpt-waiter")).not.toBeNull();
+    // Takeaway pre-bill: after the order number.
+    view(
+      receipt({
+        waiter_name: "Anu",
+        is_provisional: true,
+        status: "open",
+        at_table: false,
+        table_label: "",
+        payments: [],
+      }),
+      "58",
+    );
+    const pre = [...document.querySelectorAll(".rcpt-meta > div")].map((d) => d.textContent);
+    expect(pre).toEqual(["Date29-10-2026 10:01 PM", "OrderORD-0120", "Waiter: Anu"]);
+  });
+
+  it("no waiter line without a name (switch off, not a waiter, or an older API)", () => {
+    for (const waiter_name of ["", "  ", undefined]) {
+      const article = view(receipt({ waiter_name }));
+      expect(document.querySelector(".rcpt-waiter")).toBeNull();
+      expect(text(article)).not.toContain("Waiter");
+    }
   });
 
   it("an unknown look prints Classic", () => {
@@ -212,7 +290,7 @@ describe("Khamang style", () => {
     expect(document.querySelector(".rcpt-k-no + .rcpt-k-table")).not.toBeNull();
     expect(document.querySelector(".rcpt-k-table + .rcpt-k-wide")?.textContent).toBe("DATE29-10-2026 10:01 PM");
 
-    expect(rows(".rcpt-k-lines thead th")).toEqual(["Particulars", "Qty", "Rate", "Amount"]);
+    expect(rows(".rcpt-k-lines thead th")).toEqual(["Item", "Qty", "Rate", "Amount"]);
     const items = [...document.querySelectorAll(".rcpt-k-lines tbody tr")].map((tr) =>
       [...tr.children].map((td) => td.textContent),
     );
@@ -233,10 +311,26 @@ describe("Khamang style", () => {
     expect(rows(".rcpt-k-pays > div")).toEqual(["Paid by CASH557.00"]);
     expect(text(document.querySelector(".rcpt-k-foot"))).toBe(KHAMANG_THANKS);
     expect(text(article.lastElementChild)).toBe(BRAND);
-    // No currency sign, no E & O.E, no Invoice No, no Grand total.
-    for (const gone of ["₹", "E & O.E", "Invoice No", "Grand total", "Sub total", "SAC"]) {
+    // No currency sign, no E & O.E, no Invoice No, no Grand total, no waiter unless sent.
+    for (const gone of ["₹", "E & O.E", "Invoice No", "Grand total", "Sub total", "SAC", "Particulars", "WAITER"]) {
       expect(text(article)).not.toContain(gone);
     }
+  });
+
+  it("waiter: WAITER row under BILL NO / TABLE, before DATE", () => {
+    view(khamang({ waiter_name: " Anu " }));
+    expect(metaPairs()).toEqual([
+      ["BILL NO", "2627-0081"],
+      ["TABLE", "T2"],
+      ["WAITER", "Anu"],
+      ["DATE", "29-10-2026 10:01 PM"],
+    ]);
+    // Same style as the other detail rows: label normal (dt), value bold (dd), its own row.
+    expect(document.querySelector(".rcpt-k-table + .rcpt-k-waiter.rcpt-k-wide + .rcpt-k-wide")?.textContent).toBe(
+      "DATE29-10-2026 10:01 PM",
+    );
+    view(khamang({ waiter_name: "" }));
+    expect(document.querySelector(".rcpt-k-waiter")).toBeNull();
   });
 
   it("one item row with paise keeps paise on every row", () => {
@@ -380,14 +474,23 @@ describe("Khamang style", () => {
     expect(text(document.querySelector(".rcpt-upi"))).toContain("UPI: demo@okaxis");
   });
 
-  it("58 mm: Particulars / Amount with the 2 x 40 row under the item", () => {
+  it("58 mm: Item | Qty | Amount, the quantity on the item's row, no 2 x 40 row", () => {
     const article = view(khamang(), "58");
     expect(article.classList.contains("rcpt-58")).toBe(true);
-    expect(rows(".rcpt-k-lines thead th")).toEqual(["Particulars", "Amount"]);
-    const lime = [...document.querySelectorAll(".rcpt-k-lines tbody tr")][2];
-    expect([...(lime?.children ?? [])].map((td) => td.textContent)).toEqual(["LIME JUICE2 x 40", "80"]);
-    expect(rows(".rcpt-k-qty")).toEqual(["2 x 40"]); // only where the quantity is not 1
+    expect(rows(".rcpt-k-lines thead th")).toEqual(["Item", "Qty", "Amount"]);
+    expect(itemCells()).toEqual([
+      ["MANDI RICE (QUARTER)", "1", "180"],
+      ["CHICKEN BIRYANI (FULL)", "1", "220"],
+      ["LIME JUICE", "2", "80"],
+      ["TENDER COCONUT (ONE)", "1", "50"],
+    ]);
+    expect(text(article)).not.toContain("2 x 40");
     expect(text(document.querySelector(".rcpt-k-amount"))).toBe("BILL AMOUNT557.00");
+    expect(rows(".rcpt-k-amount > span")).toEqual(["BILL AMOUNT", "557.00"]);
+    // An item adjustment spans Item + Qty.
+    view(khamang({ lines: [line("Lime Juice", "2", "40.00", "80.00", LIME_58_DISCOUNT)] }), "58");
+    expect(document.querySelector<HTMLTableCellElement>(".rcpt-adj td")?.colSpan).toBe(2);
+    expect(rows(".rcpt-adj")).toEqual(["Discount−10.00"]);
   });
 
   it("no brand line when switched off", () => {
@@ -403,5 +506,16 @@ describe("receipt.css", () => {
   it("leaves about 2 cm of paper under the last line on both widths", () => {
     expect(css).toMatch(/\.rcpt\s*\{[^}]*padding:\s*4mm 3mm 10mm;/);
     expect(css).toMatch(/\.rcpt-58\s*\{[^}]*padding:\s*3mm 2mm 10mm;/);
+  });
+
+  it("58 mm BILL AMOUNT: label double size like the amount (no smaller label), amount right-aligned", () => {
+    expect(css).toMatch(/\.rcpt \.rcpt-grand\s*\{[^}]*font-size:\s*1\.8em;/);
+    const narrow = css.match(/\.rcpt-58 \.rcpt-grand\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(narrow).toContain("display: block");
+    expect(narrow).not.toContain("font-size");
+    const amount = css.match(/\.rcpt-58 \.rcpt-grand > span:last-child\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(amount).toContain("text-align: right");
+    expect(amount).not.toContain("font-size");
+    expect(css).not.toContain("rcpt-k-qty");
   });
 });

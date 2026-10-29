@@ -334,7 +334,7 @@ class VirtualPrinterTests(unittest.TestCase):
         bill = escpos_to_text(render_job(load_job(FIXTURES / "bill_gst.json"), cols=32))
         kot = escpos_to_text(render_job(load_job(FIXTURES / "kot_bar.json"), cols=32))
         self.assertIn("TAX INVOICE", bill)
-        self.assertIn("GRAND TOTAL", bill)
+        self.assertIn("BILL AMOUNT", bill)
         self.assertIn("BAR", kot)
         for text in (bill, kot):
             self.assertTrue(all(ch == "\n" or 32 <= ord(ch) < 127 for ch in text))

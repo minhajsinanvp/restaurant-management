@@ -79,7 +79,7 @@ _ITEM_AUDIT_FIELDS = (
 )
 # Bulk availability audit keeps at most this many changed ids (item-availability.md § Bulk).
 _AVAILABILITY_AUDIT_MAX_IDS = 200
-_VARIANT_AUDIT_FIELDS = ("name", "price", "is_active", "recipe_share")
+_VARIANT_AUDIT_FIELDS = ("name", "short_name", "price", "is_active", "recipe_share")
 # Modifier changes are audited like item price changes (modifiers.md, audit.md).
 _MOD_GROUP_AUDIT_FIELDS = ("name", "min_select", "max_select", "is_active", "sort_order")
 _MOD_OPTION_AUDIT_FIELDS = ("name", "price", "is_active", "sort_order")
@@ -700,6 +700,7 @@ def item_variants(request, item_id):
             sort_order=data.get("sort_order", 0),
             currency_code=data.get("currency_code"),
             recipe_share=data.get("recipe_share"),
+            short_name=data.get("short_name"),
         )
     except ValueError as exc:
         return Response(

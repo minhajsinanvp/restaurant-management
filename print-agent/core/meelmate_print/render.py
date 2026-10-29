@@ -581,14 +581,15 @@ def _tax_row(d: Doc, tax: str, rate: Any, taxable: Any, amount: Any) -> None:
 # --- BILL -------------------------------------------------------------------
 
 def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = True,
-                heading: str = "", upper: bool = False, whole: bool = False) -> None:
-    """``compact`` (receipt.md § Compact bill): no 58 mm heading, no rule under the heading,
-    and the "2 x 160.00" row only when the quantity is not 1. ``sac`` False drops SAC codes
-    (a B2C compact bill: not needed below Rs. 5 crore turnover).
+                heading_rule: bool = False, upper: bool = False, whole: bool = False) -> None:
+    """Agent 1.2.3 (receipt.md § Bill looks): every bill has the heading row and the quantity
+    on the item's own row. 80 mm: ``Item | Qty | Rate | Amount``; 58 mm: ``Item | Qty |
+    Amount`` (no Rate, so names keep ~20 letters), the columns fit the widest value.
 
-    Khamang style (receipt.md § Bill looks): ``heading`` "Particulars" on both paper widths with
-    a rule under it, ``upper`` item names in capitals, ``whole`` rates and amounts without
-    '.00' (the caller checks that every row is whole rupees)."""
+    ``compact`` (receipt.md § Compact bill): no rule under the heading. ``sac`` False drops SAC
+    codes (a B2C compact bill: not needed below Rs. 5 crore turnover). Khamang style:
+    ``heading_rule`` a rule under the heading, ``upper`` item names in capitals, ``whole``
+    rates and amounts without '.00' (the caller checks that every row is whole rupees)."""
     fmt = _whole_money if whole else _money
     sacs = [_txt(ln.get("hsn_sac_code")) for ln in lines] if sac else []
     uniform_sac = sacs[0] if sacs and sacs[0] and len(set(sacs)) == 1 else ""
@@ -598,22 +599,27 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
         d.text(f"SAC {uniform_sac} (all items)")
     wide = d.cols >= 40
 
-    head = heading or "Item"
-    if wide:
-        d.columns([(head, 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
-                  bold=True)
-    elif heading or not compact:
-        d.row(head, "Amount", bold=True)
-    if heading or not compact:
-        d.rule()
-
+    rows = []
     for ln in lines:
         name = _txt(ln.get("name")) or "Item"
-        if upper:
-            name = name.upper()
-        qty = _qty(ln.get("quantity"))
-        has_new = "amount" in ln
-        amount = fmt(ln.get("amount") if has_new else ln.get("line_total"))
+        amount = fmt(ln.get("amount") if "amount" in ln else ln.get("line_total"))
+        rows.append((ln, name.upper() if upper else name, _qty(ln.get("quantity")), amount))
+    if wide:
+        d.columns([("Item", 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
+                  bold=True)
+    else:
+        # Right-aligned Qty / Amount wider than their widest value: at least one space before
+        # the qty and two before the amount ("1  310.00", never read as 1310.00), and the
+        # name fills the rest of the row.
+        qty_w = max([len("Qty")] + [len(r[2]) for r in rows]) + 1
+        amt_w = max([len("Amount")] + [len(r[3]) for r in rows]) + 2
+        name_w = d.cols - qty_w - amt_w
+        d.columns([("Item", name_w, "l"), ("Qty", qty_w, "r"), ("Amount", amt_w, "r")],
+                  bold=True)
+    if heading_rule or not compact:
+        d.rule()
+
+    for ln, name, qty, amount in rows:
         rate = ln.get("unit_price")
         extras = []
         code = _txt(ln.get("hsn_sac_code")) if sac else ""
@@ -627,31 +633,15 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
             parts = _wrap(name, 21) or [name]
             d.columns([(parts[0], 22, "l"), (qty, 5, "r"),
                        (fmt(rate) if rate is not None else "", 10, "r"), (amount, 11, "r")])
-            for rest in parts[1:]:
-                d.line("  " + rest)
-            _modifier_lines(d, ln, prices=True)
-            if extra:
-                d.line("  " + extra)
-            _line_discount_lines(d, ln)  # 0.5.0: '  Complimentary (reason)   -250.00'
-            continue
-
-        if rate is None and not has_new:
-            # very old payload: "2 x Name ...... total"
-            d.row(f"{qty} x {name}", amount)
-            continue
-        d.row(name, amount)
-        _modifier_lines(d, ln, prices=True)  # already inside the rate (never re-added)
-        detail = f"  {qty} x {fmt(rate)}" if rate is not None else f"  Qty {qty}"
-        if compact and qty == "1":
-            if extra:
-                d.line("  " + extra)
-        elif extra and len(detail) + 2 + len(extra) <= d.cols:
-            d.line(f"{detail}  {extra}")
         else:
-            d.line(detail)
-            if extra:
-                d.line("  " + extra)
-        _line_discount_lines(d, ln)  # 0.5.0: '  Discount 10% (Regular)   -25.00'
+            parts = _wrap(name, name_w) or [name]
+            d.columns([(parts[0], name_w, "l"), (qty, qty_w, "r"), (amount, amt_w, "r")])
+        for rest in parts[1:]:
+            d.line("  " + rest)
+        _modifier_lines(d, ln, prices=True)  # already inside the rate (never re-added)
+        if extra:
+            d.line("  " + extra)
+        _line_discount_lines(d, ln)  # 0.5.0: '  Complimentary (reason)   -250.00'
 
 
 def _bill_tax_section(d: Doc, p: dict) -> None:
@@ -771,15 +761,16 @@ def _bill_money_rows(d: Doc, p: dict, compact: bool, row: Any = None) -> None:
         put("Round off", ("+" if ro and ro > 0 else "") + _money(p.get("round_off")))
 
 
-def _grand_total(d: Doc, label: str, value: str) -> None:
+def _grand_total(d: Doc, value: str, label: str = "BILL AMOUNT") -> None:
     """Double width + height (agent 1.2.0): double height alone looked squeezed. When label and
-    amount don't fit half the columns (58 mm), the label prints bold on its own line and the
-    amount double size under it, right-aligned."""
+    amount don't fit half the columns (58 mm), the label prints on its own line (double size
+    too since 1.2.3, when it fits) and the amount double size under it, right-aligned.
+    Both looks say BILL AMOUNT since 1.2.3 (Classic said GRAND TOTAL)."""
     half = d.width("big")
     if len(label) + 1 + len(value) <= half:
         d.row(label, value, bold=True, size="big")
     else:
-        d.text(label, bold=True)
+        d.text(label, bold=True, size="big" if len(label) <= half else "n")
         d.line(value.rjust(half), bold=True, size="big")
 
 
@@ -798,9 +789,10 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     (unless ``at_table``), place of supply (unless sent), SAC (unless a buyer GSTIN), Subtotal
     (unless an adjustment), tax table, Total GST, words, reverse charge or rules around payments.
 
-    Agent 1.2.0 (receipt.md § Bill looks): this is the Classic look. GRAND TOTAL prints double
-    width + height, a ``BILL`` heading numbers the bill ``Bill No``, ``brand_line`` ends it, and
-    ``bill_look == "khamang"`` hands the payload to ``build_bill_khamang``."""
+    Agent 1.2.0 (receipt.md § Bill looks): this is the Classic look. The total prints double
+    width + height (labelled BILL AMOUNT since 1.2.3), a ``BILL`` heading numbers the bill
+    ``Bill No``, ``brand_line`` ends it, and ``bill_look == "khamang"`` hands the payload to
+    ``build_bill_khamang``. 1.2.3: ``waiter_name`` prints 'Waiter: Ravi' when the server sends it."""
     if _txt(p.get("bill_look")).lower() == "khamang":
         return build_bill_khamang(p, cols=cols, qr=qr, copy_label=copy_label)
     compact = _txt(p.get("layout")).lower() == "compact"
@@ -850,6 +842,9 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
             d.row("Date:", when)
         if table or order:
             d.row(f"Table: {table}" if table else "", f"Order #{order}" if order else "")
+    waiter = _txt(p.get("waiter_name"))  # 1.2.3: "" unless the shop's switch is on
+    if waiter:
+        d.text(f"Waiter: {waiter}")
     pos = p.get("place_of_supply")
     pos_text = _state(pos.get("state_name"), pos.get("state_code")) if isinstance(pos, dict) else ""
     if pos_text:
@@ -867,7 +862,7 @@ def build_bill(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = 
     d.rule()
 
     _bill_money_rows(d, p, compact)
-    _grand_total(d, "GRAND TOTAL", _money(p.get("grand_total") or p.get("total")))
+    _grand_total(d, _money(p.get("grand_total") or p.get("total")))
     words = _txt(p.get("amount_in_words"))
     if words and not compact:
         d.text(words)
@@ -958,8 +953,9 @@ def _detail_row(d: Doc, label: str, value: str, right: tuple[str, str] | None = 
 def build_bill_khamang(p: dict, cols: int = COLS_58, qr: bool = True, copy_label: str = "") -> Doc:
     """Khamang style (agent 1.2.0, receipt.md § Bill looks; the shop's superadmin picks it).
     Same values as the Classic compact bill, laid out like the Kolhapur bill the user chose:
-    big name and BILL, a label / value details block, CAPITAL item names (whole rupees without
-    .00), totals pushed right, a double-size BILL AMOUNT and a thank-you line."""
+    big name and BILL, a label / value details block (with WAITER when the server sends
+    ``waiter_name``, 1.2.3), CAPITAL item names (whole rupees without .00), totals pushed right,
+    a double-size BILL AMOUNT and a thank-you line."""
     d = Doc(cols)
     _bill_banners(d, p, copy_label)
     supplier = p.get("supplier")
@@ -983,6 +979,9 @@ def build_bill_khamang(p: dict, cols: int = COLS_58, qr: bool = True, copy_label
         _detail_row(d, *first, right=right)
     elif right:
         _detail_row(d, *right)
+    waiter = _txt(p.get("waiter_name"))  # 1.2.3: "" unless the shop's switch is on
+    if waiter:
+        _detail_row(d, "WAITER", waiter)
     when = _txt(p.get("issued_at_local")) or _local_dt(p.get("closed_at"), _txt(p.get("timezone")))
     if when:
         _detail_row(d, "DATE", when)
@@ -998,13 +997,13 @@ def build_bill_khamang(p: dict, cols: int = COLS_58, qr: bool = True, copy_label
 
     lines = [ln for ln in (p.get("lines") or []) if isinstance(ln, dict)]
     buyer_gstin = isinstance(buyer, dict) and bool(_txt(buyer.get("gstin")))
-    _item_lines(d, lines, compact=True, sac=buyer_gstin, heading="Particulars", upper=True,
+    _item_lines(d, lines, compact=True, sac=buyer_gstin, heading_rule=True, upper=True,
                 whole=_all_whole(lines))
     d.rule()
 
     _bill_money_rows(d, p, compact=True, row=lambda label, value: _right_row(d, label, value))
     d.blank()
-    _grand_total(d, "BILL AMOUNT", _money(p.get("grand_total") or p.get("total")))
+    _grand_total(d, _money(p.get("grand_total") or p.get("total")))
 
     payments = [x for x in (p.get("payments") or []) if isinstance(x, dict)]
     if payments:

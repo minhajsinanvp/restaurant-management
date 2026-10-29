@@ -110,6 +110,8 @@ export type MenuItemVariant = {
   sort_order?: number;
   /** Part of the item's recipe one unit of this size uses (reporting.md § Item profit); default "1.000". */
   recipe_share?: string;
+  /** Printed on the bill after the item, "Chicken Biriyani (Q)"; "" = the first letter. Missing on an older API. */
+  short_name?: string;
 };
 
 export type StockItem = {

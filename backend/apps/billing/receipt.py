@@ -9,12 +9,14 @@ from decimal import Decimal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+from django.db.models import prefetch_related_objects
+
 from apps.billing.legal import effective_place_of_supply, invoice_supplier, is_gst_currency
 from apps.billing.models import Invoice
 from apps.billing.tax_engine import rate_summary
 from apps.catalog.modifier_services import modifier_display_rows
 from apps.core import gst
-from apps.core.models import Tenant
+from apps.core.models import Tenant, User
 from apps.core.tax_services import invoice_tax_display
 from apps.orders.models import Order
 
@@ -27,6 +29,8 @@ LAYOUT_COMPACT = "compact"
 # document it is in law; open bills are told apart by ``is_provisional``, never by the heading.
 BILL_TITLE = "BILL"
 BRAND_LINE = "Billing software: MeelMate"
+# receipt.md § Bill looks › Waiter on bills: "Waiter: " + 24 fits a 58 mm line (32 columns).
+WAITER_NAME_MAX = 24
 
 
 def _s(value) -> str | None:
@@ -87,6 +91,45 @@ def _line_discount(ln) -> dict | None:
     }
 
 
+def bill_line_name(line) -> str:
+    """The name a BILL prints for an invoice line (receipt.md § Bill looks › Size short names).
+
+    A sized line frozen as "Chicken Biriyani (Half)" prints "Chicken Biriyani (H)": the size's
+    ``short_name``, or, when that is blank, the first letter of the size name in capitals. Only
+    when ``name_snapshot`` still ends with " (<size name>)"; a size renamed since the bill, or a
+    size name that does not start with a letter ("250ml"), keeps the name as frozen. The line
+    itself is never changed. Bills only: KOTs and credit notes print ``name_snapshot``.
+    Reads ``line.variant``: load it with the lines (``build_receipt`` prefetches it)."""
+    name = line.name_snapshot or ""
+    if not line.variant_id:
+        return name
+    variant = line.variant
+    size = variant.name or ""
+    suffix = f" ({size})"
+    if not size or not name.endswith(suffix):
+        return name
+    short = (variant.short_name or "").strip()
+    if not short:
+        if not size[0].isalpha():
+            return name
+        short = size[0].upper()
+    return f"{name[: -len(suffix)]} ({short})"
+
+
+def bill_waiter_name(tenant: Tenant, order) -> str:
+    """``waiter_name`` (receipt.md § Bill looks › Waiter on bills): the login name of whoever
+    took ``order`` (as the app shows staff, ``StaffRef.username``) with a capital first letter
+    ("raju" → "Raju"), only when the superadmin switched ``Tenant.bill_waiter_name`` on and
+    that person is a waiter; else ""."""
+    if not tenant.bill_waiter_name or order is None or not order.taken_by_id:
+        return ""
+    user = order.taken_by
+    if user.tenant_id != tenant.id or user.role != User.Role.WAITER:
+        return ""
+    name = (user.login_name or "")[:WAITER_NAME_MAX]
+    return name[:1].upper() + name[1:]
+
+
 def _linked_order(tenant: Tenant, invoice: Invoice):
     order = (
         Order.objects.for_tenant(tenant)
@@ -132,9 +175,13 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
     from apps.printjobs.services import bill_paper_mm
 
     db_lines = list(invoice.lines.all())
+    # bill_line_name reads each sized line's variant: one query for all of them, none when
+    # no line has a size (or the caller already loaded them).
+    prefetch_related_objects(db_lines, "variant")
     lines = [
         {
-            "name": ln.name_snapshot,
+            # § Bill looks › Size short names: "Chicken Biriyani (H)" (KOTs keep the full name).
+            "name": bill_line_name(ln),
             "hsn_sac_code": ln.hsn_sac_code or "",
             "quantity": _qty(ln.quantity),
             "unit_price": _s(ln.unit_price),
@@ -231,6 +278,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # receipt.md § Bill looks: the superadmin's look for this shop (today's, not frozen).
         "bill_look": tenant.bill_look,
         "brand_line": BRAND_LINE if tenant.bill_brand_line else "",
+        # § Bill looks › Waiter on bills: superadmin switch, waiters only (else "").
+        "waiter_name": bill_waiter_name(tenant, order),
         "is_provisional": invoice.status == Invoice.Status.OPEN,
         "invoice_number": invoice.number,
         "series": invoice.series,

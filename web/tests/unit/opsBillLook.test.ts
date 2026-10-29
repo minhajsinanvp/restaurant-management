@@ -1,4 +1,4 @@
-// Superadmin → shop → Printers → Bill look (receipt.md § Bill looks, 2026-10-29).
+// Superadmin → shop → Printers → Bill look (receipt.md § Bill looks, 2026-10-29; waiter name 2026-10-30).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OpsBillLook } from "@/components/admin/OpsBillLook";
@@ -10,13 +10,13 @@ type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
 let mounted: Mounted | null = null;
 
-const DEFAULTS = { bill_look: "classic", bill_brand_line: true, bill_upi_qr: false };
+const DEFAULTS = { bill_look: "classic", bill_brand_line: true, bill_upi_qr: false, bill_waiter_name: false };
 
 function json(status: number, body: unknown) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
 }
 
-function mockApi(getStatus = 200) {
+function mockApi(getStatus = 200, getBody: unknown = DEFAULTS) {
   calls = [];
   vi.stubGlobal(
     "fetch",
@@ -25,7 +25,7 @@ function mockApi(getStatus = 200) {
       calls.push(call);
       if (call.method === "PATCH") return json(200, { ok: true, data: call.body });
       if (getStatus !== 200) return json(getStatus, { ok: false, data: null, error: { code: "forbidden", message: "No access" } });
-      return json(200, { ok: true, data: DEFAULTS });
+      return json(200, { ok: true, data: getBody });
     }),
   );
 }
@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 describe("OpsBillLook (Superadmin → Printers)", () => {
-  it("shows the shop's look and switches, saves all three only on Save", async () => {
+  it("shows the shop's look and switches, saves all four only on Save", async () => {
     mockApi();
     mounted = mount(OpsBillLook, { shopId: "shop-1" });
     await settle();
@@ -66,6 +66,7 @@ describe("OpsBillLook (Superadmin → Printers)", () => {
     expect(input('input[type="radio"][value="classic"]').checked).toBe(true);
     expect(input('input[name="bill_brand_line"]').checked).toBe(true);
     expect(input('input[name="bill_upi_qr"]').checked).toBe(false);
+    expect(input('input[name="bill_waiter_name"]').checked).toBe(false);
     expect(saveButton().disabled).toBe(true);
 
     click(input('input[type="radio"][value="khamang"]'));
@@ -78,9 +79,39 @@ describe("OpsBillLook (Superadmin → Printers)", () => {
     await settle();
     const patch = calls.find((c) => c.method === "PATCH");
     expect(patch?.url).toContain("/ops/tenants/shop-1/bill-look/");
-    expect(patch?.body).toEqual({ bill_look: "khamang", bill_brand_line: false, bill_upi_qr: false });
+    expect(patch?.body).toEqual({ bill_look: "khamang", bill_brand_line: false, bill_upi_qr: false, bill_waiter_name: false });
     expect(saveButton().disabled).toBe(true);
     expect(document.body.textContent).toContain("Saved. Applies from the shop's next bill.");
+  });
+
+  it("waiter name switch: label, hint, saved as bill_waiter_name", async () => {
+    mockApi();
+    mounted = mount(OpsBillLook, { shopId: "shop-1" });
+    await settle();
+    const box = input('input[name="bill_waiter_name"]');
+    const row = box.closest("label");
+    expect(row?.textContent).toContain("Waiter name on bills");
+    expect(row?.textContent).toContain(
+      "Prints WAITER and the name when a staff member with the Waiter role took the order.",
+    );
+    click(box);
+    await settle();
+    expect(saveButton().disabled).toBe(false);
+    click(saveButton());
+    await settle();
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(patch?.body).toEqual({ ...DEFAULTS, bill_waiter_name: true });
+    expect(input('input[name="bill_waiter_name"]').checked).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("an older API without bill_waiter_name shows it off and nothing to save", async () => {
+    mockApi(200, { bill_look: "khamang", bill_brand_line: false, bill_upi_qr: true });
+    mounted = mount(OpsBillLook, { shopId: "shop-1" });
+    await settle();
+    expect(input('input[name="bill_waiter_name"]').checked).toBe(false);
+    expect(input('input[name="bill_upi_qr"]').checked).toBe(true);
+    expect(saveButton().disabled).toBe(true);
   });
 
   it("a change undone leaves nothing to save", async () => {

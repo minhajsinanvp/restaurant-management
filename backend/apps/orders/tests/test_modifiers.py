@@ -217,11 +217,12 @@ class BillingWithModifiersTests(_ModShop):
     def test_receipt_payload_and_credit_note(self):
         order, line, plain, inv = self._billed()
         receipt = build_receipt(tenant=self.tenant, invoice=inv)
-        rl = next(r for r in receipt["lines"] if r["name"] == "Dosa (Masala)")
+        # Bills print the size short (receipt.md § Bill looks › Size short names): Masala → M.
+        rl = next(r for r in receipt["lines"] if r["name"] == "Dosa (M)")
         self.assertEqual(rl["modifiers"], [{"name": "Medium spice", "price": "0.00"},
                                            {"name": "Extra cheese", "price": "20.00"}])
         self.assertEqual(rl["unit_price"], "110.00")
-        other = next(r for r in receipt["lines"] if r["name"] != "Dosa (Masala)")
+        other = next(r for r in receipt["lines"] if r["name"] != "Dosa (M)")
         self.assertEqual(other["modifiers"], [])
 
         record_payment(tenant=self.tenant, invoice=inv, method="cash", amount=inv.total)

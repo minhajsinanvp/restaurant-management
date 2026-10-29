@@ -95,6 +95,8 @@ class Tenant(models.Model):
         default=BillLook.CLASSIC,
         db_default=BillLook.CLASSIC.value,
     )
+    # "Waiter: Raju" on bills of orders a waiter took (superadmin, default off; 2026-10-30).
+    bill_waiter_name = models.BooleanField(default=False, db_default=False)
     # "Billing software: MeelMate" as the bill's last line (superadmin, default on).
     bill_brand_line = models.BooleanField(default=True, db_default=True)
     # Scan to pay UPI QR on bills printed before payment (superadmin, default off since

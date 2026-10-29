@@ -197,7 +197,7 @@ describe("ReceiptView with GST inside the prices", () => {
     expect(text).toContain("GST included₹10.48");
     expect(text).not.toContain("Total GST");
     expect(text).toContain("Prices are inclusive of GST");
-    expect(text).toContain("Grand total₹220.00");
+    expect(text).toContain("BILL AMOUNT₹220.00");
   });
 
   it("older payloads without the flag keep the normal labels", () => {

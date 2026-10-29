@@ -1,7 +1,7 @@
 """Superadmin → shop → Printer → **Bill look** (receipt.md § Bill looks, 2026-10-29): how the
-shop's bills look (Classic | Khamang style), the "Billing software: MeelMate" last line and
-the Scan to pay QR on bills printed before payment. Platform superuser only; the shop
-doesn't see it."""
+shop's bills look (Classic | Khamang style), the "Billing software: MeelMate" last line, the
+Scan to pay QR on bills printed before payment and (2026-10-30) the waiter's name on bills.
+Platform superuser only; the shop doesn't see it."""
 from __future__ import annotations
 
 from rest_framework import status
@@ -12,7 +12,7 @@ from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Tenant
 from apps.core.permissions import IsPlatformSuperuser
 
-SWITCHES = ("bill_brand_line", "bill_upi_qr")
+SWITCHES = ("bill_brand_line", "bill_upi_qr", "bill_waiter_name")
 FIELDS = ("bill_look", *SWITCHES)
 
 
@@ -32,9 +32,9 @@ def _invalid(field: str, message: str, rid):
 @api_view(["GET", "PATCH"])
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_bill_look(request, tenant_id):
-    """GET → ``{ bill_look, bill_brand_line, bill_upi_qr }``. PATCH any of them: ``bill_look``
-    one of ``Tenant.BillLook`` exactly, the switches JSON booleans, else 400 naming the field
-    (an empty body names ``bill_look``). Audited ``tenant.settings.update`` with before / after
+    """GET → ``{ bill_look, bill_brand_line, bill_upi_qr, bill_waiter_name }``. PATCH any of
+    them: ``bill_look`` one of ``Tenant.BillLook`` exactly, the switches JSON booleans, else 400
+    naming the field (an empty body names ``bill_look``). Audited ``tenant.settings.update`` with before / after
     of what changed; nothing changed → no audit row."""
     from apps.audit.services import record_audit
     from apps.core.ops_views import _get_cafe_tenant
@@ -47,7 +47,7 @@ def ops_tenant_bill_look(request, tenant_id):
         body = request.data if isinstance(request.data, dict) else {}
         updates = {k: body[k] for k in FIELDS if k in body}
         if not updates:
-            return _invalid("bill_look", "Send bill_look, bill_brand_line or bill_upi_qr", rid)
+            return _invalid("bill_look", f"Send one of: {', '.join(FIELDS)}", rid)
         if "bill_look" in updates and updates["bill_look"] not in Tenant.BillLook.values:
             choices = ", ".join(Tenant.BillLook.values)
             return _invalid("bill_look", f"bill_look must be one of: {choices}", rid)

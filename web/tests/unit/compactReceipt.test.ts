@@ -116,7 +116,7 @@ describe("ReceiptView compact layout", () => {
       "Taxable value₹747.62",
       "CGST 2.5%₹18.69",
       "SGST 2.5%₹18.69",
-      "Grand total₹785.00",
+      "BILL AMOUNT₹785.00",
       "Paid · CASH₹785.00",
     ]) {
       expect(text).toContain(kept);

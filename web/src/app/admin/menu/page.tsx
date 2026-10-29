@@ -22,6 +22,7 @@ import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/m
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
+import { VARIANT_SHORT_NAME_MAX, variantSaveBody, variantShortNameFallback } from "@/lib/admin/variantBody";
 import {
   applyAvailability,
   availabilityCounts,
@@ -68,12 +69,6 @@ function loadStoredVariantNames(): string[] {
   } catch {
     return [];
   }
-}
-
-/** "0.25" from the field; blank or not a positive number → "1" (the whole recipe). */
-function recipeShareValue(input: string): string {
-  const n = Number(input);
-  return Number.isFinite(n) && n > 0 ? String(n) : "1";
 }
 
 function saveStoredVariantNames(names: string[]) {
@@ -154,6 +149,9 @@ export default function MenuPage() {
   const [variantPrice, setVariantPrice] = useState("");
   // Part of the item's recipe one unit of this size uses (reporting.md § Item profit).
   const [variantShare, setVariantShare] = useState("1");
+  // Printed on the bill after the item, "CHICKEN BIRIYANI (Q)"; "" = the first letter (variantBody.ts).
+  const [variantShortName, setVariantShortName] = useState("");
+  const [variantShortNameError, setVariantShortNameError] = useState<string | null>(null);
   const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
   const [customVariantNames, setCustomVariantNames] = useState<string[]>([]);
   const [newVariantLabel, setNewVariantLabel] = useState("");
@@ -581,6 +579,8 @@ export default function MenuPage() {
     setVariantName("");
     setVariantPrice("");
     setVariantShare("1");
+    setVariantShortName("");
+    setVariantShortNameError(null);
   }
 
   function rememberVariantName(name: string) {
@@ -626,25 +626,27 @@ export default function MenuPage() {
     setError(null);
     try {
       rememberVariantName(variantName);
+      const draft = { name: variantName, price: variantPrice, share: variantShare, shortName: variantShortName };
       if (editingVariantId) {
         await api(`/catalog/variants/${editingVariantId}/`, {
           method: "PATCH",
-          body: { name: variantName.trim(), price: variantPrice, recipe_share: recipeShareValue(variantShare) },
+          body: variantSaveBody(draft),
         });
       } else {
         await api(`/catalog/items/${variantItemId}/variants/`, {
           method: "POST",
-          body: {
-            name: variantName.trim(),
-            price: variantPrice,
-            recipe_share: recipeShareValue(variantShare),
-            sort_order: variantItem?.variants.length ?? 0,
-          },
+          body: variantSaveBody(draft, variantItem?.variants.length ?? 0),
         });
       }
       resetVariantForm();
       await load();
     } catch (err) {
+      // A short name the server refuses shows under its box.
+      const fieldErrs = err instanceof ApiError ? fieldErrorsFrom(err.details) : {};
+      if (fieldErrs.short_name) {
+        setVariantShortNameError(fieldErrs.short_name);
+        document.getElementById("vshort")?.focus();
+      }
       setError(err instanceof ApiError ? err.message : "Variant failed");
     } finally {
       setBusy(false);
@@ -657,6 +659,8 @@ export default function MenuPage() {
     setVariantName(v.name);
     setVariantPrice(v.price);
     setVariantShare(v.recipe_share ? String(Number(v.recipe_share)) : "1");
+    setVariantShortName(v.short_name ?? "");
+    setVariantShortNameError(null);
     document.getElementById("vname")?.focus({ preventScroll: true });
   }
 
@@ -1183,6 +1187,31 @@ export default function MenuPage() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="field">
+              <label htmlFor="vshort">Short name (optional)</label>
+              <input
+                id="vshort"
+                autoComplete="off"
+                maxLength={VARIANT_SHORT_NAME_MAX}
+                value={variantShortName}
+                onChange={(e) => {
+                  setVariantShortName(e.target.value);
+                  setVariantShortNameError(null);
+                }}
+                placeholder={variantShortNameFallback(variantName)}
+                aria-invalid={variantShortNameError ? true : undefined}
+                aria-describedby={variantShortNameError ? "vshort-err vshort-hint" : "vshort-hint"}
+              />
+              {variantShortNameError ? (
+                <p id="vshort-err" className="error" role="alert" style={{ margin: 0 }}>
+                  {variantShortNameError}
+                </p>
+              ) : null}
+              <p id="vshort-hint" className="muted" style={{ margin: 0 }}>
+                Up to {VARIANT_SHORT_NAME_MAX} letters. Printed on the bill, e.g. CHICKEN BIRIYANI (Q). Empty = first
+                letter.
+              </p>
             </div>
             <div className="field">
               <label htmlFor="vprice">Price ({currencySymbol(tenantCurrency())})</label>

@@ -48,6 +48,9 @@ Receipt {
                                   # renderers treat a missing / unknown value as "classic"
   brand_line: "Billing software: MeelMate" | ""   # § Bill looks: last line of the bill when
                                   # Tenant.bill_brand_line (superadmin, default on)
+  waiter_name: string             # § Bill looks (2026-10-30): who took the order, e.g. "Raju" (login name, first letter capital), only when
+                                  # Tenant.bill_waiter_name (superadmin, default off) is on and the linked
+                                  # order's taken_by has role "waiter"; else ""
   is_provisional: bool            # status == open
   invoice_number, series, financial_year, status
   is_duplicate: bool              # original already issued (see above) → print a "DUPLICATE" banner
@@ -70,7 +73,7 @@ Receipt {
   place_of_supply: { state_code, state_name } | null
   inter_state: bool               # true → IGST
   reverse_charge: false
-  lines: [{ name, hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price),
+  lines: [{ name (bill name: "Chicken Biriyani (H)", § Bill looks › Size short names), hsn_sac_code, quantity, unit_price, amount (qty×rate), taxable_value, tax_rate | null (null on Bill of Supply), line_total (taxable+tax), modifiers: [{ name, price }] (modifiers.md; already inside unit_price),
             discount: { type: "percent"|"fixed"|"nc", value ("10" | "50.00" | "100"), reason, amount } | null (line-discounts.md; taxable_value is already net of it),
             packing_amount ("0.00" when none; packing-charge.md — already inside taxable_value) }]
   subtotal                        # gross Σ amount (tax-inclusive when prices_include_tax)
@@ -143,15 +146,24 @@ Asked from a photo of a Kolhapur restaurant bill ("Khamang"). Mockup:
 - Heading `BILL` (server `document_title`). Paid: `Bill No`; open: the order number, never `OPEN-…`.
 - No Scan to pay QR unless the shop's `bill_upi_qr` switch is on (server sends `upi_qr: null`).
 - `brand_line` (when not "") is the bill's last printed line, centred, after a blank line.
+- `waiter_name` (when not "") prints with the bill details: Classic `Waiter: Raju`, Khamang a
+  `WAITER    Raju` row.
+- Item names use the size short name (below).
+- Item table (agent 1.2.3, 2026-10-30): bold heading on every bill, 80 mm `Item  Qty  Rate  Amount`
+  (22/5/10/11 columns), 58 mm `Item  Qty  Amount` (no Rate; Qty and Amount sized to the widest
+  value, two spaces before the amount). The quantity is on the item's own row (the old `2 x 40`
+  row under the item is gone).
+- The total is labelled `BILL AMOUNT` in both looks (Classic said `GRAND TOTAL` before 2026-10-30).
 - About 1.3 cm of paper before the cut: the print agent (≥ 1.2.1) feeds 3 lines before every cut (bills,
   KOT, KOT move, credit note, Z / X report; was 2), plus the printer's own "Extra paper before the
   cut". The browser bill leaves 10 mm under the last line. (1.2.0 fed 5 lines / 20 mm; the user
   halved it the same day.)
 
 **Classic** (`bill_look` "classic", missing or unknown) = § Compact bill, except:
-- `GRAND TOTAL` prints double width + double height (ESC/POS `GS ! 0x11`), not double height only
-  (that looked squeezed). When `GRAND TOTAL <amount>` does not fit half the columns (58 mm), the
-  label prints bold on its own line and the amount double size, right-aligned, under it.
+- `BILL AMOUNT` prints double width + double height (ESC/POS `GS ! 0x11`), not double height only
+  (that looked squeezed). When `BILL AMOUNT <amount>` does not fit half the columns (58 mm), the
+  label prints bold double size on its own line (normal size before 1.2.3) and the amount double
+  size, right-aligned, under it.
 - `Bill No:` label for every paid bill (was `Invoice No:` on tax invoices).
 
 **Khamang style** (`bill_look` "khamang"), same values as Classic, laid out as:
@@ -161,22 +173,38 @@ Asked from a photo of a Kolhapur restaurant bill ("Khamang"). Mockup:
    (VOID, DUPLICATE, COMPLIMENTARY, copy label) stay above the shop name.
 3. Details: label normal, value bold. Paid: `BILL NO   2627-0081` with `TABLE  T2` on the same line
    (from column 30 on 80 mm, own line on 58 mm when it does not fit); open: `ORDER NO  <order no>`.
-   Then `DATE      29-10-2026  10:01 PM`. Place of supply and the buyer block as Classic.
-4. `=` rule; bold heads `Particulars  Qty  Rate  Amount` (80 mm: 22/5/10/11 columns; 58 mm:
-   `Particulars` / `Amount` and the `2 x 40` row as Classic); `-` rule.
+   Then `WAITER    Raju` (only with `waiter_name`), then `DATE      29-10-2026  10:01 PM`. Place of supply and the buyer block as Classic.
+4. `=` rule; the item heading as both looks (`Particulars` before 1.2.3); `-` rule.
 5. Item names in CAPITALS. Rates and amounts drop `.00` when every item row is whole rupees
    (`180`), else every row keeps paise. Add-ons, notes, SAC / mixed GST and item discounts under the
    item as Classic. `-` rule.
 6. Totals right-aligned (label ends at column 34 of 48, 22 of 32; value right): `Subtotal`,
    adjustments, `Taxable value`, CGST / SGST / IGST rows and `Round off` exactly when Classic prints them.
-7. Blank line, `BILL AMOUNT <grand total>` double size (58 mm: two lines as Classic's GRAND TOTAL).
+7. Blank line, `BILL AMOUNT <grand total>` double size (58 mm: two lines as Classic).
 8. Payments right-aligned: `Paid by CASH  557.00`; `Amount paid` / `Balance due` as Classic.
 9. UPI block (only when `upi_qr`), composition legend, dashed rule, then the shop's `footer`, or
    `Thank You, Visit Again!` when it has none, bold, centred. Then `brand_line`.
-No `E & O.E`, no FOOD section / FOOD TOTAL, no WAITER / PAX (not recorded), no ₹ sign.
+No `E & O.E`, no FOOD section / FOOD TOTAL, no PAX (not recorded), no ₹ sign. WAITER only from
+`waiter_name` (below).
+
+**Size short names** (2026-10-30, user's choice): on bills a sized line prints the size short,
+`Chicken Biriyani (Half)` → `Chicken Biriyani (H)`. The server does it in `lines[].name` of every bill
+payload (browser receipt, BILL / pre-bill print jobs, reprints): when the line has a size and its
+frozen `name_snapshot` ends with ` (<size name>)`, the bracket becomes the size's `short_name`
+(catalog.md § MenuItemVariant), or, when that is blank, the first letter of the size name in capitals
+(Half → H, Quarter → Q, Full → F). A size name that does not start with a letter (`250ml`), or a size
+renamed since the bill (snapshot no longer ends with its name) → the name as frozen. Today's short
+name, not frozen (a reprint shows the current one); the invoice line itself is never changed.
+KOTs (kitchen needs the full size), credit notes and bill history keep `name_snapshot`.
+
+**Waiter on bills** (2026-10-30): superadmin switch `Tenant.bill_waiter_name` (default off). On →
+`waiter_name` is the login name with a capital first letter (`raju` → `Raju`; as the app shows staff,
+`StaffRef.username`, at most 24 characters)
+of the linked order's `taken_by`, only when that person's role is `waiter`. A bill taken by a
+cashier, manager or owner, or with no order / no one recorded → "". Today's switch, not frozen.
 
 **Superadmin**: `GET /api/v1/ops/tenants/<id>/bill-look/` → `{ bill_look, bill_brand_line,
-bill_upi_qr }`; `PATCH` any of them (`bill_look` one of `classic` | `khamang`, the switches
+bill_upi_qr, bill_waiter_name }`; `PATCH` any of them (`bill_look` one of `classic` | `khamang`, the switches
 booleans, else 400 `validation_error` naming the field). Platform superuser only. Audited as
 `tenant.settings.update` with before / after when something changes. New bills use it at once;
 jobs already queued keep the payload they were built with.

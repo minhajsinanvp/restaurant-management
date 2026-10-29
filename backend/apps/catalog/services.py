@@ -12,6 +12,8 @@ from apps.catalog.models import (
     RECIPE_SHARE_MIN,
     SHORT_CODE_MAX,
     SHORT_CODE_RE,
+    VARIANT_SHORT_NAME_ERROR,
+    VARIANT_SHORT_NAME_MAX,
     Category,
     MenuItem,
     MenuItemVariant,
@@ -47,6 +49,16 @@ def clean_recipe_share(value) -> Decimal:
     if share < RECIPE_SHARE_MIN or share > RECIPE_SHARE_MAX:
         raise ValueError(f"Recipe share must be from {RECIPE_SHARE_MIN} to {RECIPE_SHARE_MAX}")
     return share
+
+
+def clean_variant_short_name(value) -> str:
+    """Size short name for bills (receipt.md § Bill looks › Size short names): spaces at the
+    ends removed, case kept as typed, at most 6 characters; None / "" = none (the bill then
+    uses the first letter of the size name). Raises ``ValueError`` when longer."""
+    short = (value or "").strip()
+    if len(short) > VARIANT_SHORT_NAME_MAX:
+        raise ValueError(VARIANT_SHORT_NAME_ERROR)
+    return short
 
 
 def _unique_slug(tenant: Tenant, model, base: str, *, exclude_pk=None) -> str:
@@ -383,13 +395,17 @@ def add_variant(
     currency_code: str | None = None,
     sort_order: int = 0,
     recipe_share: Decimal | None = None,
+    short_name: str | None = None,
 ) -> MenuItemVariant:
-    """``recipe_share`` omitted → 1 on a new size; a re-added (reactivated) size keeps its
-    old share unless one is sent."""
+    """``recipe_share`` omitted → 1 on a new size; ``short_name`` omitted → "" (bills print
+    the first letter). A re-added (reactivated) size keeps its old share and short name
+    unless one is sent."""
     if item.tenant_id != tenant.id:
         raise ValueError("Item belongs to another tenant")
     if recipe_share is not None:
         recipe_share = clean_recipe_share(recipe_share)
+    if short_name is not None:
+        short_name = clean_variant_short_name(short_name)
     name = name.strip()
     if not name:
         raise ValueError("Variant name required")
@@ -409,12 +425,16 @@ def add_variant(
         if recipe_share is not None:
             existing.recipe_share = recipe_share
             update_fields.append("recipe_share")
+        if short_name is not None:
+            existing.short_name = short_name
+            update_fields.append("short_name")
         existing.save(update_fields=update_fields)
         return existing
     return MenuItemVariant.objects.create(
         tenant=tenant,
         item=item,
         name=name,
+        short_name=short_name or "",
         price=price,
         currency_code=currency_code or item.currency_code,
         sort_order=sort_order,
@@ -457,6 +477,9 @@ def update_variant(
     if "recipe_share" in fields:
         variant.recipe_share = clean_recipe_share(fields["recipe_share"])
         update_fields.append("recipe_share")
+    if "short_name" in fields:
+        variant.short_name = clean_variant_short_name(fields["short_name"])
+        update_fields.append("short_name")
     variant.save(update_fields=update_fields)
     return variant
 

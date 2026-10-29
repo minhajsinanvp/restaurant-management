@@ -78,6 +78,11 @@ export type Receipt = {
   token_number?: number | null;
   /** "Token 23", or "" when the bill shows no token. */
   token_label?: string;
+  /**
+   * The waiter who took the order, when the shop's `bill_waiter_name` switch is on and that staff
+   * member has the Waiter role (receipt.md § Bill looks); "" or missing = no waiter line.
+   */
+  waiter_name?: string;
   supplier: {
     legal_name: string;
     trade_name: string;
@@ -146,6 +151,14 @@ export function billLook(receipt: { bill_look?: unknown } | null | undefined): B
 
 /** Khamang style footer when the shop has no message of its own (receipt.md § Bill looks). */
 export const KHAMANG_THANKS = "Thank You, Visit Again!";
+
+/** The big total's label on both looks (receipt.md § Bill looks; Classic said GRAND TOTAL until 2026-10-30). */
+export const BILL_AMOUNT_LABEL = "BILL AMOUNT";
+
+/** The waiter's name to print, trimmed; "" when the bill shows none (also on an older API). */
+export function receiptWaiter(receipt: { waiter_name?: unknown } | null | undefined): string {
+  return typeof receipt?.waiter_name === "string" ? receipt.waiter_name.trim() : "";
+}
 
 const amountFormatters = {
   0: new Intl.NumberFormat("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 }),

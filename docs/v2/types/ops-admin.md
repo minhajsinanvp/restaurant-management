@@ -36,6 +36,7 @@ meelmate.ops.user
   - **confirm** — lock after cafe Mac app built (rotate blocked; copy still ok)
   - **republish** — unlock (modal warn: old app breaks until rebuild)
   - **rotate** — new token (fails if confirmed)
+- `GET|PATCH /api/v1/ops/tenants/<id>/bill-look/` → `{ bill_look: "classic"|"khamang", bill_brand_line, bill_upi_qr, bill_waiter_name }` — the shop's bill look and bill switches (receipt.md § Bill looks; `bill_waiter_name` since 2026-10-30: waiter's name on bills, default off). PATCH any subset; switches must be JSON booleans, else 400 `validation_error` naming the field; audited `tenant.settings.update`
 - `GET /api/v1/ops/enquiries/` — leads from unknown cafe subdomains (`shop-enquiry.md`)
 - `PATCH /api/v1/ops/enquiries/<id>/` `{ status }` — `new` | `contacted` | `converted` | `closed`
 CLI: `python manage.py seed_kerala_shop --slug big-day-cafe`  

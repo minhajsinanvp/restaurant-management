@@ -94,6 +94,16 @@
   text-align: right;
 }
 
+/* Classic "Waiter: Anu" (shop switch, § Bill looks): one left-aligned line, not label | value. */
+.rcpt-meta > .rcpt-waiter {
+  justify-content: flex-start;
+  gap: 1ch;
+}
+
+.rcpt-meta > .rcpt-waiter dd {
+  text-align: left;
+}
+
 .rcpt-buyer {
   padding: 1.5mm 0;
   border-bottom: 1px dashed #000;
@@ -219,9 +229,9 @@
   font-weight: 700;
 }
 
-/* GRAND TOTAL (Classic) / BILL AMOUNT (Khamang): double-size letters, not tall squeezed ones
-   (§ Bill looks). When label and amount don't fit one line the amount wraps under the label,
-   right-aligned. (".rcpt" so it wins over ".rcpt-totals > div".) */
+/* BILL AMOUNT (both looks; Classic said GRAND TOTAL until 2026-10-30): double-size letters, not
+   tall squeezed ones (§ Bill looks). When label and amount don't fit one line the amount wraps
+   under the label, right-aligned. (".rcpt" so it wins over ".rcpt-totals > div".) */
 .rcpt .rcpt-grand {
   display: flex;
   flex-wrap: wrap;
@@ -246,10 +256,10 @@
   white-space: nowrap;
 }
 
-/* 58 mm: the label bold on its own line, the amount double size, right-aligned, under it. */
+/* 58 mm: the label bold and double size on its own line, the amount double size, right-aligned,
+   under it (both keep the 1.8em above; the label was smaller until 2026-10-30). */
 .rcpt-58 .rcpt-grand {
   display: block;
-  font-size: 1.1em;
 }
 
 .rcpt-58 .rcpt-grand > span {
@@ -258,7 +268,6 @@
 
 .rcpt-58 .rcpt-grand > span:last-child {
   text-align: right;
-  font-size: 1.8em;
   line-height: 1.15;
 }
 
@@ -340,7 +349,7 @@
 }
 
 /* Details: labels normal, values bold. BILL NO + TABLE on one row (TABLE from about 5/8 of the
-   width, its own row when it doesn't fit), then DATE. */
+   width, its own row when it doesn't fit), then WAITER (shop switch), then DATE. */
 .rcpt-k-meta {
   display: flex;
   flex-wrap: wrap;
@@ -385,7 +394,8 @@
   flex: 0 0 100%;
 }
 
-/* Strong double rule above the items, bold Particulars / Qty / Rate / Amount heads. */
+/* Strong double rule above the items, bold Item / Qty / Rate / Amount heads (58 mm: Item / Qty /
+   Amount). */
 .rcpt-k-lines thead th {
   border-top: 3px double #000;
   padding-top: 1mm;
@@ -394,10 +404,6 @@
 .rcpt-80 .rcpt-k-lines th:not(:first-child),
 .rcpt-80 .rcpt-k-lines td:not(:first-child) {
   padding-left: 1.5ch;
-}
-
-.rcpt-k-qty {
-  padding-left: 1.5mm;
 }
 
 /* Totals and payments pushed right: label ends at about 70 % (34 of 48 columns), value right. */

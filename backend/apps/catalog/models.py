@@ -27,6 +27,9 @@ SHORT_CODE_RE = re.compile(r"[A-Z0-9]*")  # fullmatch on the upper-cased code
 # Size share of the item's recipe — reporting.md § Item profit
 RECIPE_SHARE_MIN = Decimal("0.001")
 RECIPE_SHARE_MAX = Decimal("99.999")
+# Size short name printed on bills — receipt.md § Bill looks › Size short names
+VARIANT_SHORT_NAME_MAX = 6
+VARIANT_SHORT_NAME_ERROR = f"Short name can be up to {VARIANT_SHORT_NAME_MAX} characters."
 # The shop's own normal cooking minutes — service-speed.md § 2
 COOK_MINUTES_MIN = 1
 COOK_MINUTES_MAX = 180
@@ -155,6 +158,11 @@ class MenuItemVariant(TenantAwareModel):
         MenuItem, on_delete=models.CASCADE, related_name="variants"
     )
     name = models.CharField(max_length=64)
+    # Bills only (receipt.md § Bill looks › Size short names): "Chicken Biriyani (H)". Blank →
+    # the first letter of ``name``. KOTs keep the full name. db_default for rolling deploys.
+    short_name = models.CharField(
+        max_length=VARIANT_SHORT_NAME_MAX, blank=True, default="", db_default=""
+    )
     price = models.DecimalField(max_digits=12, decimal_places=2)
     currency_code = models.CharField(max_length=3, default="INR")
     is_active = models.BooleanField(default=True)

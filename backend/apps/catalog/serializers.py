@@ -16,6 +16,8 @@ from apps.catalog.models import (
     RECIPE_SHARE_MIN,
     SHORT_CODE_MAX,
     SHORT_CODE_RE,
+    VARIANT_SHORT_NAME_ERROR,
+    VARIANT_SHORT_NAME_MAX,
     Category,
     KitchenNote,
     MenuItem,
@@ -78,6 +80,7 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "name",
+            "short_name",  # bills only: "Biriyani (H)" (receipt.md § Bill looks › Size short names)
             "price",
             "currency_code",
             "is_active",
@@ -371,12 +374,24 @@ def _recipe_share_field():
     )
 
 
+def _variant_short_name_field():
+    """catalog.md § API: ends trimmed (DRF trims before the length check), 0–6 characters,
+    case kept; "" clears it."""
+    return serializers.CharField(
+        max_length=VARIANT_SHORT_NAME_MAX,
+        required=False,
+        allow_blank=True,
+        error_messages={"max_length": VARIANT_SHORT_NAME_ERROR},
+    )
+
+
 class VariantCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=64)
     price = serializers.DecimalField(max_digits=12, decimal_places=2)
     sort_order = serializers.IntegerField(required=False, default=0)
     currency_code = serializers.CharField(required=False, max_length=3)
     recipe_share = _recipe_share_field()  # omitted → 1 (re-add keeps the old share)
+    short_name = _variant_short_name_field()  # omitted → "" (re-add keeps the old one)
 
 
 class VariantUpdateSerializer(serializers.Serializer):
@@ -387,6 +402,7 @@ class VariantUpdateSerializer(serializers.Serializer):
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
     recipe_share = _recipe_share_field()
+    short_name = _variant_short_name_field()
 
 
 # --- modifiers (modifiers.md) ----------------------------------------------------------

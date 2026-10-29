@@ -9,11 +9,13 @@ import { receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
 import { hasPacking, invoicePacking } from "@/lib/pos/packing";
 import { shownToken } from "@/lib/pos/tokens";
 import {
+  BILL_AMOUNT_LABEL,
   billLook,
   formatAmount,
   isWholeAmount,
   itemRowsWhole,
   KHAMANG_THANKS,
+  receiptWaiter,
   type Receipt,
   type ReceiptLine,
 } from "@/lib/receipt";
@@ -244,14 +246,17 @@ export function ReceiptView({ receipt, paper }: { receipt: Receipt; paper: Paper
   );
 }
 
-/** Classic: § Compact bill (or the full layout for an older payload), big GRAND TOTAL. */
+/** Classic: § Compact bill (or the full layout for an older payload), big BILL AMOUNT. */
 function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) {
   const cur = r.currency_code || "INR";
   const money: Fmt = (v) => formatCurrency(v, cur);
   // receipt.md § Compact bill (every bill): only the lines the law needs.
   const compact = r.layout === "compact";
   const f = billFacts(r, compact);
+  // 58 mm: Item | Qty | Amount (no Rate column); 80 mm adds Rate.
+  const narrow = paper === "58";
   const token = shownToken(r);
+  const waiter = receiptWaiter(r);
   const showRc = !f.isBos && !compact;
   const roundOff = roundOffRow(r, money);
 
@@ -298,6 +303,12 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
             <dd>{r.order_number}</dd>
           </div>
         ) : null}
+        {/* § Bill looks: "Waiter: Anu" on its own line after the table / date rows (shop switch). */}
+        {waiter ? (
+          <div className="rcpt-waiter">
+            <dt>Waiter:</dt> <dd>{waiter}</dd>
+          </div>
+        ) : null}
         {r.place_of_supply ? (
           <div>
             <dt>Place of supply</dt>
@@ -321,7 +332,7 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
           <tr>
             <th scope="col">Item</th>
             <th scope="col">Qty</th>
-            <th scope="col">Rate</th>
+            {narrow ? null : <th scope="col">Rate</th>}
             <th scope="col">Amount</th>
           </tr>
         </thead>
@@ -337,13 +348,13 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
                     {!compact || sub ? <div className="rcpt-sub">{sub}</div> : null}
                   </td>
                   <td>{qty(ln.quantity)}</td>
-                  <td>{formatAmount(ln.unit_price)}</td>
+                  {narrow ? null : <td>{formatAmount(ln.unit_price)}</td>}
                   <td>{formatAmount(ln.amount)}</td>
                 </tr>
                 {/* Item adjustment under the line, e.g. "Complimentary (Staff meal)  −250.00". */}
                 {ln.discount ? (
                   <tr className="rcpt-adj">
-                    <td colSpan={3}>{receiptDiscountLabel(ln.discount)}</td>
+                    <td colSpan={narrow ? 2 : 3}>{receiptDiscountLabel(ln.discount)}</td>
                     <td>−{formatAmount(ln.discount.amount)}</td>
                   </tr>
                 ) : null}
@@ -420,9 +431,9 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
           </div>
         ) : null}
         {roundOff ? <Rows rows={[roundOff]} /> : null}
-        {/* § Bill looks: double-size GRAND TOTAL (was 1.2em); 58 mm puts the amount under the label. */}
+        {/* § Bill looks: double-size BILL AMOUNT (was GRAND TOTAL); 58 mm puts the amount under the label. */}
         <div className="rcpt-grand">
-          <span>Grand total</span>
+          <span>{BILL_AMOUNT_LABEL}</span>
           <span>{money(r.grand_total)}</span>
         </div>
       </div>
@@ -466,8 +477,8 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
 
 /**
  * Khamang style (receipt.md § Bill looks): the same values as Classic's compact bill, laid
- * out like the Kolhapur bill — capital shop name, big BILL, a bold details block, Particulars
- * table, right-aligned totals and a big BILL AMOUNT. Plain numbers, no currency sign.
+ * out like the Kolhapur bill — capital shop name, big BILL, a bold details block, Item / Qty /
+ * Rate / Amount table, right-aligned totals and a big BILL AMOUNT. Plain numbers, no currency sign.
  */
 function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) {
   const money: Fmt = (v) => formatCurrency(v, r.currency_code || "INR");
@@ -481,6 +492,7 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
   // Paid → the bill number; open → the order number (never an OPEN-… reference).
   const number = r.is_provisional ? r.order_number : r.invoice_number;
   const table = r.at_table ? r.table_label : "";
+  const waiter = receiptWaiter(r);
   const roundOff = roundOffRow(r, plain);
   const totals = roundOff ? [...amountRows(r, f, plain), roundOff] : amountRows(r, f, plain);
   const footer = (r.footer ?? "").trim() || KHAMANG_THANKS;
@@ -515,6 +527,13 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
             <dd>{table}</dd>
           </div>
         ) : null}
+        {/* § Bill looks: WAITER under BILL NO / TABLE when the shop prints it. */}
+        {waiter ? (
+          <div className="rcpt-k-wide rcpt-k-waiter">
+            <dt>WAITER</dt>
+            <dd>{waiter}</dd>
+          </div>
+        ) : null}
         <div className="rcpt-k-wide">
           <dt>DATE</dt>
           <dd>{r.issued_at_local}</dd>
@@ -534,19 +553,14 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
       <table className="rcpt-lines rcpt-k-lines">
         <thead>
           <tr>
-            <th scope="col">Particulars</th>
-            {narrow ? null : (
-              <>
-                <th scope="col">Qty</th>
-                <th scope="col">Rate</th>
-              </>
-            )}
+            <th scope="col">Item</th>
+            <th scope="col">Qty</th>
+            {narrow ? null : <th scope="col">Rate</th>}
             <th scope="col">Amount</th>
           </tr>
         </thead>
         <tbody>
           {r.lines.map((ln, i) => {
-            const q = qty(ln.quantity);
             const sub = f.lineSub(ln);
             return (
               <Fragment key={`${ln.name}-${i}`}>
@@ -554,25 +568,16 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
                   <td>
                     {ln.name.toUpperCase()}
                     <ModifierRows line={ln} price={item} />
-                    {/* 58 mm has no Qty / Rate columns: "2 x 40" under the item (as Classic). */}
-                    {narrow && q !== "1" ? (
-                      <div className="rcpt-k-qty">
-                        {q} x {item(ln.unit_price)}
-                      </div>
-                    ) : null}
                     {sub ? <div className="rcpt-sub">{sub}</div> : null}
                   </td>
-                  {narrow ? null : (
-                    <>
-                      <td>{q}</td>
-                      <td>{item(ln.unit_price)}</td>
-                    </>
-                  )}
+                  {/* 58 mm: Item | Qty | Amount, the quantity on the item's own row (no Rate). */}
+                  <td>{qty(ln.quantity)}</td>
+                  {narrow ? null : <td>{item(ln.unit_price)}</td>}
                   <td>{item(ln.amount)}</td>
                 </tr>
                 {ln.discount ? (
                   <tr className="rcpt-adj">
-                    <td colSpan={narrow ? 1 : 3}>{receiptDiscountLabel(ln.discount)}</td>
+                    <td colSpan={narrow ? 2 : 3}>{receiptDiscountLabel(ln.discount)}</td>
                     <td>−{plain(ln.discount.amount)}</td>
                   </tr>
                 ) : null}
@@ -589,7 +594,7 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
       ) : null}
 
       <div className="rcpt-grand rcpt-k-amount">
-        <span>BILL AMOUNT</span>
+        <span>{BILL_AMOUNT_LABEL}</span>
         <span>{plain(r.grand_total)}</span>
       </div>
 

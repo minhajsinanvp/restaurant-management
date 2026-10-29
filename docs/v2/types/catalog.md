@@ -70,6 +70,8 @@ MenuItemVariant {
   tenant_id: UUID
   item_id: UUID
   name: string              # e.g. "Half", "Full"
+  short_name: string        # 0–6 characters, e.g. "H", "Qtr"; "" = first letter of name. Bills only:
+                            # "Chicken Biriyani (H)" (receipt.md § Bill looks › Size short names)
   price: Decimal            # absolute sell price for this variant
   currency_code: string
   is_active: bool
@@ -103,12 +105,16 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)
 - `POST /api/v1/catalog/items/<id>/image/` — multipart field `image` (auth); replaces prior file
 - `DELETE /api/v1/catalog/items/<id>/image/` — clear image (auth)
-- `POST /api/v1/catalog/items/<id>/variants/` — `{ name, price, sort_order?, recipe_share? }`
-  (`recipe_share` omitted → 1; re-adding a removed size keeps its old share unless sent)
-- `PATCH /api/v1/catalog/variants/<id>/` — name / price / sort_order / is_active / recipe_share
+- `POST /api/v1/catalog/items/<id>/variants/` — `{ name, price, sort_order?, recipe_share?, short_name? }`
+  (`recipe_share` omitted → 1; re-adding a removed size keeps its old share and short name unless sent)
+- `PATCH /api/v1/catalog/variants/<id>/` — name / price / sort_order / is_active / recipe_share / short_name
   (`recipe_share`: 0.001–99.999, at most 3 places, else 400 `validation_error`
   `details.recipe_share` ["Recipe share must be from 0.001 to 99.999."]; audited in
   `catalog.variant.update`)
+- `short_name` (2026-10-30): spaces at the ends removed, then 0–6 characters, case kept as typed;
+  "" clears it. 7+ → 400 `validation_error` `details.short_name` ["Short name can be up to 6
+  characters."]; `null` → 400. Every variant in the API (create / update / delete reply, item
+  list and detail `variants[]`) carries it.
 - `DELETE /api/v1/catalog/variants/<id>/` — soft-deactivate
 
 Delete is **soft** — hard delete blocked by `PROTECT` from orders/billing.

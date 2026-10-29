@@ -201,6 +201,23 @@ layout of the server-trimmed payload (no words, no intra-state place of supply, 
 no default footer). Fixtures `bill_compact_prebill` / `bill_compact` (quick bill) and
 `bill_compact_table_prebill` / `bill_compact_table` (table T4) (tests `CompactBillTests`).
 
+## Bill rows (agent 1.2.3, 2026-10-30)
+
+`receipt.md` § Bill looks, both looks (Classic and Khamang style):
+
+- **Heading row on every bill:** 80 mm `Item | Qty | Rate | Amount` (Khamang said
+  "Particulars"); 58 mm `Item | Qty | Amount` (no Rate, so the name keeps ~20 letters; the
+  columns fit the widest value, with two spaces before the amount: `1  310.00`, never read as
+  1310.00). The
+  quantity sits on the item's own row; the old `2 x 160.00` second line is gone.
+- **Total label `BILL AMOUNT`** in both looks (Classic said GRAND TOTAL), still double size. On
+  58 mm the label prints double size on its own line too, the amount double size under it.
+- **`waiter_name`** (server, "" = none): Khamang `WAITER    Ravi` (label normal, value bold)
+  right under BILL NO / TABLE; Classic `Waiter: Ravi` after the table / date row.
+- Item names come from the server with the size short name (`Chicken Biriyani (Q)`), so they
+  fit the 80 mm name column (21 letters); an older server's `(Quarter)` still wraps.
+- Tests `BillRowsTests` + the updated `CompactBillTests` / `BillLookTests`.
+
 ## Several printers (agent 0.10.0, 2026-10-25)
 
 One print app drives **every printer of its computer**, any mix of USB / Bluetooth / WiFi /
@@ -458,7 +475,7 @@ bytes (`to_escpos`) or a plain-text preview (`to_text`). It prints **only server
 
 | Job kind | Layout |
 |---|---|
-| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), `TOKEN 23` (takeaway, double size — 0.5.0), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", "Packing charge" (0.5.0, when > 0), taxable value, per-rate CGST/SGST or IGST table, total GST, round off, GRAND TOTAL (bold, double height), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
+| `bill` | Rule 46 bill from `receipt.md`: DUPLICATE / VOID banner, supplier (trade + legal name, address, state + code, phone, GSTIN), title (TAX INVOICE / BILL OF SUPPLY / PRE-BILL), `TOKEN 23` (takeaway, double size — 0.5.0), number (never `OPEN-…`), date, table/order, place of supply, buyer (B2B), lines (SAC once if uniform, else per line + GST %; modifiers as `  + Name` rows, `(price)` when > 0 — 0.5.0; item adjustment row `  Complimentary (reason)  -amount` — 0.5.0), subtotal, item discounts / complimentary (0.5.0), discount + reason, "Service charge (voluntary)", "Packing charge" (0.5.0, when > 0), taxable value, per-rate CGST/SGST or IGST table, total GST, round off, BILL AMOUNT (bold, double size; GRAND TOTAL before 1.2.3), amount in words, payments, balance due, UPI QR (open bills), composition legend, "Reverse charge: No", FSSAI, footer |
 | `credit_note` | DUPLICATE, supplier, CREDIT NOTE, CN no / date, against invoice + date, buyer, reason, refund method, lines (taxable; modifiers like the bill), tax reversal table, CREDIT TOTAL, issued / approved by, signature |
 | `z_report` | Z REPORT #n (X when not closed), business date, opened/closed, sales (bill / item discounts, complimentary, packing charge when > 0 — 0.5.0), GST by rate, payments, refunds, voids, cash drawer (expected / counted / variance / denominations), pay-in/out, open bills, force-close, signature |
 | `kot` | station header (double size, e.g. `BAR`; `show_station`), `TOKEN 23` (takeaway, double size — 0.5.0), ADD-ON / CANCEL KOT banner, `Kot No <order>-<seq>` + time, tall table, items + qty (cancel = `-qty`; `big_items` = double height), modifiers `  + Name` under the item (max 12 × 40, item size, also on CANCEL — 0.5.0), seat (`show_seat`), kitchen note `  > note` (≤ 80 wrapped, item size — 0.5.0; `show_notes`), reason; `copies` 1–3 |
