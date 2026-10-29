@@ -277,6 +277,9 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
 
     if action == BILL:
         # quick-bill.md § Printing when a bill is paid: the guest holds this total.
+        # § Leaving an open bill: a pay-later bill stays even when the slip never prints.
+        invoice.pay_later = True
+        invoice.save(update_fields=["pay_later", "updated_at"])
         print_pre_bill(tenant=tenant, invoice=invoice, order=order)
         return QuickSaleResult(order=order, invoice_id=invoice.id)
 

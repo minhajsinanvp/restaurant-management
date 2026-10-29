@@ -23,18 +23,22 @@ export { LATE_AFTER_MS, billAge, isLateBill } from "@/lib/pos/billAge";
 /**
  * Top-bar button "Unpaid N · ₹total ▾" with the bills printed but not paid yet
  * (quick-bill.md § Unpaid bills). Hidden when there are none; Esc or a tap outside closes it.
+ * `leaves`: picking a bill opens another screen (a ticket sends it to Counter), so the rows
+ * carry `data-leaves` and the ticket's leave guard sees the tap first.
  */
 export function UnpaidBillsMenu({
   bills,
   now,
   disabled,
   money,
+  leaves,
   onPick,
 }: {
   bills: readonly UnpaidBill[];
   now: number;
   disabled?: boolean;
   money: (v: string | number | null | undefined, currency?: string) => string;
+  leaves?: boolean;
   onPick: (bill: UnpaidBill) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -93,6 +97,7 @@ export function UnpaidBillsMenu({
                   type="button"
                   className={`unpaid-bill${isLateBill(b.created_at, now) ? " is-late" : ""}`}
                   disabled={disabled}
+                  data-leaves={leaves ? "" : undefined}
                   onClick={() => {
                     setOpen(false);
                     onPick(b);

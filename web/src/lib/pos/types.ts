@@ -231,4 +231,6 @@ export type Invoice = {
   taken_by?: StaffRef | null;
   /** Last pre-bill printed while open (quick-bill.md): the guest has it; discarding needs a manager PIN. */
   pre_bill_printed_at?: string | null;
+  /** Made by the counter's Print bill · pay later: never discarded on leave, printed or not (quick-bill.md). */
+  pay_later?: boolean;
 };

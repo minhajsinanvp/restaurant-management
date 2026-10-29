@@ -24,7 +24,8 @@ import { APPROVAL_HEADER, isApprovalCancelled, promptManagerApproval, withManage
 import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
 import { api, ApiError } from "@/lib/pos/api";
 import { LINE_DISCOUNT_OFFLINE_MESSAGE } from "@/lib/pos/lineDiscounts";
-import { loadCache, saveCache } from "@/lib/pos/offline/cache";
+import { getMenuBundle, menuSnapshot, type MenuBundle } from "@/lib/pos/menuStore";
+import { loadCache } from "@/lib/pos/offline/cache";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   addToCart,
@@ -55,7 +56,6 @@ import {
   type QuickTotals,
 } from "@/lib/pos/quickBill";
 import {
-  listUnpaidBills,
   postQuickAdd,
   postQuickSale,
   printOnBillPrinter,
@@ -63,39 +63,13 @@ import {
   type UnpaidBill,
 } from "@/lib/pos/quickSale";
 import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/lib/pos/types";
+import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
+import { useUnpaidBills } from "@/lib/pos/unpaidBills";
 import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { QUICK_KEYS, QUICK_SHORTCUT_HELP, useShortcuts } from "@/lib/ui/shortcuts";
 import { isOnline } from "@/lib/ui/useOnline";
-import { usePolling } from "@/lib/ui/usePolling";
 
-/** The "Top sellers" chip's value (a real category could be called "top"). */
-const TOP_SELLERS = "__top_sellers";
-/** Quick bill opens on Top sellers when it has at least this many items (quick-bill.md). */
-const TOP_SELLERS_MIN = 4;
-/** Last top-sellers list, so the chip still works offline. */
-const TOP_CACHE_KEY = "meelmate.pos.top_sellers";
-
-function readTopCache(): string[] {
-  try {
-    const raw = window.localStorage.getItem(TOP_CACHE_KEY);
-    const ids = raw ? (JSON.parse(raw) as unknown) : null;
-    return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeTopCache(ids: string[]) {
-  try {
-    window.localStorage.setItem(TOP_CACHE_KEY, JSON.stringify(ids));
-  } catch {
-    /* per-device convenience only */
-  }
-}
-
-/** Unpaid bills refresh while visible (same pace as the floor). */
-const UNPAID_POLL_MS = 8000;
 /** A press this long on a tile opens the add-item sheet (qty, size, options, note). */
 const LONG_PRESS_MS = 500;
 /** Shop switches the total depends on, kept per device so the total still works offline. */
@@ -209,6 +183,20 @@ function writeSettingsCache(s: ShopSettings) {
   }
 }
 
+/** The shop switches the total depends on, from the menu bundle's `/tenant/settings/`. */
+function bundleSettings(bundle: MenuBundle): ShopSettings | null {
+  const prefs = bundle.prefs;
+  if (!prefs) return null;
+  return {
+    currency_code: prefs.currency_code || bundle.items[0]?.currency_code || "INR",
+    tax_regime: prefs.tax_regime as ShopSettings["tax_regime"],
+    prices_include_tax: !!prefs.prices_include_tax,
+    packing_charge_enabled: !!prefs.packing_charge_enabled,
+    waiters_can_bill: prefs.waiters_can_bill !== false,
+    name: prefs.name || undefined,
+  };
+}
+
 function tokenText(order: Pick<Order, "token_number" | "token_label"> | null | undefined): string | null {
   if (!order) return null;
   if (order.token_label) return order.token_label;
@@ -221,17 +209,19 @@ export default function QuickBillPage() {
   // The POS layout's gate already checked the POS app is on (plan-modules.md § UI gating).
   const shop = usePosFeatures();
 
-  const [menu, setMenu] = useState<MenuItem[]>([]);
-  const [categories, setCategories] = useState<CatalogCategory[]>([]);
-  const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(null);
-  const [settings, setSettings] = useState<ShopSettings | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  // A switch from a ticket starts with the menu it already had (quick-bill.md § Switching screens).
+  const [menu, setMenu] = useState<MenuItem[]>(() => menuSnapshot()?.items ?? []);
+  const [categories, setCategories] = useState<CatalogCategory[]>(() => menuSnapshot()?.categories ?? []);
+  const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(() => menuSnapshot()?.notes ?? null);
+  const [settings, setSettings] = useState<ShopSettings | null>(() => {
+    const kept = menuSnapshot();
+    return kept ? bundleSettings(kept) : null;
+  });
+  const [loaded, setLoaded] = useState(() => menuSnapshot() !== null);
 
-  const [category, setCategory] = useState("all");
+  const [category, setCategory] = useState(openingCategory);
   /** The cashier picked a chip: the first top-sellers load no longer switches to it. */
   const categoryPicked = useRef(false);
-  /** Most-sold item ids of the last 30 days, best first (GET /catalog/items/top/). */
-  const [topIds, setTopIds] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<QuickCartLine[]>([]);
   const [parcel, setParcel] = useState(false);
@@ -257,11 +247,10 @@ export default function QuickBillPage() {
   const [pickItem, setPickItem] = useState<MenuItem | null>(null);
   const [pickQtys, setPickQtys] = useState<Record<string, number>>({});
 
-  const [unpaid, setUnpaid] = useState<UnpaidBill[]>([]);
-  const [unpaidOff, setUnpaidOff] = useState(false);
   const [settling, setSettling] = useState<UnpaidBill | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  /** `?settle=<bill id>`: a ticket's Unpaid button picked this bill (opened once the list has it). */
+  const settleAsk = useRef<string | null>(null);
 
   /** Bill discount on the cart (quick-bill.md § Discount and split pay); clears with the cart. */
   const [discount, setDiscount] = useState<QuickDiscount | null>(null);
@@ -295,40 +284,19 @@ export default function QuickBillPage() {
 
   const load = useCallback(async () => {
     try {
-      const [items, cats, prefs, notes] = await Promise.all([
-        api<MenuItem[]>("/catalog/items/"),
-        api<CatalogCategory[]>("/catalog/categories/").catch(() => [] as CatalogCategory[]),
-        api<ShopSettings>("/tenant/settings/").catch(() => null),
-        api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
-      ]);
-      // Top sellers (quick-bill.md § Short codes and top sellers): optional, cached for offline.
-      void api<{ menu_item_id: string; quantity: string }[]>("/catalog/items/top/")
-        .then((rows) => {
-          const ids = rows.map((r) => r.menu_item_id);
-          setTopIds(ids);
-          writeTopCache(ids);
-        })
-        .catch(() => setTopIds(readTopCache()));
-      setMenu(items.filter(Boolean));
-      setCategories([...cats].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)));
-      if (prefs) {
-        const s: ShopSettings = {
-          currency_code: prefs.currency_code || items[0]?.currency_code || "INR",
-          tax_regime: prefs.tax_regime,
-          prices_include_tax: !!prefs.prices_include_tax,
-          packing_charge_enabled: !!prefs.packing_charge_enabled,
-          waiters_can_bill: prefs.waiters_can_bill !== false,
-          name: prefs.name || undefined,
-        };
+      // The kept menu while fresh (a switch from a ticket), else the server's; shared with the
+      // ticket so neither asks again right after the other (quick-bill.md § Switching screens).
+      const bundle = await getMenuBundle();
+      setMenu(bundle.items);
+      setCategories(bundle.categories);
+      const s = bundleSettings(bundle);
+      if (s) {
         setSettings(s);
         writeSettingsCache(s);
       } else {
         setSettings((prev) => prev ?? readSettingsCache());
       }
-      const presets = Array.isArray(notes) ? notes : undefined;
-      const cached = await loadCache();
-      await saveCache(items, cached?.floor || [], presets);
-      setKitchenNotes(presets ?? cached?.kitchen_notes ?? null);
+      setKitchenNotes(bundle.notes);
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -338,8 +306,8 @@ export default function QuickBillPage() {
       const cached = await loadCache();
       setSettings((prev) => prev ?? readSettingsCache());
       if (cached?.menu_items?.length) {
-        setMenu(cached.menu_items);
-        setKitchenNotes(cached.kitchen_notes ?? null);
+        setMenu((prev) => (prev.length ? prev : cached.menu_items));
+        setKitchenNotes((prev) => prev ?? cached.kitchen_notes ?? null);
         setError("Offline — menu from this device. Sales are saved and sync when you're back online.");
       } else {
         setError(err instanceof ApiError ? err.message : "Could not load the menu");
@@ -366,9 +334,12 @@ export default function QuickBillPage() {
 
   useEffect(() => {
     setMounted(true);
+    const params = new URLSearchParams(window.location.search);
     // Floor's New takeaway opens /pos/counter?takeaway=1 (quick-bill.md "Cart").
-    if (new URLSearchParams(window.location.search).get("takeaway") === "1") {
-      setParcel(true);
+    if (params.get("takeaway") === "1") setParcel(true);
+    // A ticket's Unpaid button sends the bill it picked (quick-bill.md § Unpaid bills).
+    settleAsk.current = params.get("settle");
+    if (params.has("takeaway") || params.has("settle")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -383,23 +354,27 @@ export default function QuickBillPage() {
     }
   }, [hasTables, role, router, session.ready, settings]);
 
-  const refreshUnpaid = useCallback(async () => {
-    if (unpaidOff) return;
-    try {
-      // Newest first: the customer at the counter most likely got their bill a moment ago.
-      const rows = await listUnpaidBills();
-      setUnpaid([...rows].sort((a, b) => b.created_at.localeCompare(a.created_at)));
-      setNow(Date.now());
-    } catch (err) {
-      // Older API (404) or no billing rights: hide the strip instead of nagging.
-      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) setUnpaidOff(true);
-    }
-  }, [unpaidOff]);
+  const {
+    bills: unpaid,
+    loaded: unpaidLoaded,
+    now,
+    refresh: refreshUnpaid,
+    drop: dropUnpaid,
+  } = useUnpaidBills(session.ready && !!session.token && canBill);
 
-  usePolling(refreshUnpaid, {
-    intervalMs: UNPAID_POLL_MS,
-    enabled: session.ready && !!session.token && canBill && !unpaidOff,
-  });
+  // `?settle=<id>`: open that bill's payment once the list has it; gone (paid meanwhile) → nothing.
+  useEffect(() => {
+    const id = settleAsk.current;
+    if (!id) return;
+    const bill = unpaid.find((b) => b.id === id);
+    if (bill) {
+      settleAsk.current = null;
+      setSettleError(null);
+      setSettling(bill);
+    } else if (unpaidLoaded) {
+      settleAsk.current = null;
+    }
+  }, [unpaid, unpaidLoaded]);
 
   // ---- cart -------------------------------------------------------------------------
 
@@ -761,7 +736,7 @@ export default function QuickBillPage() {
       }
       setSettling(null);
       settleKey.current = null;
-      setUnpaid((prev) => prev.filter((b) => b.id !== bill.id));
+      dropUnpaid(bill.id);
       if (data) void refreshUnpaid();
     } catch (err) {
       if (err instanceof ApiError && err.code === "total_changed") {
@@ -1061,13 +1036,8 @@ export default function QuickBillPage() {
   /** Menu list instead of photo cards when most items have no photo (quick-bill.md "Layout"). */
   const listLook = useMemo(() => prefersMenuList(menu), [menu]);
 
-  /** Top sellers still on the menu, best first. */
-  const topItems = useMemo(() => {
-    const byId = new Map(menu.map((m) => [m.id, m]));
-    return topIds.map((id) => byId.get(id)).filter((m): m is MenuItem => Boolean(m));
-  }, [menu, topIds]);
-  const topRank = useMemo(() => new Map(topItems.map((m, i) => [m.id, i])), [topItems]);
-  const showTopChip = topItems.length >= TOP_SELLERS_MIN;
+  /** Top sellers still on the menu, best first (shared with the ticket). */
+  const { topItems, topRank, showTopChip } = useTopSellers(menu, session.ready && !!session.token);
 
   // Open on Top sellers once they're known, unless the cashier already picked a chip.
   useEffect(() => {

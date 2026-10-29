@@ -211,7 +211,9 @@ clears and a **Last bill** strip shows number · token · total · method · cha
 total plus a typed amount → "Return ₹270". The payment is always the bill total.
 
 **Print bill · pay later** (F4): `action: "bill"`. The cart clears and the bill joins
-**Unpaid bills**. Online, the panel then shows **that bill as printed**: a "Token N · waiting for
+**Unpaid bills**. The bill is marked `Invoice.pay_later: true` (2026-10-29): the guest walked off
+with it even when the slip never printed (printer offline), so leaving its ticket never discards it
+and **Discard bill** needs the manager PIN, as for a printed bill (§ Leaving an open bill). Online, the panel then shows **that bill as printed**: a "Token N · waiting for
 payment" band, the slip (from the cart as sold) dimmed under a **PRINTED · NOT PAID** stamp, and
 the tiles become **Reprint** (receipt page) · **Cash** (F8) · **UPI** (F9), with **Card** and
 **Cash given…** below. Cash / UPI / Card there settle this bill (`POST …/settle/`, `expected_due`
@@ -227,6 +229,10 @@ while visible) with label · token · amount due · age, newest first (the custo
 most likely got their bill a moment ago; day close still lists every open bill). Tap one → pay sheet with Cash / UPI / Card
 and cash given → `POST …/settle/` → the tax invoice prints (unless § Printing when a bill is paid
 skips it). **View** opens the receipt page (browser print of the pre-bill).
+The ticket's top bar shows the same button (2026-10-29); picking a bill there opens
+`/pos/counter?settle=<invoice id>`, and Quick bill opens that bill's pay sheet once its list has it
+(a bill paid meanwhile → nothing). The list is shared (`lib/pos/unpaidBills.ts`), so a switch shows
+the button at once.
 
 **Open as ticket**: `action: "hold"`, then opens `/pos/ticket/<id>`.
 
@@ -321,6 +327,12 @@ pre-bill that never printed → paying prints the bill.
 **Slip on its way** (pending / printing pre-bill job of the bill, `printjobs.services.
 pre_bill_on_its_way`): counts as printed for `POST …/discard/` (manager PIN, as a printed bill),
 so leaving the table never drops a bill the guest is about to hold.
+
+**Pay-later bill** (`Invoice.pay_later: bool`, read-only, 2026-10-29): set by quick sale `bill`
+only (never `pay`, and never a bill made later on the ticket). Counts as printed for
+`POST …/discard/` (manager PIN) whether or not its slip printed. Migration
+`billing.0013_invoice_pay_later` marks the open bills quick sale `bill` made before it (its order is
+`is_quick_bill` with the same `client_uuid`).
 
 **Close** (`billing.services.close_invoice`, so `…/close/`, `…/settle/` and quick sale `pay`)
 skips the BILL job per the setting. **Responses:** `POST …/close/`, `POST …/settle/` **and quick
@@ -797,7 +809,9 @@ hands over the lists it loads itself. Quick bill no longer polls the open count 
 
 **Leaving an open bill** (ticket, 2026-10-29): Back, a tab, a strip chip or the name menu's Account
 **never asks** (the old Leave bill open / Discard & leave sheet is gone). `lib/pos/leaveBill.ts`
-`discardsOnLeave`: a **draft** bill — open, online, no payment, not printed, no bill discount /
+`discardsOnLeave`: a **draft** bill — open, online, no payment, not printed, not a counter
+**pay-later** bill (`pay_later`, 2026-10-29: Print bill · pay later with the printer offline left
+an unprinted bill, and opening its ticket then leaving dropped it out of Unpaid), no bill discount /
 service charge / customer details / whole-bill NC, and holding every item of the ticket — is
 discarded on the way out (`POST /billing/invoices/<id>/discard/`, no keypad; the tap waits for it,
 then goes through). Its items are unbilled again, so the next Cash / UPI / Print bill makes the same
@@ -845,7 +859,23 @@ The badge for a dish in the bill and its ring are chili now.
 category chips above the dishes, uses the same tile grid (`.quick-grid`), the same rows when most
 dishes have no photo (`prefersMenuList`, grouped under All), and the same bill column width. A tap
 on Counter or a table in the strip changes only the bill on the right; the menu stays in place.
-Quick bill alone keeps the ★ Top sellers chip.
+Since 2026-10-29 the ticket also has the **★ Top sellers** chip (opens on it like Quick bill;
+`lib/pos/topSellers.ts`), Quick bill's search (short code, first letters), the top bar's
+**Unpaid** button and **Cash given…** (display only: chips + "Return ₹X", also on the paid bill),
+and the full screen width (`.main--ticket` was capped at 1440 px, so a wide counter screen showed
+the ticket centred between dark margins).
+
+**Switching screens** (2026-10-29): Counter and a ticket used to ask for the whole menu again on
+every strip tap (items, categories, `/tenant/settings/`, kitchen notes, top sellers), and the ticket
+loaded in three steps one after another (order + menu → its bill → a 200 ms wait + the bill
+preview). Now:
+- `lib/pos/menuStore.ts` keeps the last menu per sign-in and branch; a screen starts with it (no
+  "Loading menu…") and asks again only when it is older than 60 s — on the ticket after the order
+  is up, so it never slows the order. Two screens asking at once share one round of calls.
+- Top sellers are kept 5 min; the Unpaid list is kept between screens.
+- The ticket asks for the order, its open bill (or, with none, the bill preview) at the same time,
+  using what the strip's last poll knows about the order (`liveFloor.knownOpenOrder`); a wrong guess
+  is just asked again.
 
 ## Table bill panel (2026-10-28)
 

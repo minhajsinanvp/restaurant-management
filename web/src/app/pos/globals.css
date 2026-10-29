@@ -437,8 +437,10 @@ button {
   gap: 1rem;
 }
 
+/* Full width like Counter (.main--quick): a wide counter screen gets more menu, not dark margins,
+   and a switch Counter ↔ ticket keeps the menu and the bill in the same place. */
 .main--ticket {
-  width: min(1440px, 100%);
+  width: 100%;
   max-width: 100%;
   padding-top: 0.85rem;
   overflow-x: clip;

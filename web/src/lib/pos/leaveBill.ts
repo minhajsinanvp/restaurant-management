@@ -16,6 +16,7 @@ export type LeaveBill = Pick<
   | "amount_paid"
   | "payments"
   | "pre_bill_printed_at"
+  | "pay_later"
   | "discount_value"
   | "discount_amount"
   | "service_charge_value"
@@ -28,7 +29,8 @@ export type LeaveBill = Pick<
 >;
 
 /**
- * True when leaving may discard this bill: open and online, no payment, not printed, nothing typed
+ * True when leaving may discard this bill: open and online, no payment, not printed, not a counter
+ * pay-later bill (the guest walked off with it even when its slip never printed), nothing typed
  * on the bill itself (bill discount, service charge, customer details, whole-bill NC — item
  * adjustments live on the order lines and survive), and it holds every item of the ticket
  * (`otherUnbilled` = items waiting outside it; a seat or picked-items bill was split on purpose).
@@ -36,7 +38,7 @@ export type LeaveBill = Pick<
 export function discardsOnLeave(bill: LeaveBill, otherUnbilled: number): boolean {
   if (bill.status !== "open" || bill.number === "OFFLINE") return false;
   if (Number(bill.amount_paid ?? 0) > 0 || (bill.payments?.length ?? 0) > 0) return false;
-  if (bill.pre_bill_printed_at) return false;
+  if (bill.pre_bill_printed_at || bill.pay_later) return false;
   const charges = [bill.discount_value, bill.discount_amount, bill.service_charge_value, bill.service_charge_amount];
   if (charges.some((v) => Number(v ?? 0) > 0)) return false;
   const buyer = [bill.buyer_name, bill.buyer_gstin, bill.buyer_address, bill.buyer_phone];

@@ -117,6 +117,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "place_of_supply_state",
             "reprint_count",
             "pre_bill_printed_at",  # quick-bill.md § Printing when a bill is paid
+            "pay_later",  # quick-bill.md § Leaving an open bill
             "total",
             "amount_paid",
             "amount_due",

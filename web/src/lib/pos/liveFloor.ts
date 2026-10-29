@@ -62,6 +62,16 @@ function emit() {
   for (const fn of listeners) fn();
 }
 
+/**
+ * The open order as the last poll saw it, or null (not polled yet, another sign-in, closed). A
+ * ticket uses it to load the order's bill alongside the order (quick-bill.md § Switching screens).
+ */
+export function knownOpenOrder(orderId: string): Order | null {
+  const key = sessionKey();
+  if (!key || snapshot?.key !== key) return null;
+  return snapshot.orders.find((o) => o.id === orderId) ?? null;
+}
+
 /** Lists a page loaded itself (Floor); `floor` / `totals` left out keep the last ones. */
 export function publishLiveFloor(next: {
   orders: Order[];

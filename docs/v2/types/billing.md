@@ -36,6 +36,7 @@ Invoice {
   supplier_snapshot: object   # resolve_supplier() frozen at close (shop-profile.md)
   reprint_count: int
   pre_bill_printed_at: datetime | null   # latest pre-bill of this bill, set only while open (quick-bill.md § Printing when a bill is paid)
+  pay_later: bool                        # made by the counter's Print bill · pay later: discard needs the PIN, printed or not (quick-bill.md)
   notes: string
   closed_at: datetime | null
   taken_by: StaffRef | null   # whose sale (staff-sales.md): the order's taker, or the signed-in user on a direct bill

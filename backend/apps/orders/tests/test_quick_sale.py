@@ -5,11 +5,13 @@ One call makes the order (+ kitchen, bill, payment, close). Any error saves noth
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
 
 from django.db import IntegrityError
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
@@ -320,6 +322,36 @@ class QuickSaleBillLaterTests(QuickSaleFixture, TestCase):
         self.assertEqual(job.payload["upi_qr"]["vpa"], "qbbill@okaxis")
         self.assertEqual(job.payload["token_number"], 1)
         self.assertNotIn("copies", job.payload)  # one slip, never ORIGINAL/DUPLICATE copies
+
+    def test_pay_later_bill_is_kept_even_when_its_slip_never_printed(self):
+        """quick-bill.md § Leaving an open bill: the guest walked off with a pay-later bill, so
+        discarding it needs the manager PIN although no print app took the slip."""
+        data = self.sale("bill", client_uuid=str(uuid.uuid4())).data["data"]
+        self.assertIs(data["invoice"]["pay_later"], True)
+        PrintJob.objects.for_tenant(self.tenant).update(
+            queued_at=timezone.now() - timedelta(minutes=5)
+        )  # printer offline: the slip timed out
+        url = f"/api/v1/billing/invoices/{data['invoice']['id']}/discard/"
+        res = self.client_for(self.cashier).post(url, {}, format="json")
+        self.assertEqual(res.status_code, 403, res.content)
+        self.assertEqual(res.data["error"]["code"], "manager_approval_required")
+        inv = Invoice.objects.get(pk=data["invoice"]["id"])
+        self.assertEqual(inv.status, Invoice.Status.OPEN)
+        self.assertIsNone(inv.pre_bill_printed_at)
+        # Discard bill on purpose still works for a manager (or with a manager's PIN).
+        res = self.client_for(self.owner).post(url, {}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["data"]["status"], Invoice.Status.VOID)
+
+    def test_paid_sale_and_ticket_bill_are_not_pay_later(self):
+        from apps.orders.services import create_invoice_from_order
+
+        paid = self.sale("pay").data["data"]["invoice"]
+        self.assertIs(paid["pay_later"], False)
+        held = Order.objects.get(pk=self.sale("hold").data["data"]["order"]["id"])
+        create_invoice_from_order(tenant=self.tenant, order=held)  # the ticket's Print bill / Cash
+        held.refresh_from_db()
+        self.assertFalse(held.invoice.pay_later)
 
     def test_no_pre_bill_when_bill_printing_is_off(self):
         self.set_flags(print_bill_on_close=False)

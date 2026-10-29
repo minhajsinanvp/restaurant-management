@@ -43,6 +43,11 @@ describe("discardsOnLeave", () => {
     expect(discardsOnLeave(bill({ pre_bill_printed_at: "2026-10-29T10:00:00Z" }), 0)).toBe(false);
   });
 
+  it("keeps a counter pay-later bill even when its slip never printed", () => {
+    expect(discardsOnLeave(bill({ pay_later: true }), 0)).toBe(false);
+    expect(discardsOnLeave(bill({ pay_later: false }), 0)).toBe(true);
+  });
+
   it("keeps what a fresh bill would not have", () => {
     expect(discardsOnLeave(bill({ discount_value: "10.00" }), 0)).toBe(false);
     expect(discardsOnLeave(bill({ discount_amount: "27.30" }), 0)).toBe(false);

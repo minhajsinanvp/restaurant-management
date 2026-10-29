@@ -99,6 +99,11 @@ class Invoice(TenantAwareModel):
     pre_bill_total = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True
     )
+    # Made by the counter's Print bill · pay later (quick-bill.md § Leaving an open bill): the
+    # guest walked off with this bill even when the slip never printed, so leaving a ticket
+    # never discards it and Discard bill needs the manager PIN, as for a printed one.
+    # db_default: pre-migration code keeps inserting during a rolling deploy.
+    pay_later = models.BooleanField(default=False, db_default=False)
     notes = models.TextField(blank=True, default="")
     closed_at = models.DateTimeField(null=True, blank=True)
     # Whose sale this is (staff-sales.md): the order's ``taken_by`` when billed from an

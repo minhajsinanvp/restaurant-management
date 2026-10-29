@@ -12,6 +12,7 @@ import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChar
 import { BillSummary } from "@/components/pos/BillSummary";
 import { BillToolSheet } from "@/components/pos/BillToolSheet";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
+import { CashGiven } from "@/components/pos/CashGiven";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
 import { KotPrintStatus } from "@/components/pos/KotPrintStatus";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
@@ -24,6 +25,7 @@ import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMov
 import { TicketLineActions } from "@/components/pos/TicketLineRow";
 import { TicketReceipt } from "@/components/pos/TicketReceipt";
 import { TokenBadge } from "@/components/pos/TokenBadge";
+import { UnpaidBillsMenu } from "@/components/pos/UnpaidBills";
 import { nameWithModifiers } from "@/lib/lineModifiers";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import { addMoney, formatCurrency } from "@/lib/money";
@@ -34,7 +36,14 @@ import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval"
 import { api, ApiError } from "@/lib/pos/api";
 import { isLateBill } from "@/lib/pos/billAge";
 import { reprintBill } from "@/lib/bills";
-import { refreshLiveFloor } from "@/lib/pos/liveFloor";
+import { knownOpenOrder, refreshLiveFloor } from "@/lib/pos/liveFloor";
+import {
+  fetchMenuBundle,
+  isMenuFresh,
+  menuSnapshot,
+  type MenuBundle,
+  type PosShopPrefs,
+} from "@/lib/pos/menuStore";
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
 import { discardsOnLeave, dropsOnLeave } from "@/lib/pos/leaveBill";
@@ -46,7 +55,7 @@ import {
   LINE_DISCOUNT_OFFLINE_MESSAGE,
 } from "@/lib/pos/lineDiscounts";
 import { withLineKitchenNote } from "@/lib/pos/kitchenNotes";
-import { compactPriceText, groupMenuRows, prefersMenuList } from "@/lib/pos/quickBill";
+import { changeDue, compactPriceText, groupMenuRows, prefersMenuList, searchMenu } from "@/lib/pos/quickBill";
 import {
   isParcelOrder,
   PARCEL_NO_BILLING_MESSAGE,
@@ -54,7 +63,7 @@ import {
   previewTicketPacking,
   shopChargesPacking,
 } from "@/lib/pos/packing";
-import { loadCache, saveCache } from "@/lib/pos/offline/cache";
+import { loadCache } from "@/lib/pos/offline/cache";
 import {
   INVOICE_RESOLVED_EVENT,
   type InvoiceResolved,
@@ -73,6 +82,8 @@ import {
   TABLE_MOVES_OFFLINE_MESSAGE,
 } from "@/lib/pos/tableMoves";
 import { usePosShopShape } from "@/lib/pos/printGate";
+import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
+import { useUnpaidBills } from "@/lib/pos/unpaidBills";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isManagerRole } from "@/lib/roles";
 import { waiterLabel } from "@/lib/staffRef";
@@ -127,9 +138,13 @@ export default function TicketPage() {
   const orderId = params.orderId;
 
   const [order, setOrder] = useState<Order | null>(null);
-  const [menu, setMenu] = useState<MenuItem[]>([]);
-  const [categories, setCategories] = useState<CatalogCategory[]>([]);
-  const [menuCategory, setMenuCategory] = useState<string>("all");
+  // A switch from Counter or another ticket starts with the menu it already had
+  // (quick-bill.md § Switching screens); the server's answer replaces it.
+  const [menu, setMenu] = useState<MenuItem[]>(() => menuSnapshot()?.items ?? []);
+  const [categories, setCategories] = useState<CatalogCategory[]>(() => menuSnapshot()?.categories ?? []);
+  const [menuCategory, setMenuCategory] = useState<string>(openingCategory);
+  /** The cashier picked a chip: the first top-sellers load no longer switches to it. */
+  const categoryPicked = useRef(false);
   const [menuQuery, setMenuQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -155,7 +170,7 @@ export default function TicketPage() {
   /** Line whose Discount / NC sheet is open (line-discounts.md); online only. */
   const [discountLineId, setDiscountLineId] = useState<string | null>(null);
   /** Kitchen-note presets (kitchen-notes.md); null = older API / never fetched → no notes UI. */
-  const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(null);
+  const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(() => menuSnapshot()?.notes ?? null);
   /** Pending line whose kitchen-note sheet is open (queued offline like qty changes). */
   const [noteLineId, setNoteLineId] = useState<string | null>(null);
   /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
@@ -170,13 +185,19 @@ export default function TicketPage() {
   const [discReason, setDiscReason] = useState("");
   const [scType, setScType] = useState<PricingType>("none");
   const [scValue, setScValue] = useState("");
-  const [waitersCanBill, setWaitersCanBill] = useState(true);
+  const [waitersCanBill, setWaitersCanBill] = useState(() => menuSnapshot()?.prefs?.waiters_can_bill !== false);
   /** Shop charges packing on parcel orders (packing-charge.md) → Parcel chip + preview. */
-  const [packingOn, setPackingOn] = useState(false);
+  const [packingOn, setPackingOn] = useState(() => {
+    const prefs = menuSnapshot()?.prefs;
+    return prefs ? shopChargesPacking(prefs) : false;
+  });
   /** Prices already include GST → the slip says "GST (included)". */
-  const [pricesIncludeTax, setPricesIncludeTax] = useState(false);
+  const [pricesIncludeTax, setPricesIncludeTax] = useState(() => !!menuSnapshot()?.prefs?.prices_include_tax);
   /** Shop name at the top of the slip (`/tenant/settings/` name; else the shop code). */
-  const [shopTitle, setShopTitle] = useState<string | null>(null);
+  const [shopTitle, setShopTitle] = useState<string | null>(() => menuSnapshot()?.prefs?.name || null);
+  /** "Cash given…" helper under the bill (display only, as on Counter): the note the guest gave. */
+  const [showGiven, setShowGiven] = useState(false);
+  const [given, setGiven] = useState("");
   /** Table bill panel (quick-bill.md § Table bill panel): the line whose controls are open. */
   const [expandedLineId, setExpandedLineId] = useState<string | null>(null);
   /** More → Bill some items: tick boxes on the billable lines, then Bill selected. */
@@ -223,41 +244,47 @@ export default function TicketPage() {
 
   const load = useCallback(async () => {
     if (!orderId) return;
-    try {
-      const [o, items, cats, prefs, notes] = await Promise.all([
-        api<Order>(`/orders/${orderId}/`),
-        api<MenuItem[]>("/catalog/items/"),
-        api<CatalogCategory[]>("/catalog/categories/").catch(
-          () => [] as CatalogCategory[],
-        ),
-        // Shop prefs (any staff may read): waiters_can_bill + packing_charge_enabled.
-        // A hiccup keeps what we had (first load: waiters may bill, no packing).
-        api<{ waiters_can_bill?: boolean; packing_charge_enabled?: boolean; prices_include_tax?: boolean; name?: string }>(
-          "/tenant/settings/",
-        ).catch(() => null),
-        // Older API (404) or a hiccup → fall back to the cached presets below.
-        api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
-      ]);
+    // What the bill strip's last poll knows about this order lets its bill (or, with none, the
+    // bill preview) load alongside the order instead of after it (quick-bill.md § Switching
+    // screens). A guess that turns out wrong is just asked again below.
+    const known = knownOpenOrder(orderId);
+    const billAhead = known?.invoice
+      ? api<Invoice>(`/billing/invoices/${known.invoice}/`).catch(() => null)
+      : null;
+    const previewAhead =
+      known && !known.invoice && isOnline() ? fetchBillPreview(orderId).catch(() => undefined) : null;
+    function applyBundle(bundle: MenuBundle) {
+      // Shop prefs (any staff may read): waiters_can_bill + packing_charge_enabled.
+      // A hiccup keeps what we had (first load: waiters may bill, no packing).
+      const prefs: PosShopPrefs | null = bundle.prefs;
       if (prefs) {
         setWaitersCanBill(prefs.waiters_can_bill !== false);
         setPackingOn(shopChargesPacking(prefs));
         setPricesIncludeTax(!!prefs.prices_include_tax);
         setShopTitle(prefs.name || null);
       }
+      setMenu(bundle.items);
+      setCategories(bundle.categories);
+      setKitchenNotes(bundle.notes);
+    }
+    // The menu a switch already has is used as it is; only a first load waits for the server's.
+    const kept = menuSnapshot();
+    try {
+      const [o, bundle] = await Promise.all([api<Order>(`/orders/${orderId}/`), kept ?? fetchMenuBundle()]);
+      applyBundle(bundle);
       setOrder(o);
-      setMenu(items.filter((i) => i));
-      setCategories(
-        [...cats].sort(
-          (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
-        ),
-      );
       const unbilled = o.lines.filter(
         (l) => l.status !== "void" && !lineHasInvoice(l),
       );
       // Do not auto-check all lines — staff picks seat/items on purpose
       setSelectedIds(new Set());
+      if (!o.invoice && previewAhead) {
+        const data = await previewAhead;
+        if (data !== undefined) setPreview({ key: billPreviewKey(o.lines, isParcelOrder(o)), data });
+      }
       if (o.invoice) {
-        const inv = await api<Invoice>(`/billing/invoices/${o.invoice}/`);
+        const ahead = billAhead ? await billAhead : null;
+        const inv = ahead?.id === o.invoice ? ahead : await api<Invoice>(`/billing/invoices/${o.invoice}/`);
         if (inv.status === "open") {
           setInvoice(inv);
           setPayAmount(inv.amount_due ?? inv.total);
@@ -281,11 +308,13 @@ export default function TicketPage() {
         setInvoice(null);
         setPayAmount("");
       }
-      const cached = await loadCache();
-      const presets = Array.isArray(notes) ? notes : undefined;
-      await saveCache(items, cached?.floor || [], presets);
-      setKitchenNotes(presets ?? cached?.kitchen_notes ?? null);
       setError(null);
+      // An aged kept menu is asked again once the ticket is up, so it never slows the order.
+      if (kept && !isMenuFresh(kept)) {
+        void fetchMenuBundle()
+          .then(applyBundle)
+          .catch(() => undefined);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/pos/login");
@@ -293,7 +322,7 @@ export default function TicketPage() {
       }
       const cached = await loadCache();
       if (cached?.menu_items?.length) {
-        setMenu(cached.menu_items);
+        setMenu((prev) => (prev.length ? prev : cached.menu_items));
         setKitchenNotes((prev) => prev ?? cached.kitchen_notes);
         setError("Offline — menu from cache; ticket needs reconnect to refresh");
         return;
@@ -441,6 +470,11 @@ export default function TicketPage() {
     else setSelectMode(false);
   }, [invoiceOpen]);
 
+  useEffect(() => {
+    setGiven("");
+    setShowGiven(false);
+  }, [orderId]);
+
   // A note is a pop-up: it fades after a few seconds (errors stay until closed).
   useEffect(() => {
     if (!note) return;
@@ -469,6 +503,8 @@ export default function TicketPage() {
     unbilledLines.length > 0 &&
     roleCanBill;
   const canPay = !!invoice && invoiceOpen && !cancelled && !merged && roleCanBill;
+  /** Top bar's Unpaid button, as on Counter (quick-bill.md § Unpaid bills); a pick pays it there. */
+  const { bills: unpaidBills, now: unpaidNow } = useUnpaidBills(session.ready && !!session.token && roleCanBill);
   const canCancel =
     !!order &&
     !closed &&
@@ -1617,16 +1653,28 @@ export default function TicketPage() {
   /** Rows instead of photo tiles when most dishes have no photo, as on Quick bill. */
   const listLook = useMemo(() => prefersMenuList(menu), [menu]);
 
+  /** Top sellers chip, as on Counter (quick-bill.md § Short codes and top sellers). */
+  const { topItems, topRank, showTopChip } = useTopSellers(menu, session.ready && !!session.token);
+
+  // Open on Top sellers once they're known, unless the cashier already picked a chip.
+  useEffect(() => {
+    if (showTopChip && !categoryPicked.current) setMenuCategory(TOP_SELLERS);
+    if (!showTopChip && menuCategory === TOP_SELLERS) setMenuCategory("all");
+  }, [showTopChip, menuCategory]);
+
+  function pickCategory(next: string) {
+    categoryPicked.current = true;
+    setMenuCategory(next);
+  }
+
+  // Search looks through the whole menu (short code, first letters, word, name) as on Counter;
+  // without it, the chip.
   const filteredMenu = useMemo(() => {
-    const q = menuQuery.trim().toLowerCase();
-    return menu.filter((item) => {
-      if (menuCategory !== "all" && item.category_name !== menuCategory) {
-        return false;
-      }
-      if (q && !item.name.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [menu, menuCategory, menuQuery]);
+    if (menuQuery.trim()) return searchMenu(menu, menuQuery, topRank);
+    if (menuCategory === TOP_SELLERS) return topItems;
+    if (menuCategory === "all") return menu;
+    return menu.filter((item) => item.category_name === menuCategory);
+  }, [menu, menuCategory, menuQuery, topItems, topRank]);
 
   const sendLabel =
     order?.status === "open" || !order
@@ -1704,6 +1752,13 @@ export default function TicketPage() {
   const paidMethods = paidBill
     ? Array.from(new Set((paidBill.payments || []).map((p) => p.method.toUpperCase()))).join(" + ")
     : "";
+  /** What Cash takes now (the open bill's due, else the preview's total), for "Cash given…". */
+  const cashTotal = invoiceOpen && invoice ? String(invoice.amount_due ?? invoice.total) : shownPreview ? shownPreview.total : "";
+  /** "Return ₹X" on the paid bill when it was paid in cash and the note was typed. */
+  const givenChange =
+    paidBill && given && (paidBill.payments || []).some((p) => p.method === "cash")
+      ? changeDue(String(paidBill.total), given)
+      : null;
   const slipStamp = paidBill
     ? { title: "Paid", sub: paidMethods || money(paidBill.total), tone: "paid" as const }
     : invoiceOpen && invoice?.pre_bill_printed_at
@@ -1827,7 +1882,16 @@ export default function TicketPage() {
           onHelp={() => setHelpOpen(true)}
           onNote={setNote}
           onError={setError}
-        />
+        >
+          <UnpaidBillsMenu
+            bills={unpaidBills}
+            now={unpaidNow}
+            disabled={busy}
+            money={(v, cur) => formatCurrency(v, cur || currency)}
+            leaves
+            onPick={(b) => router.push(`/pos/counter?settle=${encodeURIComponent(b.id)}`)}
+          />
+        </PosTopBar>
         <BillStrip active={orderId} onError={setError} onNote={setNote} />
       </div>
       <main className="main main--ticket">
@@ -1907,12 +1971,23 @@ export default function TicketPage() {
             </div>
             {/* Quick bill's chips, tiles and list: switching Counter ↔ a table keeps the menu in place. */}
             <div className="quick-cats" role="group" aria-label="Menu categories">
+              {showTopChip ? (
+                <button
+                  type="button"
+                  className={`quick-cat quick-cat--top${menuCategory === TOP_SELLERS ? " is-active" : ""}`}
+                  aria-pressed={menuCategory === TOP_SELLERS}
+                  disabled={busy || !canAdd}
+                  onClick={() => pickCategory(TOP_SELLERS)}
+                >
+                  ★ Top sellers
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`quick-cat${menuCategory === "all" ? " is-active" : ""}`}
                 aria-pressed={menuCategory === "all"}
                 disabled={busy || !canAdd}
-                onClick={() => setMenuCategory("all")}
+                onClick={() => pickCategory("all")}
               >
                 All
               </button>
@@ -1923,7 +1998,7 @@ export default function TicketPage() {
                   className={`quick-cat${menuCategory === name ? " is-active" : ""}`}
                   aria-pressed={menuCategory === name}
                   disabled={busy || !canAdd}
-                  onClick={() => setMenuCategory(name)}
+                  onClick={() => pickCategory(name)}
                 >
                   {name}
                 </button>
@@ -2141,6 +2216,10 @@ export default function TicketPage() {
                 </button>
               ) : null}
 
+              {showGiven && !paidBill && roleCanBill && cashTotal ? (
+                <CashGiven total={cashTotal} value={given} disabled={busy} money={money} onChange={setGiven} />
+              ) : null}
+
               {paidBill ? (
                 <div className="tb-paid" role="status">
                   <span className="tb-paid__mark" aria-hidden="true">
@@ -2151,6 +2230,7 @@ export default function TicketPage() {
                     <small>
                       Bill {displayBillNumber(paidBill.number)}
                       {paidMethods ? ` · ${paidMethods}` : ""}
+                      {givenChange ? ` · Return ${money(givenChange)}` : ""}
                     </small>
                   </span>
                   {roleCanBill ? (
@@ -2254,6 +2334,15 @@ export default function TicketPage() {
                       title="Part cash, the rest on UPI or card (F7)"
                     >
                       Split pay
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost${showGiven ? " is-active" : ""}`}
+                      aria-expanded={showGiven}
+                      disabled={!canTapPay}
+                      onClick={() => setShowGiven((v) => !v)}
+                    >
+                      Cash given…
                     </button>
                     <button
                       type="button"
