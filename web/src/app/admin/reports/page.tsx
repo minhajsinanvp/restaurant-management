@@ -136,12 +136,14 @@ export default function ReportsPage() {
   const stockOn = shop.has("inventory.stock");
   const shiftsOn = shop.has("staff.shifts");
   const tablesOn = shop.has("tables.floor");
+  // Service speed measures tables and the kitchen screen: a shop with neither has nothing in it.
+  const speedOn = tablesOn || shop.has("orders.kds");
   const [report, setReport] = useState<DayReport | null>(null);
   const [branches, setBranches] = useState<BranchOpt[]>([]);
   const [branchFilter, setBranchFilter] = useState("all");
   /** Sales report or profit per item (reporting.md § UI). */
   const [pickedTab, setTab] = useState<"sales" | "profit" | "speed">("sales");
-  const tab = pickedTab === "profit" && !stockOn ? "sales" : pickedTab;
+  const tab = (pickedTab === "profit" && !stockOn) || (pickedTab === "speed" && !speedOn) ? "sales" : pickedTab;
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -295,7 +297,8 @@ export default function ReportsPage() {
         {error ? <div className="error">{error}</div> : null}
       </section>
 
-      {report ? (
+      {/* Sales alone needs no tab bar (no Stock, no Tables, no Kitchen screen). */}
+      {report && (stockOn || speedOn) ? (
         <AdminTabs
           className="report-tabs"
           label="Report"
@@ -304,7 +307,7 @@ export default function ReportsPage() {
           tabs={[
             { id: "sales", label: "Sales" },
             ...(stockOn ? [{ id: "profit" as const, label: "Profit per item" }] : []),
-            { id: "speed", label: "Service speed" },
+            ...(speedOn ? [{ id: "speed" as const, label: "Service speed" }] : []),
           ]}
         />
       ) : null}

@@ -133,6 +133,10 @@ normal). A ticket (one send on the card, or the whole card) is:
   `by_hour`), by-hour bars, length buckets, longest 5 (tap → the bill); Kitchen time tiles (usual,
   on time %, slowest hour, sends + left out), slow dishes table, by-hour bars. `kitchen.available`
   false → "Needs the kitchen screen". Kitchen numbers start on release day (note on the tab).
+  The tab shows only when the shop has **Tables** (`tables.floor`) or the **Kitchen screen**
+  (`orders.kds`) on (2026-10-29): with neither (counter / takeaway only) both halves are empty, so
+  the Reports page keeps just Sales (and Profit per item); Sales alone shows no tab bar. The API
+  itself is unchanged.
 - ~~**Menu**: Cooking time switch per item, Normal minutes in the drawer, Cook times sheet~~ —
   removed from shop Admin on 2026-10-29 (user: "cook time … in the superadmin only"); see below.
 
