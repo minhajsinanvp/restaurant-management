@@ -448,7 +448,7 @@ Removing an item: **− Remove items** (§ Remove items from a printed bill). An
 bill there — a manager PIN when it was printed, unless the shop unticked it (manager-approval.md)
 — fix the items, bill and print again). Leaving the ticket with a printed bill keeps it open.
 
-**POS.** **+ Add items** on the printed-bill panel and in the Unpaid bills pay sheet.
+**POS (until 2026-10-30; now § Edit items on a printed bill).** **+ Add items** on the printed-bill panel and in the Unpaid bills pay sheet.
 - Add mode: an "Adding to Token N" band with **Cancel** (Esc). The slip shows the bill's lines
   (`GET /billing/invoices/<id>/`, read-only, dimmed) and below them the new items (− qty +), with
   the new total worked out on the device. Menu taps add to the new items.
@@ -628,8 +628,8 @@ One transaction (any error saves nothing, a 403 included):
    name, quantity_before, quantity_removed, was_status }], removed_value, total_before,
    total_after, approved_by }`.
 
-**POS.** **− Remove items** next to **+ Add items** on the printed-bill panel and in the
-Unpaid bills pay sheet → `RemoveItemsSheet`:
+**POS (until 2026-10-30; now § Edit items on a printed bill).** **− Remove items** next to
+**+ Add items** on the printed-bill panel and in the Unpaid bills pay sheet → `RemoveItemsSheet`:
 - Loads the bill (`GET /billing/invoices/<id>/`). Each row: name, options, − qty + (new
   quantity, 0 … what is on the bill) and a trash button (all of it). A changed row shows
   "−1" in red; a row at 0 is struck through. Taking off every row is blocked with the
@@ -641,6 +641,57 @@ Unpaid bills pay sheet → `RemoveItemsSheet`:
 - Done → the printed-bill panel shows the updated bill ("Updated" stamp when not printed);
   pay from there as usual. 409 → the sheet closes and Unpaid bills refresh.
 - Online only (it changes a bill on the server); offline → "Needs a connection".
+
+## Edit items on a printed bill (2026-10-30)
+
+Asked 2026-10-30: one **Edit items** button instead of **+ Add items** and **− Remove items**,
+one screen that adds and takes off (a whole item too), and the manager PIN typed on that
+screen. The two endpoints above stay (older POS builds); the POS now sends everything through
+one call, so a bill is never half changed.
+
+```
+POST /api/v1/orders/<order_id>/quick-edit/
+  perms: Cap.ORDERS_WRITE + billing rights (billing_permissions → 403 bill_forbidden)
+         + Approval.REMOVE_BILL_ITEMS when `remove` has rows (non-managers, shop PIN switch on)
+  headers: Idempotency-Key (one per attempt; a replay returns the stored response)
+           X-Manager-Approval (token bound to the bill + removed item value, as quick-remove)
+  body: {
+    add?: [ … ]                # 0–100 rows, same shape and checks as quick-sale `lines`
+    remove?: [ { invoice_line_id: UUID, quantity: decimal } ]   # 0–100, as quick-remove
+    reason?: string            # 3–255 after trimming; required when `remove` has rows
+    print_pre_bill?: bool = true
+  }
+  At least one row in `add` or `remove`, else 400 validation_error "Add or take off at least
+  one item." A missing / short reason with `remove` rows → 400 validation_error `details.reason`.
+  → 200 { order: Order, invoice: Invoice }   # the same open bill, recalculated
+  errors: everything quick-add and quick-remove return (same codes, same messages).
+```
+
+One transaction (any error saves nothing, a 403 included):
+1. `add` rows → exactly quick-add steps 1–4 (ADD-ON KOT for the new rows, on the same bill).
+2. `remove` rows → exactly quick-remove steps 1–5 (CANCEL KOT for fired rows, approval
+   checked last). New rows count as staying: swapping every old item for new ones is allowed;
+   `bill_would_be_empty` only when nothing would stay.
+3. `print_pre_bill` → **one** updated pre-bill with the final total.
+4. Audit: `invoice.add_items` and/or `invoice.remove_items` with their usual payloads (the
+   add row's `total_after` is the total before the removals).
+
+**POS** (`/pos/counter`, replaces the two buttons and `RemoveItemsSheet`):
+- **Edit items** on the printed-bill panel and in the Unpaid bills pay sheet → edit mode:
+  an "Editing Token N" band (Cancel / Esc, Fix on ticket), menu taps add new rows.
+- The slip lists the bill's rows, each with − qty + (0 … what is on the bill) and a bin
+  (all of it; ↺ puts it back). A lowered row shows "−1", a removed one is struck through.
+  New rows follow under "+ New items" with − qty + as before.
+- When something comes off: **Reason** chips (`VOID_REASONS`) + text, and — for a cashier
+  or waiter when the shop's PIN switch is on — a **Manager PIN** box (4–6 digits, hidden).
+  Taking off every row with nothing new → the "cancel the whole bill on the ticket" note.
+- Tiles: **Print bill** (updated · F4) → `quick-edit` with `print_pre_bill: true`.
+  **Cash** / **UPI** / Card / Split → `quick-edit` with `print_pre_bill: false`, then settle
+  with the returned `amount_due`. **Save only** → `quick-edit`, nothing prints.
+- The PIN is checked first (`POST /auth/manager-approval/`); a wrong PIN clears the box with
+  "Wrong PIN. Try again." and nothing is saved.
+- Online only; 409 `bill_not_open` / `split_bill` / `bill_changed` → edit mode closes and
+  Unpaid bills refresh.
 
 ## Open orders screen (2026-10-25)
 

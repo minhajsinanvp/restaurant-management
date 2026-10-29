@@ -146,11 +146,11 @@ membership and the role check, so a wrong role still gets `role_forbidden`.
 | Module | Gated (403 `feature_disabled`) |
 |---|---|
 | `catalog.menu` | `/catalog/*` |
-| `billing.pos` | `/orders/` (list, create), `quick-sale/`, `open/`, `totals/`, `<id>/` and its lines, send-kitchen, cancel, bill, parcel, quick-add / quick-remove, checkout, bill-preview, line void / note / discount / quantity; `POST /billing/invoices/`, `invoices/unpaid/`, `invoices/<id>/` (detail, lines, payments, close, settle, discard, pricing, receipt, receipt/print, print, buyer, no-charge, reprint); `/sync/transactions/`; `/reporting/staff/me/` |
+| `billing.pos` | `/orders/` (list, create), `quick-sale/`, `open/`, `totals/`, `<id>/` and its lines, send-kitchen, cancel, bill, parcel, quick-add / quick-remove / quick-edit, checkout, bill-preview, line void / note / discount / quantity; `POST /billing/invoices/`, `invoices/unpaid/`, `invoices/<id>/` (detail, lines, payments, close, settle, discard, pricing, receipt, receipt/print, print, buyer, no-charge, reprint); `/sync/transactions/`; `/reporting/staff/me/` |
 | `billing.bills` | `GET /billing/invoices/` (bill history), `invoices/<id>/credit-notes/`, `/billing/credit-notes/*` |
 | `reports.sales` | `/reporting/day/` outside the dashboard window, `/reporting/staff/`, `/reporting/service-speed/`, `/reporting/item-profit/` (also needs `inventory.stock`) |
 | `core.staff` | `POST /staff/`, `/staff/<id>/active/`, `/staff/<id>/password/`, `/staff/<id>/devices/*`; `waiters_can_bill` in `PATCH /tenant/settings/` |
-| `settings.shop_profile` | `PATCH /tenant/settings/` with any of: legal profile fields, `bill_footer`, `upi_*`, `tokens_enabled`, `token_max`, `packing_charge_enabled`, `prices_include_tax`, `manager_pin_required`, `manager_pin_skip`, `public_page` |
+| `settings.shop_profile` | `PATCH /tenant/settings/` with any of: legal profile fields, `bill_footer`, `upi_*`, `tokens_enabled`, `token_max`, `packing_charge_enabled`, `prices_include_tax`, `public_page` (`manager_pin_required` / `manager_pin_skip` are superadmin-only since 2026-10-30: 403 `managed_by_support` before any switch check) |
 | `settings.tax` | `POST /tax-profiles/`, `PATCH /tax-profiles/<id>/`, `POST /tax-profiles/<id>/default/` |
 | `tables.floor` | `/tables/` (list, create), `/tables/<id>/`, `/tables/<id>/status/`, `/tables/floor/`; `/orders/<id>/move-table/`, `merge/`, `move-lines/`, `/orders/lines/<id>/seat/`; `POST /orders/` with `table_id` (in `create_order`) |
 | `tables.reservations` | `/tables/reservations/`, `/tables/reservations/<id>/status/` |

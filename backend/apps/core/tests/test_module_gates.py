@@ -376,7 +376,6 @@ class SettingsPatchGateTests(_Shop, TestCase):
             {"tokens_enabled": True},
             {"packing_charge_enabled": True},
             {"prices_include_tax": True},
-            {"manager_pin_required": True},
             {"upi_vpa": "shop@upi"},
             {"public_page": {"tagline": "Hi"}},
         ):
@@ -413,6 +412,18 @@ class SettingsPatchGateTests(_Shop, TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.paid_bill_print, "on_request")
+
+    def test_manager_pin_is_superadmin_only_with_shop_profile_on_or_off(self):
+        # manager-approval.md § Shop setting (2026-10-30): refused before any switch check.
+        for keys in (EVERYTHING, _off("settings.shop_profile")):
+            self.features(keys)
+            for body in ({"manager_pin_required": False}, {"manager_pin_skip": ["reprint"]}):
+                with self.subTest(keys=len(keys), body=body):
+                    res = self.patch(body)
+                    self.assertEqual(res.status_code, 403, res.content)
+                    self.assertEqual(res.data["error"]["code"], "managed_by_support")
+        self.tenant.refresh_from_db()
+        self.assertTrue(self.tenant.manager_pin_required)
 
     def test_mixed_body_refused_whole_nothing_saved(self):
         self.features(_off("core.staff"))

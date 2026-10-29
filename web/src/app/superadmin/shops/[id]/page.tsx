@@ -7,6 +7,7 @@ import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
 import { OpsCookTimes } from "@/components/admin/OpsCookTimes";
+import { OpsManagerPin } from "@/components/admin/OpsManagerPin";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
@@ -92,7 +93,7 @@ function CredRow({
   );
 }
 
-type ShopViewTab = "details" | "modules" | "printers" | "cook-times";
+type ShopViewTab = "details" | "modules" | "printers" | "cook-times" | "manager-pin";
 
 /** Save summary of the Modules tab: the draft, its trial days and the server preview. */
 type ModuleSave = {
@@ -114,7 +115,7 @@ type FeaturesSaved = {
   describe?: OpsShop["describe"];
 };
 
-const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers", "cook-times"];
+const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers", "cook-times", "manager-pin"];
 
 export default function OpsShopDetailPage() {
   const params = useParams<{ id: string }>();
@@ -751,6 +752,7 @@ export default function OpsShopDetailPage() {
           { id: "modules", label: "Modules" },
           { id: "printers", label: "Printers" },
           { id: "cook-times", label: "Cook times" },
+          { id: "manager-pin", label: "Manager PIN" },
         ]}
       />
 
@@ -1004,6 +1006,8 @@ export default function OpsShopDetailPage() {
         <OpsShopPrinters shop={shop} busy={busy} onTurnOnPrinters={() => void turnOnPrinters()} />
       ) : viewTab === "cook-times" ? (
         <OpsCookTimes shopId={shop.id} />
+      ) : viewTab === "manager-pin" ? (
+        <OpsManagerPin shopId={shop.id} />
       ) : (
         <section className="panel">
           <div className="admin-panel-head">

@@ -7,29 +7,37 @@ Code: `backend/apps/core/approvals.py`.
 ## Actions (`Approval.*`)
 `void_line` · `cancel_order` · `discount` · `service_charge_remove` · `discard_invoice` · `refund` · `reprint` · `no_charge` · `price_override` · `cash_variance` · `open_drawer` · `remove_bill_items`
 
-## Shop setting: when the PIN is asked (2026-10-25)
+## Shop setting: when the PIN is asked (2026-10-25; superadmin only since 2026-10-30)
 
-Admin → Shop profile → **Manager PIN**. Two settings on the shop (`PATCH /tenant/settings/`,
-owner/manager, audited `tenant.settings.update`):
+One switch on the shop, **set by the superadmin** (Superadmin → shop → **Manager PIN** tab):
 
 ```
-manager_pin_required: bool = true   # false: no action ever asks for a PIN
-manager_pin_skip: string[] = []     # actions that don't ask (each one of the list below)
+manager_pin_required: bool = true   # false: no action ever asks for a PIN; true: every action asks
 ```
 
-- `GET /tenant/settings/` returns both, plus `options.manager_pin_actions: [{ value, label,
-  help }]` — the actions a shop can switch: `remove_bill_items` · `discard_invoice` ·
-  `service_charge_remove` · `void_line` · `cancel_order` · `discount` · `no_charge` · `refund` ·
-  `reprint` · `open_drawer` · `cash_variance` (`Approval.CONFIGURABLE`, in this order).
-  `discard_invoice` and `service_charge_remove` joined on 2026-10-25, so they ask in every shop
-  until it unticks them.
-- `PATCH`: `manager_pin_skip` must be a list of those values (400 `validation_error`
-  `details.manager_pin_skip` otherwise); stored de-duplicated in that order.
-- The skip list is kept while the switch is off, so turning it back on restores the choices.
-  A new action added later asks for the PIN until a shop skips it.
+```
+GET|PATCH /api/v1/ops/tenants/<tenant_id>/manager-pin/      IsPlatformSuperuser
+  PATCH body: { manager_pin_required: bool }   # anything else → 400 validation_error
+                                               #   details.manager_pin_required
+  → 200 { manager_pin_required: bool,
+          managers_with_pin: int }   # active owners/managers of the shop with a PIN set:
+                                     # 0 with the switch on = nobody can approve a cashier
+  audit: tenant.settings.update on the shop (actor = the superadmin) when the value changes,
+         payload { before: { manager_pin_required }, after: {…}, changed: ["manager_pin_required"] }
+```
+
+- `GET /tenant/settings/` still returns `manager_pin_required` (the POS reads it to show the PIN
+  box); `manager_pin_skip` and `options.manager_pin_actions` are gone.
+- Shop `PATCH /tenant/settings/` with `manager_pin_required` or `manager_pin_skip` → 403
+  `managed_by_support` "Manager PIN is set by MeelMate support." (nothing saved), like
+  `paid_bill_print`.
+- **No per-action list any more** (user, 2026-10-30: "only the main switch"). Switch on = every
+  protected action asks a non-manager for a PIN. `Tenant.manager_pin_skip` stays in the
+  database but is ignored; a shop that had unticked actions (2026-10-25 … 2026-10-29) is asked
+  again for those.
 - `consume_manager_approval(request, action)` returns the acting user (no token needed) when
-  the shop doesn't ask for `action`: `Approval.pin_required(tenant, action)` is false. The
-  audit rows still name the acting staff (`approved_by` = themselves), like a manager acting.
+  the switch is off: `Approval.pin_required(tenant, action)` is false. The audit rows still
+  name the acting staff (`approved_by` = themselves), like a manager acting.
 - Unchanged: owners/managers never need a PIN; every protected action keeps its reason and
   audit row; the PIN endpoint still issues tokens.
 
@@ -77,7 +85,7 @@ record_audit(action="invoice.refund", actor=request.user, payload={"approved_by"
 |---|---|---|---|
 | `void_line` | `POST /orders/lines/<id>/void/` `{reason}` | Line already fired to kitchen (status ≠ `pending`). Voiding a pending line needs no PIN. | `object_id` = line id |
 | `void_line` | `POST /orders/lines/<id>/quantity/` `{quantity, reason}` | **Lowering** qty on a fired line (= partial void). Needs `reason` ≥ 3 chars (400 otherwise). Increases and pending-line changes are free. Audited `order.line.quantity_decrease` {before_quantity, after_quantity, voided_quantity, reason, approved_by}. | `object_id` = line id |
-| `remove_bill_items` | `POST /orders/<id>/quick-remove/` (quick-bill.md § Remove items from a printed bill) | Always (non-managers) — items taken off an open bill; reason required. Checked last, so a 403 rolls back. | `object_type` "Invoice", `object_id` = invoice id, `amount` = removed item value Σ round2(qty × unit_price) |
+| `remove_bill_items` | `POST /orders/<id>/quick-edit/` when `remove` has rows (quick-bill.md § Edit items on a printed bill; the Counter's PIN box) · `POST /orders/<id>/quick-remove/` (older POS) | Always (non-managers) — items taken off an open bill; reason required. Checked last, so a 403 rolls back. | `object_type` "Invoice", `object_id` = invoice id, `amount` = removed item value Σ round2(qty × unit_price) |
 | `cancel_order` | `POST /orders/<id>/cancel/` `{reason}` (reason required, ≥3 chars) | Order has any fired, non-void line | `object_id` = order id |
 | `discount` | `POST /billing/invoices/<id>/pricing/` | Discount turned on, type switched, or `discount_value` raised (configured value — see discounts.md). Requires `discount_reason`, else 400. Removing/reducing, reason-only and service-charge changes need no PIN. Rolls back when approval is missing. | `object_id` = invoice id, `amount` = new `discount_value`, `amount_unit` = `percent` / `money` |
 | `discount` | `POST /orders/quick-sale/` with `discount` (quick-bill.md § Discount and split pay) | Always when a discount is sent; reason required. Checked after the total check, so a 409 leaves the token unused. | `object_type` "QuickSale", `object_id` = the sale's `client_uuid`, `amount` = `discount.value`, `amount_unit` |
@@ -102,7 +110,13 @@ and a real print goes through `POST …/reprint/` (`Approval.REPRINT` bound to t
   - The 403 carries `error.details.action` (the action the server needs, set by `consume_manager_approval`). When it is not the action the call site asked for (a pricing save that lowers the service charge but adds no discount → `service_charge_remove`), the keypad asks for that action bound to the same object, without the amount (`lib/approvalBinding.ts#approvalForRetry`).
   - Call sites: ticket page (void, quantity decrease, cancel, discount / service charge, discard of a printed bill), `components/pos/LineDiscountSheet.tsx` (item discount → `discount`, NC → `no_charge`, bound to the order line), `components/pos/BillNoChargeButton.tsx` (whole-bill NC → `no_charge`, bound to the invoice), `components/bills/BillHistory.tsx` (reprint), `components/bills/RefundSheet.tsx` (refund; amount = remaining for full, typed amount, or item estimate ceil + ₹1 capped at remaining), receipt page (Print: original → `POST …/receipt/print/`; duplicate → `/reprint/`), day close (`cash_variance`, object = cash session).
   - `isApprovalCancelled(err)` is true when the user closed the keypad.
+  - **PIN typed on the screen** (2026-10-30, Counter → **Edit items**): no keypad popup. The
+    screen has a "Manager PIN" box; on save it calls `requestManagerApproval(action, pin, "pos",
+    binding)` itself, then sends the call with the token. `withManagerApproval` still wraps
+    the call, so a server that asks anyway (the switch changed meanwhile) opens the keypad.
   - Works for POS and Admin (client picked from the URL, or `opts.client`).
 - Quantity "−" on a fired line opens a reason sheet (`VOID_REASONS`) then the PIN pad; it is online-only (the offline outbox cannot carry an approval).
 - Set PIN: Account page (`/admin/account`, `/pos/account`) → `components/ManagerPinSettings.tsx`. The Staff page shows "PIN set" for owners/managers.
+- Shop switch: Superadmin → shop → **Manager PIN** tab (`components/admin/OpsManagerPin.tsx`).
+  Shop Admin has no Manager PIN panel since 2026-10-30.
 - Preset reasons: `components/pos/ReasonSheet.tsx` (`VOID_REASONS`, `CANCEL_REASONS`, `DISCOUNT_REASONS`, `CASH_REASONS`). The discount panel shows `DISCOUNT_REASONS` as chips + free text.

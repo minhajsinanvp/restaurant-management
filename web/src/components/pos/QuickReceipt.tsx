@@ -7,7 +7,8 @@ import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
  * Quick bill panel drawn as the slip (quick-bill.md "Bill panel = receipt preview"): shop
  * name, token / order type / time, rows, subtotal + discount (when there is one), packing, GST, TOTAL. Paper width is the printer's
  * (set by support on the print app), so the preview just fills the panel. Editable rows carry − qty +;
- * a printed bill is dimmed under a PRINTED · NOT PAID stamp.
+ * a printed bill is dimmed under a PRINTED · NOT PAID stamp. Edit items: the bill's own rows get
+ * − qty + and a bin (`fixedEdit`), new rows follow under "+ New items".
  */
 export function QuickReceipt({
   shopName,
@@ -23,6 +24,7 @@ export function QuickReceipt({
   printed = false,
   stamp = "Printed",
   fixedLines = [],
+  fixedEdit,
   busy = false,
   onQty,
   emptyText,
@@ -42,8 +44,15 @@ export function QuickReceipt({
   printed?: boolean;
   /** Stamp headline over a printed slip ("Printed"; "Bill" when the update was not printed). */
   stamp?: string;
-  /** Add items mode: rows already on the bill, shown read-only above the new ones. */
+  /** Edit items mode: rows already on the bill, above the new ones (read-only without `fixedEdit`). */
   fixedLines?: readonly QuickCartLine[];
+  /** Edit items: what stays of each bill row (`line.key` → qty; missing = all) and its controls. */
+  fixedEdit?: {
+    kept: Readonly<Record<string, number>>;
+    onStep: (key: string, dir: -1 | 1) => void;
+    /** The bin: all of it off, or (when already off) all of it back. */
+    onAll: (key: string) => void;
+  };
   busy?: boolean;
   /** Present → rows get − qty + (qty 0 removes the row). */
   onQty?: (key: string, qty: number) => void;
@@ -52,7 +61,8 @@ export function QuickReceipt({
   return (
     <div className={`qr-paper${printed ? " is-printed" : ""}`}>
       <div className="qr-slip">
-        <div className="qr-shop">{shopName}</div>
+        {/* Edit items: the band names the bill, so the rows get the room. */}
+        {fixedEdit ? null : <div className="qr-shop">{shopName}</div>}
         {subtitle ? <div className="qr-sub">{subtitle}</div> : null}
         <div className="qr-meta">
           {meta.map((m, i) => (
@@ -62,7 +72,63 @@ export function QuickReceipt({
         <div className="qr-rule" />
         {/* Only the rows scroll (desktop); the totals below stay in view. */}
         <div className="qr-slip__rows">
-          {fixedLines.length ? (
+          {fixedLines.length && fixedEdit ? (
+            <ul className="qr-lines qr-lines--bill" aria-label="On the bill">
+              {fixedLines.map((line) => {
+                const kept = fixedEdit.kept[line.key] ?? line.qty;
+                const off = Math.round((line.qty - kept) * 1000) / 1000;
+                const state = kept === 0 ? " is-gone" : off > 0 ? " is-changed" : "";
+                return (
+                  <li key={line.key} className={`qr-line qr-line--edit${state}`}>
+                    <div className="qr-line__main">
+                      <span className="qr-line__name">{line.name}</span>
+                      {line.modifier_names.length ? (
+                        <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
+                      ) : null}
+                      {off > 0 ? (
+                        <span className="qr-line__off" aria-live="polite">
+                          {kept === 0 ? "Removed" : `−${off} of ${line.qty}`}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="qr-step" role="group" aria-label={`${line.name}: how many stay`}>
+                      <button
+                        type="button"
+                        disabled={busy || kept <= 0}
+                        aria-label={`One less ${line.name}`}
+                        onClick={() => fixedEdit.onStep(line.key, -1)}
+                      >
+                        −
+                      </button>
+                      <span>{kept}</span>
+                      <button
+                        type="button"
+                        disabled={busy || kept >= line.qty}
+                        aria-label={`Put back one ${line.name}`}
+                        onClick={() => fixedEdit.onStep(line.key, 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="qr-line__bin"
+                      disabled={busy}
+                      aria-pressed={kept === 0}
+                      aria-label={kept === 0 ? `Keep all ${line.name}` : `Remove all ${line.name}`}
+                      title={kept === 0 ? "Put it back" : "Remove all of it"}
+                      onClick={() => fixedEdit.onAll(line.key)}
+                    >
+                      {kept === 0 ? <span aria-hidden="true">↺</span> : <BinIcon />}
+                    </button>
+                    <span className="qr-line__amt">
+                      {money(multiplyMoney(line.unit_price, kept === 0 ? line.qty : kept))}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : fixedLines.length ? (
             <ul className="qr-lines qr-lines--fixed" aria-label="Already on the bill">
               {fixedLines.map((line) => (
                 <li key={line.key} className="qr-line">
@@ -78,9 +144,9 @@ export function QuickReceipt({
               ))}
             </ul>
           ) : null}
-          {fixedLines.length ? <div className="qr-new-label">+ New items</div> : null}
+          {fixedLines.length && (lines.length || !fixedEdit) ? <div className="qr-new-label">+ New items</div> : null}
           {lines.length === 0 ? (
-            <p className="qr-empty">{emptyText}</p>
+            emptyText ? <p className="qr-empty">{emptyText}</p> : null
           ) : (
             <ul className={`qr-lines${fixedLines.length ? " qr-lines--new" : ""}`}>
               {lines.map((line) => (
@@ -171,5 +237,27 @@ export function QuickReceipt({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function BinIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <line x1="10" y1="11" x2="10" y2="17" />
+      <line x1="14" y1="11" x2="14" y2="17" />
+    </svg>
   );
 }

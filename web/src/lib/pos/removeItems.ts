@@ -1,15 +1,13 @@
 /**
- * Remove items from a printed bill — quick-bill.md § Remove items from a printed bill.
+ * Taking items off a printed bill — quick-bill.md § Edit items on a printed bill.
  *
- * Pure helpers for `RemoveItemsSheet` (unit-tested) plus the API call. Quantities are kept in
+ * Pure helpers for the Counter's Edit items mode (unit-tested). Quantities are kept in
  * thousandths (the API's 3 decimals) so 1.5 kg never drifts; money uses `lib/money` units.
  */
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { moneyUnits, unitsToMoney } from "@/lib/money";
-import { api } from "@/lib/pos/api";
-import { IDEMPOTENCY_HEADER } from "@/lib/pos/offline/outbox";
 import type { QuickCartLine, QuickDiscount } from "@/lib/pos/quickBill";
-import type { Invoice, Order } from "@/lib/pos/types";
+import type { Invoice } from "@/lib/pos/types";
 
 /** `GET /billing/invoices/<id>/` row fields the sheet reads. */
 export type BillRow = {
@@ -136,32 +134,11 @@ export function billDiscount(
   return { type, value: invoice.discount_value ?? "0", reason: invoice.discount_reason ?? "" };
 }
 
-/** Does this cashier get the PIN pad for removing items (the server decides; this is the label)? */
-export function removeNeedsPin(
-  isManager: boolean,
-  settings: { manager_pin_required?: boolean; manager_pin_skip?: string[] } | null,
-): boolean {
-  if (isManager) return false;
-  if (!settings) return true;
-  if (settings.manager_pin_required === false) return false;
-  return !(settings.manager_pin_skip ?? []).includes("remove_bill_items");
-}
-
 /**
- * `POST /orders/<order_id>/quick-remove/`: take the rows off the order's one open bill. One
- * `Idempotency-Key` per attempt; `headers` carries `X-Manager-Approval` on the PIN retry.
+ * Does this cashier type a manager PIN to take items off (the server decides; this shows the
+ * box)? One shop switch, set by the superadmin (manager-approval.md § Shop setting).
  */
-export function postQuickRemove(opts: {
-  orderId: string;
-  lines: RemoveRow[];
-  reason: string;
-  printPreBill: boolean;
-  clientUuid: string;
-  headers?: Record<string, string>;
-}): Promise<{ order: Order; invoice: Invoice }> {
-  return api<{ order: Order; invoice: Invoice }>(`/orders/${opts.orderId}/quick-remove/`, {
-    method: "POST",
-    body: { lines: opts.lines, reason: opts.reason, print_pre_bill: opts.printPreBill },
-    headers: { ...(opts.headers ?? {}), [IDEMPOTENCY_HEADER]: opts.clientUuid },
-  });
+export function removeNeedsPin(isManager: boolean, settings: { manager_pin_required?: boolean } | null): boolean {
+  if (isManager) return false;
+  return settings?.manager_pin_required !== false;
 }

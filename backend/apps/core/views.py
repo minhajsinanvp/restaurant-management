@@ -105,6 +105,17 @@ def tenant_settings(request):
             ),
             status=status.HTTP_403_FORBIDDEN,
         )
+    # manager-approval.md § Shop setting: one switch, superadmin only since 2026-10-30
+    # (``ops/tenants/<id>/manager-pin/``); the old skip list too. Whole PATCH refused.
+    if hasattr(body, "keys") and ("manager_pin_required" in body or "manager_pin_skip" in body):
+        return Response(
+            error_envelope(
+                code="managed_by_support",
+                message="Manager PIN is set by MeelMate support.",
+                request_id=rid,
+            ),
+            status=status.HTTP_403_FORBIDDEN,
+        )
     # Each field belongs to one screen's switch (plan-modules.md § Server gating map):
     # shop profile / Staff (waiters_can_bill) → 403 when off.
     require_settings_fields(tenant, body.keys() if hasattr(body, "keys") else ())
@@ -119,8 +130,7 @@ def tenant_settings(request):
                 code="validation_error",
                 message=(
                     "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
-                    "tokens_enabled, token_max, manager_pin_required, "
-                    "manager_pin_skip, public_page "
+                    "tokens_enabled, token_max, public_page "
                     "and/or shop profile fields"
                 ),
                 request_id=rid,
@@ -235,9 +245,9 @@ def tenant_settings(request):
 
 
 # Boolean shop switches PATCHed on /tenant/settings/ (audited ``tenant.settings.update``).
+# ``manager_pin_required`` is superadmin only since 2026-10-30 (refused above).
 _SETTINGS_FLAGS = (
     "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled",
-    "manager_pin_required",  # manager-approval.md § Shop setting
 )
 
 
@@ -261,39 +271,21 @@ def _clean_token_max(value) -> tuple[int | None, str]:
     return value, ""
 
 
-def _clean_manager_pin_skip(value) -> tuple[list | None, str]:
-    """``manager_pin_skip`` (manager-approval.md § Shop setting): the actions that don't ask
-    for a manager PIN, from ``Approval.CONFIGURABLE_VALUES``."""
-    from apps.core.approvals import clean_pin_skip
-
-    try:
-        return clean_pin_skip(value), ""
-    except ValueError as exc:
-        return None, str(exc)
-
-
 # Number / choice shop settings PATCHed on /tenant/settings/: key → cleaner returning
 # ``(value, error message)``. Audited with the flags.
 _SETTINGS_VALUES = {
     "token_max": _clean_token_max,
-    "manager_pin_skip": _clean_manager_pin_skip,
 }
 
 
 def _setting_str(value) -> str:
-    """Audit before/after value: "True"/"False" for switches, the number / choice otherwise
-    (a list joined with commas, "" when empty)."""
-    if isinstance(value, bool):
-        return str(value)
-    if isinstance(value, list):
-        return ",".join(str(v) for v in value)
+    """Audit before/after value: "True"/"False" for switches, the number / choice otherwise."""
     return str(value)
 
 
 def _settings_payload(tenant) -> dict:
     """waiters_can_bill, packing_charge_enabled, prices_include_tax, tokens_enabled / token_max
     + shop legal profile (shop-profile.md) + form options."""
-    from apps.core.approvals import Approval
     from apps.core.gst import GST_STATES
     from apps.core.models import Tenant
     from apps.core.shop_page import page_settings
@@ -308,9 +300,9 @@ def _settings_payload(tenant) -> dict:
         # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),
-        # manager-approval.md § Shop setting: PIN on/off + the actions that don't ask.
+        # manager-approval.md § Shop setting: the POS reads it to show the PIN box (read-only
+        # here; the superadmin sets it).
         "manager_pin_required": bool(tenant.manager_pin_required),
-        "manager_pin_skip": list(tenant.manager_pin_skip or []),
         **tenant_profile_dict(tenant),
         # shop-page.md: public landing page at {slug}.meelmate.in/ (defaults filled).
         "public_page": page_settings(tenant),
@@ -320,10 +312,6 @@ def _settings_payload(tenant) -> dict:
                 for value, label in Tenant.TaxRegime.choices
             ],
             "states": [{"code": c, "name": n} for c, n in GST_STATES.items()],
-            "manager_pin_actions": [
-                {"value": value, "label": label, "help": help_text}
-                for value, label, help_text in Approval.CONFIGURABLE
-            ],
         },
     }
 

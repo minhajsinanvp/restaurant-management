@@ -2,7 +2,8 @@
 
 Discarding a bill the guest already has (pre-bill printed) needs ``Approval.DISCARD_INVOICE``;
 lowering its service charge needs ``Approval.SERVICE_CHARGE_REMOVE``. Bills not printed yet stay
-free, the shop setting can skip either, and the 403 names the action (``details.action``).
+free, the shop's one PIN switch (superadmin) turns both off — the old per-action skip list is
+ignored since 2026-10-30 — and the 403 names the action (``details.action``).
 """
 from __future__ import annotations
 
@@ -33,6 +34,8 @@ class PrintedBillPinFixture(FiscalFixture):
         return inv
 
     def skip(self, *actions, required=True):
+        """The PIN switch, plus an old skip list (``manager_pin_skip``, ignored since
+        2026-10-30) to show it no longer turns anything off."""
         Tenant.objects.filter(pk=self.tenant.pk).update(
             manager_pin_required=required, manager_pin_skip=list(actions)
         )
@@ -93,12 +96,12 @@ class DiscardPrintedBillTests(PrintedBillPinFixture, TestCase):
         inv = self.printed(self.open_bill())
         self.assertEqual(self.discard(inv, client=self.client_for(self.owner)).status_code, 200)
 
-    def test_shop_can_skip_it(self):
-        self.skip("discard_invoice")
-        self.assertEqual(self.discard(self.printed(self.open_bill())).status_code, 200)
+    def test_only_the_shop_switch_turns_it_off(self):
+        self.skip("discard_invoice")  # old skip list: ignored
+        self.assert_needs(self.discard(self.printed(self.open_bill())), "discard_invoice")
         self.skip(required=False)
         self.assertEqual(self.discard(self.printed(self.open_bill())).status_code, 200)
-        self.skip("reprint")
+        self.skip()
         self.assert_needs(self.discard(self.printed(self.open_bill())), "discard_invoice")
 
 
@@ -164,8 +167,8 @@ class ServiceChargeOnPrintedBillTests(PrintedBillPinFixture, TestCase):
         )
         self.assertEqual(self.pricing(inv, body, token=token).status_code, 200)
 
-    def test_discount_skipped_still_asks_for_the_service_charge(self):
-        self.skip("discount")
+    def test_old_discount_skip_still_asks_for_the_discount(self):
+        self.skip("discount")  # ignored since 2026-10-30: the discount PIN covers both
         inv = self.printed(self.bill_with_service("10"))
         body = {
             "service_charge_type": "none",
@@ -173,11 +176,28 @@ class ServiceChargeOnPrintedBillTests(PrintedBillPinFixture, TestCase):
             "discount_value": "10",
             "discount_reason": "Regular customer",
         }
-        self.assert_needs(self.pricing(inv, body), "service_charge_remove")
-        res = self.pricing(inv, body, token=self.token(Approval.SERVICE_CHARGE_REMOVE, inv))
-        self.assertEqual(res.status_code, 200, res.data)
+        self.assert_needs(self.pricing(inv, body), "discount")
+        self.assertEqual(
+            self.pricing(inv, body, token=self.token(Approval.SERVICE_CHARGE_REMOVE, inv))
+            .status_code,
+            403,
+        )
 
-    def test_shop_can_skip_it_and_owner_needs_none(self):
+    def test_switch_off_needs_no_pin_for_either(self):
+        self.skip(required=False)
+        inv = self.printed(self.bill_with_service("10"))
+        body = {
+            "service_charge_type": "none",
+            "discount_type": "percent",
+            "discount_value": "10",
+            "discount_reason": "Regular customer",
+        }
+        res = self.pricing(inv, body)
+        self.assertEqual(res.status_code, 200, res.data)
+        row = AuditLog.objects.filter(tenant=self.tenant, action="invoice.pricing").latest("created_at")
+        self.assertEqual(row.payload["approved_by"], str(self.cashier.id))
+
+    def test_shop_switch_turns_it_off_and_owner_needs_none(self):
         inv = self.printed(self.bill_with_service("10"))
         self.assertEqual(
             self.pricing(inv, {"service_charge_type": "none"}, client=self.client_for(self.owner))
@@ -185,5 +205,7 @@ class ServiceChargeOnPrintedBillTests(PrintedBillPinFixture, TestCase):
             200,
         )
         inv = self.printed(self.bill_with_service("10"))
-        self.skip("service_charge_remove")
+        self.skip("service_charge_remove")  # old skip list: ignored
+        self.assert_needs(self.pricing(inv, {"service_charge_type": "none"}), "service_charge_remove")
+        self.skip(required=False)
         self.assertEqual(self.pricing(inv, {"service_charge_type": "none"}).status_code, 200)

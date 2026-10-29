@@ -30,6 +30,7 @@ meelmate.ops.user
 - `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, tables, stock, supplier, demo staff — signed out; owner kept). Recipe links stay on the hidden items, so Load demo brings them back as they were (since 2026-10-29; before, they were deleted).
 - `GET|POST /api/v1/ops/tenants/<id>/clear-data/` · `POST …/clear-data/<clear_id>/restore/` — soft-clear any shop data module by module, and restore it (§ Clear shop data)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
+- `GET|PATCH /api/v1/ops/tenants/<id>/manager-pin/` `{ manager_pin_required: bool }` → `{ manager_pin_required, managers_with_pin }` — the shop's one Manager PIN switch (manager-approval.md § Shop setting, since 2026-10-30)
 - `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
   - **create** — mint/show token (default)
   - **confirm** — lock after cafe Mac app built (rotate blocked; copy still ok)

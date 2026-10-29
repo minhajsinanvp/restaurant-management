@@ -34,6 +34,7 @@ from apps.orders.serializers import (
     OrderTotalsSerializer,
     OpenOrderSerializer,
     QuickAddSerializer,
+    QuickEditSerializer,
     QuickRemoveSerializer,
     QuickSaleSerializer,
 )
@@ -1100,6 +1101,80 @@ def quick_remove(request, order_id):
         return Response(
             error_envelope(code=exc.code, message=str(exc), details=exc.details, request_id=rid),
             status=status.HTTP_409_CONFLICT,
+        )
+    except qr.RemoveRefused as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except (InvoiceNotOpen, IdempotencyConflict) as exc:
+        return conflict_response(exc, rid)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, result.order.id)
+    invoice = billing_selectors.get_invoice(tenant, result.invoice_id)
+    return Response(
+        envelope(
+            data={"order": OrderSerializer(order).data, "invoice": InvoiceSerializer(invoice).data},
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def quick_edit(request, order_id):
+    """Add and take off items on a printed (open) bill in one transaction (quick-bill.md
+    § Edit items on a printed bill): quick-add for ``add``, then quick-remove for ``remove``,
+    one updated pre-bill. Billing rights (403 ``bill_forbidden``); manager approval
+    ``remove_bill_items`` when something comes off (403, rolls back the adds too); the errors
+    of both endpoints. Replays only via ``Idempotency-Key``."""
+    from apps.billing import selectors as billing_selectors
+    from apps.billing.locking import IdempotencyConflict
+    from apps.billing.serializers import InvoiceSerializer
+    from apps.orders import quick_remove as qr
+    from apps.orders import quick_sale as qs
+    from apps.orders.quick_edit import run_quick_edit
+
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, QuickEditSerializer, rid)
+    if err:
+        return err
+    bill_err = bill_permission_denied_response(request)
+    if bill_err:
+        return bill_err
+
+    try:
+        with transaction.atomic():
+            result = run_quick_edit(request, tenant=tenant, order=order, data=data)
+    except qs.QuickSaleNotFound as exc:
+        return Response(
+            error_envelope(code="not_found", message=str(exc), details=exc.details, request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    except (qs.BillNotOpen, qs.SplitBill, qr.BillChanged) as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), details=exc.details, request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except ItemUnavailableError as exc:
+        return _item_unavailable(exc, rid)
+    except ModifierSelectionError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=str(exc),
+                details={"modifier_option_ids": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
         )
     except qr.RemoveRefused as exc:
         return Response(

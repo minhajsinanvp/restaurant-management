@@ -20,6 +20,8 @@ export type PosShopPrefs = {
   prices_include_tax?: boolean;
   packing_charge_enabled?: boolean;
   waiters_can_bill?: boolean;
+  /** Manager PIN switch (manager-approval.md § Shop setting): the Edit items PIN box. */
+  manager_pin_required?: boolean;
 };
 
 export type MenuBundle = {

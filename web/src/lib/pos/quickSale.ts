@@ -16,6 +16,7 @@ import {
   type QuickSaleBody,
   type QuickSplit,
 } from "@/lib/pos/quickBill";
+import type { RemoveRow } from "@/lib/pos/removeItems";
 import type { Invoice, Order } from "@/lib/pos/types";
 import type { StaffRef } from "@/lib/staffRef";
 
@@ -126,20 +127,30 @@ export function settleBill(opts: {
 }
 
 /**
- * `POST /orders/<order_id>/quick-add/` — more items on a printed (open) bill: the kitchen gets
- * only these, the bill is recalculated and (`printPreBill`) an updated pre-bill prints.
- * Online only: it changes a bill on the server, so a network failure is thrown, not queued.
+ * `POST /orders/<order_id>/quick-edit/` — Edit items on a printed (open) bill (quick-bill.md
+ * § Edit items on a printed bill): new rows and rows taken off in one transaction. The kitchen
+ * gets an ADD-ON / CANCEL KOT, the bill is recalculated and (`printPreBill`) an updated pre-bill
+ * prints. Online only: a network failure is thrown, not queued. `headers` carries
+ * `X-Manager-Approval` when something comes off.
  */
-export function postQuickAdd(opts: {
+export function postQuickEdit(opts: {
   orderId: string;
-  lines: QuickSaleBody["lines"];
+  add: QuickSaleBody["lines"];
+  remove: RemoveRow[];
+  reason: string;
   printPreBill: boolean;
   clientUuid: string;
+  headers?: Record<string, string>;
 }): Promise<{ order: Order; invoice: Invoice }> {
-  return api<{ order: Order; invoice: Invoice }>(`/orders/${opts.orderId}/quick-add/`, {
+  return api<{ order: Order; invoice: Invoice }>(`/orders/${opts.orderId}/quick-edit/`, {
     method: "POST",
-    body: { lines: opts.lines, print_pre_bill: opts.printPreBill },
-    headers: { [IDEMPOTENCY_HEADER]: opts.clientUuid },
+    body: {
+      add: opts.add,
+      remove: opts.remove,
+      ...(opts.remove.length ? { reason: opts.reason } : {}),
+      print_pre_bill: opts.printPreBill,
+    },
+    headers: { ...(opts.headers ?? {}), [IDEMPOTENCY_HEADER]: opts.clientUuid },
   });
 }
 

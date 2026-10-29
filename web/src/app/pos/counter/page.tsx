@@ -14,13 +14,18 @@ import { PosThumb } from "@/components/pos/PosThumb";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { QuickDiscountSheet } from "@/components/pos/QuickDiscountSheet";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
-import { RemoveItemsSheet, type RemoveItemsResult } from "@/components/pos/RemoveItemsSheet";
+import { VOID_REASONS } from "@/components/pos/ReasonSheet";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { SplitPaySheet } from "@/components/pos/SplitPaySheet";
 import { SettleSheet, UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
-import { lineModifierNames } from "@/lib/lineModifiers";
-import { APPROVAL_HEADER, isApprovalCancelled, promptManagerApproval, withManagerApproval } from "@/lib/managerApproval";
+import {
+  APPROVAL_HEADER,
+  isApprovalCancelled,
+  promptManagerApproval,
+  requestManagerApproval,
+  withManagerApproval,
+} from "@/lib/managerApproval";
 import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
 import { api, ApiError } from "@/lib/pos/api";
 import { LINE_DISCOUNT_OFFLINE_MESSAGE } from "@/lib/pos/lineDiscounts";
@@ -56,12 +61,27 @@ import {
   type QuickTotals,
 } from "@/lib/pos/quickBill";
 import {
-  postQuickAdd,
+  postQuickEdit,
   postQuickSale,
   printOnBillPrinter,
   settleBill,
   type UnpaidBill,
 } from "@/lib/pos/quickSale";
+import {
+  billDiscount,
+  billRowToLine,
+  keptQty,
+  removedCount,
+  removedValue,
+  removeNeedsPin,
+  removeRows,
+  remainingLines,
+  stepKeep,
+  wouldEmptyBill,
+  type BillRow,
+  type KeepMap,
+  type RemovableLine,
+} from "@/lib/pos/removeItems";
 import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/lib/pos/types";
 import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
 import { useUnpaidBills } from "@/lib/pos/unpaidBills";
@@ -77,6 +97,8 @@ const SETTINGS_CACHE_KEY = "meelmate.pos.quick_settings";
 
 type ShopSettings = QuickTaxContext & {
   waiters_can_bill?: boolean;
+  /** Manager PIN switch: a cashier types a PIN to take items off (manager-approval.md). */
+  manager_pin_required?: boolean;
   /** Shop name at the top of the receipt preview. */
   name?: string;
 };
@@ -95,51 +117,25 @@ type PrintedSnapshot = {
   discountLabel?: string;
 };
 
-/** Add items mode (quick-bill.md § Add items to a printed bill): the open bill new items go on. */
-type AddTarget = {
+/** Edit items mode (quick-bill.md § Edit items on a printed bill): the open bill being changed. */
+type EditTarget = {
   invoiceId: string;
   orderId: string;
   /** "Token 3" (or the order label) for the slip and the band. */
   token: string;
   title: string;
   takeaway: boolean;
-  /** Rows already on the bill, read-only on the slip. */
-  lines: QuickCartLine[];
+  /** Rows on the bill: − / + / bin lower them (`editKeep`), menu taps add new ones (the cart). */
+  lines: RemovableLine[];
   total: string;
   currency: string;
   /** The bill charges packing (`packing_applied`) / prices include GST: the estimate follows it. */
   packing: boolean;
   pricesIncludeTax: boolean;
+  /** Bill of supply (no GST to move) and the bill's own discount, for the estimate. */
+  billOfSupply: boolean;
+  discount: QuickDiscount | null;
 };
-
-/** `GET /billing/invoices/<id>/` row fields the add mode reads. */
-type BillLineRow = {
-  id: string;
-  menu_item: string | null;
-  variant: string | null;
-  name_snapshot: string;
-  quantity: string;
-  unit_price: string;
-  tax_rate?: string;
-  packing_unit_charge?: string;
-  modifiers?: unknown;
-};
-
-function billLineToCart(line: BillLineRow): QuickCartLine {
-  return {
-    key: `bill:${line.id}`,
-    menu_item_id: line.menu_item ?? "",
-    variant_id: line.variant,
-    name: line.name_snapshot,
-    modifier_names: lineModifierNames(line.modifiers as Parameters<typeof lineModifierNames>[0]),
-    modifier_option_ids: [],
-    kitchen_note: "",
-    unit_price: line.unit_price,
-    qty: Number(line.quantity) || 0,
-    tax_rate: line.tax_rate ?? "0",
-    packing_unit: line.packing_unit_charge ?? "0.00",
-  };
-}
 
 type LastSale = {
   action: Exclude<QuickSaleAction, "hold">;
@@ -162,7 +158,7 @@ type LastSale = {
 };
 
 /** Who the Split pay sheet pays: the cart, the printed bill, the add-items bill or an unpaid bill. */
-type SplitTarget = "cart" | "printed" | "adding" | UnpaidBill;
+type SplitTarget = "cart" | "printed" | "editing" | UnpaidBill;
 
 const METHOD_LABEL: Record<QuickPayMethod, string> = { cash: "Cash", upi: "UPI", card: "Card" };
 
@@ -193,6 +189,7 @@ function bundleSettings(bundle: MenuBundle): ShopSettings | null {
     prices_include_tax: !!prefs.prices_include_tax,
     packing_charge_enabled: !!prefs.packing_charge_enabled,
     waiters_can_bill: prefs.waiters_can_bill !== false,
+    manager_pin_required: prefs.manager_pin_required,
     name: prefs.name || undefined,
   };
 }
@@ -237,9 +234,13 @@ export default function QuickBillPage() {
   const [showGiven, setShowGiven] = useState(false);
   /** The preview's clock renders after mount only (server and device times differ). */
   const [mounted, setMounted] = useState(false);
-  const [adding, setAdding] = useState<AddTarget | null>(null);
-  /** − Remove items (quick-bill.md § Remove items): the bill, and where Cancel goes back to. */
-  const [removing, setRemoving] = useState<{ bill: UnpaidBill; back: "panel" | "settle" } | null>(null);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  /** Edit items: what stays of each bill row (invoice line id → qty), the reason and PIN. */
+  const [editKeep, setEditKeep] = useState<KeepMap>({});
+  const [editReason, setEditReason] = useState("");
+  const [editPin, setEditPin] = useState("");
+  const editReasonRef = useRef<HTMLInputElement>(null);
+  const editPinRef = useRef<HTMLInputElement>(null);
   /** "Bill sent to the printer." after Print / Reprint on request; clears itself. */
   const [printNote, setPrintNote] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -427,26 +428,39 @@ export default function QuickBillPage() {
   const count = cartCount(cart);
 
   /**
-   * Add mode: the bill's total + what the new items add (estimated with the bill's own
-   * packing / GST-inclusive switches). `addExact`: the device's figure matched the bill before,
-   * so its GST line can be shown.
+   * Edit mode: the bill's total moved by what the device works out for the change (rows lowered
+   * or removed, new rows added), with the bill's own packing / GST-inclusive / discount. `exact`:
+   * the device's figure matched the bill before, so its GST line can be shown.
    */
-  const addEstimate = useMemo(() => {
-    if (!adding) return null;
+  const editEstimate = useMemo(() => {
+    if (!editing) return null;
     const ctx: QuickTaxContext = {
-      ...(settings ?? { currency_code: adding.currency }),
-      tax_enabled: taxEnabled,
-      currency_code: adding.currency,
-      prices_include_tax: adding.pricesIncludeTax,
-      packing_charge_enabled: adding.packing,
+      ...(settings ?? { currency_code: editing.currency }),
+      tax_enabled: editing.billOfSupply ? false : taxEnabled,
+      currency_code: editing.currency,
+      prices_include_tax: editing.pricesIncludeTax,
+      packing_charge_enabled: editing.packing,
     };
-    const before = estimateQuickTotal(adding.lines, ctx, { parcel: adding.packing });
-    const after = estimateQuickTotal([...adding.lines, ...cart], ctx, { parcel: adding.packing });
-    const exact = moneyUnits(before.total) === moneyUnits(adding.total);
-    const totalUnits = moneyUnits(adding.total) + moneyUnits(after.total) - moneyUnits(before.total);
-    return { totals: { ...after, total: unitsToMoney(totalUnits) }, exact };
-  }, [adding, cart, settings, taxEnabled]);
-  const addTotals = addEstimate?.totals ?? null;
+    const opts = { parcel: editing.packing, discount: editing.discount };
+    const before = estimateQuickTotal(editing.lines, ctx, opts);
+    const stay = remainingLines(editing.lines, editKeep);
+    const after = estimateQuickTotal([...stay, ...cart], ctx, opts);
+    const exact = moneyUnits(before.total) === moneyUnits(editing.total);
+    const totalUnits = moneyUnits(editing.total) + moneyUnits(after.total) - moneyUnits(before.total);
+    return { stay, totals: { ...after, total: unitsToMoney(totalUnits) }, exact };
+  }, [editing, editKeep, cart, settings, taxEnabled]);
+  const editTotals = editEstimate?.totals ?? null;
+  const editRemove = editing ? removeRows(editing.lines, editKeep) : [];
+  const editChanged = cart.length > 0 || editRemove.length > 0;
+  /** Every bill row off and nothing new: the server refuses it (cancel on the ticket instead). */
+  const editEmpty = !!editing && cart.length === 0 && wouldEmptyBill(editing.lines, editKeep);
+  const editNeedsPin = editRemove.length > 0 && removeNeedsPin(selfApproves, settings);
+  /** By invoice line key (`bill:<id>`), for the slip's − / + / bin. */
+  const editKept = useMemo(() => {
+    const kept: Record<string, number> = {};
+    for (const line of editing?.lines ?? []) kept[line.key] = keptQty(line, editKeep);
+    return kept;
+  }, [editing, editKeep]);
   const qtyByItem = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of cart) m.set(l.menu_item_id, (m.get(l.menu_item_id) ?? 0) + l.qty);
@@ -678,7 +692,7 @@ export default function QuickBillPage() {
   }
 
   function openDiscount() {
-    if (busy || adding || printedBill || cart.length === 0) return;
+    if (busy || editing || printedBill || cart.length === 0) return;
     setDiscountError(null);
     setDiscountOpen(true);
   }
@@ -766,7 +780,7 @@ export default function QuickBillPage() {
    * and Cash / UPI / Card settle it (quick-bill.md "After Print bill").
    */
   const printedBill: UnpaidBill | null =
-    !adding && cart.length === 0 && lastSale?.action === "bill" && lastSale.invoice && lastSale.snapshot && !lastSale.offline
+    !editing && cart.length === 0 && lastSale?.action === "bill" && lastSale.invoice && lastSale.snapshot && !lastSale.offline
       ? {
           id: lastSale.invoice.id,
           number: lastSale.invoice.number,
@@ -783,10 +797,10 @@ export default function QuickBillPage() {
       : null;
 
   /** What Cash / UPI / Card take now: the printed bill on the panel, else the cart. */
-  const payTotal = adding
-    ? cart.length === 0
+  const payTotal = editing
+    ? !editChanged || editEmpty
       ? null
-      : addTotals?.total ?? null
+      : editTotals?.total ?? null
     : printedBill
       ? printedBill.amount_due
       : cart.length === 0
@@ -815,7 +829,7 @@ export default function QuickBillPage() {
 
   /** Cash / UPI / Card (or a split): add + settle in add mode, settle the printed bill, else sell the cart. */
   function pay(method: QuickPayMethod, split?: QuickSplit) {
-    if (adding) return addAndPay(method, split);
+    if (editing) return editAndPay(method, split);
     if (printedBill) return settle(method, printedBill, split);
     return sell("pay", method, split);
   }
@@ -829,7 +843,7 @@ export default function QuickBillPage() {
       return;
     }
     if (!canPay) return;
-    setSplitFor(adding ? "adding" : printedBill ? "printed" : "cart");
+    setSplitFor(editing ? "editing" : printedBill ? "printed" : "cart");
   }
 
   /** Split pay sheet → Pay: the sheet closes; errors show where that payment's errors always do. */
@@ -840,34 +854,39 @@ export default function QuickBillPage() {
     else void pay("cash", split);
   }
 
-  /** Open a printed bill for more items: its rows come from the server (it may be an old bill). */
-  async function startAdding(bill: UnpaidBill) {
+  /** Edit items on a printed bill: its rows come from the server (it may be an old bill). */
+  async function startEditing(bill: UnpaidBill) {
     if (busy) return;
     if (!bill.order_id) {
-      setError("This bill has no order — add items on the ticket.");
+      setError("This bill has no order — change it on the ticket.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const inv = await api<Invoice & { lines?: BillLineRow[] }>(`/billing/invoices/${bill.id}/`);
+      const inv = await api<
+        Invoice & { lines?: BillRow[]; packing_applied?: boolean; prices_include_tax?: boolean }
+      >(`/billing/invoices/${bill.id}/`);
       if (inv.status !== "open") {
         setError("This bill was already paid or cancelled — start a new bill.");
         void refreshUnpaid();
         return;
       }
-      setAdding({
+      setEditing({
         invoiceId: inv.id,
         orderId: bill.order_id,
         token: bill.token_number ? `Token ${bill.token_number}` : bill.label || bill.order_number || "Bill",
         title: unpaidBillTitle(bill),
         takeaway: bill.label === QUICK_TAKEAWAY_LABEL || !!inv.packing_applied,
-        lines: (inv.lines ?? []).map(billLineToCart),
+        lines: (inv.lines ?? []).map(billRowToLine),
         total: inv.total,
         currency: inv.currency_code || bill.currency_code || currency,
         packing: !!inv.packing_applied,
         pricesIncludeTax: !!inv.prices_include_tax,
+        billOfSupply: inv.document_type === "bill_of_supply",
+        discount: billDiscount(inv),
       });
+      resetEditInputs();
       setSettling(null);
       setSettleError(null);
       changeCart([]);
@@ -881,60 +900,101 @@ export default function QuickBillPage() {
     }
   }
 
-  function cancelAdding() {
-    setAdding(null);
+  function resetEditInputs() {
+    setEditKeep({});
+    setEditReason("");
+    setEditPin("");
+  }
+
+  function cancelEditing() {
+    setEditing(null);
+    resetEditInputs();
     changeCart([]);
     setGiven("");
     setShowGiven(false);
   }
 
-  /** Items came off a bill (`quick-remove`): the panel shows the updated bill, ready to pay. */
-  function itemsRemoved(res: RemoveItemsResult) {
-    setRemoving(null);
-    setLastSale({
-      action: "bill",
-      method: null,
-      total: res.invoice.total,
-      currency: res.invoice.currency_code || currency,
-      change: null,
-      invoice: res.invoice,
-      order: res.order,
-      offline: false,
-      snapshot: {
-        lines: res.lines,
-        totals: res.totals,
-        parcel: res.parcel,
-        // Discounts on the bill: the device's GST split is only an estimate, so hide it.
-        serverTotal: !res.exact,
-        printedAt: Date.now(),
-        printed: res.printed,
-        discountLabel: res.discount
-          ? `Discount ${quickDiscountShort(res.discount, money)} · ${res.discount.reason}`
-          : undefined,
-      },
-    });
+  /** − / + / bin on a bill row: what stays changes, so the save is a new attempt. */
+  function setEditRow(key: string, next: (line: RemovableLine, kept: number) => number) {
+    const line = editing?.lines.find((l) => l.key === key);
+    if (!line || busy) return;
+    setEditKeep((prev) => ({ ...prev, [line.invoiceLineId]: next(line, keptQty(line, prev)) }));
+    newAttempt();
     setError(null);
-    setGiven("");
-    setShowGiven(false);
-    void refreshUnpaid();
-    searchRef.current?.focus();
   }
 
-  /** Put the new items on the bill (`quick-add`); the panel then shows the updated bill. */
-  async function addItems(printPreBill: boolean): Promise<{ order: Order; invoice: Invoice } | null> {
-    const target = adding;
-    if (!target || !addTotals || busy || cart.length === 0) return null;
-    const key = saleKey.current ?? newClientUuid();
-    saleKey.current = key;
+  /** Why the edit can't be saved yet (the field to fix gets the focus), or null. */
+  function editProblem(): string | null {
+    if (!editChanged) return "Tap menu items to add, or − to take off.";
+    if (editEmpty) return "That is every item. To cancel the whole bill, open the ticket and cancel the order.";
+    if (editRemove.length > 0 && editReason.trim().length < 3) {
+      editReasonRef.current?.focus();
+      return "Pick or type a reason for what comes off.";
+    }
+    if (editNeedsPin && !/^\d{4,6}$/.test(editPin)) {
+      editPinRef.current?.focus();
+      return "Ask a manager to type their PIN (4–6 digits).";
+    }
+    return null;
+  }
+
+  /**
+   * Save the edit (`quick-edit`): new rows and rows taken off in one go; the panel then shows the
+   * updated bill. A cashier's PIN is checked first (`/auth/manager-approval/`); a server that asks
+   * anyway (the switch changed meanwhile) gets the keypad.
+   */
+  async function saveEdit(printPreBill: boolean): Promise<{ order: Order; invoice: Invoice } | null> {
+    const target = editing;
+    if (!target || !editEstimate || !editTotals || busy) return null;
+    const problem = editProblem();
+    if (problem) {
+      setError(problem);
+      return null;
+    }
+    const remove = editRemove;
+    const value = removedValue(target.lines, editKeep);
+    const taken = removedCount(target.lines, editKeep);
+    const binding = { objectType: "Invoice", objectId: target.invoiceId, amount: value };
+    const key = currentSaleKey();
     setBusy(true);
     setError(null);
     try {
-      const res = await postQuickAdd({
-        orderId: target.orderId,
-        lines: buildQuickSaleBody(cart, { clientUuid: key, action: "bill" }).lines,
-        printPreBill,
-        clientUuid: key,
-      });
+      let pinHeaders: Record<string, string> = {};
+      if (editNeedsPin) {
+        try {
+          const ok = await requestManagerApproval("remove_bill_items", editPin, "pos", binding);
+          pinHeaders = { [APPROVAL_HEADER]: ok.approval_token };
+        } catch (err) {
+          setEditPin("");
+          editPinRef.current?.focus();
+          if (err instanceof ApiError && (err.status === 0 || err.code === "network_error")) {
+            setError("You're offline — editing a bill needs a connection.");
+          } else {
+            const msg = err instanceof Error ? err.message : "";
+            setError(/invalid_pin|incorrect manager pin/i.test(msg) || !msg ? "Wrong PIN. Try again." : msg);
+          }
+          return null;
+        }
+      }
+      saleKeySent.current = true;
+      const res = await withManagerApproval(
+        "remove_bill_items",
+        (headers) =>
+          postQuickEdit({
+            orderId: target.orderId,
+            add: cart.length ? buildQuickSaleBody(cart, { clientUuid: key, action: "bill" }).lines : [],
+            remove,
+            reason: editReason.trim(),
+            printPreBill,
+            clientUuid: key,
+            headers: { ...pinHeaders, ...headers },
+          }),
+        {
+          title: "Edit items",
+          description: `${target.title}: ${taken} item${taken === 1 ? "" : "s"} off (${money(value, target.currency)})`,
+          ...binding,
+        },
+      );
       setLastSale({
         action: "bill",
         method: null,
@@ -945,16 +1005,20 @@ export default function QuickBillPage() {
         order: res.order,
         offline: false,
         snapshot: {
-          lines: [...target.lines, ...cart],
-          totals: addTotals,
+          lines: [...editEstimate.stay, ...cart],
+          totals: editTotals,
           parcel: target.takeaway,
           // Discounts on the bill: the device's GST split is only an estimate, so hide it.
-          serverTotal: moneyUnits(addTotals.total) !== moneyUnits(res.invoice.total),
+          serverTotal: !editEstimate.exact || moneyUnits(editTotals.total) !== moneyUnits(res.invoice.total),
           printedAt: Date.now(),
           printed: printPreBill,
+          discountLabel: target.discount
+            ? `Discount ${quickDiscountShort(target.discount, money)} · ${target.discount.reason}`
+            : undefined,
         },
       });
-      setAdding(null);
+      setEditing(null);
+      resetEditInputs();
       changeCart([]);
       if (printPreBill) {
         setGiven("");
@@ -964,25 +1028,29 @@ export default function QuickBillPage() {
       searchRef.current?.focus();
       return res;
     } catch (err) {
+      if (isApprovalCancelled(err)) return null;
       if (err instanceof ApiError && (err.status === 0 || err.code === "network_error")) {
-        setError("You're offline — adding items to a bill needs a connection.");
+        setError("You're offline — editing a bill needs a connection.");
         return null;
       }
-      if (err instanceof ApiError && (err.code === "bill_not_open" || err.code === "split_bill")) {
-        setAdding(null);
+      // Refused: nothing was saved, so the next try is a new attempt (a new key).
+      newAttempt();
+      if (err instanceof ApiError && ["bill_not_open", "split_bill", "bill_changed"].includes(err.code)) {
+        setEditing(null);
+        resetEditInputs();
         void refreshUnpaid();
       }
       markUnavailableFrom(err);
-      setError(err instanceof ApiError ? err.message : "Could not add the items — try again");
+      setError(err instanceof ApiError ? err.message : "Could not save the bill — try again");
       return null;
     } finally {
       setBusy(false);
     }
   }
 
-  /** Add the items and take the payment at once: no updated pre-bill, the tax invoice prints. */
-  async function addAndPay(method: QuickPayMethod, split?: QuickSplit) {
-    const res = await addItems(false);
+  /** Save the edit and take the payment at once: no updated pre-bill, the tax invoice prints. */
+  async function editAndPay(method: QuickPayMethod, split?: QuickSplit) {
+    const res = await saveEdit(false);
     if (!res) return;
     await settle(method, {
       id: res.invoice.id,
@@ -1009,13 +1077,13 @@ export default function QuickBillPage() {
       [QUICK_KEYS.helpAlt]: () => setHelpOpen(true),
       [QUICK_KEYS.cash]: () => void pay("cash"),
       [QUICK_KEYS.upi]: () => void pay("upi"),
-      [QUICK_KEYS.printBill]: () => void (adding ? addItems(true) : sell("bill")),
+      [QUICK_KEYS.printBill]: () => void (editing ? saveEdit(true) : sell("bill")),
       [QUICK_KEYS.keepUnpaid]: () => {
-        if (adding) cancelAdding();
+        if (editing) cancelEditing();
         else if (printedBill) setLastSale(null);
       },
       [QUICK_KEYS.takeaway]: () => {
-        if (!adding && !printedBill && !busy) changeParcel(!parcel);
+        if (!editing && !printedBill && !busy) changeParcel(!parcel);
       },
       [QUICK_KEYS.discount]: openDiscount,
       [QUICK_KEYS.split]: () => openSplit(),
@@ -1090,7 +1158,7 @@ export default function QuickBillPage() {
 
   const empty = cart.length === 0;
   const totalText = money(total);
-  const payTotalText = payTotal ? money(payTotal, adding?.currency ?? printedBill?.currency_code) : "";
+  const payTotalText = payTotal ? money(payTotal, editing?.currency ?? printedBill?.currency_code) : "";
   const shopName = settings?.name || session.slug || "Bill";
   const taxLabel = settings?.prices_include_tax ? "GST (included)" : "GST";
 
@@ -1124,7 +1192,8 @@ export default function QuickBillPage() {
       />
 
       <main className="main main--quick">
-        {error ? (
+        {/* Edit items shows its errors next to the reason / PIN boxes instead. */}
+        {error && !editing ? (
           <div className="error" role="alert">
             {error}
           </div>
@@ -1154,9 +1223,9 @@ export default function QuickBillPage() {
                     } else if (e.key === "Escape" && query) {
                       e.preventDefault();
                       setQuery("");
-                    } else if (e.key === "Escape" && adding) {
+                    } else if (e.key === "Escape" && editing) {
                       e.preventDefault();
-                      cancelAdding();
+                      cancelEditing();
                     } else if (e.key === "Escape" && printedBill) {
                       e.preventDefault();
                       setLastSale(null); // keep it unpaid, start the next bill
@@ -1282,9 +1351,13 @@ export default function QuickBillPage() {
             <p className="muted quick-menu__hint">Tap adds one · hold (or right-click) for size, options or a note.</p>
           </section>
 
-          <section className="panel quick-cart" id="quick-cart" aria-labelledby="quick-cart-title">
+          <section
+            className={`panel quick-cart${editing ? " is-editing" : ""}`}
+            id="quick-cart"
+            aria-labelledby="quick-cart-title"
+          >
             <div className="quick-cart__body">
-              {lastSale && !printedBill && !adding ? (
+              {lastSale && !printedBill && !editing ? (
                 <LastSaleStrip
                   sale={lastSale}
                   money={money}
@@ -1300,35 +1373,32 @@ export default function QuickBillPage() {
                     {tokenText(lastSale.order) ?? "Bill"} · waiting for payment
                     <small>{clockText(lastSale.snapshot.printedAt)}</small>
                   </h2>
-                  <div className="qr-wait__actions">
-                    <button
-                      type="button"
-                      className="btn btn-ghost qr-wait__btn"
-                      disabled={busy}
-                      onClick={() => void startAdding(printedBill)}
-                    >
-                      + Add items
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost qr-wait__btn"
-                      disabled={busy}
-                      onClick={() => setRemoving({ bill: printedBill, back: "panel" })}
-                    >
-                      − Remove items
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost qr-wait__btn"
+                    disabled={busy}
+                    onClick={() => void startEditing(printedBill)}
+                    title="Add items, or take some off"
+                  >
+                    Edit items
+                  </button>
                 </div>
-              ) : adding ? (
-                <div className="qr-wait qr-wait--adding" role="status">
+              ) : editing ? (
+                <div className="qr-wait qr-wait--editing" role="status">
                   <span className="qr-wait__dot" aria-hidden="true" />
                   <h2 id="quick-cart-title">
-                    Adding to {adding.title}
-                    <small>Tap items, then Print bill or take the payment</small>
+                    Editing {editing.token}
+                    <small>Menu adds · − or the bin takes off</small>
                   </h2>
-                  <Link className="btn btn-ghost qr-wait__btn" href={`/pos/ticket/${adding.orderId}`}>
-                    Fix on ticket
-                  </Link>
+                  <button
+                    type="button"
+                    className="btn btn-ghost qr-wait__btn"
+                    disabled={busy}
+                    onClick={cancelEditing}
+                    aria-keyshortcuts="Escape"
+                  >
+                    Cancel <span className="kbd-hint" aria-hidden="true">Esc</span>
+                  </button>
                 </div>
               ) : (
                 <div className="quick-cart__head">
@@ -1383,20 +1453,24 @@ export default function QuickBillPage() {
                   printed
                   stamp={lastSale.snapshot.printed === false ? "Updated" : "Printed"}
                 />
-              ) : adding && addEstimate ? (
+              ) : editing && editEstimate ? (
                 <QuickReceipt
                   shopName={shopName}
-                  meta={[adding.token, adding.takeaway ? "Takeaway" : "Eat here", mounted ? clockText(now) : ""]}
-                  fixedLines={adding.lines}
+                  meta={[editing.token, editing.takeaway ? "Takeaway" : "Eat here", mounted ? clockText(now) : ""]}
+                  fixedLines={editing.lines}
+                  fixedEdit={{
+                    kept: editKept,
+                    onStep: (key, dir) => setEditRow(key, (line, kept) => stepKeep(kept, line.qty, dir)),
+                    onAll: (key) => setEditRow(key, (line, kept) => (kept === 0 ? line.qty : 0)),
+                  }}
                   lines={cart}
-                  totals={addEstimate.totals}
-                  totalText={money(addEstimate.totals.total, adding.currency)}
-                  taxLabel={adding.pricesIncludeTax ? "GST (included)" : "GST"}
-                  showTax={addEstimate.exact}
+                  totals={editEstimate.totals}
+                  totalText={money(editEstimate.totals.total, editing.currency)}
+                  taxLabel={editing.pricesIncludeTax ? "GST (included)" : "GST"}
+                  showTax={editEstimate.exact}
                   money={money}
                   busy={busy}
                   onQty={(key, qty) => changeCart(setCartQty(cart, key, qty))}
-                  emptyText="Tap menu items to add them to this bill."
                 />
               ) : (
                 <QuickReceipt
@@ -1426,15 +1500,98 @@ export default function QuickBillPage() {
                   {printNote}
                 </p>
               ) : null}
+              {editing && editEmpty ? (
+                <p className="qr-edit__note" role="status">
+                  That is every item. To cancel the whole bill,{" "}
+                  <Link href={`/pos/ticket/${editing.orderId}`}>open the ticket</Link> and cancel the order.
+                </p>
+              ) : null}
+              {editing && editRemove.length > 0 && !editEmpty ? (
+                <div
+                  className="qr-edit"
+                  role="group"
+                  aria-label={`Taking off ${removedCount(editing.lines, editKeep)} item(s), ${money(removedValue(editing.lines, editKeep), editing.currency)}`}
+                >
+                  <div className="disc-reason-chips" role="group" aria-label="Reason">
+                    {VOID_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        className="disc-reason-chip"
+                        aria-pressed={editReason === r}
+                        disabled={busy}
+                        onClick={() => {
+                          setEditReason(r);
+                          newAttempt();
+                          setError(null);
+                        }}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="qr-edit__fields">
+                    <label className="sr-only" htmlFor="qr-edit-reason">
+                      Reason (at least 3 characters)
+                    </label>
+                    <input
+                      id="qr-edit-reason"
+                      ref={editReasonRef}
+                      className="qr-edit__input"
+                      placeholder="Reason: tap one or type"
+                      value={editReason}
+                      maxLength={255}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setEditReason(e.target.value);
+                        newAttempt();
+                        setError(null);
+                      }}
+                    />
+                    {editNeedsPin ? (
+                      <label className="qr-edit__pin">
+                        <span className="sr-only">Manager PIN (4–6 digits)</span>
+                        <input
+                          ref={editPinRef}
+                          className="qr-edit__input"
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          pattern="[0-9]*"
+                          maxLength={6}
+                          placeholder="Manager PIN"
+                          value={editPin}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setEditPin(e.target.value.replace(/\D/g, "").slice(0, 6));
+                            setError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void saveEdit(true);
+                            }
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {editing && error ? (
+                <div className="error qr-edit__error" role="alert">
+                  {error}
+                </div>
+              ) : null}
               <div className="qr-tiles">
-                {adding ? (
+                {editing ? (
                   <button
                     type="button"
                     className="qr-tile qr-tile--print"
-                    disabled={busy || empty}
-                    onClick={() => void addItems(true)}
+                    disabled={busy || !editChanged || editEmpty}
+                    onClick={() => void saveEdit(true)}
                     aria-keyshortcuts="F4"
-                    title="Add the items to this bill and print it again"
+                    title="Save the changes and print the bill again"
                   >
                     <TileIcon name="print" />
                     <span className="qr-tile__label">Print bill</span>
@@ -1511,16 +1668,28 @@ export default function QuickBillPage() {
                 >
                   Cash given…
                 </button>
-                {adding ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busy}
-                    onClick={cancelAdding}
-                    aria-keyshortcuts="Escape"
-                  >
-                    Cancel <span className="kbd-hint" aria-hidden="true">Esc</span>
-                  </button>
+                {editing ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy || !editChanged || editEmpty}
+                      onClick={() => void saveEdit(false)}
+                      title="Save the changes without printing"
+                    >
+                      Save only
+                    </button>
+                    <MoreMenu
+                      disabled={busy}
+                      items={[
+                        {
+                          label: "Fix on ticket",
+                          hint: "Move or change an option; nothing here is saved",
+                          onSelect: () => router.push(`/pos/ticket/${editing.orderId}`),
+                        },
+                      ]}
+                    />
+                  </>
                 ) : printedBill ? (
                   <button
                     type="button"
@@ -1567,7 +1736,7 @@ export default function QuickBillPage() {
       <div className="pos-dock" role="group" aria-label="Quick bill actions">
         <a className="btn btn-ghost pos-dock__summary" href="#quick-cart">
           <span>
-            {adding ? `Adding ${count}` : printedBill ? "Printed bill" : `${count} item${count === 1 ? "" : "s"}`}
+            {editing ? "Editing" : printedBill ? "Printed bill" : `${count} item${count === 1 ? "" : "s"}`}
           </span>
           <small>{payTotalText || totalText}</small>
         </a>
@@ -1624,7 +1793,7 @@ export default function QuickBillPage() {
           title={typeof splitFor === "object" ? `Split pay · ${unpaidBillTitle(splitFor)}` : "Split pay"}
           total={(typeof splitFor === "object" ? splitFor.amount_due : payTotal) ?? "0"}
           money={(v) =>
-            money(v, typeof splitFor === "object" ? splitFor.currency_code : adding?.currency ?? printedBill?.currency_code)
+            money(v, typeof splitFor === "object" ? splitFor.currency_code : editing?.currency ?? printedBill?.currency_code)
           }
           busy={busy}
           onPay={paySplit}
@@ -1655,35 +1824,11 @@ export default function QuickBillPage() {
           money={money}
           onSettle={(m) => void settle(m)}
           onSplit={() => openSplit(settling)}
-          onAddItems={settling.order_id && cart.length === 0 && !adding ? () => void startAdding(settling) : undefined}
-          onRemoveItems={
-            settling.order_id && cart.length === 0 && !adding
-              ? () => {
-                  setRemoving({ bill: settling, back: "settle" });
-                  setSettling(null);
-                  setSettleError(null);
-                }
-              : undefined
-          }
+          onEditItems={settling.order_id && cart.length === 0 && !editing ? () => void startEditing(settling) : undefined}
           onCancel={() => {
             if (busy) return;
             setSettling(null);
             setSettleError(null);
-          }}
-        />
-      ) : null}
-
-      {removing ? (
-        <RemoveItemsSheet
-          bill={removing.bill}
-          role={role}
-          onDone={itemsRemoved}
-          onClose={(changed) => {
-            const { bill, back } = removing;
-            setRemoving(null);
-            if (changed) void refreshUnpaid();
-            else if (back === "settle") setSettling(bill);
-            searchRef.current?.focus();
           }}
         />
       ) : null}

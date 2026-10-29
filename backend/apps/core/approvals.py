@@ -12,8 +12,8 @@ A token may be bound to a target (``object_type``/``object_id``) and a ceiling
 to anything else (or unbound); one that passes ``amount`` rejects tokens whose approved
 amount is missing, lower, or in a different unit.
 
-An owner/manager acting themselves is approved without a PIN, and so is anyone when the shop
-turned the PIN off for that action (manager-approval.md § Shop setting).
+An owner/manager acting themselves is approved without a PIN, and so is anyone when the
+superadmin turned the shop's PIN switch off (manager-approval.md § Shop setting).
 """
 from __future__ import annotations
 
@@ -69,77 +69,27 @@ class Approval:
         }
     )
 
-    # Actions a shop can stop asking the PIN for (manager-approval.md § Shop setting), in the
-    # order Admin → Shop profile lists them: (value, label, help).
-    CONFIGURABLE = (
-        (
-            REMOVE_BILL_ITEMS,
-            "Remove items from a printed bill",
-            "Taking items off a bill the guest already has, before it is paid.",
-        ),
-        (
-            DISCARD_INVOICE,
-            "Throw away a printed bill",
-            "On a ticket: discarding an unpaid bill the guest already has, to change it. "
-            "A bill not printed yet is free.",
-        ),
-        (
-            SERVICE_CHARGE_REMOVE,
-            "Remove or lower the service charge",
-            "On a bill the guest already has (printed, not paid yet).",
-        ),
-        (
-            VOID_LINE,
-            "Remove an item the kitchen already got",
-            "On a ticket: voiding an item, or lowering its quantity, after it went to the kitchen.",
-        ),
-        (
-            CANCEL_ORDER,
-            "Cancel an order the kitchen already got",
-            "Cancelling a whole ticket after something went to the kitchen.",
-        ),
-        (DISCOUNT, "Give a discount", "A bill or item discount, or making one bigger."),
-        (NO_CHARGE, "No charge", "Making an item or a whole bill free."),
-        (REFUND, "Refund a paid bill", "A credit note: money back or a correction after payment."),
-        (REPRINT, "Reprint a paid bill", "Printing a bill again; it prints as DUPLICATE."),
-        (OPEN_DRAWER, "Open the cash drawer without a sale", "The No sale button."),
-        (
-            CASH_VARIANCE,
-            "Cash difference at day close",
-            "When the counted cash is off by more than the limit.",
-        ),
-    )
-    CONFIGURABLE_VALUES = tuple(value for value, _label, _help in CONFIGURABLE)
-
     @staticmethod
     def pin_required(tenant: Tenant | None, action: str) -> bool:
-        """Does this shop ask a non-manager for a PIN for ``action``? Off when the shop's
-        switch is off or the action is in its skip list."""
+        """Does this shop ask a non-manager for a PIN for ``action``? One switch per shop,
+        set by the superadmin (manager-approval.md § Shop setting): on = every action asks.
+        ``action`` is kept for the call sites; ``Tenant.manager_pin_skip`` is ignored since
+        2026-10-30."""
         if tenant is None:
             return True
-        if not getattr(tenant, "manager_pin_required", True):
-            return False
-        return action not in (getattr(tenant, "manager_pin_skip", None) or [])
-
-
-def clean_pin_skip(value) -> list[str]:
-    """``manager_pin_skip`` from a PATCH: a list of ``Approval.CONFIGURABLE_VALUES``, returned
-    de-duplicated in that order. ``ValueError`` otherwise."""
-    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ValueError("manager_pin_skip must be a list of action names")
-    unknown = sorted(set(value) - set(Approval.CONFIGURABLE_VALUES))
-    if unknown:
-        raise ValueError(
-            f"manager_pin_skip: unknown action {unknown[0]!r}; use: "
-            + ", ".join(Approval.CONFIGURABLE_VALUES)
-        )
-    return [v for v in Approval.CONFIGURABLE_VALUES if v in value]
+        return bool(getattr(tenant, "manager_pin_required", True))
 
 
 def _managers(tenant: Tenant):
     return User.objects.filter(tenant=tenant, is_active=True, role__in=MANAGERS).exclude(
         manager_pin=""
     )
+
+
+def count_managers_with_pin(tenant: Tenant) -> int:
+    """Active owners/managers of ``tenant`` with a PIN set: who can approve a cashier
+    (superadmin Manager PIN tab; 0 with the switch on = nobody can)."""
+    return _managers(tenant).count()
 
 
 def set_manager_pin(*, user: User, pin: str) -> None:
@@ -232,8 +182,8 @@ def consume_manager_approval(
     ``amount``: the token's approved amount (same ``amount_unit``) must be ≥ this.
     A mismatching token is rejected without being used up.
 
-    A shop that doesn't ask for ``action`` (``Approval.pin_required``) approves the acting
-    user too, without a token.
+    A shop whose PIN switch is off (``Approval.pin_required``) approves the acting user too,
+    without a token.
     """
     user = request.user
     if getattr(user, "role", None) in MANAGERS:

@@ -179,17 +179,17 @@ class QuickRemoveTests(QuickRemoveFixture, TestCase):
         row = AuditLog.objects.get(tenant=self.tenant, action="invoice.remove_items")
         self.assertEqual(row.payload["approved_by"], str(self.owner.id))
 
-    def test_shop_pin_switch_off_or_skipped_needs_no_token(self):
+    def test_shop_pin_switch_off_needs_no_token_and_the_old_skip_list_is_ignored(self):
         order_id, inv = self.printed_bill()
         self.set_flags(manager_pin_required=False)
         self.quick_remove(order_id, [(self.bill_line(inv, self.tea), 1)])
-        self.set_flags(manager_pin_required=True, manager_pin_skip=["remove_bill_items"])
         res = self.quick_remove(order_id, [(self.bill_line(inv, self.tea), 1)])
         self.assertEqual(res.data["data"]["invoice"]["total"], "42.00")  # 12.60 + 29.50
         rows = AuditLog.objects.filter(tenant=self.tenant, action="invoice.remove_items")
         self.assertEqual({r.payload["approved_by"] for r in rows}, {str(self.cashier.id)})
-        # Another action skipped: this one asks again.
-        self.set_flags(manager_pin_skip=["reprint"])
+        # Switch on: the skip list of 2026-10-25 … 29 no longer turns this action off
+        # (manager-approval.md § Shop setting, 2026-10-30).
+        self.set_flags(manager_pin_required=True, manager_pin_skip=["remove_bill_items"])
         res = self.quick_remove(order_id, [(self.bill_line(inv, self.tea), 1)], expect=403)
         self.assertEqual(res.data["error"]["code"], "manager_approval_required")
 

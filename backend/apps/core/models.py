@@ -101,9 +101,10 @@ class Tenant(models.Model):
     # 2026-10-29: "no need now").
     bill_upi_qr = models.BooleanField(default=False, db_default=False)
     print_kot_on_send = models.BooleanField(default=True)
-    # Manager PIN (manager-approval.md § Shop setting): off = no action asks for a PIN;
-    # ``manager_pin_skip`` lists the ``Approval.CONFIGURABLE`` actions that don't ask (kept
-    # while the switch is off). db_default for rolling deploys.
+    # Manager PIN (manager-approval.md § Shop setting; superadmin only since 2026-10-30): off =
+    # no action asks for a PIN, on = every protected action asks a non-manager.
+    # ``manager_pin_skip`` (the 2026-10-25 per-action skip list) is ignored since 2026-10-30;
+    # kept so old rows and rolling deploys need no migration. db_default for rolling deploys.
     manager_pin_required = models.BooleanField(default=True, db_default=True)
     manager_pin_skip = models.JSONField(
         default=list, blank=True, db_default=models.Value([], output_field=models.JSONField())

@@ -21,6 +21,7 @@ urlpatterns = [
     path("<uuid:order_id>/parcel/", views.parcel, name="orders-parcel"),
     path("<uuid:order_id>/quick-add/", views.quick_add, name="orders-quick-add"),
     path("<uuid:order_id>/quick-remove/", views.quick_remove, name="orders-quick-remove"),
+    path("<uuid:order_id>/quick-edit/", views.quick_edit, name="orders-quick-edit"),
     path("<uuid:order_id>/checkout/", views.checkout, name="orders-checkout"),
     path("<uuid:order_id>/bill-preview/", views.bill_preview, name="orders-bill-preview"),
     path("lines/<uuid:line_id>/status/", views.line_status, name="orders-line-status"),

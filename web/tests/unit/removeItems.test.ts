@@ -115,13 +115,13 @@ describe("removal plan", () => {
 });
 
 describe("removeNeedsPin", () => {
-  it("managers never; others unless the shop turned it off", () => {
+  it("managers never; others unless the shop's one switch is off", () => {
     expect(removeNeedsPin(true, null)).toBe(false);
+    expect(removeNeedsPin(true, { manager_pin_required: true })).toBe(false);
     expect(removeNeedsPin(false, null)).toBe(true);
-    expect(removeNeedsPin(false, { manager_pin_required: true, manager_pin_skip: [] })).toBe(true);
+    expect(removeNeedsPin(false, {})).toBe(true);
+    expect(removeNeedsPin(false, { manager_pin_required: true })).toBe(true);
     expect(removeNeedsPin(false, { manager_pin_required: false })).toBe(false);
-    expect(removeNeedsPin(false, { manager_pin_skip: ["remove_bill_items"] })).toBe(false);
-    expect(removeNeedsPin(false, { manager_pin_skip: ["reprint"] })).toBe(true);
   });
 });
 

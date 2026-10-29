@@ -516,6 +516,18 @@ class MoveLinesSerializer(serializers.Serializer):
 # --- remove items from a printed bill (quick-bill.md § Remove items from a printed bill) ---
 
 
+REMOVE_REASON_REQUIRED = "Say why the items come off."
+REMOVE_REASON_SHORT = "Reason must be at least 3 characters."
+
+
+def _unique_bill_rows(value):
+    """Each bill row at most once in a removal (quick-remove ``lines``, quick-edit ``remove``)."""
+    ids = [row["invoice_line_id"] for row in value]
+    if len(set(ids)) != len(ids):
+        raise serializers.ValidationError("Each item can be picked only once.")
+    return value
+
+
 class QuickRemoveLineSerializer(serializers.Serializer):
     """One bill row and how many to take off (> 0; the service checks ≤ the row's qty)."""
 
@@ -553,21 +565,67 @@ class QuickRemoveSerializer(serializers.Serializer):
     reason = serializers.CharField(
         max_length=255,
         error_messages={
-            "required": "Say why the items come off.",
-            "blank": "Say why the items come off.",
+            "required": REMOVE_REASON_REQUIRED,
+            "blank": REMOVE_REASON_REQUIRED,
             "max_length": "Reason can be at most 255 characters.",
         },
     )
     print_pre_bill = serializers.BooleanField(required=False, default=True)
 
     def validate_lines(self, value):
-        ids = [row["invoice_line_id"] for row in value]
-        if len(set(ids)) != len(ids):
-            raise serializers.ValidationError("Each item can be picked only once.")
-        return value
+        return _unique_bill_rows(value)
 
     def validate_reason(self, value):
         value = value.strip()
         if len(value) < 3:
-            raise serializers.ValidationError("Reason must be at least 3 characters.")
+            raise serializers.ValidationError(REMOVE_REASON_SHORT)
         return value
+
+
+# --- edit items on a printed bill (quick-bill.md § Edit items on a printed bill) ---------
+
+
+class QuickEditSerializer(serializers.Serializer):
+    """``POST /orders/<id>/quick-edit/`` body: ``add`` (quick-sale rows) and/or ``remove``
+    (quick-remove rows), ``reason`` (3–255, required when ``remove`` has rows) and
+    ``print_pre_bill`` (default true). At least one row in either list."""
+
+    add = QuickSaleLineSerializer(
+        many=True,
+        required=False,
+        default=list,
+        max_length=QUICK_SALE_MAX_LINES,
+        error_messages={"max_length": f"Add at most {QUICK_SALE_MAX_LINES} rows at a time."},
+    )
+    remove = QuickRemoveLineSerializer(
+        many=True,
+        required=False,
+        default=list,
+        max_length=QUICK_SALE_MAX_LINES,
+        error_messages={"max_length": f"Remove at most {QUICK_SALE_MAX_LINES} rows at a time."},
+    )
+    # Checked in ``validate``: only a removal needs (and uses) it.
+    reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default="",
+        max_length=255,
+        error_messages={"max_length": "Reason can be at most 255 characters."},
+    )
+    print_pre_bill = serializers.BooleanField(required=False, default=True)
+
+    def validate_remove(self, value):
+        return _unique_bill_rows(value)
+
+    def validate(self, attrs):
+        if not attrs.get("add") and not attrs.get("remove"):
+            raise serializers.ValidationError("Add or take off at least one item.")
+        reason = (attrs.get("reason") or "").strip()
+        if attrs.get("remove"):
+            if not reason:
+                raise serializers.ValidationError({"reason": [REMOVE_REASON_REQUIRED]})
+            if len(reason) < 3:
+                raise serializers.ValidationError({"reason": [REMOVE_REASON_SHORT]})
+        attrs["reason"] = reason
+        return attrs

@@ -529,6 +529,64 @@ def ops_tenant_bill_printing(request, tenant_id):
     )
 
 
+@api_view(["GET", "PATCH"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_manager_pin(request, tenant_id):
+    """Superadmin: the shop's one Manager PIN switch (manager-approval.md § Shop setting),
+    superadmin only since 2026-10-30.
+
+    PATCH ``{ manager_pin_required }`` = a JSON boolean, else 400. Audited
+    ``tenant.settings.update`` on the shop when the value changes. ``managers_with_pin``: active
+    owners/managers with a PIN set (0 with the switch on = nobody can approve a cashier)."""
+    from apps.audit.services import record_audit
+    from apps.core.approvals import count_managers_with_pin
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "PATCH":
+        body = request.data if isinstance(request.data, dict) else {}
+        value = body.get("manager_pin_required")
+        if not isinstance(value, bool):
+            message = "manager_pin_required must be true or false"
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=message,
+                    details={"manager_pin_required": message},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        before = bool(tenant.manager_pin_required)
+        if value != before:
+            tenant.manager_pin_required = value
+            tenant.save(update_fields=["manager_pin_required"])
+            record_audit(
+                action="tenant.settings.update",
+                tenant=tenant,
+                actor=request.user,
+                object_type="tenant",
+                object_id=str(tenant.id),
+                request_id=rid or "",
+                payload={
+                    "before": {"manager_pin_required": before},
+                    "after": {"manager_pin_required": value},
+                    "changed": ["manager_pin_required"],
+                },
+            )
+    return Response(
+        envelope(
+            data={
+                "manager_pin_required": bool(tenant.manager_pin_required),
+                "managers_with_pin": count_managers_with_pin(tenant),
+            },
+            request_id=rid,
+        )
+    )
+
+
 def _print_config_error(exc, rid):
     """``PrintConfigError`` → 400 ``validation_error`` (``details`` names the field)."""
     return Response(

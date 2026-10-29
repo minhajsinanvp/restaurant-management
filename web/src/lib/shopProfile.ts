@@ -91,11 +91,10 @@ export type ShopSettings = ShopProfile & {
   /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
   token_max?: number;
   /**
-   * Manager PIN (manager-approval.md § Shop setting): off = no action asks; `manager_pin_skip`
-   * = the actions that don't ask. Missing on an older API (the panel stays hidden then).
+   * Manager PIN (manager-approval.md § Shop setting): off = no action asks. Read-only here:
+   * the superadmin sets it (Superadmin → shop → Manager PIN) since 2026-10-30.
    */
   manager_pin_required?: boolean;
-  manager_pin_skip?: string[];
   /**
    * Public landing page at `{slug}.meelmate.in/` (shop-page.md), defaults filled. Missing on
    * an older API (the admin "Public page" panel stays hidden then).
@@ -104,8 +103,6 @@ export type ShopSettings = ShopProfile & {
   options: {
     tax_regimes: { value: TaxRegime; label: string; help: string }[];
     states: { code: string; name: string }[];
-    /** Actions a shop can stop asking the PIN for, in display order (manager-approval.md). */
-    manager_pin_actions?: { value: string; label: string; help: string }[];
   };
 };
 

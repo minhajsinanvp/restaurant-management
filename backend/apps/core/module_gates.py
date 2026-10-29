@@ -188,6 +188,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "orders-parcel": POS,
     "orders-quick-add": POS,
     "orders-quick-remove": POS,
+    "orders-quick-edit": POS,
     "orders-checkout": POS,
     "orders-bill-preview": POS,
     "orders-line-void": POS,
@@ -353,6 +354,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-owner-password": "ops",
     "ops-tenant-print-copies": "ops",
     "ops-tenant-bill-printing": "ops",
+    "ops-tenant-manager-pin": "ops",
     "ops-tenant-bill-look": "ops",
     "ops-tenant-cook-times": "ops",
     "ops-tenant-cook-times-sheet": "ops",
@@ -381,7 +383,7 @@ OPEN_ROUTES: dict[str, str] = {
 #: touches a field whose switch is off is refused for that switch (GET stays open).
 SETTINGS_FIELD_MODULES: dict[str, str] = {
     # Admin › Shop profile: legal profile, bill footer, UPI QR, tokens, parcel charge,
-    # tax-inclusive prices, public page, manager PIN rules.
+    # tax-inclusive prices, public page.
     "legal_name": SHOP_PROFILE,
     "gstin": SHOP_PROFILE,
     "fssai_license": SHOP_PROFILE,
@@ -399,12 +401,11 @@ SETTINGS_FIELD_MODULES: dict[str, str] = {
     "prices_include_tax": SHOP_PROFILE,
     "tokens_enabled": SHOP_PROFILE,
     "token_max": SHOP_PROFILE,
-    "manager_pin_required": SHOP_PROFILE,
-    "manager_pin_skip": SHOP_PROFILE,
     "public_page": SHOP_PROFILE,
     # Admin › Staff
     "waiters_can_bill": STAFF,
-    # ``paid_bill_print`` is superadmin only since 2026-10-29 (core.views refuses it first).
+    # ``paid_bill_print`` is superadmin only since 2026-10-29 and ``manager_pin_required`` /
+    # ``manager_pin_skip`` since 2026-10-30 (core.views refuses them first).
 }
 
 

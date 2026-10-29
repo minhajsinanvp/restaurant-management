@@ -53,16 +53,15 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
 `GET /api/v1/tenant/settings/` (any staff member):
 ```
 { waiters_can_bill, packing_charge_enabled, prices_include_tax,
-  manager_pin_required, manager_pin_skip, name, legal_name, gstin, fssai_license, tax_regime, state_code, state_name,
+  manager_pin_required, name, legal_name, gstin, fssai_license, tax_regime, state_code, state_name,
   address_line1, address_line2, city, pincode, phone, bill_footer, upi_vpa, upi_payee_name,
   currency_code, timezone,
   missing: string[],            # legal fields a valid INR bill still needs (legal_name, gstin, fssai_license, state_code, address_line1)
-  options: { tax_regimes: [{value, label, help}], states: [{code, name}],
-             manager_pin_actions: [{value, label, help}] } }
+  options: { tax_regimes: [{value, label, help}], states: [{code, name}] } }
 ```
 
 `PATCH /api/v1/tenant/settings/` (owner/manager, `Cap.SHOP_SETTINGS_WRITE`):
-- Body: any subset of the profile fields and/or `waiters_can_bill`, `packing_charge_enabled` (packing-charge.md), `prices_include_tax` (tax-profile.md § Tax-inclusive prices; new bills only), `tokens_enabled`, `token_max` (takeaway-tokens.md), `manager_pin_required` / `manager_pin_skip` (manager-approval.md § Shop setting).
+- Body: any subset of the profile fields and/or `waiters_can_bill`, `packing_charge_enabled` (packing-charge.md), `prices_include_tax` (tax-profile.md § Tax-inclusive prices; new bills only), `tokens_enabled`, `token_max` (takeaway-tokens.md).
 - Returns the same shape as GET.
 - 400 `validation_error` with `error.details = { field: message }`, e.g. `{ "gstin": "GSTIN check digit does not match…" }`.
 - The GSTIN's first two digits must equal `state_code`.
@@ -71,6 +70,11 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
   `waiters_can_bill` → `core.staff`. GET stays open.
 - `paid_bill_print` is **superadmin only** since 2026-10-29 (quick-bill.md § Printing when a bill
   is paid): a PATCH that sends it → 403 `managed_by_support`, nothing saved; GET leaves it out.
+- `manager_pin_required` is **superadmin only** since 2026-10-30 (manager-approval.md § Shop
+  setting, `ops/tenants/<id>/manager-pin/`): a PATCH with it or the old `manager_pin_skip` → 403
+  `managed_by_support` "Manager PIN is set by MeelMate support.", nothing saved. GET still returns
+  it (read-only, the POS shows the PIN box from it); `manager_pin_skip` and
+  `options.manager_pin_actions` are gone.
 - Changes are audited as `tenant.legal_profile.update` with from/to values.
 
 `PATCH /api/v1/branches/<id>/` and `POST /api/v1/branches/` also accept `gstin, fssai_license, state_code, phone` (plus the existing `address`). They are validated the same way, and `BranchSerializer` returns them.

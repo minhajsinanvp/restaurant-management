@@ -46,7 +46,7 @@ export const QUICK_KEYS = {
   printBill: "F4",
   cash: "F8",
   upi: "F9",
-  /** After Print bill: leave it in Unpaid bills and start the next bill (add mode: cancel). */
+  /** After Print bill: leave it in Unpaid bills and start the next bill (Edit items: cancel). */
   keepUnpaid: "Escape",
   /** Eat here ⇄ Takeaway for the bill being made. */
   takeaway: "F2",
