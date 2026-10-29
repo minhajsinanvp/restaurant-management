@@ -401,7 +401,7 @@ describe("receipt.css", () => {
   const css = readFileSync(resolve(__dirname, "../../src/styles/receipt.css"), "utf8");
 
   it("leaves about 2 cm of paper under the last line on both widths", () => {
-    expect(css).toMatch(/\.rcpt\s*\{[^}]*padding:\s*4mm 3mm 20mm;/);
-    expect(css).toMatch(/\.rcpt-58\s*\{[^}]*padding:\s*3mm 2mm 20mm;/);
+    expect(css).toMatch(/\.rcpt\s*\{[^}]*padding:\s*4mm 3mm 10mm;/);
+    expect(css).toMatch(/\.rcpt-58\s*\{[^}]*padding:\s*3mm 2mm 10mm;/);
   });
 });

@@ -1901,6 +1901,7 @@ Contract: `docs/v2/types/receipt.md` § Bill looks. Mockup: `docs/v2/design/bill
 - [CODE_FACT] No space under the last line: `Doc.cut()` fed 2 lines (~8 mm) but the knife sits ~1–1.5 cm above the print head, so the cut landed on the last line. Agent 1.2.0 feeds `CUT_FEED = 5` (~2 cm) before every cut (bills, KOT, credit note, Z / X); the per-printer "Extra paper before the cut" still adds to it. Browser bill: 20 mm bottom padding.
 - [CODE_FACT] Agent `Doc.segs()` op prints one line with mixed bold (Khamang "BILL NO   **2627-0001**"); `to_text` joins it, `assert_fits` checks it. Khamang item rows drop `.00` only when every row is whole rupees (`_all_whole`).
 - [WORKAROUND] A Tenant field added in code breaks the shared local API (`column core_tenant.bill_look does not exist`, 500s) until `migrate` runs on the dev DB: run it right after `makemigrations` when other sessions use the same container.
+- [DECISION] Same evening, user: "reduce the footer margin to half", every bill in both looks → agent 1.2.1 `CUT_FEED = 3` (~1.3 cm; 2.5 lines can't be fed portably, `ESC J` units differ per printer), browser bill 10 mm.
 
 ## 2026-10-29 — Counter pay-later bill kept on leave · ticket = Counter look · faster switching
 

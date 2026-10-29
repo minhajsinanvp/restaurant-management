@@ -143,9 +143,10 @@ Asked from a photo of a Kolhapur restaurant bill ("Khamang"). Mockup:
 - Heading `BILL` (server `document_title`). Paid: `Bill No`; open: the order number, never `OPEN-…`.
 - No Scan to pay QR unless the shop's `bill_upi_qr` switch is on (server sends `upi_qr: null`).
 - `brand_line` (when not "") is the bill's last printed line, centred, after a blank line.
-- About 2 cm of paper before the cut: the print agent (≥ 1.2.0) feeds 5 lines before every cut (bills,
+- About 1.3 cm of paper before the cut: the print agent (≥ 1.2.1) feeds 3 lines before every cut (bills,
   KOT, KOT move, credit note, Z / X report; was 2), plus the printer's own "Extra paper before the
-  cut". The browser bill leaves 20 mm under the last line.
+  cut". The browser bill leaves 10 mm under the last line. (1.2.0 fed 5 lines / 20 mm; the user
+  halved it the same day.)
 
 **Classic** (`bill_look` "classic", missing or unknown) = § Compact bill, except:
 - `GRAND TOTAL` prints double width + double height (ESC/POS `GS ! 0x11`), not double height only

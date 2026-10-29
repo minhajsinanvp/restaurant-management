@@ -18,8 +18,9 @@
   width: min(var(--rcpt-width), 100%);
   background: #fff;
   color: #000;
-  /* § Bill looks: about 2 cm of blank paper under the last line, before the cut (was 6 mm). */
-  padding: 4mm 3mm 20mm;
+  /* § Bill looks: 10 mm of blank paper under the last line, before the cut (6 mm until
+     2026-10-29, then 20 mm, then half of that). */
+  padding: 4mm 3mm 10mm;
   box-shadow: var(--shadow, 0 2px 10px rgba(0, 0, 0, 0.12));
   font-family: "Courier New", Courier, monospace;
   font-size: 12px;
@@ -30,7 +31,7 @@
 .rcpt-58 {
   --rcpt-width: 58mm;
   font-size: 10.5px;
-  padding: 3mm 2mm 20mm;
+  padding: 3mm 2mm 10mm;
 }
 
 .rcpt p {

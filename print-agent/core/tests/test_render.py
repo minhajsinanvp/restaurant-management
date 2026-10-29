@@ -1096,7 +1096,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "1.2.0")
+        self.assertEqual(AGENT_VERSION, "1.2.1")
 
 
 class CopiesTests(unittest.TestCase):
@@ -1302,12 +1302,14 @@ class BillLookTests(unittest.TestCase):
         self.assertEqual(text(looked("bill_compact", "fancy")),
                          text(looked("bill_compact", "classic")))
 
-    def test_five_lines_before_every_cut(self):
+    def test_three_lines_before_every_cut(self):
+        # 1.2.1: half of 1.2.0's 5 lines (~2 cm), every bill in both looks, KOT, Z, credit note
         for name in ALL:
             doc = build_job(job(name))
             for i, op in enumerate(doc.ops):
                 if op[0] == "cut":
                     with self.subTest(name=name):
-                        self.assertEqual(doc.ops[i - 1], ("feed", 5))
+                        self.assertEqual(doc.ops[i - 1], ("feed", 3))
         data = render_job(job("kot_new"))
-        self.assertTrue(data.endswith(b"\n" * 5 + b"\x1d\x56\x00"), data[-12:])
+        self.assertTrue(data.endswith(b"\n" * 3 + b"\x1d\x56\x00"), data[-12:])
+        self.assertFalse(data.endswith(b"\n" * 4 + b"\x1d\x56\x00"), data[-12:])

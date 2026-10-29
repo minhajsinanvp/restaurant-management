@@ -34,10 +34,10 @@ GS_SIZE = {"n": b"\x1d\x21\x00", "tall": b"\x1d\x21\x01", "big": b"\x1d\x21\x11"
 ESC_SPACING_DEFAULT = b"\x1b\x32"
 GS_CUT_FULL = b"\x1d\x56\x00"
 GS_CUT_PARTIAL = b"\x1d\x56\x01"
-# Blank lines before every cut (agent 1.2.0, receipt.md § Bill looks): about 2 cm, so the
-# knife (1-1.5 cm above the print head) cuts below the last line. Was 2. The printer's
-# "Extra paper before the cut" adds to it.
-CUT_FEED = 5
+# Blank lines before every cut (receipt.md § Bill looks), so the knife (1-1.5 cm above the
+# print head) cuts below the last line: 2 until 1.1.0, 5 (~2 cm) in 1.2.0, 3 (~1.3 cm, half
+# of that, user 2026-10-29) since 1.2.1. The printer's "Extra paper before the cut" adds to it.
+CUT_FEED = 3
 # Per printer (0.10.x): full cut (default), partial cut, or no cutter (tear by hand).
 CUT_MODES = ("full", "partial", "none")
 ESC_DRAWER = b"\x1b\x70"  # ESC p m t1 t2 — pulse the cash drawer kick-out connector
