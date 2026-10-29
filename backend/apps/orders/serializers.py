@@ -31,20 +31,43 @@ class OrderLineSerializer(serializers.ModelSerializer):
             "discount_reason",
             "discount_amount",
             "created_at",
+            # Service speed (service-speed.md § 1): went to the kitchen / first ready.
+            "sent_at",
+            "ready_at",
         )
         read_only_fields = fields
 
 
 class KdsOrderLineSerializer(OrderLineSerializer):
     """KDS line: ``modifiers`` is the list of option names in snapshot order (modifiers.md
-    § Kitchen) instead of the full snapshot objects."""
+    § Kitchen) instead of the full snapshot objects; ``normal_minutes`` is the dish's normal
+    time (service-speed.md § 4), null when its cooking time is off or it has none. The view
+    passes ``kds_normal_minutes`` (``orders.kitchen_times``) in the context."""
 
     modifiers = serializers.SerializerMethodField()
+    normal_minutes = serializers.SerializerMethodField()
+
+    class Meta(OrderLineSerializer.Meta):
+        fields = (*OrderLineSerializer.Meta.fields, "normal_minutes")
+        read_only_fields = fields
 
     def get_modifiers(self, obj: OrderLine) -> list[str]:
         from apps.catalog.modifier_services import modifier_names
 
         return modifier_names(obj.modifiers)
+
+    def get_normal_minutes(self, obj: OrderLine) -> float | None:
+        normals = self.context.get("kds_normal_minutes")
+        if normals is None or obj.menu_item_id not in normals:
+            # Not passed by the caller: work it out for this ticket once and keep it.
+            from apps.orders.kitchen_times import kds_normal_minutes
+
+            if normals is None:
+                normals = {}
+                if isinstance(self.context, dict):
+                    self.context["kds_normal_minutes"] = normals
+            normals.update(kds_normal_minutes(obj.order.tenant, [obj.order]))
+        return normals.get(obj.menu_item_id)
 
 
 class OrderSerializer(serializers.ModelSerializer):

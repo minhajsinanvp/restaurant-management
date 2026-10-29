@@ -74,7 +74,7 @@ from apps.core.roles import Cap
 # Audited on update (price changes need before/after — docs/v2/types/audit.md).
 _ITEM_AUDIT_FIELDS = (
     "name", "base_price", "packing_charge", "is_active", "is_available", "tax_profile_id",
-    "category_id", "short_code",
+    "category_id", "short_code", "cooking_time", "cook_minutes",
 )
 # Bulk availability audit keeps at most this many changed ids (item-availability.md § Bulk).
 _AVAILABILITY_AUDIT_MAX_IDS = 200
@@ -282,12 +282,14 @@ def menu_items(request):
 
     if request.method == "GET":
         category_id = request.query_params.get("category")
-        qs = selectors.list_menu_items(tenant, category_id=category_id or None)
+        from apps.orders.kitchen_times import normal_times_for_items
+
+        items = list(selectors.list_menu_items(tenant, category_id=category_id or None))
+        # normal_minutes / normal_source for every item in one query (service-speed.md § 2).
+        context = {"request": request, "normal_times": normal_times_for_items(tenant, items)}
         return Response(
             envelope(
-                data=MenuItemSerializer(
-                    qs, many=True, context={"request": request}
-                ).data,
+                data=MenuItemSerializer(items, many=True, context=context).data,
                 request_id=rid,
             )
         )
@@ -341,6 +343,8 @@ def menu_items(request):
                 sort_order=data.get("sort_order", 0),
                 packing_charge=data.get("packing_charge"),
                 short_code=data.get("short_code"),
+                cooking_time=data.get("cooking_time", True),
+                cook_minutes=data.get("cook_minutes"),
             )
     except IntegrityError as exc:
         return _short_code_taken(exc, rid)
@@ -407,7 +411,7 @@ def menu_item_detail(request, item_id):
             )
     for key in (
         "name", "base_price", "description", "is_veg", "sort_order", "is_active", "is_available",
-        "packing_charge", "short_code",
+        "packing_charge", "short_code", "cooking_time", "cook_minutes",
     ):
         if key in data:
             fields[key] = data[key]
@@ -530,6 +534,88 @@ def menu_items_availability(request):
             },
             request_id=rid,
         )
+    )
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.CATALOG_WRITE)])
+def menu_items_cook_times_sheet(request):
+    """Cook times sheet download (service-speed.md § 2): one row per active item."""
+    from django.http import HttpResponse
+
+    from apps.catalog.cook_times import XLSX_CONTENT_TYPE, build_sheet, sheet_filename
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    response = HttpResponse(build_sheet(tenant), content_type=XLSX_CONTENT_TYPE)
+    response["Content-Disposition"] = f'attachment; filename="{sheet_filename(tenant)}"'
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.CATALOG_WRITE)])
+def menu_items_cook_times_import(request):
+    """Cook times sheet upload (service-speed.md § 2): multipart ``file`` (.xlsx / .csv).
+    All-or-nothing — any row error → 400 ``sheet_errors`` ``[{row, message}]``."""
+    from apps.catalog.cook_times import (
+        AUDIT_MAX_ITEMS,
+        SheetError,
+        SheetErrors,
+        import_rows,
+        read_rows,
+    )
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    upload = request.FILES.get("file")
+    if upload is None:
+        message = "Pick the filled cook times sheet (.xlsx or .csv)."
+        return Response(
+            error_envelope(
+                code="validation_error", message=message, details={"file": [message]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        rows = read_rows(upload)
+        result = import_rows(tenant, rows)
+    except SheetErrors as exc:
+        return Response(
+            error_envelope(
+                code="sheet_errors", message=str(exc), details=exc.errors, request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except SheetError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), details={"file": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    audit_request(
+        request,
+        action="catalog.cook_times_import",
+        object_type="MenuItem",
+        payload={
+            "file": (upload.name or "")[:120],
+            "rows": len(rows),
+            "updated": result.updated,
+            "unchanged": result.unchanged,
+            "items": result.changes[:AUDIT_MAX_ITEMS],
+        },
+    )
+    return Response(
+        envelope(data={"updated": result.updated, "unchanged": result.unchanged}, request_id=rid)
     )
 
 

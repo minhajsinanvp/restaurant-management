@@ -8,11 +8,13 @@ import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminTabs } from "@/components/admin/AdminTabs";
+import { CookTimesSheet } from "@/components/admin/CookTimesSheet";
 import { AdminThumb } from "@/components/admin/AdminThumb";
 import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsField";
 import { KitchenNotesPanel } from "@/components/admin/KitchenNotesPanel";
 import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
+import { cookMinutesError, cookMinutesValue, cookTimeLabel, setCookingTime } from "@/lib/admin/cookTimes";
 import { setItemsAvailability, type AvailabilityScope } from "@/lib/admin/itemAvailability";
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
@@ -119,6 +121,10 @@ export default function MenuPage() {
   const [itemPacking, setItemPacking] = useState("");
   // Quick bill short code (quick-bill.md § Short codes): letters / digits, upper case.
   const [itemShortCode, setItemShortCode] = useState("");
+  /** Cooking time (service-speed.md § 2): on / off and the shop's own minutes ("" = learn). */
+  const [itemCookingTime, setItemCookingTime] = useState(true);
+  const [itemCookMinutes, setItemCookMinutes] = useState("");
+  const [itemCookTouched, setItemCookTouched] = useState(false);
   const [itemShortCodeError, setItemShortCodeError] = useState<string | null>(null);
   const [itemPackingTouched, setItemPackingTouched] = useState(false);
   const [itemPackingServerError, setItemPackingServerError] = useState<string | null>(null);
@@ -156,6 +162,9 @@ export default function MenuPage() {
   // Items with an availability save in flight (their switches wait; bulk buttons wait for all).
   const [pendingAvailIds, setPendingAvailIds] = useState<Set<string>>(() => new Set());
   const [availNote, setAvailNote] = useState<string | null>(null);
+  /** Items with a Cooking time switch save in flight; the Cook times sheet drawer. */
+  const [pendingCookIds, setPendingCookIds] = useState<Set<string>>(() => new Set());
+  const [cookSheetOpen, setCookSheetOpen] = useState(false);
 
   useEffect(() => {
     setCustomVariantNames(loadStoredVariantNames());
@@ -230,6 +239,9 @@ export default function MenuPage() {
     setItemPacking("");
     setItemShortCode("");
     setItemShortCodeError(null);
+    setItemCookingTime(true);
+    setItemCookMinutes("");
+    setItemCookTouched(false);
     setItemPackingTouched(false);
     setItemPackingServerError(null);
     setItemImageFile(null);
@@ -354,6 +366,11 @@ export default function MenuPage() {
       document.getElementById("ipacking")?.focus();
       return;
     }
+    setItemCookTouched(true);
+    if (cookMinutesError(itemCookMinutes)) {
+      document.getElementById("icookmin")?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     setItemPackingServerError(null);
@@ -367,6 +384,8 @@ export default function MenuPage() {
         tax_profile_id: itemTaxProfile || null,
         packing_charge: packingChargeValue(itemPacking),
         short_code: itemShortCode.trim().toUpperCase(),
+        cooking_time: itemCookingTime,
+        cook_minutes: cookMinutesValue(itemCookMinutes),
       };
       if (editingItemId) {
         await api(`/catalog/items/${editingItemId}/`, {
@@ -420,6 +439,9 @@ export default function MenuPage() {
     setItemPacking(packingChargeInput(item));
     setItemShortCode(item.short_code ?? "");
     setItemShortCodeError(null);
+    setItemCookingTime(item.cooking_time !== false);
+    setItemCookMinutes(item.cook_minutes ? String(item.cook_minutes) : "");
+    setItemCookTouched(false);
     setItemPackingTouched(false);
     setItemPackingServerError(null);
     setItemImageFile(null);
@@ -441,6 +463,9 @@ export default function MenuPage() {
     setItemPacking("");
     setItemShortCode("");
     setItemShortCodeError(null);
+    setItemCookingTime(true);
+    setItemCookMinutes("");
+    setItemCookTouched(false);
     setItemPackingTouched(false);
     setItemPackingServerError(null);
     setItemImageFile(null);
@@ -514,6 +539,26 @@ export default function MenuPage() {
       setPendingAvailIds((prev) => {
         const next = new Set(prev);
         for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  /** Cooking time on / off from the card (one tap, saves at once; reverts if refused). */
+  async function toggleCookingTime(item: MenuItem, on: boolean) {
+    setPendingCookIds((prev) => new Set(prev).add(item.id));
+    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, cooking_time: on } : i)));
+    try {
+      const saved = await setCookingTime(item.id, on);
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, ...saved } : i)));
+      setAvailNote(on ? `${item.name}: cooking time on.` : `${item.name}: no cooking time (left out of kitchen time).`);
+    } catch (err) {
+      setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, cooking_time: !on } : i)));
+      setError(err instanceof ApiError ? err.message : "Could not change cooking time");
+    } finally {
+      setPendingCookIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
         return next;
       });
     }
@@ -757,6 +802,17 @@ export default function MenuPage() {
                 {unavailableTotal} not available
               </span>
             ) : null}
+            {items.length > 0 && canEditMenu ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() => setCookSheetOpen(true)}
+                title="Download / upload cooking minutes for every item (Excel)"
+              >
+                Cook times sheet
+              </button>
+            ) : null}
             {items.length > 0 ? (
               <AdminAction
                 type="button"
@@ -977,6 +1033,24 @@ export default function MenuPage() {
                         </span>
                         <span className="admin-availability-switch-label" aria-hidden="true">
                           {unavailable ? "Not available" : "Available"}
+                        </span>
+                      </label>
+                      <label className="plan-module-switch admin-availability-switch admin-cook-switch" htmlFor={`cook-${item.id}`}>
+                        <input
+                          id={`cook-${item.id}`}
+                          type="checkbox"
+                          role="switch"
+                          checked={item.cooking_time !== false}
+                          disabled={!canEditMenu || pendingCookIds.has(item.id)}
+                          aria-checked={item.cooking_time !== false}
+                          aria-label={`${item.name} cooking time`}
+                          onChange={(e) => void toggleCookingTime(item, e.target.checked)}
+                        />
+                        <span className="plan-module-switch-track" aria-hidden="true">
+                          <span className="plan-module-switch-thumb" />
+                        </span>
+                        <span className="admin-availability-switch-label" aria-hidden="true">
+                          {cookTimeLabel(item)}
                         </span>
                       </label>
                     </div>
@@ -1236,6 +1310,7 @@ export default function MenuPage() {
         ) : null}
       </div>
 
+      <CookTimesSheet open={cookSheetOpen} onClose={() => setCookSheetOpen(false)} onSaved={() => void load()} />
       <AdminDrawer
         open={catFormOpen}
         title={editingCatId ? "Edit category" : "Add category"}
@@ -1418,6 +1493,51 @@ export default function MenuPage() {
               the first letters of the name work too (“km” → Kanthari mandhi).
             </p>
           </div>
+          <div className="field">
+            <label className="admin-cook-check">
+              <input
+                type="checkbox"
+                checked={itemCookingTime}
+                disabled={busy}
+                onChange={(e) => setItemCookingTime(e.target.checked)}
+              />
+              <span>Cooking time — the kitchen makes this dish</span>
+            </label>
+            <p className="muted" style={{ margin: 0 }}>
+              Turn off for drinks, ready snacks (e.g. parippu vada already made), bottled water: they are left
+              out of kitchen time and never make a kitchen ticket late.
+            </p>
+          </div>
+          {itemCookingTime ? (
+            <div className="field">
+              <label htmlFor="icookmin">Normal minutes (optional)</label>
+              <input
+                id="icookmin"
+                inputMode="numeric"
+                autoComplete="off"
+                value={itemCookMinutes}
+                onChange={(e) => setItemCookMinutes(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
+                onBlur={() => setItemCookTouched(true)}
+                placeholder="e.g. 12 — blank = learn from sales"
+                disabled={busy}
+                aria-invalid={itemCookTouched && cookMinutesError(itemCookMinutes) ? true : undefined}
+                aria-describedby="icookmin-hint"
+              />
+              {itemCookTouched && cookMinutesError(itemCookMinutes) ? (
+                <p className="error" role="alert" style={{ margin: 0 }}>
+                  {cookMinutesError(itemCookMinutes)}
+                </p>
+              ) : null}
+              <p id="icookmin-hint" className="muted" style={{ margin: 0 }}>
+                {(() => {
+                  const editing = editingItemId ? items.find((i) => i.id === editingItemId) : null;
+                  return editing?.normal_source === "learned" && editing.normal_minutes
+                    ? `Learned from your sales: about ${Math.round(editing.normal_minutes)} min${editing.learned_lines ? ` (from ${editing.learned_lines} orders)` : ""} — that is what the kitchen screen uses.`
+                    : "Used until 30 days of sales teach the shop's own time (5 or more orders of the dish).";
+                })()}
+              </p>
+            </div>
+          ) : null}
           <div className="field">
             <label htmlFor="ipacking">Packing charge (per unit, parcel orders)</label>
             <input

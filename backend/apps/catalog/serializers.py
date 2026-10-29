@@ -5,6 +5,8 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from apps.catalog.models import (
+    COOK_MINUTES_MAX,
+    COOK_MINUTES_MIN,
     KITCHEN_NOTE_TEXT_MAX,
     MODIFIER_MAX_GROUPS_PER_ITEM,
     MODIFIER_MAX_OPTIONS_PER_GROUP,
@@ -95,6 +97,11 @@ class MenuItemSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     modifier_groups = serializers.SerializerMethodField()
     modifier_group_ids = serializers.SerializerMethodField()
+    # Service speed (service-speed.md § 2): read-only, from ``orders.kitchen_times``. The
+    # list view passes ``normal_times`` for every item in the context (one query).
+    normal_minutes = serializers.SerializerMethodField()
+    normal_source = serializers.SerializerMethodField()
+    learned_lines = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -117,6 +124,11 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "print_station",  # read-only (KOT item override; print-jobs.md § Printer map)
             "packing_charge",  # packing-charge.md (per unit, parcel bills)
             "short_code",  # quick-bill search code (quick-bill.md § Short codes)
+            "cooking_time",  # service-speed.md § 2 — false = drinks / ready snacks
+            "cook_minutes",  # the shop's own normal minutes (1–180) or null
+            "normal_minutes",
+            "normal_source",
+            "learned_lines",
             "variants",
             "modifier_groups",
             "modifier_group_ids",
@@ -167,6 +179,28 @@ class MenuItemSerializer(serializers.ModelSerializer):
                 }
             )
         return out
+
+    def _normal(self, obj: MenuItem):
+        normals = self.context.get("normal_times")
+        if normals is None or obj.id not in normals:
+            # Not passed (one item: detail / create / update): one query, kept for reuse.
+            from apps.orders.kitchen_times import normal_times_for_items
+
+            if normals is None:
+                normals = {}
+                if isinstance(self.context, dict):
+                    self.context["normal_times"] = normals
+            normals.update(normal_times_for_items(obj.tenant, [obj]))
+        return normals[obj.id]
+
+    def get_normal_minutes(self, obj: MenuItem) -> float | None:
+        return self._normal(obj).minutes
+
+    def get_normal_source(self, obj: MenuItem) -> str | None:
+        return self._normal(obj).source
+
+    def get_learned_lines(self, obj: MenuItem) -> int:
+        return self._normal(obj).learned_lines
 
     def get_tax_rate(self, obj: MenuItem) -> str:
         from apps.core.tax_services import resolve_tax_rate
@@ -233,6 +267,27 @@ class _ShortCodeMixin:
         return code
 
 
+# --- cooking time (service-speed.md § 2) ----------------------------------------------
+
+COOK_MINUTES_RANGE = f"Minutes must be a whole number from {COOK_MINUTES_MIN} to {COOK_MINUTES_MAX}."
+
+
+def _cook_minutes_field():
+    """The shop's own normal minutes: whole 1–180; null = clear (learn from sales)."""
+    return serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=COOK_MINUTES_MIN,
+        max_value=COOK_MINUTES_MAX,
+        error_messages={
+            "invalid": COOK_MINUTES_RANGE,
+            "min_value": COOK_MINUTES_RANGE,
+            "max_value": COOK_MINUTES_RANGE,
+            "max_string_length": COOK_MINUTES_RANGE,
+        },
+    )
+
+
 class MenuItemCreateSerializer(_ShortCodeMixin, serializers.Serializer):
     category_id = serializers.UUIDField()
     name = serializers.CharField(max_length=255)
@@ -244,6 +299,8 @@ class MenuItemCreateSerializer(_ShortCodeMixin, serializers.Serializer):
     sort_order = serializers.IntegerField(required=False, default=0)
     packing_charge = _packing_charge_field(default=Decimal("0"))
     short_code = _short_code_field()
+    cooking_time = serializers.BooleanField(required=False, default=True)
+    cook_minutes = _cook_minutes_field()
 
 
 class MenuItemUpdateSerializer(_ShortCodeMixin, serializers.Serializer):
@@ -260,6 +317,8 @@ class MenuItemUpdateSerializer(_ShortCodeMixin, serializers.Serializer):
     is_available = serializers.BooleanField(required=False)
     packing_charge = _packing_charge_field()
     short_code = _short_code_field()
+    cooking_time = serializers.BooleanField(required=False)
+    cook_minutes = _cook_minutes_field()
 
 
 ITEM_AVAILABILITY_MAX_IDS = 500

@@ -6,6 +6,8 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.catalog.models import (
+    COOK_MINUTES_MAX,
+    COOK_MINUTES_MIN,
     RECIPE_SHARE_MAX,
     RECIPE_SHARE_MIN,
     SHORT_CODE_MAX,
@@ -25,6 +27,18 @@ def clean_short_code(value) -> str:
     if len(code) > SHORT_CODE_MAX or not SHORT_CODE_RE.fullmatch(code):
         raise ValueError(f"Short code: use at most {SHORT_CODE_MAX} letters or digits")
     return code
+
+
+def clean_cook_minutes(value) -> int | None:
+    """The shop's own normal minutes (service-speed.md § 2): whole 1–180; None = learn."""
+    if value is None:
+        return None
+    minutes = int(value)
+    if minutes != value or not COOK_MINUTES_MIN <= minutes <= COOK_MINUTES_MAX:
+        raise ValueError(
+            f"Minutes must be a whole number from {COOK_MINUTES_MIN} to {COOK_MINUTES_MAX}"
+        )
+    return minutes
 
 
 def clean_recipe_share(value) -> Decimal:
@@ -82,11 +96,14 @@ def create_menu_item(
     sort_order: int = 0,
     packing_charge: Decimal | None = None,
     short_code: str | None = None,
+    cooking_time: bool = True,
+    cook_minutes: int | None = None,
 ) -> MenuItem:
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
     packing_charge = _clean_packing_charge(packing_charge)
     short_code = clean_short_code(short_code)
+    cook_minutes = clean_cook_minutes(cook_minutes)
     if tax_profile is not None and tax_profile.tenant_id != tenant.id:
         raise ValueError("Tax profile belongs to another tenant")
     return MenuItem.objects.create(
@@ -102,6 +119,8 @@ def create_menu_item(
         sort_order=sort_order,
         packing_charge=packing_charge,
         short_code=short_code,
+        cooking_time=bool(cooking_time),
+        cook_minutes=cook_minutes,
     )
 
 
@@ -303,6 +322,12 @@ def update_menu_item(
     if "short_code" in fields:
         item.short_code = clean_short_code(fields["short_code"])
         update_fields.append("short_code")
+    if "cooking_time" in fields:
+        item.cooking_time = bool(fields["cooking_time"])
+        update_fields.append("cooking_time")
+    if "cook_minutes" in fields:
+        item.cook_minutes = clean_cook_minutes(fields["cook_minutes"])
+        update_fields.append("cook_minutes")
     if not item.is_active and item.short_code:
         # A removed item releases its code (quick-bill.md § Short codes): the admin menu no
         # longer lists it, so it must not block a new item using the same code.

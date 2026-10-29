@@ -224,3 +224,29 @@ def staff_my_day(request):
         )
     data = build_my_day(tenant=tenant, user=me)
     return Response(envelope(data=serialize_my_day(data), request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def service_speed_report(request):
+    """Table time and kitchen time (service-speed.md § 3); day-report params and rights."""
+    from apps.reporting.service_speed import (
+        build_service_speed_report,
+        serialize_service_speed_report,
+    )
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    params, err = _period_and_branch(request, tenant, rid)
+    if err:
+        return err
+    try:
+        data = build_service_speed_report(tenant=tenant, **params)
+    except ValueError as exc:
+        return _validation_error(str(exc), rid)
+    return Response(envelope(data=serialize_service_speed_report(data), request_id=rid))

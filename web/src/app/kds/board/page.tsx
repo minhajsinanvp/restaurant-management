@@ -42,6 +42,12 @@ export default function BoardPage() {
   const [busyLine, setBusyLine] = useState<string | null>(null);
   const [moduleDenied, setModuleDenied] = useState(false);
   const [lastBump, setLastBump] = useState<LastBump | null>(null);
+  /** Clock for the tickets' age and due / late colour (service-speed.md § 4). */
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
   const alerts = useKitchenAlerts();
   const processAlerts = alerts.process;
   const canRecall = isManagerRole(session.user?.role);
@@ -240,6 +246,7 @@ export default function BoardPage() {
                 bumpLabel={bumpLabel}
                 onBump={bump}
                 onRecall={recall}
+                now={now}
               />
             ))
           )}

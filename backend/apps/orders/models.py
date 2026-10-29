@@ -245,12 +245,30 @@ class OrderLine(TenantAwareModel):
     discount_amount = models.DecimalField(
         max_digits=12, decimal_places=2, default=Decimal("0"), db_default=Decimal("0")
     )
+    # Service speed (service-speed.md § 1). ``sent_at``: when the line went to the kitchen —
+    # every line of one ``send_to_kitchen`` gets the same timestamp (one "send").
+    # ``ready_at``: the first time it reached ready (or served when bumped straight there);
+    # a recall back to preparing clears it. Null on lines from before the release.
+    sent_at = models.DateTimeField(null=True, blank=True)
+    ready_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["created_at"]
         # KDS fired lines (status preparing/ready) + void reports (status=void, updated_at window).
         indexes = [
             models.Index(fields=["tenant", "status", "updated_at"], name="ord_line_t_status_updated"),
+            # Service speed report: the shop's sends in a date range (service-speed.md § 3).
+            models.Index(
+                fields=["tenant", "sent_at"],
+                name="ord_line_t_sent",
+                condition=models.Q(sent_at__isnull=False),
+            ),
+            # Learned normal minutes: one item's sends of the last 30 days (§ 2).
+            models.Index(
+                fields=["tenant", "menu_item", "sent_at"],
+                name="ord_line_t_item_sent",
+                condition=models.Q(sent_at__isnull=False),
+            ),
         ]
 
     def __str__(self) -> str:

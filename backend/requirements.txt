@@ -9,6 +9,8 @@ python-json-logger>=3.0
 gunicorn>=23.0
 whitenoise>=6.9
 Pillow>=11.0
+# Cook times sheet (.xlsx download / upload) — docs/v2/types/service-speed.md § 2
+openpyxl>=3.1.5,<4
 redis>=5.2
 celery>=5.5
 # Error reporting; only initialised when SENTRY_DSN is set (config/sentry.py, lazy import)

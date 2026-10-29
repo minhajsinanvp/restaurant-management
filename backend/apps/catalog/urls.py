@@ -23,6 +23,17 @@ urlpatterns = [
     ),
     # Top sellers for Quick bill — docs/v2/types/quick-bill.md § Short codes and top sellers
     path("items/top/", views.menu_items_top, name="catalog-items-top"),
+    # Cook times sheet — docs/v2/types/service-speed.md § 2
+    path(
+        "items/cook-times.xlsx",
+        views.menu_items_cook_times_sheet,
+        name="catalog-items-cook-times-sheet",
+    ),
+    path(
+        "items/cook-times/",
+        views.menu_items_cook_times_import,
+        name="catalog-items-cook-times-import",
+    ),
     path("items/<uuid:item_id>/", views.menu_item_detail, name="catalog-item-detail"),
     path(
         "items/<uuid:item_id>/image/",

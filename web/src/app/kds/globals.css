@@ -554,3 +554,45 @@ input:focus-visible {
   background: #12150f;
   color: var(--text);
 }
+
+/* ---- Late tickets (service-speed.md § 4): amber once past the dish's normal time, red 5 min
+   after. The age chip ticks every 30 s. ---- */
+.kds-age {
+  margin-left: auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(242, 240, 232, 0.08);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.kds-age.is-due {
+  background: rgba(230, 180, 34, 0.2);
+  color: var(--prep);
+}
+
+.kds-age.is-late {
+  background: var(--danger);
+  color: #fff;
+}
+
+.kds-badge.is-due {
+  background: var(--prep);
+  color: #1a1400;
+}
+
+.kds-badge.is-late {
+  background: var(--danger);
+  color: #fff;
+}
+
+.ticket.is-due {
+  border-color: var(--prep);
+  box-shadow: inset 6px 0 0 var(--prep), var(--shadow);
+}
+
+.ticket.is-late {
+  border-color: var(--danger);
+  background: linear-gradient(0deg, rgba(228, 87, 46, 0.16), rgba(228, 87, 46, 0.16)), var(--card);
+  box-shadow: inset 6px 0 0 var(--danger), 0 0 0 2px var(--danger), var(--shadow);
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { kitchenAgeText, ticketTiming } from "@/lib/kds/timing";
 import type { Order, OrderLine } from "@/lib/kds/types";
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { shownToken } from "@/lib/pos/tokens";
@@ -22,6 +23,7 @@ export function KdsTicket({
   bumpLabel,
   onBump,
   onRecall,
+  now = Date.now(),
 }: {
   order: Order;
   lines: OrderLine[];
@@ -33,12 +35,19 @@ export function KdsTicket({
   bumpLabel: (status: string) => string;
   onBump: (line: OrderLine) => void;
   onRecall: (line: OrderLine) => void;
+  /** The board's clock (ticks every 30 s) for the age and the due / late colour. */
+  now?: number;
 }) {
   const headingId = `kds-ticket-${order.id}`;
+  // service-speed.md § 4: amber once past the dish's normal time, red 5 min after.
+  const timing = ticketTiming(lines, now);
   // Takeaway token (takeaway-tokens.md § Kitchen): the number is the card title, order number second.
   const token = shownToken(order);
   return (
-    <article className={`ticket${isNew ? " is-new" : ""}`} aria-labelledby={headingId}>
+    <article
+      className={`ticket${isNew ? " is-new" : ""}${timing.state !== "ok" ? ` is-${timing.state}` : ""}`}
+      aria-labelledby={headingId}
+    >
       {token !== null ? (
         <div className="ticket-head ticket-head--token">
           <h2 className="token" id={headingId}>
@@ -59,8 +68,18 @@ export function KdsTicket({
       )}
       <div className="ticket-sub">
         {isNew ? <span className="kds-badge is-new">New</span> : null}
+        {timing.state === "late" ? (
+          <span className="kds-badge is-late">Late {timing.overMin} min</span>
+        ) : timing.state === "due" ? (
+          <span className="kds-badge is-due">Due</span>
+        ) : null}
         {/* A pay-first bill can close before the food is ready; keep the ticket. */}
         <span className="muted">{order.status === "billed" ? "paid" : order.status.replace("_", " ")}</span>
+        {timing.ageMin !== null ? (
+          <span className={`kds-age is-${timing.state}`} title="Time in the kitchen">
+            {kitchenAgeText(timing.ageMin)}
+          </span>
+        ) : null}
       </div>
       {lines.map((line) => {
         const nxt = nextKdsStatus(line.status);

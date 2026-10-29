@@ -47,6 +47,15 @@ export type MenuItem = {
   packing_charge?: string;
   /** Quick bill short code (quick-bill.md § Short codes); "" = none. Missing on an older API. */
   short_code?: string;
+  /** Cooking time on (service-speed.md § 2); false = drinks, ready snacks… Missing → on. */
+  cooking_time?: boolean;
+  /** The shop's own normal minutes (typed / imported), 1–180; null = learn from sales. */
+  cook_minutes?: number | null;
+  /** Minutes the kitchen screen and the report use (learned, else set); null = none yet. */
+  normal_minutes?: number | null;
+  normal_source?: "learned" | "set" | null;
+  /** Kitchen-timed lines behind a learned normal (last 30 days). */
+  learned_lines?: number;
 };
 
 /** Modifier group as embedded on a menu item (POS shape). */

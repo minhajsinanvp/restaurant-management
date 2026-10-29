@@ -11,6 +11,11 @@ export type OrderLine = {
    * snapshots (the `/orders/` shape) are accepted too; missing on an older API.
    */
   modifiers?: LineModifiersField;
+  /** When the line went to the kitchen (one send = one timestamp); null / missing before
+   * service-speed.md or on an older API. */
+  sent_at?: string | null;
+  /** The dish's normal minutes (learned or set); null when cooking time is off or unknown. */
+  normal_minutes?: number | null;
 };
 
 export type Order = {

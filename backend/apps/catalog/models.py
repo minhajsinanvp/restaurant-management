@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
@@ -26,6 +27,9 @@ SHORT_CODE_RE = re.compile(r"[A-Z0-9]*")  # fullmatch on the upper-cased code
 # Size share of the item's recipe — reporting.md § Item profit
 RECIPE_SHARE_MIN = Decimal("0.001")
 RECIPE_SHARE_MAX = Decimal("99.999")
+# The shop's own normal cooking minutes — service-speed.md § 2
+COOK_MINUTES_MIN = 1
+COOK_MINUTES_MAX = 180
 
 
 def category_image_upload_to(instance: "Category", filename: str) -> str:
@@ -113,6 +117,16 @@ class MenuItem(TenantAwareModel):
     short_code = models.CharField(
         max_length=SHORT_CODE_MAX, blank=True, default="", db_default=""
     )
+    # Service speed (service-speed.md § 2). ``cooking_time`` false = no cooking (drinks, ready
+    # snacks, packaged): left out of kitchen time and never makes a KDS ticket late.
+    # ``cook_minutes`` = the shop's own normal minutes (1–180), used until enough sales are
+    # learned. db_default: pre-migration code keeps inserting during a rolling deploy.
+    cooking_time = models.BooleanField(default=True, db_default=True)
+    cook_minutes = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(COOK_MINUTES_MIN), MaxValueValidator(COOK_MINUTES_MAX)],
+    )
 
     class Meta:
         ordering = ["sort_order", "name"]
@@ -124,6 +138,11 @@ class MenuItem(TenantAwareModel):
                 fields=["tenant", "short_code"],
                 condition=~Q(short_code=""),
                 name="catalog_menuitem_tenant_short_code_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(cook_minutes__isnull=True)
+                | (Q(cook_minutes__gte=COOK_MINUTES_MIN) & Q(cook_minutes__lte=COOK_MINUTES_MAX)),
+                name="catalog_menuitem_cook_minutes_range",
             ),
         ]
 

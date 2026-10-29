@@ -153,6 +153,11 @@ ItemProfitReport {
   names and shares joined in, and the recipe components of the items sold).
   Code: `apps/reporting/item_profit.py`.
 
+## Service speed (2026-10-29)
+
+Table time and kitchen time (Reports → **Service speed** tab, `GET /reporting/service-speed/`):
+contract in **service-speed.md**.
+
 ## UI
 
 Admin app `/reports`:

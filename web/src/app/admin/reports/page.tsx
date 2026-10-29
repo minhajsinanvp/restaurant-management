@@ -7,6 +7,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ItemProfitPanel } from "@/components/admin/ItemProfitPanel";
+import { ServiceSpeedPanel } from "@/components/admin/ServiceSpeedPanel";
 import { HourlySalesChart, ItemRankTables, ReportCompare } from "@/components/admin/ReportInsights";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
 import { DateRangePicker } from "@/components/DateRangePicker";
@@ -123,7 +124,7 @@ export default function ReportsPage() {
   const [branches, setBranches] = useState<BranchOpt[]>([]);
   const [branchFilter, setBranchFilter] = useState("all");
   /** Sales report or profit per item (reporting.md § UI). */
-  const [tab, setTab] = useState<"sales" | "profit">("sales");
+  const [tab, setTab] = useState<"sales" | "profit" | "speed">("sales");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -284,12 +285,22 @@ export default function ReportsPage() {
           tabs={[
             { id: "sales", label: "Sales" },
             { id: "profit", label: "Profit per item" },
+            { id: "speed", label: "Service speed" },
           ]}
         />
       ) : null}
 
       {report && tab === "profit" ? (
         <ItemProfitPanel from={report.date_from} to={report.date_to} branch={branchFilter} />
+      ) : null}
+
+      {report && tab === "speed" ? (
+        <ServiceSpeedPanel
+          from={report.date_from}
+          to={report.date_to}
+          branch={branchFilter}
+          currency={report.currency_code}
+        />
       ) : null}
 
       {report && tab === "sales" ? (

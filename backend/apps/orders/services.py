@@ -257,6 +257,8 @@ def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = Non
 
     Pending lines become preparing so a later fire-new only sends new adds. ``line_ids``:
     fire only those pending lines (quick-add, quick-bill.md § Add items to a printed bill).
+    Every line fired here gets the same ``sent_at`` (one "send", service-speed.md § 1) —
+    Send kitchen, quick sale, quick-add, checkout and their offline replays all come here.
     """
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
@@ -277,9 +279,11 @@ def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = Non
             exclude_order_line_ids={line.id},
             variant=line.variant,
         )
+    sent_at = timezone.now()
     for line in pending:
         line.status = OrderLine.Status.PREPARING
-        line.save(update_fields=["status", "updated_at"])
+        line.sent_at = sent_at
+        line.save(update_fields=["status", "sent_at", "updated_at"])
     order.status = Order.Status.IN_KITCHEN
     order.save(update_fields=["status", "updated_at"])
     from apps.printjobs.services import enqueue_kot_if_enabled
@@ -381,6 +385,31 @@ def _can_recall(actor) -> bool:
     return bool(actor is not None and getattr(actor, "role", None) in MANAGERS)
 
 
+def _kitchen_time_changes(line: OrderLine, current: str, status: str) -> list[str]:
+    """Service-speed times for a ``current → status`` move (service-speed.md § 1); returns
+    the changed field names.
+
+    - Leaving ``pending`` here (a screen bumping a line nobody sent) is that line's own send.
+    - The first ``ready`` — or ``served`` when bumped straight there — sets ``ready_at``; it
+      is never moved later (ready → served keeps it).
+    - A recall back to ``preparing`` clears ``ready_at``; the next Ready sets it again. A
+      served → ready recall keeps it (the dish was ready then).
+    """
+    now = timezone.now()
+    changed: list[str] = []
+    if current == OrderLine.Status.PENDING and line.sent_at is None:
+        line.sent_at = now
+        changed.append("sent_at")
+    if status in (OrderLine.Status.READY, OrderLine.Status.SERVED):
+        if line.ready_at is None:
+            line.ready_at = now
+            changed.append("ready_at")
+    elif status == OrderLine.Status.PREPARING and line.ready_at is not None:
+        line.ready_at = None
+        changed.append("ready_at")
+    return changed
+
+
 @transaction.atomic
 def set_line_status(
     *,
@@ -428,7 +457,8 @@ def set_line_status(
                 else f"Cannot move a {current} line back to {status}"
             )
     line.status = status
-    line.save(update_fields=["status", "updated_at"])
+    update_fields = ["status", "updated_at", *_kitchen_time_changes(line, current, status)]
+    line.save(update_fields=update_fields)
     _refresh_order_status_from_lines(line.order)
     if recall:
         from apps.audit.services import record_audit

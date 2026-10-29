@@ -1,0 +1,279 @@
+<title>Service Speed Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: one reading column; a drawn Admin → Reports screen (fixed light, like the real Admin),
+   then how each number is counted, then numbered choices to answer in chat. */
+:root {
+  --bg: #eceee7; --text: #1f2a24; --muted: #5b665f; --card: #ffffff; --rule: rgba(31,42,36,.14);
+  --accent: #cf663e; --good: #235b45;
+  /* The drawn Admin screen keeps the real Admin's light colours in every theme. */
+  --a-ink: #243c35; --a-paper: #f6f7f2; --a-card: #ffffff; --a-forest: #235b45; --a-forest-2: #174330;
+  --a-terra: #cf663e; --a-line: #dfe5dc; --a-muted: #66746c; --a-good: #2f7d5b; --a-bad: #b4472a;
+  --a-bar: #8fb7a3; --a-bar-hi: #cf663e;
+  --f-display: "Fraunces", Georgia, serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #141815; --text: #e8ece6; --muted: #a3ada6; --card: #1d221e; --rule: rgba(232,236,230,.14); --accent: #e7845d; --good: #6fc39b; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #141815; --text: #e8ece6; --muted: #a3ada6; --card: #1d221e; --rule: rgba(232,236,230,.14); --accent: #e7845d; --good: #6fc39b; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 var(--f-body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 32px 16px 80px; display: grid; gap: 48px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 4.6vw, 40px); line-height: 1.1; }
+h2 { font-size: 26px; line-height: 1.2; }
+p { margin: 0; max-width: 70ch; }
+.lede { margin-top: 10px; color: var(--muted); font-size: 18px; }
+.eyebrow { font: 600 12px/1 var(--f-body); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+section { display: grid; gap: 14px; }
+.scrollx { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.hint { display: none; font-size: 13px; color: var(--muted); }
+@media (max-width: 820px) { .hint { display: block; } }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
+.box { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; display: grid; gap: 8px; }
+.box h3 { font-size: 18px; }
+.box ul, .box ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.ex { font-variant-numeric: tabular-nums; }
+table.plain { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.plain th, table.plain td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+table.plain th { font: 600 12px var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.q { background: var(--card); border: 2px solid var(--good); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.q ol { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+.q li b { display: block; }
+.q .opt { color: var(--muted); }
+.rec { color: var(--good); font-weight: 700; }
+
+/* ---------- drawn Admin screen ---------- */
+.adm { min-width: 860px; background: var(--a-paper); color: var(--a-ink); border-radius: 12px; border: 1px solid #cfd8cf; overflow: hidden; box-shadow: 0 14px 34px rgba(20,40,30,.16); font: 14px/1.4 var(--f-body); }
+.adm-top { display: flex; align-items: center; gap: 14px; padding: 12px 18px; background: var(--a-card); border-bottom: 1px solid var(--a-line); }
+.adm-top b { font-family: var(--f-display); font-size: 20px; }
+.adm-top .sp { margin-left: auto; display: flex; gap: 8px; }
+.pill { border: 1px solid var(--a-line); border-radius: 999px; padding: 5px 12px; background: var(--a-card); font-weight: 600; font-size: 13px; white-space: nowrap; }
+.pill.on { background: var(--a-forest); border-color: var(--a-forest); color: #fff; }
+.tabs { display: flex; gap: 4px; padding: 12px 18px 0; }
+.tab { padding: 8px 14px; border-radius: 8px 8px 0 0; font-weight: 600; color: var(--a-muted); border: 1px solid transparent; border-bottom: 0; }
+.tab.on { background: var(--a-card); color: var(--a-ink); border-color: var(--a-line); }
+.tab .new { margin-left: 6px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #fff; background: var(--a-terra); border-radius: 4px; padding: 1px 5px; }
+.adm-body { background: var(--a-card); border-top: 1px solid var(--a-line); padding: 16px 18px 20px; display: grid; gap: 16px; }
+.adm-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.adm-h h4 { margin: 0; font-family: var(--f-display); font-size: 20px; }
+.adm-h small { color: var(--a-muted); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tile { border: 1px solid var(--a-line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; background: #fbfcf9; }
+.tile .l { font-size: 12px; color: var(--a-muted); font-weight: 600; letter-spacing: .02em; }
+.tile .v { font-family: var(--f-display); font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .d { font-size: 12px; font-weight: 600; }
+.tile .d.good { color: var(--a-good); }
+.tile .d.bad { color: var(--a-bad); }
+.two { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+.card { border: 1px solid var(--a-line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; }
+.card h5 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--a-muted); }
+.bars { display: grid; gap: 6px; }
+.bar { display: grid; grid-template-columns: 74px minmax(0, 1fr) 92px; gap: 8px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bar .track { height: 16px; background: #eef2ec; border-radius: 4px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--a-bar); border-radius: 4px; }
+.bar .fill.hi { background: var(--a-bar-hi); }
+.bar .val { text-align: right; color: var(--a-ink); }
+.bar .val small { color: var(--a-muted); }
+.stack { display: flex; height: 22px; border-radius: 6px; overflow: hidden; }
+.stack span { display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--a-muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+table.adm-t { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.adm-t th, table.adm-t td { padding: 6px 8px; border-bottom: 1px solid var(--a-line); text-align: left; }
+table.adm-t th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--a-muted); font-weight: 700; }
+table.adm-t td.n { text-align: right; }
+table.adm-t th.n { text-align: right; }
+.late { color: var(--a-bad); font-weight: 700; }
+.ok { color: var(--a-good); font-weight: 700; }
+.note { font-size: 12px; color: var(--a-muted); }
+.sample { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: #fff1d6; color: #7a5512; border: 1px solid #ecd7a6; border-radius: 4px; padding: 2px 6px; }
+.divider { border-top: 1px dashed #c9d3c8; }
+</style>
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">MeelMate Admin · Reports · design for approval</div>
+    <h1>Service speed: table time and kitchen time</h1>
+    <p class="lede">A new <b>Service speed</b> tab next to Sales and Profit per item. All numbers in the pictures are samples for a family restaurant, to show the layout. Answer the questions at the bottom by number.</p>
+  </header>
+
+  <!-- THE SCREEN -->
+  <section>
+    <div class="eyebrow">The screen</div>
+    <h2>Admin → Reports → Service speed</h2>
+    <p class="hint">Scroll the picture sideways →</p>
+    <div class="scrollx">
+      <div class="adm">
+        <div class="adm-top">
+          <b>Reports</b>
+          <span class="pill">Branch: All shops</span>
+          <span class="pill">Dates: Last 7 days</span>
+          <span class="sp"><span class="pill">Download CSV</span></span>
+        </div>
+        <div class="tabs">
+          <span class="tab">Sales</span>
+          <span class="tab">Profit per item</span>
+          <span class="tab on">Service speed<span class="new">New</span></span>
+        </div>
+        <div class="adm-body">
+
+          <!-- TABLE TIME -->
+          <div class="adm-h"><h4>Table time</h4><small>from table opened to bill paid · dine-in only</small><span class="sample">Sample numbers</span></div>
+          <div class="tiles">
+            <div class="tile"><span class="l">Usual table time</span><span class="v">52 min</span><span class="d good">↓ 6 min vs previous 7 days</span></div>
+            <div class="tile"><span class="l">Tables served</span><span class="v">186</span><span class="d good">↑ 11%</span></div>
+            <div class="tile"><span class="l">Lunch rush 1–2 pm</span><span class="v">41 min</span><span class="d">32 tables</span></div>
+            <div class="tile"><span class="l">Dinner rush 8–9 pm</span><span class="v">58 min</span><span class="d bad">slowest hour</span></div>
+          </div>
+          <div class="two">
+            <div class="card">
+              <h5>Usual table time by hour</h5>
+              <div class="bars">
+                <div class="bar"><span>12–1 pm</span><span class="track"><span class="fill" style="width:73%"></span></span><span class="val">44 min <small>· 18</small></span></div>
+                <div class="bar"><span>1–2 pm</span><span class="track"><span class="fill" style="width:68%"></span></span><span class="val">41 min <small>· 32</small></span></div>
+                <div class="bar"><span>2–3 pm</span><span class="track"><span class="fill" style="width:78%"></span></span><span class="val">47 min <small>· 14</small></span></div>
+                <div class="bar"><span>7–8 pm</span><span class="track"><span class="fill" style="width:92%"></span></span><span class="val">55 min <small>· 21</small></span></div>
+                <div class="bar"><span>8–9 pm</span><span class="track"><span class="fill hi" style="width:97%"></span></span><span class="val">58 min <small>· 36</small></span></div>
+                <div class="bar"><span>9–10 pm</span><span class="track"><span class="fill" style="width:87%"></span></span><span class="val">52 min <small>· 19</small></span></div>
+              </div>
+              <span class="note">Bar = the usual (middle) minutes · number = tables in that hour. Scale 0–60 min.</span>
+            </div>
+            <div class="card">
+              <h5>How long tables stayed</h5>
+              <div class="stack">
+                <span style="width:22%;background:#2f7d5b">22%</span>
+                <span style="width:51%;background:#5b9a7d">51%</span>
+                <span style="width:21%;background:#c4a35a">21%</span>
+                <span style="width:6%;background:#b4472a">6%</span>
+              </div>
+              <div class="legend"><span><i style="background:#2f7d5b"></i>under 30 min</span><span><i style="background:#5b9a7d"></i>30–60</span><span><i style="background:#c4a35a"></i>60–90</span><span><i style="background:#b4472a"></i>over 90</span></div>
+              <div class="divider"></div>
+              <h5>By area</h5>
+              <table class="adm-t">
+                <tr><th>Area</th><th class="n">Usual</th><th class="n">Tables</th></tr>
+                <tr><td>Hall</td><td class="n">46 min</td><td class="n">84</td></tr>
+                <tr><td>Family room</td><td class="n late">63 min</td><td class="n">41</td></tr>
+                <tr><td>AC</td><td class="n">55 min</td><td class="n">37</td></tr>
+                <tr><td>Outside</td><td class="n">39 min</td><td class="n">24</td></tr>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <h5>Longest tables this period</h5>
+            <table class="adm-t">
+              <tr><th>Table</th><th>Opened</th><th>Paid</th><th class="n">Time</th><th class="n">Bill</th><th>Waiter</th></tr>
+              <tr><td>F2</td><td>Sat 8:05 pm</td><td>9:53 pm</td><td class="n late">1 h 48 m</td><td class="n">₹3,240</td><td>Joseph</td></tr>
+              <tr><td>T6</td><td>Fri 1:12 pm</td><td>2:51 pm</td><td class="n late">1 h 39 m</td><td class="n">₹1,180</td><td>Arun</td></tr>
+              <tr><td>T4</td><td>Sun 8:20 pm</td><td>9:52 pm</td><td class="n late">1 h 32 m</td><td class="n">₹2,060</td><td>Ramesh</td></tr>
+            </table>
+            <span class="note">Tap a row to open its bill. Long tables are often big family groups (high bill), not a problem — the bill column shows that.</span>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- KITCHEN TIME -->
+          <div class="adm-h"><h4>Kitchen time</h4><small>from Send to kitchen until the last cooked item is Ready · shops with the kitchen screen</small><span class="sample">Sample numbers</span></div>
+          <div class="tiles">
+            <div class="tile"><span class="l">Usual order ready in</span><span class="v">14 min</span><span class="d good">↓ 2 min vs previous 7 days</span></div>
+            <div class="tile"><span class="l">Orders on time</span><span class="v">82%</span><span class="d">each dish vs its own normal</span></div>
+            <div class="tile"><span class="l">Slowest hour</span><span class="v">8–9 pm</span><span class="d bad">21 min usual</span></div>
+            <div class="tile"><span class="l">Kitchen sends</span><span class="v">412</span><span class="d">7 left out (see note)</span></div>
+          </div>
+          <div class="two">
+            <div class="card">
+              <h5>Slow dishes (vs their own normal time)</h5>
+              <table class="adm-t">
+                <tr><th>Dish</th><th class="n">Normal</th><th class="n">This period</th><th class="n">Late</th><th class="n">Made</th></tr>
+                <tr><td>Beef fry</td><td class="n">10 min</td><td class="n late">14 min</td><td class="n late">41%</td><td class="n">96</td></tr>
+                <tr><td>Porotta</td><td class="n">4 min</td><td class="n late">9 min</td><td class="n late">40%</td><td class="n">610</td></tr>
+                <tr><td>Chicken biryani</td><td class="n">15 min</td><td class="n late">19 min</td><td class="n late">35%</td><td class="n">138</td></tr>
+                <tr><td>Kerala fish curry</td><td class="n">12 min</td><td class="n">13 min</td><td class="n">18%</td><td class="n">52</td></tr>
+                <tr><td>Appam &amp; stew</td><td class="n">8 min</td><td class="n ok">8 min</td><td class="n">9%</td><td class="n">71</td></tr>
+              </table>
+              <span class="note">Normal = that dish's usual time in this shop over the last 30 days. Late = more than 5 min over normal. Sorted by how often late.</span>
+            </div>
+            <div class="card">
+              <h5>Usual order ready time by hour</h5>
+              <div class="bars">
+                <div class="bar"><span>12–1 pm</span><span class="track"><span class="fill" style="width:48%"></span></span><span class="val">12 min</span></div>
+                <div class="bar"><span>1–2 pm</span><span class="track"><span class="fill" style="width:64%"></span></span><span class="val">16 min</span></div>
+                <div class="bar"><span>2–3 pm</span><span class="track"><span class="fill" style="width:44%"></span></span><span class="val">11 min</span></div>
+                <div class="bar"><span>7–8 pm</span><span class="track"><span class="fill" style="width:60%"></span></span><span class="val">15 min</span></div>
+                <div class="bar"><span>8–9 pm</span><span class="track"><span class="fill hi" style="width:84%"></span></span><span class="val">21 min</span></div>
+                <div class="bar"><span>9–10 pm</span><span class="track"><span class="fill" style="width:56%"></span></span><span class="val">14 min</span></div>
+              </div>
+              <span class="note">Scale 0–25 min.</span>
+              <div class="divider"></div>
+              <h5>Not counted</h5>
+              <span class="note">Items with no cooking (Bottled water, Ice cream cup, Pappadam) · times under 30 sec (Ready tapped by mistake) or over 90 min (Ready forgotten): 7 sends this period.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW COUNTED -->
+  <section>
+    <div class="eyebrow">How each number is counted</div>
+    <h2>Plain rules, so small items can't fool it</h2>
+    <div class="cols">
+      <div class="box">
+        <h3>Table time</h3>
+        <ul>
+          <li>Starts when the table is opened on the POS; ends when its bill is paid and closed.</li>
+          <li>Dine-in tables only — takeaway and Counter bills are left out.</li>
+          <li>Joined tables count once; a table moved to another counts once (the whole visit).</li>
+          <li>"Usual" = the middle value, not the average, so one 3-hour party doesn't spoil the week.</li>
+          <li>Left out: cancelled orders, under 5 min or over 4 hours (a table left open by mistake).</li>
+          <li class="ex">Ready from day one, <b>with history</b>: the opened and paid times are already saved.</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h3>Kitchen time</h3>
+        <ul>
+          <li>Per send, not per item: from <b>Send to kitchen</b> until the <b>last cooked item</b> of that send is tapped Ready — what the guest feels. A 2-minute tea can't pull it down.</li>
+          <li>Each dish against its own normal (Biryani ~15 min, Porotta ~4 min), so only real delays show.</li>
+          <li>Items with no cooking are left out (a tick on the menu item, or the drinks counter station).</li>
+          <li>Middle value; under 30 sec and over 90 min left out.</li>
+          <li>Needs the kitchen screen: the cook's Ready tap is the end time. Printer-only shops see Table time only.</li>
+          <li class="ex">New saved times (sent, ready) per item — numbers start from the release day, no history.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="scrollx">
+      <table class="plain">
+        <thead><tr><th>Example send to the kitchen</th><th>Sent</th><th>Ready</th><th>Counted?</th></tr></thead>
+        <tbody>
+          <tr><td>2 × Tea</td><td>7:15</td><td>7:17</td><td>Yes (it's part of the send)</td></tr>
+          <tr><td>4 × Porotta</td><td>7:15</td><td>7:21</td><td>Yes</td></tr>
+          <tr><td>Chicken biryani</td><td>7:15</td><td>7:37</td><td>Yes — the last ready, so this send = <b>22 min</b></td></tr>
+          <tr><td>Bottled water</td><td>7:15</td><td>—</td><td>No (no cooking)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- QUESTIONS -->
+  <section class="q">
+    <div class="eyebrow" style="margin:0">Please answer by number</div>
+    <ol>
+      <li><b>Table time starts at…</b>
+        <span class="opt">a) table opened on the POS <span class="rec">(recommended: simple, works for every shop)</span> · b) first item sent to the kitchen (ignores waiting before ordering)</span></li>
+      <li><b>A dish's "normal" time comes from…</b>
+        <span class="opt">a) learned from the shop's own last 30 days <span class="rec">(recommended: no setup)</span> · b) owner types it per dish in Menu</span></li>
+      <li><b>Items with no cooking (water, ready desserts) are marked by…</b>
+        <span class="opt">a) a tick "No kitchen time" on the menu item <span class="rec">(recommended)</span> · b) only items on the drinks counter station</span></li>
+      <li><b>Also show it live on the kitchen screen?</b>
+        <span class="opt">a) not now, report only <span class="rec">(recommended first step)</span> · b) yes: a ticket turns red when it passes the dish's normal time</span></li>
+    </ol>
+  </section>
+
+</div>

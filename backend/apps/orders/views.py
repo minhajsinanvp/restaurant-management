@@ -243,10 +243,14 @@ def kds(request):
     tenant, err = _require_tenant(request)
     if err:
         return err
-    qs = selectors.kds_queue(tenant, branch=getattr(request, "branch", None))
+    from apps.orders.kitchen_times import kds_normal_minutes
+
+    orders = list(selectors.kds_queue(tenant, branch=getattr(request, "branch", None)))
+    # Late tickets (service-speed.md § 4): every line's normal minutes in 2 queries.
+    context = {"kds_normal_minutes": kds_normal_minutes(tenant, orders)}
     return Response(
         envelope(
-            data=KdsOrderSerializer(qs, many=True).data,
+            data=KdsOrderSerializer(orders, many=True, context=context).data,
             request_id=getattr(request, "request_id", None),
         )
     )
