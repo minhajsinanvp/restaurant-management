@@ -87,11 +87,13 @@ def _slow_items(
     end: datetime,
     branch: Branch | None,
     limit: int = SLOW_ITEMS_LIMIT,
-) -> list[dict]:
+) -> dict:
     """Active menu items (shop-wide) with the fewest sold in range, 0 sold included.
 
     Sold = closed invoice lines in range, same branch scope as ``top_items``. Two queries
     (sold per item in range + active items); the merge walks the menu, never the bills.
+    Returns ``slow_items`` (the first ``limit``), ``unsold_items_count`` (every active item
+    with 0 sold) and ``items_sold`` (Σ quantity / line_total of every line in range).
     """
     sold_filter = {
         "invoice__status": Invoice.Status.CLOSED,
@@ -128,7 +130,14 @@ def _slow_items(
             }
         )
     rows.sort(key=lambda r: (r["quantity"], r["name"].casefold(), r["name"], r["menu_item_id"]))
-    return rows[:limit]
+    return {
+        "slow_items": rows[:limit],
+        "unsold_items_count": sum(1 for r in rows if not r["quantity"]),
+        "items_sold": {
+            "quantity": sum((r["quantity"] for r in sold.values()), ZERO_QTY),
+            "revenue": sum((r["revenue"] for r in sold.values()), ZERO_MONEY),
+        },
+    }
 
 
 def _compare_period(
@@ -281,24 +290,26 @@ def build_day_report(
     }
     if branch is not None:
         top_filter["invoice__branch"] = branch
-    top_qs = (
-        InvoiceLine.objects.for_tenant(tenant)
-        .filter(**top_filter)
-        .values("name_snapshot")
-        .annotate(
-            quantity=Coalesce(Sum("quantity"), Decimal("0")),
-            revenue=Coalesce(Sum("line_total"), Decimal("0")),
-        )
-        .order_by("-quantity")[:10]
-    )
-    top_items = [
+    # One row per printed name (each size its own row), ranked twice: by plates, by money.
+    sold_by_name = [
         {
             "name": row["name_snapshot"],
             "quantity": row["quantity"],
             "revenue": row["revenue"],
         }
-        for row in top_qs
+        for row in InvoiceLine.objects.for_tenant(tenant)
+        .filter(**top_filter)
+        .order_by()
+        .values("name_snapshot")
+        .annotate(
+            quantity=Coalesce(Sum("quantity"), Decimal("0")),
+            revenue=Coalesce(Sum("line_total"), Decimal("0")),
+        )
     ]
+    top_items = sorted(sold_by_name, key=lambda r: (-r["quantity"], r["name"]))[:10]
+    top_items_by_revenue = sorted(
+        sold_by_name, key=lambda r: (-r["revenue"], -r["quantity"], r["name"])
+    )[:10]
 
     voids = OrderLine.objects.for_tenant(tenant).filter(
         status=OrderLine.Status.VOID,
@@ -391,6 +402,8 @@ def build_day_report(
         # 2026-10-24 ("better reports") — additive keys (reporting.md).
         "avg_bill": _avg_bill(inv_agg["sales"], inv_agg["n"] or 0),
         "by_hour": _sales_by_hour(closed, ZoneInfo(tz_name)),
-        "slow_items": _slow_items(tenant, start, end, branch),
+        # slow_items + 2026-10-30 unsold_items_count, items_sold (reporting.md).
+        **_slow_items(tenant, start, end, branch),
         "compare": _compare_period(tenant, start_day, end_day, branch),
+        "top_items_by_revenue": top_items_by_revenue,
     }

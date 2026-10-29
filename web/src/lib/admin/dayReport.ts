@@ -1,6 +1,6 @@
 /** Shared day-report types/helpers — docs/v2/types/reporting.md */
 
-import { formatCurrency } from "@/lib/money";
+import { addMoney, formatCurrency } from "@/lib/money";
 
 export type DayReport = {
   date: string;
@@ -29,7 +29,8 @@ export type DayReport = {
   /** Left out while Stock is off. */
   low_stock_count?: number;
   low_stock_sample?: string[];
-  top_items: { name: string; quantity: string; revenue: string }[];
+  /** Up to 10 by quantity (one row per printed name, so each size is its own row). */
+  top_items: ItemSales[];
   /** Credit notes issued in the period, netted off sales (credit-notes.md). */
   credit_notes_count?: number;
   credit_notes_total?: string;
@@ -48,9 +49,116 @@ export type DayReport = {
     sales_total: string;
     avg_bill: string;
   };
+  /** 2026-10-30 Reports fact cards (reporting.md); missing on an older API. */
+  top_items_by_revenue?: ItemSales[];
+  /** Every closed-bill line in range: the base for "share of plates / sales". */
+  items_sold?: { quantity: string; revenue: string };
+  /** Active menu items with 0 sold (slow_items lists at most 10 of them). */
+  unsold_items_count?: number;
 };
 
+export type ItemSales = { name: string; quantity: string; revenue: string };
+
 export type HourSales = { hour: number; bills: number; sales: string };
+
+/** Share of `part` in `whole`, in %; null when the whole is 0. */
+export function sharePct(part: string | number, whole: string | number): number | null {
+  const p = Number(part);
+  const w = Number(whole);
+  if (!Number.isFinite(p) || !Number.isFinite(w) || w <= 0) return null;
+  return (p / w) * 100;
+}
+
+/** "28%", "<1%" for a little above nothing, "" when there is no whole to compare with. */
+export function shareLabel(pct: number | null): string {
+  if (pct === null) return "";
+  if (pct > 0 && pct < 0.5) return "<1%";
+  return `${Math.round(pct)}%`;
+}
+
+/** A quantity without trailing zeros: "7.000" → "7", "1.500" → "1.5". */
+export function qtyLabel(quantity: string | number): string {
+  const n = Number(quantity);
+  return (Number.isFinite(n) ? n : 0).toLocaleString("en-IN", { maximumFractionDigits: 3 });
+}
+
+/** "1 plate", "7 plates". */
+export function platesLabel(quantity: string | number): string {
+  return `${qtyLabel(quantity)} ${Number(quantity) === 1 ? "plate" : "plates"}`;
+}
+
+/** Item money the shares are taken of: every line in range, or the sales total on an older API. */
+export function itemSalesBase(report: DayReport): string {
+  return report.items_sold?.revenue ?? report.sales_total;
+}
+
+/** Best sellers, most money first: the server's list, or top_items re-sorted on an older API. */
+export function bestByMoney(report: DayReport): ItemSales[] {
+  if (report.top_items_by_revenue) return report.top_items_by_revenue;
+  return [...report.top_items].sort(
+    (a, b) => Number(b.revenue) - Number(a.revenue) || Number(b.quantity) - Number(a.quantity),
+  );
+}
+
+export type ManyPlates = {
+  items: ItemSales[];
+  plates: number;
+  /** Their money, exact (addMoney). */
+  revenue: string;
+  /** Their share of every plate sold / of item money, in %. */
+  platesPct: number;
+  moneyPct: number;
+};
+
+/**
+ * "Many plates, little money": up to 3 of the most-ordered rows whose share of plates is at
+ * least 5% and at least twice their share of money (cheap drinks, sides). Null when none, or on
+ * an older API without `items_sold`.
+ */
+export function manyPlatesLittleMoney(report: DayReport): ManyPlates | null {
+  const sold = report.items_sold;
+  if (!sold) return null;
+  const allPlates = Number(sold.quantity);
+  const allMoney = Number(sold.revenue);
+  if (!(allPlates > 0) || !(allMoney > 0)) return null;
+  const items = report.top_items
+    .filter((it) => {
+      const plates = Number(it.quantity) / allPlates;
+      return plates >= 0.05 && plates >= 2 * (Number(it.revenue) / allMoney);
+    })
+    .slice(0, 3);
+  if (items.length === 0) return null;
+  const plates = items.reduce((s, it) => s + Number(it.quantity), 0);
+  const revenue = addMoney(...items.map((it) => it.revenue));
+  return {
+    items,
+    plates,
+    revenue,
+    platesPct: (plates / allPlates) * 100,
+    moneyPct: (Number(revenue) / allMoney) * 100,
+  };
+}
+
+/** Never-sold items (the count may pass the 10 listed rows) and the low sellers above 0. */
+export function notSelling(report: DayReport): {
+  count: number;
+  names: string[];
+  more: number;
+  low: ItemSales[];
+} {
+  const rows = report.slow_items ?? [];
+  const names = rows.filter((r) => Number(r.quantity) === 0).map((r) => r.name);
+  const count = Math.max(report.unsold_items_count ?? names.length, names.length);
+  return { count, names, more: count - names.length, low: rows.filter((r) => Number(r.quantity) > 0) };
+}
+
+/** Days in the report's period (1 for a single day). */
+export function periodDays(report: Pick<DayReport, "date_from" | "date_to">): number {
+  const from = Date.parse(`${report.date_from}T00:00:00Z`);
+  const to = Date.parse(`${report.date_to}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 1;
+  return Math.round((to - from) / 86_400_000) + 1;
+}
 
 /** % change from `before` to `now`, 1 decimal; null when there's nothing to compare with. */
 export function percentChange(now: string | number, before: string | number): number | null {

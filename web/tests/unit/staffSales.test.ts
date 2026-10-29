@@ -6,17 +6,20 @@ import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
 
 import {
   avgBill,
+  bestAvgBillKey,
   fetchStaffSales,
+  methodsInUse,
   orderStaffRows,
   staffReportMatches,
   staffRowName,
   staffSalesCsvRows,
   STAFF_CSV_HEADER,
+  takenMinusSales,
   type StaffSalesReport,
   type StaffSalesRow,
 } from "@/lib/admin/staffSales";
 import { listBills, type ApiFn } from "@/lib/bills";
-import { formatCurrency } from "@/lib/money";
+import { formatMenuMoney } from "@/lib/money";
 import { anyHasTakenBy, NOT_RECORDED_LABEL, staffRefName, waiterLabel } from "@/lib/staffRef";
 
 import { mount, type Mounted } from "./renderHelpers";
@@ -145,6 +148,25 @@ describe("staff sales report helpers", () => {
     expect(rows).toHaveLength(5);
   });
 
+  it("names only the payment methods the shop used", () => {
+    expect(methodsInUse(REPORT.totals)).toEqual(["cash", "upi"]);
+    expect(methodsInUse({ collected: { cash: "0.00", upi: "0.00", card: "0.00" } })).toEqual([]);
+  });
+
+  it("marks the highest average bill only when 2+ people billed and there is no tie", () => {
+    expect(bestAvgBillKey(REPORT.rows)).toBe("u-anu");
+    expect(bestAvgBillKey([REPORT.rows[1]])).toBeNull();
+    const tie = staffRow(RAVI, { bills: 2, avg_bill: "300.00" });
+    expect(bestAvgBillKey([REPORT.rows[1], tie])).toBeNull();
+    expect(bestAvgBillKey([staffRow(RAVI, { bills: 1, avg_bill: "458.00" }), REPORT.rows[1]])).toBe("u-ravi");
+  });
+
+  it("compares money taken with own sales exactly", () => {
+    expect(takenMinusSales({ collected_total: "2365.00", sales_total: "2290.00" })).toBe("75.00");
+    expect(takenMinusSales({ collected_total: "2280.00", sales_total: "2355.00" })).toBe("-75.00");
+    expect(takenMinusSales({ collected_total: "0.30", sales_total: "0.10" })).toBe("0.20");
+  });
+
   it("fetches with the day report's query", async () => {
     const api = vi.fn(async () => REPORT) as unknown as ApiFn;
     await fetchStaffSales(api, "from=2026-10-01&to=2026-10-19&branch=all");
@@ -173,48 +195,111 @@ describe("StaffSalesPanel", () => {
     view = null;
   });
 
-  const cellTexts = (tr: Element) => Array.from(tr.querySelectorAll("td")).map((td) => td.textContent?.trim());
+  const inr = (amount: string) => formatMenuMoney(amount, "INR");
+  const cards = (c: HTMLElement) => Array.from(c.querySelectorAll(".staff-card"));
+  const lines = (card: Element) =>
+    Array.from(card.querySelectorAll(".staff-card__line")).map((l) =>
+      Array.from(l.children).map((x) => x.textContent?.trim()),
+    );
 
-  it("renders one row per person, Not recorded last, inactive marked, and a totals row", () => {
+  it("shows one card per person, Not recorded last, then the money check", () => {
     view = mount(StaffSalesPanel, { report: REPORT, loading: false, error: null });
     const c = view.container;
     expect(c.querySelector("h2")?.textContent).toBe("Staff");
-    expect(c.textContent).toContain("Sales go to the person who took the order");
+    expect(c.textContent).toContain("Sales = bills from orders they took");
+    expect(c.querySelector("table")).toBeNull();
 
-    const heads = Array.from(c.querySelectorAll("thead th")).map((th) => th.textContent);
-    expect(heads).toEqual(["Staff", "Orders", "Bills", "Sales", "Avg bill", "Tips", "Cash", "UPI", "Card", "Collected"]);
-
-    const body = Array.from(c.querySelectorAll("tbody tr"));
-    expect(body.map((tr) => tr.querySelector(".admin-staff-name")?.textContent)).toEqual([
+    const all = cards(c);
+    expect(all.map((card) => card.getAttribute("aria-label") ?? card.querySelector("h3")?.textContent)).toEqual([
       "anu",
       "ravi",
       "Not recorded",
+      "Money check",
     ]);
-    // Inactive staff keep their history and are marked.
-    expect(body[1].querySelector('.admin-status[data-status="off"]')?.textContent).toBe("inactive");
-    expect(body[0].querySelector(".admin-status")).toBeNull();
-    // Money in the report's currency (never a hardcoded symbol); cancelled orders under the count.
-    expect(cellTexts(body[0]).slice(1, 4)).toEqual(["5 1 cancelled", "3", formatCurrency("900.00", "INR")]);
-    expect(cellTexts(body[1])[9]).toBe(formatCurrency("1000.00", "INR"));
+    const [anu, ravi, unrecorded, check] = all;
 
-    const total = c.querySelector("tfoot tr");
-    expect(total).not.toBeNull();
-    const t = cellTexts(total as Element);
-    expect(t[0]).toBe("Total");
-    expect(t[3]).toBe(formatCurrency("1000.00", "INR"));
-    expect(t[4]).toBe(formatCurrency("250.00", "INR"));
-    expect(t[9]).toBe(formatCurrency("1000.00", "INR"));
+    // Sales, share of the shop's sales, bills / avg bill ("best") / orders with cancelled, tips.
+    expect(anu.querySelector(".staff-card__big")?.textContent).toBe(inr("900.00"));
+    expect(anu.querySelector(".staff-card__share")?.textContent).toBe("90% of sales");
+    const stats = Array.from(anu.querySelectorAll(".staff-card__stats > div")).map((d) => [
+      d.querySelector("dt")?.textContent,
+      d.querySelector("dd")?.textContent,
+    ]);
+    expect(stats).toEqual([
+      ["Bills", "3"],
+      ["Avg bill", `${inr("300.00")}best`],
+      ["Orders", "5 · 1 cancelled"],
+      ["Tips", inr("20.00")],
+    ]);
+    // Only the methods the shop used (no Card); cash reads "Cash in hand".
+    expect(lines(anu).slice(1)).toEqual([
+      ["Cash in hand", inr("0.00")],
+      ["UPI", inr("0.00")],
+    ]);
+    expect(anu.textContent).toContain(`${inr("900.00")} less than own sales: others took payment on their bills.`);
 
-    // Wide table scrolls inside a keyboard-reachable region (phone width).
-    const region = c.querySelector('[role="region"]');
-    expect(region?.getAttribute("aria-label")).toBe("Staff sales");
-    expect(region?.getAttribute("tabindex")).toBe("0");
+    // Inactive staff keep their history and are marked; a cashier who took others' payments.
+    expect(ravi.querySelector('.admin-status[data-status="off"]')?.textContent).toBe("inactive");
+    expect(anu.querySelector(".admin-status")).toBeNull();
+    expect(ravi.querySelector(".rpt-badge")).toBeNull();
+    expect(lines(ravi).slice(1)).toEqual([
+      ["Cash in hand", inr("600.00")],
+      ["UPI", inr("400.00")],
+    ]);
+    expect(ravi.textContent).toContain(`${inr("1000.00")} more than own sales: took payment on others' bills.`);
+    expect(unrecorded.classList.contains("admin-staff-unrecorded")).toBe(true);
+
+    // Money check: sales = money taken in, per method, and what had nothing.
+    expect(lines(check)).toEqual([
+      ["Sales", inr("1000.00")],
+      ["Money taken in", inr("1000.00")],
+      ["Cash", inr("600.00")],
+      ["UPI", inr("400.00")],
+      ["Tips", inr("20.00")],
+    ]);
+    expect(check.textContent).toContain("Matches. Nothing missing.");
+    expect(check.textContent).toContain("No card in this period.");
+  });
+
+  it("hides tips and unused methods, and flags money that does not match sales", () => {
+    const cashOnly: StaffSalesReport = {
+      ...REPORT,
+      rows: [
+        staffRow(ANU, {
+          orders: 2,
+          bills: 2,
+          sales_total: "500.00",
+          avg_bill: "250.00",
+          collected: { cash: "450.00", upi: "0.00", card: "0.00" },
+          collected_total: "450.00",
+        }),
+      ],
+      totals: {
+        orders: 2,
+        cancelled_orders: 0,
+        bills: 2,
+        sales_total: "500.00",
+        tips: "0.00",
+        collected: { cash: "450.00", upi: "0.00", card: "0.00" },
+        collected_total: "450.00",
+      },
+    };
+    view = mount(StaffSalesPanel, { report: cashOnly, loading: false, error: null });
+    const [anu, check] = cards(view.container);
+    expect(Array.from(anu.querySelectorAll(".staff-card__stats dt")).map((d) => d.textContent)).toEqual([
+      "Bills",
+      "Avg bill",
+      "Orders",
+    ]);
+    expect(anu.querySelector(".rpt-badge")).toBeNull();
+    expect(lines(anu).slice(1)).toEqual([["Cash in hand", inr("450.00")]]);
+    expect(check.textContent).toContain(`Differs by ${inr("50.00")}.`);
+    expect(check.textContent).toContain("No UPI, card or tips in this period.");
   });
 
   it("formats money with the report's currency", () => {
     view = mount(StaffSalesPanel, { report: { ...REPORT, currency_code: "AED" }, loading: false, error: null });
-    const first = view.container.querySelector("tbody tr");
-    expect(cellTexts(first as Element)[3]).toBe(formatCurrency("900.00", "AED"));
+    expect(view.container.querySelector(".staff-card__big")?.textContent).toBe(formatMenuMoney("900.00", "AED"));
   });
 
   it("shows an empty state when nobody had activity", () => {
@@ -224,7 +309,7 @@ describe("StaffSalesPanel", () => {
       error: null,
     });
     expect(view.container.textContent).toContain("No staff activity");
-    expect(view.container.querySelector("table")).toBeNull();
+    expect(view.container.querySelector(".staff-card")).toBeNull();
   });
 
   it("shows loading, then the error with its request ref", () => {
@@ -233,6 +318,6 @@ describe("StaffSalesPanel", () => {
     view.unmount();
     view = mount(StaffSalesPanel, { report: null, loading: false, error: "Server error (Ref: req-123)" });
     expect(view.container.querySelector('[role="alert"]')?.textContent).toBe("Server error (Ref: req-123)");
-    expect(view.container.querySelector("table")).toBeNull();
+    expect(view.container.querySelector(".staff-card")).toBeNull();
   });
 });

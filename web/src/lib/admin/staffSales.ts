@@ -77,6 +77,37 @@ export function avgBill(sales: string, bills: number): string {
   return unitsToMoney(cents * 100, 2);
 }
 
+export type PayMethod = keyof StaffCollected;
+
+export const PAY_METHODS: readonly PayMethod[] = ["cash", "upi", "card"];
+
+/** Methods the shop took any money by in the period; a ₹0 method is left off the cards. */
+export function methodsInUse(totals: Pick<StaffSalesTotals, "collected">): PayMethod[] {
+  return PAY_METHODS.filter((m) => moneyUnits(totals.collected[m]) > 0);
+}
+
+/** Row key: the user id, or "not-recorded" for the null-user row. */
+export function staffRowKey(row: Pick<StaffSalesRow, "user">): string {
+  return row.user?.id ?? "not-recorded";
+}
+
+/** The row with the highest average bill when 2+ rows have bills; null otherwise or on a tie. */
+export function bestAvgBillKey(rows: readonly StaffSalesRow[]): string | null {
+  const billed = rows.filter((r) => r.bills > 0);
+  if (billed.length < 2) return null;
+  const sorted = [...billed].sort((a, b) => moneyUnits(b.avg_bill) - moneyUnits(a.avg_bill));
+  if (moneyUnits(sorted[0].avg_bill) === moneyUnits(sorted[1].avg_bill)) return null;
+  return staffRowKey(sorted[0]);
+}
+
+/**
+ * Money this person took minus their own sales, as a money string: above 0 they took payment
+ * on others' bills, below 0 others took payment on theirs.
+ */
+export function takenMinusSales(row: Pick<StaffSalesRow, "collected_total" | "sales_total">): string {
+  return unitsToMoney(moneyUnits(row.collected_total) - moneyUnits(row.sales_total));
+}
+
 /** True when the staff report covers the same period and branch as the day report. */
 export function staffReportMatches(
   staff: Pick<StaffSalesReport, "date_from" | "date_to" | "branch_scope" | "branch">,

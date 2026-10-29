@@ -1885,6 +1885,74 @@ button {
   pointer-events: none;
 }
 
+/* ---- Reports → fact cards, best sellers by money, slow items, staff cards (reporting.md § UI, 2026-10-30) ---- */
+.rpt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; margin-bottom: 0.85rem; }
+.admin-shell .admin-workbench .panel .rpt-head h2 { margin-bottom: 0; }
+.rpt-head .muted { margin: 0; font-size: 0.82rem; }
+.rpt-kicker { display: block; margin: 0; font: 700 0.72rem/1.3 var(--font-body), system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: #5f7064; }
+.rpt-kicker.is-warn { color: #9a4524; }
+
+.rpt-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.85rem; margin-top: 1rem; }
+.rpt-fact { display: grid; gap: 0.3rem; align-content: start; min-width: 0; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.rpt-fact__title { font-size: 1.3rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.rpt-fact__line { font-weight: 600; color: #174330; font-variant-numeric: tabular-nums; }
+.rpt-fact__sub { font-size: 0.82rem; color: #5f7064; }
+.rpt-fact.is-star { background: #174330; border-color: #174330; color: #fff; }
+.rpt-fact.is-star .rpt-kicker { color: #bfe0cf; }
+.rpt-fact.is-star .rpt-fact__line { color: #fff; }
+.rpt-fact.is-star .rpt-fact__sub { color: #d6eadf; }
+.rpt-fact.is-warn { background: #fbeee8; border-color: #efd3c6; }
+.rpt-fact.is-warn .rpt-kicker,
+.rpt-fact.is-warn .rpt-fact__title { color: #9a4524; }
+.rpt-fact.is-warn .rpt-fact__line { color: var(--ink); }
+
+.rpt-items { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 0 2rem; align-items: start; margin-top: 1rem; }
+@media (max-width: 960px) {
+  .rpt-items { grid-template-columns: minmax(0, 1fr); }
+}
+.rpt-track { display: block; height: 0.875rem; border-radius: 4px; background: rgba(35, 91, 69, 0.08); overflow: hidden; }
+.rpt-fill { display: block; height: 100%; border-radius: 4px; background: #8fb7a3; }
+.rpt-fill.is-top { background: #174330; }
+.rpt-bars { list-style: none; margin: 0; padding: 0; display: grid; }
+.rpt-bars li { display: grid; grid-template-columns: minmax(8rem, 1.1fr) minmax(0, 2fr) 5.5rem 2.75rem; grid-template-areas: "name track money pct"; gap: 0.35rem 0.75rem; align-items: center; padding: 0.6rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.rpt-bars__name { grid-area: name; display: grid; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.rpt-bars__sub { font-size: 0.75rem; font-weight: 400; color: #5f7064; }
+.rpt-bars .rpt-track { grid-area: track; }
+.rpt-bars__money { grid-area: money; text-align: right; font-weight: 700; }
+.rpt-bars__pct { grid-area: pct; text-align: right; font-size: 0.78rem; font-weight: 600; color: #5f7064; }
+@media (max-width: 560px) {
+  .rpt-bars li { grid-template-columns: minmax(0, 1fr) auto 2.75rem; grid-template-areas: "name money pct" "track track track"; }
+}
+.rpt-chips { list-style: none; margin: 0.45rem 0 1.1rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.rpt-chips li { padding: 0.25rem 0.65rem; border-radius: 999px; background: #fbeee8; font-size: 0.85rem; }
+.rpt-chips li.is-more { background: transparent; border: 1px dashed #e2b8a5; color: #9a4524; }
+.rpt-low { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; }
+.rpt-low li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.rpt-low strong { color: var(--ink); }
+.rpt-hint { margin: 0.85rem 0 0; font-size: 0.82rem; }
+.rpt-badge { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.4rem; border-radius: 4px; background: #e3efe8; color: #174330; font-size: 0.68rem; font-weight: 700; vertical-align: 1px; }
+
+.staff-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.85rem; }
+.staff-card { display: grid; gap: 0.8rem; align-content: start; min-width: 0; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-variant-numeric: tabular-nums; }
+.staff-card__who { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.staff-card__avatar { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: #e3efe8; color: #174330; font-weight: 700; }
+.staff-card__sales { display: grid; gap: 0.4rem; }
+.staff-card__line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
+.staff-card__big { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
+.staff-card__share { font-size: 0.82rem; font-weight: 600; color: #174330; }
+.staff-card__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: 0.5rem; margin: 0; }
+.staff-card__stats dt { font-size: 0.75rem; color: #5f7064; }
+.staff-card__stats dd { margin: 0; font-weight: 700; }
+.staff-card__cancelled { font-size: 0.75rem; font-weight: 500; color: #9a4524; }
+.staff-card__money { display: grid; gap: 0.25rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
+.staff-card__money .is-main { font-weight: 600; }
+.staff-card__money .is-main strong { font-size: 1.1rem; }
+.staff-card__note { margin: 0; font-size: 0.78rem; color: #5f7064; }
+.staff-check { background: #f5f7f2; }
+.staff-check__ok { display: flex; align-items: center; gap: 0.4rem; margin: 0; color: #174330; font-weight: 600; }
+.staff-check__off { margin: 0; color: #9a4524; font-weight: 600; }
+.staff-check__split { display: grid; gap: 0.25rem; padding-top: 0.7rem; border-top: 1px solid var(--line); font-size: 0.88rem; }
+
 /* ---- Reports → Service speed (service-speed.md § 5) ---- */
 .svc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; margin-bottom: 0.75rem; }
 .svc-head h2 { margin: 0; }

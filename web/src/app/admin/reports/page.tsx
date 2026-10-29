@@ -8,7 +8,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ItemProfitPanel } from "@/components/admin/ItemProfitPanel";
 import { ServiceSpeedPanel } from "@/components/admin/ServiceSpeedPanel";
-import { HourlySalesChart, ItemRankTables, ReportCompare } from "@/components/admin/ReportInsights";
+import { HourlySalesChart, ItemInsights, ReportCompare } from "@/components/admin/ReportInsights";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
 import { DateRangePicker } from "@/components/DateRangePicker";
 import { api, ApiError } from "@/lib/admin/api";
@@ -450,9 +450,9 @@ export default function ReportsPage() {
             </div>
           ) : null}
 
-          {report.slow_items ? (
-            <ItemRankTables report={report} />
-          ) : report.top_items.length === 0 ? (
+          {report.slow_items || report.top_items.length > 0 ? (
+            <ItemInsights report={report} />
+          ) : (
             <section className="panel" style={{ marginTop: "1rem" }}>
               <h2>Top items</h2>
               <AdminEmptyState
@@ -461,8 +461,6 @@ export default function ReportsPage() {
                 description="Pick another day or close tickets on POS to see top items."
               />
             </section>
-          ) : (
-            <ItemRankTables report={{ ...report, slow_items: [] }} />
           )}
 
           {staffMissing ? null : (

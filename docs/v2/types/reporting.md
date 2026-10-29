@@ -74,11 +74,26 @@ DayReport {
     date_to: string,
     closed_invoices: int, sales_total: Decimal, avg_bill: Decimal
   }
+
+  # 2026-10-30 ("reports you can read": fact cards, money bars) — additive, same branch scope
+  top_items_by_revenue: Array<{  # up to 10 closed-bill lines grouped like top_items (one row per
+    name: string               #   printed name, so each size is its own row), most money first,
+    quantity: Decimal          #   then most sold, then name
+    revenue: Decimal
+  }>
+  items_sold: {                # every closed-bill line in range (not just the top 10): the base for
+    quantity: Decimal          #   "share of plates" / "share of item sales" on the Reports cards
+    revenue: Decimal           # Σ line_total, as top_items revenue
+  }
+  unsold_items_count: int      # ACTIVE menu items with 0 sold in range: the full count (slow_items
+                               #   shows at most 10 of them)
 }
 ```
 
 A fixed number of queries whatever the bill or item count (by_hour is one `GROUP BY` on the
-hour of `closed_at AT TIME ZONE <shop tz>`).
+hour of `closed_at AT TIME ZONE <shop tz>`). `top_items` and `top_items_by_revenue` come from
+one grouped query (sorted twice in Python; `top_items` ties now go by name); `items_sold` and
+`unsold_items_count` come from the slow-items queries.
 
 ## Branch scope
 
@@ -179,6 +194,23 @@ Admin app `/reports`:
   **vs previous period** row (sales, bills, average bill with ↑ / ↓ %); **Sales by hour** bars;
   **Best sellers** and **Slow items**; a **Profit** tab: profit per item table (sortable by profit
   / margin / quantity), "No recipe" / "Cost missing" flags with a link to fix them, totals.
+- 2026-10-30 (owner: "understand the value, not just a table"; design B of
+  https://claude.ai/artifact/DFWpALq9V6DGqjxpkqGmRP, sizes kept as separate rows):
+  - **Fact cards** above the item lists: *Star item* (top of `top_items_by_revenue`, its share of
+    `items_sold.revenue`, plates) · *Many plates, little money* (up to 3 of `top_items` whose share
+    of plates is ≥ 5 % and at least twice their share of money; card hidden when none) · *Not
+    selling* (`unsold_items_count` + the first names from `slow_items`; "Every item sold" at 0).
+  - **Best sellers, by money**: `top_items_by_revenue` as bars (longest = top row), plates under
+    the name, money and % of item sales. An older API without it: `top_items` sorted by money.
+  - **Slow items**: "Sold nothing (N)" as name chips (N = `unsold_items_count`, "+ k more" past
+    the 10 rows), then "Sold only a little" (the `slow_items` rows above 0). A period shorter than
+    7 days adds "check Last 7 days before taking an item off the menu".
+  - **Staff**: one card per person (staff-sales.md rows, "Not recorded" last): sales + share of
+    the shop's sales as a bar, bills, average bill ("best" on the highest when 2+ people billed),
+    orders + cancelled, tips only when the shop had tips, then money taken per method — a method
+    is shown only when the shop took any money that way (Cash reads "Cash in hand"); a line when
+    the person took more or less than their own sales. A **Money check** card: sales vs money
+    taken (✓ when equal), money per method, and the methods that had ₹0 named in one line.
 - **Download CSV** — summary + top items  
   (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day; branch code in filename when scoped)
 

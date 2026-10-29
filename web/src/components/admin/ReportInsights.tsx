@@ -4,12 +4,22 @@ import { useId, useState } from "react";
 
 import {
   activeHours,
+  bestByMoney,
   formatMoney,
   hourLabel,
+  itemSalesBase,
+  manyPlatesLittleMoney,
+  notSelling,
   percentChange,
+  periodDays,
+  platesLabel,
+  qtyLabel,
+  shareLabel,
+  sharePct,
   type DayReport,
   type HourSales,
 } from "@/lib/admin/dayReport";
+import { formatMenuMoney } from "@/lib/money";
 
 /** "₹1.2K", "₹1.5L" — chart axis and the peak label only; tables keep full amounts. */
 function compactMoney(amount: number, currency: string): string {
@@ -251,54 +261,152 @@ export function HourlySalesChart({ rows, currency }: { rows: HourSales[]; curren
   );
 }
 
-/** Best sellers next to the slowest items of the period (reporting.md `top_items`, `slow_items`). */
-export function ItemRankTables({ report }: { report: DayReport }) {
-  const cur = report.currency_code;
-  const lists = [
-    { title: "Best sellers", rows: report.top_items, empty: "No closed sales in this period." },
-    {
-      title: "Slow items",
-      rows: report.slow_items ?? [],
-      empty: "Every item sold well.",
-      hint: "Fewest sold in this period, including items that didn't sell at all.",
-    },
-  ];
+/**
+ * Item fact cards, best sellers by money (bars) and slow items (reporting.md § UI, 2026-10-30):
+ * each size stays its own row. Slow items and "Not selling" need `slow_items` (older API: left out).
+ */
+export function ItemInsights({ report }: { report: DayReport }) {
+  const money = (amount: string) => formatMenuMoney(amount, report.currency_code);
+  const base = itemSalesBase(report);
+  const best = bestByMoney(report);
+  const star = best[0];
+  const mostOrdered = report.top_items[0];
+  const many = manyPlatesLittleMoney(report);
+  const slowKnown = Boolean(report.slow_items);
+  const slow = notSelling(report);
+  const top = star ? Number(star.revenue) : 0;
+  const days = periodDays(report);
+
   return (
-    <div className="grid-2" style={{ marginTop: "1rem" }}>
-      {lists.map((l) => (
-        <section key={l.title} className="panel" aria-label={l.title}>
-          <h2>{l.title}</h2>
-          {l.hint ? (
-            <p className="muted" style={{ marginTop: 0 }}>
-              {l.hint}
-            </p>
-          ) : null}
-          {l.rows.length === 0 ? (
-            <p className="muted">{l.empty}</p>
-          ) : (
-            <div className="admin-table-scroll" role="region" aria-label={l.title} tabIndex={0}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Qty</th>
-                    <th>Revenue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {l.rows.map((row) => (
-                    <tr key={row.name}>
-                      <td>{row.name}</td>
-                      <td>{Number(row.quantity)}</td>
-                      <td>{formatMoney(cur, row.revenue)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+    <>
+      {star || many || slowKnown ? (
+        <section className="rpt-facts" aria-label="Item highlights">
+          {star ? (
+            <div className="rpt-fact is-star">
+              <span className="rpt-kicker">Star dish</span>
+              <strong className="rpt-fact__title">{star.name}</strong>
+              <span className="rpt-fact__line">
+                {money(star.revenue)} · {shareLabel(sharePct(star.revenue, base))} of your sales
+              </span>
+              <span className="rpt-fact__sub">
+                {platesLabel(star.quantity)}
+                {mostOrdered && mostOrdered.name !== star.name
+                  ? ` · most ordered: ${mostOrdered.name}, ${platesLabel(mostOrdered.quantity)}`
+                  : ""}
+              </span>
             </div>
+          ) : null}
+          {many ? (
+            <div className="rpt-fact">
+              <span className="rpt-kicker">Many plates, little money</span>
+              <strong className="rpt-fact__title">{many.items.map((it) => it.name).join(", ")}</strong>
+              <span className="rpt-fact__line">
+                {qtyLabel(many.plates)} of {qtyLabel(report.items_sold?.quantity ?? 0)} plates, only{" "}
+                {money(many.revenue)} ({shareLabel(many.moneyPct)})
+              </span>
+              <span className="rpt-fact__sub">Ordered often, but they bring little money.</span>
+            </div>
+          ) : null}
+          {slowKnown ? (
+            slow.count > 0 ? (
+              <div className="rpt-fact is-warn">
+                <span className="rpt-kicker">Not selling</span>
+                <strong className="rpt-fact__title">
+                  {slow.count} {slow.count === 1 ? "item" : "items"} sold nothing
+                </strong>
+                <span className="rpt-fact__line">
+                  {slow.names.slice(0, 3).join(", ")}
+                  {slow.count > 3 ? ` and ${slow.count - 3} more` : ""}
+                </span>
+                <span className="rpt-fact__sub">Full list in Slow items.</span>
+              </div>
+            ) : (
+              <div className="rpt-fact">
+                <span className="rpt-kicker">Not selling</span>
+                <strong className="rpt-fact__title">Every item sold</strong>
+                {slow.low[0] ? (
+                  <span className="rpt-fact__sub">
+                    Slowest: {slow.low[0].name}, {platesLabel(slow.low[0].quantity)}
+                  </span>
+                ) : null}
+              </div>
+            )
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className="rpt-items">
+        <section className="panel" aria-labelledby="best-sellers-title">
+          <div className="rpt-head">
+            <h2 id="best-sellers-title">Best sellers, by money</h2>
+            <p className="muted">Bar = money · % of your sales</p>
+          </div>
+          {best.length === 0 ? (
+            <p className="muted">No closed sales in this period.</p>
+          ) : (
+            <ol className="rpt-bars">
+              {best.map((row, i) => (
+                <li key={`${row.name}-${i}`}>
+                  <span className="rpt-bars__name">
+                    <span>{row.name}</span>
+                    <span className="rpt-bars__sub">{platesLabel(row.quantity)}</span>
+                  </span>
+                  <span className="rpt-track" aria-hidden="true">
+                    <span
+                      className={`rpt-fill${i === 0 ? " is-top" : ""}`}
+                      style={{ width: `${top > 0 ? (Number(row.revenue) / top) * 100 : 0}%` }}
+                    />
+                  </span>
+                  <span className="rpt-bars__money">{money(row.revenue)}</span>
+                  <span className="rpt-bars__pct">{shareLabel(sharePct(row.revenue, base))}</span>
+                </li>
+              ))}
+            </ol>
           )}
         </section>
-      ))}
-    </div>
+
+        {slowKnown ? (
+          <section className="panel" aria-labelledby="slow-items-title">
+            <div className="rpt-head">
+              <h2 id="slow-items-title">Slow items</h2>
+            </div>
+            {slow.count > 0 ? (
+              <>
+                <h3 className="rpt-kicker is-warn">Sold nothing ({slow.count})</h3>
+                <ul className="rpt-chips">
+                  {slow.names.map((name, i) => (
+                    <li key={`${name}-${i}`}>{name}</li>
+                  ))}
+                  {slow.more > 0 ? <li className="is-more">+ {slow.more} more</li> : null}
+                </ul>
+              </>
+            ) : (
+              <p className="muted">Every item on the menu sold at least once.</p>
+            )}
+            {slow.low.length > 0 ? (
+              <>
+                <h3 className="rpt-kicker">Sold only a little</h3>
+                <ul className="rpt-low">
+                  {slow.low.map((row, i) => (
+                    <li key={`${row.name}-${i}`}>
+                      <span>{row.name}</span>
+                      <span className="muted">
+                        {platesLabel(row.quantity)} · <strong>{money(row.revenue)}</strong>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {slow.count > 0 && days < 7 ? (
+              <p className="muted rpt-hint">
+                {days === 1 ? "One day is" : "A few days are"} short. Check <strong>Last 7 days</strong>{" "}
+                before taking an item off the menu.
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+      </div>
+    </>
   );
 }

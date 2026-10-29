@@ -93,6 +93,17 @@ def _serialize_report(data: dict) -> dict:
             "sales_total": str(data["compare"]["sales_total"]),
             "avg_bill": str(data["compare"]["avg_bill"]),
         },
+        # reporting.md 2026-10-30: Reports fact cards and money bars.
+        "top_items_by_revenue": [
+            {
+                "name": row["name"],
+                "quantity": str(row["quantity"]),
+                "revenue": str(row["revenue"]),
+            }
+            for row in data["top_items_by_revenue"]
+        ],
+        "items_sold": {k: str(v) for k, v in data["items_sold"].items()},
+        "unsold_items_count": data["unsold_items_count"],
     }
 
 
