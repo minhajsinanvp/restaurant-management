@@ -1,6 +1,10 @@
 """Plan module catalog, presets, and dependency cascade.
 
-See docs/v2/types/plan-modules.md.
+See docs/v2/types/plan-modules.md (redesigned 2026-10-29: 20 switches in 5 areas, a core
+set = the Basic preset, presets basic / counter / restaurant / everything).
+
+Pure Python on purpose (no Django imports): migrations keep their own frozen copies, and
+models / services / selectors import from here.
 """
 from __future__ import annotations
 
@@ -11,129 +15,268 @@ DEFAULT_TRIAL_DAYS = 14
 MIN_TRIAL_DAYS = 1
 MAX_TRIAL_DAYS = 365
 
-PRESET_SMALL = "small"
-PRESET_COUNTER = "counter"
-PRESET_BIG = "big"
-PRESET_CUSTOM = "custom"
-VALID_PRESETS = (PRESET_SMALL, PRESET_COUNTER, PRESET_BIG)
+# --- Areas -----------------------------------------------------------------------------
 
+AREA_CORE = "core"
+AREA_RESTAURANT = "restaurant"
+AREA_STOCK = "stock"
+AREA_TEAM = "team"
+AREA_BUSINESS = "business"
 
-GROUP_APP = "app"  # surfaces, hardware and server behaviour
-GROUP_PAGE = "page"  # one shop Admin page each (plan-modules.md § Admin page modules)
+#: Display order and labels of the area cards (plan-modules.md § Ops API).
+AREAS: tuple[tuple[str, str], ...] = (
+    (AREA_CORE, "Core: basic shop"),
+    (AREA_RESTAURANT, "Restaurant"),
+    (AREA_STOCK, "Stock"),
+    (AREA_TEAM, "Team"),
+    (AREA_BUSINESS, "Business"),
+)
 
 
 @dataclass(frozen=True)
 class ModuleDef:
     key: str
     label: str
+    area: str
+    #: In the Basic preset; turning it off needs ``confirm_core_off``.
+    core: bool = False
     depends_on: tuple[str, ...] = ()
-    required_in_small: bool = False
-    group: str = GROUP_APP
+    #: What disappears for the shop when the switch is off (popup lines).
+    affects: tuple[str, ...] = ()
+    #: Shown when the switch turns off (never blocking). "" = nothing to say.
+    note: str = ""
 
 
 MODULES: tuple[ModuleDef, ...] = (
+    # --- Core: basic shop ------------------------------------------------------------
+    ModuleDef(
+        key="catalog.menu",
+        label="Menu",
+        area=AREA_CORE,
+        core=True,
+        affects=(
+            "Admin › Menu (items, categories, sizes, add-ons, kitchen notes)",
+            "POS menu grid",
+        ),
+        note="Menu items are kept, only hidden.",
+    ),
     ModuleDef(
         key="billing.pos",
-        label="Billing / POS",
-        required_in_small=True,
+        label="POS billing",
+        area=AREA_CORE,
+        core=True,
+        depends_on=("catalog.menu",),
+        affects=(
+            "POS app (login, Billing, Open orders, ticket, takeaway, KOT, pay, discounts, "
+            "unpaid bills, receipt)",
+            'Dashboard "Open POS"',
+        ),
+    ),
+    ModuleDef(
+        key="billing.bills",
+        label="Bills and refunds",
+        area=AREA_CORE,
+        core=True,
+        depends_on=("billing.pos",),
+        affects=("POS › Bills", "Admin › Bills and refunds", "Credit-note pages"),
+    ),
+    ModuleDef(
+        key="reports.sales",
+        label="Reports",
+        area=AREA_CORE,
+        core=True,
+        depends_on=("billing.pos",),
+        affects=("Admin › Reports", 'Dashboard "Full reports"'),
+    ),
+    ModuleDef(
+        key="core.staff",
+        label="Staff",
+        area=AREA_CORE,
+        core=True,
+        affects=("Admin › Staff",),
+        note="Existing staff logins keep working.",
+    ),
+    ModuleDef(
+        key="settings.shop_profile",
+        label="Shop profile",
+        area=AREA_CORE,
+        core=True,
+        affects=("Admin › Shop profile",),
+        note=(
+            "The owner can't change GSTIN, bill header, tokens, parcel charge, UPI QR "
+            "or bill footer."
+        ),
+    ),
+    ModuleDef(
+        key="settings.tax",
+        label="Tax (GST)",
+        area=AREA_CORE,
+        core=True,
+        affects=("Admin › Tax", "GST on bills"),
+        note="New bills print as Bill of supply with no GST.",
+    ),
+    # --- Restaurant ------------------------------------------------------------------
+    ModuleDef(
+        key="tables.floor",
+        label="Tables",
+        area=AREA_RESTAURANT,
+        depends_on=("billing.pos",),
+        affects=(
+            "Admin › Tables",
+            "POS Floor, table chips, All tables",
+            "Ticket Move / merge, Bill seat, Bill some items",
+            'Dashboard "Occupied tables"',
+        ),
+    ),
+    ModuleDef(
+        key="tables.reservations",
+        label="Reservations",
+        area=AREA_RESTAURANT,
+        depends_on=("tables.floor",),
+        affects=("Admin › Reservations", "POS floor \"Today's bookings\""),
     ),
     # Kitchen screen only — KOT tickets and their print jobs are part of billing.pos.
     ModuleDef(
         key="orders.kds",
-        label="Kitchen screen (KDS)",
+        label="Kitchen screen",
+        area=AREA_RESTAURANT,
         depends_on=("billing.pos",),
-    ),
-    ModuleDef(
-        key="tables.floor",
-        label="Tables / floor",
-        depends_on=("billing.pos",),
-    ),
-    ModuleDef(
-        key="inventory.stock",
-        label="Stock / inventory",
+        affects=("KDS app", "Dashboard KDS button", "Kitchen role in Staff"),
+        note="KOT still prints if Printers is on.",
     ),
     ModuleDef(
         key="hardware.print",
-        label="Printers (KOT & bill)",
+        label="Printers",
+        area=AREA_RESTAURANT,
         depends_on=("billing.pos",),
-    ),
-    ModuleDef(
-        key="tenant.branches",
-        label="Multi-branch",
-    ),
-    ModuleDef(
-        key="hr.biometric",
-        label="Biometric HR",
-    ),
-    # Admin pages that were always on until 2026-10-19; superadmin switches them per shop.
-    ModuleDef(
-        key="tables.reservations",
-        label="Reservations",
-        depends_on=("tables.floor",),
-        group=GROUP_PAGE,
-    ),
-    ModuleDef(
-        key="staff.shifts",
-        label="Staff shifts",
-        group=GROUP_PAGE,
-    ),
-    ModuleDef(
-        key="billing.bills",
-        label="Bills & refunds",
-        depends_on=("billing.pos",),
-        group=GROUP_PAGE,
+        affects=("Admin › Printer", "POS printer pill", "KOT-on-send setting"),
+        note="Bills still print from the browser.",
     ),
     ModuleDef(
         key="billing.day_close",
-        label="Day close (X/Z, cash count)",
+        label="Day close",
+        area=AREA_RESTAURANT,
         depends_on=("billing.pos",),
-        group=GROUP_PAGE,
+        affects=("POS › Day", "Admin › Day close"),
+    ),
+    # --- Stock -----------------------------------------------------------------------
+    ModuleDef(
+        key="inventory.stock",
+        label="Stock",
+        area=AREA_STOCK,
+        depends_on=("catalog.menu",),
+        affects=(
+            "Admin › Stock (stock, adjust, history, recipes)",
+            "Low-stock banner and tiles",
+            "Reports › Profit per item",
+            "Menu › recipe share",
+        ),
+    ),
+    ModuleDef(
+        key="inventory.purchasing",
+        label="Purchasing",
+        area=AREA_STOCK,
+        depends_on=("inventory.stock",),
+        affects=("Admin › Suppliers, Purchase orders, Receive stock",),
+    ),
+    ModuleDef(
+        key="inventory.waste",
+        label="Waste",
+        area=AREA_STOCK,
+        depends_on=("inventory.stock",),
+        affects=("Admin › Waste",),
+    ),
+    ModuleDef(
+        key="inventory.transfers",
+        label="Transfers",
+        area=AREA_STOCK,
+        depends_on=("inventory.stock", "tenant.branches"),
+        affects=("Admin › Transfers",),
+    ),
+    # --- Team ------------------------------------------------------------------------
+    ModuleDef(
+        key="staff.shifts",
+        label="Shifts",
+        area=AREA_TEAM,
+        depends_on=("core.staff",),
+        affects=(
+            "Admin › Shifts",
+            "POS Clock in / out",
+            "Reports shifts panel",
+            'Dashboard "Shifts open"',
+        ),
+    ),
+    ModuleDef(
+        key="hr.biometric",
+        label="Attendance machine",
+        area=AREA_TEAM,
+        depends_on=("core.staff",),
+        affects=("Admin › Attendance",),
+    ),
+    # --- Business --------------------------------------------------------------------
+    ModuleDef(
+        key="tenant.branches",
+        label="Branches",
+        area=AREA_BUSINESS,
+        affects=("Admin › Branches", "POS branch picker", "Reports branch selector"),
     ),
     ModuleDef(
         key="reports.audit",
         label="Audit log",
-        group=GROUP_PAGE,
-    ),
-    ModuleDef(
-        key="settings.shop_profile",
-        label="Shop profile (GSTIN, bill header, bill settings)",
-        group=GROUP_PAGE,
-    ),
-    ModuleDef(
-        key="settings.tax",
-        label="Tax rates",
-        group=GROUP_PAGE,
+        area=AREA_BUSINESS,
+        affects=("Admin › Audit log",),
+        note="The log is still written, only hidden.",
     ),
 )
-
-#: The page modules every shop had before they became switchable (migration core 0024).
-PAGE_MODULE_KEYS: tuple[str, ...] = tuple(m.key for m in MODULES if m.group == GROUP_PAGE)
 
 MODULE_BY_KEY: dict[str, ModuleDef] = {m.key: m for m in MODULES}
 ALL_MODULE_KEYS: tuple[str, ...] = tuple(m.key for m in MODULES)
+CORE_KEYS: frozenset[str] = frozenset(m.key for m in MODULES if m.core)
+_ORDER: dict[str, int] = {k: i for i, k in enumerate(ALL_MODULE_KEYS)}
 
-PRESETS: dict[str, frozenset[str]] = {
-    # Dashboard, menu, staff and reports are always on (plan-modules.md § Presets).
-    PRESET_SMALL: frozenset({"billing.pos", "orders.kds", "tables.floor", "hardware.print"}),
-    # Takeaway counter: billing + printers, and the admin pages counter shops always had.
-    PRESET_COUNTER: frozenset(
-        {
-            "billing.pos",
-            "hardware.print",
-            "staff.shifts",
-            "billing.bills",
-            "billing.day_close",
-            "reports.audit",
-            "settings.shop_profile",
-            "settings.tax",
-        }
-    ),
-    PRESET_BIG: frozenset(ALL_MODULE_KEYS),
+#: Notes shown when a switch turns **on** (plan-modules.md § Stop-first checks, Notes).
+ON_NOTES: dict[str, str] = {
+    "inventory.stock": "Count stock first: levels were not updated while Stock was off.",
 }
 
-SMALL_REQUIRED: frozenset[str] = frozenset(
-    m.key for m in MODULES if m.required_in_small
+# --- Presets ---------------------------------------------------------------------------
+
+PRESET_BASIC = "basic"
+PRESET_COUNTER = "counter"
+PRESET_RESTAURANT = "restaurant"
+PRESET_EVERYTHING = "everything"
+PRESET_CUSTOM = "custom"
+#: Table order: ties in ``describe_preset`` go to the earlier one.
+VALID_PRESETS: tuple[str, ...] = (
+    PRESET_BASIC,
+    PRESET_COUNTER,
+    PRESET_RESTAURANT,
+    PRESET_EVERYTHING,
 )
+DEFAULT_PRESET = PRESET_BASIC
+#: Old codes still accepted on input (before 2026-10-29).
+PRESET_ALIASES: dict[str, str] = {"small": PRESET_RESTAURANT, "big": PRESET_EVERYTHING}
+
+PRESETS: dict[str, frozenset[str]] = {
+    PRESET_BASIC: CORE_KEYS,
+    PRESET_COUNTER: CORE_KEYS
+    | {"hardware.print", "billing.day_close", "staff.shifts", "reports.audit"},
+    PRESET_RESTAURANT: CORE_KEYS
+    | {"tables.floor", "orders.kds", "hardware.print", "billing.day_close"},
+    PRESET_EVERYTHING: frozenset(ALL_MODULE_KEYS),
+}
+
+PRESET_LABELS: dict[str, str] = {
+    PRESET_BASIC: "Basic",
+    PRESET_COUNTER: "Counter shop",
+    PRESET_RESTAURANT: "Restaurant",
+    PRESET_EVERYTHING: "Everything",
+}
+
+
+def ordered(keys: Iterable[str]) -> list[str]:
+    """Catalog keys of ``keys`` in catalog order (unknown keys dropped)."""
+    return sorted((k for k in set(keys) if k in _ORDER), key=_ORDER.__getitem__)
 
 
 def catalog_payload() -> list[dict]:
@@ -141,19 +284,27 @@ def catalog_payload() -> list[dict]:
         {
             "key": m.key,
             "label": m.label,
+            "area": m.area,
+            "core": m.core,
             "depends_on": list(m.depends_on),
-            "required_in_small": m.required_in_small,
-            "group": m.group,
+            "affects": list(m.affects),
+            "note": m.note,
         }
         for m in MODULES
     ]
 
 
+def areas_payload() -> list[dict]:
+    return [{"key": key, "label": label} for key, label in AREAS]
+
+
 def presets_payload() -> dict[str, list[str]]:
-    return {code: sorted(keys) for code, keys in PRESETS.items()}
+    return {code: ordered(PRESETS[code]) for code in VALID_PRESETS}
 
 
 def dependents_map() -> dict[str, list[str]]:
+    """Parent → direct children. A child with two parents (Transfers needs Stock and
+    Branches) is listed under both."""
     out: dict[str, list[str]] = {k: [] for k in ALL_MODULE_KEYS}
     for m in MODULES:
         for parent in m.depends_on:
@@ -167,7 +318,7 @@ def resolve_features(
     ensure_parents: bool = True,
     drop_orphans: bool = True,
 ) -> set[str]:
-    """Normalize a feature set with dependency cascade."""
+    """Normalize a feature set with dependency cascade (parents in, orphans out)."""
     selected = {k for k in enabled if k in MODULE_BY_KEY}
     if ensure_parents:
         changed = True
@@ -212,18 +363,97 @@ def apply_toggle(current: Iterable[str], key: str, enabled: bool) -> set[str]:
     return selected
 
 
+def diff_features(before: Iterable[str], after: Iterable[str]) -> dict[str, list[str]]:
+    """``turn_on`` / ``turn_off`` (catalog keys, catalog order) and ``core_off`` (the core
+    switches among ``turn_off``)."""
+    b = set(before) & set(ALL_MODULE_KEYS)
+    a = set(after) & set(ALL_MODULE_KEYS)
+    turn_off = ordered(b - a)
+    return {
+        "turn_on": ordered(a - b),
+        "turn_off": turn_off,
+        "core_off": [k for k in turn_off if k in CORE_KEYS],
+    }
+
+
+def normalize_preset(raw) -> str:
+    """Lower-cased preset code with old aliases mapped (``small`` → ``restaurant``).
+
+    Raises ``ValueError`` for an unknown code. ``custom`` is returned as is.
+    """
+    code = str(raw or "").strip().lower()
+    code = PRESET_ALIASES.get(code, code)
+    if code not in VALID_PRESETS and code != PRESET_CUSTOM:
+        raise ValueError(
+            "preset must be 'basic', 'counter', 'restaurant', 'everything', or 'custom'"
+        )
+    return code
+
+
 def features_for_preset(preset: str) -> set[str]:
-    if preset not in PRESETS:
+    code = PRESET_ALIASES.get(preset, preset)
+    if code not in PRESETS:
         raise ValueError(f"Unknown preset '{preset}'")
-    return set(PRESETS[preset])
+    return set(PRESETS[code])
+
+
+#: At most this many switches off from Everything reads "Everything except X".
+EVERYTHING_EXCEPT_MAX = 2
+#: Equal-size presets that both fit: Restaurant names the shop better than Counter.
+_TIE_PREFERENCE: tuple[str, ...] = (PRESET_RESTAURANT, PRESET_COUNTER)
+
+
+def _join_labels(keys: Iterable[str]) -> str:
+    names = [MODULE_BY_KEY[k].label for k in ordered(keys)]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def describe_preset(enabled: Iterable[str]) -> dict:
+    """``{preset, base, extras, missing, label}`` for a feature set (plan-modules.md § Presets).
+
+    1. Exact preset → that preset.
+    2. 1–2 switches off from Everything → "Everything except X" (``missing``).
+    3. Else ``base`` = the largest preset fully inside the set (Restaurant beats Counter on a
+       tie), ``extras`` = the rest; ``None`` / "Custom" when none fits, e.g. a core switch is off.
+    """
+    keys = frozenset(k for k in enabled if k in MODULE_BY_KEY)
+    for code in VALID_PRESETS:
+        if PRESETS[code] == keys:
+            return {"preset": code, "base": code, "extras": [], "missing": [],
+                    "label": PRESET_LABELS[code]}
+    missing = ordered(PRESETS[PRESET_EVERYTHING] - keys)
+    if len(missing) <= EVERYTHING_EXCEPT_MAX:
+        return {
+            "preset": PRESET_CUSTOM,
+            "base": PRESET_EVERYTHING,
+            "extras": [],
+            "missing": missing,
+            "label": f"{PRESET_LABELS[PRESET_EVERYTHING]} except {_join_labels(missing)}",
+        }
+
+    def rank(code: str) -> tuple[int, int]:
+        tie = len(_TIE_PREFERENCE) - _TIE_PREFERENCE.index(code) if code in _TIE_PREFERENCE else 0
+        return (len(PRESETS[code]), tie)
+
+    fitting = [code for code in VALID_PRESETS if PRESETS[code] <= keys]
+    if not fitting:
+        return {"preset": PRESET_CUSTOM, "base": None, "extras": [], "missing": [],
+                "label": "Custom"}
+    base = max(fitting, key=rank)
+    extras = ordered(keys - PRESETS[base])
+    n = len(extras)
+    return {
+        "preset": PRESET_CUSTOM,
+        "base": base,
+        "extras": extras,
+        "missing": [],
+        "label": f"{PRESET_LABELS[base]} + {n} extra{'' if n == 1 else 's'}",
+    }
 
 
 def infer_preset(enabled: Iterable[str]) -> str:
-    keys = frozenset(k for k in enabled if k in MODULE_BY_KEY)
-    for code in VALID_PRESETS:
-        if keys == PRESETS[code]:
-            return code
-    return PRESET_CUSTOM
+    """The exact preset code, or ``custom``."""
+    return describe_preset(enabled)["preset"]
 
 
 def parse_trial_days(raw) -> int:
@@ -243,18 +473,18 @@ def parse_trial_days(raw) -> int:
 def parse_features_payload(
     data: dict,
     *,
-    default_preset: str = PRESET_SMALL,
+    default_preset: str = DEFAULT_PRESET,
     base_features: Iterable[str] | None = None,
 ) -> tuple[str, set[str]]:
-    """Read preset + features from an ops request body."""
-    preset_raw = (data.get("preset") or default_preset or PRESET_SMALL)
-    if isinstance(preset_raw, str):
-        preset_raw = preset_raw.strip().lower()
-    else:
-        preset_raw = default_preset
+    """Read preset + features from an ops request body.
 
-    if preset_raw not in VALID_PRESETS and preset_raw != PRESET_CUSTOM:
-        raise ValueError("preset must be 'small', 'counter', 'big', or 'custom'")
+    ``features[]`` = the full set; ``enabled{key: bool}`` = toggles on top of
+    ``base_features`` (else the preset's set); else the ``preset``'s set.
+    """
+    preset_raw = data.get("preset") or default_preset or DEFAULT_PRESET
+    if not isinstance(preset_raw, str):
+        preset_raw = default_preset or DEFAULT_PRESET
+    preset = normalize_preset(preset_raw)
 
     if "features" in data and data["features"] is not None:
         raw_list = data["features"]
@@ -272,8 +502,8 @@ def parse_features_payload(
             raise ValueError("enabled must be an object of key -> bool")
         if base_features is not None:
             base = set(base_features) & set(ALL_MODULE_KEYS)
-        elif preset_raw in PRESETS:
-            base = features_for_preset(preset_raw)
+        elif preset in PRESETS:
+            base = features_for_preset(preset)
         else:
             base = set()
         for key, on in enabled_map.items():
@@ -282,8 +512,7 @@ def parse_features_payload(
             base = apply_toggle(base, key, bool(on))
         return infer_preset(base), base
 
-    if preset_raw in PRESETS:
-        selected = features_for_preset(preset_raw)
-        return preset_raw, selected
+    if preset in PRESETS:
+        return preset, features_for_preset(preset)
 
     raise ValueError("custom preset requires features or enabled")

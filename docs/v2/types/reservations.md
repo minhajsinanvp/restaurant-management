@@ -2,7 +2,7 @@
 
 Book a guest for a future slot; optional table hold. Model already in `apps.tables`.
 
-Feature key: `tables.floor`
+Plan module: `tables.reservations` (needs `tables.floor`; plan-modules.md).
 
 ## Concept
 

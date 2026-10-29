@@ -6,7 +6,7 @@
 - `Branch` — multi-location under tenant; default `main`; types `docs/v2/types/branches.md`
 - `TenantAwareModel` — abstract; `tenant` FK + scoped manager
 - `User` — custom user; belongs to tenant; role; shop handle `login_name`; Django `username` = `{slug}__{login_name}` (email optional)
-- `Plan` / `PlanFeature` — feature keys enabled per plan (`tenant.branches` for 2nd+ shop; `inventory.stock` for stock module — off ⇒ recipes ignored server-side; presets small/counter/big/custom; `docs/v2/types/plan-modules.md`)
+- `Plan` / `PlanFeature` — 20 module switches per shop plan in 5 areas (catalog `apps/core/plan_modules.py`; core set = Basic preset; presets basic/counter/restaurant/everything/custom, old small/big accepted; `tenant.branches` for 2nd+ shop; `inventory.stock` off ⇒ recipes ignored server-side). `Tenant.has_feature` caches the enabled set once per request (`request.tenant` only, opt-in via `enable_feature_cache()`). Ops: `GET /ops/modules/`, `…/features/` (PATCH: 409 `module_blocked`, 400 `core_confirm_required`, audit `plan.modules.update`), `POST …/features/preview/`; stop-first checks + kept-data counts in `apps/core/module_checks.py`. Django admin PlanFeature read-only. `docs/v2/types/plan-modules.md`
 - `AuditLog` stub — actor, action, object refs, request_id
 - Sync stubs — client UUID idempotency contract only
 

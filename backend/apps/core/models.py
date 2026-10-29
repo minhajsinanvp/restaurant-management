@@ -170,10 +170,42 @@ class Tenant(models.Model):
     def __str__(self) -> str:
         return self.slug
 
-    def has_feature(self, feature_key: str) -> bool:
+    def enable_feature_cache(self) -> Tenant:
+        """Load the enabled keys once for this instance. ``TenantMiddleware`` turns it on for
+        ``request.tenant`` (a fresh instance per request = once per request). Other instances
+        (services, tasks, tests holding a tenant across changes) keep reading fresh."""
+        self.__dict__["_feature_cache_on"] = True
+        return self
+
+    def enabled_feature_keys(self) -> frozenset[str]:
+        """The plan's enabled keys. Cached as ``(plan_id, keys)`` when the instance has the
+        cache on, so a plan fork reloads; ``set_tenant_features`` and ``refresh_from_db``
+        drop it."""
+        caching = self.__dict__.get("_feature_cache_on", False)
+        cached = self.__dict__.get("_feature_cache")
+        if caching and cached is not None and cached[0] == self.plan_id:
+            return cached[1]
         if not self.plan_id:
-            return False
-        return self.plan.features.filter(feature_key=feature_key, enabled=True).exists()
+            keys: frozenset[str] = frozenset()
+        else:
+            keys = frozenset(
+                PlanFeature.objects.filter(plan_id=self.plan_id, enabled=True).values_list(
+                    "feature_key", flat=True
+                )
+            )
+        if caching:
+            self.__dict__["_feature_cache"] = (self.plan_id, keys)
+        return keys
+
+    def invalidate_feature_cache(self) -> None:
+        self.__dict__.pop("_feature_cache", None)
+
+    def refresh_from_db(self, *args, **kwargs):
+        self.invalidate_feature_cache()
+        return super().refresh_from_db(*args, **kwargs)
+
+    def has_feature(self, feature_key: str) -> bool:
+        return feature_key in self.enabled_feature_keys()
 
 
 class Branch(models.Model):

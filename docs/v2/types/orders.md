@@ -2,7 +2,8 @@
 
 Kitchen + floor order lifecycle. Depends on Catalog. Can create Billing invoice when guest pays.
 
-Feature key: `orders.kds`
+Plan module (plan-modules.md): taking orders, tickets and KOT are `billing.pos`; the kitchen
+screen (`/orders/kds/*`, KDS app) is `orders.kds`.
 
 Links to Tables via optional `table` FK; `table_label` still snapshotted for KDS/receipts.
 

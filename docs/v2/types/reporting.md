@@ -2,7 +2,9 @@
 
 Owner/manager sales summary. Read-only over Billing + Orders + Tables + Shifts.
 
-Feature key: `reporting.day`
+Plan module: `reports.sales` (plan-modules.md, switch since 2026-10-29; the admin dashboard summary
+stays open). Parts follow other modules: low stock and Profit per item → `inventory.stock`, shifts
+panel → `staff.shifts`, branch selector → `tenant.branches`.
 
 ## DayReport (period) — v2
 

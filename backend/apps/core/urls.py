@@ -43,6 +43,11 @@ urlpatterns = [
         name="ops-tenant-features",
     ),
     path(
+        "ops/tenants/<uuid:tenant_id>/features/preview/",
+        ops_views.ops_tenant_features_preview,
+        name="ops-tenant-features-preview",
+    ),
+    path(
         "ops/tenants/<uuid:tenant_id>/preview/",
         ops_views.ops_shop_preview,
         name="ops-shop-preview",

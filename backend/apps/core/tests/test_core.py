@@ -345,7 +345,12 @@ class OnboardingTests(TestCase):
             res = self.client.get("/api/v1/onboarding/", **self.auth)
             return {s["key"] for s in res.json()["data"]["steps"]}
 
-        # Small preset (the default) has no Shop profile page.
+        # Shop profile is core since 2026-10-29 (on in every preset); switch it off first.
+        self.assertIn("shop_profile", step_keys())
+        set_tenant_features(
+            self.tenant, set(self.tenant.plan.features.filter(enabled=True).values_list(
+                "feature_key", flat=True)) - {"settings.shop_profile"}
+        )
         self.assertNotIn("shop_profile", step_keys())
         set_tenant_features(
             self.tenant, set(self.tenant.plan.features.filter(enabled=True).values_list(

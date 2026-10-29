@@ -1,7 +1,4 @@
-import {
-  MODULE_CATALOG,
-  type ModuleKey,
-} from "@/lib/admin/planModules";
+import type { ModuleKey } from "@/lib/admin/planModules";
 
 /** App entry modules — whole POS / KDS surfaces. */
 export const APP_MODULE = {
@@ -42,8 +39,36 @@ export function hasPlanFeature(
   return false;
 }
 
+/**
+ * Switch names for the shop-side "Not available" screen. Shop logins can't read the ops
+ * catalog (`GET /ops/modules/`), so the names live here; keep them equal to the Label
+ * column of plan-modules.md § Catalog.
+ */
+export const MODULE_LABELS: Record<ModuleKey, string> = {
+  "catalog.menu": "Menu",
+  "billing.pos": "POS billing",
+  "billing.bills": "Bills and refunds",
+  "reports.sales": "Reports",
+  "core.staff": "Staff",
+  "settings.shop_profile": "Shop profile",
+  "settings.tax": "Tax (GST)",
+  "tables.floor": "Tables",
+  "tables.reservations": "Reservations",
+  "orders.kds": "Kitchen screen",
+  "hardware.print": "Printers",
+  "billing.day_close": "Day close",
+  "inventory.stock": "Stock",
+  "inventory.purchasing": "Purchasing",
+  "inventory.waste": "Waste",
+  "inventory.transfers": "Transfers",
+  "staff.shifts": "Shifts",
+  "hr.biometric": "Attendance machine",
+  "tenant.branches": "Branches",
+  "reports.audit": "Audit log",
+};
+
 export function moduleLabel(key: ModuleKey): string {
-  return MODULE_CATALOG.find((m) => m.key === key)?.label ?? key;
+  return MODULE_LABELS[key] ?? key;
 }
 
 export function featureForAdminPath(pathname: string): ModuleKey | null {

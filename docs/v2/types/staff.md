@@ -2,7 +2,8 @@
 
 Shop owner/manager creates login accounts for POS / KDS / admin.
 
-Feature key: `core.staff`
+Plan module: `core.staff` (plan-modules.md, switch since 2026-10-29; existing logins keep working
+when it is off).
 
 ## StaffUser (API shape)
 

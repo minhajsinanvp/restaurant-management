@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from apps.core.models import Plan, PlanFeature, TaxProfile, Tenant, User
 from apps.core.plan_modules import (
     ALL_MODULE_KEYS,
-    PAGE_MODULE_KEYS,
+    CORE_KEYS,
     PRESETS,
     apply_toggle,
     infer_preset,
@@ -204,10 +204,12 @@ class OpsAdminTests(TestCase):
             HTTP_AUTHORIZATION=f"Token {token}",
         )
         self.assertEqual(small.status_code, 201)
-        self.assertEqual(small.data["data"]["tenant"]["preset"], "small")
+        # Old codes are still accepted on input: small → restaurant (plan-modules.md).
+        self.assertEqual(small.data["data"]["tenant"]["preset"], "restaurant")
+        self.assertEqual(small.data["data"]["tenant"]["describe"]["label"], "Restaurant")
         self.assertEqual(
             set(small.data["data"]["tenant"]["features"]),
-            set(PRESETS["small"]),
+            set(PRESETS["restaurant"]),
         )
         self.assertEqual(small.data["data"]["tenant"]["days_left"], 14)
 
@@ -225,10 +227,10 @@ class OpsAdminTests(TestCase):
             HTTP_AUTHORIZATION=f"Token {token}",
         )
         self.assertEqual(big.status_code, 201)
-        self.assertEqual(big.data["data"]["tenant"]["preset"], "big")
+        self.assertEqual(big.data["data"]["tenant"]["preset"], "everything")
         self.assertEqual(
             set(big.data["data"]["tenant"]["features"]),
-            set(PRESETS["big"]),
+            set(PRESETS["everything"]),
         )
         self.assertEqual(big.data["data"]["tenant"]["days_left"], 30)
         # Per-tenant plans — toggles do not share
@@ -255,12 +257,13 @@ class OpsAdminTests(TestCase):
         )
         res = self.client.patch(
             f"/api/v1/ops/tenants/{a.id}/features/",
-            {"features": ["billing.pos"]},
+            {"features": ["billing.pos"], "confirm_core_off": True},
             format="json",
             HTTP_AUTHORIZATION=f"Token {token}",
         )
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(set(res.data["data"]["features"]), {"billing.pos"})
+        # POS billing needs the Menu, which cascades in.
+        self.assertEqual(set(res.data["data"]["features"]), {"billing.pos", "catalog.menu"})
         self.assertFalse(a.has_feature("orders.kds"))
         self.assertFalse(a.has_feature("tables.floor"))
         # sibling still has big set
@@ -277,7 +280,7 @@ class OpsAdminTests(TestCase):
         # parents auto-enabled; tables no longer need the kitchen screen
         self.assertEqual(
             set(enable_tables.data["data"]["features"]),
-            {"billing.pos", "tables.floor"},
+            {"catalog.menu", "billing.pos", "tables.floor"},
         )
 
     def test_create_counter_preset(self):
@@ -299,6 +302,7 @@ class OpsAdminTests(TestCase):
         self.assertEqual(set(tenant["features"]), set(PRESETS["counter"]))
         self.assertNotIn("tables.floor", tenant["features"])
         self.assertIn("settings.shop_profile", tenant["features"])
+        self.assertEqual(tenant["describe"]["label"], "Counter shop")
 
     def test_patch_trial_days(self):
         token = self._ops_token()
@@ -485,7 +489,7 @@ class OpsAdminTests(TestCase):
         self.assertEqual(res.status_code, 200)
         tenant.refresh_from_db()
         self.assertEqual(tenant.plan.code, "shop_legacy")
-        self.assertEqual(set(res.data["data"]["features"]), set(PRESETS["big"]))
+        self.assertEqual(set(res.data["data"]["features"]), set(PRESETS["everything"]))
 
     def test_shop_preview_as_owner_admin(self):
         token = self._ops_token()
@@ -558,53 +562,49 @@ class OpsAdminTests(TestCase):
 
 
 class PlanModulesUnitTests(TestCase):
-    def test_disable_parent_drops_dependents(self):
-        selected = apply_toggle(PRESETS["big"], "billing.pos", False)
+    def test_disable_pos_drops_dependents(self):
+        selected = apply_toggle(PRESETS["everything"], "billing.pos", False)
         # Independent modules stay; dependents of billing are removed, recursively
         # (tables → reservations).
         self.assertEqual(
             selected,
             {
+                "catalog.menu",
+                "core.staff",
+                "settings.shop_profile",
+                "settings.tax",
                 "inventory.stock",
+                "inventory.purchasing",
+                "inventory.waste",
+                "inventory.transfers",
                 "tenant.branches",
                 "hr.biometric",
                 "staff.shifts",
                 "reports.audit",
-                "settings.shop_profile",
-                "settings.tax",
             },
         )
-        self.assertNotIn("tables.reservations", selected)
-        self.assertNotIn("billing.bills", selected)
-        self.assertNotIn("orders.kds", selected)
-        self.assertNotIn("tables.floor", selected)
-        self.assertNotIn("hardware.print", selected)
 
     def test_enable_child_pulls_parents(self):
         selected = resolve_features(["tables.floor"])
-        self.assertEqual(selected, {"billing.pos", "tables.floor"})
+        self.assertEqual(selected, {"catalog.menu", "billing.pos", "tables.floor"})
 
     def test_kitchen_screen_off_keeps_tables_and_printers(self):
-        selected = apply_toggle(PRESETS["big"], "orders.kds", False)
-        self.assertEqual(selected, set(PRESETS["big"]) - {"orders.kds"})
+        selected = apply_toggle(PRESETS["everything"], "orders.kds", False)
+        self.assertEqual(selected, set(PRESETS["everything"]) - {"orders.kds"})
 
-    def test_small_preset_is_tables_printers_kitchen_without_extra_pages(self):
-        """plan-modules.md § Presets (2026-10-19): dashboard, tables, menu, staff, reports,
-        printer (+ kitchen screen); every switchable admin page starts off."""
-        self.assertEqual(
-            set(PRESETS["small"]),
-            {"billing.pos", "orders.kds", "tables.floor", "hardware.print"},
-        )
-        self.assertFalse(set(PRESETS["small"]) & set(PAGE_MODULE_KEYS))
-        self.assertEqual(set(PRESETS["big"]), set(ALL_MODULE_KEYS))
+    def test_everything_is_all_and_basic_is_core(self):
+        self.assertEqual(set(PRESETS["everything"]), set(ALL_MODULE_KEYS))
+        self.assertEqual(set(PRESETS["basic"]), set(CORE_KEYS))
+        self.assertEqual(len(ALL_MODULE_KEYS), 20)
 
     def test_reservations_pull_in_tables_and_billing(self):
         self.assertEqual(
             resolve_features(["tables.reservations"]),
-            {"billing.pos", "tables.floor", "tables.reservations"},
+            {"catalog.menu", "billing.pos", "tables.floor", "tables.reservations"},
         )
         self.assertNotIn(
-            "tables.reservations", apply_toggle(PRESETS["big"], "tables.floor", False)
+            "tables.reservations",
+            apply_toggle(PRESETS["everything"], "tables.floor", False),
         )
 
     def test_page_modules_migration_keeps_every_existing_page(self):
@@ -617,6 +617,7 @@ class PlanModulesUnitTests(TestCase):
         migration = importlib.import_module(
             "apps.core.migrations.0024_page_modules_on_for_existing_plans"
         )
+        page_keys = set(migration.PAGE_MODULES)
         full = Plan.objects.create(code="old_full", name="Old full")
         counter = Plan.objects.create(code="old_counter", name="Old counter")
         for key in ("billing.pos", "orders.kds", "tables.floor"):
@@ -633,10 +634,10 @@ class PlanModulesUnitTests(TestCase):
                 )
             )
 
-        self.assertTrue(set(PAGE_MODULE_KEYS) <= on(full))
+        self.assertTrue(page_keys <= on(full))
         self.assertEqual(
             on(counter),
-            {"billing.pos"} | (set(PAGE_MODULE_KEYS) - {"tables.reservations"}),
+            {"billing.pos"} | (page_keys - {"tables.reservations"}),
         )
 
     def test_presets_infer_back(self):

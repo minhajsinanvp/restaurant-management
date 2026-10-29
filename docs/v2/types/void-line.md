@@ -2,7 +2,7 @@
 
 Staff voids a wrong / cancelled item on an open ticket. Software only (PIN later).
 
-Feature key: `orders.kds`
+Plan module: `billing.pos` (ticket action; plan-modules.md).
 
 ## Rules
 

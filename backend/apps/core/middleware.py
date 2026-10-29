@@ -54,7 +54,9 @@ class TenantMiddleware(MiddlewareMixin):
             )
 
         try:
-            request.tenant = Tenant.objects.select_related("plan").get(slug=slug)
+            request.tenant = (
+                Tenant.objects.select_related("plan").get(slug=slug).enable_feature_cache()
+            )  # has_feature: one plan query per request (plan-modules.md)
         except Tenant.DoesNotExist:
             logger.warning("unknown_tenant_slug", extra={"tenant_slug": slug})
             request.tenant = None

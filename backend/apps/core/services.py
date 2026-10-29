@@ -11,12 +11,16 @@ from apps.core.models import Plan, PlanFeature, Tenant, User
 from apps.core.demo_seed import seed_kerala_cafe
 from apps.core.plan_modules import (
     ALL_MODULE_KEYS,
+    DEFAULT_PRESET,
     DEFAULT_TRIAL_DAYS,
-    PRESET_SMALL,
-    VALID_PRESETS,
+    PRESET_RESTAURANT,
     catalog_payload,
+    describe_preset,
+    diff_features,
     features_for_preset,
     infer_preset,
+    normalize_preset,
+    ordered,
     parse_trial_days,
     resolve_features,
 )
@@ -62,7 +66,7 @@ def fork_tenant_plan_if_shared(tenant: Tenant) -> Plan:
             plan.features.filter(enabled=True).values_list("feature_key", flat=True)
         )
     if not enabled:
-        enabled = features_for_preset(PRESET_SMALL)
+        enabled = features_for_preset(DEFAULT_PRESET)
 
     new_plan = create_shop_plan(slug=tenant.slug, name=tenant.name, enabled=enabled)
     if tenant.plan_id != new_plan.id:
@@ -85,6 +89,7 @@ def tenant_features_payload(tenant: Tenant) -> dict:
     enabled = list_tenant_feature_keys(tenant)
     return {
         "preset": infer_preset(enabled),
+        "describe": describe_preset(enabled),
         "features": enabled,
         "catalog": catalog_payload(),
         "modules": [
@@ -96,8 +101,113 @@ def tenant_features_payload(tenant: Tenant) -> dict:
 def set_tenant_features(tenant: Tenant, enabled: set[str]) -> dict:
     plan = fork_tenant_plan_if_shared(tenant)
     apply_plan_features(plan, enabled)
-    tenant.refresh_from_db()
+    tenant.refresh_from_db()  # also drops the has_feature cache (Tenant.refresh_from_db)
     return tenant_features_payload(tenant)
+
+
+class ModuleChangeBlocked(Exception):
+    """A stop-first rule applies (409 ``module_blocked``, plan-modules.md)."""
+
+    def __init__(self, blockers: list[dict]):
+        super().__init__(blockers[0]["message"] if blockers else "Module change blocked")
+        self.blockers = blockers
+
+
+class CoreConfirmRequired(Exception):
+    """A core switch turns off without ``confirm_core_off`` (400 ``core_confirm_required``)."""
+
+    def __init__(self, core_off: list[str]):
+        from apps.core.plan_modules import MODULE_BY_KEY
+
+        labels = ", ".join(MODULE_BY_KEY[k].label for k in core_off)
+        super().__init__(
+            f"Turning off {labels} is not recommended: these run a basic shop. "
+            "Send confirm_core_off to do it anyway."
+        )
+        self.core_off = core_off
+
+
+def preview_tenant_features(tenant: Tenant, after: set[str]) -> dict:
+    """What saving ``after`` would do (POST …/features/preview/). Nothing is saved."""
+    from apps.core.module_checks import blockers_for, counts_for, notes_for
+    from apps.core.plan_modules import MODULE_BY_KEY
+
+    before = list_tenant_feature_keys(tenant)
+    after = resolve_features(after)
+    diff = diff_features(before, after)
+
+    def screens(keys):
+        return [
+            {
+                "key": k,
+                "label": MODULE_BY_KEY[k].label,
+                "affects": list(MODULE_BY_KEY[k].affects),
+            }
+            for k in keys
+        ]
+
+    blockers = blockers_for(tenant, diff["turn_off"], diff["turn_on"])
+    return {
+        "before": ordered(before),
+        "after": ordered(after),
+        **diff,
+        "describe": describe_preset(after),
+        "screens_off": screens(diff["turn_off"]),
+        "screens_on": screens(diff["turn_on"]),
+        "blockers": blockers,
+        "notes": notes_for(diff["turn_off"], diff["turn_on"]),
+        "counts": counts_for(tenant, diff["turn_off"]),
+        "can_save": not blockers,
+        "needs_core_confirm": bool(diff["core_off"]),
+    }
+
+
+def change_tenant_features(
+    tenant: Tenant,
+    after: set[str],
+    *,
+    confirm_core_off: bool = False,
+    actor: User | None = None,
+    request_id: str = "",
+) -> dict:
+    """Save a shop's switches (PATCH …/features/): stop-first checks, core confirm, then
+    the plan write and AuditLog ``plan.modules.update`` in one transaction.
+
+    Raises ``ModuleChangeBlocked`` / ``CoreConfirmRequired``. A save that changes nothing
+    writes no audit row.
+    """
+    from apps.audit.services import record_audit
+    from apps.core.module_checks import blockers_for
+
+    with transaction.atomic():
+        # One switch change per shop at a time; checks and write see the same state.
+        tenant = Tenant.objects.select_for_update().get(id=tenant.id)
+        before = list_tenant_feature_keys(tenant)
+        after = resolve_features(after)
+        diff = diff_features(before, after)
+        blockers = blockers_for(tenant, diff["turn_off"], diff["turn_on"])
+        if blockers:
+            raise ModuleChangeBlocked(blockers)
+        if diff["core_off"] and not confirm_core_off:
+            raise CoreConfirmRequired(diff["core_off"])
+        payload = set_tenant_features(tenant, after)
+        if diff["turn_on"] or diff["turn_off"]:
+            record_audit(
+                action="plan.modules.update",
+                tenant=tenant,
+                actor=actor,
+                object_type="Tenant",
+                object_id=str(tenant.id),
+                request_id=request_id,
+                payload={
+                    "before": ordered(before),
+                    "after": ordered(after),
+                    "turn_on": diff["turn_on"],
+                    "turn_off": diff["turn_off"],
+                    "preset": payload["preset"],
+                },
+            )
+    return payload
 
 
 def enable_tenant_feature(tenant: Tenant, key: str) -> bool:
@@ -114,6 +224,15 @@ def enable_tenant_feature(tenant: Tenant, key: str) -> bool:
     with transaction.atomic():
         set_tenant_features(tenant, current | {key})
     return True
+
+
+def _whole_days_left(ends_at) -> int | None:
+    """Days left rounded up, like the ops shop payload's ``days_left``."""
+    import math
+
+    if ends_at is None:
+        return None
+    return max(0, math.ceil((ends_at - timezone.now()).total_seconds() / 86400))
 
 
 def set_tenant_trial_days(tenant: Tenant, trial_days: int) -> Tenant:
@@ -227,7 +346,24 @@ def update_ops_tenant(
                 )
 
         if trial_days is not None:
+            days_before = _whole_days_left(tenant.trial_ends_at)
+            ends_before = tenant.trial_ends_at
             set_tenant_trial_days(tenant, trial_days)
+            # The superadmin shop page re-sends trial_days on every Save: audit real changes.
+            if days_before != int(trial_days):
+                record_audit(
+                    action="tenant.trial.update",
+                    tenant=tenant,
+                    actor=actor,
+                    object_type="Tenant",
+                    object_id=str(tenant.id),
+                    request_id=request_id,
+                    payload={
+                        "before": ends_before.isoformat() if ends_before else None,
+                        "after": tenant.trial_ends_at.isoformat(),
+                        "trial_days": int(trial_days),
+                    },
+                )
 
         owner = (
             User.objects.filter(tenant=tenant, role=User.Role.OWNER)
@@ -274,7 +410,9 @@ def provision_trial_tenant(
     password: str,
     owner_email: str = "",
     owner_username: str = "",
-    preset: str = PRESET_SMALL,
+    # CLI and test fixtures keep the old "small" shop shape (small → restaurant);
+    # POST /ops/tenants/ passes its own preset (default basic, plan-modules.md).
+    preset: str = PRESET_RESTAURANT,
     features: set[str] | None = None,
     trial_days: int = DEFAULT_TRIAL_DAYS,
     seed_demo: bool = True,
@@ -297,9 +435,11 @@ def provision_trial_tenant(
 
     days = parse_trial_days(trial_days)
     if features is None:
-        enabled = features_for_preset(
-            preset if preset in VALID_PRESETS else PRESET_SMALL
-        )
+        try:
+            code = normalize_preset(preset)
+        except ValueError:
+            code = DEFAULT_PRESET
+        enabled = features_for_preset(code if code != "custom" else DEFAULT_PRESET)
     else:
         enabled = resolve_features(features)
 

@@ -3,7 +3,8 @@
 "Less spicy", "No onion", "No ice", "Parcel": one tap in the POS instead of shouting at the
 kitchen. Notes print on the KOT and show on the KDS. Phase 3 #1 ("Run the floor"), slice 4.
 
-Feature key: `catalog.menu` (presets) / `orders.kds` (line note). Depends on Catalog, Orders,
+Plan modules: `catalog.menu` (presets) / `billing.pos` (line note on a ticket; it also shows on
+the kitchen screen when `orders.kds` is on). Depends on Catalog, Orders,
 Print jobs. Modifiers (`modifiers.md`) stay the structured, priced choices; notes are free text.
 
 ## Preset model

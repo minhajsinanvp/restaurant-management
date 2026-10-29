@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { api, ApiError } from "@/lib/admin/api";
-import { presetLabel } from "@/lib/admin/planModules";
+import { shopModulesLabel } from "@/lib/admin/planModules";
 import { opsApi, type OpsEnquiry, type OpsShop } from "@/lib/admin/opsShops";
 
 export default function OpsOverviewPage() {
@@ -157,7 +157,7 @@ export default function OpsOverviewPage() {
                   <strong className="admin-entity-card-title">{shop.name}</strong>
                   <span className="admin-entity-card-subtitle">{shop.slug}</span>
                   <span className="admin-entity-card-meta">
-                    {presetLabel(shop.preset)}
+                    {shopModulesLabel(shop)}
                     {shop.days_left != null ? ` · ${shop.days_left}d left` : ""}
                   </span>
                 </div>

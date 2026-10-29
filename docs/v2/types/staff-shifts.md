@@ -2,7 +2,7 @@
 
 Software clock-in / clock-out. Biometric punches attach later to same shift rows.
 
-Feature key: `core.staff`
+Plan module: `staff.shifts` (needs `core.staff`; plan-modules.md).
 
 ## Concept
 

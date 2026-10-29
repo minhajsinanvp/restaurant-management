@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { api, ApiError } from "@/lib/admin/api";
-import { presetLabel } from "@/lib/admin/planModules";
+import { shopModulesLabel } from "@/lib/admin/planModules";
 import { opsApi, shopHost, type OpsShop } from "@/lib/admin/opsShops";
 
 export default function OpsShopsPage() {
@@ -52,7 +52,7 @@ export default function OpsShopsPage() {
           <AdminEmptyState
             icon="restaurant"
             title="No shops yet"
-            description="Create a trial shop with Small or Big modules and a custom trial length."
+            description="Create a trial shop: pick a module preset (Basic by default) and a trial length."
             actionLabel="New shop"
             onAction={() => router.push("/superadmin/shops/new")}
           />
@@ -85,10 +85,7 @@ export default function OpsShopsPage() {
                     <strong className="admin-entity-card-title">{shop.name}</strong>
                     <span className="admin-entity-card-subtitle">{shop.slug}</span>
                     <span className="admin-entity-card-meta">
-                      {presetLabel(shop.preset)}
-                      {shop.features?.length
-                        ? ` · ${shop.features.length} modules`
-                        : ""}
+                      {shopModulesLabel(shop)}
                     </span>
                     <span className="admin-entity-card-meta">
                       {shop.days_left != null

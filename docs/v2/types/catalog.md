@@ -2,7 +2,7 @@
 
 Menu domain. Depends on Core (`Tenant`). Billing/Inventory consume these later.
 
-Feature key (plan gate): `catalog.menu`
+Plan module: `catalog.menu` (plan-modules.md, switch since 2026-10-29).
 
 ## Category
 

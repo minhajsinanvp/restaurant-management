@@ -1,148 +1,319 @@
 "use client";
 
-import { AdminAction } from "@/components/admin/AdminAction";
-import {
-  MODULE_CATALOG,
-  PRESETS,
-  applyToggle,
-  inferPreset,
-  type ModuleDef,
-  type ModuleGroup,
-  type ModuleKey,
-  type ShopPreset,
-} from "@/lib/admin/planModules";
+import { useEffect, useId, useRef, useState } from "react";
 
-const MODULE_GROUPS: { key: ModuleGroup; title: string }[] = [
-  { key: "app", title: "Modules" },
-  { key: "page", title: "Admin pages" },
-];
+import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
+import { ApiError } from "@/lib/admin/api";
+import {
+  applyToggle,
+  areaGroups,
+  buildImpact,
+  describePreset,
+  needsText,
+  presetLabel,
+  sameModules,
+  type CatalogModule,
+  type ModuleCatalog,
+  type ModulePreview,
+} from "@/lib/admin/planModules";
+import type { ModuleCatalogState } from "@/lib/admin/useModuleCatalog";
 
 type Props = {
-  enabled: Set<ModuleKey> | ModuleKey[];
-  onChange: (next: Set<ModuleKey>) => void;
-  /** When true, small required modules cannot be turned off */
-  lockSmallRequired?: boolean;
+  /** `useModuleCatalog()` of the page (the page also needs the catalog for Save). */
+  catalogState: ModuleCatalogState;
+  enabled: Set<string>;
+  onChange: (next: Set<string>) => void;
+  /**
+   * Existing shop: the server preview (blockers, notes, kept counts) for every popup, and
+   * presets confirm too. Left out on the new-shop form (no shop to check yet).
+   */
+  loadPreview?: (features: string[]) => Promise<ModulePreview>;
+  disabled?: boolean;
   idPrefix?: string;
 };
 
-function asSet(enabled: Set<ModuleKey> | ModuleKey[]): Set<ModuleKey> {
-  return enabled instanceof Set ? new Set(enabled) : new Set(enabled);
-}
+type PendingInput =
+  | { kind: "switch"; key: string; on: boolean; after: Set<string> }
+  | { kind: "preset"; code: string; after: Set<string> };
 
+type Pending = PendingInput & { id: number };
+
+type Check = { id: number; loading: boolean; data: ModulePreview | null; error: string | null };
+
+/**
+ * Superadmin → shop → Modules (plan-modules.md): presets, five area cards of switches,
+ * and an impact popup before any switch changes the draft. Nothing is saved here; the
+ * page saves the draft.
+ */
 export function PlanModulesPanel({
+  catalogState,
   enabled,
   onChange,
-  lockSmallRequired = false,
+  loadPreview,
+  disabled = false,
   idPrefix = "mod",
 }: Props) {
-  const selected = asSet(enabled);
-  const preset = inferPreset(selected);
+  const { catalog, error, reload } = catalogState;
 
-  function setPreset(next: keyof typeof PRESETS) {
-    onChange(new Set(PRESETS[next]));
-  }
-
-  function toggle(key: ModuleKey, on: boolean) {
-    if (lockSmallRequired && !on) {
-      const mod = MODULE_CATALOG.find((m) => m.key === key);
-      if (mod?.requiredInSmall) return;
-    }
-    onChange(applyToggle(selected, key, on));
-  }
-
-  function renderRow(mod: ModuleDef) {
-    const checked = selected.has(mod.key);
-    const locked = Boolean(lockSmallRequired && mod.requiredInSmall && checked);
-    const inputId = `${idPrefix}-${mod.key.replace(/\./g, "-")}`;
+  if (!catalog) {
     return (
-      <li key={mod.key} className="plan-module-row">
-        <div className="plan-module-copy">
-          <strong className="plan-module-title">{mod.label}</strong>
-          <span className="muted plan-module-meta">
-            <code>{mod.key}</code>
-            {mod.dependsOn.length
-              ? ` · needs ${mod.dependsOn.join(", ")}`
-              : null}
-            {lockSmallRequired && mod.requiredInSmall ? " · always on" : null}
-          </span>
-        </div>
-        <div className="plan-module-aside">
-          <span
-            className="admin-status"
-            data-status={checked ? "active" : "off"}
-          >
-            {checked ? "On" : "Off"}
-          </span>
-          <label className="plan-module-switch" htmlFor={inputId}>
-            <input
-              id={inputId}
-              type="checkbox"
-              role="switch"
-              checked={checked}
-              disabled={locked}
-              aria-checked={checked}
-              aria-label={`${mod.label} ${checked ? "enabled" : "disabled"}`}
-              onChange={(e) => toggle(mod.key, e.target.checked)}
-            />
-            <span className="plan-module-switch-track" aria-hidden="true">
-              <span className="plan-module-switch-thumb" />
-            </span>
-          </label>
-        </div>
-      </li>
+      <div className="plan-modules-panel">
+        {error ? (
+          <div className="error" role="alert">
+            {error}{" "}
+            <button type="button" className="btn btn-ghost" onClick={reload}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="muted" role="status">
+            Loading modules…
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (!catalog.catalog.length) {
+    return (
+      <div className="plan-modules-panel">
+        <p className="muted">No modules to switch yet.</p>
+      </div>
     );
   }
 
   return (
-    <div className="plan-modules-panel">
-      <div className="plan-modules-presets">
-        <AdminAction
-          type="button"
-          className={`btn ${preset === "small" ? "btn-primary" : "btn-ghost"}`}
-          icon="restaurant"
-          label="Small shop"
-          showLabel
-          onClick={() => setPreset("small")}
-        />
-        <AdminAction
-          type="button"
-          className={`btn ${preset === "counter" ? "btn-primary" : "btn-ghost"}`}
-          icon="cash"
-          label="Counter shop"
-          showLabel
-          onClick={() => setPreset("counter")}
-        />
-        <AdminAction
-          type="button"
-          className={`btn ${preset === "big" ? "btn-primary" : "btn-ghost"}`}
-          icon="team"
-          label="Big shop"
-          showLabel
-          onClick={() => setPreset("big")}
-        />
-        {preset === "custom" ? (
-          <span className="admin-status" data-status="occupied">
-            Custom
-          </span>
-        ) : null}
-      </div>
-      <p className="plan-modules-hint muted">
-        Small = billing + tables + kitchen screen + printers. Counter = billing +
-        printers + bill, day-close and settings pages (takeaway, no kitchen screen or
-        tables). Big = everything. Dashboard, menu, staff, reports, account, takeaway
-        and KOT tickets are always on; shop admin only shows enabled modules and
-        pages.
-      </p>
-      {MODULE_GROUPS.map((group) => (
-        <section key={group.key} className="plan-module-group">
-          <h3 className="plan-module-group-title">{group.title}</h3>
-          <ul className="lines plan-module-list" aria-label={group.title}>
-            {MODULE_CATALOG.filter((mod) => mod.group === group.key).map(renderRow)}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <ModulesBoard
+      catalog={catalog}
+      enabled={enabled}
+      onChange={onChange}
+      loadPreview={loadPreview}
+      disabled={disabled}
+      idPrefix={idPrefix}
+    />
   );
 }
 
-export type { ShopPreset };
+function ModulesBoard({
+  catalog,
+  enabled,
+  onChange,
+  loadPreview,
+  disabled,
+  idPrefix,
+}: Omit<Props, "catalogState"> & { catalog: ModuleCatalog; disabled: boolean; idPrefix: string }) {
+  const presetsLabelId = useId();
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [check, setCheck] = useState<Check | null>(null);
+  const seq = useRef(0);
+
+  // Forget an in-flight preview when the board goes away.
+  useEffect(
+    () => () => {
+      seq.current += 1;
+    },
+    [],
+  );
+
+  const known = new Set(catalog.catalog.map((m) => m.key));
+  const selected = new Set([...enabled].filter((k) => known.has(k)));
+  const described = describePreset(catalog, selected);
+  const presetCodes = Object.keys(catalog.presets);
+
+  function open(next: PendingInput) {
+    seq.current += 1;
+    const id = seq.current;
+    setPending({ ...next, id });
+    if (!loadPreview) {
+      setCheck(null);
+      return;
+    }
+    setCheck({ id, loading: true, data: null, error: null });
+    loadPreview([...next.after]).then(
+      (data) => {
+        if (seq.current === id) setCheck({ id, loading: false, data, error: null });
+      },
+      (err: unknown) => {
+        if (seq.current !== id) return;
+        setCheck({
+          id,
+          loading: false,
+          data: null,
+          error: err instanceof ApiError ? err.message : "Please try again.",
+        });
+      },
+    );
+  }
+
+  function close() {
+    seq.current += 1;
+    setPending(null);
+    setCheck(null);
+  }
+
+  function confirm() {
+    if (pending) onChange(new Set(pending.after));
+    close();
+  }
+
+  function toggle(mod: CatalogModule) {
+    const on = !selected.has(mod.key);
+    open({ kind: "switch", key: mod.key, on, after: applyToggle(catalog.catalog, selected, mod.key, on) });
+  }
+
+  function pickPreset(code: string) {
+    const after = new Set(catalog.presets[code] ?? []);
+    if (sameModules(after, selected)) return;
+    // New shop: nothing to lose yet, so a preset applies at once.
+    if (!loadPreview) {
+      onChange(after);
+      return;
+    }
+    open({ kind: "preset", code, after });
+  }
+
+  function renderRow(mod: CatalogModule) {
+    const on = selected.has(mod.key);
+    const base = `${idPrefix}-${mod.key.replace(/\./g, "-")}`;
+    const needs = needsText(catalog.catalog, mod);
+    const describedBy = [mod.core ? `${base}-core` : "", needs ? `${base}-needs` : ""]
+      .filter(Boolean)
+      .join(" ");
+    return (
+      <li key={mod.key} className={`plan-area-row${on ? "" : " is-off"}`}>
+        <button
+          id={base}
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-describedby={describedBy || undefined}
+          className="plan-module-toggle"
+          disabled={disabled}
+          onClick={() => toggle(mod)}
+        >
+          <span className="plan-module-switch-track" aria-hidden="true">
+            <span className="plan-module-switch-thumb" />
+          </span>
+          <span className="plan-module-name">{mod.label}</span>
+        </button>
+        {mod.core ? (
+          <span id={`${base}-core`} className="plan-module-core">
+            core
+          </span>
+        ) : null}
+        {needs ? (
+          <span id={`${base}-needs`} className="plan-module-needs">
+            {needs}
+          </span>
+        ) : null}
+      </li>
+    );
+  }
+
+  let sheet = null;
+  if (pending) {
+    const preview = check && check.id === pending.id ? check : null;
+    const impact = buildImpact(catalog, selected, pending.after, preview?.data ?? null);
+    const risky = impact.coreOff.length > 0;
+    if (pending.kind === "switch") {
+      const label = catalog.catalog.find((m) => m.key === pending.key)?.label ?? pending.key;
+      sheet = (
+        <ModuleImpactSheet
+          key={pending.id}
+          mode="switch"
+          title={`Turn ${pending.on ? "on" : "off"} ${label}?`}
+          catalog={catalog}
+          impact={impact}
+          primaryKey={pending.key}
+          checksShop={!!loadPreview}
+          checking={!!preview?.loading}
+          checkError={preview?.error ?? null}
+          confirmLabel={pending.on ? "Turn on" : risky ? "Turn off anyway" : "Turn off"}
+          danger={risky}
+          onConfirm={confirm}
+          onCancel={close}
+        />
+      );
+    } else {
+      const label = presetLabel(pending.code, catalog);
+      sheet = (
+        <ModuleImpactSheet
+          key={pending.id}
+          mode="preset"
+          title={`Use the ${label} preset?`}
+          catalog={catalog}
+          impact={impact}
+          checksShop={!!loadPreview}
+          checking={!!preview?.loading}
+          checkError={preview?.error ?? null}
+          confirmLabel={risky ? `Use ${label} anyway` : `Use ${label}`}
+          danger={risky}
+          onConfirm={confirm}
+          onCancel={close}
+        />
+      );
+    }
+  }
+
+  return (
+    <div className="plan-modules-panel">
+      {sheet}
+      <div className="plan-modules-head">
+        <div className="plan-modules-presets" role="group" aria-labelledby={presetsLabelId}>
+          <span id={presetsLabelId} className="plan-modules-presets-label">
+            Presets
+          </span>
+          {presetCodes.map((code) => {
+            const active = described.preset === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                className={`btn ${active ? "btn-primary" : "btn-ghost"} plan-preset-btn`}
+                aria-pressed={active}
+                disabled={disabled}
+                onClick={() => pickPreset(code)}
+              >
+                {presetLabel(code, catalog)}
+                {code === catalog.default_preset ? (
+                  <span className="plan-preset-hint"> (new shop default)</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        <p className="plan-modules-summary" aria-live="polite">
+          <span>
+            {selected.size} of {catalog.catalog.length} on
+          </span>
+          <span
+            className="admin-status"
+            data-status={described.base ? "active" : "occupied"}
+          >
+            {described.label}
+          </span>
+        </p>
+      </div>
+
+      <div className="plan-area-grid">
+        {areaGroups(catalog).map(({ area, modules }) => {
+          const headId = `${idPrefix}-area-${area.key}`;
+          return (
+            <section key={area.key} className="plan-area-card" aria-labelledby={headId}>
+              <h3 id={headId} className="plan-area-title">
+                {area.label}
+              </h3>
+              <ul className="plan-area-list">{modules.map(renderRow)}</ul>
+            </section>
+          );
+        })}
+      </div>
+
+      <p className="plan-modules-hint muted">
+        Always on, no switch: Dashboard, Setup checklist, Account (password and PIN).{" "}
+        <span className="plan-module-core">core</span> = basic shop set. Turning one off
+        shows a red warning.
+      </p>
+    </div>
+  );
+}

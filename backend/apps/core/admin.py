@@ -32,8 +32,20 @@ class PlanAdmin(admin.ModelAdmin):
 
 @admin.register(PlanFeature)
 class PlanFeatureAdmin(admin.ModelAdmin):
+    """Read-only: switches change through the ops API so the cascade, stop-first checks
+    and audit always apply (plan-modules.md)."""
+
     list_display = ("plan", "feature_key", "enabled")
     list_filter = ("plan", "enabled")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Tenant)

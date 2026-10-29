@@ -6,10 +6,15 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.core.models import PlanFeature, Tenant
-from apps.core.plan_modules import PAGE_MODULE_KEYS
+from apps.core.plan_modules import ALL_MODULE_KEYS
 from apps.core.services import DEFAULT_TRIAL_DAYS, provision_trial_tenant, set_tenant_trial_days
 from apps.tables.models import Table
 from apps.tables.services import create_table
+
+
+#: The demo shows every module except Printers and Attendance machine (off until a print
+#: app / device is set up).
+DEMO_OFF = ("hardware.print", "hr.biometric")
 
 
 class Command(BaseCommand):
@@ -25,6 +30,7 @@ class Command(BaseCommand):
                 owner_email="owner@democafe.test",
                 owner_username="owner",
                 password="pass12345",
+                features={k for k in ALL_MODULE_KEYS if k not in DEMO_OFF},
             )
             self.stdout.write(self.style.SUCCESS(f"Created tenant {slug}"))
         else:
@@ -35,46 +41,11 @@ class Command(BaseCommand):
                 set_tenant_trial_days(tenant, DEFAULT_TRIAL_DAYS)
                 self.stdout.write(f"Extended {slug} trial by {DEFAULT_TRIAL_DAYS} days")
 
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="billing.pos",
-            defaults={"enabled": True},
-        )
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="tables.floor",
-            defaults={"enabled": True},
-        )
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="orders.kds",
-            defaults={"enabled": True},
-        )
-        # Registered for later hardware — leave disabled until agent/device
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="hardware.print",
-            defaults={"enabled": False},
-        )
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="hr.biometric",
-            defaults={"enabled": False},
-        )
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="tenant.branches",
-            defaults={"enabled": True},
-        )
-        PlanFeature.objects.get_or_create(
-            plan=tenant.plan,
-            feature_key="inventory.stock",
-            defaults={"enabled": True},
-        )
-        # Admin page modules (plan-modules.md § Admin page modules): the demo shows every page.
-        for key in PAGE_MODULE_KEYS:
+        # Keys added to the catalog later; get_or_create never flips a switch the demo shop
+        # already has (plan-modules.md).
+        for key in ALL_MODULE_KEYS:
             PlanFeature.objects.get_or_create(
-                plan=tenant.plan, feature_key=key, defaults={"enabled": True}
+                plan=tenant.plan, feature_key=key, defaults={"enabled": key not in DEMO_OFF}
             )
 
         from apps.core.branch_services import ensure_default_branch

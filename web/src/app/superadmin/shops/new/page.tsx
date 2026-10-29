@@ -7,12 +7,8 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
-import {
-  DEFAULT_TRIAL_DAYS,
-  PRESETS,
-  inferPreset,
-  type ModuleKey,
-} from "@/lib/admin/planModules";
+import { DEFAULT_TRIAL_DAYS, describePreset } from "@/lib/admin/planModules";
+import { useModuleCatalog } from "@/lib/admin/useModuleCatalog";
 import {
   opsApi,
   shopHost,
@@ -30,9 +26,12 @@ function NewShopForm() {
   const [usernameTouched, setUsernameTouched] = useState(false);
   const [password, setPassword] = useState("");
   const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
-  const [modules, setModules] = useState<Set<ModuleKey>>(
-    () => new Set(PRESETS.small),
-  );
+  const catalogState = useModuleCatalog();
+  const moduleCatalog = catalogState.catalog;
+  // null = not picked yet: the catalog's default preset (Basic) once it loads.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const modules =
+    picked ?? new Set(moduleCatalog?.presets[moduleCatalog.default_preset] ?? []);
   const [seedDemo, setSeedDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,11 +66,14 @@ function NewShopForm() {
         name: name.trim(),
         slug: code,
         owner_username: (ownerUsername.trim() || code).toLowerCase(),
-        preset: inferPreset(modules),
-        features: [...modules],
         trial_days: days,
         seed_demo: seedDemo,
       };
+      // No catalog (it failed to load): leave both out and the server uses its default preset.
+      if (moduleCatalog) {
+        body.preset = describePreset(moduleCatalog, modules).preset;
+        body.features = [...modules];
+      }
       const email = ownerEmail.trim().toLowerCase();
       if (email) body.owner_email = email;
       if (password.trim()) body.password = password.trim();
@@ -197,9 +199,10 @@ function NewShopForm() {
             Plan modules
           </span>
           <PlanModulesPanel
+            catalogState={catalogState}
             enabled={modules}
-            onChange={setModules}
-            lockSmallRequired
+            onChange={setPicked}
+            disabled={busy}
             idPrefix="create-mod"
           />
         </div>

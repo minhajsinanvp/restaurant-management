@@ -10,7 +10,7 @@ Owner's choices:
    water…), switched easily from the menu list or the sheet.
 4. The kitchen screen ticket **turns red when it is late**.
 
-Plan modules: report → `reporting.day` (as the other report tabs); kitchen times need `orders.kds`
+Plan modules: report → `reports.sales` (as the other report tabs); kitchen times need `orders.kds`
 (no kitchen screen → no Ready tap → no kitchen time; the tab says so). Tenant scoped everywhere;
 branch scope like `GET /reporting/day/`.
 

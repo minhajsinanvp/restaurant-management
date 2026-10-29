@@ -1,3 +1,4 @@
+import type { ModuleDescribe } from "@/lib/admin/planModules";
 import { tenantBaseDomain } from "@/lib/tenantHost";
 
 export type ShopHost = {
@@ -22,6 +23,8 @@ export type OpsShop = {
   print_agent_confirmed_at?: string | null;
   features?: string[];
   preset?: string;
+  /** Preset match of `features` (plan-modules.md § Describing a set), e.g. "Restaurant + 2 extras". */
+  describe?: ModuleDescribe | null;
   print_agents_summary?: OpsPrintAgentsSummary;
   /** Why the shop can't be deleted yet; null = can delete (ops-admin.md § Delete a shop). */
   delete_blocked?: OpsDeleteBlocked | null;

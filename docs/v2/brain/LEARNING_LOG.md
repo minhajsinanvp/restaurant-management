@@ -1787,6 +1787,37 @@ Owner asked for table turnaround + kitchen time; picked: table time from the fir
 - [DECISION] Reports → Service speed (`ServiceSpeedPanel`): tiles (usual, vs previous period, lunch / dinner rush from by_hour, slowest hour, on time %), by-hour bars, length buckets, longest 5, slow dishes vs own normal; "left out" explained when nothing counts (tests paid in < 5 min).
 - [CODE_FACT] Checked live on democafe: Tender coconut normal 1 min → KDS ticket Due at 2 min, Late at 6 min ("Late 5 min"), Ready → normal; paid → report table 7 min, kitchen 7 min, on time 0 %. Test minutes reset afterwards.
 
+## 2026-10-29 — Superadmin Modules tab rebuilt (module switches slice 2, web)
+
+Owner picked the area-card design (presets row, five area cards, impact popup before every switch). Contract: plan-modules.md (redesigned 2026-10-29).
+
+- [CODE_FACT] The web keeps no copy of the catalog or presets any more: `useModuleCatalog` (`lib/admin/useModuleCatalog.ts`) loads `GET /ops/modules/` once per page session; `lib/admin/planModules.ts` only has the pure cascade / describe / diff / impact helpers that run on it. Shop logins can't read the ops catalog, so the "Not available" names live in `planGates.MODULE_LABELS` (keep equal to the contract's Label column).
+- [CODE_FACT] The preview API compares with the *saved* set, not the draft. The switch popup therefore shows only the server blockers / notes / counts for keys this click touches (`buildImpact`), while the Save summary uses the server's own turn_on / turn_off lists (`serverDiff`). Save sends `confirm_core_off` when either side says a core switch goes off; 409 `module_blocked` keeps the draft and lists the blockers with the Ref.
+- [DECISION] A module switch is a `<button role="switch" aria-checked>`, not a checkbox: a click opens the popup and the draft changes only on confirm. The Menu page availability switches keep the old checkbox + `.plan-module-switch-track` classes.
+- [CODE_FACT] The popup renders inside a workbench `.panel`, whose `.panel h2` rule restyles the confirm card title; `workspace.css` undoes it for `.plan-impact .mpin-title`.
+- [CODE_FACT] ~~describe tie rule in action: Restaurant + Shifts + Audit log read "Counter shop + 2 extras".~~ Superseded the same day; see the `[DECISION]` on the label rules below.
+
+## 2026-10-29 — Module switches redesign, slice 1 (catalog, presets, preview, stop-first checks)
+
+Plan: `~/.claude/plans/now-i-want-plan-buzzing-lake.md` (slice 1 of 6). Contract: `docs/v2/types/plan-modules.md` (redesigned).
+
+- [DECISION] 20 switches in 5 areas (core, restaurant, stock, team, business). New keys `catalog.menu`, `core.staff`, `reports.sales`, `inventory.purchasing`, `inventory.waste`, `inventory.transfers`. `ModuleDef` now carries `area`, `core`, `affects` (popup lines) and `note` (off-note); `required_in_small` / `group` / `PAGE_MODULE_KEYS` / `SMALL_REQUIRED` are gone (nothing outside core used them; migration 0024 keeps its own frozen copy).
+- [DECISION] Core = Menu, POS billing, Bills and refunds, Reports, Staff, Shop profile, Tax (GST) = the Basic preset (default for new shops from `POST /ops/tenants/`). Turning a core switch off is allowed but PATCH needs `confirm_core_off: true` (else 400 `core_confirm_required`). Presets basic / counter / restaurant / everything; `small` → `restaurant`, `big` → `everything` still accepted on input.
+- [DECISION] Tax off = no GST on new bills (Bill of supply, same path as the `unregistered` regime) — enforced in slice 3. So migration part 1 turns `settings.tax` ON for every plan (every live shop charges GST today), and stop-first checks refuse Tax off for a GST-registered shop (GSTIN on the shop or an active branch, regime regular / specified premises) and refuse any Tax change while bills are open.
+- [DECISION] Switches will be enforced by the server (403 `feature_disabled`, slice 3). Slice 1 adds no endpoint gating; it only changes the catalog, ops API and data.
+- [DECISION] PATCH `…/features/` runs checks + write + audit in one transaction with the shop row locked; 409 `module_blocked` (`details.blockers`) wins over 400 `core_confirm_required`. A save that changes nothing writes no `plan.modules.update` row (the superadmin page re-saves on every Save). Trial changes are audited `tenant.trial.update` only when the days left change.
+- [CODE_FACT] `describe_preset`: Counter and Restaurant are both 11 switches, ~~tie → earlier preset (Counter)~~. Superseded the same day; see the `[DECISION]` on the label rules below.
+- [CODE_FACT] `resolve_features` puts parents in *before* dropping orphans, so `resolve_features(everything − branches)` brings Branches back (Transfers pulls it). To turn a parent off use `apply_toggle(..., False)`, which cascades the children out.
+- [CODE_FACT] `Tenant.has_feature` reads `Tenant.enabled_feature_keys()`. The cache is opt-in: `TenantMiddleware` calls `enable_feature_cache()` on `request.tenant` (fresh instance per request → one plan query per request), cached as `(plan_id, keys)`; `set_tenant_features` (via the overridden `refresh_from_db`) and a changed `plan_id` reload it. Other instances read fresh every call. First try cached every instance and broke `reporting.test_service_speed` (flips a `PlanFeature` row mid-test and reuses the setUpTestData tenant), the same trap as services / Celery tasks holding a tenant across changes.
+- [CODE_FACT] `provision_trial_tenant()` keeps defaulting to the old "small" shape (`restaurant` now): test fixtures in orders / reporting rely on the kitchen screen and tables being on. Only the ops API defaults to `basic`.
+- [CODE_FACT] `bootstrap_pos_demo` used to `get_or_create` page keys after `provision_trial_tenant`, which already upserts every catalog key, so the extras never applied to a fresh democafe; it now passes the full set (everything except Printers and Attendance machine) at create.
+- [WORKAROUND] The current superadmin web (before slice 2) keeps its own 14-key catalog: toggling a switch there drops the new keys from the PATCH `features[]`, so core keys (`core.staff`, `reports.sales`) turn off and the API answers 400 `core_confirm_required`. "Save" without a toggle still works (the list holds all keys). Slice 2 (web, built the same day) reads the catalog from the API; ship the two together.
+
+### 2026-10-29: shop label rules (owner choice)
+
+- [DECISION] A shop's switch-set label reads "Everything except X" (or "X and Y") when only 1–2 switches are off from Everything. Otherwise it is "nearest preset + N extras", and on the Counter/Restaurant tie (both 11 switches) Restaurant wins. democafe (19 of 20) went from "Counter shop + 8 extras" to "Everything except Attendance machine". `describe` now always carries `missing` (empty except in the "except" case). Same rule in `plan_modules.describe_preset` and web `describePreset`.
+- [CODE_FACT] `ModuleImpactSheet` focuses Cancel (at the foot) for risky confirms, which scrolled a tall sheet (Menu off lists 14 switches) to its end. It now resets `scrollTop` to 0 after mount, so it opens at the title. The shared `useDialog` is unchanged.
+
 ## 2026-10-29 — Ticket: leaving a table never asks
 
 Owner saw "Discard the open bill?" when switching from T2 to another table and asked if the bill is lost (it isn't: only the draft invoice goes, the order and its items stay). Asked: no pop-up when switching tables. Contract: quick-bill.md § Leaving an open bill.

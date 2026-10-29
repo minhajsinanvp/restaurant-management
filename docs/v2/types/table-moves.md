@@ -4,7 +4,7 @@ Guests change tables, parties join, a waiter keys items on the wrong table. Toda
 re-enter, which fires duplicate KOTs and fills the audit log with fake voids. Phase 3 #1 ("Run the
 floor"), slice 2.
 
-Feature key: `orders.kds` (same as orders). Capability `Cap.ORDERS_WRITE` (floor roles: owner,
+Plan module: `tables.floor` (Move / merge, Bill seat; plan-modules.md), on top of `billing.pos`. Capability `Cap.ORDERS_WRITE` (floor roles: owner,
 manager, cashier, waiter). No manager PIN: no money changes. Every action is audited.
 
 ## Model changes

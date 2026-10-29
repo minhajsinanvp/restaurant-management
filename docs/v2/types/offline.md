@@ -2,7 +2,8 @@
 
 Staff tablet keeps working on flaky Wi‑Fi. Print agent / biometric stay deferred.
 
-Feature key: `sync.offline`
+Plan module: none. There is no `sync.offline` switch; offline is part of `billing.pos`
+(plan-modules.md).
 
 ## Why this before print / biometric
 

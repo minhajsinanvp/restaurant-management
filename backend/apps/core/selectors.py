@@ -1,14 +1,11 @@
 """Read/query helpers for core."""
 from __future__ import annotations
 
-from apps.core.models import PlanFeature, Tenant
+from apps.core.models import Tenant
+from apps.core.plan_modules import MODULE_BY_KEY
 
 
 def list_enabled_features(tenant: Tenant) -> list[str]:
-    if not tenant.plan_id:
-        return []
-    return list(
-        PlanFeature.objects.filter(plan_id=tenant.plan_id, enabled=True).values_list(
-            "feature_key", flat=True
-        )
-    )
+    """Enabled catalog keys of the shop's plan, sorted; stray / retired keys left out.
+    Uses the per-instance cache (``Tenant.enabled_feature_keys``)."""
+    return sorted(k for k in tenant.enabled_feature_keys() if k in MODULE_BY_KEY)

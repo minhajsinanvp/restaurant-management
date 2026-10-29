@@ -20,8 +20,12 @@ from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import ShopDataClear, Tenant, User
 from apps.core.permissions import IsPlatformSuperuser
 from apps.core.plan_modules import (
+    DEFAULT_PRESET,
     DEFAULT_TRIAL_DAYS,
+    PRESET_LABELS,
+    areas_payload,
     catalog_payload,
+    describe_preset,
     parse_features_payload,
     parse_trial_days,
     presets_payload,
@@ -29,10 +33,13 @@ from apps.core.plan_modules import (
 from apps.core.serializers import TenantSerializer, UserSerializer
 from apps.core.services import (
     PLATFORM_SLUGS,
+    CoreConfirmRequired,
+    ModuleChangeBlocked,
+    change_tenant_features,
     generate_owner_password,
     list_tenant_feature_keys,
+    preview_tenant_features,
     provision_trial_tenant,
-    set_tenant_features,
     tenant_features_payload,
     update_ops_tenant,
 )
@@ -93,7 +100,6 @@ def _login_payload(
 def _shop_payload(tenant: Tenant) -> dict:
     from apps.printjobs.services import agents_summary
     from apps.printjobs.tokens import ensure_print_agent_token
-    from apps.core.plan_modules import infer_preset
 
     data = TenantSerializer(tenant).data
     owner = _owner(tenant)
@@ -102,7 +108,9 @@ def _shop_payload(tenant: Tenant) -> dict:
     data["days_left"] = _days_left(tenant.trial_ends_at)
     features = list_tenant_feature_keys(tenant)
     data["features"] = features
-    data["preset"] = infer_preset(features)
+    describe = describe_preset(features)
+    data["preset"] = describe["preset"]  # kept for older web builds
+    data["describe"] = describe
     if tenant.trial_ends_at:
         data["trial_days"] = _days_left(tenant.trial_ends_at)
     else:
@@ -313,7 +321,10 @@ def ops_modules(request):
         envelope(
             data={
                 "catalog": catalog_payload(),
+                "areas": areas_payload(),
                 "presets": presets_payload(),
+                "preset_labels": dict(PRESET_LABELS),
+                "default_preset": DEFAULT_PRESET,
                 "default_trial_days": DEFAULT_TRIAL_DAYS,
             },
             request_id=rid,
@@ -602,9 +613,30 @@ def ops_tenant_print_agent_detail(request, tenant_id, agent_pk):
     return Response(envelope(data={"id": str(agent_pk), "deleted": True}, request_id=rid))
 
 
+def _truthy(raw) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _requested_features(tenant: Tenant, body: dict) -> set[str]:
+    """PATCH / preview body → the full feature set asked for (``ValueError`` if bad)."""
+    if "features" not in body and "enabled" not in body and not body.get("preset"):
+        raise ValueError("features, enabled, or preset required")
+    _preset, features = parse_features_payload(
+        body,
+        default_preset=body.get("preset") or DEFAULT_PRESET,
+        base_features=list_tenant_feature_keys(tenant),
+    )
+    return features
+
+
 @api_view(["GET", "PUT", "PATCH"])
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_features(request, tenant_id):
+    """GET the shop's switches; PATCH ``features[] | enabled{} | preset`` (+
+    ``confirm_core_off``). 409 ``module_blocked`` / 400 ``core_confirm_required``
+    (plan-modules.md § Ops API)."""
     rid = getattr(request, "request_id", None)
     tenant, err = _get_cafe_tenant(tenant_id, rid)
     if err:
@@ -615,19 +647,35 @@ def ops_tenant_features(request, tenant_id):
         )
     body = dict(request.data or {})
     try:
-        if (
-            "features" not in body
-            and "enabled" not in body
-            and not body.get("preset")
-        ):
-            raise ValueError("features, enabled, or preset required")
-        _preset, features = parse_features_payload(
-            body,
-            default_preset=body.get("preset") or "small",
-            base_features=list_tenant_feature_keys(tenant),
+        features = _requested_features(tenant, body)
+        payload = change_tenant_features(
+            tenant,
+            features,
+            confirm_core_off=_truthy(body.get("confirm_core_off")),
+            actor=request.user,
+            request_id=rid or "",
         )
-        payload = set_tenant_features(tenant, features)
         tenant.refresh_from_db()
+    except ModuleChangeBlocked as exc:
+        return Response(
+            error_envelope(
+                code="module_blocked",
+                message=str(exc),
+                details={"blockers": exc.blockers},
+                request_id=rid,
+            ),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except CoreConfirmRequired as exc:
+        return Response(
+            error_envelope(
+                code="core_confirm_required",
+                message=str(exc),
+                details={"core_off": exc.core_off},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="validation_error", message=str(exc), request_id=rid),
@@ -638,6 +686,27 @@ def ops_tenant_features(request, tenant_id):
             data={**payload, "tenant": _shop_payload(tenant)},
             request_id=rid,
         )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_features_preview(request, tenant_id):
+    """What a features PATCH with this body would do; nothing is saved
+    (plan-modules.md § Ops API)."""
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    try:
+        features = _requested_features(tenant, dict(request.data or {}))
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(
+        envelope(data=preview_tenant_features(tenant, features), request_id=rid)
     )
 
 

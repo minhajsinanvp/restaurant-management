@@ -1,20 +1,28 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminTabs } from "@/components/admin/AdminTabs";
+import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import {
   DEFAULT_TRIAL_DAYS,
-  PRESETS,
-  presetLabel,
-  type ModuleKey,
+  blockersFromError,
+  buildImpact,
+  coreOffFromError,
+  joinNames,
+  moduleNames,
+  sameModules,
+  shopModulesLabel,
+  type ModuleBlocker,
+  type ModulePreview,
 } from "@/lib/admin/planModules";
+import { previewShopModules, useModuleCatalog } from "@/lib/admin/useModuleCatalog";
 import { setSession as setAdminSession } from "@/lib/admin/session";
 import { formatDateTime } from "@/lib/datetime";
 import { setSession as setKdsSession } from "@/lib/kds/session";
@@ -85,6 +93,26 @@ function CredRow({
 
 type ShopViewTab = "details" | "modules" | "printers";
 
+/** Save summary of the Modules tab: the draft, its trial days and the server preview. */
+type ModuleSave = {
+  id: number;
+  after: Set<string>;
+  days: number;
+  loading: boolean;
+  preview: ModulePreview | null;
+  error: string | null;
+};
+
+/** A refused module save (409 module_blocked / 400 core_confirm_required / other). */
+type ModuleSaveError = { message: string; blockers: ModuleBlocker[]; requestId: string | null };
+
+/** PATCH /ops/tenants/<id>/features/ answer (the GET payload plus `tenant`). */
+type FeaturesSaved = {
+  features?: string[];
+  preset?: string;
+  describe?: OpsShop["describe"];
+};
+
 const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers"];
 
 export default function OpsShopDetailPage() {
@@ -93,7 +121,12 @@ export default function OpsShopDetailPage() {
   const shopId = params.id;
   const { confirm, prompt, dialog } = useConfirmDialog();
   const [shop, setShop] = useState<OpsShop | null>(null);
-  const [modules, setModules] = useState<Set<ModuleKey>>(new Set());
+  const catalogState = useModuleCatalog();
+  const moduleCatalog = catalogState.catalog;
+  const [modules, setModules] = useState<Set<string>>(new Set());
+  const [moduleSave, setModuleSave] = useState<ModuleSave | null>(null);
+  const [moduleError, setModuleError] = useState<ModuleSaveError | null>(null);
+  const saveSeq = useRef(0);
   const [trialDays, setTrialDays] = useState(String(DEFAULT_TRIAL_DAYS));
   const [editName, setEditName] = useState("");
   const [editSlug, setEditSlug] = useState("");
@@ -113,8 +146,7 @@ export default function OpsShopDetailPage() {
 
   function applyShop(row: OpsShop) {
     setShop(row);
-    const keys = (row.features || []) as ModuleKey[];
-    setModules(new Set(keys.length ? keys : PRESETS.small));
+    setModules(new Set(row.features || []));
     setTrialDays(String(row.days_left ?? row.trial_days ?? DEFAULT_TRIAL_DAYS));
     setEditName(row.name);
     setEditSlug(row.slug);
@@ -200,24 +232,76 @@ export default function OpsShopDetailPage() {
     }
   }
 
-  async function saveModulesAndTrial() {
+  const loadPreview = useCallback(
+    (features: string[]) => previewShopModules(shopId, features),
+    [shopId],
+  );
+
+  /** Save: one summary of every module change since load, then PATCH (plan-modules.md). */
+  function saveModulesAndTrial() {
+    if (!shop) return;
+    setError(null);
+    setModuleError(null);
+    const days = Number.parseInt(trialDays, 10);
+    if (!Number.isFinite(days) || days < 1 || days > 365) {
+      setError("Trial days must be between 1 and 365");
+      return;
+    }
+    const after = new Set(modules);
+    if (!moduleCatalog || sameModules(shop.features || [], after)) {
+      void commitSave(null, days, false);
+      return;
+    }
+    saveSeq.current += 1;
+    const id = saveSeq.current;
+    setModuleSave({ id, after, days, loading: true, preview: null, error: null });
+    previewShopModules(shop.id, after).then(
+      (preview) => {
+        if (saveSeq.current !== id) return;
+        setModuleSave((cur) => (cur?.id === id ? { ...cur, loading: false, preview } : cur));
+      },
+      (err: unknown) => {
+        if (saveSeq.current !== id) return;
+        const message = err instanceof ApiError ? err.message : "Please try again.";
+        setModuleSave((cur) =>
+          cur?.id === id ? { ...cur, loading: false, error: message } : cur,
+        );
+      },
+    );
+  }
+
+  function closeModuleSave() {
+    saveSeq.current += 1;
+    setModuleSave(null);
+  }
+
+  async function commitSave(features: Set<string> | null, days: number, confirmCoreOff: boolean) {
     if (!shop) return;
     setBusy(true);
     setError(null);
+    setModuleError(null);
     try {
-      const days = Number.parseInt(trialDays, 10);
-      if (!Number.isFinite(days) || days < 1 || days > 365) {
-        throw new ApiError(
-          400,
-          "validation_error",
-          "Trial days must be between 1 and 365",
+      if (features) {
+        const saved = await api<FeaturesSaved>(`/ops/tenants/${shop.id}/features/`, {
+          method: "PATCH",
+          ...opsApi,
+          body: {
+            features: [...features],
+            ...(confirmCoreOff ? { confirm_core_off: true } : {}),
+          },
+        });
+        // Keep the saved set current even if the trial PATCH below fails.
+        setShop((cur) =>
+          cur
+            ? {
+                ...cur,
+                features: Array.isArray(saved?.features) ? saved.features : [...features],
+                preset: saved?.preset ?? cur.preset,
+                describe: saved?.describe ?? cur.describe,
+              }
+            : cur,
         );
       }
-      await api(`/ops/tenants/${shop.id}/features/`, {
-        method: "PATCH",
-        ...opsApi,
-        body: { features: [...modules] },
-      });
       const updated = await api<OpsShop>(`/ops/tenants/${shop.id}/`, {
         method: "PATCH",
         ...opsApi,
@@ -225,7 +309,24 @@ export default function OpsShopDetailPage() {
       });
       applyShop(updated);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save");
+      const blockers = blockersFromError(err);
+      const coreOff = coreOffFromError(err);
+      const requestId = err instanceof ApiError ? err.requestId : null;
+      if (blockers.length) {
+        // The draft stays as it is: fix the shop, then Save again.
+        setModuleError({ message: "Not saved. Stop first:", blockers, requestId });
+      } else if (coreOff.length) {
+        const names = moduleCatalog
+          ? joinNames(moduleNames(moduleCatalog.catalog, coreOff))
+          : coreOff.join(", ");
+        setModuleError({
+          message: `Not saved: ${names} would turn off. Press Save again and confirm.`,
+          blockers: [],
+          requestId,
+        });
+      } else {
+        setError(err instanceof ApiError ? err.message : "Could not save");
+      }
     } finally {
       setBusy(false);
     }
@@ -482,10 +583,51 @@ export default function OpsShopDetailPage() {
   };
   const shareMessage = formatShopShareMessage(shareCreds);
   const loginUrl = shopLoginUrl(shop.slug, shop);
+  const savedFeatures = new Set(shop.features || []);
+  const modulesDirty = !sameModules(savedFeatures, modules);
+
+  let saveSheet = null;
+  if (moduleSave && moduleCatalog) {
+    const impact = buildImpact(moduleCatalog, savedFeatures, moduleSave.after, moduleSave.preview, {
+      serverDiff: true,
+    });
+    const risky = impact.coreOff.length > 0 || !!moduleSave.preview?.needs_core_confirm;
+    const blocked = impact.blockers.length > 0;
+    const { after, days } = moduleSave;
+    saveSheet = (
+      <ModuleImpactSheet
+        key={moduleSave.id}
+        mode="save"
+        title="Save module changes?"
+        catalog={moduleCatalog}
+        impact={impact}
+        checksShop
+        checking={moduleSave.loading}
+        checkError={moduleSave.error}
+        confirmLabel={
+          moduleSave.loading
+            ? "Checking…"
+            : blocked
+              ? "Save blocked"
+              : risky
+                ? "Save anyway"
+                : "Save"
+        }
+        danger={risky}
+        confirmDisabled={moduleSave.loading || blocked}
+        onConfirm={() => {
+          closeModuleSave();
+          void commitSave(after, days, risky);
+        }}
+        onCancel={closeModuleSave}
+      />
+    );
+  }
 
   return (
     <>
       {dialog}
+      {saveSheet}
       {error ? <div className="error">{error}</div> : null}
       {copyNote ? <p className="muted">{copyNote}</p> : null}
 
@@ -512,7 +654,7 @@ export default function OpsShopDetailPage() {
                   {host.url}
                 </a>
                 {" · "}
-                <code>{shop.slug}</code> · {presetLabel(shop.preset)}
+                <code>{shop.slug}</code> · {shopModulesLabel(shop)}
                 {shop.days_left != null ? ` · ${shop.days_left}d left` : ""}
                 {" · "}
                 {shop.status}
@@ -529,24 +671,29 @@ export default function OpsShopDetailPage() {
               disabled={busy}
               onClick={() => void openShopPreview("admin")}
             />
-            <AdminAction
-              type="button"
-              className="btn btn-secondary"
-              icon="menu"
-              label="POS"
-              showLabel
-              disabled={busy}
-              onClick={() => void openShopPreview("pos")}
-            />
-            <AdminAction
-              type="button"
-              className="btn btn-secondary"
-              icon="overview"
-              label="KDS"
-              showLabel
-              disabled={busy}
-              onClick={() => void openShopPreview("kds")}
-            />
+            {/* Saved switches, not the Modules tab draft (plan-modules.md). */}
+            {savedFeatures.has("billing.pos") ? (
+              <AdminAction
+                type="button"
+                className="btn btn-secondary"
+                icon="menu"
+                label="POS"
+                showLabel
+                disabled={busy}
+                onClick={() => void openShopPreview("pos")}
+              />
+            ) : null}
+            {savedFeatures.has("orders.kds") ? (
+              <AdminAction
+                type="button"
+                className="btn btn-secondary"
+                icon="overview"
+                label="KDS"
+                showLabel
+                disabled={busy}
+                onClick={() => void openShopPreview("kds")}
+              />
+            ) : null}
             <a
               className="btn btn-ghost admin-action admin-action-labeled"
               href={ownerLoginHref}
@@ -862,14 +1009,30 @@ export default function OpsShopDetailPage() {
               icon="save"
               label={busy ? "Saving…" : "Save modules"}
               showLabel
-              disabled={busy}
-              onClick={() => void saveModulesAndTrial()}
+              disabled={busy || !!moduleSave}
+              onClick={() => saveModulesAndTrial()}
             />
-            <p className="muted">
-              Toggle modules for this shop. Save applies features and trial
-              length.
+            <p className="muted" aria-live="polite">
+              Each switch shows what changes before it moves. Save shows one summary,
+              then applies the switches and the trial length.
+              {modulesDirty ? <strong> Module changes not saved yet.</strong> : null}
             </p>
           </div>
+          {moduleError ? (
+            <div className="error" role="alert">
+              <p style={{ margin: 0 }}>{moduleError.message}</p>
+              {moduleError.blockers.length ? (
+                <ul style={{ margin: ".35rem 0 0", paddingLeft: "1.1rem" }}>
+                  {moduleError.blockers.map((b) => (
+                    <li key={`${b.key}:${b.code}`}>{b.message}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {moduleError.requestId ? (
+                <p style={{ margin: ".35rem 0 0" }}>Ref: {moduleError.requestId}</p>
+              ) : null}
+            </div>
+          ) : null}
           <div className="field" style={{ maxWidth: "12rem" }}>
             <label htmlFor="edit-trial-days">Trial days (from now)</label>
             <input
@@ -882,8 +1045,11 @@ export default function OpsShopDetailPage() {
             />
           </div>
           <PlanModulesPanel
+            catalogState={catalogState}
             enabled={modules}
             onChange={setModules}
+            loadPreview={loadPreview}
+            disabled={busy}
             idPrefix="shop-mod"
           />
           {seedNote ? (

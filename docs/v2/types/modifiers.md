@@ -4,7 +4,7 @@ Priced or free choices on a menu item: "Extra cheese +20", "Spice level: Mild / 
 "No onion". Chosen in the POS when the item is added, printed on the KOT, shown on the KDS,
 carried onto the bill. Phase 3 #1 ("Run the floor"), slice 1.
 
-Feature key (plan gate): `catalog.menu` (same as the menu). Depends on Catalog, Orders, Billing,
+Plan module: `catalog.menu` (same as the menu; plan-modules.md). Depends on Catalog, Orders, Billing,
 Print jobs.
 
 ## Model

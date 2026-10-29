@@ -2,7 +2,8 @@
 
 Walk-in / parcel tickets without a floor table. Same Order + KDS + bill flow.
 
-Feature key: `orders.kds` (same as dine-in)
+Plan module: `billing.pos` (takeaway and KOT are POS billing; the kitchen screen is `orders.kds`,
+plan-modules.md).
 
 ## Rules
 
