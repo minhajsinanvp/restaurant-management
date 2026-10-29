@@ -169,12 +169,14 @@ def change_tenant_features(
     confirm_core_off: bool = False,
     actor: User | None = None,
     request_id: str = "",
+    reason: str = "",
 ) -> dict:
     """Save a shop's switches (PATCH …/features/): stop-first checks, core confirm, then
     the plan write and AuditLog ``plan.modules.update`` in one transaction.
 
     Raises ``ModuleChangeBlocked`` / ``CoreConfirmRequired``. A save that changes nothing
-    writes no audit row.
+    writes no audit row. ``reason`` (e.g. ``"modules_apply_presets"``) goes into the audit
+    payload when given.
     """
     from apps.audit.services import record_audit
     from apps.core.module_checks import blockers_for
@@ -205,6 +207,7 @@ def change_tenant_features(
                     "turn_on": diff["turn_on"],
                     "turn_off": diff["turn_off"],
                     "preset": payload["preset"],
+                    **({"reason": reason} if reason else {}),
                 },
             )
     return payload

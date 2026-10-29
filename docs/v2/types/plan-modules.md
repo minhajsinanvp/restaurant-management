@@ -274,6 +274,7 @@ out). Lists of keys are in catalog order.
 - `400 core_confirm_required` with `details.core_off[]` when a core switch turns off without `confirm_core_off: true`.
 - On success it writes AuditLog `plan.modules.update` `{ before, after, turn_on, turn_off, preset }` with the superadmin as actor, and returns the GET payload plus `tenant`. A save that changes nothing writes no row.
 - Checks and write run in one transaction with the shop row locked.
+- Service: `apps.core.services.change_tenant_features`. `manage.py modules_apply_presets` uses the same service, with no actor and `reason: "modules_apply_presets"` added to the audit payload.
 
 ### Other ops endpoints
 
@@ -371,9 +372,49 @@ asks `/tenant/me/` again (at most every 10 s). `printOnBillPrinter` turns a Prin
      - transfers: on where stock and branches are on;
    - gives plan-less shops a plan.
    - No shop loses a screen. Shops that had the Tax page off gain it, because Tax off now means no GST and every live shop charges GST today.
-2. **`manage.py modules_preset_report`** (dry run) prints, for each shop:
-   - current switches;
-   - the smallest preset that keeps all of them;
-   - what the shop would gain;
-   - **behaviour flags**: stock deduction, attendance machine, branch limit.
-3. **Migration part 2** moves each shop to its approved preset. It runs only after the owner approves the report.
+2. **`manage.py modules_preset_report`** (slice 5, read-only) — the owner reads it and approves shop by shop.
+3. **`manage.py modules_apply_presets`** moves only the shops named on the command line. This replaces the planned "migration part 2": data differs per server, so an explicit, approved command is safer than a migration that guesses.
+
+Nobody loses a switch: the proposal is the **smallest preset that keeps every switch the shop has on today** (Basic ⊂ Counter shop, Basic ⊂ Restaurant, Everything = all 20).
+
+### `modules_preset_report` (read-only, safe on production)
+
+```
+python manage.py modules_preset_report               # every shop (platform tenant left out)
+python manage.py modules_preset_report --shop <slug> # one shop
+python manage.py modules_preset_report --json        # same data, machine-readable
+```
+
+Runs inside a Postgres `READ ONLY` transaction that is rolled back, so the database itself refuses any write. Code: `apps/core/module_report.py` (`proposed_preset`, `shop_report`, `build_report`, `render_text`).
+
+One block per shop:
+
+| Line | Meaning |
+|---|---|
+| Status | Trial / Active / Expired / Suspended, and days since the last closed bill ("no bills yet"). |
+| Now | `describe_preset` label and "N of 20", then "core switches OFF: …" when a Basic switch is off; next line lists every switch that is on (catalog labels). |
+| Proposed | Smallest preset that keeps every switch on today; "(no change)" when the set already is that preset. Counter shop and Restaurant are the same size: when both fit, the one that turns on more **in use, off** switches wins, then Restaurant. |
+| Gains | Switches the move turns ON. |
+| Also fits | The other same-size preset and what it would turn on. |
+| Why Everything | The shop needs Everything only because of 1–2 switches the closest smaller preset lacks; the owner can choose that preset instead (those switches then go off). |
+| Flags | Gained switches that change **behaviour**, not just screens: Stock (bills start reducing stock; menu items with recipes counted), Attendance machine (punches accepted; linked machines counted), Branches (branch limit lifted; active branches), Tax (GST charged on new bills, unless the tax type is Composition / Not registered), Printers (print jobs queued again; print apps counted). |
+| In use, off | A switch that is off today while the shop still uses it — the server refuses it since slice 3. Window: last 14 days. Printers: print app seen or print jobs · Tables: orders on a table, else tables set up · Kitchen screen: kitchen logins, else dishes marked ready · Day close: till sessions · Stock: stock movements · Shifts: shifts · Attendance machine: an active machine called in or punched · Bills and refunds: credit notes · Reservations: upcoming bookings · Tax: closed bills with GST · Branches: more than 1 active branch. Each says "turned on by the move" or "STAYS OFF". |
+| Note | Plan notes: no plan, or a plan shared with other shops (applying gives the shop its own plan). |
+| Recommended | `keep as is (<Preset>)` or `move to <preset> (+N: …)`, with "— check flags" when there are flags, the Everything-only-because-of choice, and `--add <slug>=<key>` for an in-use switch that stays off. |
+
+The summary counts keep / move per preset / flags / in-use-off and prints one `modules_apply_presets --set …` line with every proposed move (shops to keep are left out).
+
+JSON: `{generated_at, window_days, shops[], summary}`; a shop row has `slug, name, status, status_label, plan, notes[], last_bill_at, days_since_last_bill, current[], current_labels[], current_count, total, current_label, core_off[], describe, proposed, proposed_label, keep, gains[], gains_labels[], also_fits[{preset, gains[]}], closest{preset, outside[]}|null, flags[{key, label, count, message}], in_use_off[{key, label, count, message, on_after_move}], set_arg, recommended`; `summary` has `shops, keep[], move{preset: [slug]}, with_flags[], with_in_use_off[], set_args[], apply_command`.
+
+### `modules_apply_presets` (explicit, dry run by default)
+
+```
+python manage.py modules_apply_presets --set <slug>=<preset> [--set …] \
+    [--add <slug>=<key>] [--remove <slug>=<key>] [--confirm-core-off] [--yes]
+```
+
+- `--set` basic | counter | restaurant | everything (old `small` / `big` accepted; `custom` refused). `--add` / `--remove` (repeatable) turn one switch on / off on top of the preset, or on top of today's set when the shop has no `--set`; parents come in with `--add`, children go with `--remove` (same cascade as the Modules tab).
+- Prints Before → After per shop (preset label, "N of 20", turns on / off, notes, STOP lines, CORE OFF).
+- Dry run unless `--yes` (`--dry-run` is the default; both together are refused). The dry run reads inside a read-only transaction.
+- Refuses, and changes nothing for any shop: an unknown or platform shop, an unknown preset or key, a key in both `--add` and `--remove`, two presets for one shop, any stop-first blocker (same messages as the Modules tab), a core switch going off without `--confirm-core-off`.
+- `--yes` saves every named shop in one transaction through `change_tenant_features` (row lock, blockers re-checked); a blocker that appears meanwhile refuses the whole run. AuditLog `plan.modules.update` per changed shop, actor none, payload adds `reason: "modules_apply_presets"`. A shop that would not change gets no row. Shops not named are never touched.
