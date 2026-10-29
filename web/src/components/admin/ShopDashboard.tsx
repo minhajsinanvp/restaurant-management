@@ -247,12 +247,6 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               />
             ) : null}
             <MetricCard
-              icon="star"
-              label="Tips today"
-              value={formatMoney(cur, today.tips_total)}
-              hint={`Payments ${formatMoney(cur, today.payments_total)}`}
-            />
-            <MetricCard
               icon="cash"
               label="Cash"
               value={formatMoney(cur, today.payments_by_method.cash)}
