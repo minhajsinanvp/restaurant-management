@@ -284,9 +284,25 @@ deleted items left out. A fixed number of queries.
 ## Printing when a bill is paid (2026-10-24)
 
 Shop setting `Tenant.paid_bill_print: "always" | "skip_after_pre_bill" | "on_request"` — default
-**"always"** (`db_default`); `GET` / `PATCH /tenant/settings/` (owner/manager,
-`Cap.SHOP_SETTINGS_WRITE`), audited `tenant.settings.update`. PATCH any other value → 400
-`validation_error` `details.paid_bill_print`. Admin → **Printer** → **Bill printing** (moved from Shop profile on 2026-10-25), three choices:
+**"always"** (`db_default`). **Superadmin only** since 2026-10-29 (asked: "give these options to
+superadmin only"; the shop doesn't see it):
+
+```
+GET | PATCH /api/v1/ops/tenants/<id>/bill-printing/      perms: IsPlatformSuperuser
+  PATCH body: { paid_bill_print: "always" | "skip_after_pre_bill" | "on_request" }
+  → 200 { paid_bill_print }
+  errors: 400 validation_error (details.paid_bill_print: any other value, or no
+          paid_bill_print in the body) · 404 not_found · 400 forbidden (platform shop)
+```
+
+Audited `tenant.settings.update` on the shop (`{ before, after, changed }`, actor = the
+superadmin; a save that changes nothing writes no row). Any staff `PATCH /tenant/settings/` that
+sends `paid_bill_print` → 403 `managed_by_support` "Bill printing is set by MeelMate support.",
+nothing saved; `GET /tenant/settings/` no longer returns it (`GET /tenant/me/` still does,
+read-only). Not behind the `hardware.print` switch: superadmin can set it with Printers off.
+UI: Superadmin → shop → **Printers** → **Bill printing** (below Copies per print), three choices
+and **Save**. Admin → Printer no longer has the panel (it was there 2026-10-25 → 10-29, moved from
+Shop profile). Three choices:
 
 - **"always"** — "Print every time a bill is paid" (as before): closing a bill prints it.
 - **"skip_after_pre_bill"** — "Don't print again if the guest has the pre-bill": closing skips

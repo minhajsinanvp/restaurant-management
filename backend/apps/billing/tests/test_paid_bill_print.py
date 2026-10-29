@@ -16,6 +16,8 @@ from django.core.cache import cache
 from django.db import close_old_connections, connection
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
 
 from apps.audit.models import AuditLog
 from apps.billing.controls import AlreadyPrinted, claim_receipt_original, print_bill_on_request
@@ -28,7 +30,8 @@ from apps.billing.services import (
 )
 from apps.billing.tests.test_settle_unpaid import SettleUnpaidFixture
 from apps.orders.tests.test_quick_sale import ack_pre_bills
-from apps.core.models import Tenant
+from apps.core.models import Tenant, User
+from apps.core.services import ensure_platform_tenant
 from apps.fiscal.tests.base import FiscalFixture
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
 from apps.printjobs.services import (
@@ -125,67 +128,106 @@ class PaidBillPrintFixture(SettleUnpaidFixture):
 
 
 class PaidBillPrintSettingTests(PaidBillPrintFixture, TestCase):
+    """Superadmin only since 2026-10-29: ``ops/tenants/<id>/bill-printing/``; the shop's
+    ``PATCH /tenant/settings/`` refuses it and ``GET`` leaves it out."""
+
     slug = "pbset"
 
-    def test_default_always_patch_round_trip_audit_and_roles(self):
-        self.assertEqual(self.tenant.paid_bill_print, ALWAYS)
-        cash = self.client_for(self.cashier)
-        data = cash.get(SETTINGS).data["data"]
-        self.assertEqual(data["paid_bill_print"], "always")
-        self.assertNotIn("print_bill_after_pre_bill", data)  # gone from the API
-        me = cash.get("/api/v1/tenant/me/").data["data"]
-        self.assertEqual(me["paid_bill_print"], "always")
-        self.assertNotIn("print_bill_after_pre_bill", me)
+    def setUp(self):
+        super().setUp()
+        ops = User.objects.create_superuser(
+            email="ops@pbset.test", password="ops-pass-12345", tenant=ensure_platform_tenant(),
+            login_name="opspbset",
+        )
+        self.ops = APIClient()
+        self.ops.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=ops).key}")
+        self.ops_user = ops
+        self.url = f"/api/v1/ops/tenants/{self.tenant.id}/bill-printing/"
 
-        owner = self.client_for(self.owner)
-        for value in ("on_request", "skip_after_pre_bill", "always"):
-            with self.subTest(value=value):
-                res = owner.patch(SETTINGS, {"paid_bill_print": value}, format="json")
-                self.assertEqual(res.status_code, 200, res.content)
-                self.assertEqual(res.data["data"]["paid_bill_print"], value)
-                self.tenant.refresh_from_db()
-                self.assertEqual(self.tenant.paid_bill_print, value)
-        rows = list(
+    def audit_rows(self) -> list:
+        return list(
             AuditLog.objects.filter(tenant=self.tenant, action="tenant.settings.update")
             .order_by("created_at")
         )
+
+    def test_default_always_superadmin_round_trip_and_audit(self):
+        self.assertEqual(self.tenant.paid_bill_print, ALWAYS)
+        res = self.ops.get(self.url)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["data"], {"paid_bill_print": "always"})
+        for value in ("on_request", "skip_after_pre_bill", "always"):
+            with self.subTest(value=value):
+                res = self.ops.patch(self.url, {"paid_bill_print": value}, format="json")
+                self.assertEqual(res.status_code, 200, res.content)
+                self.assertEqual(res.data["data"], {"paid_bill_print": value})
+                self.tenant.refresh_from_db()
+                self.assertEqual(self.tenant.paid_bill_print, value)
+        rows = self.audit_rows()
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0].payload["changed"], ["paid_bill_print"])
         self.assertEqual(rows[0].payload["before"], {"paid_bill_print": "always"})
         self.assertEqual(rows[0].payload["after"], {"paid_bill_print": "on_request"})
+        self.assertEqual(rows[0].actor_id, self.ops_user.id)
         # Same value again: no audit row.
-        owner.patch(SETTINGS, {"paid_bill_print": "always"}, format="json")
-        self.assertEqual(
-            AuditLog.objects.filter(tenant=self.tenant, action="tenant.settings.update").count(), 3
-        )
+        self.ops.patch(self.url, {"paid_bill_print": "always"}, format="json")
+        self.assertEqual(len(self.audit_rows()), 3)
 
-    def test_invalid_values_are_400_and_cashier_cannot_write(self):
-        owner = self.client_for(self.owner)
-        for bad in ("never", "ALWAYS", "", True, 1, None, ["always"]):
-            with self.subTest(value=bad):
-                res = owner.patch(SETTINGS, {"paid_bill_print": bad}, format="json")
+    def test_invalid_values_are_400(self):
+        message = "paid_bill_print must be one of: always, skip_after_pre_bill, on_request"
+        for body in (
+            {"paid_bill_print": "never"}, {"paid_bill_print": "ALWAYS"}, {"paid_bill_print": ""},
+            {"paid_bill_print": True}, {"paid_bill_print": 1}, {"paid_bill_print": None},
+            {"paid_bill_print": ["always"]}, {}, {"print_bill_after_pre_bill": False},
+        ):
+            with self.subTest(body=body):
+                res = self.ops.patch(self.url, body, format="json")
                 self.assertEqual(res.status_code, 400, res.content)
                 self.assertEqual(res.data["error"]["code"], "validation_error")
-                self.assertEqual(
-                    res.data["error"]["details"],
-                    {"paid_bill_print": "paid_bill_print must be one of: always, "
-                                        "skip_after_pre_bill, on_request"},
-                )
-        # The removed switch is no longer a setting.
-        res = owner.patch(SETTINGS, {"print_bill_after_pre_bill": False}, format="json")
-        self.assertEqual(res.status_code, 400, res.content)
-        self.assertIn("paid_bill_print", res.data["error"]["message"])
-        res = self.client_for(self.cashier).patch(
-            SETTINGS, {"paid_bill_print": "on_request"}, format="json"
-        )
-        self.assertEqual(res.status_code, 403)
+                self.assertEqual(res.data["error"]["details"], {"paid_bill_print": message})
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.paid_bill_print, ALWAYS)
+        self.assertEqual(self.audit_rows(), [])
 
-    def test_setting_is_per_shop(self):
-        self.client_for(self.owner).patch(SETTINGS, {"paid_bill_print": "on_request"}, format="json")
+    def test_shop_staff_cannot_read_or_change_it_on_settings(self):
+        for user in (self.owner, self.cashier):
+            with self.subTest(role=user.role):
+                c = self.client_for(user)
+                data = c.get(SETTINGS).data["data"]
+                self.assertNotIn("paid_bill_print", data)
+                self.assertNotIn("print_bill_after_pre_bill", data)
+                res = c.patch(SETTINGS, {"paid_bill_print": "on_request"}, format="json")
+                self.assertEqual(res.status_code, 403, res.content)
+        owner = self.client_for(self.owner)
+        res = owner.patch(SETTINGS, {"paid_bill_print": "on_request"}, format="json")
+        self.assertEqual(res.data["error"]["code"], "managed_by_support")
+        self.assertEqual(res.data["error"]["message"], "Bill printing is set by MeelMate support.")
+        # A mixed body is refused whole: nothing saved.
+        res = owner.patch(
+            SETTINGS, {"bill_footer": "New footer", "paid_bill_print": "on_request"}, format="json"
+        )
+        self.assertEqual(res.status_code, 403, res.content)
+        self.tenant.refresh_from_db()
+        self.assertEqual(self.tenant.paid_bill_print, ALWAYS)
+        self.assertNotEqual(self.tenant.bill_footer, "New footer")
+        # The removed switch is no longer a setting either.
+        res = owner.patch(SETTINGS, {"print_bill_after_pre_bill": False}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        # /tenant/me/ still shows it, read-only.
+        me = self.client_for(self.cashier).get("/api/v1/tenant/me/").data["data"]
+        self.assertEqual(me["paid_bill_print"], "always")
+        self.assertNotIn("print_bill_after_pre_bill", me)
+        self.assertEqual(self.audit_rows(), [])
+
+    def test_only_superadmin_and_per_shop(self):
+        res = self.client_for(self.owner).get(self.url)
+        self.assertIn(res.status_code, (401, 403), res.content)
+        res = self.client_for(self.owner).patch(self.url, {"paid_bill_print": "on_request"}, format="json")
+        self.assertIn(res.status_code, (401, 403), res.content)
+        self.ops.patch(self.url, {"paid_bill_print": "on_request"}, format="json")
         self.other["tenant"].refresh_from_db()
         self.assertEqual(self.other["tenant"].paid_bill_print, ALWAYS)
+        res = self.ops.get("/api/v1/ops/tenants/00000000-0000-0000-0000-000000000000/bill-printing/")
+        self.assertEqual(res.status_code, 404, res.content)
 
     def test_data_migration_maps_the_old_switch(self):
         migration = import_module("apps.core.migrations.0027_tenant_paid_bill_print")

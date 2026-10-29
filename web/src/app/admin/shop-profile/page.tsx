@@ -441,7 +441,7 @@ export default function ShopProfilePage() {
         </section>
       ) : null}
 
-      {/* "Bill printing" moved to Admin → Printer (BillPrintingPanel) on 2026-10-25. */}
+      {/* "Bill printing" moved to Admin → Printer on 2026-10-25, then to Superadmin → Printers (OpsBillPrinting) on 2026-10-29. */}
 
       {/* Manager PIN (manager-approval.md § Shop setting); hidden on an older API without it. */}
       {settings && typeof settings.manager_pin_required === "boolean" ? (

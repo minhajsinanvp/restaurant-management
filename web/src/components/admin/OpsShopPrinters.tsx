@@ -6,6 +6,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { OpsBillLook } from "@/components/admin/OpsBillLook";
+import { OpsBillPrinting } from "@/components/admin/OpsBillPrinting";
 import { OpsKotSections } from "@/components/admin/OpsKotSections";
 import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
@@ -459,6 +460,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
       </section>
       {map ? <OpsKotSections shopId={shop.id} map={map} onChanged={reloadKeepingTicks} /> : null}
       <OpsPrintCopies shopId={shop.id} agents={rows} />
+      <OpsBillPrinting shopId={shop.id} />
       <OpsBillLook shopId={shop.id} />
     </>
   );

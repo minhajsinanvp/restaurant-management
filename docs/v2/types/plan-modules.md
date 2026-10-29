@@ -94,7 +94,7 @@ These are the `affects` lines shown in the popup.
 | `tables.floor` | Admin › Tables; POS Floor, table chips, All tables; ticket Move / merge, Bill seat, Bill some items; dashboard "Occupied tables" | `/tables/*`, move-table / merge / move-lines / line seat 403; an order with `table_id` 403; day report leaves out `occupied_tables` |
 | `tables.reservations` | Admin › Reservations; POS floor "Today's bookings" | reservation endpoints 403 |
 | `orders.kds` | KDS app; dashboard KDS button; Kitchen role in Staff | `/orders/kds/` and line status (bump) 403; creating a Kitchen-role login → 400 `staff_error` |
-| `hardware.print` | Admin › Printer; POS printer pill; KOT-on-send setting | printer-management endpoints 403 (agents, stations, staff job list, retry, drawer open, `paid_bill_print`); **no PrintJob is queued** (KOT, KOT move, bill, pre-bill, credit note, Z, drawer); the agent poll gets `[]`; `POST …/print/` → 409 `no_bill_printer`. Browser print (receipt page, original / duplicate claim) still works |
+| `hardware.print` | Admin › Printer; POS printer pill; KOT-on-send setting | printer-management endpoints 403 (agents, stations, staff job list, retry, drawer open); **no PrintJob is queued** (KOT, KOT move, bill, pre-bill, credit note, Z, drawer); the agent poll gets `[]`; `POST …/print/` → 409 `no_bill_printer`. Browser print (receipt page, original / duplicate claim) still works |
 | `billing.day_close` | POS › Day; Admin › Day close | `/cashdesk/*` 403 |
 | `inventory.stock` | Admin › Stock (stock, adjust, history, recipes); low-stock banner and tiles; Reports › Profit per item; Menu › recipe share | stock / recipe endpoints 403; no oversell check, no deduction at bill close, no restock on credit note, no low-stock digest; day report leaves out low stock |
 | `inventory.purchasing` | Admin › Suppliers, Purchase orders, Receive stock | supplier / PO / receive endpoints 403 |
@@ -155,7 +155,7 @@ membership and the role check, so a wrong role still gets `role_forbidden`.
 | `tables.floor` | `/tables/` (list, create), `/tables/<id>/`, `/tables/<id>/status/`, `/tables/floor/`; `/orders/<id>/move-table/`, `merge/`, `move-lines/`, `/orders/lines/<id>/seat/`; `POST /orders/` with `table_id` (in `create_order`) |
 | `tables.reservations` | `/tables/reservations/`, `/tables/reservations/<id>/status/` |
 | `orders.kds` | `/orders/kds/`, `/orders/lines/<id>/status/` |
-| `hardware.print` | staff `GET /print-jobs/`, `PATCH /print-jobs/settings/`, `/print-jobs/agents/*`, `/print-jobs/stations/*`, `/print-jobs/drawer/open/`, `/print-jobs/retry/`, `/print-jobs/<id>/retry/`; `paid_bill_print` in `PATCH /tenant/settings/` |
+| `hardware.print` | staff `GET /print-jobs/`, `PATCH /print-jobs/settings/`, `/print-jobs/agents/*`, `/print-jobs/stations/*`, `/print-jobs/drawer/open/`, `/print-jobs/retry/`, `/print-jobs/<id>/retry/` (`paid_bill_print` is superadmin-only since 2026-10-29, not behind a switch) |
 | `billing.day_close` | `/cashdesk/*` |
 | `inventory.stock` | `/inventory/items/*`, `/inventory/low-stock/*`, `/inventory/movements/`, `/inventory/recipe-components/` |
 | `inventory.purchasing` | `/inventory/suppliers/*`, `/inventory/purchase-orders/*`, `/inventory/receives/*` |

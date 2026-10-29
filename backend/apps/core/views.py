@@ -94,8 +94,19 @@ def tenant_settings(request):
     )
 
     body = request.data or {}
+    # quick-bill.md § Printing when a bill is paid: superadmin only since 2026-10-29
+    # (``ops/tenants/<id>/bill-printing/``), so the whole PATCH is refused, nothing saved.
+    if hasattr(body, "keys") and "paid_bill_print" in body:
+        return Response(
+            error_envelope(
+                code="managed_by_support",
+                message="Bill printing is set by MeelMate support.",
+                request_id=rid,
+            ),
+            status=status.HTTP_403_FORBIDDEN,
+        )
     # Each field belongs to one screen's switch (plan-modules.md § Server gating map):
-    # shop profile / Staff (waiters_can_bill) / Printers (paid_bill_print) → 403 when off.
+    # shop profile / Staff (waiters_can_bill) → 403 when off.
     require_settings_fields(tenant, body.keys() if hasattr(body, "keys") else ())
     profile_data = {k: body[k] for k in TENANT_PROFILE_FIELDS if k in body}
     # Plain boolean shop switches (shop-profile.md; packing-charge.md; takeaway-tokens.md).
@@ -108,7 +119,7 @@ def tenant_settings(request):
                 code="validation_error",
                 message=(
                     "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
-                    "tokens_enabled, token_max, paid_bill_print, manager_pin_required, "
+                    "tokens_enabled, token_max, manager_pin_required, "
                     "manager_pin_skip, public_page "
                     "and/or shop profile fields"
                 ),
@@ -250,17 +261,6 @@ def _clean_token_max(value) -> tuple[int | None, str]:
     return value, ""
 
 
-def _clean_paid_bill_print(value) -> tuple[str | None, str]:
-    """``paid_bill_print`` (quick-bill.md § Printing when a bill is paid): one of the
-    ``Tenant.PaidBillPrint`` values, exactly."""
-    from apps.core.models import Tenant
-
-    choices = Tenant.PaidBillPrint.values
-    if isinstance(value, str) and value in choices:
-        return value, ""
-    return None, f"paid_bill_print must be one of: {', '.join(choices)}"
-
-
 def _clean_manager_pin_skip(value) -> tuple[list | None, str]:
     """``manager_pin_skip`` (manager-approval.md § Shop setting): the actions that don't ask
     for a manager PIN, from ``Approval.CONFIGURABLE_VALUES``."""
@@ -276,7 +276,6 @@ def _clean_manager_pin_skip(value) -> tuple[list | None, str]:
 # ``(value, error message)``. Audited with the flags.
 _SETTINGS_VALUES = {
     "token_max": _clean_token_max,
-    "paid_bill_print": _clean_paid_bill_print,
     "manager_pin_skip": _clean_manager_pin_skip,
 }
 
@@ -309,9 +308,6 @@ def _settings_payload(tenant) -> dict:
         # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),
-        # quick-bill.md § Printing when a bill is paid: "always" | "skip_after_pre_bill" |
-        # "on_request" (whether closing a bill prints it).
-        "paid_bill_print": tenant.paid_bill_print,
         # manager-approval.md § Shop setting: PIN on/off + the actions that don't ask.
         "manager_pin_required": bool(tenant.manager_pin_required),
         "manager_pin_skip": list(tenant.manager_pin_skip or []),

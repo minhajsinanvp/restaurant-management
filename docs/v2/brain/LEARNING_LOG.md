@@ -1885,6 +1885,12 @@ Plan: `~/.claude/plans/now-i-want-plan-buzzing-lake.md` (slice 5, step 1). Contr
 - [CODE_FACT] Safety net for a closed browser / power cut / old rows: item-less orders are left out of the strip (unless active), the Floor's takeaways, the Open orders count (web) and `GET /orders/open/`, cashdesk `open_orders_count`, the day report's `open_orders` (`orders.selectors.with_items`). A table whose order is empty looks free on the strip but a tap opens that order (no second order).
 - [WORKAROUND] Three other sessions were busy in the main folder, so this change was built in a worktree (`../meelmate-empty-order`, branch `v2/empty-order-cleanup`); backend tests there run with `docker run --network meelmate_default --entrypoint python -e DJANGO_TEST_DB_NAME=<own> -v <worktree>/backend:/app -v <main>/backend/config/local_settings.py:/app/config/local_settings.py:ro meelmate-api manage.py test` (own test DB, no clash with the other sessions' runs; `--entrypoint python` skips the image's collectstatic).
 
+## 2026-10-29 — Bill printing is superadmin only
+
+- [CODE_FACT] Mazak live, 8:53 pm: the table ticket's **Print bill** queued a PRE-BILL (`POST …/print/`, marker set), then **Cash** (`payments/` + `close/`) printed the numbered tax invoice — two slips — because the shop's `paid_bill_print` was still the default "always". Not a bug: the pre-bill has no bill number (assigned at close), so "always" prints the real bill at payment.
+- [DECISION] User: "give these options to superadmin only", shop Admin hidden (not read-only). New `GET|PATCH /ops/tenants/<id>/bill-printing/` (`IsPlatformSuperuser`, `ops_views.ops_tenant_bill_printing`), audited `tenant.settings.update` with the same `{ before, after, changed }` as before, actor = the superadmin. Superadmin → shop → Printers → **Bill printing** (`OpsBillPrinting`, below Copies per print, Save button like Copies).
+- [DECISION] Shop `PATCH /tenant/settings/` with `paid_bill_print` → 403 `managed_by_support` for every role, whole body refused; `GET /tenant/settings/` drops it (an old cached Admin panel then hides itself); `/tenant/me/` keeps it read-only. `BillPrintingPanel` and its test deleted. Not behind `hardware.print` any more (removed from `SETTINGS_FIELD_MODULES`): superadmin can set it with Printers off.
+
 ## 2026-10-29 — Bill looks: Classic + Khamang style, heading BILL, 2 cm before the cut
 
 Contract: `docs/v2/types/receipt.md` § Bill looks. Mockup: `docs/v2/design/bill-print-design.html` (from a photo of a Kolhapur restaurant bill).

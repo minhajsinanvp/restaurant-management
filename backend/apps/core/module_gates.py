@@ -352,6 +352,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-shop-preview": "ops",
     "ops-owner-password": "ops",
     "ops-tenant-print-copies": "ops",
+    "ops-tenant-bill-printing": "ops",
     "ops-tenant-bill-look": "ops",
     "ops-tenant-print-agents": "ops",
     "ops-tenant-print-agent-detail": "ops",
@@ -400,8 +401,7 @@ SETTINGS_FIELD_MODULES: dict[str, str] = {
     "public_page": SHOP_PROFILE,
     # Admin › Staff
     "waiters_can_bill": STAFF,
-    # Admin › Printer (Bill printing panel)
-    "paid_bill_print": PRINTERS,
+    # ``paid_bill_print`` is superadmin only since 2026-10-29 (core.views refuses it first).
 }
 
 

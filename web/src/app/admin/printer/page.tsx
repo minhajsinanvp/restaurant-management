@@ -6,12 +6,10 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
-import { BillPrintingPanel } from "@/components/admin/BillPrintingPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
-import { isManagerRole } from "@/lib/roles";
 import {
   agentPrinterOnline,
   agentPrinterStatusText,
@@ -221,8 +219,6 @@ export default function PrinterPage() {
           Printer setup is managed by MeelMate support.
         </p>
       </section>
-
-      <BillPrintingPanel canEdit={isManagerRole(session.user?.role)} />
 
       <section className="panel" style={{ marginTop: "1rem" }} aria-labelledby="slips-head">
         <h2 id="slips-head" style={{ marginTop: 0 }}>

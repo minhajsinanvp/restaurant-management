@@ -50,7 +50,7 @@ export type PublicPageSettings = {
   accent: string;
 };
 
-/** quick-bill.md § Printing when a bill is paid. */
+/** quick-bill.md § Printing when a bill is paid. Superadmin only (`OpsBillPrinting`). */
 export type PaidBillPrint = "always" | "skip_after_pre_bill" | "on_request";
 
 export const PAID_BILL_PRINT_CHOICES: { value: PaidBillPrint; label: string; help: string }[] = [
@@ -90,11 +90,6 @@ export type ShopSettings = ShopProfile & {
   tokens_enabled?: boolean;
   /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
   token_max?: number;
-  /**
-   * What prints when a bill is paid (quick-bill.md § Printing when a bill is paid). Default
-   * "always"; missing on an older API (the choice stays hidden then).
-   */
-  paid_bill_print?: PaidBillPrint;
   /**
    * Manager PIN (manager-approval.md § Shop setting): off = no action asks; `manager_pin_skip`
    * = the actions that don't ask. Missing on an older API (the panel stays hidden then).

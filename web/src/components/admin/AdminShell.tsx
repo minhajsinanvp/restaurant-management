@@ -150,7 +150,7 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/audit": "Who did what, when — voids, discounts, refunds and setting changes.",
   "/admin/tax": "Manage tax rates and the default profile for your menu.",
   "/admin/account": "Manage your account and keep your sign-in secure.",
-  "/admin/printer": "Monitor your printers, choose when paid bills print, and manage the print queue.",
+  "/admin/printer": "Monitor your printers and manage the print queue.",
 };
 
 const opsPageDescriptions: Record<string, string> = {

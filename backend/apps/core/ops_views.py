@@ -478,6 +478,57 @@ def ops_tenant_print_copies(request, tenant_id):
     return Response(envelope(data=print_copies(tenant), request_id=rid))
 
 
+@api_view(["GET", "PATCH"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_bill_printing(request, tenant_id):
+    """Superadmin: what prints when a shop's bill is paid (quick-bill.md § Printing when a bill
+    is paid), superadmin only since 2026-10-29.
+
+    PATCH ``{ paid_bill_print }`` = one of ``Tenant.PaidBillPrint`` exactly, else 400. Audited
+    ``tenant.settings.update`` on the shop when the value changes."""
+    from apps.audit.services import record_audit
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "PATCH":
+        body = request.data if isinstance(request.data, dict) else {}
+        value = body.get("paid_bill_print")
+        choices = Tenant.PaidBillPrint.values
+        if not isinstance(value, str) or value not in choices:
+            message = f"paid_bill_print must be one of: {', '.join(choices)}"
+            return Response(
+                error_envelope(
+                    code="validation_error",
+                    message=message,
+                    details={"paid_bill_print": message},
+                    request_id=rid,
+                ),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        before = tenant.paid_bill_print
+        if value != before:
+            tenant.paid_bill_print = value
+            tenant.save(update_fields=["paid_bill_print"])
+            record_audit(
+                action="tenant.settings.update",
+                tenant=tenant,
+                actor=request.user,
+                object_type="tenant",
+                object_id=str(tenant.id),
+                request_id=rid or "",
+                payload={
+                    "before": {"paid_bill_print": before},
+                    "after": {"paid_bill_print": value},
+                    "changed": ["paid_bill_print"],
+                },
+            )
+    return Response(
+        envelope(data={"paid_bill_print": tenant.paid_bill_print}, request_id=rid)
+    )
+
+
 def _print_config_error(exc, rid):
     """``PrintConfigError`` → 400 ``validation_error`` (``details`` names the field)."""
     return Response(

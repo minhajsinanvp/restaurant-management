@@ -64,6 +64,11 @@ urlpatterns = [
         name="ops-tenant-print-copies",
     ),
     path(
+        "ops/tenants/<uuid:tenant_id>/bill-printing/",
+        ops_views.ops_tenant_bill_printing,
+        name="ops-tenant-bill-printing",
+    ),
+    path(
         "ops/tenants/<uuid:tenant_id>/bill-look/",
         ops_bill_look.ops_tenant_bill_look,
         name="ops-tenant-bill-look",

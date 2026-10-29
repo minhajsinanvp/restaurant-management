@@ -27,7 +27,11 @@ from apps.core.plan_modules import (
     apply_toggle,
     features_for_preset,
 )
-from apps.core.services import provision_trial_tenant, set_tenant_features
+from apps.core.services import (
+    ensure_platform_tenant,
+    provision_trial_tenant,
+    set_tenant_features,
+)
 from apps.core.tests.test_tenant_isolation import api_endpoints
 from apps.inventory.models import StockItem, Supplier
 from apps.orders.models import Order
@@ -381,18 +385,39 @@ class SettingsPatchGateTests(_Shop, TestCase):
         self.assertEqual(self.patch({"waiters_can_bill": False}).status_code, 200)
         self.assertEqual(self.call("GET", "/api/v1/tenant/settings/").status_code, 200)
 
-    def test_staff_and_printer_fields(self):
+    def test_staff_field(self):
         self.features(_off("core.staff"))
         self.assert_module_off(self.patch({"waiters_can_bill": False}), "core.staff")
-        self.features(_off("hardware.print"))
-        self.assert_module_off(self.patch({"paid_bill_print": "on_request"}), "hardware.print")
         self.features(EVERYTHING)
-        self.assertEqual(self.patch({"paid_bill_print": "on_request"}).status_code, 200)
+        self.assertEqual(self.patch({"waiters_can_bill": False}).status_code, 200)
+
+    def test_bill_printing_is_superadmin_only_and_not_behind_printers(self):
+        # quick-bill.md § Printing when a bill is paid (2026-10-29): the shop can't PATCH it with
+        # Printers on or off; superadmin sets it either way.
+        for keys in (EVERYTHING, _off("hardware.print")):
+            self.features(keys)
+            res = self.patch({"paid_bill_print": "on_request"})
+            self.assertEqual(res.status_code, 403, res.content)
+            self.assertEqual(res.data["error"]["code"], "managed_by_support")
+        ops = User.objects.create_superuser(
+            email="ops@gates.test", password="ops-pass-12345", tenant=ensure_platform_tenant(),
+            login_name="opsgates",
+        )
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=ops).key}")
+        res = client.patch(
+            f"/api/v1/ops/tenants/{self.tenant.id}/bill-printing/",
+            {"paid_bill_print": "on_request"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.tenant.refresh_from_db()
+        self.assertEqual(self.tenant.paid_bill_print, "on_request")
 
     def test_mixed_body_refused_whole_nothing_saved(self):
-        self.features(_off("hardware.print"))
-        res = self.patch({"bill_footer": "New footer", "paid_bill_print": "on_request"})
-        self.assert_module_off(res, "hardware.print")
+        self.features(_off("core.staff"))
+        res = self.patch({"bill_footer": "New footer", "waiters_can_bill": False})
+        self.assert_module_off(res, "core.staff")
         self.tenant.refresh_from_db()
         self.assertNotEqual(self.tenant.bill_footer, "New footer")
 
