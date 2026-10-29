@@ -5416,6 +5416,19 @@ a.qr-more__item {
   font-size: 0.82rem;
 }
 
+/* Print again = the same green tile as Print bill (asked 2026-10-29). */
+.tb-paid__print {
+  flex: 0 0 auto;
+  min-width: 9.5rem;
+  min-height: 4rem;
+}
+
+@media (max-width: 600px) {
+  .tb-paid__print {
+    flex-basis: 100%;
+  }
+}
+
 /* ---- Table bill (2026-10-29): more room for the bill ---- */
 /* One line for an open bill; No charge / Customer · GST moved into More. */
 .tb-billbar {

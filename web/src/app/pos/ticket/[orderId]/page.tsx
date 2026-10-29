@@ -2102,12 +2102,14 @@ export default function TicketPage() {
                   {roleCanBill ? (
                     <button
                       type="button"
-                      className="btn btn-secondary"
+                      className="qr-tile qr-tile--print tb-paid__print"
                       disabled={busy}
                       onClick={() => void reprintNow()}
                       aria-keyshortcuts="F4"
                     >
-                      Print again <span className="kbd-hint" aria-hidden="true">F4</span>
+                      <TileIcon name="print" />
+                      <span className="qr-tile__label">Print again</span>
+                      <small>F4</small>
                     </button>
                   ) : null}
                 </div>
