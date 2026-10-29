@@ -12,7 +12,6 @@ import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChar
 import { BillSummary } from "@/components/pos/BillSummary";
 import { BillToolSheet } from "@/components/pos/BillToolSheet";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
-import { ConfirmSheet } from "@/components/pos/ConfirmSheet";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
 import { KotPrintStatus } from "@/components/pos/KotPrintStatus";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
@@ -38,6 +37,7 @@ import { reprintBill } from "@/lib/bills";
 import { refreshLiveFloor } from "@/lib/pos/liveFloor";
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
+import { discardsOnLeave } from "@/lib/pos/leaveBill";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import {
   adjustmentTotals,
@@ -161,11 +161,8 @@ export default function TicketPage() {
   const [qtyCut, setQtyCut] = useState<
     { id: string; name: string; from: number; to: number } | null
   >(null);
-  /** In-app confirm for leaving with an open bill (replaces window.confirm). */
-  /** Leaving with an open bill: part-paid or printed (the guest has it) stays open; else discard. */
-  const [leavePrompt, setLeavePrompt] = useState<null | "paid" | "printed" | "discard">(null);
-  /** The top-bar / strip tap held by the leave prompt, and the flag that lets its replay through. */
-  const leaveClick = useRef<HTMLElement | null>(null);
+  /** A draft bill is being discarded on the way out (taps wait), and its held tap's replay. */
+  const leaving = useRef(false);
   const leaveReplay = useRef(false);
   const [discType, setDiscType] = useState<PricingType>("none");
   const [discValue, setDiscValue] = useState("");
@@ -1500,35 +1497,38 @@ export default function TicketPage() {
   }
 
   /**
-   * Leaving with the bill open (a tab in the top bar, a chip in the bill strip, the name menu's
-   * Account): ask first, as Back did. The tap is held and replayed once the guest's bill is
-   * settled with them — kept open (paid / printed) or discarded.
+   * Leaving with the bill open (Back, a tab in the top bar, a chip in the bill strip, the name
+   * menu's Account) never asks (quick-bill.md § Leaving an open bill). A draft bill
+   * (`discardsOnLeave`) is discarded on the way out, so its items are unbilled again; the tap is
+   * held for that and replayed. Any other open bill stays open and the tap goes straight through.
    */
   function guardLeave(e: React.MouseEvent) {
-    if (leaveReplay.current || !invoiceOpen || !invoice) return;
+    if (leaveReplay.current) return;
     const target = (e.target as HTMLElement).closest<HTMLElement>("a[href], button[data-leaves]");
     if (!target || target.getAttribute("aria-current") === "true" || target.getAttribute("target") === "_blank") return;
+    if (!leaving.current) {
+      if (busy || !invoiceOpen || !invoice || !discardsOnLeave(invoice, unbilledLines.length)) return;
+      void leaveDroppingBill(invoice.id, target);
+    }
     e.preventDefault();
     e.stopPropagation();
-    leaveClick.current = target;
-    setLeavePrompt(
-      Number(invoice.amount_paid ?? 0) > 0 ? "paid" : invoice.pre_bill_printed_at ? "printed" : "discard",
-    );
   }
 
-  async function confirmLeave() {
-    const kind = leavePrompt;
-    if (kind !== "paid" && kind !== "printed") {
-      const discarded = await discardOpenBill();
-      if (!discarded) {
-        setLeavePrompt(null);
-        return;
-      }
+  async function leaveDroppingBill(invoiceId: string, target: HTMLElement) {
+    leaving.current = true;
+    setBusy(true);
+    try {
+      // No keypad here: if the server refuses (printed on another device meanwhile, offline,
+      // paid elsewhere) the bill just stays open, which is fine for walking away.
+      await api(`/billing/invoices/${invoiceId}/discard/`, { method: "POST", body: {} });
+      void refreshLiveFloor(true);
+    } catch {
+      // Kept open — the table shows it and Cash / UPI take it when the guest pays.
+    } finally {
+      leaving.current = false;
+      setBusy(false);
     }
-    setLeavePrompt(null);
-    const target = leaveClick.current;
-    leaveClick.current = null;
-    if (target?.isConnected) {
+    if (target.isConnected) {
       leaveReplay.current = true;
       try {
         target.click();
@@ -2281,35 +2281,6 @@ export default function TicketPage() {
         >
           {voidTarget.name} — remove from ticket (needs a reason).
         </ReasonSheet>
-      ) : null}
-      {leavePrompt ? (
-        <ConfirmSheet
-          title={
-            leavePrompt === "paid"
-              ? "Leave with a part-paid bill?"
-              : leavePrompt === "printed"
-                ? "Leave with a printed bill?"
-                : "Discard the open bill?"
-          }
-          confirmLabel={leavePrompt === "discard" ? "Discard & leave" : "Leave bill open"}
-          cancelLabel="Stay on bill"
-          danger={leavePrompt === "discard"}
-          busy={busy}
-          onConfirm={() => void confirmLeave()}
-          onCancel={() => setLeavePrompt(null)}
-        >
-          {leavePrompt === "paid"
-            ? noTables
-              ? "This bill already has a payment. It stays open — finish it from Unpaid bills."
-              : "This bill already has a payment. It stays open — come back to this table to finish."
-            : leavePrompt === "printed"
-              ? noTables
-                ? "The guest has this bill. It stays open — take the payment from Unpaid bills. To change it, use Discard bill (manager PIN)."
-                : "The guest has this bill. It stays open — come back to this table to take the payment. To change it, use Discard bill (manager PIN)."
-              : noTables
-              ? "Items go back to unbilled so you can change them and bill again."
-              : "Items go back to unbilled so you can change seats or items and bill again."}
-        </ConfirmSheet>
       ) : null}
       {qtyCut ? (
         <ReasonSheet

@@ -1786,3 +1786,11 @@ Owner asked for table turnaround + kitchen time; picked: table time from the fir
 - [DECISION] Admin Menu: a second switch per card (Cooking time, one tap, PATCH `cooking_time`), "Normal minutes" in the item drawer (blank = learn; shows the learned value and order count), **Cook times sheet** drawer (download .xlsx → fill → upload; row errors listed, nothing saved on error).
 - [DECISION] Reports → Service speed (`ServiceSpeedPanel`): tiles (usual, vs previous period, lunch / dinner rush from by_hour, slowest hour, on time %), by-hour bars, length buckets, longest 5, slow dishes vs own normal; "left out" explained when nothing counts (tests paid in < 5 min).
 - [CODE_FACT] Checked live on democafe: Tender coconut normal 1 min → KDS ticket Due at 2 min, Late at 6 min ("Late 5 min"), Ready → normal; paid → report table 7 min, kitchen 7 min, on time 0 %. Test minutes reset afterwards.
+
+## 2026-10-29 — Ticket: leaving a table never asks
+
+Owner saw "Discard the open bill?" when switching from T2 to another table and asked if the bill is lost (it isn't: only the draft invoice goes, the order and its items stay). Asked: no pop-up when switching tables. Contract: quick-bill.md § Leaving an open bill.
+
+- [DECISION] The leave sheet (Leave bill open / Discard & leave) is gone for every exit (Back, tabs, strip chips, Account). `lib/pos/leaveBill.ts` `discardsOnLeave(bill, otherUnbilled)`: a draft bill (open, online, no payment, not printed, no bill discount / service charge / customer details / whole-bill NC, holds every item) is discarded on the way out, so the next Cash / UPI / Print bill makes the same total; any other open bill stays open. Item adjustments live on the order lines, so they survive a discard and don't block it.
+- [DECISION] A seat / picked-items bill while other items wait stays open (the split was on purpose), as does a bill with something typed on it: silently dropping a bill discount or GST customer details would lose work the old sheet at least warned about.
+- [CODE_FACT] The leave discard calls `POST /billing/invoices/<id>/discard/` without `withManagerApproval`: a 403 (printed on another device since the ticket loaded), offline or any other refusal leaves the bill open and the tap still goes through. A `leaving` ref swallows taps while the discard runs, so a double tap can't navigate twice.

@@ -781,9 +781,16 @@ the first slice. Hidden in a shop without tables and with no open takeaway.
 `GET /orders/totals/` while a strip is shown) every 8 s while visible, shared by the bar and the strip and kept across pages; the Floor
 hands over the lists it loads itself. Quick bill no longer polls the open count on its own.
 
-**Leaving an open bill** (ticket): a tab, a strip chip or the name menu's Account asks first, like
-Back did (part-paid / printed / discard), and the tap goes through after the answer. The sheet's
-buttons now read **Leave bill open** / **Discard & leave**.
+**Leaving an open bill** (ticket, 2026-10-29): Back, a tab, a strip chip or the name menu's Account
+**never asks** (the old Leave bill open / Discard & leave sheet is gone). `lib/pos/leaveBill.ts`
+`discardsOnLeave`: a **draft** bill — open, online, no payment, not printed, no bill discount /
+service charge / customer details / whole-bill NC, and holding every item of the ticket — is
+discarded on the way out (`POST /billing/invoices/<id>/discard/`, no keypad; the tap waits for it,
+then goes through). Its items are unbilled again, so the next Cash / UPI / Print bill makes the same
+total; an open bill has no number yet, so there is no gap. Every other open bill (part-paid, printed,
+something typed on it, a seat / picked-items bill while other items wait, offline) stays open and
+the tap goes straight through. A refused discard (printed on another device meanwhile, offline)
+also just leaves the bill open. Discard on purpose stays in **More → Discard bill**.
 
 **Tiles** (Billing photo cards and the ticket's menu): photo left (3.1 rem), name and price right,
 about 30 dishes on a 1366 × 768 screen instead of 12. Prices drop ".00" (`compactPriceText`); a
