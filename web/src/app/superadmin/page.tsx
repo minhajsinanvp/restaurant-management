@@ -5,21 +5,24 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
 import { shopModulesLabel } from "@/lib/admin/planModules";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { opsApi, type OpsEnquiry, type OpsShop } from "@/lib/admin/opsShops";
 
 export default function OpsOverviewPage() {
   const router = useRouter();
   const [shops, setShops] = useState<OpsShop[]>([]);
   const [enquiries, setEnquiries] = useState<OpsEnquiry[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [rows, leads] = await Promise.all([
-        api<OpsShop[]>("/ops/tenants/", opsApi),
-        api<OpsEnquiry[]>("/ops/enquiries/", opsApi),
+        api<OpsShop[]>("/ops/tenants/", { ...opsApi, remember: true }),
+        api<OpsEnquiry[]>("/ops/enquiries/", { ...opsApi, remember: true }),
       ]);
       setShops(rows);
       setEnquiries(leads);
@@ -27,7 +30,10 @@ export default function OpsOverviewPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load overview");
     }
+    setLoaded(true);
   }, []);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     void load();
@@ -58,7 +64,7 @@ export default function OpsOverviewPage() {
               </span>
             </div>
             <div className="admin-entity-card-body">
-              <strong className="admin-entity-card-title">{shops.length}</strong>
+              <strong className="admin-entity-card-title">{loaded ? shops.length : "—"}</strong>
               <span className="admin-entity-card-subtitle">Shops</span>
             </div>
           </article>
@@ -69,7 +75,7 @@ export default function OpsOverviewPage() {
               </span>
             </div>
             <div className="admin-entity-card-body">
-              <strong className="admin-entity-card-title">{newLeads}</strong>
+              <strong className="admin-entity-card-title">{loaded ? newLeads : "—"}</strong>
               <span className="admin-entity-card-subtitle">New enquiries</span>
             </div>
           </article>
@@ -80,7 +86,7 @@ export default function OpsOverviewPage() {
               </span>
             </div>
             <div className="admin-entity-card-body">
-              <strong className="admin-entity-card-title">{trialSoon}</strong>
+              <strong className="admin-entity-card-title">{loaded ? trialSoon : "—"}</strong>
               <span className="admin-entity-card-subtitle">Trials ≤ 3 days</span>
             </div>
           </article>
@@ -129,7 +135,9 @@ export default function OpsOverviewPage() {
           <h2>Recent shops</h2>
           <p className="muted">Open a shop to manage modules, trial, and access.</p>
         </div>
-        {shops.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : shops.length === 0 ? (
           <AdminEmptyState
             icon="restaurant"
             title="No shops yet"

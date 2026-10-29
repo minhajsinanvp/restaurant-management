@@ -7,7 +7,9 @@ import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { formatDateTime } from "@/lib/datetime";
 import { opsApi, opsPrinterLine, type OpsShop } from "@/lib/admin/opsShops";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
@@ -18,6 +20,7 @@ export default function SuperadminPrinterPage() {
   const router = useRouter();
   const { confirm, dialog } = useConfirmDialog();
   const [shops, setShops] = useState<OpsShop[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
@@ -26,13 +29,16 @@ export default function SuperadminPrinterPage() {
 
   const load = useCallback(async () => {
     try {
-      const rows = await api<OpsShop[]>("/ops/tenants/", opsApi);
+      const rows = await api<OpsShop[]>("/ops/tenants/", { ...opsApi, remember: true });
       setShops(rows);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load shops");
     }
+    setLoaded(true);
   }, []);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     void load();
@@ -113,7 +119,9 @@ export default function SuperadminPrinterPage() {
         </div>
         {error ? <div className="error">{error}</div> : null}
 
-        {shops.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : shops.length === 0 ? (
           <AdminEmptyState
             icon="power"
             title="No shops yet"

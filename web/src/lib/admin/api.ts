@@ -10,6 +10,7 @@ import {
 import { filenameFromContentDisposition } from "../download";
 import { tenantSlugFromHost } from "../tenantHost";
 import { clearOpsSession, getOpsSession } from "./ops-session";
+import { forgetRememberedGets, rememberedRead } from "./rememberedGets";
 import { clearSession, getSession } from "./session";
 
 export type Envelope<T> = {
@@ -30,6 +31,11 @@ type RequestOpts = {
   /** Extra request headers (e.g. `X-Manager-Approval`, see lib/managerApproval.ts). */
   headers?: Record<string, string>;
   sessionKind?: "admin" | "ops";
+  /**
+   * GET only: show the last answer at once and refresh it quietly (lib/admin/rememberedGets.ts).
+   * Not for money lists (bills, payments, day close, reports).
+   */
+  remember?: boolean;
 };
 
 type UploadOpts = Omit<RequestOpts, "body"> & {
@@ -93,11 +99,38 @@ async function requestEnvelope<T>(
     Accept: "application/json",
     "Content-Type": "application/json",
   });
+  const method = (opts.method || "GET").toUpperCase();
+  const send = () => sendEnvelope<T>(path, method, opts.body, kind, headers, authSent);
 
+  if (method !== "GET") {
+    // A write changes what lists show: forget them, also once it's done (a quiet refresh may
+    // have read the old rows meanwhile).
+    forgetRememberedGets();
+    try {
+      return await send();
+    } finally {
+      forgetRememberedGets();
+    }
+  }
+  if (opts.remember) {
+    // Per sign-in, shop and branch (the headers carry all three).
+    return rememberedRead(`${kind} ${JSON.stringify(headers)} ${path}`, send);
+  }
+  return send();
+}
+
+async function sendEnvelope<T>(
+  path: string,
+  method: string,
+  body: unknown,
+  kind: "admin" | "ops",
+  headers: Record<string, string>,
+  authSent: boolean,
+): Promise<Envelope<T>> {
   const res = await fetch(`${API_BASE}${path}`, {
-    method: opts.method || "GET",
+    method,
     headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   }).catch(() => {
     throw networkError();
   });
@@ -132,6 +165,7 @@ export async function apiUpload<T>(
     { ...opts, headers: undefined },
     { Accept: "application/json" },
   );
+  forgetRememberedGets();
 
   const res = await fetch(`${API_BASE}${path}`, {
     method: opts.method || "POST",
@@ -158,6 +192,7 @@ export async function apiUpload<T>(
     );
     throw apiErrorFromResponse(res.status, res.statusText, payload, authSent);
   }
+  forgetRememberedGets();
   return payload.data;
 }
 

@@ -7,7 +7,9 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
@@ -89,6 +91,7 @@ export default function ReceivePage() {
   const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
   const [openPos, setOpenPos] = useState<OpenPo[]>([]);
   const [rows, setRows] = useState<ReceiveRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,10 +110,10 @@ export default function ReceivePage() {
   const load = useCallback(async () => {
     try {
       const [stock, vendorList, pos, receives] = await Promise.all([
-        api<StockItem[]>("/inventory/items/"),
-        api<SupplierOpt[]>("/inventory/suppliers/?active=1"),
-        api<OpenPo[]>("/inventory/purchase-orders/?status=ordered,partial&limit=50"),
-        api<ReceiveRow[]>("/inventory/receives/?limit=50"),
+        api<StockItem[]>("/inventory/items/", { remember: true }),
+        api<SupplierOpt[]>("/inventory/suppliers/?active=1", { remember: true }),
+        api<OpenPo[]>("/inventory/purchase-orders/?status=ordered,partial&limit=50", { remember: true }),
+        api<ReceiveRow[]>("/inventory/receives/?limit=50", { remember: true }),
       ]);
       setItems(stock);
       setSuppliers(vendorList);
@@ -130,7 +133,10 @@ export default function ReceivePage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -505,7 +511,9 @@ export default function ReceivePage() {
               onClick={openAdd}
             />
         </div>
-        {rows.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="receive"
             title="No receives yet"

@@ -1,5 +1,7 @@
 import { parseStoredJson } from "@/lib/apiCore";
 
+import { forgetRememberedGets } from "./rememberedGets";
+
 export type OpsUser = {
   id: string;
   username?: string;
@@ -34,6 +36,7 @@ export function setOpsSession(token: string, user: OpsUser) {
 }
 
 export function clearOpsSession() {
+  forgetRememberedGets();
   localStorage.removeItem(KEYS.token);
   localStorage.removeItem(KEYS.user);
 }

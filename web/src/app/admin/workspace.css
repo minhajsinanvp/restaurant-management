@@ -491,6 +491,33 @@
   .admin-page-loading-bar { animation: none; }
 }
 
+/* AdminListSkeleton: grey rows in a list's place while its first answer loads. */
+.admin-list-skeleton { display: grid; gap: .6rem; padding: .25rem 0; }
+.admin-list-skeleton-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.admin-list-skeleton-row {
+  display: block;
+  height: 2.75rem;
+  border-radius: 10px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--ink) 5%, transparent) 25%,
+    color-mix(in srgb, var(--ink) 10%, transparent) 50%,
+    color-mix(in srgb, var(--ink) 5%, transparent) 75%);
+  background-size: 200% 100%;
+  animation: admin-page-loading 1.2s ease-in-out infinite;
+}
+.admin-list-skeleton-row:nth-child(3n + 1) { width: 92%; }
+.admin-list-skeleton-row:last-child { width: 64%; }
+@media (prefers-reduced-motion: reduce) {
+  .admin-list-skeleton-row { animation: none; }
+}
+
 .admin-shell .admin-workbench .panel {
   min-width: 0;
   border: 0;

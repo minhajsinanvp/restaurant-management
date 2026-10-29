@@ -7,7 +7,9 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { getSession } from "@/lib/admin/session";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -62,6 +64,7 @@ export default function TransferPage() {
   const [toId, setToId] = useState("");
   const [sourceItems, setSourceItems] = useState<StockItem[]>([]);
   const [rows, setRows] = useState<TransferRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,7 +74,9 @@ export default function TransferPage() {
   const [lines, setLines] = useState<LineDraft[]>([newLine()]);
 
   const loadTransfers = useCallback(async () => {
-    const list = await api<TransferRow[]>("/inventory/transfers/?scope=all&limit=50");
+    const list = await api<TransferRow[]>("/inventory/transfers/?scope=all&limit=50", {
+      remember: true,
+    });
     setRows(list);
   }, []);
 
@@ -99,7 +104,7 @@ export default function TransferPage() {
 
   const bootstrap = useCallback(async () => {
     try {
-      const list = await api<BranchOpt[]>("/branches/");
+      const list = await api<BranchOpt[]>("/branches/", { remember: true });
       setBranches(list);
       const saved = getSession().branchId;
       const from =
@@ -121,7 +126,21 @@ export default function TransferPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [loadSourceStock, loadTransfers, router]);
+
+  // A quiet refresh brought different lists: show them, keeping the form as it is (bootstrap
+  // would reset From / To; the From branch's stock is never remembered, so it stays live).
+  const refresh = useCallback(async () => {
+    try {
+      setBranches(await api<BranchOpt[]>("/branches/", { remember: true }));
+      await loadTransfers();
+    } catch {
+      /* keep what is shown; the next load shows any error */
+    }
+  }, [loadTransfers]);
+
+  useRememberedRefresh(refresh);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -229,7 +248,7 @@ export default function TransferPage() {
       {error ? <div className="error">{error}</div> : null}
       {note ? <p className="muted">{note}</p> : null}
 
-      {branches.length < 2 ? (
+      {loaded && branches.length < 2 ? (
         <section className="panel" style={{ marginTop: "1rem" }}>
           <p className="muted">
             Only one branch — create another under Branches (plan feature{" "}
@@ -391,7 +410,9 @@ export default function TransferPage() {
             />
           ) : null}
         </div>
-        {rows.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="transfer"
             title="No transfers yet"

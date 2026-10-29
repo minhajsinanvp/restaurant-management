@@ -7,7 +7,9 @@ import { DatePicker } from "@/components/DateRangePicker";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, apiEnvelope, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime, todayYmd } from "@/lib/datetime";
@@ -48,6 +50,7 @@ export default function WastePage() {
   const session = useAdminSession();
   const [items, setItems] = useState<StockItem[]>([]);
   const [rows, setRows] = useState<WasteEntry[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [meta, setMeta] = useState<WasteMeta>({});
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -72,8 +75,8 @@ export default function WastePage() {
       if (filterCat) qs.set("category", filterCat);
 
       const [stock, waste] = await Promise.all([
-        api<StockItem[]>("/inventory/items/"),
-        apiEnvelope<WasteEntry[]>(`/inventory/waste/?${qs}`),
+        api<StockItem[]>("/inventory/items/", { remember: true }),
+        apiEnvelope<WasteEntry[]>(`/inventory/waste/?${qs}`, { remember: true }),
       ]);
 
       setItems(stock);
@@ -93,7 +96,10 @@ export default function WastePage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [day, filterCat, router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -200,7 +206,9 @@ export default function WastePage() {
             </p>
           ) : null}
 
-          {rows.length === 0 ? (
+          {!loaded ? (
+            <AdminListSkeleton />
+          ) : rows.length === 0 ? (
             <AdminEmptyState
               icon="trash"
               title="No waste logged"

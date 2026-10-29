@@ -5,24 +5,30 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
 import { shopModulesLabel } from "@/lib/admin/planModules";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { opsApi, shopHost, type OpsShop } from "@/lib/admin/opsShops";
 
 export default function OpsShopsPage() {
   const router = useRouter();
   const [shops, setShops] = useState<OpsShop[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const rows = await api<OpsShop[]>("/ops/tenants/", opsApi);
+      const rows = await api<OpsShop[]>("/ops/tenants/", { ...opsApi, remember: true });
       setShops(rows);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load shops");
     }
+    setLoaded(true);
   }, []);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     void load();
@@ -33,7 +39,7 @@ export default function OpsShopsPage() {
       <section className="panel">
         <div className="admin-panel-head">
           <h2>Shop directory</h2>
-          {shops.length > 0 ? (
+          {!loaded || shops.length > 0 ? (
             <AdminAction
               type="button"
               className="btn btn-primary"
@@ -48,7 +54,9 @@ export default function OpsShopsPage() {
           </p>
         </div>
         {error ? <div className="error">{error}</div> : null}
-        {shops.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : shops.length === 0 ? (
           <AdminEmptyState
             icon="restaurant"
             title="No shops yet"

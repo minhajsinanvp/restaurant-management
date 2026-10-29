@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
@@ -36,6 +38,7 @@ export default function InventoryPage() {
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [recipes, setRecipes] = useState<RecipeComponent[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,11 +71,11 @@ export default function InventoryPage() {
       if (histKind) moveQs.set("kind", histKind);
 
       const [stock, lowStock, menuItems, comps, moves] = await Promise.all([
-        api<StockItem[]>("/inventory/items/"),
-        api<StockItem[]>("/inventory/low-stock/"),
-        api<MenuItem[]>("/catalog/items/"),
-        api<RecipeComponent[]>("/inventory/recipe-components/"),
-        api<StockMovement[]>(`/inventory/movements/?${moveQs}`),
+        api<StockItem[]>("/inventory/items/", { remember: true }),
+        api<StockItem[]>("/inventory/low-stock/", { remember: true }),
+        api<MenuItem[]>("/catalog/items/", { remember: true }),
+        api<RecipeComponent[]>("/inventory/recipe-components/", { remember: true }),
+        api<StockMovement[]>(`/inventory/movements/?${moveQs}`, { remember: true }),
       ]);
       setItems(stock);
       setLow(lowStock);
@@ -90,7 +93,10 @@ export default function InventoryPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [histItem, histKind, router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -342,7 +348,9 @@ export default function InventoryPage() {
                   />
                 ) : null}
               </div>
-              {items.length === 0 ? (
+              {!loaded ? (
+                <AdminListSkeleton />
+              ) : items.length === 0 ? (
                 <AdminEmptyState
                   icon="inventory"
                   title="No stock items yet"
@@ -556,11 +564,15 @@ export default function InventoryPage() {
                     {movements.length === 0 ? (
                       <tr>
                         <td colSpan={6}>
-                          <AdminEmptyState
-                            icon="inventory"
-                            title="No movements yet"
-                            description="Adjust or receive stock to create ledger rows."
-                          />
+                          {!loaded ? (
+                            <AdminListSkeleton />
+                          ) : (
+                            <AdminEmptyState
+                              icon="inventory"
+                              title="No movements yet"
+                              description="Adjust or receive stock to create ledger rows."
+                            />
+                          )}
                         </td>
                       </tr>
                     ) : null}
@@ -589,7 +601,9 @@ export default function InventoryPage() {
                   />
                 ) : null}
               </div>
-              {recipes.length === 0 ? (
+              {!loaded ? (
+                <AdminListSkeleton />
+              ) : recipes.length === 0 ? (
                 <AdminEmptyState
                   icon="link"
                   title="No recipe links"

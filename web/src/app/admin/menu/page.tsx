@@ -7,12 +7,14 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { AdminThumb } from "@/components/admin/AdminThumb";
 import { ItemModifierGroupsField } from "@/components/admin/ItemModifierGroupsField";
 import { KitchenNotesPanel } from "@/components/admin/KitchenNotesPanel";
 import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { setItemsAvailability, type AvailabilityScope } from "@/lib/admin/itemAvailability";
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import { menuItemSaveBody } from "@/lib/admin/menuItemBody";
@@ -106,6 +108,7 @@ export default function MenuPage() {
   const stockOn = shop.has("inventory.stock");
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [taxProfiles, setTaxProfiles] = useState<TaxProfile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -199,9 +202,9 @@ export default function MenuPage() {
   const load = useCallback(async () => {
     try {
       const [cats, menu, taxes] = await Promise.all([
-        api<Category[]>("/catalog/categories/"),
-        api<MenuItem[]>("/catalog/items/"),
-        api<TaxProfile[]>("/tax-profiles/"),
+        api<Category[]>("/catalog/categories/", { remember: true }),
+        api<MenuItem[]>("/catalog/items/", { remember: true }),
+        api<TaxProfile[]>("/tax-profiles/", { remember: true }),
       ]);
       setCategories(cats);
       setItems(menu);
@@ -216,7 +219,10 @@ export default function MenuPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -706,7 +712,9 @@ export default function MenuPage() {
               />
             ) : null}
           </div>
-          {categories.length === 0 ? (
+          {!loaded ? (
+            <AdminListSkeleton />
+          ) : categories.length === 0 ? (
             <AdminEmptyState
               icon="menu"
               title="No categories yet"
@@ -777,7 +785,9 @@ export default function MenuPage() {
               />
             ) : null}
           </div>
-          {items.length === 0 ? (
+          {!loaded ? (
+            <AdminListSkeleton rows={6} />
+          ) : items.length === 0 ? (
             <AdminEmptyState
               icon="menu"
               title="No menu items yet"

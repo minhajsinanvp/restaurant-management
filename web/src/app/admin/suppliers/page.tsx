@@ -7,7 +7,9 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
@@ -40,6 +42,7 @@ export default function SuppliersPage() {
   const session = useAdminSession();
   const { confirm, dialog } = useConfirmDialog();
   const [rows, setRows] = useState<Supplier[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -51,7 +54,7 @@ export default function SuppliersPage() {
   const load = useCallback(async () => {
     try {
       const qs = showInactive ? "?active=all" : "?active=1";
-      const data = await api<Supplier[]>(`/inventory/suppliers/${qs}`);
+      const data = await api<Supplier[]>(`/inventory/suppliers/${qs}`, { remember: true });
       setRows(data);
       setError(null);
     } catch (err) {
@@ -61,7 +64,10 @@ export default function SuppliersPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router, showInactive]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -216,7 +222,9 @@ export default function SuppliersPage() {
               ) : null}
             </div>
           </div>
-          {rows.length === 0 ? (
+          {!loaded ? (
+            <AdminListSkeleton />
+          ) : rows.length === 0 ? (
             <AdminEmptyState
               icon="receive"
               title="No suppliers yet"

@@ -8,8 +8,10 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime, formatTime, todayYmd } from "@/lib/datetime";
 import type { TableRow } from "@/lib/admin/types";
@@ -51,6 +53,7 @@ export default function ReservationsPage() {
   const session = useAdminSession();
   const [tables, setTables] = useState<TableRow[]>([]);
   const [rows, setRows] = useState<Reservation[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,9 +90,10 @@ export default function ReservationsPage() {
   const load = useCallback(async () => {
     try {
       const [tbl, res] = await Promise.all([
-        api<TableRow[]>("/tables/"),
+        api<TableRow[]>("/tables/", { remember: true }),
         api<Reservation[]>(
           `/tables/reservations/?from=${day}&to=${day}`,
+          { remember: true },
         ),
       ]);
       setTables(tbl);
@@ -102,7 +106,10 @@ export default function ReservationsPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [day, router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -215,7 +222,9 @@ export default function ReservationsPage() {
             ]}
           />
 
-          {listTab === "booked" ? (
+          {!loaded ? (
+            <AdminListSkeleton />
+          ) : listTab === "booked" ? (
             booked.length === 0 ? (
               <AdminEmptyState
                 icon="calendar"

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { AttendanceDayView } from "@/components/admin/attendance/AttendanceDayView";
 import { AttendanceSummaryView } from "@/components/admin/attendance/AttendanceSummaryView";
@@ -58,6 +59,7 @@ export default function ShiftsPage() {
   const [tab, setTab] = useState<ShiftsTab>("today");
   const [openRows, setOpenRows] = useState<StaffShift[]>([]);
   const [recent, setRecent] = useState<StaffShift[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -77,6 +79,7 @@ export default function ShiftsPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router]);
 
   useEffect(() => {
@@ -116,7 +119,7 @@ export default function ShiftsPage() {
         {tab === "report" ? (
           <AttendanceReport enabled={session.ready && !!session.token} />
         ) : (
-          <TodayShifts openRows={openRows} recent={recent} error={error} />
+          <TodayShifts openRows={openRows} recent={recent} error={error} loaded={loaded} />
         )}
       </div>
     </>
@@ -160,10 +163,13 @@ function TodayShifts({
   openRows,
   recent,
   error,
+  loaded,
 }: {
   openRows: StaffShift[];
   recent: StaffShift[];
   error: string | null;
+  /** False until the first answer: the lists show grey rows, not "Nobody on duty". */
+  loaded: boolean;
 }) {
   return (
     <>
@@ -171,8 +177,10 @@ function TodayShifts({
       {error ? <div className="error">{error}</div> : null}
 
       <section className="panel" style={{ marginTop: "1rem" }}>
-        <h2>On duty ({openRows.length})</h2>
-        {openRows.length === 0 ? (
+        <h2>On duty{loaded ? ` (${openRows.length})` : ""}</h2>
+        {!loaded ? (
+          <AdminListSkeleton rows={2} />
+        ) : openRows.length === 0 ? (
           <AdminEmptyState
             icon="team"
             title="Nobody on duty"
@@ -199,7 +207,9 @@ function TodayShifts({
 
       <section className="panel" style={{ marginTop: "1rem" }}>
         <h2>Closed today</h2>
-        {recent.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton rows={3} />
+        ) : recent.length === 0 ? (
           <AdminEmptyState
             icon="check"
             title="No closed shifts today"

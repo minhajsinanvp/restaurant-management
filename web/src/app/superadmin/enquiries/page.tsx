@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { formatDateTime } from "@/lib/datetime";
 import {
   ENQUIRY_STATUSES,
@@ -17,18 +19,22 @@ import {
 export default function OpsEnquiriesPage() {
   const router = useRouter();
   const [enquiries, setEnquiries] = useState<OpsEnquiry[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const leads = await api<OpsEnquiry[]>("/ops/enquiries/", opsApi);
+      const leads = await api<OpsEnquiry[]>("/ops/enquiries/", { ...opsApi, remember: true });
       setEnquiries(leads);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load enquiries");
     }
+    setLoaded(true);
   }, []);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     void load();
@@ -67,7 +73,9 @@ export default function OpsEnquiriesPage() {
           </p>
         </div>
         {error ? <div className="error">{error}</div> : null}
-        {enquiries.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : enquiries.length === 0 ? (
           <AdminEmptyState
             icon="mail"
             title="No enquiries yet"

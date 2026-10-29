@@ -7,7 +7,9 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { getSession, setBranchId } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import {
@@ -38,6 +40,7 @@ export default function BranchesPage() {
   const router = useRouter();
   const session = useAdminSession();
   const [rows, setRows] = useState<Branch[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -53,7 +56,7 @@ export default function BranchesPage() {
 
   const load = useCallback(async () => {
     try {
-      const list = await api<Branch[]>("/branches/?all=1");
+      const list = await api<Branch[]>("/branches/?all=1", { remember: true });
       setRows(list);
       const active = list.filter((b) => b.is_active);
       const current = getSession().branchId;
@@ -78,7 +81,10 @@ export default function BranchesPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -252,7 +258,9 @@ export default function BranchesPage() {
               />
             ) : null}
           </div>
-          {rows.length === 0 ? (
+          {!loaded ? (
+            <AdminListSkeleton />
+          ) : rows.length === 0 ? (
             <AdminEmptyState
               icon="link"
               title="No branches yet"

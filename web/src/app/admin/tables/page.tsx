@@ -7,7 +7,9 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import type { TableRow } from "@/lib/admin/types";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
@@ -17,6 +19,7 @@ export default function TablesPage() {
   const session = useAdminSession();
   const { confirm, dialog } = useConfirmDialog();
   const [rows, setRows] = useState<TableRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -27,7 +30,7 @@ export default function TablesPage() {
 
   const load = useCallback(async () => {
     try {
-      const data = await api<TableRow[]>("/tables/");
+      const data = await api<TableRow[]>("/tables/", { remember: true });
       setRows(data);
       setError(null);
     } catch (err) {
@@ -37,7 +40,10 @@ export default function TablesPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -156,7 +162,9 @@ export default function TablesPage() {
           <p className="muted">Floor seats for POS. Blocked tables cannot open tickets.</p>
         </div>
         {error ? <div className="error">{error}</div> : null}
-        {rows.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="restaurant"
             title="No tables yet"

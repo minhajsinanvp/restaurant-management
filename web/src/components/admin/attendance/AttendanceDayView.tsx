@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { DatePicker } from "@/components/DateRangePicker";
 import { ApiError } from "@/lib/admin/api";
 import {
@@ -196,9 +197,13 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
         ) : null}
 
         {!report ? (
-          <p className="muted" role="status">
-            {error ? "Could not load attendance." : "Loading attendance…"}
-          </p>
+          error ? (
+            <p className="muted" role="status">
+              Could not load attendance.
+            </p>
+          ) : (
+            <AdminListSkeleton label="Loading attendance…" />
+          )
         ) : shown.length === 0 ? (
           <AdminEmptyState
             icon="team"

@@ -8,8 +8,10 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { api, ApiError } from "@/lib/admin/api";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import type { StockItem } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
@@ -95,6 +97,7 @@ export default function PurchaseOrdersPage() {
   const [items, setItems] = useState<StockItem[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
   const [rows, setRows] = useState<PurchaseOrder[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -124,9 +127,9 @@ export default function PurchaseOrdersPage() {
       const qs = new URLSearchParams({ limit: "50" });
       if (statusFilter) qs.set("status", statusFilter);
       const [stock, vendorList, pos] = await Promise.all([
-        api<StockItem[]>("/inventory/items/"),
-        api<SupplierOpt[]>("/inventory/suppliers/?active=1"),
-        api<PurchaseOrder[]>(`/inventory/purchase-orders/?${qs}`),
+        api<StockItem[]>("/inventory/items/", { remember: true }),
+        api<SupplierOpt[]>("/inventory/suppliers/?active=1", { remember: true }),
+        api<PurchaseOrder[]>(`/inventory/purchase-orders/?${qs}`, { remember: true }),
       ]);
       setItems(stock);
       setSuppliers(vendorList);
@@ -146,7 +149,10 @@ export default function PurchaseOrdersPage() {
       }
       setError(err instanceof ApiError ? err.message : "Load failed");
     }
+    setLoaded(true);
   }, [router, statusFilter]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (!session.ready) return;
@@ -495,7 +501,9 @@ export default function PurchaseOrdersPage() {
             { id: "cancelled", label: "Cancelled" },
           ]}
         />
-        {rows.length === 0 ? (
+        {!loaded ? (
+          <AdminListSkeleton />
+        ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="calendar"
             title="No purchase orders yet"

@@ -12,6 +12,7 @@ import { clearSession, getSession as getAdminSession } from "@/lib/admin/session
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
+import { usePrefetchNavPages } from "@/lib/admin/usePrefetchNavPages";
 import { APP_MODULE, featuresForAdminPath, filterAdminNavGroups } from "@/lib/planGates";
 import { useSetupFinished, withoutSetupLink } from "@/lib/admin/setupNav";
 import { openPosFromAdmin } from "@/lib/surfaceHandoff";
@@ -314,6 +315,11 @@ export function AdminShell({
   // once the session + features are ready — restore then too.
   const navMounted =
     sessionReady && !!sessionToken && (isOps || tenantFeatures.ready);
+  // Every sidebar page's code ahead of the first click (page code only, no API reads).
+  usePrefetchNavPages(
+    navGroups.flatMap((g) => g.links.map((l) => l.href)),
+    navMounted,
+  );
 
   useLayoutEffect(() => {
     const nav = navRef.current;

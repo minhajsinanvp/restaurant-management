@@ -1,5 +1,7 @@
 import { parseStoredJson } from "@/lib/apiCore";
 
+import { forgetRememberedGets } from "./rememberedGets";
+
 export type AdminUser = {
   id: string;
   username?: string;
@@ -50,6 +52,7 @@ export function setBranchId(branchId: string | null) {
 }
 
 export function clearSession() {
+  forgetRememberedGets();
   localStorage.removeItem(KEYS.slug);
   localStorage.removeItem(KEYS.token);
   localStorage.removeItem(KEYS.user);

@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
 import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
+import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import {
@@ -64,10 +66,10 @@ export default function PrinterPage() {
   const load = useCallback(async () => {
     try {
       const [agentRows, failedRows, printedRows, prefs] = await Promise.all([
-        api<PrintAgent[]>("/print-jobs/agents/"),
-        api<PrintJobRow[]>("/print-jobs/?status=failed&limit=50"),
-        api<PrintJobRow[]>("/print-jobs/?status=printed&limit=50"),
-        api<PrintSettings>("/print-jobs/settings/"),
+        api<PrintAgent[]>("/print-jobs/agents/", { remember: true }),
+        api<PrintJobRow[]>("/print-jobs/?status=failed&limit=50", { remember: true }),
+        api<PrintJobRow[]>("/print-jobs/?status=printed&limit=50", { remember: true }),
+        api<PrintSettings>("/print-jobs/settings/", { remember: true }),
       ]);
       setAgents(agentRows);
       setFailed(failedRows);
@@ -82,6 +84,8 @@ export default function PrinterPage() {
       setError(errorText(err, "Could not load the printers"));
     }
   }, [router]);
+
+  useRememberedRefresh(load);
 
   useEffect(() => {
     if (session.ready && !session.token) router.replace("/admin/login");
@@ -168,7 +172,11 @@ export default function PrinterPage() {
           </p>
         ))}
         {!agents ? (
-          <p className="muted">{error ? "Could not load the printers." : "Loading…"}</p>
+          error ? (
+            <p className="muted">Could not load the printers.</p>
+          ) : (
+            <AdminListSkeleton rows={2} />
+          )
         ) : agents.length === 0 ? (
           <AdminEmptyState
             icon="power"
@@ -269,7 +277,7 @@ export default function PrinterPage() {
         ) : null}
 
         {!failed ? (
-          <p className="muted">{error ? "Could not load the slips." : "Loading…"}</p>
+          error ? <p className="muted">Could not load the slips.</p> : <AdminListSkeleton />
         ) : rows.length === 0 ? (
           <AdminEmptyState
             icon={tab === "failed" ? "check" : "download"}

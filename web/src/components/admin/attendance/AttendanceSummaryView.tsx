@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
+import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { DateRangePicker } from "@/components/DateRangePicker";
 import { ApiError } from "@/lib/admin/api";
 import {
@@ -225,9 +226,13 @@ export function AttendanceSummaryView({ enabled, idPrefix = "att-sum" }: { enabl
         ) : null}
 
         {problem ? null : !report ? (
-          <p className="muted" role="status">
-            {error ? "Could not load the summary." : "Loading the summary…"}
-          </p>
+          error ? (
+            <p className="muted" role="status">
+              Could not load the summary.
+            </p>
+          ) : (
+            <AdminListSkeleton label="Loading the summary…" />
+          )
         ) : rows.length === 0 ? (
           <AdminEmptyState
             icon="team"
