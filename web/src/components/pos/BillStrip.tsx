@@ -51,8 +51,9 @@ export function BillStrip({
   const now = live?.at ?? 0;
   const amounts = stripAmounts(live?.totals);
   const printed = stripPrinted(live?.totals);
-  const takeaways = live ? stripTakeaways(live.orders, now, amounts, printed) : [];
-  const tableChips = live?.floor && tables ? stripTables(live.floor, live.orders, now, amounts, printed) : [];
+  const takeaways = live ? stripTakeaways(live.orders, now, amounts, printed, active) : [];
+  const tableChips =
+    live?.floor && tables ? stripTables(live.floor, live.orders, now, amounts, printed, active) : [];
 
   // Keep the chip of the bill on the right in view (sideways only: never scroll the page).
   useEffect(() => {

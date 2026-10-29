@@ -30,6 +30,14 @@ def with_order_relations(qs, *, lines=None):
     )
 
 
+def with_items(qs):
+    """Only orders with at least one item (a non-void line). An order with nothing on it is
+    not an open order: not on Open orders, the day close or the dashboard (quick-bill.md
+    § Leaving an empty bill; the ticket removes it on the way out)."""
+    live = OrderLine.objects.filter(order_id=OuterRef("pk")).exclude(status=OrderLine.Status.VOID)
+    return qs.filter(Exists(live))
+
+
 #: ``GET /orders/open/`` returns at most this many orders (quick-bill.md § Open orders screen).
 OPEN_ORDERS_CAP = 100
 
@@ -39,7 +47,7 @@ def open_orders_without_bill(tenant: Tenant, *, branch: Branch | None = None) ->
     bill yet**: status active (not billed / cancelled / merged), no ``Order.invoice`` and no
     non-void line on a bill — the rule of web ``lib/pos/openTickets.ts``
     ``openTicketsWithoutBill`` (a printed bill waiting for payment is in Unpaid bills, a
-    split-billed order is part billed). Newest first, at most ``OPEN_ORDERS_CAP``.
+    split-billed order is part billed) and at least one item (``with_items``). Newest first, at most ``OPEN_ORDERS_CAP``.
 
     Loaded for ``OrderSerializer`` and the bill preview (lines with menu item, tax profile and
     variant; the order's branch) in a fixed number of queries (quick-bill.md § Open orders
@@ -56,6 +64,7 @@ def open_orders_without_bill(tenant: Tenant, *, branch: Branch | None = None) ->
         .filter(status__in=ACTIVE_ORDER_STATUSES, invoice__isnull=True)
         .filter(~Exists(billed_line))
     )
+    qs = with_items(qs)
     return list(scope_to_branch(qs, branch).order_by("-created_at")[:OPEN_ORDERS_CAP])
 
 

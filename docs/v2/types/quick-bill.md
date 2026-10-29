@@ -807,6 +807,35 @@ the tap goes straight through, and so does a bill whose pre-bill slip is still *
 refused discard (printed on another device meanwhile, a slip on its way, offline) also just
 leaves the bill open. Discard on purpose stays in **More → Discard bill**.
 
+**Leaving an empty bill** (ticket, 2026-10-29): a ticket with **no items** — opened from
++ Takeaway (a role that can't bill) or a free table and left with nothing added, or every item
+removed — is not kept as an open order. `lib/pos/leaveBill.ts` `dropsOnLeave` (still active, no
+bill on the order or its lines, no non-void line), online, with nothing for it still queued
+offline: the tap waits for `POST /api/v1/orders/<id>/drop-empty/` (no body, `orders.write`,
+`Idempotency-Key` optional; `orders/empty_orders.py`), then goes through.
+
+- **Never used** — status still `open`, no line ever sent (`sent_at`), no print job for the order,
+  no tables joined, nothing merged into it: the order and its (void) lines are **removed**, not
+  cancelled, so staff sales and the day close count no cancel. The table is free again
+  (`release_table_if_idle`). Its token goes back on the roll when it is still the newest of today's
+  business date (takeaway-tokens.md § Given back). Audit `order.drop_empty` `{number, table_label,
+  token_number, token_returned, removed_lines}`.
+- **Used** — something reached the kitchen or a printer, then every item was voided: a real cancel
+  (`cancel_order`, reason "No items left", audit `order.cancel`). No keypad: each void already
+  had its own approval and CANCEL KOT. The token is not given back.
+- `200 { result: "removed" | "cancelled", token_returned }`; `404 not_found` (other shop too);
+  `409 not_empty` (a dish was added meanwhile, e.g. on another device; the order row is locked, so
+  a concurrent add waits and then fails, or this call sees it), `409 order_closed`, `409 has_bill`.
+  Any refusal, an error or offline just leaves the ticket open.
+
+**Empty orders never show** (safety net for a closed browser, a power cut, or old ones): a
+takeaway with no items is left out of the strip (unless it is the bill on the right) and the
+Floor's takeaway list (`floorView.splitActiveOrders`); a table whose order has no items looks free
+on the strip, but a tap opens that order (no second one). `openTickets.orderHasItems` keeps them
+out of the **Open orders N** count and its late count; the server's `orders.selectors.with_items`
+keeps them out of `GET /orders/open/`, the day close's `open_orders_count` and the day report's
+`open_orders`.
+
 **Tiles** (Billing photo cards and the ticket's menu): photo left (3.1 rem), name and price right,
 about 30 dishes on a 1366 × 768 screen instead of 12. Prices drop ".00" (`compactPriceText`); a
 range already says "sizes", so only **OPTIONS** is tagged (it wraps under the price when narrow).

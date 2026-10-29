@@ -13,6 +13,7 @@ urlpatterns = [
     path("<uuid:order_id>/lines/", views.add_line, name="orders-add-line"),
     path("<uuid:order_id>/send-kitchen/", views.send_kitchen, name="orders-send-kitchen"),
     path("<uuid:order_id>/cancel/", views.cancel, name="orders-cancel"),
+    path("<uuid:order_id>/drop-empty/", views.drop_empty, name="orders-drop-empty"),
     path("<uuid:order_id>/bill/", views.bill_order, name="orders-bill"),
     path("<uuid:order_id>/move-table/", views.move_table, name="orders-move-table"),
     path("<uuid:order_id>/merge/", views.merge, name="orders-merge"),

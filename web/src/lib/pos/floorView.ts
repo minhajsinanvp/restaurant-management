@@ -11,6 +11,7 @@ import { formatCurrency } from "@/lib/money";
 import type { StaffRef } from "@/lib/staffRef";
 import { tenantCurrency } from "@/lib/tenantLocale";
 
+import { orderHasItems } from "./openTickets";
 import type { FloorRow, Order } from "./types";
 
 export type FloorView = "mine" | "all";
@@ -34,11 +35,17 @@ export function saveFloorView(view: FloorView): void {
   }
 }
 
-/** `GET /orders/?active=1` split into takeaways (no table) and table orders. */
+/**
+ * `GET /orders/?active=1` split into takeaways (no table) and table orders. A takeaway with no
+ * items is not listed (quick-bill.md § Leaving an empty bill).
+ */
 export function splitActiveOrders(orders: readonly Order[]): { takeaways: Order[]; tableOrders: Order[] } {
   const takeaways: Order[] = [];
   const tableOrders: Order[] = [];
-  for (const o of orders) (o.table ? tableOrders : takeaways).push(o);
+  for (const o of orders) {
+    if (o.table) tableOrders.push(o);
+    else if (orderHasItems(o)) takeaways.push(o);
+  }
   return { takeaways, tableOrders };
 }
 

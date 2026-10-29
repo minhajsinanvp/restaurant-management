@@ -21,7 +21,7 @@ const ANU: StaffRef = { id: "u-anu", username: "anu", role: "waiter" };
 const MINE: StaffRef = { id: ME, username: "me", role: "waiter" };
 
 function order(id: string, table: string | null, takenBy?: StaffRef | null): Order {
-  const o: Order = { id, number: id.toUpperCase(), status: "open", table, table_label: table ?? "Takeaway", invoice: null, lines: [] };
+  const o: Order = { id, number: id.toUpperCase(), status: "open", table, table_label: table ?? "Takeaway", invoice: null, lines: [{ id: `${id}a`, name_snapshot: "Tea", quantity: "1", unit_price: "10.00", status: "pending", invoice: null }] };
   if (takenBy !== undefined) o.taken_by = takenBy;
   return o;
 }
@@ -70,6 +70,13 @@ describe("Mine filtering", () => {
     ]);
     expect(takeaways.map((o) => o.id)).toEqual(["o1", "o3"]);
     expect(tableOrders.map((o) => o.id)).toEqual(["o2"]);
+  });
+
+  it("leaves out a takeaway with no items (quick-bill.md § Leaving an empty bill)", () => {
+    const empty = { ...order("o4", null), lines: [] };
+    const voided = { ...order("o5", null), lines: [{ ...order("o5", null).lines[0], status: "void" as const }] };
+    const { takeaways } = splitActiveOrders([order("o1", null), empty, voided]);
+    expect(takeaways.map((o) => o.id)).toEqual(["o1"]);
   });
 
   it("counts an order as mine only when taken_by is me", () => {

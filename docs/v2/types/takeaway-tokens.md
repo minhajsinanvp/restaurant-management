@@ -25,6 +25,12 @@ Feature key: `billing.pos` (always on). Depends on Orders, Day close (business d
   number (no second token).
 - **Concurrency:** `TokenSequence(tenant, branch, business_date) { last_value }` row, read with
   `select_for_update`, created in a savepoint (like `DocumentSequence`).
+- **Given back** (2026-10-29, quick-bill.md § Leaving an empty bill): a takeaway removed as
+  never used (no KOT, print or payment; nobody saw the number) gives its token back
+  (`orders.empty_orders.give_back_token`: `last_value = token − 1`, so the next takeaway gets the
+  same number) only when it is **still the newest** token of **today's** business date. If a later
+  token is already out, or the order is from an older day, the number is skipped (the next guest
+  never gets 2 after 3). A cancelled order keeps its number, as before.
 
 ## Fields
 

@@ -170,7 +170,12 @@ def voids_summary(tenant: Tenant, branch: Branch, start: datetime, end: datetime
 
 
 def open_orders_count(tenant: Tenant, branch: Branch) -> int:
-    return Order.objects.for_tenant(tenant).filter(
-        branch=branch,
-        status__in=[Order.Status.OPEN, Order.Status.IN_KITCHEN, Order.Status.READY, Order.Status.SERVED],
+    """Active orders with at least one item (an empty ticket is not an open order)."""
+    from apps.orders.selectors import with_items
+
+    return with_items(
+        Order.objects.for_tenant(tenant).filter(
+            branch=branch,
+            status__in=[Order.Status.OPEN, Order.Status.IN_KITCHEN, Order.Status.READY, Order.Status.SERVED],
+        )
     ).count()

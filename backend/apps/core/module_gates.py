@@ -183,6 +183,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "orders-add-line": POS,
     "orders-send-kitchen": POS,
     "orders-cancel": POS,
+    "orders-drop-empty": POS,
     "orders-bill": POS,
     "orders-parcel": POS,
     "orders-quick-add": POS,

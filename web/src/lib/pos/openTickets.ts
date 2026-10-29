@@ -1,7 +1,7 @@
 /**
  * Open orders (quick-bill.md § Open orders screen, which replaced § Open tickets' drop-down):
- * orders still open with **no bill yet** — tables, Open as ticket, Fix on ticket after a
- * discard, takeaways started as a ticket. A printed bill waiting for payment is in Unpaid bills,
+ * orders still open with **no bill yet** and at least one item — tables, Open as ticket, Fix on
+ * ticket after a discard, takeaways started as a ticket. A printed bill waiting for payment is in Unpaid bills,
  * so it is left out here (nothing shows twice). Same rule as the server's `GET /orders/open/`.
  *
  * The **Open orders N** button in Quick bill's and the Floor's top bars counts them from
@@ -20,10 +20,18 @@ export function orderHasNoBill(order: Pick<Order, "invoice" | "lines">): boolean
   return !order.lines.some((l) => l.status !== "void" && l.invoice);
 }
 
+/**
+ * At least one item on the ticket (a non-void line). An order with nothing on it is not an open
+ * order (quick-bill.md § Leaving an empty bill): never listed, counted or shown on the strip.
+ */
+export function orderHasItems(order: Pick<Order, "lines">): boolean {
+  return order.lines.some((l) => l.status !== "void");
+}
+
 /** The open orders without a bill, newest first (like Unpaid bills). */
 export function openTicketsWithoutBill(orders: readonly Order[]): Order[] {
   return orders
-    .filter((o) => !CLOSED.has(o.status) && orderHasNoBill(o))
+    .filter((o) => !CLOSED.has(o.status) && orderHasNoBill(o) && orderHasItems(o))
     .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
 }
 
@@ -61,7 +69,7 @@ export const NO_OPEN_ORDERS: OpenOrdersCount = { count: 0, late: 0 };
 
 /** The button's numbers: open orders without a bill, and how many of them are late. */
 export function openOrdersCount(orders: readonly Order[], now: number): OpenOrdersCount {
-  const open = orders.filter((o) => !CLOSED.has(o.status) && orderHasNoBill(o));
+  const open = orders.filter((o) => !CLOSED.has(o.status) && orderHasNoBill(o) && orderHasItems(o));
   return { count: open.length, late: open.filter((o) => isOpenOrderLate(o, now)).length };
 }
 

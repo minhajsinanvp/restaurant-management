@@ -37,7 +37,7 @@ import { reprintBill } from "@/lib/bills";
 import { refreshLiveFloor } from "@/lib/pos/liveFloor";
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
-import { discardsOnLeave } from "@/lib/pos/leaveBill";
+import { discardsOnLeave, dropsOnLeave } from "@/lib/pos/leaveBill";
 import { usePreBillSlip, type PreBillSlip } from "@/lib/pos/preBillSlip";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import {
@@ -1536,28 +1536,45 @@ export default function TicketPage() {
   /**
    * Leaving with the bill open (Back, a tab in the top bar, a chip in the bill strip, the name
    * menu's Account) never asks (quick-bill.md § Leaving an open bill). A draft bill
-   * (`discardsOnLeave`) is discarded on the way out, so its items are unbilled again; the tap is
-   * held for that and replayed. Any other open bill stays open and the tap goes straight through.
+   * (`discardsOnLeave`) is discarded on the way out, so its items are unbilled again; a ticket
+   * with no items (`dropsOnLeave`) is removed or cancelled by the server (§ Leaving an empty
+   * bill). The tap is held for that and replayed. Anything else stays open and the tap goes
+   * straight through.
    */
   function guardLeave(e: React.MouseEvent) {
     if (leaveReplay.current) return;
     const target = (e.target as HTMLElement).closest<HTMLElement>("a[href], button[data-leaves]");
     if (!target || target.getAttribute("aria-current") === "true" || target.getAttribute("target") === "_blank") return;
     if (!leaving.current) {
-      if (busy || slipSending || !invoiceOpen || !invoice || !discardsOnLeave(invoice, unbilledLines.length)) return;
-      void leaveDroppingBill(invoice.id, target);
+      if (busy) return;
+      if (order && online && dropsOnLeave(order)) {
+        const empty = order;
+        void leaveDropping(() => dropEmptyOrder(empty), target);
+      } else if (!slipSending && invoiceOpen && invoice && discardsOnLeave(invoice, unbilledLines.length)) {
+        const draft = invoice.id;
+        void leaveDropping(() => api(`/billing/invoices/${draft}/discard/`, { method: "POST", body: {} }), target);
+      } else {
+        return;
+      }
     }
     e.preventDefault();
     e.stopPropagation();
   }
 
-  async function leaveDroppingBill(invoiceId: string, target: HTMLElement) {
+  /** An empty ticket on the way out; changes still queued for it land first (it then has items). */
+  async function dropEmptyOrder(empty: Order) {
+    if (outboxJobsForOrder(await listOutboxJobs().catch(() => []), empty).length > 0) return;
+    await api(`/orders/${empty.id}/drop-empty/`, { method: "POST", body: {} });
+  }
+
+  async function leaveDropping(drop: () => Promise<unknown>, target: HTMLElement) {
     leaving.current = true;
     setBusy(true);
     try {
       // No keypad here: if the server refuses (printed on another device meanwhile, offline,
-      // paid elsewhere) the bill just stays open, which is fine for walking away.
-      await api(`/billing/invoices/${invoiceId}/discard/`, { method: "POST", body: {} });
+      // paid elsewhere, a dish just added on another device) the bill or ticket just stays
+      // open, which is fine for walking away.
+      await drop();
       void refreshLiveFloor(true);
     } catch {
       // Kept open — the table shows it and Cash / UPI take it when the guest pays.

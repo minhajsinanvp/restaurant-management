@@ -47,7 +47,8 @@ function order(id: string, createdAt: string): Order {
     table: null,
     table_label: "Takeaway",
     invoice: null,
-    lines: [],
+    // One dish: an order with no items is not an open order (quick-bill.md § Leaving an empty bill).
+    lines: [{ id: `${id}a`, name_snapshot: "Tea", quantity: "1", unit_price: "15.00", status: "pending", invoice: null }],
     created_at: createdAt,
   };
 }

@@ -114,8 +114,9 @@ class OpenOrdersListTests(OpenOrdersFixture, TestCase):
         held = self.sale("hold").data["data"]["order"]  # Quick bill "Open as ticket"
         no_items = self.order(items=[(self.tea, "1")])
         OrderLine.objects.filter(order=no_items).update(status=OrderLine.Status.VOID)
-        # Not listed: billed, printed bill (open, in Unpaid bills), cancelled, merged,
-        # split-billed (a line on a bill), another branch, another shop.
+        # Not listed: no items (only void lines, quick-bill.md § Leaving an empty bill), billed,
+        # printed bill (open, in Unpaid bills), cancelled, merged, split-billed (a line on a
+        # bill), another branch, another shop.
         self.sale("pay")
         self.sale("bill")
         cancelled = self.order()
@@ -134,9 +135,10 @@ class OpenOrdersListTests(OpenOrdersFixture, TestCase):
         rows = res.data["data"]
         self.assertEqual(
             [r["id"] for r in rows],
-            [str(no_items.id), held["id"], str(takeaway.id), str(dine_in.id)],
+            [held["id"], str(takeaway.id), str(dine_in.id)],
         )
-        self.assertEqual((res.data["meta"]["count"], res.data["meta"]["limit"]), (4, 100))
+        self.assertNotIn(str(no_items.id), [r["id"] for r in rows])
+        self.assertEqual((res.data["meta"]["count"], res.data["meta"]["limit"]), (3, 100))
         by_id = {r["id"]: r for r in rows}
         # Each row is the OrderSerializer (as GET /orders/<id>/) + bill_preview.
         detail = self.client_for(self.cashier).get(f"/api/v1/orders/{dine_in.id}/").data["data"]
@@ -160,8 +162,6 @@ class OpenOrdersListTests(OpenOrdersFixture, TestCase):
             },
         )
         self.assertEqual(by_id[held["id"]]["bill_preview"]["total"], "67.00")
-        # Only void lines: listed, nothing to bill.
-        self.assertIsNone(by_id[str(no_items.id)]["bill_preview"])
 
         # The other branch sees only its own order.
         annex_rows = self.open_list(HTTP_X_BRANCH_ID=str(annex.id)).data["data"]

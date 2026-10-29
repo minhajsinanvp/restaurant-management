@@ -80,6 +80,7 @@ OrderLine {
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
 - `POST /api/v1/orders/<id>/parcel/` — `{ is_parcel }` (see `packing-charge.md`)
 - `POST /api/v1/orders/<id>/cancel/` `{ reason }` (required, ≥3 chars) — cancel + release table. Needs manager approval `cancel_order` when any line was fired to kitchen (manager-approval.md). Audited `order.cancel`.
+- `POST /api/v1/orders/<id>/drop-empty/` — leaving a ticket with no items: removed when never used (token given back when still the newest), else cancelled "No items left" (quick-bill.md § Leaving an empty bill). Audited `order.drop_empty` / `order.cancel`.
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)
 - `POST /api/v1/orders/lines/<id>/void/` — `{ reason }` (see `void-line.md`)
 - `POST /api/v1/orders/lines/<id>/seat/` — `{ seat }`

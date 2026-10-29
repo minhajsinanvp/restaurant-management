@@ -11,7 +11,7 @@ import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
 
 import { isLateBill } from "./billAge";
 import type { OrderTotal } from "./liveFloor";
-import { openTicketItems } from "./openTickets";
+import { openTicketItems, orderHasItems } from "./openTickets";
 import { shownToken } from "./tokens";
 import type { FloorRow, Order } from "./types";
 
@@ -89,15 +89,20 @@ function late(order: Order | undefined, now: number): boolean {
   return !!order?.created_at && isLateBill(order.created_at, now);
 }
 
-/** Takeaways still open (no table), oldest token first so the late ones lead. */
+/**
+ * Takeaways still open (no table), oldest token first so the late ones lead. A takeaway with no
+ * items is left out (quick-bill.md § Leaving an empty bill) unless it is `active`, the bill on
+ * the right now.
+ */
 export function stripTakeaways(
   orders: readonly Order[],
   now: number,
   amounts: ReadonlyMap<string, string> = new Map(),
   printed: ReadonlySet<string> = new Set(),
+  active?: string,
 ): StripTakeaway[] {
   return orders
-    .filter((o) => !o.table && !CLOSED.has(o.status))
+    .filter((o) => !o.table && !CLOSED.has(o.status) && (orderHasItems(o) || o.id === active))
     .sort((a, b) => {
       const ta = shownToken(a);
       const tb = shownToken(b);
@@ -124,21 +129,30 @@ export function stripTakeaways(
     });
 }
 
-/** Every table in floor order, with what its open order owes (else its items) and its age. */
+/**
+ * Every table in floor order, with what its open order owes (else its items) and its age. A table
+ * whose order has no items yet looks free (no age, never late) unless that order is `active`;
+ * a tap still opens that order (`orderId`), so no second order is made on it.
+ */
 export function stripTables(
   rows: readonly FloorRow[],
   orders: readonly Order[],
   now: number,
   amounts: ReadonlyMap<string, string> = new Map(),
   printed: ReadonlySet<string> = new Set(),
+  active?: string,
 ): StripTable[] {
   const byId = new Map(orders.map((o) => [o.id, o]));
   return rows.map((row) => {
     const t = row.table;
     const order = row.current_order_id ? byId.get(row.current_order_id) : undefined;
+    const empty = !!order && !row.is_linked && !orderHasItems(order) && order.id !== active;
     let kind: StripKind;
     let sub: string;
-    if (row.current_order_id) {
+    if (empty) {
+      kind = "free";
+      sub = t.capacity ? `Free · ${t.capacity}` : "Free";
+    } else if (row.current_order_id) {
       kind = "busy";
       sub =
         row.is_linked && row.joined_with?.length

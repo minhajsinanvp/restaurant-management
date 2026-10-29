@@ -24,6 +24,7 @@ import {
   openTicketItems,
   openTicketsWithoutBill,
   openTicketTitle,
+  orderHasItems,
   orderHasNoBill,
 } from "@/lib/pos/openTickets";
 import type { Order, OrderLine } from "@/lib/pos/types";
@@ -112,6 +113,13 @@ describe("open orders count (the top-bar button)", () => {
       order("merged", { status: "merged" }),
     ];
     expect(openOrdersCount(list, NOW)).toEqual({ count: 3, late: 1 });
+    // No items (none added, or all removed): not an open order (quick-bill.md § Leaving an empty bill).
+    const empty = order("empty", { lines: [], created_at: "2026-10-25T09:00:00Z" });
+    const voided = order("voided", { lines: [line("v", { status: "void" })], created_at: "2026-10-25T09:00:00Z" });
+    expect(openOrdersCount([...list, empty, voided], NOW)).toEqual({ count: 3, late: 1 });
+    expect(openTicketsWithoutBill([empty, voided, list[0]]).map((o) => o.id)).toEqual(["late"]);
+    expect(orderHasItems(empty)).toBe(false);
+    expect(orderHasItems(list[0])).toBe(true);
     expect(openOrdersCount([], NOW)).toEqual({ count: 0, late: 0 });
     expect(isOpenOrderLate(order("x", { created_at: "2026-10-25T09:51:00Z" }), NOW)).toBe(false);
     expect(isOpenOrderLate(order("x", { created_at: undefined }), NOW)).toBe(false);

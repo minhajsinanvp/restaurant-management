@@ -57,6 +57,7 @@ from apps.orders.services import (
     set_line_status,
     void_order_line,
 )
+from apps.orders.empty_orders import DropRefused, drop_empty_order
 from apps.orders.models import Order
 from apps.orders.table_moves import merge_orders, move_order_lines, move_order_table
 from apps.tables.models import Table
@@ -389,6 +390,35 @@ def cancel(request, order_id):
         )
     order = selectors.get_order(tenant, order_id)
     return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def drop_empty(request, order_id):
+    """Leaving a ticket with no items (quick-bill.md § Leaving an empty bill): a never-used
+    order is removed (token given back when it is still the newest), a used one cancelled."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    try:
+        with transaction.atomic():
+            result = drop_empty_order(
+                tenant=tenant, order_id=order_id, actor=request.user, request_id=rid or ""
+            )
+    except DropRefused as exc:
+        code = status.HTTP_404_NOT_FOUND if exc.code == "not_found" else status.HTTP_409_CONFLICT
+        return Response(error_envelope(code=exc.code, message=str(exc), request_id=rid), status=code)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=result, request_id=rid))
 
 
 @api_view(["POST"])

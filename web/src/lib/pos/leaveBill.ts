@@ -4,7 +4,10 @@
  * its items go back to unbilled and the next Cash / UPI / Print bill gives the same total (an open
  * bill has no number yet, so there is no gap). Any other open bill simply stays open.
  */
-import type { Invoice } from "./types";
+import { isOrderClosed } from "@/lib/orderStatus";
+
+import { orderHasItems } from "./openTickets";
+import type { Invoice, Order } from "./types";
 
 export type LeaveBill = Pick<
   Invoice,
@@ -40,4 +43,16 @@ export function discardsOnLeave(bill: LeaveBill, otherUnbilled: number): boolean
   if (buyer.some((v) => !!v?.trim())) return false;
   if (bill.is_no_charge) return false;
   return otherUnbilled === 0;
+}
+
+/**
+ * True when leaving hands the ticket to `POST /orders/<id>/drop-empty/` (quick-bill.md § Leaving
+ * an empty bill): still open, no bill on it and no item left (none added, or every one removed).
+ * The server removes it when nothing was ever done with it (no KOT, print or payment; its token
+ * goes back when still the newest), else cancels it ("No items left").
+ */
+export function dropsOnLeave(order: Pick<Order, "status" | "invoice" | "lines">): boolean {
+  if (isOrderClosed(order.status) || order.invoice) return false;
+  if (order.lines.some((l) => !!l.invoice)) return false;
+  return !orderHasItems(order);
 }

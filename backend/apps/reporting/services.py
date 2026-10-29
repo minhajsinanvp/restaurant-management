@@ -15,6 +15,7 @@ from apps.catalog.models import MenuItem
 from apps.core.branch_services import get_branch_for_tenant, scope_to_branch
 from apps.core.models import Branch, StaffShift, Tenant
 from apps.orders.models import Order, OrderLine
+from apps.orders.selectors import with_items
 from apps.tables.models import Table
 
 MAX_RANGE_DAYS = 93  # inclusive
@@ -317,16 +318,19 @@ def build_day_report(
     if tenant.has_feature(SHIFTS_MODULE):
         module_keys.update(_shift_keys(tenant, start, end, branch))
 
-    open_orders = scope_to_branch(
-        Order.objects.for_tenant(tenant).filter(
-            status__in=[
-                Order.Status.OPEN,
-                Order.Status.IN_KITCHEN,
-                Order.Status.READY,
-                Order.Status.SERVED,
-            ]
-        ),
-        branch,
+    # Active orders with at least one item (an empty ticket is not an open order).
+    open_orders = with_items(
+        scope_to_branch(
+            Order.objects.for_tenant(tenant).filter(
+                status__in=[
+                    Order.Status.OPEN,
+                    Order.Status.IN_KITCHEN,
+                    Order.Status.READY,
+                    Order.Status.SERVED,
+                ]
+            ),
+            branch,
+        )
     ).count()
     if tenant.has_feature(TABLES_MODULE):
         module_keys["occupied_tables"] = scope_to_branch(

@@ -105,7 +105,29 @@ describe("stripTakeaways", () => {
   });
 });
 
+describe("stripTakeaways: empty ones (quick-bill.md § Leaving an empty bill)", () => {
+  it("leaves out a takeaway with no items, unless it is the bill on the right", () => {
+    const list = [
+      order("full"),
+      order("empty", { lines: [] }),
+      order("voided", { lines: [line("v1", { status: "void" })] }),
+    ];
+    expect(stripTakeaways(list, NOW).map((c) => c.orderId)).toEqual(["full"]);
+    expect(stripTakeaways(list, NOW, new Map(), new Set(), "empty").map((c) => c.orderId)).toEqual(["full", "empty"]);
+  });
+});
+
 describe("stripTables", () => {
+  it("a table whose order has no items looks free, and a tap still opens that order", () => {
+    const orders = [order("o6", { table: "t-T6", table_label: "T6", lines: [], created_at: "2026-10-28T09:00:00Z" })];
+    const rows = [row("T6", "occupied", { current_order_id: "o6" })];
+    const [chip] = stripTables(rows, orders, NOW);
+    expect(chip).toMatchObject({ kind: "free", sub: "Free · 4", age: "", late: false, orderId: "o6" });
+    // The bill on the right now: shown as it is.
+    const [active] = stripTables(rows, orders, NOW, new Map(), new Set(), "o6");
+    expect(active).toMatchObject({ kind: "busy", sub: "No items", late: true });
+  });
+
   it("free, busy, joined, reserved, blocked and in-use tables", () => {
     const orders = [order("o4", { table: "t-T4", table_label: "T4+T5", created_at: "2026-10-28T10:00:00Z" })];
     const chips = stripTables(
