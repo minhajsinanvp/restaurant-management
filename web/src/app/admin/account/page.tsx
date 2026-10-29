@@ -8,6 +8,7 @@ import { ManagerPinSettings } from "@/components/ManagerPinSettings";
 import { api, ApiError } from "@/lib/admin/api";
 import { getSession, setSession } from "@/lib/admin/session";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 
 type PasswordResult = {
   token: string;
@@ -17,6 +18,8 @@ type PasswordResult = {
 export default function AccountPage() {
   const router = useRouter();
   const session = useAdminSession();
+  // Back to the floor plan only while Tables is on; else the always-on dashboard.
+  const tablesOn = useTenantFeatures(session.ready && !!session.token).has("tables.floor");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -120,7 +123,11 @@ export default function AccountPage() {
               icon="save"
               label="Save password"
             />
-            <AdminActionLink href="/admin/tables" icon="back" label="Back to tables" />
+            {tablesOn ? (
+              <AdminActionLink href="/admin/tables" icon="back" label="Back to tables" />
+            ) : (
+              <AdminActionLink href="/admin/dashboard" icon="back" label="Back to dashboard" />
+            )}
           </div>
         </form>
       </section>

@@ -68,11 +68,15 @@ def _has(cls, perm) -> bool:
 class _TwoShops(TestCase):
     @classmethod
     def setUpTestData(cls):
+        # Every module on, so the sweep reaches each endpoint's own checks (module switches
+        # are tested in test_module_gates).
         cls.a = provision_trial_tenant(
-            slug="shopa", name="Shop A", owner_email="owner@shopa.test", password="pass12345"
+            slug="shopa", name="Shop A", owner_email="owner@shopa.test", password="pass12345",
+            preset="everything",
         )
         cls.b = provision_trial_tenant(
-            slug="shopb", name="Shop B", owner_email="owner@shopb.test", password="pass12345"
+            slug="shopb", name="Shop B", owner_email="owner@shopb.test", password="pass12345",
+            preset="everything",
         )
         cls.owner_a = User.objects.get(email="owner@shopa.test")
         cls.owner_b = User.objects.get(email="owner@shopb.test")

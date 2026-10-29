@@ -306,10 +306,32 @@ describe("where the POS opens", () => {
     expect(posHomePath({ canBill: true, hasTables: null, saved: null })).toBe("/pos/floor");
   });
 
-  it("the device's last choice wins; a role that can't bill always gets Floor", () => {
+  it("the device's last choice wins, but never the Floor while Tables is off", () => {
     expect(posHomePath({ canBill: true, hasTables: true, saved: "counter" })).toBe("/pos/counter");
-    expect(posHomePath({ canBill: true, hasTables: false, saved: "floor" })).toBe("/pos/floor");
-    expect(posHomePath({ canBill: false, hasTables: false, saved: "counter" })).toBe("/pos/floor");
+    expect(posHomePath({ canBill: true, hasTables: true, saved: "floor" })).toBe("/pos/floor");
+    expect(posHomePath({ canBill: true, hasTables: null, saved: "floor" })).toBe("/pos/floor");
+    expect(posHomePath({ canBill: true, hasTables: false, saved: "floor" })).toBe("/pos/counter");
+  });
+
+  it("a role that can't bill gets the Floor, or Open orders in a shop without Tables", () => {
+    // roles × Tables on / off / not known (plan-modules.md § UI gating)
+    const cases: [boolean, boolean | null, string][] = [
+      [false, true, "/pos/floor"],
+      [false, null, "/pos/floor"],
+      [false, false, "/pos/open"],
+      [true, true, "/pos/floor"],
+      [true, null, "/pos/floor"],
+      [true, false, "/pos/counter"],
+    ];
+    for (const [canBill, hasTables, home] of cases) {
+      for (const saved of [null, "counter", "floor"] as const) {
+        const got = posHomePath({ canBill, hasTables, saved });
+        if (!canBill || !saved || hasTables === false) expect(got).toBe(home);
+      }
+    }
+    expect(posHomePath({ canBill: false, hasTables: false, saved: "counter" })).toBe("/pos/open");
+    expect(roleCanBill("waiter", false)).toBe(false);
+    expect(roleCanBill("kitchen", true)).toBe(false);
   });
 
   it("remembers the choice per device", () => {

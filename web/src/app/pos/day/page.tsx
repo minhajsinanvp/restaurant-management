@@ -2,7 +2,6 @@
 
 import "@/styles/day-close.css";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
@@ -23,7 +22,7 @@ import {
 import { OpenDrawerButton } from "@/components/pos/OpenDrawerButton";
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
-import { pageModuleOffMessage, usePosFeatures } from "@/lib/pos/usePosFeatures";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isProvisionalNumber } from "@/lib/receipt";
 
@@ -37,7 +36,8 @@ export default function PosDayPage() {
   const router = useRouter();
   const session = usePosSession();
   const isManager = ["owner", "manager"].includes(session.user?.role || "");
-  const shop = usePosFeatures(session.ready && !!session.token);
+  // The POS layout's gate shows this page only with POS billing and Day close on.
+  const shop = usePosFeatures();
 
   const [loading, setLoading] = useState(true);
   const [current, setCurrent] = useState<CashSession | null>(null);
@@ -211,21 +211,6 @@ export default function PosDayPage() {
     void refreshOpenBills();
   }
 
-  if (!shop.has("billing.day_close")) {
-    return (
-      <div className="app-shell">
-        <main className="main">
-          <div className="error" role="alert">
-            {pageModuleOffMessage("Day close")}
-          </div>
-          <Link className="btn btn-ghost" href="/pos/floor">
-            Back to floor
-          </Link>
-        </main>
-      </div>
-    );
-  }
-
   return (
     <div className="app-shell">
       <OfflineBanner />
@@ -324,7 +309,8 @@ export default function PosDayPage() {
                 <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void loadX()} style={{ minHeight: 48 }}>
                   X report
                 </button>
-                <OpenDrawerButton className="btn btn-ghost" />
+                {/* The drawer kick is a print job: none while Printers is off. */}
+                {shop.has("hardware.print") ? <OpenDrawerButton className="btn btn-ghost" /> : null}
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={startCount} style={{ minHeight: 48 }}>
                   Close day…
                 </button>

@@ -139,7 +139,7 @@ export default function ReceiptPage() {
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={() => (window.history.length > 1 ? router.back() : router.push("/pos/floor"))}
+          onClick={() => (window.history.length > 1 ? router.back() : router.push("/pos"))}
         >
           Back
         </button>

@@ -64,6 +64,8 @@ class Command(BaseCommand):
             ("T7", "Patio 7", 4),
             ("T8", "Patio 8", 4),
         ]
+        if not tenant.has_feature("tables.floor"):
+            codes = []  # plan-modules.md: demo tables only while Tables is on
         created = 0
         for i, (code, name, capacity) in enumerate(codes):
             if Table.objects.for_tenant(tenant).filter(code=code).exists():

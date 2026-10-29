@@ -17,6 +17,7 @@ import { AdminIcon } from "@/components/admin/AdminIcon";
 import { ShopEnquiryForm } from "@/components/ShopEnquiryForm";
 import { clearSession, getSession, setBranchId, setSession, type AdminUser } from "@/lib/admin/session";
 import { useHostShopGate } from "@/lib/useHostShopGate";
+import { featuresScope, primeShopFeatures } from "@/lib/shopFeatures";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { applyHandoffSession, createHandoffCode, redeemHandoffArrival } from "@/lib/handoff";
 import {
@@ -101,6 +102,7 @@ export default function LoginPage() {
       try {
         const me = await api<{
           current_branch?: { id: string } | null;
+          features?: string[];
           slug?: string;
           timezone?: string;
           currency_code?: string;
@@ -109,6 +111,8 @@ export default function LoginPage() {
           token: data.token,
         });
         rememberTenantLocale(me);
+        // The admin sidebar draws from this answer at once (lib/shopFeatures.ts).
+        primeShopFeatures(featuresScope("admin", shop, data.token), shop, me);
         if (me.current_branch?.id) {
           branchId = me.current_branch.id;
           setBranchId(branchId);

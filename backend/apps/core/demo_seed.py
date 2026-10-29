@@ -29,6 +29,14 @@ from apps.tables.services import create_table
 
 DEMO_STAFF_PASSWORD = "pass12345"
 
+# Demo seed follows the shop's module switches (plan-modules.md): tables only with Tables,
+# stock + recipes only with Stock, the supplier only with Purchasing, the kitchen login only
+# with the Kitchen screen.
+TABLES_MODULE = "tables.floor"
+STOCK_MODULE = "inventory.stock"
+PURCHASING_MODULE = "inventory.purchasing"
+KDS_MODULE = "orders.kds"
+
 # menu slug → [(stock sku, qty_per_sale)] — sample recipes for client demos
 KERALA_RECIPE_LINKS: dict[str, list[tuple[str, str]]] = {
     "puttu-kadala": [("kerala-matta-rice", "0.150"), ("coconut", "0.500")],
@@ -212,9 +220,12 @@ def _deactivate_removed_menu_items(tenant: Tenant) -> int:
 
 
 def seed_kerala_cafe(tenant: Tenant) -> dict:
-    """Fill a shop so POS / Admin / KDS show a realistic Kerala cafe. Idempotent."""
+    """Fill a shop so POS / Admin / KDS show a realistic Kerala cafe. Idempotent. Seeds
+    only what the shop's switches show (see the module constants above)."""
     branch = ensure_default_branch(tenant=tenant)
     seed_tax_profiles(tenant)
+    seed_tables = tenant.has_feature(TABLES_MODULE)
+    seed_stock = tenant.has_feature(STOCK_MODULE)
 
     tables_spec = [
         ("T1", "Sit-out 1", 2),
@@ -226,6 +237,8 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         ("T7", "AC 7", 4),
         ("T8", "AC 8", 4),
     ]
+    if not seed_tables:
+        tables_spec = []
     tables_added = 0
     for i, (code, name, cap) in enumerate(tables_spec):
         existing = Table.objects.for_tenant(tenant).filter(code=code).first()
@@ -475,6 +488,8 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         ("Tea dust", "kg", "5", "1", "420.00"),
         ("Coconut", "pcs", "80", "20", "25.00"),
     ]
+    if not seed_stock:
+        stock_spec = []
     stock_by_sku: dict[str, StockItem] = {}
     stock_added = 0
     for name, unit, qty, reorder, cost in stock_spec:
@@ -493,18 +508,19 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
 
     recipes_linked = _seed_recipes(tenant, stock_by_sku)
 
-    supplier = Supplier.objects.for_tenant(tenant).filter(name=KERALA_SUPPLIER_NAME).first()
-    if supplier is None:
-        if not Supplier.objects.for_tenant(tenant).exists():
-            create_supplier(
-                tenant=tenant,
-                name=KERALA_SUPPLIER_NAME,
-                phone="9876543210",
-                address="Valiyangadi, Kozhikode",
-            )
-    elif not supplier.is_active:
-        supplier.is_active = True
-        supplier.save(update_fields=["is_active", "updated_at"])
+    if tenant.has_feature(PURCHASING_MODULE):
+        supplier = Supplier.objects.for_tenant(tenant).filter(name=KERALA_SUPPLIER_NAME).first()
+        if supplier is None:
+            if not Supplier.objects.for_tenant(tenant).exists():
+                create_supplier(
+                    tenant=tenant,
+                    name=KERALA_SUPPLIER_NAME,
+                    phone="9876543210",
+                    address="Valiyangadi, Kozhikode",
+                )
+        elif not supplier.is_active:
+            supplier.is_active = True
+            supplier.save(update_fields=["is_active", "updated_at"])
 
     staff_rows = []
     for role, prefix in (
@@ -512,6 +528,8 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         (User.Role.KITCHEN, "kitchen"),
         (User.Role.WAITER, "waiter"),
     ):
+        if role == User.Role.KITCHEN and not tenant.has_feature(KDS_MODULE):
+            continue
         email = f"{prefix}@{tenant.slug}.test"
         user = User.objects.filter(tenant=tenant, login_name=prefix).first()
         if user is None:

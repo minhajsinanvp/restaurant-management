@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
-import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
 import { BillStrip } from "@/components/pos/BillStrip";
 import { MoreMenu, TileIcon } from "@/components/pos/BillPanelBits";
@@ -23,7 +22,6 @@ import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuA
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { APPROVAL_HEADER, isApprovalCancelled, promptManagerApproval, withManagerApproval } from "@/lib/managerApproval";
 import { formatCurrency, moneyUnits, unitsToMoney } from "@/lib/money";
-import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { LINE_DISCOUNT_OFFLINE_MESSAGE } from "@/lib/pos/lineDiscounts";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
@@ -43,6 +41,7 @@ import {
   quickDiscountShort,
   searchMenu,
   quickAddNeedsSheet,
+  posHomePath,
   roleCanBill,
   splitLabel,
   QUICK_TAKEAWAY_LABEL,
@@ -63,8 +62,8 @@ import {
   settleBill,
   type UnpaidBill,
 } from "@/lib/pos/quickSale";
-import { clearSession } from "@/lib/pos/session";
 import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/lib/pos/types";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { QUICK_KEYS, QUICK_SHORTCUT_HELP, useShortcuts } from "@/lib/ui/shortcuts";
 import { isOnline } from "@/lib/ui/useOnline";
@@ -219,12 +218,13 @@ function tokenText(order: Pick<Order, "token_number" | "token_label"> | null | u
 export default function QuickBillPage() {
   const router = useRouter();
   const session = usePosSession();
+  // The POS layout's gate already checked the POS app is on (plan-modules.md § UI gating).
+  const shop = usePosFeatures();
 
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
   const [kitchenNotes, setKitchenNotes] = useState<KitchenNote[] | null>(null);
   const [settings, setSettings] = useState<ShopSettings | null>(null);
-  const [moduleDenied, setModuleDenied] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   const [category, setCategory] = useState("all");
@@ -295,11 +295,10 @@ export default function QuickBillPage() {
 
   const load = useCallback(async () => {
     try {
-      const [items, cats, prefs, me, notes] = await Promise.all([
+      const [items, cats, prefs, notes] = await Promise.all([
         api<MenuItem[]>("/catalog/items/"),
         api<CatalogCategory[]>("/catalog/categories/").catch(() => [] as CatalogCategory[]),
         api<ShopSettings>("/tenant/settings/").catch(() => null),
-        api<{ features?: string[] }>("/tenant/me/").catch(() => null),
         api<KitchenNote[]>("/catalog/kitchen-notes/").catch(() => null),
       ]);
       // Top sellers (quick-bill.md § Short codes and top sellers): optional, cached for offline.
@@ -325,12 +324,6 @@ export default function QuickBillPage() {
         writeSettingsCache(s);
       } else {
         setSettings((prev) => prev ?? readSettingsCache());
-      }
-      if (me) {
-        if (me.features && !hasPlanFeature(me.features, APP_MODULE.pos)) {
-          clearSession();
-          setModuleDenied(true);
-        }
       }
       const presets = Array.isArray(notes) ? notes : undefined;
       const cached = await loadCache();
@@ -380,11 +373,15 @@ export default function QuickBillPage() {
     }
   }, []);
 
-  // A role that can't bill has nothing to do here (quick-bill.md § Opening).
+  // A role that can't bill has nothing to do here (quick-bill.md § Opening): Floor, or Open
+  // orders in a shop without Tables.
+  const hasTables = shop.features ? shop.has("tables.floor") : null;
   useEffect(() => {
     if (!session.ready || !settings || !role) return;
-    if (!roleCanBill(role, settings.waiters_can_bill !== false)) router.replace("/pos/floor");
-  }, [role, router, session.ready, settings]);
+    if (!roleCanBill(role, settings.waiters_can_bill !== false)) {
+      router.replace(posHomePath({ canBill: false, hasTables, saved: null }));
+    }
+  }, [hasTables, role, router, session.ready, settings]);
 
   const refreshUnpaid = useCallback(async () => {
     if (unpaidOff) return;
@@ -439,9 +436,15 @@ export default function QuickBillPage() {
     discountApproval.current = null;
   }
 
+  // Tax (GST) switch off → no GST on the bill, so none in the device's estimate either.
+  const taxEnabled = shop.features ? shop.has("settings.tax") : undefined;
+  const taxCtx = useMemo<QuickTaxContext>(
+    () => ({ ...(settings ?? { currency_code: currency }), tax_enabled: taxEnabled }),
+    [settings, currency, taxEnabled],
+  );
   const localTotals = useMemo(
-    () => estimateQuickTotal(cart, settings ?? { currency_code: currency }, { parcel, discount }),
-    [cart, settings, currency, parcel, discount],
+    () => estimateQuickTotal(cart, taxCtx, { parcel, discount }),
+    [cart, taxCtx, parcel, discount],
   );
   const selfApproves = role === "owner" || role === "manager";
   const discountLabel = discount ? `Discount ${quickDiscountShort(discount, money)} · ${discount.reason}` : undefined;
@@ -457,6 +460,7 @@ export default function QuickBillPage() {
     if (!adding) return null;
     const ctx: QuickTaxContext = {
       ...(settings ?? { currency_code: adding.currency }),
+      tax_enabled: taxEnabled,
       currency_code: adding.currency,
       prices_include_tax: adding.pricesIncludeTax,
       packing_charge_enabled: adding.packing,
@@ -466,7 +470,7 @@ export default function QuickBillPage() {
     const exact = moneyUnits(before.total) === moneyUnits(adding.total);
     const totalUnits = moneyUnits(adding.total) + moneyUnits(after.total) - moneyUnits(before.total);
     return { totals: { ...after, total: unitsToMoney(totalUnits) }, exact };
-  }, [adding, cart, settings]);
+  }, [adding, cart, settings, taxEnabled]);
   const addTotals = addEstimate?.totals ?? null;
   const qtyByItem = useMemo(() => {
     const m = new Map<string, number>();
@@ -1114,10 +1118,6 @@ export default function QuickBillPage() {
     return lo === hi ? money(lo) : `${money(lo)}–${money(hi)}`;
   }
 
-  if (moduleDenied) {
-    return <PlanModuleUnavailable product="pos" feature={APP_MODULE.pos} />;
-  }
-
   const empty = cart.length === 0;
   const totalText = money(total);
   const payTotalText = payTotal ? money(payTotal, adding?.currency ?? printedBill?.currency_code) : "";
@@ -1633,7 +1633,7 @@ export default function QuickBillPage() {
           currency={currency}
           money={money}
           preview={(draft) => {
-            const t = estimateQuickTotal(cart, settings ?? { currency_code: currency }, { parcel, discount: draft });
+            const t = estimateQuickTotal(cart, taxCtx, { parcel, discount: draft });
             return { discount: t.discount, total: t.total };
           }}
           selfApproves={selfApproves}

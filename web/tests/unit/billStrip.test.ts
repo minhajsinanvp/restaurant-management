@@ -14,8 +14,17 @@ vi.mock("@/lib/pos/liveFloor", () => ({
   useLiveFloor: () => live,
   refreshLiveFloor: (...args: unknown[]) => refreshLiveFloor(...(args as [])),
 }));
-let frame: { features: string[] | null; shopName: string | null; waitersCanBill: boolean } | null = null;
+let frame: { shopName: string | null; waitersCanBill: boolean } | null = null;
 vi.mock("@/lib/pos/posFrame", () => ({ usePosFrame: () => frame }));
+/** The shop's switches (shared features store); null = not known yet. */
+let features: string[] | null = null;
+vi.mock("@/lib/pos/usePosFeatures", async () => {
+  const { shopFeaturesFrom } = await import("@/lib/shopFeatures");
+  return {
+    usePosFeatures: () =>
+      shopFeaturesFrom(features == null ? null : { features, fresh: true, failed: false, at: 1 }),
+  };
+});
 let role = "cashier";
 vi.mock("@/lib/pos/usePosSession", () => ({
   usePosSession: () => ({ ready: true, token: "t", slug: "democafe", user: { id: "u1", email: "u@x", role } }),
@@ -181,7 +190,8 @@ describe("BillStrip", () => {
     mutateOrQueue.mockReset();
     refreshLiveFloor.mockClear();
     role = "cashier";
-    frame = { features: ["tables.floor"], shopName: "Demo", waitersCanBill: true };
+    frame = { shopName: "Demo", waitersCanBill: true };
+    features = ["billing.pos", "tables.floor"];
     live = {
       key: "k",
       at: NOW,
@@ -252,15 +262,22 @@ describe("BillStrip", () => {
 
   it("a waiter who can't bill gets no Counter chip", () => {
     role = "waiter";
-    frame = { features: ["tables.floor"], shopName: "Demo", waitersCanBill: false };
+    frame = { shopName: "Demo", waitersCanBill: false };
     mounted = mount(BillStrip, { active: "o2", onError: () => {} });
     expect(chips()[0].textContent).toContain("+ Takeaway");
   });
 
   it("hides for a shop with no tables and no open takeaway", () => {
-    frame = { features: [], shopName: "Demo", waitersCanBill: true };
+    features = ["billing.pos"];
     live = { key: "k", at: NOW, orders: [], floor: null, totals: null };
     mounted = mount(BillStrip, { active: "counter", onError: () => {} });
     expect(mounted.container.innerHTML).toBe("");
+  });
+
+  it("shows no table chips and no All tables until Tables is known to be on", () => {
+    features = null;
+    mounted = mount(BillStrip, { active: "counter", onError: () => {} });
+    expect(mounted.container.textContent).not.toContain("T2");
+    expect(mounted.container.querySelector(".bill-strip__all")).toBeNull();
   });
 });

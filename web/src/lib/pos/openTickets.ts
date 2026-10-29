@@ -74,12 +74,15 @@ export function openOrdersHref(from: OpenOrdersFrom): string {
 
 /**
  * Back from `/pos/open`: the page in `?from=`, else where this device's POS opens
- * (`posHomePath`'s answer, passed in as `home`).
+ * (`posHomePath`'s answer, passed in as `home`). Never the Floor while Tables is off
+ * (`hasTables` false), and null when Open orders is itself the POS home (no Back button).
  */
 export function openOrdersBack(
   from: string | null | undefined,
-  home: "/pos/counter" | "/pos/floor",
-): { href: "/pos/counter" | "/pos/floor"; label: string } {
-  const href = from === "counter" ? "/pos/counter" : from === "floor" ? "/pos/floor" : home;
-  return { href, label: href === "/pos/counter" ? "Back to Quick bill" : "Back to floor" };
+  home: "/pos/counter" | "/pos/floor" | "/pos/open",
+  hasTables: boolean | null = null,
+): { href: "/pos/counter" | "/pos/floor"; label: string } | null {
+  const picked = from === "counter" ? "/pos/counter" : from === "floor" && hasTables !== false ? "/pos/floor" : home;
+  if (picked === "/pos/open") return null;
+  return { href: picked, label: picked === "/pos/counter" ? "Back to Quick bill" : "Back to floor" };
 }

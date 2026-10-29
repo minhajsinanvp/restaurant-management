@@ -25,7 +25,11 @@ class FiscalFixture:
             name="Fiscal Cafe",
             owner_email=f"owner@{self.slug}.test",
             password="pass12345",
-            features={"billing.pos", "orders.kds", "inventory.stock"},
+            # GST, refunds and print jobs are server-gated switches (plan-modules.md).
+            features={
+                "billing.pos", "orders.kds", "inventory.stock", "settings.tax",
+                "billing.bills", "hardware.print",
+            },
         )
         self.owner = User.objects.get(email=f"owner@{self.slug}.test")
         self.cashier = User.objects.create_user(

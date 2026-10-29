@@ -33,6 +33,7 @@ from apps.printjobs.services import (
     open_cash_drawer,
     print_copies,
     print_job_timeout_seconds,
+    printers_on,
     retry_print_jobs,
     touch_agent_poll,
     upsert_agent_heartbeat,
@@ -143,6 +144,10 @@ def print_job_list(request):
                     error_envelope(code="agent_error", message=str(exc), request_id=rid),
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+        if not printers_on(tenant):
+            # Printers switched off (plan-modules.md): the app stays registered (a new one
+            # has just turned the switch on above) but gets nothing, not even old jobs.
+            return Response(envelope(data=[], request_id=rid))
         kinds = _csv(params.get("kinds")) if params.get("kinds") else None
         if kind:
             kinds = [k for k in (kinds or [kind]) if k == kind]

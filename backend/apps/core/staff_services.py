@@ -12,6 +12,12 @@ STAFF_ROLES = {
 }
 MANAGER_OK = STAFF_ROLES | {User.Role.MANAGER}
 
+KITCHEN_SCREEN_MODULE = "orders.kds"
+KITCHEN_ROLE_NEEDS_KDS = (
+    "Kitchen staff sign in to the Kitchen screen, which is turned off for this shop. "
+    "Pick another role."
+)
+
 
 def list_staff(*, tenant: Tenant):
     return User.objects.filter(tenant=tenant).order_by("login_name")
@@ -40,6 +46,9 @@ def create_staff_user(
         raise ValueError("Invalid role")
     if actor.role == User.Role.MANAGER and role not in STAFF_ROLES:
         raise ValueError("Managers can only create waiter/kitchen/cashier/staff")
+    if role == User.Role.KITCHEN and not tenant.has_feature(KITCHEN_SCREEN_MODULE):
+        # plan-modules.md: the Kitchen role only signs in to the KDS (400 staff_error).
+        raise ValueError(KITCHEN_ROLE_NEEDS_KDS)
 
     email = (email or "").strip().lower()
     handle = (username or "").strip() or email

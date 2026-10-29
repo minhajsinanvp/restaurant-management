@@ -43,7 +43,10 @@ def _shop(slug: str) -> dict:
         name=f"{slug} cafe",
         owner_email=f"owner@{slug}.test",
         password="pass12345",
-        features={"billing.pos", "hardware.print"},
+        # GST, bill history and tables are server-gated switches (plan-modules.md).
+        features={
+            "billing.pos", "hardware.print", "settings.tax", "billing.bills", "tables.floor",
+        },
     )
     Tenant.objects.filter(pk=tenant.pk).update(print_kot_on_send=False)
     tenant.refresh_from_db()

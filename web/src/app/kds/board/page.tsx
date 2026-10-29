@@ -11,13 +11,13 @@ import { KdsTicket } from "@/components/kds/KdsTicket";
 import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { api, ApiError } from "@/lib/kds/api";
 import { brand } from "@/lib/kds/brand";
-import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
+import { APP_MODULE } from "@/lib/planGates";
 import { isOrderMerged } from "@/lib/orderStatus";
 import { shownToken } from "@/lib/pos/tokens";
 import { isManagerRole } from "@/lib/roles";
 import { staffLabel } from "@/lib/staffLabel";
-import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { clearSession } from "@/lib/kds/session";
+import { useKdsFeatures } from "@/lib/kds/useKdsFeatures";
 import { useKdsSession } from "@/lib/kds/useKdsSession";
 import type { Order, OrderLine } from "@/lib/kds/types";
 import { bumpLabel, nextKdsStatus, recallKdsStatus } from "@/lib/ui/kdsFlow";
@@ -40,7 +40,6 @@ export default function BoardPage() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyLine, setBusyLine] = useState<string | null>(null);
-  const [moduleDenied, setModuleDenied] = useState(false);
   const [lastBump, setLastBump] = useState<LastBump | null>(null);
   /** Clock for the tickets' age and due / late colour (service-speed.md § 4). */
   const [now, setNow] = useState(() => Date.now());
@@ -74,27 +73,15 @@ export default function BoardPage() {
     }
   }, [router, processAlerts]);
 
+  // Kitchen screen switch (shared features store): no `/orders/kds/` poll until it is on; a
+  // device copy answers at once, and nothing known after a failed check lets the server decide.
+  const shop = useKdsFeatures();
+  const kdsGate = shop.page([APP_MODULE.kds]);
+  const moduleDenied = kdsGate.state === "off";
+  const serverSaid = shop.status === "ready";
   useEffect(() => {
-    if (!session.ready || !session.token) return;
-    let cancelled = false;
-    void api<{ features?: string[]; slug?: string; timezone?: string; currency_code?: string }>(
-      "/tenant/me/",
-    )
-      .then((me) => {
-        if (cancelled) return;
-        rememberTenantLocale(me);
-        if (!hasPlanFeature(me.features, APP_MODULE.kds)) {
-          clearSession();
-          setModuleDenied(true);
-        }
-      })
-      .catch(() => {
-        /* board load still runs */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [session.ready, session.token]);
+    if (moduleDenied && serverSaid) clearSession();
+  }, [moduleDenied, serverSaid]);
 
   useEffect(() => {
     if (session.ready && !session.token) router.replace("/kds/login");
@@ -103,7 +90,7 @@ export default function BoardPage() {
   usePolling(load, {
     intervalMs: POLL_MS,
     hiddenIntervalMs: POLL_HIDDEN_MS,
-    enabled: session.ready && !!session.token && !moduleDenied,
+    enabled: session.ready && !!session.token && kdsGate.state === "on",
   });
 
   // The undo offer disappears after a few seconds.

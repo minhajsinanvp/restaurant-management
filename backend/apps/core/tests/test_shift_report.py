@@ -15,6 +15,7 @@ from rest_framework.test import APIClient
 from apps.biometric.models import AttendanceSettings, StaffWorkHours
 from apps.core.branch_services import ensure_default_branch
 from apps.core.models import Branch, PlanFeature, StaffShift, User
+from apps.core.plan_modules import features_for_preset
 from apps.core.services import provision_trial_tenant
 from apps.core.shift_report import (
     ReportError,
@@ -39,7 +40,9 @@ def at(d, h, m=0, mo=10) -> datetime:
 
 
 def shop(slug: str):
-    return provision_trial_tenant(slug=slug, name=slug.title(), owner_username="owner", password="pass12345", seed_demo=False)
+    # Restaurant + Shifts: /shifts/report/ is gated by staff.shifts or hr.biometric (plan-modules.md).
+    return provision_trial_tenant(slug=slug, name=slug.title(), owner_username="owner", password="pass12345",
+                                  features=features_for_preset("restaurant") | {"staff.shifts"}, seed_demo=False)
 
 
 class ShiftReportTests(TestCase):

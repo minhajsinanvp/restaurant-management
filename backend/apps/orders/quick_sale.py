@@ -70,8 +70,12 @@ class QuickSaleResult:
 
 
 def kitchen_in_use(tenant: Tenant) -> bool:
-    """Fire the lines when the shop has a kitchen: KOT printing or the kitchen screen."""
-    return bool(getattr(tenant, "print_kot_on_send", False)) or tenant.has_feature("orders.kds")
+    """Fire the lines when the shop has a kitchen: KOT printing (``print_kot_on_send`` with
+    the Printers switch on) or the kitchen screen (plan-modules.md)."""
+    kot_prints = bool(getattr(tenant, "print_kot_on_send", False)) and tenant.has_feature(
+        "hardware.print"
+    )
+    return kot_prints or tenant.has_feature("orders.kds")
 
 
 def find_sale(tenant: Tenant, client_uuid: UUID | None) -> Order | None:

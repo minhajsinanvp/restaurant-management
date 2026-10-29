@@ -206,8 +206,9 @@ class BillPreviewEndpointTests(PreviewTotalsFixture, TestCase):
         with CaptureQueriesContext(connection) as many:
             self.assertEqual(api.get(preview_url(big.id)).status_code, 200)
         self.assertEqual(len(many), len(few), [q["sql"][:120] for q in many.captured_queries])
-        # Shop, branch, token; the order, its lines, the shop's fallback tax rate.
-        self.assertLessEqual(len(many), 6, [q["sql"][:120] for q in many.captured_queries])
+        # Shop, branch, token, the shop's switches (module gate, once per request); the
+        # order, its lines, the shop's fallback tax rate.
+        self.assertLessEqual(len(many), 7, [q["sql"][:120] for q in many.captured_queries])
 
 
 class OrderTotalsTests(PreviewTotalsFixture, TestCase):
@@ -370,5 +371,6 @@ class OrderTotalsTests(PreviewTotalsFixture, TestCase):
         with CaptureQueriesContext(connection) as many:
             self.assertEqual(len(api.get(TOTALS).data["data"]), 17)
         self.assertEqual(len(many), len(few), [q["sql"][:120] for q in many.captured_queries])
-        # Small and fixed: shop, branch, token; orders, lines, shop tax rate; open bills, payments.
-        self.assertLessEqual(len(many), 8, [q["sql"][:120] for q in many.captured_queries])
+        # Small and fixed: shop, branch, token, the shop's switches (module gate); orders,
+        # lines, shop tax rate; open bills, payments.
+        self.assertLessEqual(len(many), 9, [q["sql"][:120] for q in many.captured_queries])

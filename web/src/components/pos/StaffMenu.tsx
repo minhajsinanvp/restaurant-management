@@ -14,16 +14,20 @@ import { canUseAdminSurface, openAdminFromPos } from "@/lib/surfaceHandoff";
  * The staff name in Quick bill's top bar as a menu (quick-bill.md § Open tickets and the name
  * menu): **Clock in / Clock out**, **Admin** (owner / manager, new tab), **Account**, **Sign
  * out** — what a counter shop otherwise only reached through the Floor page. Opens downwards;
- * Esc or a tap outside closes it.
+ * Esc or a tap outside closes it. Clock in / out only with the shop's Shifts switch on
+ * (`shifts`): `/shifts/*` is not asked otherwise.
  */
 export function StaffMenu({
   name,
   role,
+  shifts = true,
   onNote,
   onError,
 }: {
   name: string;
   role: string | null;
+  /** The Shifts switch (`staff.shifts`) is on: show Clock in / out. */
+  shifts?: boolean;
   /** "Clocked in" / "Clocked out". */
   onNote: (message: string) => void;
   onError: (message: string) => void;
@@ -38,6 +42,10 @@ export function StaffMenu({
   const listId = useId();
 
   useEffect(() => {
+    if (!shifts) {
+      setOnDuty(null);
+      return;
+    }
     let live = true;
     api<{ id: string } | null>("/shifts/me/")
       .then((shift) => {
@@ -49,7 +57,7 @@ export function StaffMenu({
     return () => {
       live = false;
     };
-  }, []);
+  }, [shifts]);
 
   useEffect(() => {
     if (!open) return;
@@ -115,15 +123,15 @@ export function StaffMenu({
         className={`btn btn-ghost staff-menu__btn${open ? " is-active" : ""}`}
         aria-expanded={open}
         aria-controls={listId}
-        aria-label={`${name}: shift, account and sign out`}
+        aria-label={shifts ? `${name}: shift, account and sign out` : `${name}: account and sign out`}
         onClick={() => setOpen((v) => !v)}
       >
-        {onDuty ? <span className="staff-menu__duty" aria-hidden="true" /> : null}
+        {shifts && onDuty ? <span className="staff-menu__duty" aria-hidden="true" /> : null}
         {name} <span aria-hidden="true">▾</span>
       </button>
       {open ? (
         <div className="staff-menu__pop" id={listId} role="region" aria-label={`${name} menu`}>
-          {onDuty !== null ? (
+          {shifts && onDuty !== null ? (
             <button type="button" className="qr-more__item" disabled={shiftBusy} onClick={() => void toggleShift()}>
               <strong>{shiftBusy ? "Saving…" : onDuty ? "Clock out" : "Clock in"}</strong>
               <small>{onDuty ? "End your shift" : "Start your shift"}</small>

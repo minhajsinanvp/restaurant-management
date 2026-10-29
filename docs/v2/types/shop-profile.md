@@ -29,6 +29,12 @@ Regimes:
   - `Tenant.NO_TAX_REGIMES = (composition, unregistered)`: use it for every "does this bill collect GST?" check.
   - Why this is safe for MeelMate to offer: the regime is a statement of the shop's legal status, not a per-bill switch. It applies to new and open bills only, closed bills keep their snapshot, and every change is audited (`tenant.legal_profile.update`). A GST-registered shop that picks it is the one breaking the law, and the GSTIN rule makes that a deliberate act rather than a slip.
 
+**Tax (GST) switch off** (plan-modules.md, 2026-10-29): whatever the regime, a new or open bill
+collects no GST: `document_type = bill_of_supply`, tax 0, `BS` number series, receipt titled
+BILL OF SUPPLY with no GST rows (the `unregistered` path in `billing.legal.tax_context`). Closed
+bills never change. Turning the switch off is blocked while the shop has a GSTIN on `regular` /
+`specified_premises`, or has open bills.
+
 ## Branch overrides (blank = use the shop's value)
 
 ```
@@ -60,6 +66,9 @@ Branch values win over the shop's. When an invoice closes, this dict is frozen i
 - Returns the same shape as GET.
 - 400 `validation_error` with `error.details = { field: message }`, e.g. `{ "gstin": "GSTIN check digit does not match…" }`.
 - The GSTIN's first two digits must equal `state_code`.
+- Module switches (plan-modules.md § Server gating map): a field whose screen is switched off →
+  403 `feature_disabled` for that switch, nothing saved. Shop-profile fields → `settings.shop_profile`;
+  `waiters_can_bill` → `core.staff`; `paid_bill_print` → `hardware.print`. GET stays open.
 - Changes are audited as `tenant.legal_profile.update` with from/to values.
 
 `PATCH /api/v1/branches/<id>/` and `POST /api/v1/branches/` also accept `gstin, fssai_license, state_code, phone` (plus the existing `address`). They are validated the same way, and `BranchSerializer` returns them.

@@ -3,12 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TokenFinder } from "@/components/pos/TokenFinder";
-import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
+import { isFeatureDisabled } from "@/lib/apiCore";
 import { api, ApiError } from "@/lib/pos/api";
 import { loadCache, saveCache } from "@/lib/pos/offline/cache";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
@@ -35,11 +34,11 @@ import { clearReadyTicket, consumeReadyTicket } from "@/lib/pos/offline/readyTic
 import { anyHasTakenBy, staffRefName } from "@/lib/staffRef";
 import type { MyDayReport } from "@/lib/admin/staffSales";
 import { roleCanBill } from "@/lib/pos/quickBill";
-import { clearSession, getSession, setBranchId } from "@/lib/pos/session";
+import { getSession, setBranchId } from "@/lib/pos/session";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import type { FloorRow, MenuItem, Order } from "@/lib/pos/types";
 import { formatTime, todayYmd } from "@/lib/datetime";
-import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { POS_KEYS, useShortcuts } from "@/lib/ui/shortcuts";
 import { usePolling } from "@/lib/ui/usePolling";
 
@@ -93,33 +92,14 @@ export default function FloorPage() {
     }[]
   >([]);
   const session = usePosSession();
-  const [moduleDenied, setModuleDenied] = useState(false);
+  // The POS layout's gate shows this page only with POS billing and Tables on.
+  const shop = usePosFeatures();
+  const bookingsOn = shop.has("tables.reservations");
+  const branchesOn = shop.has("tenant.branches");
   /** `GET /tenant/settings/` once per visit, for "Token on sync" on queued takeaways. */
   const [tokenPrefs, setTokenPrefs] = useState<{ tokens_enabled?: boolean; waiters_can_bill?: boolean } | null>(
     null,
   );
-
-  useEffect(() => {
-    if (!session.ready || !session.token) return;
-    let cancelled = false;
-    void api<{ features?: string[]; slug?: string; timezone?: string; currency_code?: string }>(
-      "/tenant/me/",
-    )
-      .then((me) => {
-        if (cancelled) return;
-        rememberTenantLocale(me);
-        if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
-          clearSession();
-          setModuleDenied(true);
-        }
-      })
-      .catch(() => {
-        /* keep floor; API errors handled elsewhere */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [session.ready, session.token]);
 
   useEffect(() => {
     if (!session.ready || !session.token) return;
@@ -172,11 +152,13 @@ export default function FloorPage() {
       }
 
       // All active orders in one call: takeaways (no table) + who took each table's order.
+      // The menu (offline cache only) and today's bookings (Reservations switch) are optional.
       const [floor, menu, activeOrders, resList] = await Promise.all([
         api<FloorRow[]>("/tables/floor/"),
-        api<MenuItem[]>("/catalog/items/"),
+        api<MenuItem[]>("/catalog/items/").catch(() => null),
         api<Order[]>("/orders/?active=1"),
-        api<
+        bookingsOn
+          ? api<
           {
             id: string;
             guest_name: string;
@@ -188,7 +170,8 @@ export default function FloorPage() {
           }[]
         >(`/tables/reservations/?status=booked&from=${today}&to=${today}`).catch(
           () => [],
-        ),
+        )
+          : Promise.resolve([]),
       ]);
       setReservations(
         resList.map((r) => ({
@@ -208,9 +191,11 @@ export default function FloorPage() {
       publishLiveFloor({ orders: activeOrders, floor });
       if (anyHasTakenBy(activeOrders)) setRecordsWaiter(true);
       setLoaded(true);
-      await saveCache(menu, floor);
+      if (menu) await saveCache(menu, floor);
       setError(null);
     } catch (err) {
+      // A switch went off meanwhile: the layout's gate shows "Not available" (shared store).
+      if (isFeatureDisabled(err)) return;
       if (
         err instanceof ApiError &&
         (err.status === 401 ||
@@ -230,7 +215,7 @@ export default function FloorPage() {
     } finally {
       await refreshPending();
     }
-  }, [refreshPending, router]);
+  }, [bookingsOn, refreshPending, router]);
 
   async function onBranchChange(nextId: string) {
     setBranchId(nextId);
@@ -245,7 +230,7 @@ export default function FloorPage() {
 
   usePolling(load, {
     intervalMs: FLOOR_POLL_MS,
-    enabled: session.ready && !!session.token && !moduleDenied,
+    enabled: session.ready && !!session.token,
   });
 
   const loadMyDay = useCallback(async () => {
@@ -262,7 +247,7 @@ export default function FloorPage() {
 
   usePolling(loadMyDay, {
     intervalMs: MY_DAY_POLL_MS,
-    enabled: session.ready && !!session.token && !moduleDenied && !myDayOff,
+    enabled: session.ready && !!session.token && !myDayOff,
   });
 
   useEffect(() => {
@@ -412,7 +397,7 @@ export default function FloorPage() {
       [POS_KEYS.help]: () => setHelpOpen(true),
       [POS_KEYS.helpAlt]: () => setHelpOpen(true),
     },
-    !moduleDenied,
+    true,
   );
 
   const userId = session.user?.id ?? null;
@@ -432,17 +417,11 @@ export default function FloorPage() {
     return row.table.status;
   }
 
-  if (moduleDenied) {
-    return (
-      <PlanModuleUnavailable product="pos" feature={APP_MODULE.pos} />
-    );
-  }
-
   return (
     <div className="app-shell">
       <OfflineBanner />
       <PosTopBar onHelp={() => setHelpOpen(true)} onNote={setNote} onError={setError}>
-        {branches.length > 1 ? (
+        {branchesOn && branches.length > 1 ? (
           <label className="pos-branch">
             <span className="muted">Shop</span>
             <select value={branchId} onChange={(e) => void onBranchChange(e.target.value)} aria-label="Branch">
@@ -524,7 +503,7 @@ export default function FloorPage() {
           </div>
         ) : null}
 
-        {reservations.length > 0 ? (
+        {bookingsOn && reservations.length > 0 ? (
           <section style={{ marginTop: "1.1rem" }}>
             <h2
               style={{

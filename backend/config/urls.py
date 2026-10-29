@@ -4,6 +4,7 @@ from django.urls import include, path, re_path
 from django.views.static import serve
 
 from apps.core.health import health_ready
+from apps.core.module_gates import install_module_gates
 from apps.core.views import health
 
 urlpatterns = [
@@ -43,3 +44,7 @@ if getattr(settings, "SERVE_MEDIA", False):
             {"document_root": settings.MEDIA_ROOT},
         ),
     ]
+
+# Module switches: every gated endpoint gets ``HasPlanFeature`` + its ``required_feature``
+# from one map (plan-modules.md § Server gating map).
+install_module_gates(urlpatterns)

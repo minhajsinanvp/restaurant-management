@@ -25,6 +25,7 @@ import {
 } from "@/lib/admin/staffSales";
 import type { RangePresetKey } from "@/lib/dateRange";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 
 type BranchOpt = {
   id: string;
@@ -37,6 +38,13 @@ function csvEscape(value: string | number): string {
   const s = String(value);
   if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+/** CSV lines for the rows whose value the report has. */
+function optionalCsvRows(rows: [string, string, string | number | undefined][]): string[] {
+  return rows
+    .filter((row): row is [string, string, string | number] => row[2] !== undefined)
+    .map((row) => row.map(csvEscape).join(","));
 }
 
 /** Day report CSV; the staff table is appended when it covers the same period and branch. */
@@ -63,17 +71,18 @@ function dayReportToCsv(report: DayReport, staff: StaffSalesReport | null = null
     ["payments", "tips_total", report.tips_total].map(csvEscape).join(","),
     ["voids", "count", report.voids_count].map(csvEscape).join(","),
     ["voids", "qty", report.voids_qty].map(csvEscape).join(","),
-    ["shifts", "started", report.shifts_started].map(csvEscape).join(","),
-    ["shifts", "open_now", report.shifts_open_now].map(csvEscape).join(","),
-    ["shifts", "hours", report.shift_hours].map(csvEscape).join(","),
+    // Shifts / tables / low stock are left out of the report while their switch is off.
+    ...optionalCsvRows([
+      ["shifts", "started", report.shifts_started],
+      ["shifts", "open_now", report.shifts_open_now],
+      ["shifts", "hours", report.shift_hours],
+    ]),
     ["floor", "open_orders", report.open_orders].map(csvEscape).join(","),
-    ["floor", "occupied_tables", report.occupied_tables].map(csvEscape).join(","),
-    ["floor", "low_stock_count", report.low_stock_count].map(csvEscape).join(","),
-    [
-      "floor",
-      "low_stock_sample",
-      (report.low_stock_sample || []).join("; "),
-    ].map(csvEscape).join(","),
+    ...optionalCsvRows([
+      ["floor", "occupied_tables", report.occupied_tables],
+      ["floor", "low_stock_count", report.low_stock_count],
+      ["floor", "low_stock_sample", report.low_stock_sample?.join("; ")],
+    ]),
     "",
     ["top_item", "quantity", "revenue"].map(csvEscape).join(","),
     ...report.top_items.map((item) =>
@@ -120,11 +129,19 @@ const REPORT_RANGES: RangePresetKey[] = [
 export default function ReportsPage() {
   const router = useRouter();
   const session = useAdminSession();
+  // Parts of the report that belong to another switch follow it (plan-modules.md): branch
+  // selector (Branches), Profit per item (Stock), shifts (Shifts), tables / low stock lines.
+  const shop = useTenantFeatures(session.ready && !!session.token);
+  const branchesOn = shop.has("tenant.branches");
+  const stockOn = shop.has("inventory.stock");
+  const shiftsOn = shop.has("staff.shifts");
+  const tablesOn = shop.has("tables.floor");
   const [report, setReport] = useState<DayReport | null>(null);
   const [branches, setBranches] = useState<BranchOpt[]>([]);
   const [branchFilter, setBranchFilter] = useState("all");
   /** Sales report or profit per item (reporting.md § UI). */
-  const [tab, setTab] = useState<"sales" | "profit" | "speed">("sales");
+  const [pickedTab, setTab] = useState<"sales" | "profit" | "speed">("sales");
+  const tab = pickedTab === "profit" && !stockOn ? "sales" : pickedTab;
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -234,23 +251,25 @@ export default function ReportsPage() {
             </p>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "end", flexWrap: "wrap" }}>
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label htmlFor="branch">Branch</label>
-              <select
-                id="branch"
-                value={branchFilter}
-                disabled={busy}
-                onChange={(e) => onBranchChange(e.target.value)}
-              >
-                <option value="all">All shops</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                    {b.is_default ? " (default)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {branchesOn ? (
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label htmlFor="branch">Branch</label>
+                <select
+                  id="branch"
+                  value={branchFilter}
+                  disabled={busy}
+                  onChange={(e) => onBranchChange(e.target.value)}
+                >
+                  <option value="all">All shops</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                      {b.is_default ? " (default)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className="field" style={{ marginBottom: 0 }}>
               <span className="field-label" id="report-dates">
                 Dates
@@ -284,7 +303,7 @@ export default function ReportsPage() {
           onChange={setTab}
           tabs={[
             { id: "sales", label: "Sales" },
-            { id: "profit", label: "Profit per item" },
+            ...(stockOn ? [{ id: "profit" as const, label: "Profit per item" }] : []),
             { id: "speed", label: "Service speed" },
           ]}
         />
@@ -373,15 +392,17 @@ export default function ReportsPage() {
                 </div>
               </div>
               <p className="muted" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
-                Open orders now: {report.open_orders} · Occupied tables now:{" "}
-                {report.occupied_tables}
+                Open orders now: {report.open_orders}
+                {tablesOn ? ` · Occupied tables now: ${report.occupied_tables ?? 0}` : ""}
               </p>
-              <p className="muted" style={{ marginTop: "0.35rem", marginBottom: 0 }}>
-                Low stock now: {report.low_stock_count}
-                {report.low_stock_sample?.length
-                  ? ` · ${report.low_stock_sample.join(" · ")}`
-                  : ""}
-              </p>
+              {stockOn ? (
+                <p className="muted" style={{ marginTop: "0.35rem", marginBottom: 0 }}>
+                  Low stock now: {report.low_stock_count ?? 0}
+                  {report.low_stock_sample?.length
+                    ? ` · ${report.low_stock_sample.join(" · ")}`
+                    : ""}
+                </p>
+              ) : null}
             </section>
           </div>
 
@@ -399,23 +420,25 @@ export default function ReportsPage() {
                 </div>
               </div>
             </section>
-            <section className="panel">
-              <h2>Shifts</h2>
-              <div className="stat-grid">
-                <div>
-                  <div className="stat-label">Started in range</div>
-                  <div className="stat-value">{report.shifts_started}</div>
+            {shiftsOn ? (
+              <section className="panel">
+                <h2>Shifts</h2>
+                <div className="stat-grid">
+                  <div>
+                    <div className="stat-label">Started in range</div>
+                    <div className="stat-value">{report.shifts_started ?? 0}</div>
+                  </div>
+                  <div>
+                    <div className="stat-label">Hours (closed)</div>
+                    <div className="stat-value">{report.shift_hours ?? "0"}</div>
+                  </div>
+                  <div>
+                    <div className="stat-label">Open now</div>
+                    <div className="stat-value">{report.shifts_open_now ?? 0}</div>
+                  </div>
                 </div>
-                <div>
-                  <div className="stat-label">Hours (closed)</div>
-                  <div className="stat-value">{report.shift_hours}</div>
-                </div>
-                <div>
-                  <div className="stat-label">Open now</div>
-                  <div className="stat-value">{report.shifts_open_now}</div>
-                </div>
-              </div>
-            </section>
+              </section>
+            ) : null}
           </div>
 
           {report.by_hour ? (

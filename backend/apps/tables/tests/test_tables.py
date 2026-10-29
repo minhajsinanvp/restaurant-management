@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.core.plan_modules import features_for_preset
 from apps.core.services import provision_trial_tenant
 from apps.orders.models import Order
 from apps.orders.services import create_invoice_from_order, create_order
@@ -20,6 +21,8 @@ class TablesTests(TestCase):
             name="Tbl Cafe",
             owner_email="owner@tblcafe.test",
             password="pass12345",
+            # Restaurant + Reservations (server-gated switch, plan-modules.md).
+            features=features_for_preset("restaurant") | {"tables.reservations"},
         )
         self.client = APIClient()
         # Kerala demo seed ships T1..T8; start these floor tests from an empty floor.

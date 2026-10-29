@@ -446,6 +446,35 @@ class PreviewTests(OpsBase):
         self.assertFalse(data["needs_core_confirm"])
         self.assertEqual(data["describe"]["label"], "Restaurant + 2 extras")
 
+    def test_kot_note_only_while_printers_stays_on(self):
+        kot = {"key": "orders.kds", "message": "KOT still prints if Printers is on."}
+        tenant = make_shop("kotnote", preset="everything")
+        kds_only = self.preview(tenant, {"enabled": {"orders.kds": False}}).data["data"]
+        self.assertIn(kot, kds_only["notes"])
+        both = self.preview(
+            tenant, {"enabled": {"orders.kds": False, "hardware.print": False}}
+        ).data["data"]
+        self.assertNotIn(kot, both["notes"])
+        self.assertIn(
+            {"key": "hardware.print", "message": "Bills still print from the browser."},
+            both["notes"],
+        )
+
+    def test_counts_say_one_or_many(self):
+        from apps.inventory.models import Supplier
+
+        tenant = make_shop("onecount", preset="everything")
+        Supplier.objects.create(tenant=tenant, name="Only supplier", code="S1")
+        data = self.preview(tenant, {"enabled": {"inventory.purchasing": False}}).data["data"]
+        self.assertIn(
+            {"key": "inventory.purchasing", "label": "supplier", "count": 1}, data["counts"]
+        )
+        Supplier.objects.create(tenant=tenant, name="Second supplier", code="S2")
+        data = self.preview(tenant, {"enabled": {"inventory.purchasing": False}}).data["data"]
+        self.assertIn(
+            {"key": "inventory.purchasing", "label": "suppliers", "count": 2}, data["counts"]
+        )
+
     def test_preview_validation_and_access(self):
         tenant = make_shop("prevval", preset="basic")
         self.assertEqual(self.preview(tenant, {}).status_code, 400)

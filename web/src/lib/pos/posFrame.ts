@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * What the POS top bar needs to know about the shop (quick-bill.md § Top bar): its name, the
- * plan modules (tables, bills, day close) and whether waiters may bill. `/tenant/me/` and
- * `/tenant/settings/` are asked once per sign-in and shared by every page (re-checked after
- * `FRAME_TTL_MS`); the last answer is kept on the device so an offline reload still draws the
- * same tabs.
+ * What the POS top bar needs to know about the shop (quick-bill.md § Top bar): its name and
+ * whether waiters may bill. `/tenant/settings/` is asked once per sign-in and shared by every
+ * page (re-checked after `FRAME_TTL_MS`); the last answer is kept on the device so an offline
+ * reload still draws the same tabs. The shop's switches (tables, bills, day close) come from the
+ * shared features store (`usePosFeatures`, lib/shopFeatures.ts).
  */
 import { useEffect, useState } from "react";
 
@@ -15,8 +15,6 @@ import { api } from "./api";
 import { usePosSession } from "./usePosSession";
 
 export type PosFrame = {
-  /** Plan features; null = not known (callers then show everything, as before). */
-  features: string[] | null;
   shopName: string | null;
   waitersCanBill: boolean;
 };
@@ -48,13 +46,8 @@ function writeStored(key: string, frame: PosFrame) {
 function loadPosFrame(key: string): Promise<PosFrame> {
   const now = Date.now();
   if (cache && cache.key === key && now - cache.at < FRAME_TTL_MS) return cache.promise;
-  const promise = Promise.all([
-    api<{ features?: string[] }>("/tenant/me/").catch(() => null),
-    api<{ name?: string; waiters_can_bill?: boolean }>("/tenant/settings/").catch(() => null),
-  ]).then(([me, prefs]) => {
-    if (!me && !prefs) throw new Error("offline");
+  const promise = api<{ name?: string; waiters_can_bill?: boolean }>("/tenant/settings/").then((prefs) => {
     const frame: PosFrame = {
-      features: me?.features ?? null,
       shopName: prefs?.name || null,
       waitersCanBill: prefs?.waiters_can_bill !== false,
     };

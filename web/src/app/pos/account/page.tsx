@@ -9,6 +9,7 @@ import { PosTopBar } from "@/components/pos/PosTopBar";
 import { api, ApiError } from "@/lib/pos/api";
 import { formatDateTime } from "@/lib/datetime";
 import { getSession, setSession } from "@/lib/pos/session";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 
 type PasswordResult = {
@@ -28,6 +29,8 @@ type StaffShift = {
 export default function AccountPage() {
   const router = useRouter();
   const session = usePosSession();
+  // Clock in / out only with the Shifts switch on (`/shifts/*` is not asked otherwise).
+  const shiftsOn = usePosFeatures().has("staff.shifts");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -56,8 +59,8 @@ export default function AccountPage() {
       router.replace("/pos/login");
       return;
     }
-    void loadShift();
-  }, [loadShift, router, session.ready, session.token]);
+    if (shiftsOn) void loadShift();
+  }, [loadShift, router, session.ready, session.token, shiftsOn]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -140,49 +143,51 @@ export default function AccountPage() {
       <OfflineBanner />
       <PosTopBar subtitle="Account" />
       <main className="main" style={{ display: "grid", gap: "1rem" }}>
-        <section className="panel" style={{ maxWidth: 420 }}>
-          <h1>Shift</h1>
-          <p className="muted">Clock in when you start · clock out when you leave.</p>
-          {shift ? (
-            <p>
-              <strong>On duty</strong>
-              <span className="muted"> since {formatDateTime(shift.clocked_in_at)}</span>
-            </p>
-          ) : (
-            <p className="muted">Not clocked in</p>
-          )}
-          <div className="field">
-            <label htmlFor="shift-note">Note (optional)</label>
-            <input
-              id="shift-note"
-              value={shiftNote}
-              onChange={(e) => setShiftNote(e.target.value)}
-              placeholder="Opening / closing…"
-              disabled={busy}
-            />
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            {!shift ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => void doClockIn()}
-              >
-                Clock in
-              </button>
+        {shiftsOn ? (
+          <section className="panel" style={{ maxWidth: 420 }}>
+            <h1>Shift</h1>
+            <p className="muted">Clock in when you start · clock out when you leave.</p>
+            {shift ? (
+              <p>
+                <strong>On duty</strong>
+                <span className="muted"> since {formatDateTime(shift.clocked_in_at)}</span>
+              </p>
             ) : (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => void doClockOut()}
-              >
-                Clock out
-              </button>
+              <p className="muted">Not clocked in</p>
             )}
-          </div>
-        </section>
+            <div className="field">
+              <label htmlFor="shift-note">Note (optional)</label>
+              <input
+                id="shift-note"
+                value={shiftNote}
+                onChange={(e) => setShiftNote(e.target.value)}
+                placeholder="Opening / closing…"
+                disabled={busy}
+              />
+            </div>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              {!shift ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => void doClockIn()}
+                >
+                  Clock in
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={() => void doClockOut()}
+                >
+                  Clock out
+                </button>
+              )}
+            </div>
+          </section>
+        ) : null}
 
         <section className="panel" style={{ maxWidth: 420 }}>
           <h1>Change password</h1>

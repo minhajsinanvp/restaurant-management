@@ -8,7 +8,7 @@ import { ShopDashboard } from "@/components/admin/ShopDashboard";
 import { api, ApiError } from "@/lib/admin/api";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
-import { APP_MODULE } from "@/lib/planGates";
+import { APP_MODULE, featuresForAdminPath } from "@/lib/planGates";
 
 type OnboardingStep = {
   key: string;
@@ -39,7 +39,10 @@ export default function AdminHomePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const tablesEnabled = tenantFeatures.has("tables.floor");
+  const menuEnabled = tenantFeatures.has("catalog.menu");
   const posEnabled = tenantFeatures.has(APP_MODULE.pos);
+  /** A setup step links only to a page that is switched on (plan-modules.md § UI gating). */
+  const pageOn = (href: string) => featuresForAdminPath(href).every((k) => tenantFeatures.has(k));
 
   const load = useCallback(async () => {
     try {
@@ -140,7 +143,7 @@ export default function AdminHomePage() {
                     label="Go to tables"
                     showLabel
                   />
-                ) : (
+                ) : menuEnabled ? (
                   <AdminActionLink
                     href="/admin/menu"
                     className="btn btn-primary"
@@ -148,7 +151,7 @@ export default function AdminHomePage() {
                     label="Go to menu"
                     showLabel
                   />
-                )}
+                ) : null}
               </div>
             </div>
           </section>
@@ -182,12 +185,16 @@ export default function AdminHomePage() {
                           <span className="muted"> · optional</span>
                         ) : null}
                       </span>
-                      {step.href ? (
+                      {step.href && pageOn(`/admin${step.href}`) ? (
                         <AdminActionLink
                           href={`/admin${step.href}`}
                           icon="arrow"
                           label={`${step.done ? "Open" : "Set up"} ${step.title}`}
                         />
+                      ) : step.href ? (
+                        <span className="muted" style={{ fontSize: "0.9rem" }}>
+                          Turned off for this shop
+                        </span>
                       ) : posEnabled ? (
                         <span className="muted" style={{ fontSize: "0.9rem" }}>
                           Use POS (/pos)

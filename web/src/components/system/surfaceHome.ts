@@ -4,7 +4,8 @@ export type SurfaceKey = "pos" | "kds" | "admin" | "superadmin" | "hub";
 export type SurfaceHome = { surface: SurfaceKey; label: string; href: string; tone: "light" | "dark" };
 
 const HOMES: Record<SurfaceKey, SurfaceHome> = {
-  pos: { surface: "pos", label: "Back to floor", href: "/pos/floor", tone: "dark" },
+  // The POS entry picks this device's home: Floor, or Billing / Open orders without Tables.
+  pos: { surface: "pos", label: "Back to POS", href: "/pos", tone: "dark" },
   kds: { surface: "kds", label: "Back to kitchen board", href: "/kds/board", tone: "dark" },
   admin: { surface: "admin", label: "Back to dashboard", href: "/admin/dashboard", tone: "light" },
   superadmin: { surface: "superadmin", label: "Back to overview", href: "/superadmin", tone: "light" },

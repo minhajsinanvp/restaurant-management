@@ -1,40 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-import type { ModuleKey } from "@/lib/admin/planModules";
 import { api } from "@/lib/pos/api";
-import { hasPlanFeature } from "@/lib/planGates";
+import { usePosSession } from "@/lib/pos/usePosSession";
+import {
+  featuresScope,
+  useShopFeatures,
+  type ShopFeatures,
+  type TenantMeFeatures,
+} from "@/lib/shopFeatures";
+import { tenantSlugFromHost } from "@/lib/tenantHost";
 
-/**
- * Enabled PlanFeature keys for the signed-in POS user's shop (`GET /tenant/me/`).
- * `has()` fails open until loaded or when the request fails, like the admin nav.
- */
-export function usePosFeatures(enabled: boolean) {
-  const [features, setFeatures] = useState<string[] | null>(null);
+/** POS `GET /tenant/me/` (stable: the shared store keeps it per sign-in). */
+export const fetchPosTenantMe = (): Promise<TenantMeFeatures> => api<TenantMeFeatures>("/tenant/me/");
 
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    void api<{ features?: string[] }>("/tenant/me/")
-      .then((me) => {
-        if (!cancelled) setFeatures(me.features ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setFeatures(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
-
-  return {
-    features,
-    has: (key: ModuleKey) => features == null || hasPlanFeature(features, key),
-  };
+/** The shared store's key for the signed-in POS user, or null while signed out. */
+export function usePosFeaturesScope(): { scope: string | null; slug: string | null } {
+  const session = usePosSession();
+  const slug = session.slug || tenantSlugFromHost();
+  return { scope: session.ready ? featuresScope("pos", slug, session.token) : null, slug };
 }
 
-/** Shown on a POS page whose admin page module is off (plan-modules.md § Admin page modules). */
-export function pageModuleOffMessage(label: string): string {
-  return `${label} is not switched on for this shop. Ask MeelMate support to turn it on.`;
+/**
+ * The POS shop's switches from the shared features store (lib/shopFeatures.ts): one cached
+ * `GET /tenant/me/` for the top bar, the bill strip, the print gate and every page, with a
+ * device copy so an offline reload draws the same tabs. `has()` is false until known.
+ */
+export function usePosFeatures(enabled = true): ShopFeatures {
+  const { scope, slug } = usePosFeaturesScope();
+  return useShopFeatures({ scope: enabled ? scope : null, slug, fetchMe: fetchPosTenantMe });
 }

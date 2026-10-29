@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/kds/api";
 import { consumeAuthNotice } from "@/lib/apiCore";
 import { clearSession, getSession, setSession, type KdsUser } from "@/lib/kds/session";
 import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
+import { featuresScope, primeShopFeatures } from "@/lib/shopFeatures";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { useHostAppModuleGate } from "@/lib/useAppModuleGate";
 import { useHostShopGate } from "@/lib/useHostShopGate";
@@ -93,6 +94,7 @@ export default function LoginPage() {
           slug: shop,
         });
         rememberTenantLocale(me);
+        primeShopFeatures(featuresScope("kds", shop, data.token), shop, me);
         if (!hasPlanFeature(me.features, APP_MODULE.kds)) {
           clearSession();
           setError("Kitchen screen (KDS) is not enabled for this shop.");

@@ -38,3 +38,22 @@ class ManagerApprovalRequired(PermissionDenied):
     def __init__(self, detail=None, code=None, *, action: str = ""):
         super().__init__(detail, code)
         self.approval_action = action
+
+
+class ModuleDisabled(PermissionDenied):
+    """403 ``feature_disabled``: the shop's module switch for this endpoint is off
+    (plan-modules.md § Error shape). ``error.details`` is exactly ``{"module": <key>}``;
+    the message names the switch ("Tables is turned off for this shop.")."""
+
+    default_detail = "This module is turned off for this shop."
+    default_code = "feature_disabled"
+
+    def __init__(self, module: str):
+        from apps.core.plan_modules import MODULE_BY_KEY
+
+        mod = MODULE_BY_KEY.get(module)
+        label = mod.label if mod is not None else module
+        super().__init__(f"{label} is turned off for this shop.")
+        self.module = module
+        #: Replaces ``error.details`` in the envelope (apps.core.exceptions).
+        self.error_details = {"module": module}

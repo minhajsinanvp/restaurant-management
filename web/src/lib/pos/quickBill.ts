@@ -194,6 +194,11 @@ export type QuickTaxContext = {
   currency_code: string;
   /** "regular" | "specified_premises" | "composition" | "unregistered". */
   tax_regime?: string;
+  /**
+   * The shop's Tax (GST) switch (`settings.tax`); false = no GST on new bills (Bill of supply,
+   * plan-modules.md). Left out = not known: the regime decides, as before.
+   */
+  tax_enabled?: boolean;
   prices_include_tax?: boolean;
   packing_charge_enabled?: boolean;
 };
@@ -262,8 +267,8 @@ export function allocatePaise(amount: number, weights: readonly number[]): numbe
  * no service charge, no item adjustments and the outlet's own state (CGST + SGST). The
  * discount is sized on Σ line subtotals and allocated to the lines like the server; packing is
  * never discounted. Integer paise throughout, ROUND_HALF_UP like the server. INR rounds the
- * grand total to the rupee; composition / unregistered INR shops collect no tax; other
- * currencies charge one tax.
+ * grand total to the rupee; composition / unregistered INR shops, and shops with the Tax switch
+ * off, collect no tax; other currencies charge one tax.
  */
 export function estimateQuickTotal(
   cart: readonly QuickCartLine[],
@@ -271,7 +276,7 @@ export function estimateQuickTotal(
   opts: { parcel?: boolean; discount?: Pick<QuickDiscount, "type" | "value"> | null } = {},
 ): QuickTotals {
   const gst = (ctx.currency_code || "INR").toUpperCase() === "INR";
-  const collectTax = !(gst && NO_TAX_REGIMES.has(ctx.tax_regime || "regular"));
+  const collectTax = ctx.tax_enabled !== false && !(gst && NO_TAX_REGIMES.has(ctx.tax_regime || "regular"));
   const inclusive = !!ctx.prices_include_tax;
   const packingOn = !!opts.parcel && !!ctx.packing_charge_enabled;
 
@@ -510,19 +515,25 @@ export function savePosHome(home: PosHome): void {
   }
 }
 
+/** Where the POS opens: Quick bill, the Floor, or Open orders. */
+export type PosHomePath = "/pos/counter" | "/pos/floor" | "/pos/open";
+
 /**
- * `/pos/counter` or `/pos/floor`. A role that can't bill always gets Floor. Otherwise the
- * device's last choice, else Quick bill when the shop has no Tables module.
+ * Where the POS opens. A role that can bill gets the device's last choice, else Quick bill when
+ * the shop has no Tables module (and never the Floor while Tables is off). A role that can't
+ * bill gets the Floor, or Open orders in a shop without Tables (plan-modules.md § UI gating).
  */
 export function posHomePath(opts: {
   canBill: boolean;
   /** `tables.floor` switched on; null = not known yet (→ Floor, the old default). */
   hasTables: boolean | null;
   saved: PosHome | null;
-}): "/pos/counter" | "/pos/floor" {
-  if (!opts.canBill) return "/pos/floor";
+}): PosHomePath {
+  const noTables = opts.hasTables === false;
+  if (!opts.canBill) return noTables ? "/pos/open" : "/pos/floor";
+  if (noTables) return "/pos/counter";
   if (opts.saved) return opts.saved === "counter" ? "/pos/counter" : "/pos/floor";
-  return opts.hasTables === false ? "/pos/counter" : "/pos/floor";
+  return "/pos/floor";
 }
 
 /** Same rule as the server (`billing_permissions.user_can_create_bills`). */

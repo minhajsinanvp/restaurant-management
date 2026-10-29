@@ -11,6 +11,7 @@ import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { consumeAuthNotice } from "@/lib/apiCore";
 import { isKitchenRole, KITCHEN_ONLY_KDS_MESSAGE } from "@/lib/roles";
+import { featuresScope, primeShopFeatures } from "@/lib/shopFeatures";
 import { rememberTenantLocale } from "@/lib/tenantLocale";
 import {
   clearSession,
@@ -107,6 +108,8 @@ export default function LoginPage() {
           token: data.token,
         });
         rememberTenantLocale(me);
+        // The first POS screen draws its tabs from this answer (lib/shopFeatures.ts).
+        primeShopFeatures(featuresScope("pos", shop, data.token), shop, me);
         if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
           clearSession();
           setError("Billing / POS is not enabled for this shop.");

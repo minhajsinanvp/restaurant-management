@@ -23,7 +23,10 @@ class InventoryTests(TestCase):
             name="Inv Cafe",
             owner_email="owner@invcafe.test",
             password="pass12345",
-            features={"billing.pos", "orders.kds", "inventory.stock"},
+            features={
+                "billing.pos", "orders.kds", "inventory.stock", "inventory.purchasing",
+                "inventory.waste", "inventory.transfers",
+            },
         )
         self.client = APIClient()
         # Kerala demo seed already ships a "chicken" stock row — reuse it.

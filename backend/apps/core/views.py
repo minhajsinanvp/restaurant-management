@@ -86,6 +86,7 @@ def tenant_settings(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
+    from apps.core.module_gates import require_settings_fields
     from apps.core.shop_profile import (
         TENANT_PROFILE_FIELDS,
         ProfileValidationError,
@@ -93,6 +94,9 @@ def tenant_settings(request):
     )
 
     body = request.data or {}
+    # Each field belongs to one screen's switch (plan-modules.md § Server gating map):
+    # shop profile / Staff (waiters_can_bill) / Printers (paid_bill_print) → 403 when off.
+    require_settings_fields(tenant, body.keys() if hasattr(body, "keys") else ())
     profile_data = {k: body[k] for k in TENANT_PROFILE_FIELDS if k in body}
     # Plain boolean shop switches (shop-profile.md; packing-charge.md; takeaway-tokens.md).
     flags = {k: body[k] for k in _SETTINGS_FLAGS if k in body}

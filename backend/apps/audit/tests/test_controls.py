@@ -22,7 +22,8 @@ class ControlsTestBase(TestCase):
     def setUp(self):
         cache.clear()
         self.tenant = provision_trial_tenant(
-            slug="ctlshop", name="Ctl Shop", owner_email="owner@ctl.test", password="Owner-pass-123"
+            slug="ctlshop", name="Ctl Shop", owner_email="owner@ctl.test", password="Owner-pass-123",
+            preset="everything",  # the audit viewer needs Audit log (plan-modules.md)
         )
         self.owner = User.objects.get(tenant=self.tenant, email="owner@ctl.test")
         set_manager_pin(user=self.owner, pin="1357")
@@ -200,7 +201,8 @@ class AuditLogViewerTests(ControlsTestBase):
         _, line = self._order()
         self.boss.post(f"/api/v1/orders/lines/{line.id}/void/", {"reason": "Kitchen error"}, format="json")
         other = provision_trial_tenant(
-            slug="ctlother", name="Other", owner_email="o@ctlother.test", password="Owner-pass-123"
+            slug="ctlother", name="Other", owner_email="o@ctlother.test", password="Owner-pass-123",
+            preset="everything",
         )
         oc = self._client(User.objects.get(tenant=other, email="o@ctlother.test"), slug="ctlother")
         res = oc.get("/api/v1/audit/logs/?action=order")

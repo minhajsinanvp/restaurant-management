@@ -520,7 +520,8 @@ export default function OpsShopDetailPage() {
         localPath = "/admin";
       } else if (surface === "pos") {
         setPosSession(data.slug, data.token, data.user);
-        localPath = "/pos/floor";
+        // The POS entry picks the home (the Floor only with Tables on).
+        localPath = "/pos";
       } else {
         setKdsSession(data.slug, data.token, data.user);
       }

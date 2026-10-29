@@ -80,6 +80,10 @@ def envelope_exception_handler(exc, context):
     if action and isinstance(details, dict):
         # ManagerApprovalRequired: which approval to ask for (manager-approval.md).
         details = {**details, "action": action}
+    extra = getattr(exc, "error_details", None)
+    if isinstance(extra, dict):
+        # ModuleDisabled: exactly {"module": <key>} (plan-modules.md § Error shape).
+        details = dict(extra)
     return Response(
         error_envelope(
             code=code,

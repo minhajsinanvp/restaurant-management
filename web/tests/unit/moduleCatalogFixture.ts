@@ -11,7 +11,7 @@ export const ROWS: [string, string, string, string[], boolean, string?][] = [
   ["core", "settings.tax", "Tax (GST)", [], true, "New bills print as Bill of supply with no GST."],
   ["restaurant", "tables.floor", "Tables", ["billing.pos"], false],
   ["restaurant", "tables.reservations", "Reservations", ["tables.floor"], false],
-  ["restaurant", "orders.kds", "Kitchen screen", ["billing.pos"], false],
+  ["restaurant", "orders.kds", "Kitchen screen", ["billing.pos"], false, "KOT still prints if Printers is on."],
   ["restaurant", "hardware.print", "Printers", ["billing.pos"], false, "Bills still print from the browser."],
   ["restaurant", "billing.day_close", "Day close", ["billing.pos"], false],
   ["stock", "inventory.stock", "Stock", ["catalog.menu"], false],

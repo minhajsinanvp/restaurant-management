@@ -140,7 +140,9 @@ class OpsAdminTests(TestCase):
         self.assertGreaterEqual(seed["menu_items"], 15)
         self.assertGreaterEqual(seed.get("menu_variants", 0), 10)
         self.assertGreaterEqual(seed.get("categories", 0), 6)
-        self.assertTrue(any(s["role"] == "kitchen" for s in seed["staff"]))
+        # Basic preset (ops default): no Kitchen screen → no demo kitchen login (plan-modules.md).
+        self.assertFalse(any(s["role"] == "kitchen" for s in seed["staff"]))
+        self.assertTrue(any(s["role"] == "cashier" for s in seed["staff"]))
 
         clear = self.client.post(
             f"/api/v1/ops/tenants/{tenant['id']}/clear-demo/",
@@ -423,7 +425,8 @@ class OpsAdminTests(TestCase):
         )
         self.assertEqual(seeded.status_code, 200)
         self.assertGreaterEqual(seeded.data["data"]["seed"]["menu_items"], 15)
-        self.assertTrue(Table.objects.filter(tenant=tenant).exists())
+        # Basic preset: demo tables only with the Tables switch (plan-modules.md).
+        self.assertFalse(Table.objects.filter(tenant=tenant).exists())
 
     def test_generate_owner_password_from_shop_code(self):
         pwd = generate_owner_password(seed="codesap-cafe")

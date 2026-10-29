@@ -17,8 +17,17 @@ vi.mock("@/components/pos/StaffMenu", () => ({
 }));
 let live: LiveFloor | null = null;
 vi.mock("@/lib/pos/liveFloor", () => ({ useLiveFloor: () => live }));
-let frame: { features: string[] | null; shopName: string | null; waitersCanBill: boolean } | null = null;
+let frame: { shopName: string | null; waitersCanBill: boolean } | null = null;
 vi.mock("@/lib/pos/posFrame", () => ({ usePosFrame: () => frame }));
+/** The shop's switches (shared features store); null = not known yet. */
+let features: string[] | null = null;
+vi.mock("@/lib/pos/usePosFeatures", async () => {
+  const { shopFeaturesFrom } = await import("@/lib/shopFeatures");
+  return {
+    usePosFeatures: () =>
+      shopFeaturesFrom(features == null ? null : { features, fresh: true, failed: false, at: 1 }),
+  };
+});
 let role = "cashier";
 vi.mock("@/lib/pos/usePosSession", () => ({
   usePosSession: () => ({ ready: true, token: "t", slug: "democafe", user: { id: "u1", email: "u@x", username: "anu", role } }),
@@ -64,7 +73,8 @@ describe("PosTopBar", () => {
   beforeEach(() => {
     pathname = "/pos/counter";
     role = "cashier";
-    frame = { features: ["tables.floor", "billing.bills", "billing.day_close"], shopName: "Big Day Cafe", waitersCanBill: true };
+    frame = { shopName: "Big Day Cafe", waitersCanBill: true };
+    features = ["billing.pos", "tables.floor", "billing.bills", "billing.day_close"];
     live = {
       key: "k",
       at: NOW,
@@ -120,7 +130,8 @@ describe("PosTopBar", () => {
   });
 
   it("leaves out modules the plan doesn't have, and the count when nothing is open", () => {
-    frame = { features: ["billing.bills"], shopName: null, waitersCanBill: true };
+    frame = { shopName: null, waitersCanBill: true };
+    features = ["billing.pos", "billing.bills"];
     live = { key: "k", at: NOW, orders: [], floor: null, totals: null };
     pathname = "/pos/bills";
     mounted = mount(PosTopBar, { children: createElement("button", { id: "page-extra" }, "Unpaid") });
@@ -128,6 +139,28 @@ describe("PosTopBar", () => {
     expect(mounted.container.querySelector(".pos-tab__count")).toBeNull();
     expect(mounted.container.querySelector("#page-extra")).not.toBeNull();
     expect(mounted.container.querySelector(".brand-lockup strong")?.textContent).toBe("democafe");
+  });
+
+  it("hides Floor, Bills and Day until the switches are known (no flash of switched-off tabs)", () => {
+    features = null;
+    role = "waiter";
+    frame = { ...frame!, waitersCanBill: false };
+    mounted = mount(PosTopBar, {});
+    expect(tabs().map((t) => t.firstChild?.textContent)).toEqual(["Open orders"]);
+    mounted.unmount();
+    role = "manager";
+    frame = { ...frame!, waitersCanBill: true };
+    mounted = mount(PosTopBar, {});
+    expect(tabs().map((t) => t.firstChild?.textContent)).toEqual(["Billing", "Open orders"]);
+  });
+
+  it("a waiter in a shop without Tables: no Floor tab, Open orders only", () => {
+    role = "waiter";
+    frame = { ...frame!, waitersCanBill: false };
+    features = ["billing.pos", "billing.bills"];
+    pathname = "/pos/open";
+    mounted = mount(PosTopBar, {});
+    expect(tabs().map((t) => t.firstChild?.textContent)).toEqual(["Open orders"]);
   });
 
   it("Shortcuts only where the page has a list", () => {

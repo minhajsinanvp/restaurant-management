@@ -308,7 +308,7 @@ export default function TicketPage() {
       return;
     }
     if (!orderId) {
-      router.replace("/pos/floor");
+      router.replace("/pos");
       return;
     }
     void load();
@@ -472,9 +472,10 @@ export default function TicketPage() {
   const noteLine = noteLineId && order && !closed ? order.lines.find((l) => l.id === noteLineId) ?? null : null;
   const isTakeaway = !!order && !order.table;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
-  // A shop without tables came here from Quick bill ("Open as ticket"), so that is the way back.
+  // A shop without tables came here from Quick bill ("Open as ticket"), so that is the way back;
+  // a waiter who can't bill there came from Open orders (the Floor is off with Tables).
   const backToCounter = noTables && roleCanBill;
-  const backHref = backToCounter ? "/pos/counter" : "/pos/floor";
+  const backHref = backToCounter ? "/pos/counter" : noTables ? "/pos/open" : "/pos/floor";
   const seatOptions = useMemo(() => {
     const capacity = Math.max(0, Math.min(Number(order?.table_capacity) || 0, 26));
     const letters = Array.from({ length: capacity }, (_, i) =>
@@ -800,7 +801,7 @@ export default function TicketPage() {
       );
       setCancelSheetOpen(false);
       setNote("Order cancelled");
-      window.setTimeout(() => router.push("/pos/floor"), 700);
+      window.setTimeout(() => router.push(backHref), 700);
     } catch (err) {
       if (isApprovalCancelled(err)) return;
       setError(err instanceof ApiError ? err.message : "Cancel failed");

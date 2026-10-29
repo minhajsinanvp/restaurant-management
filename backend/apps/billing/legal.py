@@ -56,6 +56,17 @@ def effective_place_of_supply(invoice: Invoice, supplier: dict | None = None) ->
     return supplier.get("state_code") or ""
 
 
+TAX_MODULE = "settings.tax"
+
+
+def tax_module_on(invoice: Invoice) -> bool:
+    """The shop's Tax (GST) switch, read for open bills only: closed / void bills keep the
+    document type they closed with."""
+    if invoice.status != Invoice.Status.OPEN:
+        return True
+    return invoice.tenant.has_feature(TAX_MODULE)
+
+
 def tax_context(invoice: Invoice) -> dict:
     supplier = invoice_supplier(invoice)
     regime = supplier.get("tax_regime") or Tenant.TaxRegime.REGULAR
@@ -65,7 +76,11 @@ def tax_context(invoice: Invoice) -> dict:
     inter_state = bool(gst_mode and supplier_state and pos and pos != supplier_state)
     composition = gst_mode and regime == Tenant.TaxRegime.COMPOSITION
     # shop-profile.md § Regimes: composition and unregistered shops collect no GST.
-    no_tax = gst_mode and regime in Tenant.NO_TAX_REGIMES
+    # plan-modules.md: Tax (GST) switched off → the same Bill of supply path, for open
+    # bills only (a closed bill never changes).
+    no_tax = gst_mode and (
+        regime in Tenant.NO_TAX_REGIMES or not tax_module_on(invoice)
+    )
     return {
         "supplier": supplier,
         "regime": regime,

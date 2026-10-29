@@ -36,6 +36,8 @@ DRAWER_PULSE_OFF_MS = 500
 # Outbox replays send this so a late cash payment does not pop the drawer open.
 OFFLINE_REPLAY_HEADER = "HTTP_X_OFFLINE_REPLAY"
 _DRAWER_UUID_NS = uuid.UUID("6f1d7c52-5b0e-4a51-9d0c-2f7b8a3e4d10")
+#: The shop's Printers switch (plan-modules.md).
+PRINTERS_MODULE = "hardware.print"
 
 
 class PrintConfigError(ValueError):
@@ -178,6 +180,13 @@ def enqueue_print_job(
     )
 
 
+def printers_on(tenant: Tenant) -> bool:
+    """The shop's Printers switch (``hardware.print``). Off → no print job of any kind is
+    queued (KOT, KOT move, bill, pre-bill, credit note, Z report, drawer kick); bills still
+    print from the browser (plan-modules.md § What each switch covers)."""
+    return tenant.has_feature(PRINTERS_MODULE)
+
+
 # --- branch / station resolution --------------------------------------------
 
 def _default_branch(tenant: Tenant) -> Branch | None:
@@ -248,10 +257,11 @@ def managed_skip(tenant: Tenant, branch_id, station: PrintStation | None) -> boo
 
 def bill_printer_available(tenant: Tenant, *, invoice: Invoice) -> bool:
     """``POST …/print/`` (quick-bill.md § Print on request): would a BILL job for this bill
-    reach a print app? No when bill printing is off; managed routing → the branch's Bills
-    station has a printer; unmanaged → the shop has at least one print app that prints
-    (any can take unrouted or unserved jobs). Never queue a job nobody will ever claim."""
-    if not getattr(tenant, "print_bill_on_close", True):
+    reach a print app? No when the Printers switch or bill printing is off; managed routing
+    → the branch's Bills station has a printer; unmanaged → the shop has at least one print
+    app that prints (any can take unrouted or unserved jobs). Never queue a job nobody will
+    ever claim."""
+    if not printers_on(tenant) or not getattr(tenant, "print_bill_on_close", True):
         return False
     branch_id = _branch_id(tenant, invoice=invoice)
     if branch_routing_managed(tenant, branch_id):
@@ -374,8 +384,8 @@ def route_kot_lines(
 
 def enqueue_bill_if_enabled(*, tenant: Tenant, invoice: Invoice) -> PrintJob | None:
     """BILL slip on the receipt station. None when bills are off, or (managed routing) when
-    the branch has no Bills printer."""
-    if not getattr(tenant, "print_bill_on_close", True):
+    the branch has no Bills printer, or Printers is switched off."""
+    if not printers_on(tenant) or not getattr(tenant, "print_bill_on_close", True):
         return None
     branch_id = _branch_id(tenant, invoice=invoice)
     station = receipt_station(tenant, branch_id)
@@ -409,7 +419,7 @@ def enqueue_pre_bill_if_enabled(
     ignores pre-bill payloads, in case one is ever linked to its invoice."""
     if invoice.status != Invoice.Status.OPEN:
         return None
-    if not getattr(tenant, "print_bill_on_close", True):
+    if not printers_on(tenant) or not getattr(tenant, "print_bill_on_close", True):
         return None
     branch_id = _branch_id(tenant, order=order, invoice=invoice)
     station = receipt_station(tenant, branch_id)
@@ -484,9 +494,9 @@ def enqueue_kot_jobs(
     non-cancel KOT for this order or holds earlier fired lines of it, else ``new``.
     ``cancel`` prints voided fired lines struck with a negative qty. A shop without
     stations gets exactly one unrouted job (the pre-station behaviour). Managed routing
-    drops the groups of stations no printer is set for.
+    drops the groups of stations no printer is set for. Nothing while Printers is off.
     """
-    if not getattr(tenant, "print_kot_on_send", True):
+    if not printers_on(tenant) or not getattr(tenant, "print_kot_on_send", True):
         return []
     if not lines:
         return []
@@ -615,9 +625,10 @@ def enqueue_kot_move_jobs(
     ``order`` = the order the lines now belong to (routing branch + job link).
     ``order_number`` = the ticket the kitchen is cooking from (defaults to ``order``'s).
     Nothing when ``print_kot_on_send`` is off, no line is still to deliver, or the label
-    did not change. Never a ``kot`` job: agents < 0.5.0 would print it as a NEW KOT.
+    did not change, or Printers is off. Never a ``kot`` job: agents < 0.5.0 would print it
+    as a NEW KOT.
     """
-    if not getattr(tenant, "print_kot_on_send", True):
+    if not printers_on(tenant) or not getattr(tenant, "print_kot_on_send", True):
         return []
     from_table = (from_table or "").strip() or "Takeaway"
     to_table = (to_table or "").strip() or "Takeaway"
@@ -670,8 +681,8 @@ def enqueue_kot_move_jobs(
 
 
 def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:
-    """Credit note slip on the bill printer (same switch as bills)."""
-    if not getattr(tenant, "print_bill_on_close", True):
+    """Credit note slip on the bill printer (same switches as bills)."""
+    if not printers_on(tenant) or not getattr(tenant, "print_bill_on_close", True):
         return None
     branch_id = _branch_id(tenant, invoice=note.invoice)
     station = receipt_station(tenant, branch_id)
@@ -696,7 +707,7 @@ def enqueue_credit_note_if_enabled(*, tenant: Tenant, note) -> PrintJob | None:
 
 def enqueue_z_report_if_enabled(*, tenant: Tenant, z_report) -> PrintJob | None:
     """Z report slip at day close (payload = the immutable ``ZReport.snapshot``)."""
-    if not getattr(tenant, "print_bill_on_close", True):
+    if not printers_on(tenant) or not getattr(tenant, "print_bill_on_close", True):
         return None
     branch_id = _branch_id(tenant, branch_id=getattr(z_report, "branch_id", None))
     station = receipt_station(tenant, branch_id)
@@ -754,8 +765,10 @@ def enqueue_drawer_kick(
     amount: Decimal | None = None,
     client_uuid: UUID | None = None,
 ) -> PrintJob | None:
-    """ESC p pulse on the branch receipt printer. None when the branch drawer is off, or
-    (managed routing) when no printer holds the branch's Bills."""
+    """ESC p pulse on the branch receipt printer. None when Printers or the branch drawer is
+    off, or (managed routing) when no printer holds the branch's Bills."""
+    if not printers_on(tenant):
+        return None
     branch_id = _branch_id(tenant, invoice=invoice, branch_id=branch_id)
     settings = branch_print_settings(tenant, branch_id)
     if not settings.cash_drawer_enabled:
@@ -960,9 +973,6 @@ def agent_printer_error(agent: PrintAgent) -> str:
         return ""
     meta = agent.meta if isinstance(agent.meta, dict) else {}
     return str(meta.get("printer_error") or "")[:PRINTER_ERROR_MAX]
-
-
-PRINTERS_MODULE = "hardware.print"
 
 
 def printers_module_on_for_new_agent(*, tenant: Tenant, agent_id: str) -> bool:

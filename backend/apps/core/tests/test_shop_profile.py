@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from apps.core import gst
 from apps.core.branch_services import ensure_default_branch
+from apps.core.plan_modules import features_for_preset
 from apps.core.services import provision_trial_tenant
 from apps.core.shop_profile import resolve_supplier
 
@@ -42,7 +43,9 @@ class GstValidatorTests(SimpleTestCase):
 class ShopProfileApiTests(TestCase):
     def setUp(self):
         self.tenant = provision_trial_tenant(
-            slug="profcafe", name="Prof Cafe", owner_email="owner@profcafe.test", password="pass12345"
+            slug="profcafe", name="Prof Cafe", owner_email="owner@profcafe.test", password="pass12345",
+            # Branch legal overrides are edited on Admin › Branches (server-gated, plan-modules.md).
+            features=features_for_preset("restaurant") | {"tenant.branches"},
         )
         self.owner = User.objects.get(email="owner@profcafe.test")
         self.client = APIClient()

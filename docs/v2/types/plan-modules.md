@@ -84,25 +84,25 @@ These are the `affects` lines shown in the popup.
 
 | Key | When off: disappears for the shop | Server when off |
 |---|---|---|
-| `catalog.menu` | Admin › Menu (items, categories, sizes, add-ons, kitchen notes); POS menu grid | catalog endpoints 403 |
-| `billing.pos` | POS app (login, Billing, Open orders, ticket, takeaway, KOT, pay, discounts, unpaid bills, receipt); dashboard "Open POS" | order / invoice-create / pay / quick-sale endpoints 403 |
-| `billing.bills` | POS › Bills; Admin › Bills and refunds; credit-note pages | bill history, reprint, credit-note endpoints 403 |
-| `reports.sales` | Admin › Reports; dashboard "Full reports" | `/reporting/*` 403 (dashboard summary stays open) |
-| `core.staff` | Admin › Staff | staff create / edit / delete 403. Existing logins keep working |
-| `settings.shop_profile` | Admin › Shop profile | PATCH of shop-profile fields 403 |
+| `catalog.menu` | Admin › Menu (items, categories, sizes, add-ons, kitchen notes); POS menu grid | `/catalog/*` 403; the public shop page shows no menu |
+| `billing.pos` | POS app (login, Billing, Open orders, ticket, takeaway, KOT, pay, discounts, unpaid bills, receipt); dashboard "Open POS" | `/orders/*` (except table moves and KDS), invoice create / detail / lines / pay / close / settle / discard / buyer / receipt / print / reprint, `/sync/*`, `/reporting/staff/me/` 403 |
+| `billing.bills` | POS › Bills; Admin › Bills and refunds; credit-note pages | bill history list (`GET /billing/invoices/`) and every credit-note endpoint 403. Reprint of a bill stays with `billing.pos` (the POS receipt page uses it) |
+| `reports.sales` | Admin › Reports; dashboard "Full reports" | `/reporting/*` 403, except the dashboard window of `/reporting/day/` (today or the last 7 days up to today, all branches) and the POS `/reporting/staff/me/` |
+| `core.staff` | Admin › Staff | staff create / active / password / devices 403, and `PATCH /tenant/settings/` `waiters_can_bill`. `GET /staff/` stays open. Existing logins keep working |
+| `settings.shop_profile` | Admin › Shop profile | `PATCH /tenant/settings/` of shop-profile fields 403 (§ Server gating map) |
 | `settings.tax` | Admin › Tax; GST on bills | tax-profile writes 403. **New bills charge no GST**: `document_type = bill_of_supply`, tax 0 (same path as the `unregistered` regime). Closed bills never change |
-| `tables.floor` | Admin › Tables; POS Floor, table chips, All tables; ticket Move / merge, Bill seat, Bill some items; dashboard "Occupied tables" | `/tables/*` 403 |
+| `tables.floor` | Admin › Tables; POS Floor, table chips, All tables; ticket Move / merge, Bill seat, Bill some items; dashboard "Occupied tables" | `/tables/*`, move-table / merge / move-lines / line seat 403; an order with `table_id` 403; day report leaves out `occupied_tables` |
 | `tables.reservations` | Admin › Reservations; POS floor "Today's bookings" | reservation endpoints 403 |
-| `orders.kds` | KDS app; dashboard KDS button; Kitchen role in Staff | `/orders/kds/*` 403 |
-| `hardware.print` | Admin › Printer; POS printer pill; KOT-on-send setting | printer-management endpoints 403; **no PrintJob is queued** (KOT, bill, Z, drawer). Browser print still works |
+| `orders.kds` | KDS app; dashboard KDS button; Kitchen role in Staff | `/orders/kds/` and line status (bump) 403; creating a Kitchen-role login → 400 `staff_error` |
+| `hardware.print` | Admin › Printer; POS printer pill; KOT-on-send setting | printer-management endpoints 403 (agents, stations, staff job list, retry, drawer open, `paid_bill_print`); **no PrintJob is queued** (KOT, KOT move, bill, pre-bill, credit note, Z, drawer); the agent poll gets `[]`; `POST …/print/` → 409 `no_bill_printer`. Browser print (receipt page, original / duplicate claim) still works |
 | `billing.day_close` | POS › Day; Admin › Day close | `/cashdesk/*` 403 |
 | `inventory.stock` | Admin › Stock (stock, adjust, history, recipes); low-stock banner and tiles; Reports › Profit per item; Menu › recipe share | stock / recipe endpoints 403; no oversell check, no deduction at bill close, no restock on credit note, no low-stock digest; day report leaves out low stock |
 | `inventory.purchasing` | Admin › Suppliers, Purchase orders, Receive stock | supplier / PO / receive endpoints 403 |
 | `inventory.waste` | Admin › Waste | waste endpoints 403 |
 | `inventory.transfers` | Admin › Transfers | transfer endpoints 403 |
-| `staff.shifts` | Admin › Shifts; POS Clock in / out; Reports shifts panel; dashboard "Shifts open" | `/shifts/*` 403 (biometric punches still create shifts internally) |
+| `staff.shifts` | Admin › Shifts; POS Clock in / out; Reports shifts panel; dashboard "Shifts open" | `/shifts/*` 403 (`/shifts/report/` stays open while the attendance machine is on; biometric punches still create shifts internally); day report leaves out `shifts_*` / `shift_hours` |
 | `hr.biometric` | Admin › Attendance | `/biometric/*` 403; device push refused |
-| `tenant.branches` | Admin › Branches; POS branch picker; Reports branch selector | branch create / edit 403; only one active branch |
+| `tenant.branches` | Admin › Branches; POS branch picker; Reports branch selector | branch create / edit / set default 403 (`GET` stays open); only one active branch |
 | `reports.audit` | Admin › Audit log | `/audit/logs/` 403 (the log is still written) |
 
 **Shared reads that stay open** even when their module is off, because always-on screens or core
@@ -110,11 +110,19 @@ screens use them:
 
 - `GET /tenant/me/`, `GET /auth/me/`, `GET /tenant/settings/`
 - `GET /print-jobs/settings/` (POS print gate)
-- `GET /tax-profiles/`
-- `GET /branches/` (default-branch lookup)
-- staff list reads used by POS
-- the admin dashboard summary
-- print-agent endpoints (poll / heartbeat / ack): they authenticate with the agent token, and with Printers off there are simply no jobs
+- `GET /tax-profiles/` (menu tax picker)
+- `GET /branches/`, `GET /branches/<id>/` (default-branch lookup)
+- `GET /staff/` (POS, Bills and Audit staff filters)
+- the admin dashboard summary: `GET /reporting/day/` for today or the last 7 days up to today, all
+  branches (with Reports off, any other period or a `branch` query param is 403; the admin
+  client's `X-Branch-Id` header is not a report filter and never refuses)
+- `GET /shifts/report/` while the attendance machine is on (Admin › Attendance uses it)
+- print-agent endpoints (poll / heartbeat / ack): they authenticate with the agent token; with
+  Printers off the poll answers `[]`
+- `POST /billing/invoices/<id>/print/` stays with POS billing: Printers off → 409
+  `no_bill_printer`, so the POS falls back to the browser receipt page
+- always on: login / logout / own devices / own password / manager PIN / handoff, Setup
+  checklist (`/onboarding/*`), public pages, every `/ops/*` endpoint
 
 **Error shape** for every module gate (`HasPlanFeature`, `required_feature` on the view):
 
@@ -123,6 +131,57 @@ screens use them:
 ```
 
 The web shows `PlanModuleUnavailable` for it.
+
+## Server gating map (slice 3, 2026-10-29)
+
+One gate for every module: `HasPlanFeature` reads the view's `required_feature`. The map lives in
+`backend/apps/core/module_gates.py` (`ROUTE_MODULES`, by URL name); `config/urls.py` installs it
+on the views. Every `/api/v1/` route is either in `ROUTE_MODULES` or in `OPEN_ROUTES` (with the
+reason), and a test fails when a new route is in neither. The gate runs after login, shop
+membership and the role check, so a wrong role still gets `role_forbidden`.
+
+`required_feature` forms: a key; a tuple (every key needed); a dict by method (`"GET"`… /
+`"read"` / `"write"` / `"*"`); a callable `(request) -> spec`.
+
+| Module | Gated (403 `feature_disabled`) |
+|---|---|
+| `catalog.menu` | `/catalog/*` |
+| `billing.pos` | `/orders/` (list, create), `quick-sale/`, `open/`, `totals/`, `<id>/` and its lines, send-kitchen, cancel, bill, parcel, quick-add / quick-remove, checkout, bill-preview, line void / note / discount / quantity; `POST /billing/invoices/`, `invoices/unpaid/`, `invoices/<id>/` (detail, lines, payments, close, settle, discard, pricing, receipt, receipt/print, print, buyer, no-charge, reprint); `/sync/transactions/`; `/reporting/staff/me/` |
+| `billing.bills` | `GET /billing/invoices/` (bill history), `invoices/<id>/credit-notes/`, `/billing/credit-notes/*` |
+| `reports.sales` | `/reporting/day/` outside the dashboard window, `/reporting/staff/`, `/reporting/service-speed/`, `/reporting/item-profit/` (also needs `inventory.stock`) |
+| `core.staff` | `POST /staff/`, `/staff/<id>/active/`, `/staff/<id>/password/`, `/staff/<id>/devices/*`; `waiters_can_bill` in `PATCH /tenant/settings/` |
+| `settings.shop_profile` | `PATCH /tenant/settings/` with any of: legal profile fields, `bill_footer`, `upi_*`, `tokens_enabled`, `token_max`, `packing_charge_enabled`, `prices_include_tax`, `manager_pin_required`, `manager_pin_skip`, `public_page` |
+| `settings.tax` | `POST /tax-profiles/`, `PATCH /tax-profiles/<id>/`, `POST /tax-profiles/<id>/default/` |
+| `tables.floor` | `/tables/` (list, create), `/tables/<id>/`, `/tables/<id>/status/`, `/tables/floor/`; `/orders/<id>/move-table/`, `merge/`, `move-lines/`, `/orders/lines/<id>/seat/`; `POST /orders/` with `table_id` (in `create_order`) |
+| `tables.reservations` | `/tables/reservations/`, `/tables/reservations/<id>/status/` |
+| `orders.kds` | `/orders/kds/`, `/orders/lines/<id>/status/` |
+| `hardware.print` | staff `GET /print-jobs/`, `PATCH /print-jobs/settings/`, `/print-jobs/agents/*`, `/print-jobs/stations/*`, `/print-jobs/drawer/open/`, `/print-jobs/retry/`, `/print-jobs/<id>/retry/`; `paid_bill_print` in `PATCH /tenant/settings/` |
+| `billing.day_close` | `/cashdesk/*` |
+| `inventory.stock` | `/inventory/items/*`, `/inventory/low-stock/*`, `/inventory/movements/`, `/inventory/recipe-components/` |
+| `inventory.purchasing` | `/inventory/suppliers/*`, `/inventory/purchase-orders/*`, `/inventory/receives/*` |
+| `inventory.waste` | `/inventory/waste/` |
+| `inventory.transfers` | `/inventory/transfers/*` |
+| `staff.shifts` | `/shifts/`, `/shifts/me/`, `/shifts/clock-in/`, `/shifts/clock-out/`; `/shifts/report/` when the attendance machine is off too |
+| `hr.biometric` | `/biometric/*` (device push on `/iclock/` refused in the service) |
+| `tenant.branches` | `POST /branches/`, `PATCH /branches/<id>/`, `POST /branches/<id>/default/` |
+| `reports.audit` | `/audit/logs/` |
+
+**Behaviour when off** (no endpoint involved):
+
+- **Tax (GST) off:** `billing.legal.tax_context` treats an **open** bill as no-tax (same path as
+  `unregistered`): `document_type = bill_of_supply`, tax 0, numbers from the `BS` series, receipt
+  titled BILL OF SUPPLY with no GST rows. The open-orders preview uses the same pricing. Closed
+  bills keep their document type and GST.
+- **Printers off:** every enqueue (`printjobs.services`) returns nothing; `kitchen_in_use` =
+  (`print_kot_on_send` **and** Printers) **or** Kitchen screen. A new print app still turns
+  Printers on (§ Auto-on).
+- **Day report:** `shifts_started`, `shifts_open_now`, `shift_hours` only with Shifts;
+  `occupied_tables` only with Tables; `low_stock_count`, `low_stock_sample` only with Stock
+  (keys absent otherwise; the dashboard uses the same report).
+- **Demo seed** (`seed_kerala_cafe`, superadmin Load demo, `bootstrap_pos_demo`): tables only
+  with Tables, stock + recipes only with Stock, the supplier only with Purchasing, the kitchen
+  login only with Kitchen screen.
+- **Public shop page:** no menu while Menu is off.
 
 ## Stop-first checks (blockers)
 
@@ -229,14 +288,68 @@ and audit always apply.
 ## UI gating (web)
 
 Enabled keys come from `GET /tenant/me/` (authenticated) or `GET /public/shops/<slug>/` →
-`features` (public, for the POS and KDS login gates). All shop surfaces share one cached
-features hook.
+`features` (public, for the POS and KDS login gates, `useHostAppModuleGate`).
 
-- While loading, gated items stay hidden.
-- On error, the last known set is used.
-- Admin nav filters by `ADMIN_ROUTE_FEATURES` (`web/src/lib/planGates.ts`); deep links to a gated path redirect to `/admin`.
-- POS tabs filter by the POS tab map.
-- Any 403 `feature_disabled` shows `PlanModuleUnavailable`.
+**One shared features store** (`web/src/lib/shopFeatures.ts`, 2026-10-29 slice 4) for Admin, POS
+and KDS, built like the POS frame cache:
+
+- One `GET /tenant/me/` per sign-in (scope `admin|pos|kds:<slug>:<token>`), shared by every
+  component; re-asked after 5 min (POS / KDS) or 60 s (Admin, checked through the cache on every
+  page change). The login pages hand their `/tenant/me/` answer over (`primeShopFeatures`), so
+  the first screen asks nothing.
+- A device copy per shop (`localStorage` `meelmate.shop.features`, last 5 shops): a reload or an
+  offline POS draws the same menus at once, then the server answer replaces it.
+- Surface hooks: `useTenantFeatures` (admin), `usePosFeatures` (POS), `useKdsFeatures` (KDS).
+  Each returns `status` (`loading` · `stored` · `ready` · `unknown`), `features`, `has(key)` and
+  `page(keys)`.
+
+| Situation | Item gate `has()` (menu link, tab, button, tile) | Page gate `page()` (whole page) |
+|---|---|---|
+| Loading, nothing on the device | hidden | "checking" (nothing mounted, no module call) |
+| Device copy, server not answered yet | the copy | on if the copy has it; else "checking" (it may have just been turned on) |
+| Server answered | the answer | on / off |
+| Check failed, a set is known | the last known set | from that set |
+| Check failed, nothing known | hidden (only always-on items) | on: the server decides, its 403 shows "Not available" |
+
+**Gate maps** (`web/src/lib/planGates.ts`):
+
+- `ADMIN_ROUTE_FEATURES`: one switch per admin page (sub-pages follow it, e.g.
+  `/admin/bills/credit-note/*` → `billing.bills`). Menu → `catalog.menu`, Bills → `billing.bills`,
+  Reports → `reports.sales`, Staff → `core.staff`, Shop profile, Tax, Tables, Reservations,
+  Printer, Day close, Stock → `inventory.stock`, Suppliers / Purchase orders / Receive →
+  `inventory.purchasing`, Waste → `inventory.waste`, Transfers → `inventory.transfers` (+ Stock and
+  Branches), Shifts, Attendance → `hr.biometric`, Branches, Audit log. Dashboard, Setup and
+  Account are not listed: always on.
+- `POS_TAB_FEATURES`: Billing and Open orders → `billing.pos`, Floor → `tables.floor`, Bills →
+  `billing.bills`, Day → `billing.day_close` (Account always on). `featuresForPosPath`: every POS
+  page but the login needs `billing.pos`, plus its tab's switch (credit notes follow Bills).
+- `POS` and `KDS` apps: `APP_MODULE`.
+
+**Where the gates sit:**
+
+- Admin: the shell (`AdminShell`) filters the sidebar (nothing known → Dashboard, Setup, Account
+  only) and shows `PlanModuleUnavailable` (panel, "Back to dashboard") in place of a switched-off
+  page's content: a deep link, an old open tab, or a 403 just now. No redirect. The credit-note
+  print page (outside the shell) checks Bills itself.
+- POS: one gate in the POS layout (`PosModuleGate`) for every page: POS billing off → the device
+  leaves the POS and sees the unavailable screen; the page's own switch off → top bar + "Not
+  available" + a way back to this device's POS home. Pages no longer ask `/tenant/me/` themselves.
+- KDS: the board polls `/orders/kds/` only with Kitchen screen on.
+- POS home (`posHomePath`): billing roles get the device's choice or Quick bill; never the Floor
+  while Tables is off. A role that can't bill gets the Floor, or Open orders without Tables.
+- Kitchen on the POS (`printGate.ts` `kitchenInUse`) = Kitchen screen, or KOT-on-send **and**
+  Printers (the server's `kitchen_in_use`).
+- Tax off: the counter's own estimate charges no GST (`QuickTaxContext.tax_enabled`), matching the
+  server's Bill of supply; Admin › Menu hides the item tax picker and does not send
+  `tax_profile_id`.
+
+**403 `feature_disabled`:** every API client builds errors with `apiErrorFromResponse`
+(`web/src/lib/apiCore.ts`), which keeps the server's message (no "no permission" prefix) and raises
+the window event `meelmate:feature-disabled`. `featureDisabledModule(err)` /
+`isFeatureDisabled(err)` let any page check an error. The features store drops that module at
+once (every gate above reacts: the page shows "Not available", the link leaves the sidebar) and
+asks `/tenant/me/` again (at most every 10 s). `printOnBillPrinter` turns a Printers refusal into
+`no_bill_printer`, so the POS falls back to the browser receipt.
 
 ## Auto-on (2026-10-18)
 

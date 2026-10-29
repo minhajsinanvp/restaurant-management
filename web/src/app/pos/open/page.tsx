@@ -4,12 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { OpenOrderCard } from "@/components/pos/OpenOrderCard";
 import { formatCurrency } from "@/lib/money";
-import { APP_MODULE, hasPlanFeature } from "@/lib/planGates";
 import { api, ApiError } from "@/lib/pos/api";
 import { newClientUuid } from "@/lib/pos/offline/outbox";
 import {
@@ -30,9 +28,8 @@ import {
 import { isOpenOrderLate, openOrdersBack } from "@/lib/pos/openTickets";
 import { loadPosHome, posHomePath, roleCanBill, type PosHome } from "@/lib/pos/quickBill";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
-import { clearSession } from "@/lib/pos/session";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
-import { rememberTenantLocale } from "@/lib/tenantLocale";
 import { isOnline, useOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
 
@@ -76,8 +73,8 @@ export default function OpenOrdersPage() {
   const [now, setNow] = useState(() => Date.now());
   const [prefs, setPrefs] = useState<ShopPrefs | null>(null);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
-  const [features, setFeatures] = useState<string[] | null>(null);
-  const [moduleDenied, setModuleDenied] = useState(false);
+  // The POS layout's gate already checked the POS app is on (plan-modules.md § UI gating).
+  const shop = usePosFeatures();
   /** `?from=` and this device's POS home, read after mount (no SSR mismatch). */
   const [origin, setOrigin] = useState<{ from: string | null; saved: PosHome | null }>({ from: null, saved: null });
 
@@ -109,19 +106,6 @@ export default function OpenOrdersPage() {
   useEffect(() => {
     if (!session.ready || !session.token) return;
     let cancelled = false;
-    void api<{ features?: string[]; slug?: string; timezone?: string; currency_code?: string }>("/tenant/me/")
-      .then((me) => {
-        if (cancelled) return;
-        rememberTenantLocale(me);
-        setFeatures(me.features ?? null);
-        if (!hasPlanFeature(me.features, APP_MODULE.pos)) {
-          clearSession();
-          setModuleDenied(true);
-        }
-      })
-      .catch(() => {
-        /* offline / hiccup: the list call shows its own error */
-      });
     void api<ShopPrefs>("/tenant/settings/")
       .then((p) => {
         if (!cancelled) setPrefs(p);
@@ -162,7 +146,7 @@ export default function OpenOrdersPage() {
 
   usePolling(refresh, {
     intervalMs: OPEN_POLL_MS,
-    enabled: session.ready && !!session.token && !moduleDenied,
+    enabled: session.ready && !!session.token,
   });
 
   // Back online: fresh totals at once (not on the first render; the poll's first run does that).
@@ -256,16 +240,10 @@ export default function OpenOrdersPage() {
     }
   }
 
-  if (moduleDenied) {
-    return <PlanModuleUnavailable product="pos" feature={APP_MODULE.pos} />;
-  }
-
-  const home = posHomePath({
-    canBill,
-    hasTables: features == null ? null : hasPlanFeature(features, "tables.floor"),
-    saved: origin.saved,
-  });
-  const back = openOrdersBack(origin.from, home);
+  const hasTables = shop.features ? shop.has("tables.floor") : null;
+  const home = posHomePath({ canBill, hasTables, saved: origin.saved });
+  // null when Open orders is this device's POS home (a waiter in a shop without Tables).
+  const back = openOrdersBack(origin.from, home, hasTables);
   const count = orders?.length ?? 0;
   const lateCount = orders ? orders.filter((o) => isOpenOrderLate(o, now)).length : 0;
   const noteInvoiceId = note?.invoiceId ?? null;
@@ -367,9 +345,11 @@ export default function OpenOrdersPage() {
               Orders at tables and tickets not billed yet show here. Printed bills waiting for payment are in Unpaid
               bills on Quick bill.
             </p>
-            <Link className="btn btn-ghost" href={back.href}>
-              {back.label}
-            </Link>
+            {back ? (
+              <Link className="btn btn-ghost" href={back.href}>
+                {back.label}
+              </Link>
+            ) : null}
           </div>
         ) : (
           <ul className="open-orders" aria-label={`Open orders (${count})`}>
@@ -390,9 +370,11 @@ export default function OpenOrdersPage() {
       </main>
 
       <div className="pos-dock" role="group" aria-label="Open orders actions">
-        <Link className="btn btn-ghost" href={back.href}>
-          {back.label}
-        </Link>
+        {back ? (
+          <Link className="btn btn-ghost" href={back.href}>
+            {back.label}
+          </Link>
+        ) : null}
         <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
           Refresh
         </button>

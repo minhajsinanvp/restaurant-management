@@ -158,20 +158,31 @@ class IsPlatformSuperuser(BasePermission):
 
 class HasPlanFeature(BasePermission):
     """
-    Gate endpoints by PlanFeature key.
+    The single module gate (plan-modules.md § Server gating map). Reads
+    ``view.required_feature``: a key, a tuple of keys (all needed), a dict by HTTP method
+    (``"GET"`` … / ``"read"`` / ``"write"`` / ``"*"``) or a callable ``(request) -> spec``
+    (``apps.core.module_gates.resolve_spec``). A switch that is off raises
+    ``ModuleDisabled`` → 403 ``feature_disabled`` with ``details.module``.
 
-    Usage on a view:
+    Most endpoints get it from ``apps.core.module_gates.ROUTE_MODULES`` (installed by
+    ``config/urls.py``); a class-based view may also declare it:
+
         required_feature = "billing.pos"
         permission_classes = [IsTenantMember, HasPlanFeature]
+
+    Put it after the membership / role classes. Platform ops endpoints are never gated.
     """
 
-    message = "Plan does not include this feature."
+    message = "This module is turned off for this shop."
 
     def has_permission(self, request, view) -> bool:
-        feature_key = getattr(view, "required_feature", None)
-        if not feature_key:
+        from apps.core.module_gates import require_module, resolve_spec
+
+        keys = resolve_spec(getattr(view, "required_feature", None), request)
+        if not keys:
             return True
         tenant = getattr(request, "tenant", None)
         if tenant is None:
             return False
-        return tenant.has_feature(feature_key)
+        require_module(tenant, *keys)
+        return True

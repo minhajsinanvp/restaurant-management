@@ -8,13 +8,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { FullscreenButton } from "@/components/FullscreenButton";
 import { PrinterStatusPill } from "@/components/pos/PrinterStatusPill";
 import { StaffMenu } from "@/components/pos/StaffMenu";
-import type { ModuleKey } from "@/lib/admin/planModules";
-import { hasPlanFeature } from "@/lib/planGates";
+import { APP_MODULE, POS_TAB_FEATURES, type PosTab } from "@/lib/planGates";
 import { brand } from "@/lib/pos/brand";
 import { useLiveFloor } from "@/lib/pos/liveFloor";
 import { NO_OPEN_ORDERS, openOrdersCount, openOrdersHref } from "@/lib/pos/openTickets";
 import { usePosFrame } from "@/lib/pos/posFrame";
 import { roleCanBill, savePosHome } from "@/lib/pos/quickBill";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { staffLabel } from "@/lib/staffLabel";
 
@@ -58,6 +58,7 @@ export function PosTopBar({
 }) {
   const session = usePosSession();
   const frame = usePosFrame();
+  const shop = usePosFeatures();
   const pathname = usePathname() || "";
   const [flash, setFlash] = useState<{ text: string; tone: "note" | "error" } | null>(null);
   const signedIn = session.ready && !!session.token;
@@ -71,9 +72,10 @@ export function PosTopBar({
 
   const role = session.user?.role ?? null;
   const canBill = roleCanBill(role, frame?.waitersCanBill ?? true);
-  // Unknown features (loading, older API) → show the tab, as the pages did before.
-  const has = (key: ModuleKey) => !frame?.features || hasPlanFeature(frame.features, key);
-  const tables = has("tables.floor");
+  // Billing and Open orders are the POS app itself (the layout's gate checked it); the other
+  // tabs follow their own switch (POS_TAB_FEATURES), hidden until the switches are known.
+  const tabOn = (tab: PosTab) => POS_TAB_FEATURES[tab] === APP_MODULE.pos || shop.has(POS_TAB_FEATURES[tab]);
+  const tables = tabOn("floor");
   const billsRole = ["owner", "manager", "cashier"].includes(role || "");
   const current = posSectionFor(pathname, canBill);
   const open = live ? openOrdersCount(live.orders, live.at) : NO_OPEN_ORDERS;
@@ -83,8 +85,8 @@ export function PosTopBar({
   // Floor is a tab for waiters only; billing staff open it from the strip's All tables.
   if (tables && !canBill) tabs.push({ key: "floor", href: "/pos/floor", label: "Floor", onClick: () => savePosHome("floor") });
   tabs.push({ key: "open", href: openOrdersHref(current === "billing" ? "counter" : "floor"), label: "Open orders" });
-  if (billsRole && has("billing.bills")) tabs.push({ key: "bills", href: "/pos/bills", label: "Bills" });
-  if (billsRole && has("billing.day_close")) tabs.push({ key: "day", href: "/pos/day", label: "Day" });
+  if (billsRole && tabOn("bills")) tabs.push({ key: "bills", href: "/pos/bills", label: "Bills" });
+  if (billsRole && tabOn("day")) tabs.push({ key: "day", href: "/pos/day", label: "Day" });
 
   const shopName = frame?.shopName || session.slug || brand.name;
 
@@ -148,6 +150,7 @@ export function PosTopBar({
           <StaffMenu
             name={staffLabel(session.user)}
             role={role}
+            shifts={shop.has("staff.shifts")}
             onNote={onNote ?? ((text) => setFlash({ text, tone: "note" }))}
             onError={onError ?? ((text) => setFlash({ text, tone: "error" }))}
           />

@@ -140,6 +140,8 @@ export function RemoveItemsSheet({
       currency_code: currency,
       prices_include_tax: !!loaded.invoice.prices_include_tax,
       packing_charge_enabled: !!loaded.invoice.packing_applied,
+      // A Bill of supply (Tax switch off, composition, unregistered) carries no GST to move.
+      ...(loaded.invoice.document_type === "bill_of_supply" ? { tax_enabled: false } : {}),
     };
     const parcel = !!loaded.invoice.packing_applied;
     const discount = billDiscount(loaded.invoice);

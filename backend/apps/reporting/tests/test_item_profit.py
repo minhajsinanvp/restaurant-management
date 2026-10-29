@@ -85,6 +85,11 @@ class ItemProfitReportTests(TestCase):
         void_bill = create_invoice(tenant=t, branch=cls.main)
         add_invoice_line(tenant=t, invoice=void_bill, menu_item=cls.biryani, quantity=D("50"))
         discard_open_invoice(tenant=t, invoice=void_bill)
+        # Reports › Profit per item follows Stock (plan-modules.md § Server gating map). On
+        # after the sales above, so they are not refused by the stock check.
+        PlanFeature.objects.update_or_create(
+            plan=t.plan, feature_key="inventory.stock", defaults={"enabled": True}
+        )
 
         # Another shop with its own sales of the same menu — never in this report.
         cls.other = provision_trial_tenant(
@@ -94,6 +99,9 @@ class ItemProfitReportTests(TestCase):
         ocat = create_category(tenant=cls.other, name="Mains")
         oitem = create_menu_item(tenant=cls.other, category=ocat, name="Biryani", base_price=D("220"))
         cls._bill(None, [(oitem, None, "9")], tenant=cls.other)
+        PlanFeature.objects.update_or_create(
+            plan=cls.other.plan, feature_key="inventory.stock", defaults={"enabled": True}
+        )
 
     @classmethod
     def _bill(cls, branch, lines, *, discount_pct=None, tenant=None):

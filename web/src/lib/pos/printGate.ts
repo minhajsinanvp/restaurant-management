@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { hasPlanFeature } from "@/lib/planGates";
 import type { PrintSettings } from "@/lib/printing";
-import { rememberTenantLocale } from "@/lib/tenantLocale";
+import { ensureShopFeatures, featuresScope, resetShopFeatures } from "@/lib/shopFeatures";
+import { tenantSlugFromHost } from "@/lib/tenantHost";
 import { useOnline } from "@/lib/ui/useOnline";
 
 import { api } from "./api";
+import { getSession } from "./session";
+import { fetchPosTenantMe, usePosFeatures } from "./usePosFeatures";
 import { usePosSession } from "./usePosSession";
 
 /**
@@ -17,9 +20,10 @@ import { usePosSession } from "./usePosSession";
  *   `print_bill_on_close` or `print_kot_on_send` (a bills-only counter still sees its printer).
  * - `"kot"` (ticket KOT strip): on only when `print_kot_on_send` is true.
  *
- * `/tenant/me/` + `/print-jobs/settings/` are fetched once per session and shared by every
- * component on the page (pill + strip on the ticket) and across floor ↔ ticket navigation;
- * the answer is re-checked after `GATE_TTL_MS`. The same answer also says whether the shop has
+ * The switches come from the shared features store (lib/shopFeatures.ts); `/print-jobs/settings/`
+ * (a shared read that stays open with Printers off) is fetched once per session — only while
+ * Printers is on — and shared by every component on the page and across floor ↔ ticket
+ * navigation, re-checked after `GATE_TTL_MS`. The same answer also says whether the shop has
  * tables and a kitchen (`usePosShopShape`, pos.md § Counter ticket).
  */
 
@@ -32,41 +36,72 @@ export type PosShopShape = { tables: boolean; kitchen: boolean };
 
 type GateAnswer = Record<PosPrintGateScope, boolean> & { shape: PosShopShape };
 
+type PrintToggles = Pick<PrintSettings, "print_bill_on_close" | "print_kot_on_send">;
+
 const GATE_TTL_MS = 5 * 60_000;
 
-type TenantMe = { features?: string[]; slug?: string; timezone?: string; currency_code?: string };
+/**
+ * Whether tickets go to a kitchen: the kitchen screen, or KOTs printed on send — and a KOT only
+ * prints while Printers is on (`print_kot_on_send` is kept but does nothing with it off).
+ */
+export function kitchenInUse(opts: { kds: boolean; printers: boolean; kotOnSend: boolean }): boolean {
+  return opts.kds || (opts.printers && opts.kotOnSend);
+}
 
-let cache: { key: string; at: number; promise: Promise<GateAnswer> } | null = null;
+/** The gate answer from the shop's switches and its print toggles (null = not asked: Printers off). */
+export function printGateAnswer(features: readonly string[], toggles: PrintToggles | null): GateAnswer {
+  const printers = hasPlanFeature(features, "hardware.print");
+  const kot = printers && toggles?.print_kot_on_send === true;
+  const bill = printers && toggles?.print_bill_on_close === true;
+  return {
+    printer: kot || bill,
+    kot,
+    shape: {
+      tables: hasPlanFeature(features, "tables.floor"),
+      kitchen: kitchenInUse({
+        kds: hasPlanFeature(features, "orders.kds"),
+        printers,
+        kotOnSend: toggles?.print_kot_on_send === true,
+      }),
+    },
+  };
+}
 
-export function loadPosPrintGate(key: string): Promise<GateAnswer> {
+let settingsCache: { key: string; at: number; promise: Promise<PrintToggles> } | null = null;
+
+function loadPrintToggles(key: string): Promise<PrintToggles> {
   const now = Date.now();
-  if (cache && cache.key === key && now - cache.at < GATE_TTL_MS) return cache.promise;
-  const promise = Promise.all([
-    api<TenantMe>("/tenant/me/"),
-    api<Pick<PrintSettings, "print_bill_on_close" | "print_kot_on_send">>("/print-jobs/settings/"),
-  ]).then(([me, settings]) => {
-    rememberTenantLocale(me);
-    const printers = hasPlanFeature(me.features, "hardware.print");
-    const kot = settings.print_kot_on_send === true;
-    const bill = settings.print_bill_on_close === true;
-    const shape = {
-      tables: hasPlanFeature(me.features, "tables.floor"),
-      kitchen: kot || hasPlanFeature(me.features, "orders.kds"),
-    };
-    return { printer: printers && (kot || bill), kot: printers && kot, shape };
-  });
+  if (settingsCache && settingsCache.key === key && now - settingsCache.at < GATE_TTL_MS) {
+    return settingsCache.promise;
+  }
+  const promise = api<PrintToggles>("/print-jobs/settings/");
   const entry = { key, at: now, promise };
-  cache = entry;
+  settingsCache = entry;
   // A failed check (offline, 5xx) is not remembered: the next mount / reconnect asks again.
   promise.catch(() => {
-    if (cache === entry) cache = null;
+    if (settingsCache === entry) settingsCache = null;
   });
   return promise;
 }
 
-/** Test hook. */
+/**
+ * The gate for the signed-in POS session (`key` = its cache key). Rejects when neither the
+ * switches nor (with Printers on) the print settings can be read.
+ */
+export async function loadPosPrintGate(key: string): Promise<GateAnswer> {
+  const s = getSession();
+  const slug = s.slug || tenantSlugFromHost() || "";
+  const scope = featuresScope("pos", slug, s.token) ?? `pos:${key}`;
+  const features = await ensureShopFeatures(scope, slug, fetchPosTenantMe);
+  if (!features) throw new Error("features unknown");
+  const toggles = hasPlanFeature(features, "hardware.print") ? await loadPrintToggles(key) : null;
+  return printGateAnswer(features, toggles);
+}
+
+/** Test hook: forget the print settings and the shared switches. */
 export function resetPosPrintGate(): void {
-  cache = null;
+  settingsCache = null;
+  resetShopFeatures();
 }
 
 /** "checking" until known (and while the check fails), then "on" / "off" for `scope`. */
@@ -84,15 +119,18 @@ export function usePosShopShape(): PosShopShape | null {
 function useGateAnswer(): GateAnswer | null {
   const session = usePosSession();
   const online = useOnline();
+  const shop = usePosFeatures();
   const key = session.ready && session.token ? `${session.slug || ""}:${session.token}` : "";
-  const [result, setResult] = useState<{ key: string; answer: GateAnswer } | null>(null);
+  const features = shop.features;
+  const printers = shop.has("hardware.print");
+  const [toggles, setToggles] = useState<{ key: string; value: PrintToggles } | null>(null);
 
   useEffect(() => {
-    if (!key || !online) return;
+    if (!key || !online || !printers) return;
     let cancelled = false;
-    loadPosPrintGate(key)
-      .then((answer) => {
-        if (!cancelled) setResult({ key, answer });
+    loadPrintToggles(key)
+      .then((value) => {
+        if (!cancelled) setToggles({ key, value });
       })
       .catch(() => {
         /* unknown → stay hidden; retried on reconnect or next mount */
@@ -100,8 +138,12 @@ function useGateAnswer(): GateAnswer | null {
     return () => {
       cancelled = true;
     };
-  }, [key, online]);
+  }, [key, online, printers]);
 
-  if (!key || !result || result.key !== key) return null;
-  return result.answer;
+  const value = toggles && toggles.key === key ? toggles.value : null;
+  return useMemo(() => {
+    if (!key || !features) return null;
+    if (!printers) return printGateAnswer(features, null);
+    return value ? printGateAnswer(features, value) : null;
+  }, [key, features, printers, value]);
 }

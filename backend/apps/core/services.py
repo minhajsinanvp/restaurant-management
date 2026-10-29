@@ -155,7 +155,7 @@ def preview_tenant_features(tenant: Tenant, after: set[str]) -> dict:
         "screens_off": screens(diff["turn_off"]),
         "screens_on": screens(diff["turn_on"]),
         "blockers": blockers,
-        "notes": notes_for(diff["turn_off"], diff["turn_on"]),
+        "notes": notes_for(diff["turn_off"], diff["turn_on"], after),
         "counts": counts_for(tenant, diff["turn_off"]),
         "can_save": not blockers,
         "needs_core_confirm": bool(diff["core_off"]),

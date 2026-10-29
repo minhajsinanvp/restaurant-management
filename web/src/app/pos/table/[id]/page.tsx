@@ -15,7 +15,8 @@ function RedirectInner() {
       router.replace(`/pos/ticket/${orderId}`);
       return;
     }
-    router.replace("/pos/floor");
+    // No order: the POS entry picks this device's home (Floor, or Billing / Open orders without Tables).
+    router.replace("/pos");
   }, [orderId, params.id, router]);
 
   return <main className="main muted">Opening ticket…</main>;

@@ -29,7 +29,10 @@ class BillingTests(TestCase):
             name="Bill Cafe",
             owner_email="owner@billcafe.test",
             password="pass12345",
-            features={"billing.pos", "orders.kds", "inventory.stock"},
+            features={
+                "billing.pos", "orders.kds", "inventory.stock", "settings.tax",
+                "billing.bills", "hardware.print",
+            },
         )
         self.user = User.objects.get(email="owner@billcafe.test")
         self.biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")

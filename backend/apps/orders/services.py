@@ -136,6 +136,9 @@ def create_order(
     if table is not None:
         if table.tenant_id != tenant.id:
             raise ValueError("Table tenant mismatch")
+        from apps.core.module_gates import TABLES, require_module
+
+        require_module(tenant, TABLES)  # 403 feature_disabled (plan-modules.md)
         if table.status == Table.Status.BLOCKED:
             raise ValueError("Table is blocked")
         occupy_table(tenant=tenant, table=table)

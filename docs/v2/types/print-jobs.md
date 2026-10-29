@@ -675,6 +675,13 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
 
 ## Triggers
 
+**Printers switch off** (`hardware.print`, plan-modules.md, 2026-10-29): none of the triggers below
+queues a job (KOT, KOT move, bill, pre-bill, credit note, Z report, drawer kick);
+`POST /billing/invoices/<id>/print/` → 409 `no_bill_printer`; the agent poll answers `[]` (an app
+already registered is not told anything else; a **new** app still turns Printers on, § Auto-on).
+Browser print (receipt page, original / DUPLICATE claim, reprint) works as before. Printer
+management endpoints answer 403 `feature_disabled`; `GET /print-jobs/settings/` stays open.
+
 - Invoice close / reprint → BILL if `print_bill_on_close` (close skips it per the shop's `paid_bill_print` — quick-bill.md § Printing when a bill is paid); `POST /billing/invoices/<id>/print/` → BILL (original or pre-bill) on request
 - Quick bill "Print bill" (open bill) → BILL pre-bill if `print_bill_on_close` (order-linked, never the original)
 - Credit note issue / reprint → CREDIT_NOTE if `print_bill_on_close`

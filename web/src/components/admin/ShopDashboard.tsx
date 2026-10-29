@@ -85,39 +85,32 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
   const [recent, setRecent] = useState<RecentInvoice[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Every tile, panel and link tied to a module follows its switch (plan-modules.md § UI
+  // gating); hidden until the switches are known.
   const tablesEnabled = tenantFeatures.has("tables.floor");
   const inventoryEnabled = tenantFeatures.has("inventory.stock");
   const shiftsEnabled = tenantFeatures.has("staff.shifts");
   const posEnabled = tenantFeatures.has(APP_MODULE.pos);
   const kdsEnabled = tenantFeatures.has(APP_MODULE.kds);
+  const reportsEnabled = tenantFeatures.has("reports.sales");
+  const billsEnabled = tenantFeatures.has("billing.bills");
+  const menuEnabled = tenantFeatures.has("catalog.menu");
+  const staffEnabled = tenantFeatures.has("core.staff");
+  const taxEnabled = tenantFeatures.has("settings.tax");
 
   const load = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
+      // The dashboard summary stays open with Reports off (plan-modules.md § shared reads).
       const day = await api<DayReport>("/reporting/day/");
       setToday(day);
 
-      // Last 7 days ending today (inclusive).
+      // Last 7 days ending today (inclusive); the tile waits if it can't be read.
       const weekFrom = addDaysYmd(day.date_to, -6);
-      const weekReport = await api<DayReport>(
-        `/reporting/day/?from=${weekFrom}&to=${day.date_to}`,
+      setWeek(
+        await api<DayReport>(`/reporting/day/?from=${weekFrom}&to=${day.date_to}`).catch(() => null),
       );
-      setWeek(weekReport);
-
-      try {
-        const invoices = await api<RecentInvoice[]>(
-          "/billing/invoices/?status=closed",
-        );
-        const sorted = [...invoices].sort((a, b) => {
-          const ta = a.closed_at || a.created_at;
-          const tb = b.closed_at || b.created_at;
-          return tb.localeCompare(ta);
-        });
-        setRecent(sorted.slice(0, 8));
-      } catch {
-        setRecent([]);
-      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/admin/login");
@@ -129,9 +122,28 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
     }
   }, [router]);
 
+  /** Recent closed bills: bill history, so only with Bills and refunds on. */
+  const loadRecent = useCallback(async () => {
+    try {
+      const invoices = await api<RecentInvoice[]>("/billing/invoices/?status=closed");
+      const sorted = [...invoices].sort((a, b) => {
+        const ta = a.closed_at || a.created_at;
+        const tb = b.closed_at || b.created_at;
+        return tb.localeCompare(ta);
+      });
+      setRecent(sorted.slice(0, 8));
+    } catch {
+      setRecent([]);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (billsEnabled) void loadRecent();
+  }, [billsEnabled, loadRecent]);
 
   const cur = today?.currency_code || "INR";
 
@@ -162,15 +174,20 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               label={busy ? "Refreshing…" : "Refresh"}
               showLabel
               disabled={busy}
-              onClick={() => void load()}
+              onClick={() => {
+                void load();
+                if (billsEnabled) void loadRecent();
+              }}
             />
-            <AdminActionLink
-              href="/admin/reports"
-              className="btn btn-primary"
-              icon="reports"
-              label="Full reports"
-              showLabel
-            />
+            {reportsEnabled ? (
+              <AdminActionLink
+                href="/admin/reports"
+                className="btn btn-primary"
+                icon="reports"
+                label="Full reports"
+                showLabel
+              />
+            ) : null}
             {posEnabled ? (
               <AdminActionLink
                 href="/pos/login"
@@ -208,7 +225,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               value={formatMoney(cur, today.sales_total)}
               hint={`${today.closed_invoices} closed bill${today.closed_invoices === 1 ? "" : "s"}`}
               tone="sales"
-              href="/admin/reports"
+              href={reportsEnabled ? "/admin/reports" : undefined}
             />
             <MetricCard
               icon="calendar"
@@ -219,14 +236,16 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                   ? `${week.closed_invoices} bills · ${week.date_from} → ${week.date_to}`
                   : "Loading…"
               }
-              href="/admin/reports"
+              href={reportsEnabled ? "/admin/reports" : undefined}
             />
-            <MetricCard
-              icon="reports"
-              label="Tax today"
-              value={formatMoney(cur, today.tax_total)}
-              hint={`Subtotal ${formatMoney(cur, today.subtotal)}`}
-            />
+            {taxEnabled ? (
+              <MetricCard
+                icon="reports"
+                label="Tax today"
+                value={formatMoney(cur, today.tax_total)}
+                hint={`Subtotal ${formatMoney(cur, today.subtotal)}`}
+              />
+            ) : null}
             <MetricCard
               icon="star"
               label="Tips today"
@@ -263,9 +282,9 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               <MetricCard
                 icon="restaurant"
                 label="Occupied tables"
-                value={String(today.occupied_tables)}
+                value={String(today.occupied_tables ?? 0)}
                 hint="Live now"
-                tone={today.occupied_tables > 0 ? "ok" : "default"}
+                tone={(today.occupied_tables ?? 0) > 0 ? "ok" : "default"}
                 href="/admin/tables"
               />
             ) : null}
@@ -273,13 +292,13 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               <MetricCard
                 icon="inventory"
                 label="Low stock"
-                value={String(today.low_stock_count)}
+                value={String(today.low_stock_count ?? 0)}
                 hint={
                   today.low_stock_sample?.length
                     ? today.low_stock_sample.slice(0, 2).join(" · ")
                     : "All ok"
                 }
-                tone={today.low_stock_count > 0 ? "warn" : "default"}
+                tone={(today.low_stock_count ?? 0) > 0 ? "warn" : "default"}
                 href="/admin/inventory"
               />
             ) : null}
@@ -287,8 +306,8 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               <MetricCard
                 icon="team"
                 label="Shifts open"
-                value={String(today.shifts_open_now)}
-                hint={`${today.shifts_started} started today · ${today.shift_hours}h closed`}
+                value={String(today.shifts_open_now ?? 0)}
+                hint={`${today.shifts_started ?? 0} started today · ${today.shift_hours ?? "0"}h closed`}
                 href="/admin/shifts"
               />
             ) : null}
@@ -305,13 +324,15 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
             <section className="panel">
               <div className="admin-panel-head">
                 <h2>Top items today</h2>
-                <AdminActionLink
-                  href="/admin/reports"
-                  className="btn btn-ghost"
-                  icon="arrow"
-                  label="See all"
-                  showLabel
-                />
+                {reportsEnabled ? (
+                  <AdminActionLink
+                    href="/admin/reports"
+                    className="btn btn-ghost"
+                    icon="arrow"
+                    label="See all"
+                    showLabel
+                  />
+                ) : null}
               </div>
               {today.top_items.length === 0 ? (
                 <AdminEmptyState
@@ -349,45 +370,49 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               )}
             </section>
 
-            <section className="panel">
-              <div className="admin-panel-head">
-                <h2>Recent bills</h2>
-                <AdminActionLink
-                  href="/admin/reports"
-                  className="btn btn-ghost"
-                  icon="reports"
-                  label="Reports"
-                  showLabel
-                />
-              </div>
-              {recent.length === 0 ? (
-                <AdminEmptyState
-                  icon="reports"
-                  title="No closed bills yet"
-                  description="Recent closed invoices will show up here."
-                />
-              ) : (
-                <ul className="dash-recent-list">
-                  {recent.map((inv) => (
-                    <li key={inv.id}>
-                      <div>
-                        <strong>{inv.number}</strong>
-                        <span className="muted">
-                          {" · "}
-                          {formatDateTime(inv.closed_at || inv.created_at)}
-                        </span>
-                      </div>
-                      <strong>
-                        {formatMoney(inv.currency_code || cur, inv.total)}
-                      </strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            {billsEnabled ? (
+              <section className="panel">
+                <div className="admin-panel-head">
+                  <h2>Recent bills</h2>
+                  {reportsEnabled ? (
+                    <AdminActionLink
+                      href="/admin/reports"
+                      className="btn btn-ghost"
+                      icon="reports"
+                      label="Reports"
+                      showLabel
+                    />
+                  ) : null}
+                </div>
+                {recent.length === 0 ? (
+                  <AdminEmptyState
+                    icon="reports"
+                    title="No closed bills yet"
+                    description="Recent closed invoices will show up here."
+                  />
+                ) : (
+                  <ul className="dash-recent-list">
+                    {recent.map((inv) => (
+                      <li key={inv.id}>
+                        <div>
+                          <strong>{inv.number}</strong>
+                          <span className="muted">
+                            {" · "}
+                            {formatDateTime(inv.closed_at || inv.created_at)}
+                          </span>
+                        </div>
+                        <strong>
+                          {formatMoney(inv.currency_code || cur, inv.total)}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null}
           </div>
 
-          {inventoryEnabled && today.low_stock_count > 0 ? (
+          {inventoryEnabled && (today.low_stock_count ?? 0) > 0 ? (
             <section className="panel" style={{ marginTop: "1rem" }}>
               <div className="admin-panel-head">
                 <h2>Low stock watch</h2>
@@ -400,9 +425,9 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                 />
               </div>
               <p className="muted" style={{ margin: 0 }}>
-                {today.low_stock_sample.join(" · ")}
-                {today.low_stock_count > today.low_stock_sample.length
-                  ? ` · +${today.low_stock_count - today.low_stock_sample.length} more`
+                {(today.low_stock_sample ?? []).join(" · ")}
+                {(today.low_stock_count ?? 0) > (today.low_stock_sample?.length ?? 0)
+                  ? ` · +${(today.low_stock_count ?? 0) - (today.low_stock_sample?.length ?? 0)} more`
                   : ""}
               </p>
             </section>
@@ -411,20 +436,24 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
           <section className="panel" style={{ marginTop: "1rem" }}>
             <h2>Quick links</h2>
             <div className="dash-quick-links">
-              <AdminActionLink
-                href="/admin/menu"
-                className="btn btn-ghost"
-                icon="menu"
-                label="Menu"
-                showLabel
-              />
-              <AdminActionLink
-                href="/admin/staff"
-                className="btn btn-ghost"
-                icon="team"
-                label="Staff"
-                showLabel
-              />
+              {menuEnabled ? (
+                <AdminActionLink
+                  href="/admin/menu"
+                  className="btn btn-ghost"
+                  icon="menu"
+                  label="Menu"
+                  showLabel
+                />
+              ) : null}
+              {staffEnabled ? (
+                <AdminActionLink
+                  href="/admin/staff"
+                  className="btn btn-ghost"
+                  icon="team"
+                  label="Staff"
+                  showLabel
+                />
+              ) : null}
               {inventoryEnabled ? (
                 <AdminActionLink
                   href="/admin/inventory"
@@ -443,13 +472,15 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                   showLabel
                 />
               ) : null}
-              <AdminActionLink
-                href="/admin/reports"
-                className="btn btn-ghost"
-                icon="reports"
-                label="Reports"
-                showLabel
-              />
+              {reportsEnabled ? (
+                <AdminActionLink
+                  href="/admin/reports"
+                  className="btn btn-ghost"
+                  icon="reports"
+                  label="Reports"
+                  showLabel
+                />
+              ) : null}
             </div>
           </section>
         </>

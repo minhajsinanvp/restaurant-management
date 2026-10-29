@@ -88,5 +88,8 @@ class BranchTests(TestCase):
             format="json",
             **self.auth,
         )
-        self.assertEqual(res.status_code, 400)
-        self.assertIn("multi-branch", res.data["error"]["message"].lower())
+        # Module gate (plan-modules.md § Server gating map); the service keeps its own
+        # "one active branch" check for internal callers.
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data["error"]["code"], "feature_disabled")
+        self.assertEqual(res.data["error"]["details"], {"module": "tenant.branches"})

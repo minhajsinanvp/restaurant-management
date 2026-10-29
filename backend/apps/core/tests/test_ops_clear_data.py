@@ -40,7 +40,8 @@ class OpsClearDataTests(TestCase):
             name=f"{slug} cafe",
             owner_email=f"owner@{slug}.test",
             password="pass12345",
-            features={"billing.pos", "inventory.stock"},
+            # Tables on: table tickets need the switch (plan-modules.md).
+            features={"billing.pos", "inventory.stock", "tables.floor"},
             seed_demo=True,
         )
 

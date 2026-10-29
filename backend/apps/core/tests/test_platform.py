@@ -24,11 +24,15 @@ PASSWORD = "pass12345"
 class _Shops(TestCase):
     @classmethod
     def setUpTestData(cls):
+        # Every module on: these tests walk inventory, shifts and audit lists, which are
+        # server-gated switches (plan-modules.md § Server gating map).
         cls.a = provision_trial_tenant(
-            slug="plata", name="Plat A", owner_email="owner@plata.test", password=PASSWORD
+            slug="plata", name="Plat A", owner_email="owner@plata.test", password=PASSWORD,
+            preset="everything",
         )
         cls.b = provision_trial_tenant(
-            slug="platb", name="Plat B", owner_email="owner@platb.test", password=PASSWORD
+            slug="platb", name="Plat B", owner_email="owner@platb.test", password=PASSWORD,
+            preset="everything",
         )
         cls.owner = User.objects.get(email="owner@plata.test")
         cls.owner_b = User.objects.get(email="owner@platb.test")

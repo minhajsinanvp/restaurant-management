@@ -203,5 +203,8 @@ def public_page_payload(tenant: Tenant, request=None) -> dict:
         "currency_code": tenant.currency_code,
         "accent": page["accent"] or None,
         "show_prices": bool(page["show_prices"]),
-        "categories": _menu(tenant, request, bool(page["show_prices"])),
+        # Menu switched off (plan-modules.md): the page shows no menu, not an error.
+        "categories": _menu(tenant, request, bool(page["show_prices"]))
+        if tenant.has_feature("catalog.menu")
+        else [],
     }

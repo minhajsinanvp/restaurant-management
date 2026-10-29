@@ -249,6 +249,19 @@ describe("popup text", () => {
 });
 
 describe("buildImpact", () => {
+  it("drops the KOT note when Printers goes off too (no preview)", () => {
+    const before = CAT.presets.everything;
+    const kdsOnly = buildImpact(CAT, before, before.filter((k) => k !== "orders.kds"));
+    expect(kdsOnly.notes.map((n) => n.key)).toContain("orders.kds");
+    const both = buildImpact(
+      CAT,
+      before,
+      before.filter((k) => k !== "orders.kds" && k !== "hardware.print"),
+    );
+    expect(both.notes.map((n) => n.key)).not.toContain("orders.kds");
+    expect(both.notes.map((n) => n.key)).toContain("hardware.print");
+  });
+
   const before = CAT.presets.restaurant;
   const after = applyToggle(CAT.catalog, before, "billing.pos", false);
 

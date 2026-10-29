@@ -43,6 +43,10 @@ DayReport {
   shifts_open_now: int         # open shifts *now* (scoped)
   shift_hours: Decimal         # closed shifts only; hours in range window
 
+  # Module switches (plan-modules.md, 2026-10-29): shifts_* / shift_hours only while Shifts is
+  # on, occupied_tables only while Tables is on, low_stock_* only while Stock is on (absent
+  # otherwise).
+
   open_orders: int             # snapshot *now* (not historical)
   occupied_tables: int         # snapshot *now*
   low_stock_count: int         # snapshot *now* — qty <= reorder
@@ -99,6 +103,10 @@ Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.
   - `?branch=` — see Branch scope
 - `GET /api/v1/reporting/staff/` — per-staff orders, sales, tips and money collected; same params as `day/`, totals reconcile with it (see **staff-sales.md**)
 - `GET /api/v1/reporting/staff/me/` — the caller's own row for today, all branches (`Cap.ORDERS_READ`; staff-sales.md)
+- Module switches (plan-modules.md § Server gating map): `/reporting/*` needs Reports
+  (`reports.sales`); `item-profit/` also needs Stock; `staff/me/` follows POS billing (POS floor
+  chip). With Reports off, `day/` still answers the admin dashboard window (today or the last 7
+  days up to today, no branch filter); anything else → 403 `feature_disabled`.
 - `GET /api/v1/reporting/item-profit/` — profit per item, same params and rights as `day/` (§ Item profit)
 
 ## Item profit (2026-10-24)

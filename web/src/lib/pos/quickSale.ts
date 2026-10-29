@@ -6,6 +6,7 @@
  * one: the total check (`expected_total` / `expected_due`) is left out of a replay, so a sale
  * the cashier already took money for is never refused later for a price change.
  */
+import { featureDisabledModule } from "@/lib/apiCore";
 import { api, ApiError, apiWithMeta } from "@/lib/pos/api";
 import { enqueueOutbox, IDEMPOTENCY_HEADER } from "@/lib/pos/offline/outbox";
 import {
@@ -146,9 +147,20 @@ export function postQuickAdd(opts: {
  * `POST /billing/invoices/<id>/print/` — send the bill to the shop's bill printer (print app):
  * an open bill as a pre-bill, a closed one as its ORIGINAL. 409 `no_bill_printer` (no print app
  * prints bills: use the receipt page) or `already_printed` (use Reprint on the receipt page).
+ * Printers switched off (403 `feature_disabled`, plan-modules.md) answers as `no_bill_printer`,
+ * so every caller falls back to the browser receipt.
  */
-export function printOnBillPrinter(invoiceId: string): Promise<{ kind: "pre_bill" | "original"; print_job_id: string }> {
-  return api(`/billing/invoices/${invoiceId}/print/`, { method: "POST", body: {} });
+export async function printOnBillPrinter(
+  invoiceId: string,
+): Promise<{ kind: "pre_bill" | "original"; print_job_id: string }> {
+  try {
+    return await api(`/billing/invoices/${invoiceId}/print/`, { method: "POST", body: {} });
+  } catch (err) {
+    if (err instanceof ApiError && featureDisabledModule(err) === "hardware.print") {
+      throw new ApiError(409, "no_bill_printer", err.message, err.requestId, err.details);
+    }
+    throw err;
+  }
 }
 
 export function listUnpaidBills(): Promise<UnpaidBill[]> {

@@ -152,12 +152,23 @@ def blockers_for(
 # --- notes ----------------------------------------------------------------------------
 
 
-def notes_for(turn_off: Iterable[str], turn_on: Iterable[str] = ()) -> list[dict]:
-    """Good-to-know lines (never blocking): each module's off-note, then the on-notes."""
+#: Off-notes that only make sense while another switch stays on (key → that switch).
+_NOTE_NEEDS: dict[str, str] = {"orders.kds": "hardware.print"}  # "KOT still prints if Printers is on."
+
+
+def notes_for(
+    turn_off: Iterable[str],
+    turn_on: Iterable[str] = (),
+    after: Iterable[str] | None = None,
+) -> list[dict]:
+    """Good-to-know lines (never blocking): each module's off-note, then the on-notes.
+    With ``after``, an off-note whose other switch ends up off is left out."""
+    final = None if after is None else set(after)
     out = [
         {"key": key, "message": MODULE_BY_KEY[key].note}
         for key in ordered(turn_off)
         if MODULE_BY_KEY[key].note
+        and (final is None or key not in _NOTE_NEEDS or _NOTE_NEEDS[key] in final)
     ]
     out += [
         {"key": key, "message": ON_NOTES[key]} for key in ordered(turn_on) if key in ON_NOTES
@@ -272,25 +283,25 @@ def _audit(t: Tenant) -> QuerySet:
     return AuditLog.objects.filter(tenant=t)
 
 
-#: key → (label, rows) — the data a switch hides but keeps.
-_COUNTS: tuple[tuple[str, str, Callable[[Tenant], QuerySet]], ...] = (
-    ("catalog.menu", "menu items", _menu_items),
-    ("billing.bills", "bills", _bills),
-    ("core.staff", "staff logins", _staff),
-    ("settings.tax", "tax rates", _tax_rates),
-    ("tables.floor", "tables", _tables),
-    ("tables.reservations", "upcoming reservations", _reservations),
-    ("hardware.print", "print apps", _print_apps),
-    ("hardware.print", "waiting print jobs", _waiting_jobs),
-    ("inventory.stock", "stock items", _stock_items),
-    ("inventory.purchasing", "suppliers", _suppliers),
-    ("inventory.purchasing", "open purchase orders", _open_pos),
-    ("inventory.waste", "waste entries", _waste),
-    ("inventory.transfers", "transfers", _transfers),
-    ("staff.shifts", "shifts", _shifts),
-    ("hr.biometric", "attendance machines", _devices),
-    ("tenant.branches", "extra branches", _branches),
-    ("reports.audit", "audit entries", _audit),
+#: key → (one, many, rows) — the data a switch hides but keeps.
+_COUNTS: tuple[tuple[str, str, str, Callable[[Tenant], QuerySet]], ...] = (
+    ("catalog.menu", "menu item", "menu items", _menu_items),
+    ("billing.bills", "bill", "bills", _bills),
+    ("core.staff", "staff login", "staff logins", _staff),
+    ("settings.tax", "tax rate", "tax rates", _tax_rates),
+    ("tables.floor", "table", "tables", _tables),
+    ("tables.reservations", "upcoming reservation", "upcoming reservations", _reservations),
+    ("hardware.print", "print app", "print apps", _print_apps),
+    ("hardware.print", "waiting print job", "waiting print jobs", _waiting_jobs),
+    ("inventory.stock", "stock item", "stock items", _stock_items),
+    ("inventory.purchasing", "supplier", "suppliers", _suppliers),
+    ("inventory.purchasing", "open purchase order", "open purchase orders", _open_pos),
+    ("inventory.waste", "waste entry", "waste entries", _waste),
+    ("inventory.transfers", "transfer", "transfers", _transfers),
+    ("staff.shifts", "shift", "shifts", _shifts),
+    ("hr.biometric", "attendance machine", "attendance machines", _devices),
+    ("tenant.branches", "extra branch", "extra branches", _branches),
+    ("reports.audit", "audit entry", "audit entries", _audit),
 )
 
 
@@ -298,10 +309,10 @@ def counts_for(tenant: Tenant, turn_off: Iterable[str]) -> list[dict]:
     """``[{key, label, count}]`` of data kept but hidden for keys in ``turn_off``
     (catalog order; zero counts left out)."""
     off = set(turn_off)
-    rows = [
-        {"key": key, "label": label, "count": rows(tenant).count()}
-        for key, label, rows in _COUNTS
-        if key in off
-    ]
+    rows = []
+    for key, one, many, query in _COUNTS:
+        if key in off:
+            n = query(tenant).count()
+            rows.append({"key": key, "label": one if n == 1 else many, "count": n})
     order = {k: i for i, k in enumerate(ordered(off))}
     return sorted((r for r in rows if r["count"]), key=lambda r: order[r["key"]])

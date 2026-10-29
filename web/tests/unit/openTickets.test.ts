@@ -126,6 +126,14 @@ describe("open orders count (the top-bar button)", () => {
     expect(openOrdersBack(null, "/pos/counter")).toEqual({ href: "/pos/counter", label: "Back to Quick bill" });
     expect(openOrdersBack("elsewhere", "/pos/floor")).toEqual({ href: "/pos/floor", label: "Back to floor" });
   });
+
+  it("never goes back to the Floor while Tables is off; no Back when Open orders is home", () => {
+    expect(openOrdersBack("floor", "/pos/counter", false)).toEqual({ href: "/pos/counter", label: "Back to Quick bill" });
+    expect(openOrdersBack("floor", "/pos/open", false)).toBeNull();
+    expect(openOrdersBack(null, "/pos/open", false)).toBeNull();
+    expect(openOrdersBack("counter", "/pos/open", false)).toEqual({ href: "/pos/counter", label: "Back to Quick bill" });
+    expect(openOrdersBack("floor", "/pos/floor", true)).toEqual({ href: "/pos/floor", label: "Back to floor" });
+  });
 });
 
 describe("name menu", () => {
@@ -164,6 +172,15 @@ describe("name menu", () => {
     expect(onNote).toHaveBeenCalledWith("Clocked in");
     click(button(/e2e_cash/));
     expect(button(/Clock out/)).toBeTruthy();
+  });
+
+  it("with Shifts off: no Clock in / out and no /shifts/ call", async () => {
+    mounted = mount(StaffMenu, { name: "e2e_cash", role: "cashier", shifts: false, onNote: () => {}, onError: () => {} });
+    await settle();
+    click(button(/e2e_cash/));
+    expect(document.body.textContent).not.toContain("Clock in");
+    expect(document.body.textContent).toContain("Account");
+    expect(calls.some((c) => c.url.includes("/shifts/"))).toBe(false);
   });
 
   it("owners get Admin; Sign out ends the session and goes to login", async () => {

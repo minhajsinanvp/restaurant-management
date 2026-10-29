@@ -43,7 +43,11 @@ class QuickSaleFixture:
             name=f"{slug} cafe",
             owner_email=f"owner@{slug}.test",
             password="pass12345",
-            features={"billing.pos", "hardware.print"},  # counter shop: no kitchen screen
+            # Counter shop: no kitchen screen. GST, bill history and tables on (server-gated
+            # since module switches slice 3, plan-modules.md).
+            features={
+                "billing.pos", "hardware.print", "settings.tax", "billing.bills", "tables.floor",
+            },
         )
         # Bills print; no KOTs (a counter shop with no kitchen) unless a test turns them on.
         Tenant.objects.filter(pk=tenant.pk).update(print_kot_on_send=False)

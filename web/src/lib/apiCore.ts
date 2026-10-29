@@ -2,6 +2,8 @@
  * Shared pieces of the per-surface API clients (POS / Admin / KDS / Ops).
  * Base URL, error class, friendly messages, and session-expired redirect.
  */
+import type { ModuleKey } from "./admin/planModules";
+import { MODULE_LABELS } from "./planGates";
 
 /** `localhost`, not 127.0.0.1: another local project may own 127.0.0.1:8000 (TESTING.md). */
 const DEV_FALLBACK_API_BASE = "http://localhost:8000/api/v1";
@@ -103,6 +105,9 @@ export function apiErrorFromResponse(
   const accountMessage = ACCOUNT_STATE_MESSAGES.get(code);
   if (accountMessage) {
     message = accountMessage;
+  } else if (code === FEATURE_DISABLED) {
+    // "Tables is turned off for this shop." says it all; no "no permission" prefix.
+    message = serverMessage;
   } else if (status === 429) {
     message = RATE_LIMITED_MESSAGE;
   } else if (authSent && isInvalidTokenResponse(status, serverMessage, code)) {
@@ -112,7 +117,59 @@ export function apiErrorFromResponse(
       ? FORBIDDEN_MESSAGE
       : `${FORBIDDEN_MESSAGE} ${serverMessage}`;
   }
-  return new ApiError(status, code, withRef(message, requestId), requestId, payload?.error?.details ?? null);
+  const err = new ApiError(status, code, withRef(message, requestId), requestId, payload?.error?.details ?? null);
+  announceFeatureDisabled(err);
+  return err;
+}
+
+// ---- Switched-off modules (plan-modules.md § Error shape) -------------------------------
+
+/** `403 { error: { code: "feature_disabled", details: { module } } }`: the shop's switch is off. */
+export const FEATURE_DISABLED = "feature_disabled";
+
+/** Window event every surface client raises for a `feature_disabled` answer (detail: module key). */
+export const FEATURE_DISABLED_EVENT = "meelmate:feature-disabled";
+
+/** Every switch key (the shop side cannot read the ops catalog, `GET /ops/modules/`). */
+const MODULE_KEYS: ReadonlySet<string> = new Set(Object.keys(MODULE_LABELS));
+
+function isModuleKey(value: unknown): value is ModuleKey {
+  return typeof value === "string" && MODULE_KEYS.has(value);
+}
+
+/**
+ * The switched-off module an API error names (`details.module`), else null. Any page can use
+ * it to show `PlanModuleUnavailable` instead of the raw error.
+ */
+export function featureDisabledModule(err: unknown): ModuleKey | null {
+  if (!(err instanceof ApiError) || err.status !== 403 || err.code !== FEATURE_DISABLED) return null;
+  const details = err.details;
+  if (!details || typeof details !== "object") return null;
+  const mod = (details as { module?: unknown }).module;
+  return isModuleKey(mod) ? mod : null;
+}
+
+/** True for a 403 `feature_disabled` (whether or not it names a known module). */
+export function isFeatureDisabled(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 403 && err.code === FEATURE_DISABLED;
+}
+
+/** Tell the shared features store (and any open screen) that the server refused a module. */
+function announceFeatureDisabled(err: ApiError): void {
+  const mod = featureDisabledModule(err);
+  if (!mod || typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<ModuleKey>(FEATURE_DISABLED_EVENT, { detail: mod }));
+}
+
+/** Listen for `feature_disabled` answers from any API client; returns the unsubscribe. */
+export function onFeatureDisabled(listener: (module: ModuleKey) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handler = (ev: Event) => {
+    const mod = (ev as CustomEvent<unknown>).detail;
+    if (isModuleKey(mod)) listener(mod);
+  };
+  window.addEventListener(FEATURE_DISABLED_EVENT, handler);
+  return () => window.removeEventListener(FEATURE_DISABLED_EVENT, handler);
 }
 
 /** Error code a protected endpoint returns when a manager PIN is needed (manager-approval.md). */

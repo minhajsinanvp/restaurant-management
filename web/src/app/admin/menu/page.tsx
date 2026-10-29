@@ -19,6 +19,7 @@ import { setItemsAvailability, type AvailabilityScope } from "@/lib/admin/itemAv
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 import type { Category, MenuItem, MenuItemVariant, TaxProfile } from "@/lib/admin/types";
 import {
   applyAvailability,
@@ -100,6 +101,11 @@ export default function MenuPage() {
   const router = useRouter();
   const session = useAdminSession();
   const { confirm, dialog } = useConfirmDialog();
+  // Tax (GST) off: no tax picker, the item's tax is left as it is (no GST on new bills).
+  // Stock off: no recipe share (it only feeds stock and profit per item).
+  const shop = useTenantFeatures(session.ready && !!session.token);
+  const taxOn = shop.has("settings.tax");
+  const stockOn = shop.has("inventory.stock");
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<MenuItem[]>([]);
   const [taxProfiles, setTaxProfiles] = useState<TaxProfile[]>([]);
@@ -381,7 +387,7 @@ export default function MenuPage() {
         category_id: itemCategory,
         name: itemName.trim(),
         base_price: itemPrice,
-        tax_profile_id: itemTaxProfile || null,
+        ...(taxOn ? { tax_profile_id: itemTaxProfile || null } : {}),
         packing_charge: packingChargeValue(itemPacking),
         short_code: itemShortCode.trim().toUpperCase(),
         cooking_time: itemCookingTime,
@@ -1004,7 +1010,9 @@ export default function MenuPage() {
                       <strong className="admin-entity-card-title">{item.name}</strong>
                       <span className="admin-entity-card-subtitle">{item.category_name}</span>
                       <span className="admin-entity-card-meta">{priceLabel}</span>
-                      <span className="admin-entity-card-meta">Tax {item.tax_rate ?? "—"}%</span>
+                      {taxOn ? (
+                        <span className="admin-entity-card-meta">Tax {item.tax_rate ?? "—"}%</span>
+                      ) : null}
                       {hasPacking(itemPackingCharge(item)) ? (
                         <span className="admin-entity-card-meta">
                           Packing {formatCurrency(itemPackingCharge(item), item.currency_code)} per unit (parcel)
@@ -1171,7 +1179,7 @@ export default function MenuPage() {
                     <tr>
                       <th>Name</th>
                       <th>Price</th>
-                      <th>Recipe share</th>
+                      {stockOn ? <th>Recipe share</th> : null}
                       <th className="admin-actions-heading">Actions</th>
                     </tr>
                   </thead>
@@ -1180,7 +1188,7 @@ export default function MenuPage() {
                       <tr key={v.id}>
                         <td>{v.name}</td>
                         <td>{formatCurrency(v.price, v.currency_code || variantItem.currency_code)}</td>
-                        <td>× {v.recipe_share ? Number(v.recipe_share) : 1}</td>
+                        {stockOn ? <td>× {v.recipe_share ? Number(v.recipe_share) : 1}</td> : null}
                         <td>
                           <div style={{ display: "flex", gap: "0.35rem" }}>
                             <AdminAction
@@ -1205,7 +1213,7 @@ export default function MenuPage() {
                     ))}
                     {variantItem.variants.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="muted">
+                        <td colSpan={stockOn ? 4 : 3} className="muted">
                           No variants — sells at base{" "}
                           {formatCurrency(variantItem.base_price, variantItem.currency_code)}
                         </td>
@@ -1248,22 +1256,24 @@ export default function MenuPage() {
                 required
               />
             </div>
-            <div className="field">
-              <label htmlFor="vshare">Recipe share</label>
-              <input
-                id="vshare"
-                inputMode="decimal"
-                autoComplete="off"
-                value={variantShare}
-                onChange={(e) => setVariantShare(e.target.value.replace(/[^\d.]/g, ""))}
-                placeholder="1"
-                aria-describedby="vshare-hint"
-              />
-              <p id="vshare-hint" className="muted" style={{ margin: 0 }}>
-                How much of the item&apos;s recipe one of this size uses: Quarter 0.25, Half 0.5, Full 1.
-                Used for stock and for profit per item in Reports.
-              </p>
-            </div>
+            {stockOn ? (
+              <div className="field">
+                <label htmlFor="vshare">Recipe share</label>
+                <input
+                  id="vshare"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={variantShare}
+                  onChange={(e) => setVariantShare(e.target.value.replace(/[^\d.]/g, ""))}
+                  placeholder="1"
+                  aria-describedby="vshare-hint"
+                />
+                <p id="vshare-hint" className="muted" style={{ margin: 0 }}>
+                  How much of the item&apos;s recipe one of this size uses: Quarter 0.25, Half 0.5, Full 1.
+                  Used for stock and for profit per item in Reports.
+                </p>
+              </div>
+            ) : null}
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <AdminAction
                 className="btn btn-primary"
@@ -1451,22 +1461,24 @@ export default function MenuPage() {
               required
             />
           </div>
-          <div className="field">
-            <label htmlFor="itax">Tax</label>
-            <select
-              id="itax"
-              value={itemTaxProfile}
-              onChange={(e) => setItemTaxProfile(e.target.value)}
-            >
-              <option value="">Shop default</option>
-              {taxProfiles.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.rate_percent}%)
-                  {t.is_default ? " · default" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
+          {taxOn ? (
+            <div className="field">
+              <label htmlFor="itax">Tax</label>
+              <select
+                id="itax"
+                value={itemTaxProfile}
+                onChange={(e) => setItemTaxProfile(e.target.value)}
+              >
+                <option value="">Shop default</option>
+                {taxProfiles.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.rate_percent}%)
+                    {t.is_default ? " · default" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <div className="field">
             <label htmlFor="ishortcode">Short code (optional)</label>
             <input

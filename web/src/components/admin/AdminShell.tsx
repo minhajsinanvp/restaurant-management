@@ -12,15 +12,11 @@ import { clearSession, getSession as getAdminSession } from "@/lib/admin/session
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useOpsSession } from "@/lib/admin/useOpsSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
-import {
-  APP_MODULE,
-  featureForAdminPath,
-  filterAdminNavGroups,
-  hasPlanFeature,
-} from "@/lib/planGates";
+import { APP_MODULE, featuresForAdminPath, filterAdminNavGroups } from "@/lib/planGates";
 import { useSetupFinished, withoutSetupLink } from "@/lib/admin/setupNav";
 import { openPosFromAdmin } from "@/lib/surfaceHandoff";
 import { LowStockBanner } from "@/components/admin/LowStockBanner";
+import { PlanModuleUnavailable } from "@/components/PlanModuleUnavailable";
 import { PrintAgentBadge } from "@/components/admin/PrintAgentBadge";
 import { staffLabel } from "@/lib/staffLabel";
 import {
@@ -254,11 +250,11 @@ export function AdminShell({
   const featureList = tenantFeatures.features;
   const shopNavGroups =
     setupFinished === false ? adminNavGroups : withoutSetupLink(adminNavGroups);
+  // Switched-off pages leave the sidebar; with nothing known (first check failed, nothing on
+  // this device) only the always-on pages show (plan-modules.md § UI gating).
   const navGroups = isOps
     ? opsNavGroups
-    : featureList == null
-      ? shopNavGroups
-      : filterAdminNavGroups(shopNavGroups, featureList);
+    : filterAdminNavGroups(shopNavGroups, featureList ?? []);
   const pageDescriptions = isOps ? opsPageDescriptions : adminPageDescriptions;
   const homeHref = isOps ? "/superadmin" : "/admin";
   const loginHref = isOps ? "/superadmin/login" : "/admin/login";
@@ -266,17 +262,18 @@ export function AdminShell({
   const contentId = isOps ? "ops-content" : "admin-content";
   const navId = isOps ? "ops-navigation" : "admin-navigation";
   const navAria = isOps ? "Superadmin navigation" : "Main navigation";
-  const printEnabled =
-    isOps || featureList == null || hasPlanFeature(featureList, "hardware.print");
-  const inventoryEnabled =
-    !isOps &&
-    (featureList == null || hasPlanFeature(featureList, "inventory.stock"));
-  const posEnabled =
-    !isOps && (featureList == null || hasPlanFeature(featureList, APP_MODULE.pos));
+  const printEnabled = isOps || tenantFeatures.has("hardware.print");
+  const inventoryEnabled = !isOps && tenantFeatures.has("inventory.stock");
+  const posEnabled = !isOps && tenantFeatures.has(APP_MODULE.pos);
+  // This page's switches: a switched-off page (deep link, old open tab, or a 403
+  // `feature_disabled` just now) shows "Not available" in place of its content.
+  const pageGate = isOps ? ({ state: "on" } as const) : tenantFeatures.page(featuresForAdminPath(pathname));
 
   const shopDetail = isOps && isOpsShopDetail(pathname);
+  // The heading names the page even when its switch is off (it is then not in the sidebar).
+  const headingGroups = isOps ? navGroups : shopNavGroups;
   const activeGroup =
-    navGroups.find((group) =>
+    headingGroups.find((group) =>
       group.links.some((link) => matchesRoute(mode, pathname, link.href)),
     ) || navGroups[0];
   const activePage = shopDetail
@@ -299,14 +296,6 @@ export function AdminShell({
     if (!sessionReady) return;
     if (!sessionToken) router.replace(loginHref);
   }, [sessionReady, sessionToken, router, loginHref]);
-
-  useEffect(() => {
-    if (isOps || !tenantFeatures.ready || featureList == null) return;
-    const required = featureForAdminPath(pathname);
-    if (required && !hasPlanFeature(featureList, required)) {
-      router.replace("/admin");
-    }
-  }, [featureList, isOps, pathname, router, tenantFeatures.ready]);
 
   useLayoutEffect(() => {
     setNavCollapsed(readSidebarCollapsed());
@@ -531,7 +520,7 @@ export function AdminShell({
           <nav className="admin-primary-nav" aria-label={navAria}>
             {navGroups.map((group) => (
               <section
-                className={`admin-nav-group${activeGroup === group ? " is-current" : ""}`}
+                className={`admin-nav-group${activeGroup?.label === group.label ? " is-current" : ""}`}
                 key={group.label}
                 aria-labelledby={`${mode}-nav-${group.label.toLowerCase()}`}
               >
@@ -617,7 +606,17 @@ export function AdminShell({
             <p>{description}</p>
           </div>
         </header>
-        <div className={`admin-page-content admin-page-${pageSlug}`}>{children}</div>
+        <div className={`admin-page-content admin-page-${pageSlug}`}>
+          {pageGate.state === "off" ? (
+            <PlanModuleUnavailable product="admin" feature={pageGate.feature} layout="panel" />
+          ) : pageGate.state === "checking" ? (
+            <p className="muted" role="status">
+              Loading…
+            </p>
+          ) : (
+            children
+          )}
+        </div>
       </main>
     </div>
   );

@@ -7,6 +7,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from apps.core.models import StaffShift
+from apps.core.plan_modules import features_for_preset
 from apps.core.services import provision_trial_tenant
 from apps.core.shift_services import clock_in, clock_out, get_open_shift
 
@@ -20,6 +21,7 @@ class StaffShiftTests(TestCase):
             name="Shift Cafe",
             owner_email="owner@shiftcafe.test",
             password="pass12345",
+            features=features_for_preset("restaurant") | {"staff.shifts"},
         )
         self.user = User.objects.get(email="owner@shiftcafe.test")
         self.client = APIClient()

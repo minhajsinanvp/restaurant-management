@@ -19,13 +19,16 @@ export type DayReport = {
   tips_total: string;
   voids_count: number;
   voids_qty: string;
-  shifts_started: number;
-  shifts_open_now: number;
-  shift_hours: string;
+  /** Left out while the Shifts switch is off (plan-modules.md § Server gating map). */
+  shifts_started?: number;
+  shifts_open_now?: number;
+  shift_hours?: string;
   open_orders: number;
-  occupied_tables: number;
-  low_stock_count: number;
-  low_stock_sample: string[];
+  /** Left out while Tables is off. */
+  occupied_tables?: number;
+  /** Left out while Stock is off. */
+  low_stock_count?: number;
+  low_stock_sample?: string[];
   top_items: { name: string; quantity: string; revenue: string }[];
   /** Credit notes issued in the period, netted off sales (credit-notes.md). */
   credit_notes_count?: number;

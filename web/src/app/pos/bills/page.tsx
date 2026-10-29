@@ -7,16 +7,17 @@ import { BillHistory } from "@/components/bills/BillHistory";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { api, apiWithMeta } from "@/lib/pos/api";
-import { pageModuleOffMessage, usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 
-/** POS bill history: search, receipt, reprint (DUPLICATE), refund / credit note. */
+/**
+ * POS bill history: search, receipt, reprint (DUPLICATE), refund / credit note. The POS
+ * layout's gate shows it only with POS billing and Bills and refunds on.
+ */
 export default function PosBillsPage() {
   const router = useRouter();
   const session = usePosSession();
   const role = session.user?.role || "";
   const allowed = ["owner", "manager", "cashier"].includes(role);
-  const shop = usePosFeatures(session.ready && !!session.token);
 
   useEffect(() => {
     if (session.ready && !session.token) router.replace("/pos/login");
@@ -27,11 +28,7 @@ export default function PosBillsPage() {
       <OfflineBanner />
       <PosTopBar subtitle="Bills" />
       <main className="main">
-        {!session.ready ? null : !shop.has("billing.bills") ? (
-          <div className="error" role="alert">
-            {pageModuleOffMessage("Bills & refunds")}
-          </div>
-        ) : allowed ? (
+        {!session.ready ? null : allowed ? (
           <BillHistory api={api} apiMeta={apiWithMeta} surface="pos" />
         ) : (
           <div className="error" role="alert">

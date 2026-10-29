@@ -1,62 +1,42 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-
 import { api } from "@/lib/admin/api";
-import type { ModuleKey } from "@/lib/admin/planModules";
-import { hasPlanFeature } from "@/lib/planGates";
-import { rememberTenantLocale } from "@/lib/tenantLocale";
+import { useAdminSession } from "@/lib/admin/useAdminSession";
+import {
+  ADMIN_FEATURES_TTL_MS,
+  featuresScope,
+  useShopFeatures,
+  type ShopFeatures,
+  type TenantMeFeatures,
+} from "@/lib/shopFeatures";
+import { tenantSlugFromHost } from "@/lib/tenantHost";
 
-type TenantMe = { features?: string[]; slug?: string; timezone?: string; currency_code?: string };
+/** Admin's `GET /tenant/me/` (stable: the shared store keeps it per sign-in). */
+export const fetchAdminTenantMe = (): Promise<TenantMeFeatures> => api<TenantMeFeatures>("/tenant/me/");
+
+export type TenantFeatures = ShopFeatures & {
+  /** Something is known (server answer, device copy, or the check failed): the shell can draw. */
+  ready: boolean;
+};
 
 /**
- * Load enabled PlanFeature keys for the current shop admin session.
- * `features === null` means not loaded yet (or fetch failed) — callers should
- * not hide nav until ready with a real list.
+ * The admin shop's switches, from the shared features store (lib/shopFeatures.ts): one cached
+ * `GET /tenant/me/` for every admin component. `has()` is false until the set is known (no
+ * flash of switched-off menus); a failed check keeps the last known set.
  *
- * A new `refreshKey` (the pathname, from the persistent shell) refetches in the
- * background: the last list stays in place, so the nav doesn't drop to "Loading…".
+ * A new `refreshKey` (the pathname, from the persistent shell) re-checks through the cache
+ * (`ADMIN_FEATURES_TTL_MS`); the last list stays on screen meanwhile.
  */
-export function useTenantFeatures(enabled: boolean, refreshKey?: string) {
-  const [features, setFeatures] = useState<string[] | null>(null);
-  const [ready, setReady] = useState(!enabled);
-  const loaded = useRef(false);
-
-  useEffect(() => {
-    if (!enabled) {
-      loaded.current = false;
-      setFeatures(null);
-      setReady(true);
-      return;
-    }
-    let cancelled = false;
-    if (!loaded.current) {
-      setReady(false);
-      setFeatures(null);
-    }
-    void api<TenantMe>("/tenant/me/")
-      .then((data) => {
-        if (cancelled) return;
-        rememberTenantLocale(data);
-        loaded.current = true;
-        setFeatures(data.features || []);
-        setReady(true);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        // Fail open: keep nav visible if features cannot be loaded (a refresh keeps the last list).
-        if (!loaded.current) setFeatures(null);
-        setReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, refreshKey]);
-
-  return {
-    features,
-    ready,
-    has: (key: ModuleKey) =>
-      features == null ? true : hasPlanFeature(features, key),
-  };
+export function useTenantFeatures(enabled: boolean, refreshKey?: string): TenantFeatures {
+  const session = useAdminSession();
+  const slug = session.slug || tenantSlugFromHost();
+  const scope = enabled && session.ready ? featuresScope("admin", slug, session.token) : null;
+  const shop = useShopFeatures({
+    scope,
+    slug,
+    fetchMe: fetchAdminTenantMe,
+    refreshKey,
+    maxAgeMs: ADMIN_FEATURES_TTL_MS,
+  });
+  return { ...shop, ready: !enabled || shop.status !== "loading" };
 }

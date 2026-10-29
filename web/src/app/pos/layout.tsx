@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 
+import { PosModuleGate } from "@/components/pos/PosModuleGate";
 import { brand } from "@/lib/pos/brand";
 import { PWA_THEME_COLOR } from "@/lib/pwa/config";
 import { ServiceWorkerRegistrar } from "@/lib/pwa/ServiceWorkerRegistrar";
@@ -28,7 +29,7 @@ export default function SectionLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <div className="pos-shell">
-      {children}
+      <PosModuleGate>{children}</PosModuleGate>
       <ServiceWorkerRegistrar />
     </div>
   );

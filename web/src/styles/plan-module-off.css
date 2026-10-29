@@ -1,0 +1,28 @@
+/* "Not available for this shop" inside a running app (PlanModuleUnavailable layout="panel"). */
+
+.plan-module-off {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  max-width: 34rem;
+}
+
+.plan-module-off h2 {
+  margin: 0;
+}
+
+.plan-module-off p {
+  margin: 0;
+}
+
+.plan-module-off__kicker {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.plan-module-off .btn {
+  min-height: 44px;
+}

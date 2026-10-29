@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { hasPlanFeature } from "@/lib/planGates";
 import { ApiError } from "@/lib/pos/api";
 import { stripAmounts, stripPrinted, stripTables, stripTakeaways, type StripTable } from "@/lib/pos/billStrip";
 import { refreshLiveFloor, useLiveFloor } from "@/lib/pos/liveFloor";
@@ -13,6 +12,7 @@ import { getPendingTable } from "@/lib/pos/offline/pendingTables";
 import { usePosFrame } from "@/lib/pos/posFrame";
 import { roleCanBill } from "@/lib/pos/quickBill";
 import type { Order } from "@/lib/pos/types";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 
 /**
@@ -41,7 +41,8 @@ export function BillStrip({
   const session = usePosSession();
   const frame = usePosFrame();
   const signedIn = session.ready && !!session.token;
-  const tables = !frame?.features || hasPlanFeature(frame.features, "tables.floor");
+  // Table chips and All tables only with Tables on (`/tables/floor/` is not asked otherwise).
+  const tables = usePosFeatures().has("tables.floor");
   const live = useLiveFloor({ enabled: signedIn, tables });
   const canBill = roleCanBill(session.user?.role, frame?.waitersCanBill ?? true);
   const [busyId, setBusyId] = useState<string | null>(null);

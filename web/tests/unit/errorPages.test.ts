@@ -51,8 +51,8 @@ describe("SurfaceError (segment error.tsx body)", () => {
     expect(el.textContent).not.toContain("at ");
     expect(el.textContent).toContain("Support reference: 1234567");
     const back = el.querySelector<HTMLAnchorElement>("a.status-page__btn");
-    expect(back?.textContent).toBe("Back to floor");
-    expect(back?.getAttribute("href")).toBe("/pos/floor");
+    expect(back?.textContent).toBe("Back to POS");
+    expect(back?.getAttribute("href")).toBe("/pos");
     expect(el.querySelector(".status-page")?.getAttribute("data-tone")).toBe("dark");
     expect(reportError).toHaveBeenCalledWith(err, { surface: "pos", digest: "1234567" });
 
@@ -81,6 +81,6 @@ describe("NotFoundView", () => {
   it("links back to the surface of the missing URL", () => {
     const el = render(createElement(NotFoundView));
     expect(el.querySelector("h1")?.textContent).toBe("Page not found");
-    expect(el.querySelector("a.status-page__btn")?.getAttribute("href")).toBe("/pos/floor");
+    expect(el.querySelector("a.status-page__btn")?.getAttribute("href")).toBe("/pos");
   });
 });

@@ -3,39 +3,34 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { hasPlanFeature } from "@/lib/planGates";
-import { api } from "@/lib/pos/api";
 import { loadPosHome, posHomePath, roleCanBill } from "@/lib/pos/quickBill";
-import { getSession } from "@/lib/pos/session";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
+import { usePosSession } from "@/lib/pos/usePosSession";
 
-/** POS entry: Quick bill or Floor (quick-bill.md § Opening), or login. */
+/**
+ * POS entry: Quick bill, Floor or Open orders (quick-bill.md § Opening), or login. The POS
+ * layout's gate has already checked the POS app is on, so the shop's switches are known here
+ * (or could not be read at all: then the Floor, the old default).
+ */
 export default function HomePage() {
   const router = useRouter();
+  const session = usePosSession();
+  const shop = usePosFeatures();
+  const known = shop.status !== "loading";
+  const hasTables = shop.features ? shop.has("tables.floor") : null;
+  const role = session.user?.role;
 
   useEffect(() => {
-    const { token, user } = getSession();
-    if (!token) {
+    if (!session.ready) return;
+    if (!session.token) {
       router.replace("/pos/login");
       return;
     }
-    // Waiters may bill unless the shop turned it off; /pos/counter re-checks and sends them back.
-    const canBill = roleCanBill(user?.role, true);
-    const saved = loadPosHome();
-    if (!canBill || saved) {
-      router.replace(posHomePath({ canBill, hasTables: null, saved }));
-      return;
-    }
-    let cancelled = false;
-    void api<{ features?: string[] }>("/tenant/me/")
-      .then((me) => (me.features ? hasPlanFeature(me.features, "tables.floor") : null))
-      .catch(() => null)
-      .then((hasTables) => {
-        if (!cancelled) router.replace(posHomePath({ canBill, hasTables, saved: null }));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
+    if (!known) return;
+    // Waiters may bill unless the shop turned it off; /pos/counter re-checks and sends them home.
+    const canBill = roleCanBill(role, true);
+    router.replace(posHomePath({ canBill, hasTables, saved: loadPosHome() }));
+  }, [hasTables, known, role, router, session.ready, session.token]);
 
   return <main className="main muted">Opening POS…</main>;
 }

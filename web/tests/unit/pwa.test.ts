@@ -73,7 +73,7 @@ describe("manifest", () => {
 
 describe("surfaceHome", () => {
   it("maps a URL to the right 'back to' link", () => {
-    expect(surfaceHome(surfaceFromPath("/pos/ticket/abc")).href).toBe("/pos/floor");
+    expect(surfaceHome(surfaceFromPath("/pos/ticket/abc")).href).toBe("/pos");
     expect(surfaceHome(surfaceFromPath("/kds/nope")).href).toBe("/kds/board");
     expect(surfaceHome(surfaceFromPath("/admin/x")).href).toBe("/admin/dashboard");
     expect(surfaceHome(surfaceFromPath("/superadmin/shops/1")).href).toBe("/superadmin");

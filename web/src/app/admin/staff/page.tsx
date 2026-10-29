@@ -9,6 +9,8 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { api, ApiError } from "@/lib/admin/api";
 import { staffLabel } from "@/lib/staffLabel";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
+import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
+import { APP_MODULE } from "@/lib/planGates";
 
 type StaffUser = {
   id: string;
@@ -31,6 +33,12 @@ const ROLES = [
 export default function StaffPage() {
   const router = useRouter();
   const session = useAdminSession();
+  // Kitchen role only with the Kitchen screen on (the server refuses it otherwise); the
+  // "waiters can bill" switch only with POS billing on.
+  const shop = useTenantFeatures(session.ready && !!session.token);
+  const kdsOn = shop.has(APP_MODULE.kds);
+  const posOn = shop.has(APP_MODULE.pos);
+  const roleOptions = ROLES.filter((r) => r.value !== "kitchen" || kdsOn);
   const [rows, setRows] = useState<StaffUser[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -181,38 +189,40 @@ export default function StaffPage() {
 
   return (
     <>
-      <section className="panel" style={{ marginBottom: "1rem" }}>
-        <div className="admin-panel-head">
-          <h2>POS permissions</h2>
-          <p className="muted">
-            Control whether waiters can open bills and take payment. Default is on.
-          </p>
-        </div>
-        <label
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "0.75rem",
-            cursor: settingsBusy ? "wait" : "pointer",
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={waitersCanBill}
-            disabled={settingsBusy || busy}
-            onChange={() => void toggleWaitersCanBill()}
-            style={{ marginTop: "0.25rem" }}
-          />
-          <span>
-            <strong>Waiters can create bills</strong>
-            <br />
-            <span className="muted">
-              When off, waiters can still take orders and send to kitchen, but
-              billing is for cashier / manager / owner only.
+      {posOn ? (
+        <section className="panel" style={{ marginBottom: "1rem" }}>
+          <div className="admin-panel-head">
+            <h2>POS permissions</h2>
+            <p className="muted">
+              Control whether waiters can open bills and take payment. Default is on.
+            </p>
+          </div>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "0.75rem",
+              cursor: settingsBusy ? "wait" : "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={waitersCanBill}
+              disabled={settingsBusy || busy}
+              onChange={() => void toggleWaitersCanBill()}
+              style={{ marginTop: "0.25rem" }}
+            />
+            <span>
+              <strong>Waiters can create bills</strong>
+              <br />
+              <span className="muted">
+                When off, waiters can still take orders and send to kitchen, but
+                billing is for cashier / manager / owner only.
+              </span>
             </span>
-          </span>
-        </label>
-      </section>
+          </label>
+        </section>
+      ) : null}
       <section className="panel">
           <div className="admin-panel-head">
             <h2>Team directory</h2>
@@ -392,7 +402,7 @@ export default function StaffPage() {
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
                 >
-                  {ROLES.map((r) => (
+                  {roleOptions.map((r) => (
                     <option key={r.value} value={r.value}>
                       {r.label}
                     </option>

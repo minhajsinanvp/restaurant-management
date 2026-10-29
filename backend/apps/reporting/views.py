@@ -50,15 +50,18 @@ def _parse_day(raw: str | None, *, field: str, rid):
 
 
 def _serialize_report(data: dict) -> dict:
+    extra = {}
+    if "shift_hours" in data:  # Shifts switch on (plan-modules.md)
+        extra["shift_hours"] = str(data["shift_hours"])
     return {
         **data,
+        **extra,
         "sales_total": str(data["sales_total"]),
         "tax_total": str(data["tax_total"]),
         "subtotal": str(data["subtotal"]),
         "payments_total": str(data["payments_total"]),
         "tips_total": str(data["tips_total"]),
         "voids_qty": str(data["voids_qty"]),
-        "shift_hours": str(data["shift_hours"]),
         "payments_by_method": {
             k: str(v) for k, v in data["payments_by_method"].items()
         },

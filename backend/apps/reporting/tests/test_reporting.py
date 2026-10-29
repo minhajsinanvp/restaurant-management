@@ -25,6 +25,7 @@ class DayReportTests(TestCase):
             name="Rpt Cafe",
             owner_email="owner@rptcafe.test",
             password="pass12345",
+            preset="everything",  # shifts / stock panels need their switches (plan-modules.md)
         )
         self.user = User.objects.get(email="owner@rptcafe.test")
         self.token = Token.objects.create(user=self.user)

@@ -200,6 +200,37 @@ def resolve_report_branch(
     return found
 
 
+SHIFTS_MODULE = "staff.shifts"
+TABLES_MODULE = "tables.floor"
+STOCK_MODULE = "inventory.stock"
+
+
+def _shift_keys(tenant: Tenant, start: datetime, end: datetime, branch: Branch | None) -> dict:
+    """Shifts panel of the day report (only while Shifts is on)."""
+    shifts = scope_to_branch(
+        StaffShift.objects.for_tenant(tenant).filter(
+            clocked_in_at__gte=start,
+            clocked_in_at__lte=end,
+        ),
+        branch,
+    )
+    shifts_open_now = scope_to_branch(
+        StaffShift.objects.for_tenant(tenant).filter(clocked_out_at__isnull=True),
+        branch,
+    ).count()
+    shift_seconds = Decimal("0")
+    for cin, cout in shifts.filter(clocked_out_at__isnull=False).values_list(
+        "clocked_in_at", "clocked_out_at"
+    ):
+        if cin and cout and cout > cin:
+            shift_seconds += Decimal(str((cout - cin).total_seconds()))
+    return {
+        "shifts_started": shifts.count(),
+        "shifts_open_now": shifts_open_now,
+        "shift_hours": (shift_seconds / Decimal("3600")).quantize(Decimal("0.01")),
+    }
+
+
 def build_day_report(
     *,
     tenant: Tenant,
@@ -280,26 +311,11 @@ def build_day_report(
         qty=Coalesce(Sum("quantity"), Decimal("0")),
     )
 
-    shifts = scope_to_branch(
-        StaffShift.objects.for_tenant(tenant).filter(
-            clocked_in_at__gte=start,
-            clocked_in_at__lte=end,
-        ),
-        branch,
-    )
-    shifts_started = shifts.count()
-    shifts_open_now = scope_to_branch(
-        StaffShift.objects.for_tenant(tenant).filter(clocked_out_at__isnull=True),
-        branch,
-    ).count()
-
-    shift_seconds = Decimal("0")
-    for cin, cout in shifts.filter(clocked_out_at__isnull=False).values_list(
-        "clocked_in_at", "clocked_out_at"
-    ):
-        if cin and cout and cout > cin:
-            shift_seconds += Decimal(str((cout - cin).total_seconds()))
-    shift_hours = (shift_seconds / Decimal("3600")).quantize(Decimal("0.01"))
+    # Module switches (plan-modules.md): a panel whose switch is off is left out of the
+    # report (keys absent), so the dashboard and Reports never show switched-off data.
+    module_keys: dict = {}
+    if tenant.has_feature(SHIFTS_MODULE):
+        module_keys.update(_shift_keys(tenant, start, end, branch))
 
     open_orders = scope_to_branch(
         Order.objects.for_tenant(tenant).filter(
@@ -312,18 +328,20 @@ def build_day_report(
         ),
         branch,
     ).count()
-    occupied_tables = scope_to_branch(
-        Table.objects.for_tenant(tenant).filter(
-            is_active=True, status=Table.Status.OCCUPIED
-        ),
-        branch,
-    ).count()
+    if tenant.has_feature(TABLES_MODULE):
+        module_keys["occupied_tables"] = scope_to_branch(
+            Table.objects.for_tenant(tenant).filter(
+                is_active=True, status=Table.Status.OCCUPIED
+            ),
+            branch,
+        ).count()
 
-    from apps.inventory.selectors import low_stock_summary
+    if tenant.has_feature(STOCK_MODULE):
+        from apps.inventory.selectors import low_stock_summary
 
-    low = low_stock_summary(tenant, branch=branch)
-    low_stock_count = low["count"]
-    low_stock_sample = list(low["sample_names"])
+        low = low_stock_summary(tenant, branch=branch)
+        module_keys["low_stock_count"] = low["count"]
+        module_keys["low_stock_sample"] = list(low["sample_names"])
 
     # Credit notes / refunds issued in the period are netted off sales (credit-notes.md).
     from apps.fiscal.selectors import credit_note_summary
@@ -355,13 +373,10 @@ def build_day_report(
         "tips_total": tips_total,
         "voids_count": void_agg["n"] or 0,
         "voids_qty": void_agg["qty"] or Decimal("0"),
-        "shifts_started": shifts_started,
-        "shifts_open_now": shifts_open_now,
-        "shift_hours": shift_hours,
+        # shifts_* / shift_hours (Shifts), occupied_tables (Tables), low_stock_* (Stock):
+        # present only while that switch is on.
+        **module_keys,
         "open_orders": open_orders,
-        "occupied_tables": occupied_tables,
-        "low_stock_count": low_stock_count,
-        "low_stock_sample": low_stock_sample,
         "top_items": top_items,
         "credit_notes_count": cn["count"],
         "credit_notes_total": cn["total"],

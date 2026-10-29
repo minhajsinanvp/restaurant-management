@@ -10,8 +10,6 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Count, Q
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from apps.audit.services import audit_request
@@ -29,7 +27,6 @@ from apps.biometric.serializers import (
     StaffHoursSerializer,
 )
 from apps.biometric.services import (
-    FEATURE_KEY,
     ConsentRequired,
     DeviceIdTaken,
     SerialTaken,
@@ -48,26 +45,18 @@ from apps.biometric.services import (
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Branch, User
 from apps.core.pagination import PaginationError, paginate
-from apps.core.permissions import tenant_permission
+from apps.core.permissions import HasPlanFeature, tenant_permission
 from apps.core.roles import Cap
 
 PENDING_COMMAND_STATES = [DeviceCommand.Status.QUEUED, DeviceCommand.Status.SENT]
 
 
-class BiometricFeatureOff(PermissionDenied):
-    default_detail = "Biometric attendance is not enabled for this shop."
-    default_code = "feature_disabled"
+# The common module gate (plan-modules.md § Server gating map): every /biometric/ route is
+# mapped to ``hr.biometric`` in ``apps.core.module_gates.ROUTE_MODULES`` → 403
+# ``feature_disabled`` with ``details.module`` when the switch is off.
+HasBiometricFeature = HasPlanFeature
 
-
-class HasBiometricFeature(BasePermission):
-    def has_permission(self, request, view) -> bool:
-        tenant = getattr(request, "tenant", None)
-        if tenant is not None and not tenant.has_feature(FEATURE_KEY):
-            raise BiometricFeatureOff()
-        return True
-
-
-PERMS = [tenant_permission(read=Cap.SHIFTS_READ_ALL, write=Cap.STAFF_MANAGE), HasBiometricFeature]
+PERMS = [tenant_permission(read=Cap.SHIFTS_READ_ALL, write=Cap.STAFF_MANAGE), HasPlanFeature]
 
 
 def _rid(request):

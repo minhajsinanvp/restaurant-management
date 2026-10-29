@@ -462,6 +462,9 @@ export type ModuleImpact = ModuleDiff & {
   counts: ModuleCount[];
 };
 
+/** Off-notes that only make sense while another switch stays on (same rule as the server). */
+const NOTE_NEEDS: Record<string, string> = { "orders.kds": "hardware.print" };
+
 /**
  * What a change does. The diff and screens come from the catalog (instant); blockers,
  * notes and counts from the server preview when there is one, kept to the keys this
@@ -476,7 +479,8 @@ export function buildImpact(
   preview: ModulePreview | null = null,
   opts: { serverDiff?: boolean } = {},
 ): ModuleImpact {
-  const local = diffModules(cat.catalog, before, after);
+  const afterKeys = [...after];
+  const local = diffModules(cat.catalog, before, afterKeys);
   const diff: ModuleDiff =
     opts.serverDiff && preview
       ? {
@@ -493,6 +497,7 @@ export function buildImpact(
       .map((m) => ({ key: m.key, label: m.label, affects: m.affects }));
   const touched = new Set([...diff.turnOn, ...diff.turnOff]);
   const offKeys = new Set(diff.turnOff);
+  const finalSet = new Set(afterKeys);
   return {
     ...diff,
     screensOff: screens(diff.turnOff),
@@ -503,6 +508,7 @@ export function buildImpact(
       : diff.turnOff
           .map((k) => index.get(k))
           .filter((m): m is CatalogModule => !!m && !!m.note)
+          .filter((m) => !NOTE_NEEDS[m.key] || finalSet.has(NOTE_NEEDS[m.key]))
           .map((m) => ({ key: m.key, message: m.note })),
     counts: preview ? preview.counts.filter((c) => offKeys.has(c.key)) : [],
   };
