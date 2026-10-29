@@ -69,10 +69,11 @@ def list_unpaid_invoices(tenant: Tenant, *, branch=None) -> list[Invoice]:
     return rows
 
 
-def open_invoice_dues(tenant: Tenant, invoice_ids) -> dict:
-    """``{invoice_id: amount_due}`` for the **open** bills of ``tenant`` among ``invoice_ids``
-    (``services.invoice_amount_due``: total − payments, never below 0). Closed / void bills and
-    other shops' ids are left out. Two queries (bills + payments); none without ids. Used by
+def open_invoice_states(tenant: Tenant, invoice_ids) -> dict:
+    """``{invoice_id: (amount_due, printed)}`` for the **open** bills of ``tenant`` among
+    ``invoice_ids``: ``services.invoice_amount_due`` (total − payments, never below 0) and
+    whether the guest was given it (``pre_bill_printed_at`` set). Closed / void bills and other
+    shops' ids are left out. Two queries (bills + payments); none without ids. Used by
     ``GET /orders/totals/`` (quick-bill.md § Bill preview and table totals)."""
     from apps.billing.services import invoice_amount_due
 
@@ -82,12 +83,18 @@ def open_invoice_dues(tenant: Tenant, invoice_ids) -> dict:
     rows = (
         Invoice.objects.for_tenant(tenant)
         .filter(pk__in=ids, status=Invoice.Status.OPEN)
-        .only("id", "tenant_id", "total")
+        .only("id", "tenant_id", "total", "pre_bill_printed_at")
         .prefetch_related(
             Prefetch("payments", queryset=Payment.objects.only("id", "invoice_id", "amount"))
         )
     )
-    return {inv.id: invoice_amount_due(inv) for inv in rows}
+    return {inv.id: (invoice_amount_due(inv), inv.pre_bill_printed_at is not None) for inv in rows}
+
+
+def open_invoice_dues(tenant: Tenant, invoice_ids) -> dict:
+    """``{invoice_id: amount_due}`` for the open bills among ``invoice_ids``
+    (``open_invoice_states`` without the printed flag)."""
+    return {i: due for i, (due, _printed) in open_invoice_states(tenant, invoice_ids).items()}
 
 
 def invoice_is_no_charge(invoice: Invoice) -> bool:

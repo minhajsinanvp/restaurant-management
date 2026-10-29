@@ -5392,3 +5392,70 @@ a.qr-more__item {
     overflow: visible;
   }
 }
+
+/* ---- Printed, not paid (2026-10-29): red chip in the strip, like the slip's red stamp ---- */
+.bill-chip.is-printed,
+.bill-chip[data-kind="busy"].is-printed {
+  border-color: #ff6b3d;
+  background: var(--chili);
+  color: #fff;
+}
+
+.bill-chip.is-printed .bill-chip__sub {
+  color: #fff;
+}
+
+.bill-chip__printed {
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--chili-deep);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Paid table bill: green stamp and the paid line with Print again. */
+.qr-stamp.is-paid {
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.tb-paid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: #dff3ec;
+  color: #1d4d42;
+}
+
+.tb-paid__mark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--mint);
+  color: #fff;
+  font-weight: 700;
+}
+
+.tb-paid__text {
+  flex: 1 1 8rem;
+  display: grid;
+  line-height: 1.2;
+}
+
+.tb-paid__text strong {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.15rem;
+}
+
+.tb-paid__text small {
+  font-size: 0.82rem;
+}

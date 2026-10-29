@@ -260,7 +260,7 @@ class OrderTotalsTests(PreviewTotalsFixture, TestCase):
         self.assertEqual(
             by_id[str(plain.id)],
             {"order_id": str(plain.id), "unbilled_total": "67.00", "bill_due": "0.00",
-             "currency_code": "INR"},
+             "bill_printed": False, "currency_code": "INR"},
         )
         self.assertEqual(
             (by_id[str(printed.id)]["unbilled_total"], by_id[str(printed.id)]["bill_due"]),
@@ -283,6 +283,15 @@ class OrderTotalsTests(PreviewTotalsFixture, TestCase):
         # The other branch sees only its own order.
         annex_rows = self.get_totals(HTTP_X_BRANCH_ID=str(annex.id)).data["data"]
         self.assertEqual([r["order_id"] for r in annex_rows], [str(annex_order.id)])
+
+    def test_bill_printed_once_the_open_bill_was_given_to_the_guest(self):
+        from django.utils import timezone
+
+        order = self.order()
+        bill = self.bill_lines(order)
+        self.assertFalse(self.totals_by_id()[str(order.id)]["bill_printed"])
+        Invoice.objects.filter(pk=bill.pk).update(pre_bill_printed_at=timezone.now())
+        self.assertTrue(self.totals_by_id()[str(order.id)]["bill_printed"])
 
     def test_bill_due_follows_payments(self):
         order = self.order()

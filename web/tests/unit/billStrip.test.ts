@@ -1,7 +1,7 @@
 // Billing screen's bill strip (docs/v2/types/quick-bill.md § Bill strip).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { shortAge, stripAmounts, stripTables, stripTakeaways } from "@/lib/pos/billStrip";
+import { shortAge, stripAmounts, stripPrinted, stripTables, stripTakeaways } from "@/lib/pos/billStrip";
 import type { LiveFloor } from "@/lib/pos/liveFloor";
 import type { FloorRow, Order, OrderLine } from "@/lib/pos/types";
 
@@ -153,6 +153,23 @@ describe("stripAmounts", () => {
     expect(chips[0].label).toBe("T4, ₹724, open 10 minutes");
     const [take] = stripTakeaways([order("e", { created_at: "2026-10-28T10:35:00Z" })], NOW, new Map([["e", "₹53"]]));
     expect(take.sub).toBe("₹53");
+  });
+});
+
+describe("stripPrinted", () => {
+  it("red chips for orders whose open bill the guest already holds", () => {
+    const printed = stripPrinted([
+      { order_id: "a", unbilled_total: "0.00", bill_due: "53.00", bill_printed: true, currency_code: "INR" },
+      { order_id: "b", unbilled_total: "30.00", bill_due: "0.00", bill_printed: false, currency_code: "INR" },
+      { order_id: "c", unbilled_total: "30.00", bill_due: "0.00", currency_code: "INR" },
+    ]);
+    expect([...printed]).toEqual(["a"]);
+    const orders = [order("a", { table: "t-T4", table_label: "T4", created_at: "2026-10-28T10:30:00Z" })];
+    const [chip] = stripTables([row("T4", "occupied", { current_order_id: "a" })], orders, NOW, new Map([["a", "₹53"]]), printed);
+    expect(chip.printed).toBe(true);
+    expect(chip.label).toBe("T4, ₹53, bill printed, not paid, open 10 minutes");
+    const [free] = stripTables([row("T1", "free")], [], NOW, new Map(), printed);
+    expect(free.printed).toBe(false);
   });
 });
 

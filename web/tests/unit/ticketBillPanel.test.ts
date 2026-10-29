@@ -144,6 +144,20 @@ describe("TicketReceipt", () => {
     expect(onToggle).toHaveBeenCalledWith("a");
   });
 
+  it("stamps the slip: red PRINTED · NOT PAID, green PAID", () => {
+    mounted = render({ stamp: { title: "Printed", sub: "Not paid", tone: "printed" } });
+    const stamp = mounted.container.querySelector(".qr-stamp");
+    expect(stamp?.textContent).toBe("PrintedNot paid");
+    expect(stamp?.classList.contains("is-paid")).toBe(false);
+    expect(mounted.container.querySelector(".qr-paper")?.classList.contains("is-printed")).toBe(true);
+    mounted.unmount();
+    mounted = render({ stamp: { title: "Paid", sub: "CASH", tone: "paid" } });
+    expect(mounted.container.querySelector(".qr-stamp.is-paid")?.textContent).toBe("PaidCASH");
+    mounted.unmount();
+    mounted = render();
+    expect(mounted.container.querySelector(".qr-stamp")).toBeNull();
+  });
+
   it("no lines: the empty text, no totals", () => {
     mounted = render({ lines: [] });
     expect(mounted.container.querySelector(".qr-empty")?.textContent).toBe("No items yet");

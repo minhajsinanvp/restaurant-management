@@ -48,6 +48,7 @@ export function TicketReceipt({
   onToggle,
   selectDisabled = false,
   totals,
+  stamp = null,
 }: {
   shopName: string;
   meta: [string, string, string];
@@ -66,9 +67,11 @@ export function TicketReceipt({
   onToggle?: (lineId: string) => void;
   selectDisabled?: boolean;
   totals: ReactNode;
+  /** Across the slip, like Quick bill's: red PRINTED · NOT PAID, or green PAID · Cash. */
+  stamp?: { title: string; sub: string; tone: "printed" | "paid" } | null;
 }) {
   return (
-    <div className="qr-paper tb-paper">
+    <div className={`qr-paper tb-paper${stamp ? " is-printed" : ""}`}>
       <div className="qr-slip">
         <div className="qr-shop">{shopName}</div>
         <div className="qr-meta">
@@ -162,6 +165,12 @@ export function TicketReceipt({
           </div>
         ) : null}
       </div>
+      {stamp ? (
+        <div className={`qr-stamp${stamp.tone === "paid" ? " is-paid" : ""}`} aria-hidden="true">
+          {stamp.title}
+          <small>{stamp.sub}</small>
+        </div>
+      ) : null}
     </div>
   );
 }

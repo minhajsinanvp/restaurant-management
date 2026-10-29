@@ -1734,3 +1734,24 @@ still the old panel. Picked: full match, Floor tab hidden for billing staff, mon
 - [DECISION] Chips: `stripAmounts` = unbilled_total + bill_due from `GET /orders/totals/` (polled with the floor while a strip shows), "₹724"; no totals → item count. Receipt screen got the top bar (no-print).
 
 Verification: see the commit (web tsc / eslint / vitest, next build, e2e pos-flow on the production build; backend suite).
+
+## 2026-10-29 — Table bill: no print screen; red "printed" marks
+
+Owner: "print and cash, card etc going print bill showing screen — no need, follow Quick bill; print bill printed red marking needed". Picked: stay on the table after paying; red mark on the slip and on the chip.
+
+- [CODE_FACT] Cause: after a table bill closed, the ticket page still did `router.replace('/pos/receipt/<id>')` (from before the print app), although `close_invoice` already enqueues the bill on the bill printer (`enqueue_bill_if_enabled`) — Quick bill relies on that. Print bill also jumped to the receipt on `no_bill_printer`.
+- [DECISION] Paid → stay: green PAID stamp + "Paid ₹X · Bill N · CASH" + Print again (ORIGINAL via `/print/`, else DUPLICATE via `/reprint/` with the `reprint` approval — both to the printer). No bill printer → a message, never the screen; More → Print from this device stays for that case.
+- [DECISION] Open printed bill → `TicketReceipt` `stamp` (Quick bill's `.qr-stamp`, red); `GET /orders/totals/` gains `bill_printed` (pre-bill marker on an open bill, same query) → red PRINTED chip (`stripPrinted`).
+
+## 2026-10-29 — Superadmin "Clear data": soft-clear a shop module by module + restore
+
+Owner: "is there clear data option to select specific module data and clear it in superadmin with soft delete?" There wasn't (only Clear demo = the demo pack, and Delete shop = everything, for good). Picked: build it, all modules, with Restore, and Clear demo stops deleting recipes.
+
+- [DECISION] Superadmin → shop → Shop details → **Clear data**: tick menu · add-ons · kitchen notes · tables · stock · suppliers · staff · branches · tax rates, type the shop code → those rows get `is_active=false`, like the shop admin's Remove. Never touched: orders, bills, credit notes, cash desk, stock movements, purchase docs, attendance, print jobs, audit. Contract `ops-admin.md` § Clear shop data.
+- [DECISION] New `ShopDataClear` (core, tenant-owned, migration 0030) keeps the hidden ids, released quick codes and recipe links. Restore switches back on exactly those rows that are still off, once (409 `already_restored`); skipped ones (code taken, 40-note limit, link gone) come back as plain-words `restore_notes`.
+- [DECISION] Same keep-rules as the one-by-one Remove: owner + MeelMate staff logins kept, default branch kept, default tax rate kept; tables refused (409 `tables_in_use`) while a table ticket is open. Tax rates also keep any rate an active item still uses; menu runs first, so ticking both frees them.
+- [CODE_FACT] A hidden stock item still gates sales: `assert_menu_qty_available` → `recipe_requirements` reads every `RecipeComponent`, active stock or not ("Insufficient stock for Milk" that nobody can top up). So clearing **stock** sets its recipe links aside in the clear (deleted, saved) and restore re-creates them. The one-by-one stock Remove has the same trap today (not changed here).
+- [CODE_FACT] Why Clear demo deleted recipes: Admin → Stock → Recipes listed every link, so hidden demo dishes would still show ~30 recipes. Now `GET /inventory/recipe-components/` lists links of active menu items only, and Clear demo keeps the links (Load demo brings them back via `update_or_create`).
+- [WORKAROUND] Clear demo (and this clear) hide staff with `.update()`, which skips `User.save` and so never signed them out; both now call `revoke_all_tokens` for each.
+
+Verification: backend `apps.core.tests.test_ops_clear_data` 11 new; web tsc + eslint clean, vitest `opsClearData` 6 new. Local (`:3001` → `:8000`, throwaway shop `cleartest`, deleted after): ticked Menu / Tables / Stock / Staff → "Cleared: Menu 24 · Tables 8 · Stock items 6 · Staff logins 3"; DB 0 active of 18 items / 8 tables / 6 stock, owner only, 33 recipe links + code "7" saved; Restore → all back, 33 links, "7" on Ada pradhaman; 375 px no sideways scroll.

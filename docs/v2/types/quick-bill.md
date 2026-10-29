@@ -829,11 +829,19 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
 **What one tap does** (the same calls as before — `POST /orders/<id>/send-kitchen/`,
 `POST /orders/<id>/bill/`, payments, close — so offline still queues them):
 - **Cash / UPI / Card**: new lines go to the kitchen first (when the shop has a kitchen), then the
-  open bill — or a new bill for every unbilled item — is paid in full and closed → the receipt. A
-  bill paid in full by Split pay shows **Paid in full · Close bill** (F8) instead of the tiles.
+  open bill — or a new bill for every unbilled item — is paid in full and closed. The screen
+  **stays on the table** (2026-10-29, owner: "no need to show the print screen"): the slip gets a
+  green **PAID · CASH** stamp, the foot "Paid ₹53 · Bill 2627-0077 · CASH" with **Print again**
+  (F4). Closing already sends the bill to the bill printer (the shop's `paid_bill_print`), as on
+  Quick bill. A bill paid in full by Split pay shows **Paid in full · Close bill** (F8) first.
 - **Print bill**: the same bill, then `POST /billing/invoices/<id>/print/` to the bill printer
-  (pre-bill); no bill printer → the receipt screen prints from the browser. Pay later with Cash /
-  UPI. Offline: the bill opens (estimate) and prints once synced.
+  (pre-bill); the slip gets Quick bill's red **PRINTED · NOT PAID** stamp and the tile says
+  **Reprint**. Never a print screen: no bill printer → a message (set one in Admin → Printer, or
+  More → Print from this device). Pay later with Cash / UPI. Offline: the bill opens (estimate)
+  and prints once synced.
+- **Print again** (paid bill): `…/print/` (the ORIGINAL, when the shop did not print it at
+  close), else `POST /billing/invoices/<id>/reprint/` — a DUPLICATE, manager PIN for staff
+  (`reprint` approval), sent to the bill printer like Bills → Reprint, without the screen.
 - **Split pay** / **Discount**: open the bill first if needed, then a sheet over the screen —
   Split pay: method, amount, UPI ref, **Add part** (payments listed); Discount: the bill's discount
   / service charge box. **Done** closes the sheet.
@@ -843,7 +851,12 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
 - A waiter who can't bill sees "Waiters cannot create bills in this shop…" instead of the pay
   buttons; Send to kitchen, line controls, Move and Cancel stay.
 
-**Keys** (`POS_SHORTCUT_HELP`): F2 send, F4 print bill (Bill selected while ticking), F8 cash
+**Red "printed, not paid" chip** (2026-10-29): a strip chip whose order has an open bill the guest
+already holds (`bill_printed` in `GET /orders/totals/`) turns chili red with a **PRINTED** tag in
+place of the age / LATE.
+
+**Keys** (`POS_SHORTCUT_HELP`): F2 send, F4 print bill (Bill selected while ticking; Print again
+on a paid bill), F8 cash
 (close when paid in full), F9 UPI, F6 discount, F7 split pay. F9 is New takeaway on the Floor only.
 
 ## Out of this slice
@@ -907,6 +920,8 @@ OrderTotals = {
   order_id: uuid,
   unbilled_total: decimal,   # BillPreview.total of the unbilled non-void lines; "0.00" when none
   bill_due: decimal,         # Σ amount_due of the order's OPEN bills; "0.00" when none
+  bill_printed: boolean,     # an OPEN bill of the order was printed for the guest (pre-bill
+                             # marker set) — the strip's red "Printed" chip (2026-10-29)
   currency_code: string,     # the shop's currency (the bill's when there is a preview)
 }
 ```
@@ -920,6 +935,9 @@ OrderTotals = {
   `amount_due` (total − payments, never below 0, `billing.services.invoice_amount_due`). Closed
   and void bills count 0.
 - Money still to come from the table = `unbilled_total + bill_due`.
+- `bill_printed` (2026-10-29): true when one of those open bills has `pre_bill_printed_at` (the
+  guest holds a printed bill, not paid yet); false when none is printed or there is no open bill.
+  Read in the same query as the dues.
 - A fixed number of queries whatever the number of orders: orders + lines (item, tax profile,
   variant) + fallback tax rate + open bills + their payments.
 

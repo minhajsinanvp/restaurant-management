@@ -5,7 +5,7 @@ import { USERS, login } from "./fixtures";
 /**
  * Golden path: POS login → floor → open a free table (or a takeaway) → add an item →
  * send to kitchen → (KDS, in a second browser context, sees the ticket) → one tap on Cash
- * (bill + pay + close, quick-bill.md § Table bill panel) → receipt.
+ * (bill + pay + close, quick-bill.md § Table bill panel) → PAID on the same screen.
  * The KDS check happens before payment: a closed order drops off the KDS board.
  */
 test("POS order → KDS ticket → bill → cash → receipt", async ({ page, browser }) => {
@@ -70,18 +70,21 @@ test("POS order → KDS ticket → bill → cash → receipt", async ({ page, br
   await expect(bill.locator(".qr-totals__grand dd")).toHaveText(/\d/);
   await bill.getByRole("button", { name: /^cash/i }).click();
 
-  // Either we land on the receipt, or the ticket shows an API error (surface it with its Ref).
+  // Paid: the table bill stays, stamped PAID with the bill number (no print screen; the
+  // server sends the bill to the bill printer). An API error shows with its Ref instead.
   const apiError = main.getByText(/\(Ref: [\w-]+\)/).first();
+  const paidStamp = bill.locator(".qr-stamp.is-paid");
   await expect
     .poll(
       async () => {
-        if (/\/pos\/receipt\//.test(page.url())) return "receipt";
+        if (await paidStamp.isVisible().catch(() => false)) return "paid";
         if (await apiError.isVisible().catch(() => false)) return `API error: ${await apiError.textContent()}`;
         return "waiting";
       },
-      { timeout: 20_000, message: "pay + close should open the receipt" },
+      { timeout: 20_000, message: "Cash should bill, pay and close on the table" },
     )
-    .toBe("receipt");
-  await expect(page.getByText(/bill\s+\S+/i).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /print/i })).toBeVisible();
+    .toBe("paid");
+  await expect(page).toHaveURL(/\/pos\/ticket\//);
+  await expect(bill.locator(".tb-paid")).toContainText(/bill\s+\S+/i);
+  await expect(bill.getByRole("button", { name: /print again/i })).toBeVisible();
 });

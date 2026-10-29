@@ -34,6 +34,8 @@ import { CANCEL_REASONS, ReasonSheet, VOID_REASONS } from "@/components/pos/Reas
 import { isApprovalCancelled, withManagerApproval } from "@/lib/managerApproval";
 import { api, ApiError } from "@/lib/pos/api";
 import { isLateBill } from "@/lib/pos/billAge";
+import { reprintBill } from "@/lib/bills";
+import { refreshLiveFloor } from "@/lib/pos/liveFloor";
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
@@ -92,6 +94,9 @@ const TICKET_POLL_MS = 15000;
 
 /** Shown instead of queueing: a fired-line cut needs a manager PIN, which needs the server. */
 const WAITER_NO_BILL = "Waiters cannot create bills in this shop. Ask a cashier or manager.";
+
+const NO_BILL_PRINTER =
+  "This shop has no bill printer set. Ask the owner to set one in Admin → Printer, or use More → Print from this device.";
 
 const OFFLINE_FIRED_CUT_MESSAGE =
   "You're offline. Reducing or voiding an item already sent to the kitchen needs a manager PIN, so it can't be queued. Reconnect and try again, or tell the kitchen directly.";
@@ -1057,8 +1062,14 @@ export default function TicketPage() {
       );
       return;
     }
-    // Replace: the ticket is finished, so the receipt's Back goes to the floor, not to it.
-    router.replace(`/pos/receipt/${closedInvoiceId}`);
+    // Paid and closed: stay on the table with the PAID slip, like Quick bill — the server sends
+    // the bill to the bill printer on close; no print screen (quick-bill.md § Table bill panel).
+    const inv = await api<Invoice>(`/billing/invoices/${closedInvoiceId}/`);
+    setInvoice(inv);
+    setPayAmount("0.00");
+    setSelectedIds(new Set());
+    setNote(`Paid ✓ ${formatCurrency(inv.total, inv.currency_code || currency)} · bill ${displayBillNumber(inv.number)} closed — pick the next table or Counter.`);
+    void refreshLiveFloor(true);
   }
 
   async function closeBill() {
@@ -1206,8 +1217,9 @@ export default function TicketPage() {
       setNote("Bill sent to the printer — take the payment with Cash / UPI when the guest pays.");
       await refreshInvoice(inv.id).catch(() => undefined);
     } catch (err) {
-      if (inv && err instanceof ApiError && (err.code === "no_bill_printer" || err.code === "already_printed")) {
-        router.push(`/pos/receipt/${inv.id}`);
+      if (err instanceof ApiError && err.code === "no_bill_printer") {
+        setError(NO_BILL_PRINTER);
+        if (inv) await refreshInvoice(inv.id).catch(() => undefined);
         return;
       }
       if (isInvoiceLocked(err)) {
@@ -1215,6 +1227,42 @@ export default function TicketPage() {
         return;
       }
       setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Could not print the bill");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * **Print again** on a paid table bill: the ORIGINAL when the shop did not print it at close,
+   * else a DUPLICATE copy (manager PIN for staff, audited) — both to the bill printer, no screen.
+   */
+  async function reprintNow() {
+    if (!invoice || busy) return;
+    const inv = invoice;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      try {
+        await printOnBillPrinter(inv.id);
+        setNote("Bill sent to the printer.");
+        return;
+      } catch (err) {
+        if (!(err instanceof ApiError && err.code === "already_printed")) throw err;
+      }
+      await withManagerApproval("reprint", (headers) => reprintBill(api, inv.id, headers), {
+        objectType: "Invoice",
+        objectId: inv.id,
+        description: `Reprint ${displayBillNumber(inv.number)} (prints as DUPLICATE)`,
+      });
+      setNote("Copy sent to the printer — it says DUPLICATE.");
+    } catch (err) {
+      if (isApprovalCancelled(err)) return;
+      if (err instanceof ApiError && err.code === "no_bill_printer") {
+        setError(NO_BILL_PRINTER);
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Could not print the bill");
     } finally {
       setBusy(false);
     }
@@ -1524,6 +1572,7 @@ export default function TicketPage() {
   /** F4: Bill selected while ticking items (More → Bill some items), else Print bill. */
   function billShortcut() {
     if (selectMode && canBillSelection) void openBillSelected();
+    else if (paidBill) void reprintNow();
     else void printNow();
   }
 
@@ -1586,6 +1635,16 @@ export default function TicketPage() {
         .join(" · ")
     : "…";
   const taxLabel = pricesIncludeTax ? "GST (included)" : "GST";
+  /** The order's last bill is paid and closed: the panel shows PAID and Print again. */
+  const paidBill = !!invoice && invoice.status === "closed" && closed && !cancelled ? invoice : null;
+  const paidMethods = paidBill
+    ? Array.from(new Set((paidBill.payments || []).map((p) => p.method.toUpperCase()))).join(" + ")
+    : "";
+  const slipStamp = paidBill
+    ? { title: "Paid", sub: paidMethods || money(paidBill.total), tone: "paid" as const }
+    : invoiceOpen && invoice?.pre_bill_printed_at
+      ? { title: "Printed", sub: "Not paid", tone: "printed" as const }
+      : null;
   const slipTotals = invoice ? (
     <>
       <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} />
@@ -1654,11 +1713,11 @@ export default function TicketPage() {
     ...(roleCanBill && canBillAll
       ? [{ label: "Open bill", hint: "Bill every item now; print or pay later", onSelect: () => void openBillAll() }]
       : []),
-    ...(invoiceOpen && invoice && invoice.number !== "OFFLINE"
+    ...(((invoiceOpen && invoice) || paidBill) && invoice && invoice.number !== "OFFLINE"
       ? [
           {
             label: "Print from this device",
-            hint: "The pre-bill in the browser's print",
+            hint: "The browser's print, for a shop without a bill printer",
             onSelect: () => router.push(`/pos/receipt/${invoice.id}`),
           },
         ]
@@ -1945,6 +2004,7 @@ export default function TicketPage() {
                 onToggle={toggleLine}
                 selectDisabled={busy || invoiceOpen}
                 totals={slipTotals}
+                stamp={slipStamp}
               />
               {!online && order?.lines.some((l) => l.status !== "pending" && l.status !== "void" && !lineHasInvoice(l)) ? (
                 <p className="muted tb-hint">
@@ -1992,7 +2052,31 @@ export default function TicketPage() {
                 </button>
               ) : null}
 
-              {!roleCanBill ? (
+              {paidBill ? (
+                <div className="tb-paid" role="status">
+                  <span className="tb-paid__mark" aria-hidden="true">
+                    ✓
+                  </span>
+                  <span className="tb-paid__text">
+                    <strong>Paid {money(paidBill.total)}</strong>
+                    <small>
+                      Bill {displayBillNumber(paidBill.number)}
+                      {paidMethods ? ` · ${paidMethods}` : ""}
+                    </small>
+                  </span>
+                  {roleCanBill ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => void reprintNow()}
+                      aria-keyshortcuts="F4"
+                    >
+                      Print again <span className="kbd-hint" aria-hidden="true">F4</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : !roleCanBill ? (
                 <p className="muted tb-hint">{WAITER_NO_BILL}</p>
               ) : canCloseBill ? (
                 <button
@@ -2046,7 +2130,7 @@ export default function TicketPage() {
               )}
 
               <div className="quick-actions quick-actions--qb">
-                {roleCanBill ? (
+                {roleCanBill && !paidBill ? (
                   <>
                     <button type="button" className="btn btn-ghost" disabled={busy || !canTapPay} onClick={() => void payNow("card")}>
                       Card

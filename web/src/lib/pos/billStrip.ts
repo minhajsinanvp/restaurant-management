@@ -31,6 +31,8 @@ export type StripTable = {
   /** "12m", "1h 5m"; "" when nothing is open. */
   age: string;
   late: boolean;
+  /** The guest holds a printed bill, not paid yet (red chip). */
+  printed: boolean;
   /** Screen-reader name: "T4, 3 items, open 25 minutes, late". */
   label: string;
 };
@@ -42,6 +44,7 @@ export type StripTakeaway = {
   sub: string;
   age: string;
   late: boolean;
+  printed: boolean;
   label: string;
 };
 
@@ -57,6 +60,11 @@ export function stripAmounts(totals: readonly OrderTotal[] | null | undefined): 
     out.set(t.order_id, formatCurrency(unitsToMoney(units), t.currency_code).replace(/\.00(?!\d)/, ""));
   }
   return out;
+}
+
+/** Orders whose open bill the guest already holds (printed, not paid): the red chips. */
+export function stripPrinted(totals: readonly OrderTotal[] | null | undefined): Set<string> {
+  return new Set((totals ?? []).filter((t) => t.bill_printed).map((t) => t.order_id));
 }
 
 /** "now", "4m", "1h 5m", "3d" since `createdAt`; "" when unknown (older API). */
@@ -86,6 +94,7 @@ export function stripTakeaways(
   orders: readonly Order[],
   now: number,
   amounts: ReadonlyMap<string, string> = new Map(),
+  printed: ReadonlySet<string> = new Set(),
 ): StripTakeaway[] {
   return orders
     .filter((o) => !o.table && !CLOSED.has(o.status))
@@ -101,10 +110,17 @@ export function stripTakeaways(
       const sub = amounts.get(o.id) ?? openTicketItems(o);
       const age = shortAge(o.created_at, now);
       const isLate = late(o, now);
-      const label = [token === null ? `Takeaway ${o.number}` : `Token ${token}`, sub, spokenAge(age), isLate ? "late" : ""]
+      const isPrinted = printed.has(o.id);
+      const label = [
+        token === null ? `Takeaway ${o.number}` : `Token ${token}`,
+        sub,
+        isPrinted ? "bill printed, not paid" : "",
+        spokenAge(age),
+        isLate ? "late" : "",
+      ]
         .filter(Boolean)
         .join(", ");
-      return { orderId: o.id, code, sub, age, late: isLate, label };
+      return { orderId: o.id, code, sub, age, late: isLate, printed: isPrinted, label };
     });
 }
 
@@ -114,6 +130,7 @@ export function stripTables(
   orders: readonly Order[],
   now: number,
   amounts: ReadonlyMap<string, string> = new Map(),
+  printed: ReadonlySet<string> = new Set(),
 ): StripTable[] {
   const byId = new Map(orders.map((o) => [o.id, o]));
   return rows.map((row) => {
@@ -143,7 +160,20 @@ export function stripTables(
     }
     const age = kind === "busy" ? shortAge(order?.created_at, now) : "";
     const isLate = kind === "busy" && late(order, now);
-    const label = [t.code, sub, spokenAge(age), isLate ? "late" : ""].filter(Boolean).join(", ");
-    return { id: t.id, code: t.code, kind, orderId: row.current_order_id, sub, age, late: isLate, label };
+    const isPrinted = kind === "busy" && !!row.current_order_id && printed.has(row.current_order_id);
+    const label = [t.code, sub, isPrinted ? "bill printed, not paid" : "", spokenAge(age), isLate ? "late" : ""]
+      .filter(Boolean)
+      .join(", ");
+    return {
+      id: t.id,
+      code: t.code,
+      kind,
+      orderId: row.current_order_id,
+      sub,
+      age,
+      late: isLate,
+      printed: isPrinted,
+      label,
+    };
   });
 }

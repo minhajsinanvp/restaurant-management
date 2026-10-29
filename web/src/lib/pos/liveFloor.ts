@@ -28,6 +28,8 @@ export type OrderTotal = {
   unbilled_total: string;
   /** Still due on the order's open bills. */
   bill_due: string;
+  /** An open bill was printed for the guest (not paid yet); missing on an older API. */
+  bill_printed?: boolean;
   currency_code: string;
 };
 

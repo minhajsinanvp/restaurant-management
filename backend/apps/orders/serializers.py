@@ -326,6 +326,7 @@ class OrderTotalsSerializer(serializers.Serializer):
     order_id = serializers.UUIDField(read_only=True)
     unbilled_total = _money_field()
     bill_due = _money_field()
+    bill_printed = serializers.BooleanField(read_only=True)
     currency_code = serializers.CharField(read_only=True)
 
 

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { hasPlanFeature } from "@/lib/planGates";
 import { ApiError } from "@/lib/pos/api";
-import { stripAmounts, stripTables, stripTakeaways, type StripTable } from "@/lib/pos/billStrip";
+import { stripAmounts, stripPrinted, stripTables, stripTakeaways, type StripTable } from "@/lib/pos/billStrip";
 import { refreshLiveFloor, useLiveFloor } from "@/lib/pos/liveFloor";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
 import { getPendingTable } from "@/lib/pos/offline/pendingTables";
@@ -49,8 +49,9 @@ export function BillStrip({
 
   const now = live?.at ?? 0;
   const amounts = stripAmounts(live?.totals);
-  const takeaways = live ? stripTakeaways(live.orders, now, amounts) : [];
-  const tableChips = live?.floor && tables ? stripTables(live.floor, live.orders, now, amounts) : [];
+  const printed = stripPrinted(live?.totals);
+  const takeaways = live ? stripTakeaways(live.orders, now, amounts, printed) : [];
+  const tableChips = live?.floor && tables ? stripTables(live.floor, live.orders, now, amounts, printed) : [];
 
   // Keep the chip of the bill on the right in view (sideways only: never scroll the page).
   useEffect(() => {
@@ -176,7 +177,7 @@ export function BillStrip({
             <button
               key={t.orderId}
               type="button"
-              className={`bill-chip${t.late ? " is-late" : ""}${isActive ? " is-active" : ""}`}
+              className={`bill-chip${t.late ? " is-late" : ""}${t.printed ? " is-printed" : ""}${isActive ? " is-active" : ""}`}
               data-kind="busy"
               data-leaves
               aria-current={isActive ? "true" : undefined}
@@ -185,7 +186,11 @@ export function BillStrip({
             >
               <span className="bill-chip__top">
                 <span className="bill-chip__code">{t.code}</span>
-                {t.age ? <span className="bill-chip__age">{t.age}</span> : null}
+                {t.printed ? (
+                  <span className="bill-chip__printed">Printed</span>
+                ) : t.age ? (
+                  <span className="bill-chip__age">{t.age}</span>
+                ) : null}
               </span>
               <span className="bill-chip__sub">{t.sub}</span>
             </button>
@@ -198,7 +203,7 @@ export function BillStrip({
             <button
               key={t.id}
               type="button"
-              className={`bill-chip${t.late ? " is-late" : ""}${isActive ? " is-active" : ""}`}
+              className={`bill-chip${t.late ? " is-late" : ""}${t.printed ? " is-printed" : ""}${isActive ? " is-active" : ""}`}
               data-kind={t.kind}
               data-leaves
               aria-current={isActive ? "true" : undefined}
@@ -209,7 +214,13 @@ export function BillStrip({
             >
               <span className="bill-chip__top">
                 <span className="bill-chip__code">{t.code}</span>
-                {t.late ? <span className="bill-chip__late">Late</span> : t.age ? <span className="bill-chip__age">{t.age}</span> : null}
+                {t.printed ? (
+                  <span className="bill-chip__printed">Printed</span>
+                ) : t.late ? (
+                  <span className="bill-chip__late">Late</span>
+                ) : t.age ? (
+                  <span className="bill-chip__age">{t.age}</span>
+                ) : null}
               </span>
               <span className="bill-chip__sub">{busyId === t.id ? "Opening…" : t.sub}</span>
             </button>

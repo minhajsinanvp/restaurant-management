@@ -132,11 +132,12 @@ def order_totals(tenant: Tenant, orders: list[Order]) -> list[dict]:
 
     * ``unbilled_total`` — ``bill_previews`` total of the unbilled non-void lines, 0.00 if none;
     * ``bill_due`` — Σ ``amount_due`` of the order's open bills: its own ``invoice`` and the
-      bills its lines are on (``services._open_invoice_ids``' rule), 0.00 if none.
+      bills its lines are on (``services._open_invoice_ids``' rule), 0.00 if none;
+    * ``bill_printed`` — one of those open bills was printed for the guest (pre-bill marker).
 
     Queries: ``bill_previews``' (≤ 2) + two for the open bills and their payments, whatever
     the number of orders."""
-    from apps.billing.selectors import open_invoice_dues
+    from apps.billing.selectors import open_invoice_states
 
     previews = bill_previews(tenant, orders)
     bills_of: dict = {}
@@ -145,7 +146,7 @@ def order_totals(tenant: Tenant, orders: list[Order]) -> list[dict]:
         if order.invoice_id:
             ids.add(order.invoice_id)
         bills_of[order.id] = ids
-    dues = open_invoice_dues(tenant, set().union(*bills_of.values()))
+    states = open_invoice_states(tenant, set().union(*bills_of.values()))
     rows = []
     for order in orders:
         preview = previews[order.id]
@@ -153,7 +154,8 @@ def order_totals(tenant: Tenant, orders: list[Order]) -> list[dict]:
             {
                 "order_id": order.id,
                 "unbilled_total": preview["total"] if preview else ZERO,
-                "bill_due": sum((dues.get(i, ZERO) for i in bills_of[order.id]), ZERO),
+                "bill_due": sum((states[i][0] for i in bills_of[order.id] if i in states), ZERO),
+                "bill_printed": any(states[i][1] for i in bills_of[order.id] if i in states),
                 "currency_code": preview["currency_code"] if preview else tenant.currency_code,
             }
         )
