@@ -1,4 +1,5 @@
-"""Menu cooking time on / off, normal minutes and the cook times sheet (service-speed.md § 2)."""
+"""Menu cooking time on / off, normal minutes and the cook times sheet (service-speed.md § 2),
+superadmin only since 2026-10-29 (§ Superadmin cook times): the shop is refused."""
 from __future__ import annotations
 
 import io
@@ -19,13 +20,14 @@ from apps.catalog.cook_times import COLUMNS
 from apps.catalog.models import Category, MenuItem
 from apps.catalog.services import create_menu_item
 from apps.core.models import User
-from apps.core.services import provision_trial_tenant
+from apps.core.services import ensure_platform_tenant, provision_trial_tenant
 from apps.orders.models import OrderLine
 from apps.orders.services import add_order_line, create_order
 
 D = Decimal
-SHEET = "/api/v1/catalog/items/cook-times.xlsx"
-UPLOAD = "/api/v1/catalog/items/cook-times/"
+# The shop's old endpoints (403 managed_by_support since 2026-10-29).
+SHOP_SHEET = "/api/v1/catalog/items/cook-times.xlsx"
+SHOP_UPLOAD = "/api/v1/catalog/items/cook-times/"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -61,6 +63,32 @@ class CookTimesFixture:
         for key, value in cls.make_shop(cls.slug).items():
             setattr(cls, key, value)
         MenuItem.objects.filter(pk=cls.removed.pk).update(is_active=False)
+        cls.ops_user = User.objects.create_superuser(
+            email=f"ops@{cls.slug}.test", password="ops-pass-12345",
+            tenant=ensure_platform_tenant(), login_name=f"ops{cls.slug}",
+        )
+
+    @property
+    def ops(self) -> APIClient:
+        client = APIClient()
+        token = Token.objects.get_or_create(user=self.ops_user)[0].key
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+        return client
+
+    @property
+    def base(self) -> str:
+        return f"/api/v1/ops/tenants/{self.tenant.id}/cook-times"
+
+    @property
+    def sheet_url(self) -> str:
+        return f"{self.base}.xlsx"
+
+    @property
+    def upload_url(self) -> str:
+        return f"{self.base}/"
+
+    def item_url(self, item) -> str:
+        return f"{self.base}/{item.id}/"
 
     def client_for(self, user: User) -> APIClient:
         client = APIClient()
@@ -87,35 +115,37 @@ class ItemFieldsTests(CookTimesFixture, TestCase):
         self.assertEqual((data["cook_minutes"], data["normal_minutes"], data["normal_source"]),
                          (6, 6.0, "set"))
 
-    def test_patch_switch_and_minutes_audited(self):
-        client = self.client_for(self.owner)
-        res = client.patch(f"/api/v1/catalog/items/{self.tea.id}/", {"cooking_time": False},
-                           format="json")
+    def test_superadmin_patch_switch_and_minutes_audited(self):
+        res = self.ops.patch(self.item_url(self.tea), {"cooking_time": False}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
         self.assertFalse(res.data["data"]["cooking_time"])
         self.assertFalse(self.item(self.tea).cooking_time)
 
-        res = client.patch(f"/api/v1/catalog/items/{self.biryani.id}/", {"cook_minutes": 25},
-                           format="json")
+        res = self.ops.patch(self.item_url(self.biryani), {"cook_minutes": 25}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual((res.data["data"]["cook_minutes"], res.data["data"]["normal_source"]),
                          (25, "set"))
-        res = client.patch(f"/api/v1/catalog/items/{self.biryani.id}/", {"cook_minutes": None},
-                           format="json")
+        res = self.ops.patch(self.item_url(self.biryani), {"cook_minutes": None}, format="json")
         self.assertIsNone(res.data["data"]["cook_minutes"])
         log = AuditLog.objects.filter(action="catalog.item.update", object_id=str(self.tea.id)).last()
-        self.assertIn("cooking_time", str(log.payload))
+        self.assertEqual(log.payload["changed"], ["cooking_time"])
+        self.assertEqual((log.payload["before"], log.payload["after"]),
+                         ({"cooking_time": "True"}, {"cooking_time": "False"}))
+        self.assertEqual((log.tenant_id, log.actor_id), (self.tenant.id, self.ops_user.id))
+        # the same value again writes no audit row
+        before = AuditLog.objects.filter(action="catalog.item.update").count()
+        self.ops.patch(self.item_url(self.tea), {"cooking_time": False}, format="json")
+        self.assertEqual(AuditLog.objects.filter(action="catalog.item.update").count(), before)
 
     def test_minutes_range(self):
-        client = self.client_for(self.owner)
         for bad in (0, 181, 12.5, "abc"):
-            res = client.patch(f"/api/v1/catalog/items/{self.biryani.id}/", {"cook_minutes": bad},
-                               format="json")
+            res = self.ops.patch(self.item_url(self.biryani), {"cook_minutes": bad}, format="json")
             self.assertEqual(res.status_code, 400, (bad, res.content))
         for good in (1, 180):
-            res = client.patch(f"/api/v1/catalog/items/{self.biryani.id}/", {"cook_minutes": good},
-                               format="json")
+            res = self.ops.patch(self.item_url(self.biryani), {"cook_minutes": good}, format="json")
             self.assertEqual(res.status_code, 200, res.content)
+        res = self.ops.patch(self.item_url(self.biryani), {"name": "x"}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)  # nothing to change
 
     def test_db_constraint(self):
         with transaction.atomic(), self.assertRaises(IntegrityError):
@@ -126,6 +156,69 @@ class ItemFieldsTests(CookTimesFixture, TestCase):
             f"/api/v1/catalog/items/{self.tea.id}/", {"cooking_time": False}, format="json"
         )
         self.assertEqual(res.status_code, 403)
+
+    def test_shop_cannot_change_cooking_times(self):
+        owner = self.client_for(self.owner)
+        url = f"/api/v1/catalog/items/{self.porotta.id}/"
+        for body in ({"cooking_time": False}, {"cook_minutes": 20}, {"cook_minutes": None},
+                     {"name": "Kerala porotta", "cooking_time": False}):
+            with self.subTest(body=body):
+                res = owner.patch(url, body, format="json")
+                self.assertEqual(res.status_code, 403, res.content)
+                self.assertEqual(res.data["error"]["code"], "managed_by_support")
+        porotta = self.item(self.porotta)
+        self.assertEqual((porotta.name, porotta.cooking_time, porotta.cook_minutes),
+                         ("Porotta", True, 6))
+        # An older Admin page sends the current values with every save: the rest goes through.
+        res = owner.patch(url, {"name": "Kerala porotta", "cooking_time": True, "cook_minutes": 6},
+                          format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self.item(self.porotta).name, "Kerala porotta")
+
+        new = {"category_id": str(self.biryani.category_id), "base_price": "40"}
+        for extra in ({"cooking_time": False}, {"cook_minutes": 12}):
+            with self.subTest(extra=extra):
+                res = owner.post("/api/v1/catalog/items/", {**new, "name": "Ghee rice", **extra},
+                                 format="json")
+                self.assertEqual(res.status_code, 403, res.content)
+                self.assertEqual(res.data["error"]["code"], "managed_by_support")
+        res = owner.post("/api/v1/catalog/items/",
+                         {**new, "name": "Ghee rice", "cooking_time": True, "cook_minutes": None},
+                         format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual((res.data["data"]["cooking_time"], res.data["data"]["cook_minutes"]),
+                         (True, None))
+
+    def test_superadmin_list_and_kitchen_screen_flag(self):
+        res = self.ops.get(self.upload_url)
+        self.assertEqual(res.status_code, 200, res.content)
+        data = res.data["data"]
+        self.assertEqual(data["kitchen_screen"], self.tenant.has_feature("orders.kds"))
+        self.assertEqual([i["name"] for i in data["items"]], ["Biryani", "Porotta", "Tea"])
+        porotta = data["items"][1]
+        self.assertEqual(
+            {k: porotta[k] for k in ("id", "category_name", "cooking_time", "cook_minutes",
+                                     "normal_minutes", "normal_source", "learned_minutes",
+                                     "learned_lines")},
+            {"id": str(self.porotta.id), "category_name": "Mains", "cooking_time": True,
+             "cook_minutes": 6, "normal_minutes": 6.0, "normal_source": "set",
+             "learned_minutes": None, "learned_lines": 0},
+        )
+
+    def test_superadmin_only(self):
+        owner = self.client_for(self.owner)
+        self.assertEqual(owner.get(self.upload_url).status_code, 403)
+        self.assertEqual(owner.get(self.sheet_url).status_code, 403)
+        res = owner.patch(self.item_url(self.tea), {"cooking_time": False}, format="json")
+        self.assertEqual(res.status_code, 403)
+        self.assertTrue(self.item(self.tea).cooking_time)
+
+    def test_removed_or_other_shops_item_is_404(self):
+        other = self.make_shop(f"{self.slug}y")
+        for item in (self.removed, other["biryani"]):
+            res = self.ops.patch(self.item_url(item), {"cooking_time": False}, format="json")
+            self.assertEqual(res.status_code, 404, res.content)
+        self.assertTrue(MenuItem.objects.get(pk=other["biryani"].pk).cooking_time)
 
     def test_list_normal_minutes_in_one_query(self):
         """normal_minutes for the whole list = one order-line query, whatever the item count
@@ -157,7 +250,7 @@ class SheetDownloadTests(CookTimesFixture, TestCase):
             )
         MenuItem.objects.filter(pk=self.tea.pk).update(cooking_time=False)
 
-        res = self.client_for(self.owner).get(SHEET)
+        res = self.ops.get(self.sheet_url)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res["Content-Type"], XLSX)
         self.assertIn('filename="meelmate-cook-times-cooktime.xlsx"', res["Content-Disposition"])
@@ -172,8 +265,11 @@ class SheetDownloadTests(CookTimesFixture, TestCase):
         self.assertEqual(body["Tea"][2:6], ("Drinks", "No", None, None))
         self.assertEqual([r[1] for r in rows[1:]], ["Biryani", "Porotta", "Tea"])  # menu order
 
-    def test_waiter_cannot_download(self):
-        self.assertEqual(self.client_for(self.waiter).get(SHEET).status_code, 403)
+    def test_shop_cannot_download(self):
+        self.assertEqual(self.client_for(self.waiter).get(SHOP_SHEET).status_code, 403)
+        res = self.client_for(self.owner).get(SHOP_SHEET)
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data["error"]["code"], "managed_by_support")
 
 
 def xlsx_file(rows, header=COLUMNS, name="cook-times.xlsx") -> SimpleUploadedFile:
@@ -194,13 +290,13 @@ def csv_file(text: str, name="cook-times.csv") -> SimpleUploadedFile:
 
 
 class SheetUploadTests(CookTimesFixture, TestCase):
-    def upload(self, file, *, user=None, expect=200):
-        res = self.client_for(user or self.owner).post(UPLOAD, {"file": file}, format="multipart")
+    def upload(self, file, *, expect=200):
+        res = self.ops.post(self.upload_url, {"file": file}, format="multipart")
         self.assertEqual(res.status_code, expect, res.content)
         return res
 
     def test_round_trip_happy_path(self):
-        sheet = self.client_for(self.owner).get(SHEET)
+        sheet = self.ops.get(self.sheet_url)
         wb = load_workbook(io.BytesIO(sheet.content))
         ws = wb.active
         for row in ws.iter_rows(min_row=2):
@@ -219,7 +315,7 @@ class SheetUploadTests(CookTimesFixture, TestCase):
         self.assertIsNone(self.item(self.porotta).cook_minutes)
         log = AuditLog.objects.get(action="catalog.cook_times_import")
         self.assertEqual((log.payload["updated"], log.payload["unchanged"]), (3, 0))
-        self.assertEqual(log.tenant_id, self.tenant.id)
+        self.assertEqual((log.tenant_id, log.actor_id), (self.tenant.id, self.ops_user.id))
 
         res = self.upload(SimpleUploadedFile("again.xlsx", out.getvalue(), content_type=XLSX))
         self.assertEqual(res.data["data"], {"updated": 0, "unchanged": 3})
@@ -319,7 +415,7 @@ class SheetUploadTests(CookTimesFixture, TestCase):
         self.assertTrue(MenuItem.objects.get(pk=other["biryani"].pk).cooking_time)
 
     def test_file_problems(self):
-        res = self.client_for(self.owner).post(UPLOAD, {}, format="multipart")
+        res = self.ops.post(self.upload_url, {}, format="multipart")
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"]["code"], "validation_error")
         for file in (
@@ -332,5 +428,11 @@ class SheetUploadTests(CookTimesFixture, TestCase):
             res = self.upload(file, expect=400)
             self.assertEqual(res.data["error"]["code"], "validation_error", file.name)
 
-    def test_waiter_cannot_upload(self):
-        self.upload(xlsx_file([]), user=self.waiter, expect=403)
+    def test_shop_cannot_upload(self):
+        for user in (self.owner, self.waiter):
+            res = self.client_for(user).post(
+                SHOP_UPLOAD, {"file": xlsx_file([(str(self.tea.id), "Tea", "", "No", None, None)])},
+                format="multipart",
+            )
+            self.assertEqual(res.status_code, 403, res.content)
+        self.assertTrue(self.item(self.tea).cooking_time)

@@ -170,7 +170,7 @@ export function ServiceSpeedPanel({
         ) : k.sends === 0 ? (
           <p className="muted">
             No kitchen times yet. They are counted from the day this report started, every time the kitchen taps
-            Ready. Items with cooking time off (drinks, ready snacks) are left out — switch them in Menu.
+            Ready. Items with cooking time off (drinks, ready snacks) are left out — MeelMate support sets which ones.
           </p>
         ) : (
           <>
@@ -225,7 +225,7 @@ export function ServiceSpeedPanel({
                   </div>
                 )}
                 <p className="muted svc-note">
-                  Normal = the dish's usual time in this shop over the last 30 days (or the minutes set in Menu). Late = more
+                  Normal = the dish's usual time in this shop over the last 30 days (or the minutes MeelMate support set). Late = more
                   than 5 min over normal.
                 </p>
               </div>

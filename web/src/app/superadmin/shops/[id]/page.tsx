@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
+import { OpsCookTimes } from "@/components/admin/OpsCookTimes";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
@@ -91,7 +92,7 @@ function CredRow({
   );
 }
 
-type ShopViewTab = "details" | "modules" | "printers";
+type ShopViewTab = "details" | "modules" | "printers" | "cook-times";
 
 /** Save summary of the Modules tab: the draft, its trial days and the server preview. */
 type ModuleSave = {
@@ -113,7 +114,7 @@ type FeaturesSaved = {
   describe?: OpsShop["describe"];
 };
 
-const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers"];
+const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers", "cook-times"];
 
 export default function OpsShopDetailPage() {
   const params = useParams<{ id: string }>();
@@ -177,7 +178,7 @@ export default function OpsShopDetailPage() {
     void load();
   }, [load]);
 
-  // Deep link from Superadmin → Printer: /superadmin/shops/<id>?tab=printers
+  // Deep link from Superadmin → Printer: /superadmin/shops/<id>?tab=printers (also ?tab=cook-times)
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab") as ShopViewTab | null;
     if (tab && SHOP_VIEW_TABS.includes(tab)) setViewTab(tab);
@@ -749,6 +750,7 @@ export default function OpsShopDetailPage() {
           { id: "details", label: "Shop details" },
           { id: "modules", label: "Modules" },
           { id: "printers", label: "Printers" },
+          { id: "cook-times", label: "Cook times" },
         ]}
       />
 
@@ -1000,6 +1002,8 @@ export default function OpsShopDetailPage() {
         </>
       ) : viewTab === "printers" ? (
         <OpsShopPrinters shop={shop} busy={busy} onTurnOnPrinters={() => void turnOnPrinters()} />
+      ) : viewTab === "cook-times" ? (
+        <OpsCookTimes shopId={shop.id} />
       ) : (
         <section className="panel">
           <div className="admin-panel-head">

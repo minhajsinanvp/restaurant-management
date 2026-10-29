@@ -1,5 +1,6 @@
 from django.urls import path
 
+from apps.catalog import ops_cook_times
 from apps.core import (
     auth_views,
     branch_views,
@@ -72,6 +73,22 @@ urlpatterns = [
         "ops/tenants/<uuid:tenant_id>/bill-look/",
         ops_bill_look.ops_tenant_bill_look,
         name="ops-tenant-bill-look",
+    ),
+    # Cook times are superadmin's (service-speed.md § Superadmin cook times).
+    path(
+        "ops/tenants/<uuid:tenant_id>/cook-times/",
+        ops_cook_times.ops_cook_times,
+        name="ops-tenant-cook-times",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/cook-times.xlsx",
+        ops_cook_times.ops_cook_times_sheet,
+        name="ops-tenant-cook-times-sheet",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/cook-times/<uuid:item_id>/",
+        ops_cook_times.ops_cook_time_item,
+        name="ops-tenant-cook-time-item",
     ),
     path(
         "ops/tenants/<uuid:tenant_id>/print-agents/",

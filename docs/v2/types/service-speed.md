@@ -40,15 +40,22 @@ cooking_time: bool = true       # false = no cooking (drinks, ready snacks, pack
 cook_minutes: int | null        # the shop's own normal minutes (typed or imported); 1–180
 ```
 
-- `GET/PATCH /catalog/items/<id>/` read / write both (`PATCH {cooking_time: false}` = the list's
-  one-tap switch). Menu write permission as for other item fields.
+- **Superadmin only since 2026-10-29 (§ Superadmin cook times).** The shop's item JSON still shows
+  both (read-only); a shop `POST /catalog/items/` or `PATCH /catalog/items/<id>/` that would
+  **change** `cooking_time` or `cook_minutes` is refused whole: 403 `managed_by_support` ("Cooking
+  times are set by MeelMate support."), nothing saved. Sending the current value (an older Admin
+  page) is ignored, so the rest of the save goes through. A new item gets `cooking_time` true,
+  `cook_minutes` null.
 - **Normal minutes** (used by the report and the KDS):
   `learned` = median of `ready_at − sent_at` (minutes, 1 decimal) of this item's lines sent in the
   last 30 days, when there are **≥ 5** such lines (void left out, < 30 s and > 90 min left out);
   else `cook_minutes`; else none (the item never counts as late). Item JSON adds read-only
   `normal_minutes: number | null` and `normal_source: "learned" | "set" | null`.
 
-### Sheet (Excel) — `GET /catalog/items/cook-times.xlsx`, `POST /catalog/items/cook-times/`
+### Sheet (Excel) — superadmin: `GET /ops/tenants/<id>/cook-times.xlsx`, `POST /ops/tenants/<id>/cook-times/`
+
+The shop's `GET /catalog/items/cook-times.xlsx` / `POST /catalog/items/cook-times/` answer 403
+`managed_by_support` for every role since 2026-10-29.
 
 - Download: one sheet, one row per active menu item, columns **ID** (hidden-safe, keep it),
   **Item**, **Category**, **Cooking time** (Yes / No), **Minutes** (blank = learn from sales),
@@ -57,7 +64,8 @@ cook_minutes: int | null        # the shop's own normal minutes (typed or import
   **ID**, else by exact item name (case-insensitive) when unique. Per row: Cooking time Yes / No /
   blank (= unchanged); Minutes 1–180 / blank (= clear, learn) / anything else = row error.
   All-or-nothing: any row error → 400 `sheet_errors` with `[{row, message}]`, nothing saved.
-  Success → `{updated: int, unchanged: int}`; audited `catalog.cook_times_import`.
+  Success → `{updated: int, unchanged: int}`; audited `catalog.cook_times_import` on the shop,
+  actor = the superadmin.
 - Library: `openpyxl` (backend requirements) reads / writes .xlsx.
 
 ## 3. Report — `GET /api/v1/reporting/service-speed/`
@@ -125,9 +133,32 @@ normal). A ticket (one send on the card, or the whole card) is:
   `by_hour`), by-hour bars, length buckets, longest 5 (tap → the bill); Kitchen time tiles (usual,
   on time %, slowest hour, sends + left out), slow dishes table, by-hour bars. `kitchen.available`
   false → "Needs the kitchen screen". Kitchen numbers start on release day (note on the tab).
-- **Menu**: each item row gets a **Cooking time** switch (one tap, saves at once); the item drawer
-  gets **Normal minutes** (blank = learn) and shows "Learned: 14 min (from 32 orders)". Menu header:
-  **Cook times sheet ▾** → Download / Upload (errors listed by row).
+- ~~**Menu**: Cooking time switch per item, Normal minutes in the drawer, Cook times sheet~~ —
+  removed from shop Admin on 2026-10-29 (user: "cook time … in the superadmin only"); see below.
+
+### Superadmin cook times (2026-10-29)
+
+Superadmin → shop → **Cook times** tab (next to Details, Modules, Printers). Platform superuser only
+(`IsPlatformSuperuser`); the shop never sees it.
+
+- `GET /ops/tenants/<id>/cook-times/` →
+  ```
+  { kitchen_screen: bool,               # the shop's orders.kds switch; false → the tab says
+                                        # "Needs the Kitchen screen: nothing is measured"
+    items: [{ id, name, category_name, cooking_time, cook_minutes,
+              normal_minutes, normal_source,          # as the item JSON
+              learned_minutes: number | null,         # learned median (≥ 5 lines in 30 days)
+              learned_lines: int }] }                 # active items, menu order
+  ```
+- `PATCH /ops/tenants/<id>/cook-times/<item_id>/` `{ cooking_time?: bool, cook_minutes?: int | null }`
+  (1–180, null = learn; at least one key, else 400) → that item's row as above. Another shop's or
+  an inactive item → 404. Audited `catalog.item.update` on the shop (before / after, actor = the
+  superadmin) when something changed.
+- `GET /ops/tenants/<id>/cook-times.xlsx` / `POST /ops/tenants/<id>/cook-times/` (multipart `file`):
+  the sheet above, same rules and answers.
+- UI: Kitchen-screen note when off; **Download sheet** / **Upload sheet** (row errors listed, nothing
+  saved on error); one row per item: name + category, **Cooking time** switch (saves at once),
+  **Minutes** box (blank = learn, Save when changed), "Learned 14 min (32 orders)" when known.
 
 ## Out of this slice
 

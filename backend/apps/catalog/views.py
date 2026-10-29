@@ -14,6 +14,7 @@ from apps.catalog.kitchen_note_services import (
     update_kitchen_note,
 )
 from apps.catalog.models import Category
+from apps.catalog.ops_cook_times import managed_by_support
 from apps.catalog.modifier_services import (
     ModifierError,
     add_modifier_option,
@@ -301,6 +302,10 @@ def menu_items(request):
     ser = MenuItemCreateSerializer(data=request.data, context={"tenant": tenant})
     ser.is_valid(raise_exception=True)
     data = ser.validated_data
+    # service-speed.md § 2: cooking times are superadmin's since 2026-10-29. A new item starts
+    # with cooking time on and learned minutes; asking for anything else is refused.
+    if data.get("cooking_time", True) is not True or data.get("cook_minutes") is not None:
+        return managed_by_support(rid)
     try:
         category = Category.objects.for_tenant(tenant).get(pk=data["category_id"])
     except Category.DoesNotExist:
@@ -343,8 +348,6 @@ def menu_items(request):
                 sort_order=data.get("sort_order", 0),
                 packing_charge=data.get("packing_charge"),
                 short_code=data.get("short_code"),
-                cooking_time=data.get("cooking_time", True),
-                cook_minutes=data.get("cook_minutes"),
             )
     except IntegrityError as exc:
         return _short_code_taken(exc, rid)
@@ -389,7 +392,13 @@ def menu_item_detail(request, item_id):
         data=request.data, partial=True, context={"tenant": tenant, "item": item}
     )
     ser.is_valid(raise_exception=True)
-    data = ser.validated_data
+    data = dict(ser.validated_data)
+    # service-speed.md § 2: cooking times are superadmin's since 2026-10-29 (ops cook times).
+    # A change refuses the whole save; the current value (an older Admin page) is dropped.
+    for key in ("cooking_time", "cook_minutes"):
+        if key in data:
+            if data.pop(key) != getattr(item, key):
+                return managed_by_support(rid)
     if not data:
         return Response(
             error_envelope(code="validation_error", message="No fields to update", request_id=rid),
@@ -411,7 +420,7 @@ def menu_item_detail(request, item_id):
             )
     for key in (
         "name", "base_price", "description", "is_veg", "sort_order", "is_active", "is_available",
-        "packing_charge", "short_code", "cooking_time", "cook_minutes",
+        "packing_charge", "short_code",
     ):
         if key in data:
             fields[key] = data[key]
@@ -540,83 +549,23 @@ def menu_items_availability(request):
 @api_view(["GET"])
 @permission_classes([tenant_permission(read=Cap.CATALOG_WRITE)])
 def menu_items_cook_times_sheet(request):
-    """Cook times sheet download (service-speed.md § 2): one row per active item."""
-    from django.http import HttpResponse
-
-    from apps.catalog.cook_times import XLSX_CONTENT_TYPE, build_sheet, sheet_filename
-
-    tenant, err = _require_tenant(request)
+    """Cook times sheet download: superadmin only since 2026-10-29 (service-speed.md
+    § Superadmin cook times, ``ops/tenants/<id>/cook-times.xlsx``) → 403 for the shop."""
+    _tenant, err = _require_tenant(request)
     if err:
         return err
-    response = HttpResponse(build_sheet(tenant), content_type=XLSX_CONTENT_TYPE)
-    response["Content-Disposition"] = f'attachment; filename="{sheet_filename(tenant)}"'
-    response["Cache-Control"] = "no-store"
-    return response
+    return managed_by_support(getattr(request, "request_id", None))
 
 
 @api_view(["POST"])
 @permission_classes([tenant_permission(write=Cap.CATALOG_WRITE)])
 def menu_items_cook_times_import(request):
-    """Cook times sheet upload (service-speed.md § 2): multipart ``file`` (.xlsx / .csv).
-    All-or-nothing — any row error → 400 ``sheet_errors`` ``[{row, message}]``."""
-    from apps.catalog.cook_times import (
-        AUDIT_MAX_ITEMS,
-        SheetError,
-        SheetErrors,
-        import_rows,
-        read_rows,
-    )
-
-    tenant, err = _require_tenant(request)
+    """Cook times sheet upload: superadmin only since 2026-10-29 (service-speed.md
+    § Superadmin cook times, ``ops/tenants/<id>/cook-times/``) → 403 for the shop."""
+    _tenant, err = _require_tenant(request)
     if err:
         return err
-    rid = getattr(request, "request_id", None)
-    auth_err = _require_auth(request, rid)
-    if auth_err:
-        return auth_err
-    upload = request.FILES.get("file")
-    if upload is None:
-        message = "Pick the filled cook times sheet (.xlsx or .csv)."
-        return Response(
-            error_envelope(
-                code="validation_error", message=message, details={"file": [message]},
-                request_id=rid,
-            ),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    try:
-        rows = read_rows(upload)
-        result = import_rows(tenant, rows)
-    except SheetErrors as exc:
-        return Response(
-            error_envelope(
-                code="sheet_errors", message=str(exc), details=exc.errors, request_id=rid
-            ),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    except SheetError as exc:
-        return Response(
-            error_envelope(
-                code="validation_error", message=str(exc), details={"file": [str(exc)]},
-                request_id=rid,
-            ),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    audit_request(
-        request,
-        action="catalog.cook_times_import",
-        object_type="MenuItem",
-        payload={
-            "file": (upload.name or "")[:120],
-            "rows": len(rows),
-            "updated": result.updated,
-            "unchanged": result.unchanged,
-            "items": result.changes[:AUDIT_MAX_ITEMS],
-        },
-    )
-    return Response(
-        envelope(data={"updated": result.updated, "unchanged": result.unchanged}, request_id=rid)
-    )
+    return managed_by_support(getattr(request, "request_id", None))
 
 
 TOP_ITEMS_DEFAULT_DAYS = 30
