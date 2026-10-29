@@ -38,6 +38,7 @@ import { refreshLiveFloor } from "@/lib/pos/liveFloor";
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
 import { discardsOnLeave } from "@/lib/pos/leaveBill";
+import { usePreBillSlip, type PreBillSlip } from "@/lib/pos/preBillSlip";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import {
   adjustmentTotals,
@@ -394,6 +395,18 @@ export default function TicketPage() {
   const merged = isOrderMerged(order?.status);
   const closed = isOrderClosed(order?.status);
   const invoiceOpen = invoice?.status === "open";
+  /**
+   * The open bill's print-app slip (quick-bill.md § Printing when a bill is paid): the bill
+   * counts as printed only when the print app says so. Sending → "sending to printer…";
+   * printed → the bill's marker is fetched; failed → the reason, and Print bill again.
+   */
+  const billSlip = usePreBillSlip({
+    orderId,
+    invoiceId: invoiceOpen && invoice ? invoice.id : null,
+    enabled: session.ready && !!session.token && online,
+    onDone: preBillSlipDone,
+  });
+  const slipSending = billSlip.slip?.state === "sending";
   const unbilledLines = useMemo(
     () => (order?.lines || []).filter((l) => l.status !== "void" && !lineHasInvoice(l)),
     [order],
@@ -1202,7 +1215,7 @@ export default function TicketPage() {
    * this shop → the receipt screen prints from the browser.
    */
   async function printNow() {
-    if (!order || busy) return;
+    if (!order || busy || slipSending) return;
     if (!roleCanBill) {
       setError(WAITER_NO_BILL);
       return;
@@ -1221,8 +1234,9 @@ export default function TicketPage() {
         setNote("Offline — bill opened (estimate). Print it when you're back online.");
         return;
       }
-      await printOnBillPrinter(inv.id);
-      setNote("Bill sent to the printer — take the payment with Cash / UPI when the guest pays.");
+      const sent = await printOnBillPrinter(inv.id);
+      if (sent.kind === "pre_bill") billSlip.watch(sent.print_job_id, inv.id);
+      setNote("Sending the bill to the printer…");
       await refreshInvoice(inv.id).catch(() => undefined);
     } catch (err) {
       if (err instanceof ApiError && err.code === "no_bill_printer") {
@@ -1238,6 +1252,28 @@ export default function TicketPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** The print app answered for the pre-bill slip: show it, and take the bill's printed mark
+   * only (a full refresh would reset a bill form the cashier may be typing in). */
+  function preBillSlipDone(slip: PreBillSlip) {
+    if (slip.state === "printed") {
+      setNote("Bill printed — take the payment with Cash / UPI when the guest pays.");
+    } else {
+      setNote(null);
+      setError(
+        `Bill not printed — ${slip.error || "the print app did not answer"}. Check the printer, then tap Print bill again.`,
+      );
+    }
+    const id = invoice?.id;
+    if (!id) return;
+    void api<Invoice>(`/billing/invoices/${id}/`)
+      .then((fresh) =>
+        setInvoice((prev) =>
+          prev && prev.id === fresh.id ? { ...prev, pre_bill_printed_at: fresh.pre_bill_printed_at ?? null } : prev,
+        ),
+      )
+      .catch(() => undefined);
   }
 
   /**
@@ -1508,7 +1544,7 @@ export default function TicketPage() {
     const target = (e.target as HTMLElement).closest<HTMLElement>("a[href], button[data-leaves]");
     if (!target || target.getAttribute("aria-current") === "true" || target.getAttribute("target") === "_blank") return;
     if (!leaving.current) {
-      if (busy || !invoiceOpen || !invoice || !discardsOnLeave(invoice, unbilledLines.length)) return;
+      if (busy || slipSending || !invoiceOpen || !invoice || !discardsOnLeave(invoice, unbilledLines.length)) return;
       void leaveDroppingBill(invoice.id, target);
     }
     e.preventDefault();
@@ -1991,7 +2027,7 @@ export default function TicketPage() {
                       {isProvisionalNumber(invoice.number) ? "Bill open" : `Bill ${displayBillNumber(invoice.number)}`}
                     </strong>
                     {" · "}
-                    {invoice.pre_bill_printed_at ? "printed" : "not printed"}
+                    {slipSending ? "sending to printer…" : invoice.pre_bill_printed_at ? "printed" : "not printed"}
                     {" · "}
                     {amountPaid > 0 ? `paid ${money(amountPaid)} · due ${money(amountDue)}` : `due ${money(amountDue)}`}
                     {invoice.buyer_name || invoice.buyer_gstin ? ` · ${invoice.buyer_name || invoice.buyer_gstin}` : ""}
@@ -2131,14 +2167,14 @@ export default function TicketPage() {
                   <button
                     type="button"
                     className={`qr-tile ${invoice?.pre_bill_printed_at && invoiceOpen ? "qr-tile--reprint" : "qr-tile--print"}`}
-                    disabled={busy || !canTapPay}
+                    disabled={busy || slipSending || !canTapPay}
                     onClick={() => void printNow()}
                     aria-keyshortcuts="F4"
                     title="Print the bill now; take the payment later"
                   >
                     <TileIcon name="print" />
                     <span className="qr-tile__label">
-                      {invoice?.pre_bill_printed_at && invoiceOpen ? "Reprint" : "Print bill"}
+                      {slipSending ? "Sending…" : invoice?.pre_bill_printed_at && invoiceOpen ? "Reprint" : "Print bill"}
                     </span>
                     <small>pay later · F4</small>
                   </button>

@@ -209,13 +209,12 @@ def check_expected_total(invoice, expected: Decimal | None) -> None:
 
 
 def print_pre_bill(*, tenant: Tenant, invoice, order: Order) -> None:
-    """Pre-bill of the open bill to the bill printer (when bill printing is on) and the
-    pre-bill marker with the total it shows (quick-bill.md § Printing when a bill is paid)."""
-    from apps.billing.services import mark_pre_bill_printed
+    """Pre-bill of the open bill to the bill printer (when bill printing is on). The pre-bill
+    marker follows when the print app says it printed (quick-bill.md § Printing when a bill
+    is paid)."""
     from apps.printjobs.services import enqueue_pre_bill_if_enabled
 
-    if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
-        mark_pre_bill_printed(tenant=tenant, invoice=invoice)
+    enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
 
 
 def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
@@ -336,12 +335,12 @@ def run_quick_add(request, *, tenant: Tenant, order: Order, data: dict) -> Quick
     discard lock the bill first). Lines get the same checks as ``POST /orders/<id>/lines/``;
     a shop with a kitchen fires only these lines (ADD-ON KOT); the bill gets them at the
     order line's snapshot price, modifiers and item adjustment, then is recalculated (packing
-    follows its ``packing_applied``). ``print_pre_bill`` queues a pre-bill and marks it with
-    the new total. Raises ``QuickSaleNotFound``, ``BillNotOpen``, ``SplitBill``,
+    follows its ``packing_applied``). ``print_pre_bill`` queues a pre-bill with the new total
+    (marked when the print app says it printed). Raises ``QuickSaleNotFound``, ``BillNotOpen``, ``SplitBill``,
     ``ItemUnavailableError``, ``ModifierSelectionError`` or a plain ``ValueError``."""
     from apps.audit.services import audit_request
     from apps.billing import selectors as billing_selectors
-    from apps.billing.services import add_invoice_line, mark_pre_bill_printed
+    from apps.billing.services import add_invoice_line
     from apps.orders.services import assert_open_invoices_locked, lock_order_open_invoices
 
     if order.tenant_id != tenant.id:
@@ -402,8 +401,7 @@ def run_quick_add(request, *, tenant: Tenant, order: Order, data: dict) -> Quick
     if data.get("print_pre_bill", True):
         from apps.printjobs.services import enqueue_pre_bill_if_enabled
 
-        if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
-            mark_pre_bill_printed(tenant=tenant, invoice=invoice)
+        enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
 
     audit_request(
         request,

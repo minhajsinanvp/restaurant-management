@@ -277,14 +277,13 @@ def print_bill_on_request(*, tenant, invoice: Invoice):
 
     Under the invoice row lock (serialised with close, the browser original claim and other
     taps): a VOID bill raises ``InvoiceNotOpen``; no print app for it → ``NoBillPrinter``;
-    an OPEN bill → pre-bill job + the pre-bill marker; a CLOSED bill → its ORIGINAL BILL job
+    an OPEN bill → pre-bill job (the marker follows when the app says it printed); a CLOSED bill → its ORIGINAL BILL job
     unless the original was issued (``receipt_original_issued``) or an original job is still
     queued (``bill_original_queued``) → ``AlreadyPrinted``. Two taps never queue two
     originals. Stale pending jobs are expired first, so a slip no app took never blocks."""
     from django.db import transaction
 
     from apps.billing.locking import InvoiceNotOpen, lock_invoice
-    from apps.billing.services import mark_pre_bill_printed
     from apps.printjobs.services import (
         bill_original_queued,
         bill_printer_available,
@@ -306,7 +305,6 @@ def print_bill_on_request(*, tenant, invoice: Invoice):
             job = enqueue_pre_bill_if_enabled(tenant=tenant, invoice=locked)
             if job is None:
                 raise NoBillPrinter()
-            mark_pre_bill_printed(tenant=tenant, invoice=locked)
             return PRINT_KIND_PRE_BILL, job
         if receipt_original_issued(locked) or bill_original_queued(
             tenant_id=locked.tenant_id, invoice_id=locked.id

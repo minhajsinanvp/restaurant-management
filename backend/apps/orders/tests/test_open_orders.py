@@ -405,10 +405,12 @@ class CheckoutTests(OpenOrdersFixture, TestCase):
         self.assertEqual(invoice["status"], Invoice.Status.OPEN)
         self.assertTrue(invoice["number"].startswith("OPEN-"))
         self.assertEqual((invoice["total"], invoice["amount_due"]), ("67.00", "67.00"))
-        self.assertIsNotNone(invoice["pre_bill_printed_at"])
+        self.assertIsNone(invoice["pre_bill_printed_at"])  # slip on its way, not printed yet
         self.assertNotEqual(data["order"]["status"], Order.Status.BILLED)
+        self.app_prints_pre_bills()
         inv = Invoice.objects.get(pk=invoice["id"])
         self.assertEqual(inv.pre_bill_total, D("67.00"))
+        self.assertIsNotNone(inv.pre_bill_printed_at)
         self.assertFalse(Payment.objects.for_tenant(self.tenant).exists())
         (pre,) = PrintJob.objects.for_tenant(self.tenant).filter(kind=PrintJob.Kind.BILL)
         self.assertIsNone(pre.invoice_id)  # never the bill's original

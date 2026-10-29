@@ -22,6 +22,7 @@ from apps.core.services import provision_trial_tenant
 from apps.orders.models import Order, OrderLine, TokenSequence
 from apps.printjobs.models import PrintJob
 from apps.printjobs.services import (
+    ack_print_job,
     agent_issued_bill_original,
     claim_bill_original_from_agents,
     retry_print_jobs,
@@ -31,6 +32,17 @@ from apps.printjobs.services import (
 D = Decimal
 URL = "/api/v1/orders/quick-sale/"
 KL_GSTIN = "32ABCDE1234F1Z9"  # Kerala, valid check digit
+
+
+def ack_pre_bills(tenant, status=PrintJob.Status.PRINTED) -> list:
+    """The print app answers every pre-bill slip still on its way (``printed`` sets the
+    bill's pre-bill marker, quick-bill.md § Printing when a bill is paid)."""
+    jobs = PrintJob.objects.for_tenant(tenant).filter(
+        kind=PrintJob.Kind.BILL,
+        status__in=(PrintJob.Status.PENDING, PrintJob.Status.PRINTING),
+        payload__is_provisional=True,
+    )
+    return [ack_print_job(tenant=tenant, job=job, status=status) for job in jobs.order_by("created_at")]
 
 
 class QuickSaleFixture:
@@ -123,6 +135,9 @@ class QuickSaleFixture:
         return list(
             PrintJob.objects.for_tenant(self.tenant).filter(kind=kind).order_by("created_at")
         )
+
+    def app_prints_pre_bills(self, status=PrintJob.Status.PRINTED):
+        ack_pre_bills(self.tenant, status)
 
     def assert_nothing_saved(self):
         self.assertFalse(Order.objects.for_tenant(self.tenant).exists())

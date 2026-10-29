@@ -118,10 +118,14 @@ class QuickRemoveTests(QuickRemoveFixture, TestCase):
         )
         order_lines = {ln["id"]: ln for ln in res.data["data"]["order"]["lines"]}
         self.assertEqual(order_lines[str(puff_ol.id)]["status"], OrderLine.Status.VOID)
-        # Updated pre-bill with the new total, marked. No kitchen in this shop: no KOT.
+        # Updated pre-bill with the new total, marked once the print app printed it. No
+        # kitchen in this shop: no KOT.
         _first, updated = self.jobs(PrintJob.Kind.BILL)
         self.assertEqual(updated.payload["total"], "38.00")
         self.assertIs(updated.payload["is_provisional"], True)
+        inv.refresh_from_db()
+        self.assertEqual(inv.pre_bill_total, D("67.00"))
+        self.app_prints_pre_bills()
         inv.refresh_from_db()
         self.assertEqual(inv.pre_bill_total, D("38.00"))
         self.assertEqual(self.jobs(PrintJob.Kind.KOT), [])

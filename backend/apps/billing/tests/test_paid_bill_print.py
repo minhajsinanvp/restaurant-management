@@ -27,10 +27,16 @@ from apps.billing.services import (
     record_payment,
 )
 from apps.billing.tests.test_settle_unpaid import SettleUnpaidFixture
+from apps.orders.tests.test_quick_sale import ack_pre_bills
 from apps.core.models import Tenant
 from apps.fiscal.tests.base import FiscalFixture
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
-from apps.printjobs.services import update_branch_print_settings
+from apps.printjobs.services import (
+    ack_print_job,
+    enqueue_pre_bill_if_enabled,
+    expire_stale_print_jobs,
+    update_branch_print_settings,
+)
 
 D = Decimal
 SETTINGS = "/api/v1/tenant/settings/"
@@ -89,6 +95,9 @@ class PaidBillPrintFixture(SettleUnpaidFixture):
         """Quick bill "Print bill · pay later" (67.00, open, pre-bill queued)."""
         res = self.quick_sale("bill")
         return Invoice.objects.get(pk=res.data["data"]["invoice"]["id"])
+
+    def app_prints_pre_bills(self, status=PrintJob.Status.PRINTED) -> list:
+        return ack_pre_bills(self.tenant, status)
 
     def pre_billed(self) -> Invoice:
         """An open 67.00 bill whose guest got a browser pre-bill."""
@@ -207,14 +216,73 @@ class PaidBillPrintSettingTests(PaidBillPrintFixture, TestCase):
 class PreBillMarkerTests(PaidBillPrintFixture, TestCase):
     slug = "pbmark"
 
-    def test_quick_sale_bill_marks_the_bill_when_a_pre_bill_is_queued(self):
-        before = timezone.now()
+    def test_quick_sale_bill_marks_the_bill_only_when_the_app_printed_it(self):
         inv = self.quick_bill()
         (pre,) = self.bill_jobs()
         self.assertIsNone(pre.invoice_id)  # order-linked pre-bill, never the original
+        self.assertEqual(pre.payload["invoice_id"], str(inv.id))
         self.assertEqual(inv.status, Invoice.Status.OPEN)
+        # Queued is not printed: no marker while the slip is on its way.
+        self.assertIsNone(inv.pre_bill_printed_at)
+        self.assertIsNone(inv.pre_bill_total)
+        before = timezone.now()
+        self.app_prints_pre_bills(PrintJob.Status.PRINTING)
+        inv.refresh_from_db()
+        self.assertIsNone(inv.pre_bill_printed_at)
+        self.app_prints_pre_bills()
+        inv.refresh_from_db()
         self.assertEqual(inv.pre_bill_total, D("67.00"))
         self.assertGreaterEqual(inv.pre_bill_printed_at, before)
+
+    def test_printed_ack_marks_the_total_the_slip_showed(self):
+        inv = self.quick_bill()
+        add_invoice_line(tenant=self.tenant, invoice=inv, menu_item=self.tea, quantity=D("1"))
+        self.app_prints_pre_bills()
+        inv.refresh_from_db()
+        self.assertNotEqual(inv.total, D("67.00"))
+        self.assertEqual(inv.pre_bill_total, D("67.00"))  # the slip, not the bill now
+
+    def test_failed_or_timed_out_slip_leaves_no_marker(self):
+        inv = self.quick_bill()
+        (failed,) = self.app_prints_pre_bills(PrintJob.Status.FAILED)
+        inv.refresh_from_db()
+        self.assertIsNone(inv.pre_bill_printed_at)
+        other = self.quick_bill()
+        PrintJob.objects.for_tenant(self.tenant).filter(status=PrintJob.Status.PENDING).update(
+            queued_at=timezone.now() - timedelta(minutes=5)
+        )
+        self.assertEqual(expire_stale_print_jobs(tenant=self.tenant), 1)
+        other.refresh_from_db()
+        self.assertIsNone(other.pre_bill_printed_at)
+        self.assertEqual(failed.status, PrintJob.Status.FAILED)
+
+    def test_failed_reprint_keeps_the_slip_the_guest_already_has(self):
+        inv = self.quick_bill()
+        self.app_prints_pre_bills()
+        inv.refresh_from_db()
+        first_at = inv.pre_bill_printed_at
+        # Reprint: a second pre-bill, and the printer is off.
+        self.assertIsNotNone(enqueue_pre_bill_if_enabled(tenant=self.tenant, invoice=inv))
+        self.app_prints_pre_bills(PrintJob.Status.FAILED)
+        inv.refresh_from_db()
+        self.assertEqual((inv.pre_bill_printed_at, inv.pre_bill_total), (first_at, D("67.00")))
+
+    def test_printed_ack_after_the_bill_closed_or_twice_changes_nothing(self):
+        inv = self.quick_bill()
+        (pre,) = self.bill_jobs()
+        self.settle(inv, {"method": "cash", "expected_due": "67.00"})
+        self.app_prints_pre_bills()
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.CLOSED)
+        self.assertIsNone(inv.pre_bill_printed_at)
+        open_inv = self.quick_bill()
+        (job,) = self.app_prints_pre_bills()
+        open_inv.refresh_from_db()
+        marked_at = open_inv.pre_bill_printed_at
+        ack_print_job(tenant=self.tenant, job=job, status=PrintJob.Status.PRINTED)
+        open_inv.refresh_from_db()
+        self.assertEqual(open_inv.pre_bill_printed_at, marked_at)
+        self.assertEqual(pre.kind, PrintJob.Kind.BILL)
 
     def test_quick_sale_bill_still_prints_its_pre_bill_on_request_mode(self):
         self.set_flags(paid_bill_print=ON_REQUEST)
@@ -413,9 +481,18 @@ class PaidBillPrintAtCloseTests(PaidBillPrintFixture, TestCase):
                 PrintJob.objects.for_tenant(self.tenant).delete()
                 self.set_flags(paid_bill_print=mode)
                 inv = self.quick_bill()
+                self.app_prints_pre_bills()
                 res = self.settle(inv, {"method": "upi", "expected_due": "67.00"})
                 self.assert_meta(res, bill_print_skipped=skipped)
                 self.assertEqual(len(self.bill_jobs()), bills)  # pre-bill (+ tax invoice)
+
+    def test_skip_after_pre_bill_prints_when_the_pre_bill_never_printed(self):
+        self.set_flags(paid_bill_print=SKIP)
+        inv = self.quick_bill()
+        self.app_prints_pre_bills(PrintJob.Status.FAILED)  # printer off: the guest has nothing
+        res = self.settle(inv, {"method": "upi", "expected_due": "67.00"})
+        self.assert_meta(res, bill_print_skipped=False)
+        self.assertEqual(len(self.tax_invoice_jobs(inv)), 1)
 
 
 # --- print on request -------------------------------------------------------------------
@@ -442,7 +519,7 @@ class PrintOnRequestTests(PaidBillPrintFixture, TestCase):
         if message is not None:
             self.assertEqual(res.data["error"]["message"], message)
 
-    def test_open_bill_queues_a_pre_bill_and_marks_it(self):
+    def test_open_bill_queues_a_pre_bill_and_marks_it_once_printed(self):
         inv = self.order_bill()
         res = self.print_bill(inv)
         data = res.data["data"]
@@ -452,11 +529,29 @@ class PrintOnRequestTests(PaidBillPrintFixture, TestCase):
         self.assertIsNone(job.invoice_id)  # never the original
         self.assertEqual(job.order_id, inv.orders.get().id)
         self.assertIs(job.payload["is_provisional"], True)
+        self.assertEqual(job.payload["invoice_id"], str(inv.id))
+        inv.refresh_from_db()
+        self.assertIsNone(inv.pre_bill_printed_at)
+        self.app_prints_pre_bills()
         inv.refresh_from_db()
         self.assertEqual(inv.pre_bill_total, D("67.00"))
         # Asking again prints another pre-bill.
         self.assertEqual(self.print_bill(inv).data["data"]["kind"], "pre_bill")
         self.assertEqual(len(self.bill_jobs()), 2)
+
+    def test_discard_while_the_pre_bill_is_on_its_way_needs_a_manager(self):
+        inv = self.order_bill()
+        self.print_bill(inv)
+        url = f"/api/v1/billing/invoices/{inv.id}/discard/"
+        res = self.client_for(self.cashier).post(url, {}, format="json")
+        self.assertEqual(res.status_code, 403, res.content)
+        self.assertEqual(res.data["error"]["code"], "manager_approval_required")
+        inv.refresh_from_db()
+        self.assertEqual(inv.status, Invoice.Status.OPEN)
+        # No app took it in time: the guest has nothing, so leaving drops the bill quietly again.
+        PrintJob.objects.for_tenant(self.tenant).update(queued_at=timezone.now() - timedelta(minutes=5))
+        res = self.client_for(self.cashier).post(url, {}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
 
     def test_on_request_close_then_original_once_then_already_printed(self):
         Tenant.objects.filter(pk=self.tenant.pk).update(print_copies={"bill": 2})

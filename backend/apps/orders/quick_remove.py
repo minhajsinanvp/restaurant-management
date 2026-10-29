@@ -79,11 +79,7 @@ def run_quick_remove(request, *, tenant: Tenant, order: Order, data: dict) -> Qu
     from apps.audit.services import audit_request
     from apps.billing import selectors as billing_selectors
     from apps.billing.models import InvoiceLine
-    from apps.billing.services import (
-        invoice_amount_paid,
-        mark_pre_bill_printed,
-        recalculate_invoice,
-    )
+    from apps.billing.services import invoice_amount_paid, recalculate_invoice
     from apps.core.approvals import Approval, consume_manager_approval
     from apps.orders.services import (
         _refresh_order_status_from_lines,
@@ -203,8 +199,7 @@ def run_quick_remove(request, *, tenant: Tenant, order: Order, data: dict) -> Qu
     if data.get("print_pre_bill", True):
         from apps.printjobs.services import enqueue_pre_bill_if_enabled
 
-        if enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order):
-            mark_pre_bill_printed(tenant=tenant, invoice=invoice)
+        enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
 
     audit_request(
         request,

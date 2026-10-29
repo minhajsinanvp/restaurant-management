@@ -692,23 +692,29 @@ def skip_bill_print_at_close(*, tenant: Tenant, invoice: Invoice) -> bool:
     return False
 
 
-def mark_pre_bill_printed(*, tenant: Tenant, invoice: Invoice) -> bool:
+def mark_pre_bill_printed(
+    *, tenant: Tenant, invoice: Invoice, total: Decimal | None = None
+) -> bool:
     """Record a pre-bill of an OPEN bill (quick-bill.md § Printing when a bill is paid):
     ``pre_bill_printed_at`` = now and ``pre_bill_total`` = the total the slip showed
-    (``invoice.total`` as loaded); the latest pre-bill wins. One targeted UPDATE scoped to
-    the shop and to ``status = open``, so a closed or void bill is never touched. Returns
-    whether a row was marked; ``invoice`` gets the new values when it was."""
+    (``total``, else ``invoice.total`` as loaded); the latest pre-bill wins. One targeted
+    UPDATE scoped to the shop and to ``status = open``, so a closed or void bill is never
+    touched. Returns whether a row was marked; ``invoice`` gets the new values when it was.
+
+    Browser pre-bills mark at once; a print-app pre-bill marks only when the app says it
+    printed (``printjobs.services.ack_print_job``)."""
     if invoice.tenant_id != tenant.id:
         raise ValueError("Invoice tenant mismatch")
+    shown = invoice.total if total is None else total
     now = timezone.now()
     marked = (
         Invoice.objects.for_tenant(tenant)
         .filter(pk=invoice.pk, status=Invoice.Status.OPEN)
-        .update(pre_bill_printed_at=now, pre_bill_total=invoice.total, updated_at=now)
+        .update(pre_bill_printed_at=now, pre_bill_total=shown, updated_at=now)
     )
     if marked:
         invoice.pre_bill_printed_at = now
-        invoice.pre_bill_total = invoice.total
+        invoice.pre_bill_total = shown
     return bool(marked)
 
 

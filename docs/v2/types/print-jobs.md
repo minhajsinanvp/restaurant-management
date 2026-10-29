@@ -72,7 +72,9 @@ DUPLICATE. Net: at most one original is ever issued.
 **open** bill: payload = `build_receipt` of the open bill (`document_title` PRE-BILL,
 `is_provisional: true`, `upi_qr`). It is linked to the **order only** (`invoice_id` null), so
 it never counts as the bill's original and the tax invoice printed at close is still the
-ORIGINAL. As a second guard, a payload with `is_provisional: true` never holds the original
+ORIGINAL. The payload adds `invoice_id` (the open bill, 2026-10-29) so the app's `printed` ack
+sets that bill's pre-bill marker (quick-bill.md § Printing when a bill is paid); queueing alone
+never marks it. As a second guard, a payload with `is_provisional: true` never holds the original
 (`_holds_original`), is never rewritten to DUPLICATE by an original claim or a retry, and
 never gets `copies` (one slip).
 
@@ -672,6 +674,17 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
 
   `KOT <kot_seq>` from the payload (`ADD-ON` / `CANCEL` prefix from `kot_type`); station name
   from `station_name` (omitted when ""). Offline-queued sends show nothing until synced.
+- **Bill slip** (ticket bill panel, 2026-10-29, `lib/pos/preBillSlip.ts`): after **Print bill** /
+  **Reprint** queued a pre-bill (`POST /billing/invoices/<id>/print/` → `print_job_id`), and once
+  when an open bill loads, `GET /print-jobs/?order=<id>&kind=bill&limit=10`; the newest job whose
+  payload has `is_provisional: true` and this bill's `invoice_id`. Polled every 1.5 s while it is
+  `pending` / `printing` (the list call times stale jobs out, so it always ends).
+
+  | Slip | Bill bar · tile |
+  |---|---|
+  | `pending` / `printing` | `Bill open · sending to printer…` · tile **Sending…** (disabled); leaving keeps the bill |
+  | `printed` | `printed` · **Reprint** + note "Bill printed — take the payment …" (marker re-read) |
+  | `failed` | `not printed` · **Print bill** (or the earlier slip's `printed` · **Reprint**) + error "Bill not printed — `error_message`. Check the printer, then tap Print bill again." |
 
 ## Triggers
 

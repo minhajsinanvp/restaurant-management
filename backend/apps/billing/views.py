@@ -390,8 +390,12 @@ def discard(request, invoice_id):
     reason = str(request.data.get("reason") or "").strip()[:255]
     # The fiscal number is assigned at close, so voiding an OPEN unpaid bill never leaves a
     # gap in the series (invoice-numbering.md). A bill the guest already has (pre-bill
-    # printed) needs ``Approval.DISCARD_INVOICE`` unless the shop skips it (manager-approval.md
-    # § Shop setting); checked after the discard so a 403 rolls it back. Always audited.
+    # printed, or its print-app slip still on the way) needs ``Approval.DISCARD_INVOICE`` unless
+    # the shop skips it (manager-approval.md § Shop setting); checked after the discard so a
+    # 403 rolls it back. Always audited.
+    from apps.printjobs.services import pre_bill_on_its_way
+
+    slip_on_its_way = inv.status == inv.Status.OPEN and pre_bill_on_its_way(tenant=tenant, invoice=inv)
     with transaction.atomic():
         try:
             discarded = discard_open_invoice(tenant=tenant, invoice=inv)
@@ -403,7 +407,7 @@ def discard(request, invoice_id):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         approver = None
-        if discarded.pre_bill_printed_at:
+        if discarded.pre_bill_printed_at or slip_on_its_way:
             from apps.core.approvals import Approval, consume_manager_approval
 
             approver = consume_manager_approval(

@@ -416,7 +416,10 @@ def enqueue_pre_bill_if_enabled(
     Never the bill's original (receipt.md): the job is linked to the **order only**, not the
     invoice, so ``agent_issued_bill_original`` / ``claim_bill_original_from_agents`` never see
     it and the tax invoice printed at close is still the ORIGINAL. ``_holds_original`` also
-    ignores pre-bill payloads, in case one is ever linked to its invoice."""
+    ignores pre-bill payloads, in case one is ever linked to its invoice.
+
+    The payload's ``invoice_id`` names the open bill, so the app's ``printed`` ack can set
+    that bill's pre-bill marker (``mark_pre_bill_from_job``) — queueing alone never does."""
     if invoice.status != Invoice.Status.OPEN:
         return None
     if not printers_on(tenant) or not getattr(tenant, "print_bill_on_close", True):
@@ -428,6 +431,7 @@ def enqueue_pre_bill_if_enabled(
     from apps.billing.receipt import build_receipt
 
     payload = build_receipt(tenant=tenant, invoice=invoice)
+    payload["invoice_id"] = str(invoice.id)
     if order is None:
         order = invoice.orders.order_by("-created_at").first()
     return enqueue_print_job(
@@ -911,6 +915,7 @@ def ack_print_job(
         PrintJob.Status.PRINTING,
     ):
         raise ValueError("Invalid ack status")
+    newly_printed = status == PrintJob.Status.PRINTED and job.status != PrintJob.Status.PRINTED
     job.status = status
     if error_message:
         job.error_message = error_message[:512]
@@ -932,7 +937,50 @@ def ack_print_job(
             "updated_at",
         ]
     )
+    if newly_printed:
+        mark_pre_bill_from_job(tenant=tenant, job=job)
     return job
+
+
+def _pre_bill_invoice_id(job: PrintJob) -> str:
+    """The open bill a pre-bill job is of (payload ``invoice_id``), "" for any other job."""
+    if job.kind != PrintJob.Kind.BILL or not _is_pre_bill_payload(job.payload):
+        return ""
+    return str((job.payload or {}).get("invoice_id") or "")
+
+
+def mark_pre_bill_from_job(*, tenant: Tenant, job: PrintJob) -> bool:
+    """The print app printed a pre-bill: set its bill's pre-bill marker with the total the
+    slip showed (quick-bill.md § Printing when a bill is paid). A bill closed or voided
+    meanwhile is left alone (``mark_pre_bill_printed`` only touches open bills)."""
+    from apps.billing.services import mark_pre_bill_printed
+
+    invoice_id = _pre_bill_invoice_id(job)
+    if not invoice_id:
+        return False
+    invoice = Invoice.objects.for_tenant(tenant).filter(pk=invoice_id).first()
+    if invoice is None:
+        return False
+    try:
+        shown = Decimal(str(job.payload.get("total")))
+    except (ArithmeticError, ValueError, TypeError):
+        shown = None
+    return mark_pre_bill_printed(tenant=tenant, invoice=invoice, total=shown)
+
+
+def pre_bill_on_its_way(*, tenant: Tenant, invoice: Invoice) -> bool:
+    """A pre-bill slip of this bill is queued or printing (not timed out): the guest is about
+    to hold it, so it counts as printed for the discard PIN (quick-bill.md)."""
+    expire_stale_print_jobs(tenant=tenant)
+    return (
+        PrintJob.objects.for_tenant(tenant)
+        .filter(
+            kind=PrintJob.Kind.BILL,
+            status__in=(PrintJob.Status.PENDING, PrintJob.Status.PRINTING),
+            payload__invoice_id=str(invoice.id),
+        )
+        .exists()
+    )
 
 
 def _clean_codes(values) -> list[str]:

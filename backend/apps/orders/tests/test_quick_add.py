@@ -40,8 +40,10 @@ class QuickAddFixture(QuickSaleFixture):
         return res
 
     def printed_bill(self, **body) -> tuple[str, Invoice]:
-        """Quick bill "Print bill · pay later": 3 tea + 1 puff = 67.00, open."""
+        """Quick bill "Print bill · pay later": 3 tea + 1 puff = 67.00, open; the print app
+        printed its pre-bill (marker 67.00)."""
         data = self.sale("bill", **body).data["data"]
+        self.app_prints_pre_bills()
         return data["order"]["id"], Invoice.objects.get(pk=data["invoice"]["id"])
 
     def settle(self, invoice_id, body, *, expect=200):
@@ -93,15 +95,19 @@ class QuickAddTests(QuickAddFixture, TestCase):
         )
         self.assertEqual(len(data["order"]["lines"]), 3)
         self.assertEqual(data["order"]["id"], order_id)
-        # Updated pre-bill (order-linked, never the original) with the new total, marked.
+        # Updated pre-bill (order-linked, never the original) with the new total, marked
+        # once the print app says it printed (till then the guest's slip is the old one).
         first_pre, second_pre = self.jobs(PrintJob.Kind.BILL)
         self.assertIsNone(second_pre.invoice_id)
         self.assertEqual(str(second_pre.order_id), order_id)
         self.assertEqual(second_pre.payload["total"], "97.00")
         self.assertIs(second_pre.payload["is_provisional"], True)
         inv.refresh_from_db()
-        self.assertEqual(inv.pre_bill_total, D("97.00"))
+        self.assertEqual(inv.pre_bill_total, D("67.00"))
         self.assertIsNotNone(invoice["pre_bill_printed_at"])
+        self.app_prints_pre_bills()
+        inv.refresh_from_db()
+        self.assertEqual(inv.pre_bill_total, D("97.00"))
         # Audit.
         row = AuditLog.objects.get(tenant=self.tenant, action="invoice.add_items")
         self.assertEqual(row.object_id, str(inv.id))
@@ -174,6 +180,7 @@ class QuickAddTests(QuickAddFixture, TestCase):
         self.set_flags(paid_bill_print="skip_after_pre_bill")
         order_id, inv = self.printed_bill()
         invoice = self.quick_add(order_id).data["data"]["invoice"]
+        self.app_prints_pre_bills()
         res = self.settle(inv.id, {"method": "cash", "expected_due": invoice["amount_due"]})
         self.assertIs(res.data["meta"]["bill_print_skipped"], True)
         self.assertFalse(PrintJob.objects.filter(invoice=inv, kind=PrintJob.Kind.BILL).exists())

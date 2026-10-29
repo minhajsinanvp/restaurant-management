@@ -300,13 +300,27 @@ Replaces the boolean `print_bill_after_pre_bill` of earlier the same day (true �
 it is gone from the API.
 
 **Pre-bill marker** on the bill: `Invoice.pre_bill_printed_at: datetime | null` and
-`Invoice.pre_bill_total: decimal | null`, set together (the latest pre-bill wins), only while the
-bill is **open**, when:
-- quick sale `action: "bill"` queued a pre-bill job (`enqueue_pre_bill_if_enabled` returned a job);
+`Invoice.pre_bill_total: decimal | null`, set together (the latest printed pre-bill wins), only
+while the bill is **open**, when:
+- the **print app says a pre-bill printed** (2026-10-29): `POST /print-jobs/<id>/ack/`
+  `status: "printed"` on a pre-bill job (`printjobs.services.mark_pre_bill_from_job`), with the
+  total **the slip showed** (payload `total`). Queueing a pre-bill (quick sale `bill`, checkout
+  `bill`, quick-add / quick-remove `print_pre_bill`, `POST …/print/` below) never marks the bill:
+  a slip that fails or times out (no app took it, printer off) leaves the bill "not printed" —
+  or, for a reprint, keeps the earlier slip's marker (the guest still holds that one). A slip
+  claimed and then unanswered ("No reply from print agent …") does not mark either. A repeat
+  `printed` ack changes nothing; a bill closed or voided meanwhile is left alone;
 - `POST /billing/invoices/<id>/receipt/print/` is called on an open bill (browser pre-bill: the
   ticket's **Print pre-bill**, Quick bill **View** — the receipt page calls it before
-  `window.print()` for open bills too; offline it still prints);
-- `POST /billing/invoices/<id>/print/` (below) queued a pre-bill job.
+  `window.print()` for open bills too; offline it still prints). The browser can't confirm the
+  paper, so this one marks at once.
+
+So `skip_after_pre_bill` skips the tax invoice only when the guest really got a pre-bill: a
+pre-bill that never printed → paying prints the bill.
+
+**Slip on its way** (pending / printing pre-bill job of the bill, `printjobs.services.
+pre_bill_on_its_way`): counts as printed for `POST …/discard/` (manager PIN, as a printed bill),
+so leaving the table never drops a bill the guest is about to hold.
 
 **Close** (`billing.services.close_invoice`, so `…/close/`, `…/settle/` and quick sale `pay`)
 skips the BILL job per the setting. **Responses:** `POST …/close/`, `POST …/settle/` **and quick
@@ -328,8 +342,8 @@ print app (the browser receipt page stays for shops without one). Body `{}`. Sam
   that prints (none set up, or all "prints nothing") → 409 `no_bill_printer` "No printer prints
   bills here — use Print / Save PDF on the bill page." A job is never queued that no app would
   take.
-- **Open** bill → pre-bill job (`enqueue_pre_bill_if_enabled`) + the pre-bill marker →
-  `200 { kind: "pre_bill", print_job_id }`.
+- **Open** bill → pre-bill job (`enqueue_pre_bill_if_enabled`) →
+  `200 { kind: "pre_bill", print_job_id }`. The marker follows when the app says it printed.
 - **Closed** bill whose original is not issued yet → the ORIGINAL BILL job (`enqueue_bill_if_enabled`;
   the agent job counts as issued, receipt.md) → `200 { kind: "original", print_job_id }`.
 - Closed bill whose original was already issued → 409 `already_printed` "This bill was already
@@ -396,9 +410,9 @@ One transaction (any error saves nothing):
    only these lines (orders.md / print-jobs.md KOT rules).
 4. Put the new lines on the open bill: `add_invoice_line` at the order line's snapshot price,
    modifiers, `order_line_id`; packing follows the bill's `packing_applied`. Recalculate.
-5. `print_pre_bill` → `enqueue_pre_bill_if_enabled` and the pre-bill marker
-   (§ Printing when a bill is paid) with the **new** total. `false` → nothing prints, and the
-   old marker no longer matches the total, so paying prints the tax invoice.
+5. `print_pre_bill` → `enqueue_pre_bill_if_enabled` with the **new** total; the pre-bill marker
+   (§ Printing when a bill is paid) follows when the app prints it. `false` → nothing prints,
+   and the old marker no longer matches the total, so paying prints the tax invoice.
 6. Audit `invoice.add_items` `{ order_id, line_ids, total_before, total_after }`.
 
 Removing an item: **− Remove items** (§ Remove items from a printed bill). Anything else
@@ -581,7 +595,7 @@ One transaction (any error saves nothing, a 403 included):
 5. **Kitchen**: rows the kitchen already got (`preparing` / `ready` / `served`) print one
    **CANCEL** KOT with the removed quantity (print-jobs.md; gated by `print_kot_on_send`).
    Pending rows print nothing.
-6. `print_pre_bill` → updated pre-bill + pre-bill marker with the **new** total (as quick-add).
+6. `print_pre_bill` → updated pre-bill with the **new** total; marked once printed (as quick-add).
 7. Audit `invoice.remove_items` `{ order_id, reason, lines: [{ invoice_line_id, order_line_id,
    name, quantity_before, quantity_removed, was_status }], removed_value, total_before,
    total_after, approved_by }`.
@@ -683,8 +697,8 @@ saves nothing):
    like **Send to kitchen**). Lines already in the kitchen are left alone.
 4. Bill every non-void line (`create_invoice_from_order`).
 5. Bill total ≠ `expected_total` → **409 `total_changed`**, `details: { total, expected_total }`.
-6. `bill`: pre-bill print when bill printing is on, `pre_bill_printed_at` set (as quick
-   sale). The bill stays open → Unpaid bills.
+6. `bill`: pre-bill print when bill printing is on; `pre_bill_printed_at` is set when the
+   print app says it printed (as quick sale). The bill stays open → Unpaid bills.
 7. `pay`: pay the full due (`method`, `reference`, payment key `checkout:<invoice id>`), close
    (fiscal number, stock, bill print per `paid_bill_print`), order → `billed`. Same audits,
    drawer kick and print jobs as the separate calls. Nothing due (a 0 total) → no payment row.
@@ -789,8 +803,9 @@ discarded on the way out (`POST /billing/invoices/<id>/discard/`, no keypad; the
 then goes through). Its items are unbilled again, so the next Cash / UPI / Print bill makes the same
 total; an open bill has no number yet, so there is no gap. Every other open bill (part-paid, printed,
 something typed on it, a seat / picked-items bill while other items wait, offline) stays open and
-the tap goes straight through. A refused discard (printed on another device meanwhile, offline)
-also just leaves the bill open. Discard on purpose stays in **More → Discard bill**.
+the tap goes straight through, and so does a bill whose pre-bill slip is still **sending**. A
+refused discard (printed on another device meanwhile, a slip on its way, offline) also just
+leaves the bill open. Discard on purpose stays in **More → Discard bill**.
 
 **Tiles** (Billing photo cards and the ticket's menu): photo left (3.1 rem), name and price right,
 about 30 dishes on a 1366 × 768 screen instead of 12. Prices drop ".00" (`compactPriceText`); a
