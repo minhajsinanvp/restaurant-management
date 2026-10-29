@@ -31,6 +31,16 @@ Login uses shop code + **username** + password. Email still works if set. Django
   - never create `owner` via this API
 - Deactivate / reactivate: same auth; cannot deactivate self
 - Set password: owner/manager; body `{ password }` (min 8); cannot set own; manager cannot reset owner/manager; deletes existing auth tokens
+- Edit (2026-10-30): owner/manager; body `{ username?, role? }` (send at least one)
+  - `username` renames the **sign-in name** (`login_name`, same rules as create: lowercase
+    letters, numbers, `. _ -`; unique in the shop). Staff sign in with the new name; bills
+    already printed keep the old name, reports show the new one (they read it live).
+  - `role` follows the create rules: never `owner`; `manager` only if caller is `owner`;
+    `kitchen` only with the Kitchen screen on (only checked when the role changes to kitchen)
+  - Cannot edit own login or an `owner`; manager cannot edit another `manager`
+  - A role change signs the person out on every device (new screens / rights on next sign-in);
+    a rename alone keeps them signed in
+  - 400 `staff_error` with a plain message; audit `staff.update` with before / after
 
 ## API
 
@@ -38,10 +48,12 @@ Login uses shop code + **username** + password. Email still works if set. Django
 - `POST /api/v1/staff/`
 - `POST /api/v1/staff/<id>/active/` — `{ is_active: bool }`
 - `POST /api/v1/staff/<id>/password/` — `{ password }`
+- `PATCH /api/v1/staff/<id>/` — `{ username?, role? }` → `StaffUser`
 
 ## UI
 
-Admin `/staff` — list + create form + activate toggle + reset password
+Admin `/staff` — list + create form; each card: on/off · Edit (pencil → drawer with sign-in
+name + role) · Set password (password-box icon)
 
 ## POS billing permission
 

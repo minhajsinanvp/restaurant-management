@@ -184,6 +184,7 @@ urlpatterns = [
         name="branch-default",
     ),
     path("staff/", staff_views.staff_list, name="staff-list"),
+    path("staff/<uuid:user_id>/", staff_views.staff_detail, name="staff-detail"),
     path("staff/<uuid:user_id>/active/", staff_views.staff_active, name="staff-active"),
     path(
         "staff/<uuid:user_id>/password/",

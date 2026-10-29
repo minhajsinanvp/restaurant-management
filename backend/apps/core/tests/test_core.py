@@ -292,6 +292,128 @@ class StaffApiTests(TestCase):
         self.assertEqual(login.status_code, 200)
         self.assertEqual(login.data["data"]["user"]["username"], "cashier1")
 
+    def _add(self, username, role="waiter"):
+        res = self.client.post(
+            "/api/v1/staff/",
+            {"username": username, "password": "pass12345", "role": role},
+            format="json",
+            **self.auth,
+        )
+        self.assertEqual(res.status_code, 201)
+        return res.data["data"]["id"]
+
+    def _login(self, username):
+        return self.client.post(
+            "/api/v1/auth/login/",
+            {"username": username, "password": "pass12345"},
+            format="json",
+            HTTP_X_TENANT_SLUG="staffcafe",
+        )
+
+    def test_edit_rename_sign_in_name(self):
+        uid = self._add("waiter1")
+        self._add("anu")
+        signed_in = self._login("waiter1").data["data"]["token"]
+
+        res = self.client.patch(
+            f"/api/v1/staff/{uid}/", {"username": " Raju "}, format="json", **self.auth
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["username"], "raju")
+        self.assertEqual(User.objects.get(pk=uid).username, "staffcafe__raju")
+        self.assertEqual(self._login("raju").status_code, 200)
+        self.assertEqual(self._login("waiter1").status_code, 401)
+        # A rename alone keeps the person signed in.
+        me = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_X_TENANT_SLUG="staffcafe",
+            HTTP_AUTHORIZATION=f"Token {signed_in}",
+        )
+        self.assertEqual(me.status_code, 200)
+
+        from apps.audit.models import AuditLog
+
+        row = AuditLog.objects.get(action="staff.update", object_id=uid)
+        self.assertEqual(row.payload["before"], {"login_name": "waiter1"})
+        self.assertEqual(row.payload["after"], {"login_name": "raju"})
+
+        taken = self.client.patch(
+            f"/api/v1/staff/{uid}/", {"username": "anu"}, format="json", **self.auth
+        )
+        self.assertEqual(taken.status_code, 400)
+        self.assertEqual(taken.data["error"]["code"], "staff_error")
+        bad = self.client.patch(
+            f"/api/v1/staff/{uid}/", {"username": "raju k!"}, format="json", **self.auth
+        )
+        self.assertEqual(bad.status_code, 400)
+        empty = self.client.patch(f"/api/v1/staff/{uid}/", {}, format="json", **self.auth)
+        self.assertEqual(empty.status_code, 400)
+
+    def test_edit_role_signs_out(self):
+        uid = self._add("ammu")
+        signed_in = self._login("ammu").data["data"]["token"]
+
+        res = self.client.patch(
+            f"/api/v1/staff/{uid}/", {"role": "cashier"}, format="json", **self.auth
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["data"]["role"], "cashier")
+        me = self.client.get(
+            "/api/v1/auth/me/",
+            HTTP_X_TENANT_SLUG="staffcafe",
+            HTTP_AUTHORIZATION=f"Token {signed_in}",
+        )
+        self.assertEqual(me.status_code, 401)
+
+        owner_role = self.client.patch(
+            f"/api/v1/staff/{uid}/", {"role": "owner"}, format="json", **self.auth
+        )
+        self.assertEqual(owner_role.status_code, 400)
+
+    def test_edit_rules_owner_and_manager(self):
+        waiter = self._add("binu")
+        manager = self._add("mgr", role="manager")
+
+        own = self.client.patch(
+            f"/api/v1/staff/{self.owner.id}/", {"username": "boss"}, format="json", **self.auth
+        )
+        self.assertEqual(own.status_code, 400)
+
+        mgr_token = self._login("mgr").data["data"]["token"]
+        as_mgr = {
+            "HTTP_X_TENANT_SLUG": "staffcafe",
+            "HTTP_AUTHORIZATION": f"Token {mgr_token}",
+        }
+        promote = self.client.patch(
+            f"/api/v1/staff/{waiter}/", {"role": "manager"}, format="json", **as_mgr
+        )
+        self.assertEqual(promote.status_code, 400)
+        other_mgr = self._add("mgr2", role="manager")
+        edit_mgr = self.client.patch(
+            f"/api/v1/staff/{other_mgr}/", {"username": "boss2"}, format="json", **as_mgr
+        )
+        self.assertEqual(edit_mgr.status_code, 400)
+        self_edit = self.client.patch(
+            f"/api/v1/staff/{manager}/", {"username": "boss3"}, format="json", **as_mgr
+        )
+        self.assertEqual(self_edit.status_code, 400)
+        ok = self.client.patch(
+            f"/api/v1/staff/{waiter}/", {"username": "binu.k", "role": "cashier"},
+            format="json", **as_mgr,
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.data["data"]["username"], "binu.k")
+        self.assertEqual(ok.data["data"]["role"], "cashier")
+
+        other_shop = provision_trial_tenant(
+            slug="othercafe", name="Other", owner_email="o@other.test", password="pass12345"
+        )
+        stranger = User.objects.filter(tenant=other_shop).exclude(role="owner").first()
+        cross = self.client.patch(
+            f"/api/v1/staff/{stranger.id}/", {"username": "x1"}, format="json", **self.auth
+        )
+        self.assertEqual(cross.status_code, 404)
+
 
 class OnboardingTests(TestCase):
     def setUp(self):

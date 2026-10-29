@@ -93,6 +93,67 @@ def set_staff_active(
     return user
 
 
+def update_staff_user(
+    *,
+    tenant: Tenant,
+    actor: User,
+    user: User,
+    username: str | None = None,
+    role: str | None = None,
+) -> User:
+    """Rename the sign-in name and/or change the role (staff.md "Edit")."""
+    if actor.tenant_id != tenant.id or user.tenant_id != tenant.id:
+        raise ValueError("Tenant mismatch")
+    if actor.role not in (User.Role.OWNER, User.Role.MANAGER):
+        raise ValueError("Only owner or manager can edit staff")
+    if user.id == actor.id:
+        raise ValueError("Cannot edit your own login here")
+    if user.role == User.Role.OWNER:
+        raise ValueError("Cannot edit the owner via staff API")
+    if user.role == User.Role.MANAGER and actor.role != User.Role.OWNER:
+        raise ValueError("Only owner can edit managers")
+    if username is None and role is None:
+        raise ValueError("Nothing to change")
+
+    fields: list[str] = []
+    if username is not None:
+        login_name = normalize_login_name(username)
+        if login_name != user.login_name:
+            if (
+                User.objects.filter(tenant=tenant, login_name=login_name)
+                .exclude(pk=user.pk)
+                .exists()
+            ):
+                raise ValueError("User with this username already exists")
+            user.login_name = login_name
+            # Django USERNAME_FIELD stays "{slug}__{login_name}".
+            user.username = f"{tenant.slug}__{login_name}"
+            fields += ["login_name", "username"]
+
+    role_changed = False
+    if role is not None and role != user.role:
+        if role == User.Role.OWNER:
+            raise ValueError("Cannot make someone owner via staff API")
+        if role not in MANAGER_OK:
+            raise ValueError("Invalid role")
+        if role == User.Role.MANAGER and actor.role != User.Role.OWNER:
+            raise ValueError("Only owner can make managers")
+        if role == User.Role.KITCHEN and not tenant.has_feature(KITCHEN_SCREEN_MODULE):
+            raise ValueError(KITCHEN_ROLE_NEEDS_KDS)
+        user.role = role
+        fields.append("role")
+        role_changed = True
+
+    if fields:
+        user.save(update_fields=fields)
+    if role_changed:
+        # New screens and rights on next sign-in (staff.md "Edit").
+        from apps.core.authentication import revoke_all_tokens
+
+        revoke_all_tokens(user)
+    return user
+
+
 def set_staff_password(
     *,
     tenant: Tenant,

@@ -39,6 +39,7 @@ export default function StaffPage() {
   const kdsOn = shop.has(APP_MODULE.kds);
   const posOn = shop.has(APP_MODULE.pos);
   const roleOptions = ROLES.filter((r) => r.value !== "kitchen" || kdsOn);
+  const isOwner = session.user?.role === "owner";
   const [rows, setRows] = useState<StaffUser[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -54,6 +55,16 @@ export default function StaffPage() {
     if (resetUser) resetPasswordRef.current?.focus();
   }, [resetUser]);
   const [resetPassword, setResetPassword] = useState("");
+  const [editUser, setEditUser] = useState<StaffUser | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editRole, setEditRole] = useState("waiter");
+  // Edit keeps the person's current role listed even when it can't be picked any more
+  // (kitchen with the Kitchen screen off); only the owner can make someone a manager.
+  const editRoleOptions = ROLES.filter(
+    (r) =>
+      r.value === editUser?.role ||
+      ((r.value !== "kitchen" || kdsOn) && (r.value !== "manager" || isOwner)),
+  );
   const [waitersCanBill, setWaitersCanBill] = useState(true);
   const [settingsBusy, setSettingsBusy] = useState(false);
 
@@ -166,6 +177,53 @@ export default function StaffPage() {
     }
   }
 
+  function openEdit(user: StaffUser) {
+    setResetUser(null);
+    setResetPassword("");
+    setEditUser(user);
+    setEditName(user.username);
+    setEditRole(user.role);
+    setNote(null);
+    setError(null);
+  }
+
+  function closeEdit() {
+    setEditUser(null);
+    setEditName("");
+  }
+
+  async function onEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editUser) return;
+    const body: { username?: string; role?: string } = {};
+    if (editName.trim() !== editUser.username) body.username = editName.trim();
+    if (editRole !== editUser.role) body.role = editRole;
+    if (!body.username && !body.role) {
+      closeEdit();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const saved = await api<StaffUser>(`/staff/${editUser.id}/`, {
+        method: "PATCH",
+        body,
+      });
+      setNote(
+        body.role
+          ? `Saved · ${staffLabel(saved)}. Signed out on all devices: they sign in again to get the new role.`
+          : `Saved · ${staffLabel(saved)} now signs in with this name.`,
+      );
+      closeEdit();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onResetPassword(e: FormEvent) {
     e.preventDefault();
     if (!resetUser) return;
@@ -266,7 +324,9 @@ export default function StaffPage() {
                 return (
                   <article
                     key={u.id}
-                    className={`admin-entity-card${resetUser?.id === u.id ? " is-selected" : ""}`}
+                    className={`admin-entity-card${
+                      resetUser?.id === u.id || editUser?.id === u.id ? " is-selected" : ""
+                    }`}
                     data-status={status}
                     role="listitem"
                   >
@@ -310,13 +370,22 @@ export default function StaffPage() {
                             type="button"
                             className="btn btn-secondary"
                             disabled={busy}
+                            onClick={() => openEdit(u)}
+                            icon="edit"
+                            label={`Edit · ${label}`}
+                          />
+                          <AdminAction
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={busy}
                             onClick={() => {
+                              closeEdit();
                               setResetUser(u);
                               setResetPassword("");
                               setNote(null);
                               setError(null);
                             }}
-                            icon="key"
+                            icon="password"
                             label={`Set password · ${label}`}
                           />
                         </>
@@ -429,6 +498,82 @@ export default function StaffPage() {
                 />
               </div>
             </form>
+      </AdminDrawer>
+
+      <AdminDrawer
+        open={!!editUser}
+        title={editUser ? `Edit · ${staffLabel(editUser)}` : "Edit staff"}
+        onClose={closeEdit}
+      >
+        <form id="admin-edit-staff" onSubmit={onEdit}>
+          {error ? (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          <div className="field">
+            <label htmlFor="edit-username">Sign-in name</label>
+            <input
+              id="edit-username"
+              type="text"
+              value={editName}
+              onChange={(e) => {
+                setEditName(e.target.value);
+                setError(null);
+              }}
+              autoComplete="off"
+              required
+            />
+          </div>
+          {editUser && editName.trim() !== editUser.username ? (
+            <p className="muted" style={{ marginTop: 0 }}>
+              They sign in with the new name from now on. Bills already printed keep the old
+              name.
+            </p>
+          ) : null}
+          <div className="field">
+            <label htmlFor="edit-role">Role</label>
+            <select
+              id="edit-role"
+              value={editRole}
+              onChange={(e) => {
+                setEditRole(e.target.value);
+                setError(null);
+              }}
+            >
+              {editRoleOptions.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {editUser && editRole !== editUser.role ? (
+            <p className="muted" style={{ marginTop: 0 }}>
+              Changing the role signs them out on every device. They sign in again to get the
+              new screens.
+            </p>
+          ) : null}
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <AdminAction
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy}
+              icon="save"
+              label="Save"
+              showLabel
+            />
+            <AdminAction
+              className="btn btn-ghost"
+              type="button"
+              disabled={busy}
+              onClick={closeEdit}
+              icon="close"
+              label="Cancel"
+              showLabel
+            />
+          </div>
+        </form>
       </AdminDrawer>
     </>
   );

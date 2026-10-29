@@ -14,6 +14,7 @@ from apps.core.staff_services import (
     list_staff,
     set_staff_active,
     set_staff_password,
+    update_staff_user,
 )
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
@@ -32,6 +33,11 @@ class StaffActiveSerializer(serializers.Serializer):
 
 class StaffPasswordSerializer(serializers.Serializer):
     password = serializers.CharField(min_length=8, write_only=True)
+
+
+class StaffUpdateSerializer(serializers.Serializer):
+    username = serializers.CharField(required=False)
+    role = serializers.ChoiceField(choices=User.Role.choices, required=False)
 
 
 def _require_tenant(request):
@@ -183,5 +189,50 @@ def staff_password(request, user_id):
     audit_request(
         request, action="staff.password_reset", object_type="User", object_id=user.id,
         payload={"login_name": user.login_name, "role": user.role},
+    )
+    return Response(envelope(data=UserSerializer(user).data, request_id=rid))
+
+
+@api_view(["PATCH"])
+@permission_classes([tenant_permission(read=Cap.STAFF_MANAGE, write=Cap.STAFF_MANAGE)])
+def staff_detail(request, user_id):
+    """Edit sign-in name and/or role — staff.md "Edit"."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+
+    try:
+        target = User.objects.get(pk=user_id, tenant=tenant)
+    except User.DoesNotExist:
+        return Response(
+            error_envelope(code="not_found", message="User not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    ser = StaffUpdateSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    before = {"login_name": target.login_name, "role": target.role}
+    try:
+        user = update_staff_user(
+            tenant=tenant,
+            actor=request.user,
+            user=target,
+            username=ser.validated_data.get("username"),
+            role=ser.validated_data.get("role"),
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="staff_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    audit_request(
+        request, action="staff.update", object_type="User", object_id=user.id,
+        payload={"login_name": user.login_name, "role": user.role},
+        before=before, after={"login_name": user.login_name, "role": user.role},
+        only_if_changed=True,
     )
     return Response(envelope(data=UserSerializer(user).data, request_id=rid))

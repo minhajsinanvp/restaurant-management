@@ -228,6 +228,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "reporting-item-profit": (REPORTS, STOCK),  # Reports › Profit per item follows Stock
     # core.staff — staff management; the list read stays open (POS / bills / audit filters).
     "staff-list": {"write": STAFF},
+    "staff-detail": STAFF,
     "staff-active": STAFF,
     "staff-password": STAFF,
     "staff-devices": STAFF,

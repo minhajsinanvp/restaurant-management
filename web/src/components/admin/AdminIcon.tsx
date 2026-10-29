@@ -34,7 +34,6 @@ const paths = {
   calendar: "M3 5h18v16H3Z M7 3v4 M17 3v4 M3 10h18 M7 14h3 M14 14h3",
   transfer: "M3 7h18 m-4-4 4 4-4 4 M21 17H3 m4-4-4 4 4 4",
   receive: "M12 3v11 m-4-4 4 4 4-4 M5 10H3v11h18V10h-2 M3 16h5l2 2h4l2-2h5",
-  key: "M14 5a5 5 0 1 1-2 8l-8 8H1v-3l3-3h3l3-3a5 5 0 0 1 4-7Z M17 7h.01",
   copy: "M8 8h11v13H8z M5 16H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v1",
   warning: "m12 3 10 18H2Z M12 9v5 M12 17h.01",
   back: "M19 12H5 m6-6-6 6 6 6",
@@ -77,6 +76,13 @@ const paths = {
     "M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2",
     "M8.65 22c.21-.66.45-1.32.57-2",
     "M9 6.8a6 6 0 0 1 9 5.2v2",
+  ],
+  /** Password box with ** — set a staff password */
+  password: [
+    "M4 7h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
+    "M7 10.5v3 M5.7 11.25l2.6 1.5 M5.7 12.75l2.6-1.5",
+    "M12 10.5v3 M10.7 11.25l2.6 1.5 M10.7 12.75l2.6-1.5",
+    "M16.5 13.5h2",
   ],
   /** Lock + refresh arc — reset password */
   resetPassword: [
