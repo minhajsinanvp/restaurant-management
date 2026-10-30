@@ -583,8 +583,9 @@ def _tax_row(d: Doc, tax: str, rate: Any, taxable: Any, amount: Any) -> None:
 def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = True,
                 heading_rule: bool = False, upper: bool = False, whole: bool = False) -> None:
     """Agent 1.2.3 (receipt.md § Bill looks): every bill has the heading row and the quantity
-    on the item's own row. 80 mm: ``Item | Qty | Rate | Amount``; 58 mm: ``Item | Qty |
-    Amount`` (no Rate, so names keep ~20 letters), the columns fit the widest value.
+    on the item's own row. ``Item | Qty | Rate | Amount`` on both papers (58 mm had no Rate
+    before 1.2.5): 80 mm fixed columns; 58 mm columns fit the widest value and the name gets
+    the rest (about 13 letters; a longer name goes on to the next line).
 
     ``compact`` (receipt.md § Compact bill): no rule under the heading. ``sac`` False drops SAC
     codes (a B2C compact bill: not needed below Rs. 5 crore turnover). Khamang style:
@@ -602,25 +603,27 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
     rows = []
     for ln in lines:
         name = _txt(ln.get("name")) or "Item"
+        rate = ln.get("unit_price")
         amount = fmt(ln.get("amount") if "amount" in ln else ln.get("line_total"))
-        rows.append((ln, name.upper() if upper else name, _qty(ln.get("quantity")), amount))
+        rows.append((ln, name.upper() if upper else name, _qty(ln.get("quantity")),
+                     fmt(rate) if rate is not None else "", amount))
     if wide:
         d.columns([("Item", 22, "l"), ("Qty", 5, "r"), ("Rate", 10, "r"), ("Amount", 11, "r")],
                   bold=True)
     else:
-        # Right-aligned Qty / Amount wider than their widest value: at least one space before
-        # the qty and two before the amount ("1  310.00", never read as 1310.00), and the
-        # name fills the rest of the row.
+        # Right-aligned Qty / Rate / Amount just wider than their widest value: one space before
+        # the qty, two before the rate ("1  310.00", never read as 1310.00), one before the
+        # amount; the name fills the rest of the row (1.2.5: Rate on 58 mm too).
         qty_w = max([len("Qty")] + [len(r[2]) for r in rows]) + 1
-        amt_w = max([len("Amount")] + [len(r[3]) for r in rows]) + 2
-        name_w = d.cols - qty_w - amt_w
-        d.columns([("Item", name_w, "l"), ("Qty", qty_w, "r"), ("Amount", amt_w, "r")],
-                  bold=True)
+        rate_w = max([len("Rate")] + [len(r[3]) for r in rows]) + 2
+        amt_w = max([len("Amount")] + [len(r[4]) for r in rows]) + 1
+        name_w = d.cols - qty_w - rate_w - amt_w
+        d.columns([("Item", name_w, "l"), ("Qty", qty_w, "r"), ("Rate", rate_w, "r"),
+                   ("Amount", amt_w, "r")], bold=True)
     if heading_rule or not compact:
         d.rule()
 
-    for ln, name, qty, amount in rows:
-        rate = ln.get("unit_price")
+    for ln, name, qty, rate, amount in rows:
         extras = []
         code = _txt(ln.get("hsn_sac_code")) if sac else ""
         if code and not uniform_sac:
@@ -631,11 +634,13 @@ def _item_lines(d: Doc, lines: list[dict], compact: bool = False, sac: bool = Tr
 
         if wide:
             parts = _wrap(name, 21) or [name]
-            d.columns([(parts[0], 22, "l"), (qty, 5, "r"),
-                       (fmt(rate) if rate is not None else "", 10, "r"), (amount, 11, "r")])
+            d.columns([(parts[0], 22, "l"), (qty, 5, "r"), (rate, 10, "r"), (amount, 11, "r")])
         else:
             parts = _wrap(name, name_w) or [name]
-            d.columns([(parts[0], name_w, "l"), (qty, qty_w, "r"), (amount, amt_w, "r")])
+            # The rest of a long name has its own line(s): use the paper's width, not the column.
+            parts = parts[:1] + _wrap(" ".join(parts[1:]), d.cols - 2)
+            d.columns([(parts[0], name_w, "l"), (qty, qty_w, "r"), (rate, rate_w, "r"),
+                       (amount, amt_w, "r")])
         for rest in parts[1:]:
             d.line("  " + rest)
         _modifier_lines(d, ln, prices=True)  # already inside the rate (never re-added)

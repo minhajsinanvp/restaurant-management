@@ -114,6 +114,21 @@ describe("TicketReceipt", () => {
     expect(c.querySelector(".row-actions")).toBeNull();
   });
 
+  it("Item / Qty / Rate / Amount heading like the printed bill; each row shows its rate", () => {
+    mounted = render({ lines: [line("a", { quantity: "2", unit_price: "1240.50", status: "preparing" })] });
+    const c = mounted.container;
+    const head = c.querySelector(".qr-head");
+    expect(head?.getAttribute("aria-hidden")).toBe("true");
+    expect([...(head?.children ?? [])].map((s) => s.textContent)).toEqual(["Item", "Qty", "Rate", "Amount"]);
+    const row = c.querySelector("li.tb-line");
+    expect(row?.querySelector(".qr-line__qty")?.textContent).toBe("×2");
+    expect(row?.querySelector(".qr-line__rate")?.textContent).toBe("at 1,240.50"); // "at " for screen readers
+    expect(row?.querySelector(".qr-line__amt")?.textContent).toBe("₹2481.00");
+    mounted.unmount();
+    mounted = render({ lines: [] });
+    expect(mounted.container.querySelector(".qr-head")).toBeNull();
+  });
+
   it("a tap opens the row's controls; the open row shows them", () => {
     const onExpand = vi.fn();
     mounted = render({ onExpand });

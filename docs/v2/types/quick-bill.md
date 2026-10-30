@@ -197,6 +197,18 @@ The cart is drawn as the slip: shop name, date and time, rows (name, options / n
 amount), packing, GST, **TOTAL**. No paper switch here: the printer's paper (58 / 80 mm) is set by
 support / superadmin on the print app, so the preview just fills the panel.
 
+**Bill panel columns** (2026-10-31, user: "the app shows Item / Qty / Rate / Amount, show that in
+the POS bill too"). The table bill panel (`TicketReceipt`) puts its rows under a sticky **Item ·
+Qty · Rate · Amount** heading, the printed bill's columns (`receipt.md` § Bill looks). Rate = one
+unit with its add-ons (`unit_price`), a plain number (`40.00`, no ₹ sign, like the paper); Amount
+keeps ₹. Fixed column widths (`--qr-cols` from `--qr-qty-w`, `--qr-rate-w`, `--qr-amt-w` on
+`.qr-slip`) so the heading and every row line up. **Counter** (`QuickReceipt`, also the ticket's
+Edit items slip): its − qty + (~90 px) left a name ~65 px beside a Rate column at a 400 px panel
+(4 lines for "Al Faham Mandi (Full)"), so (user's pick) it has an **Item · Qty · Amount** heading
+(`.qr-slip--no-rate`) and every row's rate is a small grey **@ 220.00** line under its name (qty 1
+too; was "@ ₹40.00" only when qty > 1). **Edit items** keeps its own rows (− qty + and a bin, no
+heading); its new rows show the "@" line too.
+
 **Slim panel** (2026-10-24, option B of `docs/v2/design/quick-bill-taller-bill.html`: a long bill
 showed 2 items and hid the total). One header row: **Bill · N items** · a small **Eat here |
 Takeaway** switch (F2) · **Clear**. The shop name is one line, rows use the plain font, and the
@@ -1102,7 +1114,8 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
   bill, so they stay one tap away rather than switchable off).
 - The slip (Quick bill's look, `TicketReceipt`): shop name, "TABLE T4 · EAT HERE / PARCEL ·
   ORD-0091", one row per line — name, options, kitchen note, item discount, kitchen status
-  (**New · not sent** in chili, In kitchen, Ready, Served, Void), seat, On bill — × qty and amount.
+  (**New · not sent** in chili, In kitchen, Ready, Served, Void), seat, On bill — × qty, rate and
+  amount under an Item · Qty · Rate · Amount heading (2026-10-31, § Bill panel columns).
   A tap on a row opens its controls under it (− qty +, kitchen note, discount / complimentary,
   void: the ticket's own rules and sheets). Totals before a bill: `GET /orders/<id>/bill-preview/`
   (Subtotal, item discounts, complimentary, service, packing, GST / GST (included), round off,

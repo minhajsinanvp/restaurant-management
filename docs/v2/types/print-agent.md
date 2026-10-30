@@ -205,10 +205,11 @@ no default footer). Fixtures `bill_compact_prebill` / `bill_compact` (quick bill
 
 `receipt.md` § Bill looks, both looks (Classic and Khamang style):
 
-- **Heading row on every bill:** 80 mm `Item | Qty | Rate | Amount` (Khamang said
-  "Particulars"); 58 mm `Item | Qty | Amount` (no Rate, so the name keeps ~20 letters; the
-  columns fit the widest value, with two spaces before the amount: `1  310.00`, never read as
-  1310.00). The
+- **Heading row on every bill:** `Item | Qty | Rate | Amount` (Khamang said "Particulars").
+  80 mm fixed 22/5/10/11 columns. 58 mm (**1.2.5**, 2026-10-31; was `Item | Qty | Amount`, no
+  Rate): the columns fit the widest value, two spaces before the rate (`1  310.00`, never read as
+  1310.00), one before the amount; the name gets the rest (about 13 letters) and the rest of a
+  longer name prints on its own line(s) at the paper's width (`  mandhi (Quarter)`). The
   quantity sits on the item's own row; the old `2 x 160.00` second line is gone.
 - **Total label `BILL AMOUNT`** in both looks (Classic said GRAND TOTAL), still double size. On
   58 mm the label prints double size on its own line too, the amount double size under it.

@@ -244,6 +244,58 @@ describe("billPicture (a bill picked from Unpaid bills, drawn on Counter's panel
   });
 });
 
+describe("QuickReceipt (Counter): Item / Qty / Amount, the rate as a grey line under the name", () => {
+  const props = {
+    shopName: "Demo Cafe",
+    meta: ["Token 6", "Eat here", "6:01 pm"] as [string, string, string],
+    totals: { packing: "0.00", tax: "5.00", round_off: "0.00" },
+    totalText: "₹105.00",
+    taxLabel: "GST",
+    showTax: true,
+    money,
+  };
+  const texts = (sel: string) => [...(mounted?.container.querySelectorAll(sel) ?? [])].map((el) => el.textContent);
+
+  it("no Rate column (− qty + leave no room): '@ rate' under every name, qty 1 too", () => {
+    mounted = mount(QuickReceipt, {
+      ...props,
+      lines: [{ ...cartLine, qty: 2 }, { ...cartLine, key: "c2", name: "Puffs", unit_price: "1240.50" }],
+      fixedLines: [{ ...cartLine, key: "f1", name: "Lime soda", unit_price: "40.00" }],
+      onQty: vi.fn(),
+    });
+    expect(texts(".qr-head span")).toEqual(["Item", "Qty", "Amount"]);
+    expect(mounted.container.querySelector(".qr-line__rate")).toBeNull();
+    expect(texts(".qr-line__at")).toEqual(["@ 40.00", "@ 50.00", "@ 1,240.50"]);
+    const slip = mounted.container.querySelector(".qr-slip");
+    expect(slip?.classList.contains("qr-slip--no-rate")).toBe(true);
+    expect(slip?.classList.contains("has-steps")).toBe(true);
+  });
+
+  it("a printed bill (no − qty +): same heading and '@ rate' lines", () => {
+    mounted = mount(QuickReceipt, { ...props, lines: [{ ...cartLine, qty: 3 }], printed: true });
+    expect(texts(".qr-head span")).toEqual(["Item", "Qty", "Amount"]);
+    expect(texts(".qr-line__at")).toEqual(["@ 50.00"]);
+    expect(mounted.container.querySelector(".qr-slip")?.classList.contains("has-steps")).toBe(false);
+  });
+
+  it("Edit items: no heading; new rows still show '@ rate'", () => {
+    mounted = mount(QuickReceipt, {
+      ...props,
+      lines: [{ ...cartLine, key: "n1", qty: 2 }],
+      fixedLines: [cartLine],
+      fixedEdit: { kept: {}, onStep: vi.fn(), onAll: vi.fn() },
+      onQty: vi.fn(),
+    });
+    expect(mounted.container.querySelector(".qr-head")).toBeNull();
+    expect(texts(".qr-lines--new .qr-line__at")).toEqual(["@ 50.00"]);
+  });
+
+  it("no rows: no heading", () => {
+    mounted = mount(QuickReceipt, { ...props, lines: [], emptyText: "Tap an item" });
+    expect(mounted.container.querySelector(".qr-head")).toBeNull();
+  });
+});
+
 describe("QuickReceipt: a part-paid bill", () => {
   it("shows Paid and Due under the Total", () => {
     mounted = mount(QuickReceipt, {

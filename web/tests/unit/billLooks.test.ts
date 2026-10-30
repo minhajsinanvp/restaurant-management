@@ -197,7 +197,7 @@ describe("Classic look", () => {
     expect(itemCells()[2]).toEqual(["Lime Juice", "2", "40.00", "80.00"]);
   });
 
-  it("58 mm: Item | Qty | Amount, the quantity on the item's row, no Rate", () => {
+  it("58 mm: Item | Qty | Rate | Amount too (2026-10-31), the quantity on the item's row", () => {
     const article = view(
       receipt({
         lines: [
@@ -208,15 +208,15 @@ describe("Classic look", () => {
       "58",
     );
     expect(article.classList.contains("rcpt-58")).toBe(true);
-    expect(rows(".rcpt-lines thead th")).toEqual(["Item", "Qty", "Amount"]);
+    expect(rows(".rcpt-lines thead th")).toEqual(["Item", "Qty", "Rate", "Amount"]);
     expect(itemCells()).toEqual([
-      ["Mandi Rice (Q)", "1", "180.00"],
-      ["Lime Juice", "2", "80.00"],
+      ["Mandi Rice (Q)", "1", "180.00", "180.00"],
+      ["Lime Juice", "2", "40.00", "80.00"],
     ]);
     expect(text(article)).not.toContain("2 x 40");
-    // The item adjustment spans Item + Qty, its amount under Amount.
+    // The item adjustment spans Item + Qty + Rate, its amount under Amount.
     const adj = document.querySelector<HTMLTableCellElement>(".rcpt-adj td");
-    expect(adj?.colSpan).toBe(2);
+    expect(adj?.colSpan).toBe(3);
     expect(rows(".rcpt-adj")).toEqual(["Discount−10.00"]);
     // BILL AMOUNT label and amount each on their own line.
     expect(rows(".rcpt-grand > span")).toEqual(["BILL AMOUNT", "₹557.00"]);
@@ -474,22 +474,22 @@ describe("Khamang style", () => {
     expect(text(document.querySelector(".rcpt-upi"))).toContain("UPI: demo@okaxis");
   });
 
-  it("58 mm: Item | Qty | Amount, the quantity on the item's row, no 2 x 40 row", () => {
+  it("58 mm: Item | Qty | Rate | Amount too (2026-10-31), no 2 x 40 row", () => {
     const article = view(khamang(), "58");
     expect(article.classList.contains("rcpt-58")).toBe(true);
-    expect(rows(".rcpt-k-lines thead th")).toEqual(["Item", "Qty", "Amount"]);
+    expect(rows(".rcpt-k-lines thead th")).toEqual(["Item", "Qty", "Rate", "Amount"]);
     expect(itemCells()).toEqual([
-      ["MANDI RICE (QUARTER)", "1", "180"],
-      ["CHICKEN BIRYANI (FULL)", "1", "220"],
-      ["LIME JUICE", "2", "80"],
-      ["TENDER COCONUT (ONE)", "1", "50"],
+      ["MANDI RICE (QUARTER)", "1", "180", "180"],
+      ["CHICKEN BIRYANI (FULL)", "1", "220", "220"],
+      ["LIME JUICE", "2", "40", "80"],
+      ["TENDER COCONUT (ONE)", "1", "50", "50"],
     ]);
     expect(text(article)).not.toContain("2 x 40");
     expect(text(document.querySelector(".rcpt-k-amount"))).toBe("BILL AMOUNT557.00");
     expect(rows(".rcpt-k-amount > span")).toEqual(["BILL AMOUNT", "557.00"]);
-    // An item adjustment spans Item + Qty.
+    // An item adjustment spans Item + Qty + Rate.
     view(khamang({ lines: [line("Lime Juice", "2", "40.00", "80.00", LIME_58_DISCOUNT)] }), "58");
-    expect(document.querySelector<HTMLTableCellElement>(".rcpt-adj td")?.colSpan).toBe(2);
+    expect(document.querySelector<HTMLTableCellElement>(".rcpt-adj td")?.colSpan).toBe(3);
     expect(rows(".rcpt-adj")).toEqual(["Discount−10.00"]);
   });
 

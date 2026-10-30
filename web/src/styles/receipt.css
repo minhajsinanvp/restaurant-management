@@ -394,8 +394,8 @@
   flex: 0 0 100%;
 }
 
-/* Strong double rule above the items, bold Item / Qty / Rate / Amount heads (58 mm: Item / Qty /
-   Amount). */
+/* Strong double rule above the items, bold Item / Qty / Rate / Amount heads (58 mm too since
+   2026-10-31). */
 .rcpt-k-lines thead th {
   border-top: 3px double #000;
   padding-top: 1mm;

@@ -149,10 +149,14 @@ Asked from a photo of a Kolhapur restaurant bill ("Khamang"). Mockup:
 - `waiter_name` (when not "") prints with the bill details: Classic `Waiter: Raju`, Khamang a
   `WAITER    Raju` row.
 - Item names use the size short name (below).
-- Item table (agent 1.2.3, 2026-10-30): bold heading on every bill, 80 mm `Item  Qty  Rate  Amount`
-  (22/5/10/11 columns), 58 mm `Item  Qty  Amount` (no Rate; Qty and Amount sized to the widest
-  value, two spaces before the amount). The quantity is on the item's own row (the old `2 x 40`
-  row under the item is gone).
+- Item table (agent 1.2.3, 2026-10-30): bold heading on every bill, `Item  Qty  Rate  Amount`.
+  80 mm: 22/5/10/11 columns. 58 mm (agent 1.2.5, 2026-10-31, user's choice: same columns as the
+  phone app; was `Item  Qty  Amount` with no Rate): Qty, Rate and Amount sized to the widest value
+  (one space before the qty, two before the rate, one before the amount), the name gets the rest
+  (about 13 letters) and the rest of a longer name goes on the next line(s), indented 2, at the
+  paper's width: `Chicken         3  160.00 480.00` / `  mandhi (Quarter)`. Agents before 1.2.5 keep
+  printing 58 mm bills without Rate. The quantity is on the item's own row (the old `2 x 40` row
+  under the item is gone).
 - The total is labelled `BILL AMOUNT` in both looks (Classic said `GRAND TOTAL` before 2026-10-30).
 - About 1.3 cm of paper before the cut: the print agent (≥ 1.2.1) feeds 3 lines before every cut (bills,
   KOT, KOT move, credit note, Z / X report; was 2), plus the printer's own "Extra paper before the

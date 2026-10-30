@@ -4,6 +4,38 @@ import type { MouseEvent } from "react";
 
 import { moneyUnits, multiplyMoney } from "@/lib/money";
 import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
+import { formatAmount } from "@/lib/receipt";
+
+/**
+ * "Item  Qty  Rate  Amount" over the slip's rows: the printed bill's columns (quick-bill.md
+ * § Bill panel columns). Sticky at the top of the rows, so it stays when they scroll. `rate`
+ * false: "Item  Qty  Amount" (Counter, where the rate is a line under the name).
+ */
+export function SlipHead({ rate = true }: { rate?: boolean }) {
+  return (
+    <div className="qr-head" aria-hidden="true">
+      <span>Item</span>
+      <span>Qty</span>
+      {rate ? <span>Rate</span> : null}
+      <span>Amount</span>
+    </div>
+  );
+}
+
+/** A row's rate (one unit, add-ons included) as a plain number, like the printed bill. */
+export function SlipRate({ value }: { value: string | number }) {
+  return (
+    <span className="qr-line__rate">
+      <span className="sr-only">at </span>
+      {formatAmount(value)}
+    </span>
+  );
+}
+
+/** Counter: the rate as a small grey "@ 220.00" line under the item's name. */
+function RateLine({ value }: { value: string | number }) {
+  return <span className="qr-line__sub qr-line__at">@ {formatAmount(value)}</span>;
+}
 
 /**
  * Quick bill panel drawn as the slip (quick-bill.md "Bill panel = receipt preview"): shop
@@ -13,7 +45,9 @@ import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
  * amber NOT PRINTED when it failed). No band above the bill: a printed bill carries its own
  * **Edit items** button and a tap anywhere on it opens Edit items (`onOpen`); in Edit items the
  * slip's top line says "Editing" with Cancel (`editHead`), the bill's own rows get − qty + and a
- * bin (`fixedEdit`), new rows follow under "+ New items".
+ * bin (`fixedEdit`), new rows follow under "+ New items". Rows sit under an Item / Qty / Amount
+ * heading and each row's rate is a grey "@ 220.00" line under its name: − qty + leaves no room for
+ * a Rate column (quick-bill.md § Bill panel columns). Edit items keeps its own rows (no heading).
  */
 export function QuickReceipt({
   shopName,
@@ -87,7 +121,7 @@ export function QuickReceipt({
       className={`qr-paper${printed ? " is-printed" : ""}${onOpen ? " is-openable" : ""}`}
       onClick={open ? (e: MouseEvent) => openFromPaper(e, open) : undefined}
     >
-      <div className="qr-slip">
+      <div className={`qr-slip qr-slip--no-rate${onQty ? " has-steps" : ""}`}>
         {editHead ? (
           <div className="qr-edit-head">
             <span className="qr-edit-head__title">
@@ -117,6 +151,7 @@ export function QuickReceipt({
         <div className="qr-rule" />
         {/* Only the rows scroll (desktop); the totals below stay in view. */}
         <div className="qr-slip__rows">
+          {!fixedEdit && (lines.length || fixedLines.length) ? <SlipHead rate={false} /> : null}
           {fixedLines.length && fixedEdit ? (
             <ul className="qr-lines qr-lines--bill" aria-label="On the bill">
               {fixedLines.map((line) => {
@@ -182,6 +217,7 @@ export function QuickReceipt({
                     {line.modifier_names.length ? (
                       <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
                     ) : null}
+                    <RateLine value={line.unit_price} />
                   </div>
                   <span className="qr-line__qty">×{line.qty}</span>
                   <span className="qr-line__amt">{money(multiplyMoney(line.unit_price, line.qty))}</span>
@@ -202,7 +238,7 @@ export function QuickReceipt({
                       <span className="qr-line__sub">+ {line.modifier_names.join(" + ")}</span>
                     ) : null}
                     {line.kitchen_note ? <span className="qr-line__sub">“{line.kitchen_note}”</span> : null}
-                    {line.qty > 1 ? <span className="qr-line__sub">@ {money(line.unit_price)}</span> : null}
+                    <RateLine value={line.unit_price} />
                   </div>
                   {onQty ? (
                     <div className="qr-step" role="group" aria-label={`${line.name} quantity`}>

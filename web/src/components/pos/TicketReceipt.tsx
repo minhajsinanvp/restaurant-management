@@ -2,7 +2,7 @@
 
 import type { MouseEvent, ReactNode } from "react";
 
-import { OpenButton, openFromPaper } from "@/components/pos/QuickReceipt";
+import { OpenButton, openFromPaper, SlipHead, SlipRate } from "@/components/pos/QuickReceipt";
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { lineKitchenNote } from "@/lib/pos/kitchenNotes";
 import { lineDiscountLabel, lineDiscountOf, lineGross, lineNet } from "@/lib/pos/lineDiscounts";
@@ -28,7 +28,8 @@ export function lineStatusText(line: Pick<Line, "status" | "void_reason">, showS
 /**
  * The table bill drawn as Quick bill's slip (quick-bill.md § Table bill panel): shop name, the
  * table / order type / time row, then one row per line — name, options, kitchen note, item
- * discount, kitchen status ("New · not sent" in chili) — × qty and amount. A tap on a row opens
+ * discount, kitchen status ("New · not sent" in chili) — × qty, rate and amount under an Item /
+ * Qty / Rate / Amount heading like the printed bill. A tap on a row opens
  * its controls (`renderActions`: − qty +, note, discount, void) under it; another tap closes
  * them. In select mode (Bill some items) the billable rows get a tick box. `totals` sits under
  * the rows and stays in view while the rows scroll. A printed bill (`billOpen`) looks like
@@ -99,6 +100,7 @@ export function TicketReceipt({
         </div>
         <div className="qr-rule" />
         <div className="qr-slip__rows">
+          {lines.length ? <SlipHead /> : null}
           {lines.length === 0 ? (
             <p className="qr-empty">{emptyText}</p>
           ) : (
@@ -156,6 +158,7 @@ export function TicketReceipt({
                         {sub ? <span className="qr-line__sub tb-line__status">{sub}</span> : null}
                       </span>
                       <span className="qr-line__qty">×{Number.isInteger(qty) ? qty : qty.toFixed(3).replace(/0+$/, "")}</span>
+                      <SlipRate value={line.unit_price} />
                       <span className="qr-line__amt">
                         {adjusted ? (
                           <>

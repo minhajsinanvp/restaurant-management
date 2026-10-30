@@ -253,8 +253,6 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
   // receipt.md § Compact bill (every bill): only the lines the law needs.
   const compact = r.layout === "compact";
   const f = billFacts(r, compact);
-  // 58 mm: Item | Qty | Amount (no Rate column); 80 mm adds Rate.
-  const narrow = paper === "58";
   const token = shownToken(r);
   const waiter = receiptWaiter(r);
   const showRc = !f.isBos && !compact;
@@ -332,7 +330,7 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
           <tr>
             <th scope="col">Item</th>
             <th scope="col">Qty</th>
-            {narrow ? null : <th scope="col">Rate</th>}
+            <th scope="col">Rate</th>
             <th scope="col">Amount</th>
           </tr>
         </thead>
@@ -348,13 +346,13 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
                     {!compact || sub ? <div className="rcpt-sub">{sub}</div> : null}
                   </td>
                   <td>{qty(ln.quantity)}</td>
-                  {narrow ? null : <td>{formatAmount(ln.unit_price)}</td>}
+                  <td>{formatAmount(ln.unit_price)}</td>
                   <td>{formatAmount(ln.amount)}</td>
                 </tr>
                 {/* Item adjustment under the line, e.g. "Complimentary (Staff meal)  −250.00". */}
                 {ln.discount ? (
                   <tr className="rcpt-adj">
-                    <td colSpan={narrow ? 2 : 3}>{receiptDiscountLabel(ln.discount)}</td>
+                    <td colSpan={3}>{receiptDiscountLabel(ln.discount)}</td>
                     <td>−{formatAmount(ln.discount.amount)}</td>
                   </tr>
                 ) : null}
@@ -484,7 +482,6 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
   const money: Fmt = (v) => formatCurrency(v, r.currency_code || "INR");
   const plain: Fmt = (v) => formatAmount(v);
   const f = billFacts(r, true); // always the § Compact bill set of lines
-  const narrow = paper === "58";
   const token = shownToken(r);
   // "180" on every item row only when every item row is whole; else all keep paise.
   const whole = itemRowsWhole(r.lines);
@@ -555,7 +552,7 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
           <tr>
             <th scope="col">Item</th>
             <th scope="col">Qty</th>
-            {narrow ? null : <th scope="col">Rate</th>}
+            <th scope="col">Rate</th>
             <th scope="col">Amount</th>
           </tr>
         </thead>
@@ -570,14 +567,13 @@ function KhamangBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
                     <ModifierRows line={ln} price={item} />
                     {sub ? <div className="rcpt-sub">{sub}</div> : null}
                   </td>
-                  {/* 58 mm: Item | Qty | Amount, the quantity on the item's own row (no Rate). */}
                   <td>{qty(ln.quantity)}</td>
-                  {narrow ? null : <td>{item(ln.unit_price)}</td>}
+                  <td>{item(ln.unit_price)}</td>
                   <td>{item(ln.amount)}</td>
                 </tr>
                 {ln.discount ? (
                   <tr className="rcpt-adj">
-                    <td colSpan={narrow ? 2 : 3}>{receiptDiscountLabel(ln.discount)}</td>
+                    <td colSpan={3}>{receiptDiscountLabel(ln.discount)}</td>
                     <td>−{plain(ln.discount.amount)}</td>
                   </tr>
                 ) : null}
