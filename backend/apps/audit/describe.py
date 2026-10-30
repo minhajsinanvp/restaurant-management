@@ -195,6 +195,7 @@ FIELD_WORDS: dict[str, str] = {
     "bill_brand_line": "MeelMate line on bills",
     "bill_upi_qr": "UPI QR on bills",
     "bill_waiter_name": "waiter name on bills",
+    "pos_top_sellers": "top sellers on POS",
     "print_bill_on_close": "print bill on close",
     "print_kot_on_send": "print KOT on send",
     "receipt_paper_mm": "bill paper (mm)",
@@ -241,7 +242,7 @@ QTY_FIELDS = frozenset({"qty_on_hand"})
 BOOL_FIELDS = frozenset({
     "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled",
     "manager_pin_required", "bill_brand_line", "bill_upi_qr", "bill_waiter_name",
-    "print_bill_on_close", "print_kot_on_send", "split_halves",
+    "pos_top_sellers", "print_bill_on_close", "print_kot_on_send", "split_halves",
 })
 VALUE_WORDS = {
     "classic": "Classic",

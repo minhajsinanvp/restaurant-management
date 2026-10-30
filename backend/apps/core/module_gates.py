@@ -358,6 +358,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-tenant-bill-printing": "ops",
     "ops-tenant-manager-pin": "ops",
     "ops-tenant-bill-look": "ops",
+    "ops-tenant-pos-screen": "ops",
     "ops-tenant-cook-times": "ops",
     "ops-tenant-cook-times-sheet": "ops",
     "ops-tenant-cook-time-item": "ops",

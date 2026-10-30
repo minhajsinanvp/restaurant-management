@@ -423,6 +423,18 @@ class TopSellersTests(TestCase):
         self.assertEqual(len(mine.data["data"]), 1)
         self.assertEqual(mine.data["data"][0]["quantity"], "50.000")
 
+    def test_switched_off_by_superadmin_is_empty(self):
+        """Tenant.pos_top_sellers off → [] (no ★ chip, screens open on All); other shops keep theirs."""
+        self.assertTrue(self.tenant.pos_top_sellers)  # default on
+        type(self.tenant).objects.filter(pk=self.tenant.pk).update(pos_top_sellers=False)
+        self.assertEqual(self._rows(self._get()), [])
+        self.assertEqual(self._rows(self._get("?days=90", HTTP_X_BRANCH_ID=str(self.main.id))), [])
+        self.assertEqual(self._get("?days=0").status_code, 400)  # still validated
+        other = self.client.get("/api/v1/catalog/items/top/", **_auth(self.other_owner, "topcafe2"))
+        self.assertEqual(len(other.data["data"]), 1)
+        type(self.tenant).objects.filter(pk=self.tenant.pk).update(pos_top_sellers=True)
+        self.assertEqual(len(self._rows(self._get())), 3)
+
 
 class DemoMenuClearReleasesCodesTests(TestCase):
     def test_clearing_the_demo_menu_releases_its_codes(self):

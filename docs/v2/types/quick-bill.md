@@ -325,6 +325,22 @@ deleted items left out. A fixed number of queries.
 - `quantity` is the summed line quantity as a string with 3 places ("7.000"). Ties keep the
   menu order (`sort_order`, name).
 - One query (`billing.selectors.top_sold_menu_items`) whatever the item count.
+- **Shop switch** `Tenant.pos_top_sellers` (default **on**, superadmin only, 2026-10-30; asked:
+  the client's cashiers had to tap All or search for every item outside the list). Off → this
+  endpoint answers `200 []` (no sales query), so every screen and app has fewer than 4 top sellers: no
+  ★ Top sellers chip, Counter and the ticket open on **All**, search keeps menu order. A screen
+  already open picks it up on its next list load (page open, or after `TOP_FRESH_MS` = 5 min).
+
+```
+GET | PATCH /api/v1/ops/tenants/<id>/pos-screen/        perms: IsPlatformSuperuser
+  PATCH body: { pos_top_sellers: bool }
+  → 200 { pos_top_sellers }
+  errors: 400 validation_error (details.pos_top_sellers: not a JSON boolean, or not in the
+          body) · 404 not_found · 400 forbidden (platform shop)
+```
+Audited `tenant.settings.update` on the shop (`{ before, after, changed }`, actor = the
+superadmin; a save that changes nothing writes no row). The shop doesn't see or change it. UI:
+Superadmin → shop → **POS screen** tab → **Top sellers on POS** (Show / Hide) and **Save**.
 
 ## Printing when a bill is paid (2026-10-24)
 

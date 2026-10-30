@@ -102,6 +102,9 @@ class Tenant(models.Model):
     # Scan to pay UPI QR on bills printed before payment (superadmin, default off since
     # 2026-10-29: "no need now").
     bill_upi_qr = models.BooleanField(default=False, db_default=False)
+    # ★ Top sellers chip on the POS (quick-bill.md § Short codes and top sellers; superadmin,
+    # default on, 2026-10-30): off → GET /catalog/items/top/ is empty, screens open on All.
+    pos_top_sellers = models.BooleanField(default=True, db_default=True)
     print_kot_on_send = models.BooleanField(default=True)
     # Manager PIN (manager-approval.md § Shop setting; superadmin only since 2026-10-30): off =
     # no action asks for a PIN, on = every protected action asks a non-manager.

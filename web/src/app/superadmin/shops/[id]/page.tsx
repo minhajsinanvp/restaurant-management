@@ -8,6 +8,7 @@ import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
 import { OpsCookTimes } from "@/components/admin/OpsCookTimes";
 import { OpsManagerPin } from "@/components/admin/OpsManagerPin";
+import { OpsPosScreen } from "@/components/admin/OpsPosScreen";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopReset } from "@/components/admin/OpsShopReset";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
@@ -95,7 +96,7 @@ function CredRow({
   );
 }
 
-type ShopViewTab = "details" | "modules" | "printers" | "cook-times" | "manager-pin";
+type ShopViewTab = "details" | "modules" | "printers" | "cook-times" | "manager-pin" | "pos-screen";
 
 /** Save summary of the Modules tab: the draft, its trial days and the server preview. */
 type ModuleSave = {
@@ -117,7 +118,14 @@ type FeaturesSaved = {
   describe?: OpsShop["describe"];
 };
 
-const SHOP_VIEW_TABS: readonly ShopViewTab[] = ["details", "modules", "printers", "cook-times", "manager-pin"];
+const SHOP_VIEW_TABS: readonly ShopViewTab[] = [
+  "details",
+  "modules",
+  "printers",
+  "cook-times",
+  "manager-pin",
+  "pos-screen",
+];
 
 export default function OpsShopDetailPage() {
   const params = useParams<{ id: string }>();
@@ -763,6 +771,7 @@ export default function OpsShopDetailPage() {
           { id: "printers", label: "Printers" },
           { id: "cook-times", label: "Cook times" },
           { id: "manager-pin", label: "Manager PIN" },
+          { id: "pos-screen", label: "POS screen" },
         ]}
       />
 
@@ -1020,6 +1029,8 @@ export default function OpsShopDetailPage() {
         <OpsCookTimes shopId={shop.id} />
       ) : viewTab === "manager-pin" ? (
         <OpsManagerPin shopId={shop.id} />
+      ) : viewTab === "pos-screen" ? (
+        <OpsPosScreen shopId={shop.id} />
       ) : (
         <section className="panel">
           <div className="admin-panel-head">

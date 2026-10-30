@@ -32,6 +32,7 @@ meelmate.ops.user
 - `GET|POST /api/v1/ops/tenants/<id>/reset/` — trial shop only: delete all test bills, orders and other activity, restart bill numbers at 1, keep menu and settings (§ Reset a shop for go-live, since 2026-10-30)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
 - `GET|PATCH /api/v1/ops/tenants/<id>/manager-pin/` `{ manager_pin_required: bool }` → `{ manager_pin_required, managers_with_pin }` — the shop's one Manager PIN switch (manager-approval.md § Shop setting, since 2026-10-30)
+- `GET|PATCH /api/v1/ops/tenants/<id>/pos-screen/` `{ pos_top_sellers: bool }` → `{ pos_top_sellers }` — show or hide the ★ Top sellers chip on the shop's POS (quick-bill.md § Short codes and top sellers; default on, since 2026-10-30). UI: shop → **POS screen** tab
 - `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
   - **create** — mint/show token (default)
   - **confirm** — lock after cafe Mac app built (rotate blocked; copy still ok)

@@ -577,7 +577,8 @@ TOP_ITEMS_LIMIT = 24
 @permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
 def menu_items_top(request):
     """Most-sold active items of the last ``days`` (quick-bill.md § Short codes and top
-    sellers): closed bills in the request branch (``X-Branch-Id``, else the whole shop)."""
+    sellers): closed bills in the request branch (``X-Branch-Id``, else the whole shop).
+    Empty while the shop's ``pos_top_sellers`` switch is off."""
     from apps.billing.selectors import top_sold_menu_items
     from apps.core.middleware import BRANCH_CODE_HEADER, BRANCH_ID_HEADER
 
@@ -604,6 +605,9 @@ def menu_items_top(request):
                 ),
                 status=status.HTTP_400_BAD_REQUEST,
             )
+    # Superadmin hid the chip for this shop: no top sellers, so every screen opens on All.
+    if not tenant.pos_top_sellers:
+        return Response(envelope(data=[], request_id=rid))
 
     # The middleware always resolves a branch (default when no header); only an explicit
     # header narrows the list, else the whole shop counts.
