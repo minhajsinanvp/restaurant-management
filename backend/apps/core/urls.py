@@ -145,6 +145,11 @@ urlpatterns = [
         ops_views.ops_clear_data_restore,
         name="ops-clear-data-restore",
     ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/reset/",
+        ops_views.ops_shop_reset,
+        name="ops-shop-reset",
+    ),
     path("ops/enquiries/", enquiry_views.ops_enquiries, name="ops-enquiries"),
     path(
         "ops/enquiries/<uuid:enquiry_id>/",

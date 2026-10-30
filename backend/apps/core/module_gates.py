@@ -371,6 +371,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-clear-demo": "ops",
     "ops-clear-data": "ops",
     "ops-clear-data-restore": "ops",
+    "ops-shop-reset": "ops",
     "ops-enquiries": "ops",
     "ops-enquiry-detail": "ops",
     "ops-biometric-devices": "ops",

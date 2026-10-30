@@ -1,4 +1,4 @@
-/* Superadmin → shop → Clear data (docs/v2/types/ops-admin.md § Clear shop data).
+/* Superadmin → shop → Clear data and Reset for go-live (docs/v2/types/ops-admin.md).
    Tick boxes reuse .printer-map-tick (workspace.css). Mobile first. */
 
 .ops-clear-toolbar {
@@ -96,4 +96,39 @@
 
 .ops-clear-row .admin-status {
   text-transform: none;
+}
+
+/* Superadmin → shop → Reset for go-live (ops-admin.md § Reset a shop for go-live). */
+
+.ops-reset-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+  gap: .4rem .6rem;
+  margin: .5rem 0 .6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-reset-counts li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .45rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: .9rem;
+}
+
+.ops-reset-counts li[data-zero] {
+  opacity: .5;
+}
+
+.ops-reset-counts strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-reset-line {
+  margin: .35rem 0 .6rem;
+  font-size: .88rem;
 }

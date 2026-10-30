@@ -29,6 +29,7 @@ meelmate.ops.user
 - `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop (idempotent; re-activates cleared pack)
 - `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, tables, stock, supplier, demo staff — signed out; owner kept). Recipe links stay on the hidden items, so Load demo brings them back as they were (since 2026-10-29; before, they were deleted).
 - `GET|POST /api/v1/ops/tenants/<id>/clear-data/` · `POST …/clear-data/<clear_id>/restore/` — soft-clear any shop data module by module, and restore it (§ Clear shop data)
+- `GET|POST /api/v1/ops/tenants/<id>/reset/` — trial shop only: delete all test bills, orders and other activity, restart bill numbers at 1, keep menu and settings (§ Reset a shop for go-live, since 2026-10-30)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
 - `GET|PATCH /api/v1/ops/tenants/<id>/manager-pin/` `{ manager_pin_required: bool }` → `{ manager_pin_required, managers_with_pin }` — the shop's one Manager PIN switch (manager-approval.md § Shop setting, since 2026-10-30)
 - `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
@@ -131,6 +132,53 @@ Restore switches back on exactly the rows that clear hid and that are still off 
 Errors: 400 `validation_error` (no or unknown module, wrong `confirm_slug`, platform shop); 409 `tables_in_use`; 409 `already_restored`; 404 `not_found`.
 
 Audit: `tenant.data.clear` (payload `modules`, `counts`) and `tenant.data.restore` (`modules`, `counts`, `notes`), tenant = the shop, actor = the ops user, object = the `ShopDataClear` row. `ShopDataClear` (core, tenant-owned) keeps the hidden row ids, released codes and recipe links, so it is deleted with the shop.
+
+## Reset a shop for go-live
+
+Superadmin shop page → **Shop details** → **Reset for go-live** panel (between Clear data and Delete shop). For a trial shop that billed while it was being set up: the test bills, orders and other activity are **deleted for good** (not hidden), bill and token numbers start again at 1, and the menu, settings and printers stay. Since 2026-10-30.
+
+```
+GET  /api/v1/ops/tenants/<id>/reset/
+  → { blocked: null | "shop_not_trial", groups: ResetGroup[], staff_logins: int, next_bill_no: int | null }
+POST /api/v1/ops/tenants/<id>/reset/  { confirm_slug, remove_staff?: bool = false }
+  → 200 { reset: { groups: ResetGroup[], staff_removed: int, stock_items_zeroed: int, tables_freed: int } }
+
+ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows that went
+                                    # keys: bills, orders, credit_notes, cash_desk, stock_activity,
+                                    #       reservations, attendance, print_jobs, sync
+```
+
+`staff_logins` = logins other than the owner(s) and MeelMate staff (`is_superuser`). `next_bill_no` = the next bill number the shop would print now (null before its first bill).
+
+| Wiped (deleted) | Models |
+|---|---|
+| Bills | `Invoice`, `InvoiceLine`, `Payment` |
+| Orders | `Order`, `OrderLine`, `OrderTable`, `TokenSequence` (token numbers restart at 1) |
+| Credit notes | `CreditNote`, `CreditNoteLine` |
+| Cash desk | `CashSession`, `CashMovement`, `ZReport` |
+| Stock activity | `StockMovement`, `PurchaseOrder(Line)`, `StockReceive(Line)`, `StockTransfer(Line)`; every stock item's quantity → 0 |
+| Reservations | `Reservation` |
+| Attendance | clock-ins `StaffShift`, punches `AttendanceEvent` |
+| Print jobs, offline sync | `PrintJob`, `SyncTransaction`, `IdempotencyRecord` |
+| Staff logins (only with `remove_staff`) | every `User` of the shop except owners and `is_superuser`; their sign-ins go with them |
+
+Restarted: bill and credit note numbers (every `DocumentSequence.next_value` → 1; the rows, and so a branch's own series letters, stay).
+
+Kept: shop and its settings, branches, owner login(s), menu (categories, items, sizes, add-ons, kitchen notes, recipe links), GST rates, tables (status → `free`, blocked stays blocked), stock items and suppliers, printer stations, print settings and the print app (same token, nothing to reinstall), attendance devices and settings, staff consent and work hours, Clear data history, audit log.
+
+Every shop-owned model must be listed as wiped or kept in `apps/core/shop_reset.py`; a test fails for a new model that is in neither list.
+
+Rules, checked in one transaction with the shop row locked:
+
+| Blocked when | Error |
+|---|---|
+| shop status is not `trial` (a live or expired shop's bills are GST records) | 409 `shop_not_trial` |
+| `confirm_slug` is not the shop code (case-insensitive) | 400 `validation_error` |
+| platform shop | 400 `forbidden` |
+
+Audit: `tenant.reset`, tenant = the shop, actor = the ops user, object = the shop; payload `remove_staff`, `deleted` (row counts per model), `staff_removed`, `sequences_reset`, `stock_items_zeroed`, `tables_freed`. The shop's older audit rows stay.
+
+The panel says to run it only when no counter is billing: a counter that is offline with unsent bills would send them again after the reset.
 
 `shop_code` is the login slug. `subdomain` is the host label (`{subdomain}.{domain}`). They match today but are returned as separate fields.
 

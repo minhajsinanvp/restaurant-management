@@ -51,6 +51,7 @@ from apps.core.shop_data_clear import (
     restore_shop_data,
 )
 from apps.core.shop_delete import ShopDeleteBlocked, delete_blocker, delete_shop
+from apps.core.shop_reset import ShopResetBlocked, reset_preview, reset_shop
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
 from apps.core.throttling import OpsLoginRateThrottle
 
@@ -1173,3 +1174,36 @@ def ops_clear_data_restore(request, tenant_id, clear_id):
             status=status.HTTP_409_CONFLICT,
         )
     return Response(envelope(data={"clear": clear_payload(record)}, request_id=rid))
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_shop_reset(request, tenant_id):
+    """GET: what a reset would delete now. POST ``{ confirm_slug, remove_staff? }``: delete a
+    trial shop's test activity, keep its setup (ops-admin.md § Reset a shop for go-live)."""
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "GET":
+        return Response(envelope(data=reset_preview(tenant), request_id=rid))
+    data = request.data or {}
+    try:
+        result = reset_shop(
+            tenant,
+            confirm_slug=str(data.get("confirm_slug") or ""),
+            remove_staff=data.get("remove_staff") is True,
+            actor=request.user,
+            request_id=rid or "",
+        )
+    except ShopResetBlocked as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="validation_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data={"reset": result}, request_id=rid))

@@ -9,6 +9,7 @@ import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
 import { OpsCookTimes } from "@/components/admin/OpsCookTimes";
 import { OpsManagerPin } from "@/components/admin/OpsManagerPin";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
+import { OpsShopReset } from "@/components/admin/OpsShopReset";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
@@ -976,6 +977,8 @@ export default function OpsShopDetailPage() {
           </section>
 
           <OpsShopClearData shop={shop} busy={busy} />
+
+          <OpsShopReset shop={shop} busy={busy} onDone={() => void load()} />
 
           <section className="panel" style={{ marginTop: "1rem" }}>
             <div className="admin-panel-head">
