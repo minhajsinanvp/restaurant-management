@@ -1,6 +1,7 @@
 # Audit log
 
 Append-only record of money, stock, staff and settings actions. Model: `apps.audit.models.AuditLog`.
+- No row can be edited or deleted from the app or Django admin, so a void (one audit row) can't be hidden. Only exception: Superadmin **Reset for go-live** on a trial shop deletes that shop's rows except `tenant.reset` rows (`ops-admin.md` § Reset a shop for go-live).
 - Fields: `tenant`, `actor`, `action`, `object_type`, `object_id`, `request_id`, `payload`, `created_at`.
 
 ## Writing

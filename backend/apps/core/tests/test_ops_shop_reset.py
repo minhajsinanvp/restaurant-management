@@ -1,13 +1,18 @@
 """Superadmin reset a trial shop for go-live — docs/v2/types/ops-admin.md § Reset a shop for go-live."""
 from __future__ import annotations
 
+from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
 
+from django.core.management import CommandError, call_command
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from apps.audit.models import AuditLog
+from apps.audit.services import record_audit
 from apps.billing.models import Invoice, Payment
 from apps.catalog.models import Category, MenuItem
 from apps.catalog.services import create_menu_item
@@ -22,6 +27,7 @@ from apps.fiscal.services import create_credit_note
 from apps.inventory.models import StockItem
 from apps.orders.models import Order, OrderLine
 from apps.printjobs.models import PrintAgent
+from apps.reporting.voids import voids_summary
 from apps.tables.models import Table
 
 D = Decimal
@@ -276,3 +282,102 @@ class OpsShopResetTests(TestCase):
         self.assertFalse(OrderLine.objects.filter(tenant=self.shop).exists())
         self.assertFalse(CreditNote.objects.filter(tenant=self.shop).exists())
         self.assertFalse(CashSession.objects.filter(tenant=self.shop).exists())
+
+    # --- audit log -------------------------------------------------------------------
+
+    def _void_row(self, tenant: Tenant, **extra) -> AuditLog:
+        return record_audit(
+            action="order.line.void",
+            tenant=tenant,
+            object_type="OrderLine",
+            payload={"order_id": "", "quantity": "1"},
+            **extra,
+        )
+
+    def _voids_today(self, tenant: Tenant) -> int:
+        now = timezone.now()
+        return voids_summary(tenant, now - timedelta(hours=12), now + timedelta(hours=1))["count"]
+
+    def test_reset_clears_the_audit_log_and_the_voids_tile(self):
+        self._busy_day(self.shop)
+        self._busy_day(self.other)
+        for tenant in (self.shop, self.other):
+            self._void_row(tenant)
+            self._void_row(tenant)
+        self.assertEqual(self._voids_today(self.shop), 2)
+        other_log = AuditLog.objects.filter(tenant=self.other).count()
+        shop_log = AuditLog.objects.filter(tenant=self.shop).count()
+
+        preview = {g["key"]: g["count"] for g in self.client.get(self._url(self.shop)).data["data"]["groups"]}
+        self.assertEqual(preview["audit_log"], shop_log)
+
+        res = self._reset(self.shop)
+        self.assertEqual(res.status_code, 200, res.content)
+        groups = {g["key"]: g["count"] for g in res.data["data"]["reset"]["groups"]}
+        self.assertEqual(groups["audit_log"], shop_log)
+        self.assertEqual(self._voids_today(self.shop), 0)
+        # Only this reset's own row is left; the other shop keeps its log.
+        self.assertEqual(
+            list(AuditLog.objects.filter(tenant=self.shop).values_list("action", flat=True)),
+            ["tenant.reset"],
+        )
+        self.assertEqual(AuditLog.objects.get(action="tenant.reset").payload["deleted"]["audit.AuditLog"], shop_log)
+        self.assertEqual(AuditLog.objects.filter(tenant=self.other).count(), other_log)
+        self.assertEqual(self._voids_today(self.other), 2)
+
+    def test_second_reset_keeps_the_first_reset_row(self):
+        self._quick_sale(self.shop, "pay")
+        self.assertEqual(self._reset(self.shop).status_code, 200)
+        self._void_row(self.shop)
+        res = self._reset(self.shop)
+        self.assertEqual(res.status_code, 200, res.content)
+        groups = {g["key"]: g["count"] for g in res.data["data"]["reset"]["groups"]}
+        self.assertEqual(groups["audit_log"], 1)
+        self.assertEqual(AuditLog.objects.filter(tenant=self.shop, action="tenant.reset").count(), 2)
+        self.assertEqual(AuditLog.objects.filter(tenant=self.shop).count(), 2)
+
+    def test_clear_log_before_reset_command(self):
+        """A shop reset before the reset cleared the log (mazak): only its older rows go."""
+        old = timezone.now() - timedelta(hours=2)
+        reset_at = timezone.now() - timedelta(hours=1)
+        before = [self._void_row(self.shop), self._void_row(self.shop)]
+        AuditLog.objects.filter(pk__in=[r.pk for r in before]).update(created_at=old)
+        reset_row = record_audit(action="tenant.reset", tenant=self.shop, payload={})
+        AuditLog.objects.filter(pk=reset_row.pk).update(created_at=reset_at)
+        after = self._void_row(self.shop)  # a real void on go-live day
+        self._void_row(self.other)
+        AuditLog.objects.filter(tenant=self.other).update(created_at=old)
+        other_log = AuditLog.objects.filter(tenant=self.other).count()
+        self._quick_sale(self.shop, "pay")
+        bills = Invoice.objects.for_tenant(self.shop).count()
+
+        out = StringIO()
+        call_command("clear_log_before_reset", "resetcafe", stdout=out)
+        self.assertIn("Log rows from before the reset: 2", out.getvalue())
+        self.assertIn("Dry run", out.getvalue())
+        self.assertEqual(AuditLog.objects.filter(pk__in=[r.pk for r in before]).count(), 2)
+
+        out = StringIO()
+        call_command("clear_log_before_reset", "resetcafe", "--yes", stdout=out)
+        self.assertIn("Deleted 2 log rows", out.getvalue())
+        self.assertFalse(AuditLog.objects.filter(pk__in=[r.pk for r in before]).exists())
+        self.assertTrue(AuditLog.objects.filter(pk__in=[reset_row.pk, after.pk]).exists())
+        self.assertEqual(AuditLog.objects.filter(tenant=self.other).count(), other_log)
+        self.assertEqual(Invoice.objects.for_tenant(self.shop).count(), bills)
+        cleared = AuditLog.objects.get(action="tenant.reset.log_cleared")
+        self.assertEqual(cleared.tenant_id, self.shop.id)
+        self.assertEqual(cleared.payload["deleted"], 2)
+
+        # Again: nothing left from before the reset.
+        out = StringIO()
+        call_command("clear_log_before_reset", "resetcafe", "--yes", stdout=out)
+        self.assertIn("Nothing to delete", out.getvalue())
+
+    def test_clear_log_before_reset_needs_a_reset_shop(self):
+        self._void_row(self.other)
+        other_log = AuditLog.objects.filter(tenant=self.other).count()
+        with self.assertRaisesMessage(CommandError, "never reset"):
+            call_command("clear_log_before_reset", "keepcafe", "--yes", stdout=StringIO())
+        with self.assertRaisesMessage(CommandError, "No shop"):
+            call_command("clear_log_before_reset", "nosuchshop", stdout=StringIO())
+        self.assertEqual(AuditLog.objects.filter(tenant=self.other).count(), other_log)

@@ -146,7 +146,7 @@ POST /api/v1/ops/tenants/<id>/reset/  { confirm_slug, remove_staff?: bool = fals
 
 ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows that went
                                     # keys: bills, orders, credit_notes, cash_desk, stock_activity,
-                                    #       reservations, attendance, print_jobs, sync
+                                    #       reservations, attendance, print_jobs, sync, audit_log
 ```
 
 `staff_logins` = logins other than the owner(s) and MeelMate staff (`is_superuser`). `next_bill_no` = the next bill number the shop would print now (null before its first bill).
@@ -161,11 +161,12 @@ ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows th
 | Reservations | `Reservation` |
 | Attendance | clock-ins `StaffShift`, punches `AttendanceEvent` |
 | Print jobs, offline sync | `PrintJob`, `SyncTransaction`, `IdempotencyRecord` |
+| Audit log rows (since 2026-10-30, group `audit_log`) | every `AuditLog` row of the shop except `tenant.reset` rows (so the log always shows when a shop was reset); the dashboard Voids tile, Reports and Admin → Audit log start empty. `AuditLog` links to the shop with SET_NULL, so it is outside `WIPED` / `KEPT` |
 | Staff logins (only with `remove_staff`) | every `User` of the shop except owners and `is_superuser`; their sign-ins go with them |
 
 Restarted: bill and credit note numbers (every `DocumentSequence.next_value` → 1; the rows, and so a branch's own series letters, stay).
 
-Kept: shop and its settings, branches, owner login(s), menu (categories, items, sizes, add-ons, kitchen notes, recipe links), GST rates, tables (status → `free`, blocked stays blocked), stock items and suppliers, printer stations, print settings and the print app (same token, nothing to reinstall), attendance devices and settings, staff consent and work hours, Clear data history, audit log.
+Kept: shop and its settings, branches, owner login(s), menu (categories, items, sizes, add-ons, kitchen notes, recipe links), GST rates, tables (status → `free`, blocked stays blocked), stock items and suppliers, printer stations, print settings and the print app (same token, nothing to reinstall), attendance devices and settings, staff consent and work hours, Clear data history, the audit rows of earlier resets.
 
 Every shop-owned model must be listed as wiped or kept in `apps/core/shop_reset.py`; a test fails for a new model that is in neither list.
 
@@ -177,7 +178,16 @@ Rules, checked in one transaction with the shop row locked:
 | `confirm_slug` is not the shop code (case-insensitive) | 400 `validation_error` |
 | platform shop | 400 `forbidden` |
 
-Audit: `tenant.reset`, tenant = the shop, actor = the ops user, object = the shop; payload `remove_staff`, `deleted` (row counts per model), `staff_removed`, `sequences_reset`, `stock_items_zeroed`, `tables_freed`. The shop's older audit rows stay.
+Audit: `tenant.reset`, tenant = the shop, actor = the ops user, object = the shop; payload `remove_staff`, `deleted` (row counts per model), `staff_removed`, `sequences_reset`, `stock_items_zeroed`, `tables_freed`; `deleted["audit.AuditLog"]` = log rows removed. The reset's own row is written after the log is cleared, so it is the first row of the shop's new log.
+
+Shops reset before 2026-10-30 kept their log, so their test voids still showed on the dashboard. One-off, run on the server (dry run unless `--yes`):
+
+```
+python manage.py clear_log_before_reset <shop code>          # shows the rows from before the latest reset
+python manage.py clear_log_before_reset <shop code> --yes    # deletes them; audited tenant.reset.log_cleared { deleted, reset_at }
+```
+
+It deletes only log rows written before the shop's latest `tenant.reset` (never reset rows, bills or anything after the reset); a shop that was never reset → error.
 
 The panel says to run it only when no counter is billing: a counter that is offline with unsent bills would send them again after the reset.
 

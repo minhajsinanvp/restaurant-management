@@ -1531,9 +1531,19 @@ def _shop_reset(c: Ctx) -> Out:
     note = f"{plural(staff, 'staff login')} removed" if p.get("remove_staff") else "Staff logins kept"
     deleted = p.get("deleted") if isinstance(p.get("deleted"), dict) else {}
     total = sum(int(v) for v in deleted.values() if isinstance(v, int))
+    details = [{"label": "Rows deleted", "value": str(total)}, {"label": "Staff", "value": note}]
+    log_rows = deleted.get("audit.AuditLog")
+    if isinstance(log_rows, int) and log_rows:
+        details.insert(1, {"label": "Log rows deleted", "value": str(log_rows)})
     return Out(text="reset the shop for go-live: test bills, orders and activity deleted, bill numbers start at 1",
-               note=note,
-               details=[{"label": "Rows deleted", "value": str(total)}, {"label": "Staff", "value": note}])
+               note=note, details=details)
+
+
+@_reg("tenant.reset.log_cleared", SETTINGS, "Old log cleared")
+def _reset_log_cleared(c: Ctx) -> Out:
+    n = c.p.get("deleted")
+    n = n if isinstance(n, int) else 0
+    return Out(text=f"cleared {plural(n, 'log row')} left from before the go-live reset")
 
 
 @_reg("tenant.data.clear", SETTINGS, "Data cleared")

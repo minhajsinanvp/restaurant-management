@@ -27,7 +27,7 @@ type Props = {
 
 /**
  * Superadmin → shop → Shop details → Reset for go-live (ops-admin.md § Reset a shop for
- * go-live): a trial shop's test bills, orders and other activity are deleted for good and
+ * go-live): a trial shop's test bills, orders, audit log and other activity are deleted for good and
  * bill numbers start again at 1; menu, settings and printers stay.
  */
 export function OpsShopReset({ shop, busy, onDone }: Props) {
@@ -117,9 +117,9 @@ export function OpsShopReset({ shop, busy, onDone }: Props) {
           onClick={() => void runReset()}
         />
         <p className="muted">
-          For a trial shop that is about to go live: its test bills, orders and other activity are
-          deleted for good, and bill numbers start again at 1. Menu, prices, tables, printers and
-          shop settings stay.
+          For a trial shop that is about to go live: its test bills, orders, audit log and other
+          activity are deleted for good, and bill numbers start again at 1. Menu, prices, tables,
+          printers and shop settings stay.
         </p>
       </div>
 
@@ -141,7 +141,8 @@ export function OpsShopReset({ shop, busy, onDone }: Props) {
           ) : null}
           <p className="ops-reset-line muted">
             Kept: menu and prices, add-ons, GST rates, tables, stock items (quantity set to 0),
-            suppliers, printers and the print app, shop settings, the owner login and the audit log.
+            suppliers, printers and the print app, shop settings and the owner login. The audit log
+            keeps only a line saying when the shop was reset.
           </p>
           <PrinterTickBox
             id="ops-reset-staff"

@@ -7,10 +7,15 @@ records.
 
 Every shop-owned model is listed once, in ``WIPED`` or ``KEPT``; a test fails for a new
 model that is in neither, so nobody forgets to decide what a reset does with it.
+
+The shop's audit log goes too (its test voids would otherwise stay on the dashboard), except
+the rows of resets: ``AuditLog`` links to the shop with SET_NULL, so it is not in
+``delete_order()`` and is handled on its own (``LOG_LABEL``).
 """
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime
 
 from django.db import models, transaction
 
@@ -62,6 +67,10 @@ _GROUP_HEADLINE = {
 }
 
 WIPED: frozenset[str] = frozenset(label for _, _, labels in WIPED_GROUPS for label in labels)
+
+RESET_ACTION = "tenant.reset"
+LOG_LABEL = "audit.AuditLog"
+LOG_GROUP = ("audit_log", "Audit log rows")
 
 KEPT: frozenset[str] = frozenset(
     {
@@ -119,6 +128,15 @@ def _wiped_order() -> list[tuple[type[models.Model], str]]:
     return [(model, field) for model, field in delete_order() if model._meta.label in WIPED]
 
 
+def _log_rows(tenant: Tenant, before: datetime | None = None) -> models.QuerySet:
+    """The shop's audit rows a reset deletes: all but the rows of resets (so the log always
+    shows when a shop was reset); with ``before``, only rows written before it."""
+    from apps.audit.models import AuditLog
+
+    rows = AuditLog.objects.filter(tenant=tenant).exclude(action=RESET_ACTION)
+    return rows if before is None else rows.filter(created_at__lt=before)
+
+
 def _group_counts(counts: dict[str, int]) -> list[dict]:
     """Per-model row counts → the panel's groups (headline model, or the whole group)."""
     groups = []
@@ -126,6 +144,7 @@ def _group_counts(counts: dict[str, int]) -> list[dict]:
         headline = _GROUP_HEADLINE.get(key)
         count = counts.get(headline, 0) if headline else sum(counts.get(lbl, 0) for lbl in labels)
         groups.append({"key": key, "label": label, "count": count})
+    groups.append({"key": LOG_GROUP[0], "label": LOG_GROUP[1], "count": counts.get(LOG_LABEL, 0)})
     return groups
 
 
@@ -145,6 +164,7 @@ def reset_preview(tenant: Tenant) -> dict:
         model._meta.label: model._base_manager.filter(**{field: tenant}).count()
         for model, field in _wiped_order()
     }
+    counts[LOG_LABEL] = _log_rows(tenant).count()
     return {
         "blocked": reset_blocker(tenant),
         "groups": _group_counts(counts),
@@ -188,6 +208,10 @@ def reset_shop(
             _, per_model = _removable_staff(tenant).delete()
             deleted.update({label: n for label, n in per_model.items() if n})
 
+        # Last, so rows written by the deletes above go too; this reset's own row comes after.
+        _, per_model = _log_rows(tenant).delete()
+        deleted.update({label: n for label, n in per_model.items() if n})
+
         sequences_reset = (
             DocumentSequence.objects.for_tenant(tenant).exclude(next_value=1).update(next_value=1)
         )
@@ -201,7 +225,7 @@ def reset_shop(
         )
 
         record_audit(
-            action="tenant.reset",
+            action=RESET_ACTION,
             tenant=tenant,
             actor=actor,
             object_type="Tenant",
@@ -223,4 +247,45 @@ def reset_shop(
         "stock_items_zeroed": stock_items_zeroed,
         "tables_freed": tables_freed,
     }
+
+
+# --- shops reset before the reset cleared the log ---------------------------------------
+
+
+def old_log_before_reset(tenant: Tenant) -> tuple[datetime, Counter[str]]:
+    """The shop's latest reset time and, per action, the log rows written before it (which
+    a reset deletes today). Raises ``ValueError`` when the shop was never reset."""
+    from apps.audit.models import AuditLog
+
+    last = (
+        AuditLog.objects.filter(tenant=tenant, action=RESET_ACTION)
+        .order_by("-created_at")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    if last is None:
+        raise ValueError(f"{tenant.slug} was never reset for go-live")
+    by_action = Counter(_log_rows(tenant, before=last).values_list("action", flat=True))
+    return last, by_action
+
+
+def clear_old_log_before_reset(tenant: Tenant, *, actor: User | None = None) -> int:
+    """Delete the log rows from before the shop's latest reset (bills and anything after the
+    reset stay). Raises ``ValueError``. Audited ``tenant.reset.log_cleared``."""
+    from apps.audit.services import record_audit
+
+    with transaction.atomic():
+        tenant = Tenant.objects.select_for_update().get(pk=tenant.pk)
+        reset_at, _ = old_log_before_reset(tenant)
+        n, _ = _log_rows(tenant, before=reset_at).delete()
+        if n:
+            record_audit(
+                action="tenant.reset.log_cleared",
+                tenant=tenant,
+                actor=actor,
+                object_type="Tenant",
+                object_id=str(tenant.pk),
+                payload={"deleted": n, "reset_at": reset_at.isoformat()},
+            )
+    return n
 
