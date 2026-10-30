@@ -176,12 +176,22 @@ export function hourLabel(hour: number): string {
   return `${twelve} ${suffix}`;
 }
 
-/** The hours worth showing: from the first to the last hour with a bill (whole day when none). */
-export function activeHours(rows: readonly HourSales[]): HourSales[] {
+/**
+ * The hours worth showing: from the first to the last hour with a bill (whole day when none),
+ * widened to at least `minHours` with quiet hours on both sides (later first) so a short day
+ * still reads as part of the day.
+ */
+export function activeHours(rows: readonly HourSales[], minHours = 6): HourSales[] {
   const used = rows.filter((r) => r.bills > 0).map((r) => r.hour);
   if (used.length === 0) return [...rows];
-  const lo = Math.min(...used);
-  const hi = Math.max(...used);
+  let lo = Math.min(...used);
+  let hi = Math.max(...used);
+  const first = Math.min(...rows.map((r) => r.hour));
+  const last = Math.max(...rows.map((r) => r.hour));
+  while (hi - lo + 1 < minHours && (lo > first || hi < last)) {
+    if (hi < last) hi += 1;
+    if (hi - lo + 1 < minHours && lo > first) lo -= 1;
+  }
   return rows.filter((r) => r.hour >= lo && r.hour <= hi);
 }
 

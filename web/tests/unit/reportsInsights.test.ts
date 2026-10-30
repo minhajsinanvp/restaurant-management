@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ItemInsights } from "@/components/admin/ReportInsights";
+import { HourlySalesChart, ItemInsights } from "@/components/admin/ReportInsights";
 import {
   activeHours,
   bestByMoney,
@@ -38,6 +38,51 @@ describe("report comparisons", () => {
     expect(shown[shown.length - 1].hour).toBe(22);
     expect(shown).toHaveLength(12); // 3 pm stays, with 0 bills
     expect(activeHours(rows.map((r) => ({ ...r, bills: 0 })))).toHaveLength(24);
+  });
+
+  it("a short day still shows at least 6 hours, inside 12 am – 11 pm", () => {
+    const day = (busy: number[]) =>
+      Array.from({ length: 24 }, (_, h) => ({ hour: h, bills: busy.includes(h) ? 1 : 0, sales: "0" }));
+    const hours = (busy: number[]) => activeHours(day(busy)).map((r) => r.hour);
+    expect(hours([16, 17])).toEqual([14, 15, 16, 17, 18, 19]); // Mazak, 2026-10-30: 4 pm and 5 pm
+    expect(hours([23])).toEqual([18, 19, 20, 21, 22, 23]);
+    expect(hours([0])).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(hours([9, 10, 11, 12, 13, 14, 15])).toHaveLength(7);
+  });
+});
+
+describe("HourlySalesChart", () => {
+  let view: Mounted | null = null;
+  afterEach(() => {
+    view?.unmount();
+    view = null;
+    vi.restoreAllMocks();
+  });
+  const day = Array.from({ length: 24 }, (_, h) => ({
+    hour: h,
+    bills: h === 16 ? 2 : h === 17 ? 1 : 0,
+    sales: h === 16 ? "1460.00" : h === 17 ? "1160.00" : "0.00",
+  }));
+
+  it("fills the panel at its real size: never zoomed, slim bars, 6 hours", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1600);
+    view = mount(HourlySalesChart, { rows: day, currency: "INR" });
+    const svg = view.container.querySelector("svg")!;
+    expect(svg.getAttribute("width")).toBe("1600");
+    expect(svg.getAttribute("height")).toBe("180");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 1600 180"); // 1 unit = 1 px, so 11 px text stays 11 px
+    const labels = Array.from(svg.querySelectorAll("text.hourly__tick")).map((t) => t.textContent);
+    expect(labels.slice(3)).toEqual(["2pm", "3pm", "4pm", "5pm", "6pm", "7pm"]);
+    expect(svg.querySelectorAll("path.hourly__bar")).toHaveLength(2);
+  });
+
+  it("a narrow panel keeps a readable minimum and scrolls sideways", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    const full = day.map((r) => ({ ...r, bills: 1, sales: "100.00" }));
+    view = mount(HourlySalesChart, { rows: full, currency: "INR" });
+    const svg = view.container.querySelector("svg")!;
+    expect(svg.getAttribute("width")).toBe(String(56 + 24 * 28 + 8));
+    expect(svg.querySelectorAll("text.hourly__tick")).toHaveLength(3 + 12); // every other hour
   });
 });
 

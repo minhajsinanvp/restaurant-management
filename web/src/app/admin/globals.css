@@ -1830,11 +1830,9 @@ button {
   overflow-x: auto;
 }
 
+/* Drawn at its own pixel size (width = the measured panel): never stretched, so text stays small. */
 .hourly__plot svg {
   display: block;
-  width: 100%;
-  min-width: 34rem;
-  height: auto;
 }
 
 .hourly__grid,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 
 import {
   activeHours,
@@ -104,8 +104,24 @@ const CHART_H = 180;
 const PAD_TOP = 22; // room for the peak label
 const PAD_BOTTOM = 26; // hour labels
 const PAD_LEFT = 56; // y ticks
-const SLOT = 34;
-const BAR_W = 22; // ≤ 24 px, the slot's rest is air
+const PAD_RIGHT = 8;
+const SLOT = 34; // until the panel is measured; also the slot every hour label fits in
+const MIN_SLOT = 28; // narrower panels scroll sideways
+const MAX_BAR_W = 24; // the slot's rest is air
+
+/** Content width of `el`, kept up to date; null until measured. */
+function useBoxWidth(el: HTMLElement | null): number | null {
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!el) return;
+    setWidth(Math.floor(el.clientWidth));
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return width;
+}
 
 /** Rounded-up nice axis top: 1, 2, 2.5, 5 × 10^n. */
 function niceMax(v: number): number {
@@ -118,16 +134,23 @@ function niceMax(v: number): number {
 /**
  * Sales by hour (reporting.md `by_hour`): one series, so no legend; hover a column for its bills
  * and sales, the busiest hour is labelled, and "Show as table" gives every value.
+ * Drawn at the panel's real width (never zoomed), so text stays 11 px and the chart 180 px tall.
  */
 export function HourlySalesChart({ rows, currency }: { rows: HourSales[]; currency: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
+  const [plotEl, setPlotEl] = useState<HTMLDivElement | null>(null);
+  const boxWidth = useBoxWidth(plotEl);
   const tableId = useId();
   const shown = activeHours(rows);
   const max = Math.max(0, ...shown.map((r) => Number(r.sales)));
   const top = niceMax(max);
   const plotH = CHART_H - PAD_TOP - PAD_BOTTOM;
-  const width = PAD_LEFT + shown.length * SLOT + 8;
+  const slot =
+    boxWidth === null ? SLOT : Math.max(MIN_SLOT, (boxWidth - PAD_LEFT - PAD_RIGHT) / shown.length);
+  const barW = Math.min(MAX_BAR_W, Math.round(slot * 0.65));
+  const width = PAD_LEFT + shown.length * slot + PAD_RIGHT;
+  const everyLabel = slot >= SLOT || shown.length <= 12;
   const y = (v: number) => PAD_TOP + plotH - (v / top) * plotH;
   const peak = shown.reduce<HourSales | null>((best, r) => (!best || Number(r.sales) > Number(best.sales) ? r : best), null);
   const ticks = [0, top / 2, top];
@@ -185,8 +208,10 @@ export function HourlySalesChart({ rows, currency }: { rows: HourSales[]; curren
           </table>
         </div>
       ) : (
-        <div className="hourly__plot" onPointerLeave={() => setHover(null)}>
+        <div className="hourly__plot" ref={setPlotEl} onPointerLeave={() => setHover(null)}>
           <svg
+            width={width}
+            height={CHART_H}
             viewBox={`0 0 ${width} ${CHART_H}`}
             role="img"
             aria-label={`Sales by hour, ${hourLabel(shown[0].hour)} to ${hourLabel(shown[shown.length - 1].hour)}. Busiest ${
@@ -203,7 +228,7 @@ export function HourlySalesChart({ rows, currency }: { rows: HourSales[]; curren
             ))}
             {shown.map((r, i) => {
               const v = Number(r.sales);
-              const x = PAD_LEFT + i * SLOT + (SLOT - BAR_W) / 2;
+              const x = PAD_LEFT + i * slot + (slot - barW) / 2;
               const h = Math.max(0, y(0) - y(v));
               const radius = Math.min(4, h);
               return (
@@ -212,26 +237,26 @@ export function HourlySalesChart({ rows, currency }: { rows: HourSales[]; curren
                     <path
                       className={`hourly__bar${hover === r.hour ? " is-hover" : ""}`}
                       // 4 px rounded top, square at the baseline.
-                      d={`M${x},${y(0)} V${y(v) + radius} Q${x},${y(v)} ${x + radius},${y(v)} H${x + BAR_W - radius} Q${
-                        x + BAR_W
-                      },${y(v)} ${x + BAR_W},${y(v) + radius} V${y(0)} Z`}
+                      d={`M${x},${y(0)} V${y(v) + radius} Q${x},${y(v)} ${x + radius},${y(v)} H${x + barW - radius} Q${
+                        x + barW
+                      },${y(v)} ${x + barW},${y(v) + radius} V${y(0)} Z`}
                     />
                   ) : null}
                   {peak && r.hour === peak.hour ? (
-                    <text className="hourly__peak" x={x + BAR_W / 2} y={y(v) - 6} textAnchor="middle">
+                    <text className="hourly__peak" x={x + barW / 2} y={y(v) - 6} textAnchor="middle">
                       {compactMoney(v, currency)}
                     </text>
                   ) : null}
-                  {i % 2 === 0 || shown.length <= 12 ? (
-                    <text className="hourly__tick" x={x + BAR_W / 2} y={CHART_H - 8} textAnchor="middle">
+                  {i % 2 === 0 || everyLabel ? (
+                    <text className="hourly__tick" x={x + barW / 2} y={CHART_H - 8} textAnchor="middle">
                       {hourLabel(r.hour).replace(" ", "")}
                     </text>
                   ) : null}
                   {/* Hit area: the whole slot, taller than the bar. */}
                   <rect
-                    x={PAD_LEFT + i * SLOT}
+                    x={PAD_LEFT + i * slot}
                     y={PAD_TOP}
-                    width={SLOT}
+                    width={slot}
                     height={plotH}
                     fill="transparent"
                     onPointerEnter={() => setHover(r.hour)}
@@ -246,7 +271,7 @@ export function HourlySalesChart({ rows, currency }: { rows: HourSales[]; curren
             <div
               className="hourly__tip"
               role="status"
-              style={{ left: `${((PAD_LEFT + shown.indexOf(hovered) * SLOT + SLOT / 2) / width) * 100}%` }}
+              style={{ left: PAD_LEFT + shown.indexOf(hovered) * slot + slot / 2 }}
             >
               <strong>{hourLabel(hovered.hour)}</strong>
               <span>{formatMoney(currency, hovered.sales)}</span>

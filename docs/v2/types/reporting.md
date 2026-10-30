@@ -262,6 +262,11 @@ Admin app `/reports`:
     is shown only when the shop took any money that way (Cash reads "Cash in hand"); a line when
     the person took more or less than their own sales. A **Money check** card: sales vs money
     taken (✓ when equal), money per method, and the methods that had ₹0 named in one line.
+  - **Sales by hour** (fix, 2026-10-30): drawn at the panel's measured width, never zoomed (text
+    11 px, chart 180 px tall, bars ≤ 24 px); hours = first to last hour with a bill, widened with
+    quiet hours to **at least 6** (later side first, inside 12 am – 11 pm). Hour slots ≥ 28 px:
+    a narrow panel (phone) scrolls the chart sideways; every hour is labelled when slots are
+    ≥ 34 px or ≤ 12 hours show, else every other hour.
 - **Download CSV** — summary + top items  
   (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day; branch code in filename when scoped)
 
