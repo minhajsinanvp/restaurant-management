@@ -124,8 +124,10 @@ class Tenant(models.Model):
     # (else TOKEN_MAX_MIN..TOKEN_MAX_MAX). db_default for rolling deploys.
     tokens_enabled = models.BooleanField(default=True, db_default=True)
     token_max = models.PositiveIntegerField(default=999, db_default=999)
-    # Seconds a job stays eligible for agent poll before auto-fail (shop setting).
-    print_job_timeout_seconds = models.PositiveIntegerField(default=15)
+    # Seconds a job stays eligible for agent poll before auto-fail (shop setting). 5 since
+    # 2026-10-30 (was 15): a slip no print app took by then fails and never prints late;
+    # Reprint sends it again (print-jobs.md § Timeout).
+    print_job_timeout_seconds = models.PositiveIntegerField(default=5)
     # Browser bill paper (58 | 80 mm) when no print app holds the branch's Bills, set by
     # superadmin in the printer map (print-jobs.md § Paper width). db_default for rolling deploys.
     receipt_paper_mm = models.PositiveSmallIntegerField(

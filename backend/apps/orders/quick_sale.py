@@ -68,6 +68,9 @@ class QuickSaleResult:
     # ``pay``: close skipped the BILL print per the shop's ``paid_bill_print``
     # (quick-bill.md § Printing when a bill is paid).
     bill_print_skipped: bool = False
+    # ``bill``: the pre-bill slip queued for the print app (None: nothing queued — no bill
+    # printer, bill printing off). The POS follows it to printed / failed (§ Pre-bill slip).
+    pre_bill_job_id: UUID | None = None
 
 
 def kitchen_in_use(tenant: Tenant) -> bool:
@@ -212,13 +215,14 @@ def check_expected_total(invoice, expected: Decimal | None) -> None:
         raise TotalChanged(invoice.total, expected)
 
 
-def print_pre_bill(*, tenant: Tenant, invoice, order: Order) -> None:
-    """Pre-bill of the open bill to the bill printer (when bill printing is on). The pre-bill
-    marker follows when the print app says it printed (quick-bill.md § Printing when a bill
-    is paid)."""
+def print_pre_bill(*, tenant: Tenant, invoice, order: Order) -> UUID | None:
+    """Pre-bill of the open bill to the bill printer (when bill printing is on); the queued
+    job's id, None when nothing was queued. The pre-bill marker follows when the print app
+    says it printed (quick-bill.md § Printing when a bill is paid)."""
     from apps.printjobs.services import enqueue_pre_bill_if_enabled
 
-    enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
+    job = enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
+    return job.id if job is not None else None
 
 
 def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
@@ -287,8 +291,8 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
         # § Leaving an open bill: a pay-later bill stays even when the slip never prints.
         invoice.pay_later = True
         invoice.save(update_fields=["pay_later", "updated_at"])
-        print_pre_bill(tenant=tenant, invoice=invoice, order=order)
-        return QuickSaleResult(order=order, invoice_id=invoice.id)
+        job_id = print_pre_bill(tenant=tenant, invoice=invoice, order=order)
+        return QuickSaleResult(order=order, invoice_id=invoice.id, pre_bill_job_id=job_id)
 
     closed = pay_and_close(request, tenant=tenant, invoice=invoice, data=data)
     return QuickSaleResult(

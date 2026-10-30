@@ -60,9 +60,11 @@ import {
   type QuickTaxContext,
   type QuickTotals,
 } from "@/lib/pos/quickBill";
+import { slipFailShort, usePreBillSlip, type PreBillSlip } from "@/lib/pos/preBillSlip";
 import {
   postQuickEdit,
   postQuickSale,
+  preBillJobId,
   printOnBillPrinter,
   settleBill,
   type UnpaidBill,
@@ -113,6 +115,9 @@ type PrintedSnapshot = {
   printedAt: number;
   /** false: items were added and paid at once, so the updated bill was not printed. */
   printed?: boolean;
+  /** The pre-bill slip queued for the print app (`meta.pre_bill_job_id`): null = nothing was
+   * queued (no bill printer), undefined = not known (an older server). */
+  jobId?: string | null;
   /** "Discount 10% · Regular customer" when the bill carries a discount. */
   discountLabel?: string;
 };
@@ -363,6 +368,21 @@ export default function QuickBillPage() {
     drop: dropUnpaid,
   } = useUnpaidBills(session.ready && !!session.token && canBill);
 
+  /**
+   * The Print bill slip (quick-bill.md § Pre-bill slip): the stamp says PRINTED only when the
+   * print app answered printed; SENDING… till then, amber NOT PRINTED when it failed.
+   */
+  const slipSale =
+    lastSale?.action === "bill" && lastSale.invoice && lastSale.order && lastSale.snapshot && !lastSale.offline
+      ? lastSale
+      : null;
+  const billSlip = usePreBillSlip({
+    orderId: slipSale?.order?.id ?? "",
+    invoiceId: slipSale?.invoice?.id ?? null,
+    enabled: session.ready && !!session.token,
+    onDone: () => void refreshUnpaid(),
+  });
+
   // `?settle=<id>`: open that bill's payment once the list has it; gone (paid meanwhile) → nothing.
   useEffect(() => {
     const id = settleAsk.current;
@@ -589,6 +609,7 @@ export default function QuickBillPage() {
             )
           : await postQuickSale(body);
       const data = "queued" in res && res.queued ? null : res.data;
+      const slipJob = "queued" in res && res.queued ? undefined : preBillJobId(res.meta);
       if (action === "hold") {
         if (data) router.push(`/pos/ticket/${data.order.id}`);
         return;
@@ -602,11 +623,12 @@ export default function QuickBillPage() {
         invoice: data?.invoice ?? null,
         order: data?.order ?? null,
         offline: !data,
-        snapshot: action === "bill" && data?.invoice ? snapshot : undefined,
+        snapshot: action === "bill" && data?.invoice ? { ...snapshot, jobId: slipJob } : undefined,
         // "Print only when asked" (quick-bill.md § Printing when a bill is paid).
         printSkipped: "queued" in res && res.queued ? false : res.meta?.bill_print_skipped === true,
         split: split ? splitLabel(split, data?.invoice?.total ?? shownTotal, money) : undefined,
       });
+      if (action === "bill" && data?.invoice && slipJob) billSlip.watch(slipJob, data.invoice.id);
       changeCart([]);
       setGiven("");
       setShowGiven(false);
@@ -816,7 +838,16 @@ export default function QuickBillPage() {
     setError(null);
     setPrintNote(null);
     try {
-      await printOnBillPrinter(invoiceId);
+      const sent = await printOnBillPrinter(invoiceId);
+      if (sent.kind === "pre_bill" && sent.print_job_id) {
+        // The stamp follows the new slip: SENDING… → PRINTED / NOT PRINTED.
+        setLastSale((prev) =>
+          prev?.snapshot && prev.invoice?.id === invoiceId
+            ? { ...prev, snapshot: { ...prev.snapshot, jobId: sent.print_job_id } }
+            : prev,
+        );
+        billSlip.watch(sent.print_job_id, invoiceId);
+      }
       setPrintNote(what === "pre-bill" ? "Pre-bill sent to the printer." : "Bill sent to the printer.");
     } catch (err) {
       if (err instanceof ApiError && (err.code === "no_bill_printer" || err.code === "already_printed")) {
@@ -1012,6 +1043,7 @@ export default function QuickBillPage() {
           serverTotal: !editEstimate.exact || moneyUnits(editTotals.total) !== moneyUnits(res.invoice.total),
           printedAt: Date.now(),
           printed: printPreBill,
+          jobId: printPreBill ? res.preBillJobId : undefined,
           discountLabel: target.discount
             ? `Discount ${quickDiscountShort(target.discount, money)} · ${target.discount.reason}`
             : undefined,
@@ -1023,6 +1055,7 @@ export default function QuickBillPage() {
       if (printPreBill) {
         setGiven("");
         setShowGiven(false);
+        if (res.preBillJobId) billSlip.watch(res.preBillJobId, res.invoice.id);
       }
       void refreshUnpaid();
       searchRef.current?.focus();
@@ -1360,6 +1393,7 @@ export default function QuickBillPage() {
               {lastSale && !printedBill && !editing ? (
                 <LastSaleStrip
                   sale={lastSale}
+                  slip={lastSale.snapshot ? slipStamp(lastSale.snapshot, billSlip.slip).tone : undefined}
                   money={money}
                   onPrint={(id) => void sendToPrinter(id, "bill")}
                   onDismiss={() => setLastSale(null)}
@@ -1371,7 +1405,10 @@ export default function QuickBillPage() {
                   <span className="qr-wait__dot" aria-hidden="true" />
                   <h2 id="quick-cart-title">
                     {tokenText(lastSale.order) ?? "Bill"} · waiting for payment
-                    <small>{clockText(lastSale.snapshot.printedAt)}</small>
+                    <small>
+                      {clockText(lastSale.snapshot.printedAt)}
+                      {slipStamp(lastSale.snapshot, billSlip.slip).tone === "failed" ? " · not printed — tap Reprint" : ""}
+                    </small>
                   </h2>
                   <button
                     type="button"
@@ -1451,7 +1488,7 @@ export default function QuickBillPage() {
                   discountLabel={lastSale.snapshot.discountLabel}
                   money={money}
                   printed
-                  stamp={lastSale.snapshot.printed === false ? "Updated" : "Printed"}
+                  {...slipStampProps(slipStamp(lastSale.snapshot, billSlip.slip))}
                 />
               ) : editing && editEstimate ? (
                 <QuickReceipt
@@ -1858,11 +1895,14 @@ export default function QuickBillPage() {
 /** Result of the last sale: number · token · total · method · change, with Print / Show bill. */
 function LastSaleStrip({
   sale,
+  slip,
   money,
   onPrint,
   onDismiss,
 }: {
   sale: LastSale;
+  /** Print bill: what its slip did (quick-bill.md § Pre-bill slip). */
+  slip?: SlipStamp["tone"];
   money: (v: string | number | null | undefined, cur?: string) => string;
   /** Bill not printed when paid (shop setting): send it to the bill printer. */
   onPrint: (invoiceId: string) => void;
@@ -1877,7 +1917,8 @@ function LastSaleStrip({
         ? `Saved offline · ${amount} — the bill prints when back online`
         : `Saved offline · ${amount} ${sale.split ?? (sale.method ? METHOD_LABEL[sale.method] : "")} — bill number and print after sync`;
   } else if (sale.action === "bill") {
-    headline = `Bill printed · ${amount} — waiting for payment`;
+    const what = slip === "sending" ? "Bill sent to printer" : slip === "failed" ? "Bill not printed" : "Bill printed";
+    headline = `${what} · ${amount} — waiting for payment`;
   } else {
     const who = sale.settledTitle ? `${sale.settledTitle} paid` : "Paid";
     headline = `${who} · ${amount} ${sale.split ?? (sale.method ? METHOD_LABEL[sale.method] : "")}`;
@@ -1917,6 +1958,26 @@ function LastSaleStrip({
       </div>
     </div>
   );
+}
+
+type SlipStamp = { stamp: string; stampSub: string; tone: "printed" | "sending" | "failed" };
+
+/**
+ * The printed bill's stamp (quick-bill.md § Pre-bill slip): PRINTED only when the print app
+ * answered printed; SENDING… while it has the slip; amber NOT PRINTED with the reason when it
+ * failed or nothing was queued (no bill printer). Reprint sends it again.
+ */
+function slipStamp(snapshot: PrintedSnapshot, slip: PreBillSlip | null): SlipStamp {
+  if (snapshot.printed === false) return { stamp: "Updated", stampSub: "Not paid", tone: "printed" };
+  if (slip?.state === "failed") return { stamp: "Not printed", stampSub: slipFailShort(slip.error), tone: "failed" };
+  if (slip?.state === "printed") return { stamp: "Printed", stampSub: "Not paid", tone: "printed" };
+  if (snapshot.jobId === null) return { stamp: "Not printed", stampSub: "Tap Reprint", tone: "failed" };
+  if (slip?.state === "sending" || snapshot.jobId) return { stamp: "Sending…", stampSub: "Not paid", tone: "sending" };
+  return { stamp: "Printed", stampSub: "Not paid", tone: "printed" };
+}
+
+function slipStampProps(s: SlipStamp) {
+  return { stamp: s.stamp, stampSub: s.stampSub, stampTone: s.tone };
 }
 
 /** "12:41 pm" in the device's locale (receipt preview meta row). */

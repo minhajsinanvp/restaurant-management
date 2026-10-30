@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "1.2.3"
+AGENT_VERSION = "1.2.4"
 MAIN_PRINTER = "main"  # the printer of a single-printer config (every file before 0.10.0)
 
 
@@ -88,7 +88,7 @@ class AgentConfig:
     # Per-station KOT layout: {"default": {...}, "bar": {...}} (render.KOT_LAYOUT_DEFAULTS)
     kot_layout: dict = field(default_factory=dict)
     # Printer check while idle (0.6.0) -> printer_status in the heartbeat. 0 = off.
-    printer_check_seconds: float = 30.0
+    printer_check_seconds: float = 15.0
     # Several printers (0.10.0): this printer's local id in ``printers:`` and its name in
     # the app. A single-printer file is printer "main".
     printer_id: str = MAIN_PRINTER
@@ -205,6 +205,22 @@ def _poll_seconds(value: Any) -> float:
     return seconds
 
 
+# Check a working printer every 15 s (1.2.4, was 30 s). Apps before 1.2.4 wrote their default
+# ``printer_check_seconds: 30`` into config.yaml on Connect, so a saved 30 means 15 now; 0 (no
+# checks) and any other value someone typed are kept.
+DEFAULT_PRINTER_CHECK_SECONDS = 15.0
+_OLD_DEFAULT_PRINTER_CHECK_SECONDS = 30.0
+
+
+def _printer_check_seconds(value: Any) -> float:
+    if value is None or value == "":
+        return DEFAULT_PRINTER_CHECK_SECONDS
+    seconds = float(value or 0)
+    if seconds == _OLD_DEFAULT_PRINTER_CHECK_SECONDS:
+        return DEFAULT_PRINTER_CHECK_SECONDS
+    return max(seconds, 0.0)
+
+
 def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
     usb_raw = raw.get("usb") or {}
     bt_raw = raw.get("bluetooth") or {}
@@ -249,7 +265,7 @@ def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
         branch=str(raw.get("branch") or "").strip().lower(),
         cash_drawer=bool(raw.get("cash_drawer", True)),
         kot_layout=raw.get("kot_layout") if isinstance(raw.get("kot_layout"), dict) else {},
-        printer_check_seconds=float(raw.get("printer_check_seconds", 30) or 0),
+        printer_check_seconds=_printer_check_seconds(raw.get("printer_check_seconds")),
         cut=_cut_mode(raw.get("cut")),
         feed_before_cut=_feed_lines(raw.get("feed_before_cut")),
         cups=CupsConfig(

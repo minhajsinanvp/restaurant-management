@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from meelmate_print.agent import Agent, UnconfiguredTransport, job_label  # noqa: E402
+from meelmate_print.agent import Agent, UnconfiguredTransport, job_label, offline_job_error  # noqa: E402
 from meelmate_print.api import PrintApiError  # noqa: E402
 from meelmate_print.config import (  # noqa: E402
     AgentConfig,
@@ -131,7 +131,7 @@ class StartTests(unittest.TestCase):
         agent.start()
         hb = agent.api.heartbeats[-1]
         self.assertEqual(hb["printer_status"], "online")
-        self.assertEqual(hb["agent_version"], "1.2.3")
+        self.assertEqual(hb["agent_version"], "1.2.4")
         self.assertEqual(hb["meta"]["paper_mm"], 58)  # config paper until Superadmin says otherwise
         self.assertEqual(hb["meta"]["printer_name"], "BlueTooth Printer")
         self.assertEqual(hb["meta"]["printer_error"], "")
@@ -207,11 +207,12 @@ class JobTests(unittest.TestCase):
     def test_reopens_transport_for_next_job_after_failure(self):
         t = FakeTransport(write_error="boom")
         api = FakeApi(jobs=[fixture("kot_new.json")])
-        agent, _ = make_agent(transport=t, api=api)
+        agent, clock = make_agent(transport=t, api=api)
         agent.start()
         agent.tick()
         t.write_error = None
         api.jobs = [fixture("kot_addon.json")]
+        clock.t += 2  # the offline re-check finds the printer again first
         agent.tick()
         self.assertEqual(api.acks[-1][1], "printed")
         self.assertEqual(agent.printer_status, "online")
@@ -232,6 +233,56 @@ class JobTests(unittest.TestCase):
         self.assertEqual(agent.api.acks[-1][1], "failed")
         self.assertIn("Render failed", agent.api.acks[-1][2])
         self.assertEqual(agent.printer_status, "online")
+
+
+class OfflineJobTests(unittest.TestCase):
+    """1.2.4 (print-agent.md § Offline printer): a job while the printer is offline fails at
+    once, without touching the printer, and nothing prints late."""
+
+    def test_job_fails_at_once_without_touching_the_printer(self):
+        t = FakeTransport(probe=(False, "BlueTooth Printer not reachable (0xe00002d6)."))
+        api = FakeApi(jobs=[fixture("kot_new.json")])
+        agent, _ = make_agent(transport=t, api=api)
+        agent.start()
+        agent.tick()
+        self.assertEqual([a[1] for a in api.acks], ["failed"])  # never "printing"
+        error = api.acks[-1][2]
+        self.assertTrue(error.startswith("Printer offline: BlueTooth Printer not reachable"), error)
+        self.assertIn("Not printed", error)
+        self.assertEqual(t.written, [])
+        self.assertEqual(t.probes, 1)  # no extra connect attempt for the job
+        self.assertEqual(agent.last_job["status"], "failed")
+
+    def test_offline_reason_always_ends_a_sentence(self):
+        self.assertEqual(
+            offline_job_error("Network printer 10.0.0.9:9100 not reachable: timed out"),
+            "Printer offline: Network printer 10.0.0.9:9100 not reachable: timed out. "
+            "Not printed - reprint when the printer is on.",
+        )
+        self.assertIn("cannot reach the printer", offline_job_error(""))
+
+    def test_printer_back_on_prints_the_next_job_not_the_failed_one(self):
+        t = FakeTransport(probe=(False, "USB printer not found"))
+        api = FakeApi(jobs=[fixture("kot_new.json")])
+        agent, clock = make_agent(transport=t, api=api)
+        agent.start()
+        agent.tick()
+        self.assertEqual(api.acks[-1][1], "failed")
+        t.probe_result = (True, "USB 0x0456:0x0808")  # switched on
+        api.jobs = [fixture("kot_addon.json")]
+        clock.t += 2
+        agent.tick()
+        self.assertEqual(agent.printer_status, "online")
+        self.assertEqual([a[1] for a in api.acks], ["failed", "printing", "printed"])
+        self.assertEqual(len(t.written), 1)  # only the new job
+
+    def test_unconfigured_printer_still_reports_its_own_reason(self):
+        agent, _ = make_agent(transport=UnconfiguredTransport("No printer chosen in the app."),
+                              api=FakeApi(jobs=[fixture("kot_new.json")]))
+        agent.start()
+        self.assertEqual(agent.printer_status, "unknown")
+        agent.tick()
+        self.assertEqual(agent.api.acks, [])  # an unconfigured app does not poll for jobs
 
 
 class CadenceTests(unittest.TestCase):
@@ -267,12 +318,12 @@ class CadenceTests(unittest.TestCase):
         agent.tick()
         self.assertEqual(t.probes, 1)  # only the start check
 
-    def test_offline_printer_checked_every_3_s_then_back_to_30(self):
+    def test_offline_printer_checked_every_2_s_then_back_to_30(self):
         t = FakeTransport(probe=(False, "USB printer not found"))
         agent, clock = make_agent(transport=t)
         agent.start()
         self.assertEqual((agent.printer_status, t.probes), ("offline", 1))
-        clock.t += 2
+        clock.t += 1
         agent.tick()
         self.assertEqual(t.probes, 1)
         t.probe_result = (True, "USB 0x0456:0x0808")  # switched on
@@ -287,14 +338,14 @@ class CadenceTests(unittest.TestCase):
         agent.tick()
         self.assertEqual(t.probes, 3)
 
-    def test_failed_job_marks_offline_and_rechecks_in_3_s(self):
+    def test_failed_job_marks_offline_and_rechecks_in_2_s(self):
         t = FakeTransport(write_error="USB write timed out")
         api = FakeApi(jobs=[fixture("kot_new.json")])
         agent, clock = make_agent(transport=t, api=api)
         agent.start()
         agent.tick()
         self.assertEqual((agent.printer_status, t.probes), ("offline", 1))
-        clock.t += 3
+        clock.t += 2
         agent.tick()
         self.assertEqual(t.probes, 2)
 

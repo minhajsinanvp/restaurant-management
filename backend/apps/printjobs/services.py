@@ -1123,7 +1123,7 @@ def agents_summary(tenant: Tenant) -> dict[str, Any]:
 
 
 def print_job_timeout_seconds(tenant: Tenant) -> int:
-    raw = int(getattr(tenant, "print_job_timeout_seconds", None) or 15)
+    raw = int(getattr(tenant, "print_job_timeout_seconds", None) or 5)
     return max(5, min(raw, 600))
 
 

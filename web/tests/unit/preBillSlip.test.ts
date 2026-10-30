@@ -6,9 +6,11 @@ import {
   PRE_BILL_POLL_MS,
   preBillJobsPath,
   preBillSlip,
+  slipFailShort,
   usePreBillSlip,
   type PreBillSlip,
 } from "@/lib/pos/preBillSlip";
+import { preBillJobId } from "@/lib/pos/quickSale";
 import type { PrintJobRow } from "@/lib/printing";
 
 import { mount, type Mounted } from "./renderHelpers";
@@ -66,6 +68,27 @@ describe("latestPreBillJob / preBillSlip", () => {
 
   it("asks for the order's bill jobs", () => {
     expect(preBillJobsPath(ORDER)).toBe(`/print-jobs/?order=${ORDER}&kind=bill&limit=10`);
+  });
+
+  it("gives the NOT PRINTED stamp a short reason", () => {
+    expect(slipFailShort("Timed out after 5s waiting for printer")).toBe("No print app");
+    expect(slipFailShort("No reply from print agent 120s after it took the job")).toBe("No print app");
+    expect(slipFailShort("Printer offline: BlueTooth Printer not reachable (0xe00002d6).")).toBe("Printer offline");
+    expect(
+      slipFailShort("Bluetooth connect to 66-32-d8-85-fb-52 failed (0xe00002d6). Printer on and in range?"),
+    ).toBe("Printer offline");
+    expect(slipFailShort("USB printer not found (0x0416:0x5011). Plug in and power on.")).toBe("Printer offline");
+    expect(slipFailShort("Render failed: bad payload")).toBe("Print failed");
+    expect(slipFailShort("")).toBe("Print failed");
+  });
+});
+
+describe("preBillJobId", () => {
+  it("reads meta.pre_bill_job_id, null when nothing was queued", () => {
+    expect(preBillJobId({ pre_bill_job_id: "j9", replayed: false })).toBe("j9");
+    expect(preBillJobId({ pre_bill_job_id: null })).toBeNull();
+    expect(preBillJobId({})).toBeNull();
+    expect(preBillJobId(undefined)).toBeNull();
   });
 });
 

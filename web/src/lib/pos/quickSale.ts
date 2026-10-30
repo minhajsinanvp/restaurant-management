@@ -41,6 +41,13 @@ export type UnpaidBill = {
 /** `meta` is the envelope's meta (e.g. settle's `bill_print_skipped`). */
 export type Sent<T> = { data: T; meta?: Record<string, unknown>; queued?: false } | { queued: true };
 
+/** `meta.pre_bill_job_id` of quick-sale `bill` / quick-edit: the pre-bill slip queued for the
+ * print app, null when nothing was queued (quick-bill.md § Pre-bill slip). */
+export function preBillJobId(meta: Record<string, unknown> | undefined): string | null {
+  const id = meta?.pre_bill_job_id;
+  return typeof id === "string" && id ? id : null;
+}
+
 function isNetwork(err: unknown): boolean {
   return err instanceof ApiError && (err.status === 0 || err.code === "network_error");
 }
@@ -133,7 +140,7 @@ export function settleBill(opts: {
  * prints. Online only: a network failure is thrown, not queued. `headers` carries
  * `X-Manager-Approval` when something comes off.
  */
-export function postQuickEdit(opts: {
+export async function postQuickEdit(opts: {
   orderId: string;
   add: QuickSaleBody["lines"];
   remove: RemoveRow[];
@@ -141,17 +148,21 @@ export function postQuickEdit(opts: {
   printPreBill: boolean;
   clientUuid: string;
   headers?: Record<string, string>;
-}): Promise<{ order: Order; invoice: Invoice }> {
-  return api<{ order: Order; invoice: Invoice }>(`/orders/${opts.orderId}/quick-edit/`, {
-    method: "POST",
-    body: {
-      add: opts.add,
-      remove: opts.remove,
-      ...(opts.remove.length ? { reason: opts.reason } : {}),
-      print_pre_bill: opts.printPreBill,
+}): Promise<{ order: Order; invoice: Invoice; preBillJobId: string | null }> {
+  const { data, meta } = await apiWithMeta<{ order: Order; invoice: Invoice }>(
+    `/orders/${opts.orderId}/quick-edit/`,
+    {
+      method: "POST",
+      body: {
+        add: opts.add,
+        remove: opts.remove,
+        ...(opts.remove.length ? { reason: opts.reason } : {}),
+        print_pre_bill: opts.printPreBill,
+      },
+      headers: { ...(opts.headers ?? {}), [IDEMPOTENCY_HEADER]: opts.clientUuid },
     },
-    headers: { ...(opts.headers ?? {}), [IDEMPOTENCY_HEADER]: opts.clientUuid },
-  });
+  );
+  return { ...data, preBillJobId: preBillJobId(meta) };
 }
 
 /**

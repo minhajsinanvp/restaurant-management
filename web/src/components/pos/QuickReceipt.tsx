@@ -7,7 +7,8 @@ import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
  * Quick bill panel drawn as the slip (quick-bill.md "Bill panel = receipt preview"): shop
  * name, token / order type / time, rows, subtotal + discount (when there is one), packing, GST, TOTAL. Paper width is the printer's
  * (set by support on the print app), so the preview just fills the panel. Editable rows carry − qty +;
- * a printed bill is dimmed under a PRINTED · NOT PAID stamp. Edit items: the bill's own rows get
+ * a printed bill is dimmed under a PRINTED · NOT PAID stamp (SENDING… while the print app has it,
+ * amber NOT PRINTED when it failed). Edit items: the bill's own rows get
  * − qty + and a bin (`fixedEdit`), new rows follow under "+ New items".
  */
 export function QuickReceipt({
@@ -23,6 +24,8 @@ export function QuickReceipt({
   money,
   printed = false,
   stamp = "Printed",
+  stampSub = "Not paid",
+  stampTone = "printed",
   fixedLines = [],
   fixedEdit,
   busy = false,
@@ -44,6 +47,10 @@ export function QuickReceipt({
   printed?: boolean;
   /** Stamp headline over a printed slip ("Printed"; "Bill" when the update was not printed). */
   stamp?: string;
+  /** Second stamp line ("Not paid"; the reason on a NOT PRINTED stamp). */
+  stampSub?: string;
+  /** Stamp colour (quick-bill.md § Pre-bill slip): red printed, grey sending, amber not printed. */
+  stampTone?: "printed" | "sending" | "failed";
   /** Edit items mode: rows already on the bill, above the new ones (read-only without `fixedEdit`). */
   fixedLines?: readonly QuickCartLine[];
   /** Edit items: what stays of each bill row (`line.key` → qty; missing = all) and its controls. */
@@ -231,9 +238,9 @@ export function QuickReceipt({
         ) : null}
       </div>
       {printed ? (
-        <div className="qr-stamp" aria-hidden="true">
+        <div className={`qr-stamp${stampTone === "printed" ? "" : ` is-${stampTone}`}`} aria-hidden="true">
           {stamp}
-          <small>Not paid</small>
+          <small>{stampSub}</small>
         </div>
       ) : null}
     </div>

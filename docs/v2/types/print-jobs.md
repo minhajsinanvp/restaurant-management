@@ -43,12 +43,17 @@ first, so this needs no agent change.
 ### Timeout / no backlog dump
 
 ```
-Tenant.print_job_timeout_seconds: int  # default 15; shop Admin can change (5–600)
+Tenant.print_job_timeout_seconds: int  # default 5 (was 15 until 2026-10-30); Superadmin can change (5–600)
 ```
+
+2026-10-30: default **5 s** (migration `core.0034` moved every shop still on 15 to 5; a value
+support set on purpose stays). A slip no print app took within 5 s fails and never prints late;
+the cashier reprints (Counter stamp **NOT PRINTED**, quick-bill.md § Pre-bill slip). Print app
+1.2.4 also fails a job at once while its printer is offline (print-agent.md § Offline printer).
 
 - Pending jobs older than `queued_at + timeout` auto-**fail** (`Timed out after Ns waiting for printer`).
 - Claimed (`printing`) jobs fail after `claimed_at + max(timeout, 120 s)` (the agent has the
-  job in hand; failing it at 15 s would invite a second print). Unclaimed legacy `printing`
+  job in hand; failing it at 5 s would invite a second print). Unclaimed legacy `printing`
   rows keep the old `queued_at + timeout` rule.
 - Agent `GET …/print-jobs/?status=pending` only returns **still-eligible** pending jobs (expire runs first).
 - When the printer comes back online, timed-out slips are **not** reprinted automatically.
@@ -276,7 +281,7 @@ BranchPrintSettings { branch_id, branch_name, cash_drawer_enabled: bool (default
 ```
 Tenant.print_bill_on_close: bool        # default true — bills, credit notes, Z reports
 Tenant.print_kot_on_send: bool          # default true — KOT new / add-on / cancel, KOT_MOVE
-Tenant.print_job_timeout_seconds: int   # default 15
+Tenant.print_job_timeout_seconds: int   # default 5 (§ Timeout)
 ```
 
 Admin → Printer → **What prints** (2026-10-18) has a checkbox for each switch. KOTs off + bills
@@ -686,6 +691,10 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
   | `pending` / `printing` | `Bill open · sending to printer…` · tile **Sending…** (disabled); leaving keeps the bill |
   | `printed` | `printed` · **Reprint** + note "Bill printed — take the payment …" (marker re-read) |
   | `failed` | `not printed` · **Print bill** (or the earlier slip's `printed` · **Reprint**) + error "Bill not printed — `error_message`. Check the printer, then tap Print bill again." |
+
+  **Counter** (2026-10-30) follows the same slip on its printed-bill panel: the job id comes from
+  quick-sale `bill` / quick-edit `meta.pre_bill_job_id` and from Reprint's `print_job_id`
+  (quick-bill.md § Pre-bill slip).
 
 ## Triggers
 

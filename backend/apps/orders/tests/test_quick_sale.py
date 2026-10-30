@@ -322,6 +322,8 @@ class QuickSaleBillLaterTests(QuickSaleFixture, TestCase):
         self.assertEqual(job.payload["upi_qr"]["vpa"], "qbbill@okaxis")
         self.assertEqual(job.payload["token_number"], 1)
         self.assertNotIn("copies", job.payload)  # one slip, never ORIGINAL/DUPLICATE copies
+        # The POS follows this slip to printed / failed (quick-bill.md § Pre-bill slip).
+        self.assertEqual(res.data["meta"]["pre_bill_job_id"], str(job.id))
 
     def test_pay_later_bill_is_kept_even_when_its_slip_never_printed(self):
         """quick-bill.md § Leaving an open bill: the guest walked off with a pay-later bill, so
@@ -355,8 +357,17 @@ class QuickSaleBillLaterTests(QuickSaleFixture, TestCase):
 
     def test_no_pre_bill_when_bill_printing_is_off(self):
         self.set_flags(print_bill_on_close=False)
-        self.sale("bill")
+        res = self.sale("bill")
         self.assertEqual(self.jobs(PrintJob.Kind.BILL), [])
+        self.assertIsNone(res.data["meta"]["pre_bill_job_id"])
+
+    def test_pay_and_replay_name_no_pre_bill_slip(self):
+        key = str(uuid.uuid4())
+        self.assertIsNone(self.sale("pay").data["meta"]["pre_bill_job_id"])
+        self.sale("bill", client_uuid=key)
+        replay = self.sale("bill", client_uuid=key, expect=200)
+        self.assertIs(replay.data["meta"]["replayed"], True)
+        self.assertIsNone(replay.data["meta"]["pre_bill_job_id"])
 
     def test_printed_pre_bill_does_not_make_the_tax_invoice_a_duplicate(self):
         data = self.sale("bill").data["data"]

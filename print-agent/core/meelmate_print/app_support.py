@@ -267,7 +267,6 @@ def set_connection(raw: dict, *, api_base: str, token: str, agent_id: str) -> di
         out.setdefault("transport", "none")
         out.setdefault("paper", 58)
     out.setdefault("heartbeat_seconds", 10)
-    out.setdefault("printer_check_seconds", 30)
     return out
 
 

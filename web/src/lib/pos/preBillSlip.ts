@@ -45,6 +45,20 @@ export function latestPreBillJob(rows: readonly PrintJobRow[], invoiceId: string
   return newest;
 }
 
+/**
+ * Two or three words for the NOT PRINTED stamp (quick-bill.md § Pre-bill slip): "No print app"
+ * when no app took the slip in time (print-jobs.md § Timeout), "Printer offline" when the app
+ * could not reach its printer, else "Print failed". The full reason stays in `error`.
+ */
+export function slipFailShort(error: string): string {
+  const text = error.toLowerCase();
+  if (text.startsWith("timed out") || text.startsWith("no reply from print agent")) return "No print app";
+  if (/offline|not reachable|not found|connect|not linked|not paired|missing|unplug|power/.test(text)) {
+    return "Printer offline";
+  }
+  return "Print failed";
+}
+
 export function preBillSlip(job: Pick<PrintJobRow, "id" | "status" | "error_message"> | null): PreBillSlip | null {
   if (!job) return null;
   const state: PreBillSlipState | null =

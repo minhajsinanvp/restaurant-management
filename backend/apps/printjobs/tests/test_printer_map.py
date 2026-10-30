@@ -143,7 +143,7 @@ class PrinterMapGetTests(MapFixture):
         counter = self.make_agent("counter-pc")
         data = self.get_map()
         self.assertFalse(data["managed"])
-        self.assertEqual(data["print_job_timeout_seconds"], 15)
+        self.assertEqual(data["print_job_timeout_seconds"], 5)
         self.assertEqual(data["branches"], [{"id": str(self.branch.id), "name": self.branch.name, "is_default": True}])
         drinks = next(c for c in data["categories"] if c["id"] == str(self.drinks.id))
         self.assertEqual(drinks["print_station"], "")  # "bar" is not a section (no stations yet)

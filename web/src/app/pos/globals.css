@@ -4206,6 +4206,18 @@ a.qr-more__item {
   letter-spacing: 0.12em;
 }
 
+/* Pre-bill slip on its way to the print app (quick-bill.md § Pre-bill slip). */
+.qr-stamp.is-sending {
+  border-color: var(--blocked);
+  color: var(--blocked);
+}
+
+/* The slip did not print: amber like the Printer offline pill, darker text for contrast. */
+.qr-stamp.is-failed {
+  border-color: var(--reserved);
+  color: #8f6a12;
+}
+
 .qr-wait {
   display: flex;
   flex-wrap: wrap;

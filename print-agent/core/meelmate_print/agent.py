@@ -2,9 +2,12 @@
 
 poll → print → ack → heartbeat, as before, plus:
 - ``probe()`` the printer every ``printer_check_seconds`` while idle, every
-  ``OFFLINE_CHECK_SECONDS`` while it is offline (1.2.2), and learn from each job; send
-  ``printer_status`` online | offline | unknown in the heartbeat (print-jobs.md § Printer
-  status);
+  ``OFFLINE_CHECK_SECONDS`` while it is offline (1.2.2; 2 s since 1.2.4), and learn from each
+  job; send ``printer_status`` online | offline | unknown in the heartbeat (print-jobs.md
+  § Printer status);
+- a job that arrives while the printer is offline fails at once without touching the printer
+  (1.2.4, print-agent.md § Offline printer): the POS shows NOT PRINTED in about a second and
+  the cashier reprints once the printer is back. Nothing is printed late;
 - never exit because the printer is missing: keep heartbeating ``offline`` and keep
   polling, so Admin / POS say *why* nothing prints;
 - write ``status.json`` for the Mac menu-bar app (print-agent.md § status.json);
@@ -29,9 +32,9 @@ from meelmate_print.config import AGENT_VERSION, AgentConfig, effective_paper, s
 from meelmate_print.render import build_test_page, render_job, to_escpos
 
 ONLINE, OFFLINE, UNKNOWN = "online", "offline", "unknown"
-# While the printer is offline, check it this often (1.2.2) instead of every
-# ``printer_check_seconds``: a printer switched back on shows online within ~3 s.
-OFFLINE_CHECK_SECONDS = 3.0
+# While the printer is offline, check it this often (1.2.2: 3 s, 1.2.4: 2 s) instead of every
+# ``printer_check_seconds``: a printer switched back on shows online within ~2 s.
+OFFLINE_CHECK_SECONDS = 2.0
 
 
 def now_iso() -> str:
@@ -85,6 +88,15 @@ class UnconfiguredTransport:
 
     def probe(self) -> tuple[bool, str]:
         return False, self.reason
+
+
+def offline_job_error(printer_error: str) -> str:
+    """Why a job failed without being tried (1.2.4): the printer was offline. ASCII only: it
+    goes to the log too, and a Windows console may not be UTF-8."""
+    why = (printer_error or "").strip() or "The print app cannot reach the printer."
+    if why[-1] not in ".!?":
+        why += "."
+    return f"Printer offline: {why} Not printed - reprint when the printer is on."
 
 
 def test_request_path(status_file: str | Path) -> Path:
@@ -384,6 +396,10 @@ class Agent:
         job_id = str(job["id"])
         label = job_label(job)
         self.log(f"job {job_id} {label}")
+        if self.printer_status == OFFLINE and not self.unconfigured:
+            # 1.2.4: the last check said offline → fail now instead of a long connect attempt
+            # (a Mac Bluetooth one took 24 s). The next check (every 2 s) brings it back.
+            return self._finish(job, label, False, offline_job_error(self.printer_error))
         self._ack(job_id, "printing")
         try:
             data = render_job(

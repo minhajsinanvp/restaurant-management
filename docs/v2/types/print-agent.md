@@ -604,7 +604,7 @@ The app treats a status file older than 90 s (`STALE_STATUS_SECONDS`) as a hung 
 ### Printer check (`printer_status`, all transports)
 
 Every transport has `probe() -> (ok, detail)`; the loop calls it every `printer_check_seconds`
-(default 30, yaml) while idle and sends the result in the next heartbeat
+(default **15** since 1.2.4, was 30; yaml) while idle and sends the result in the next heartbeat
 (print-jobs.md § Printer status). A job's outcome also sets it (printed → online; transport
 error → offline).
 
@@ -613,6 +613,28 @@ never slower than `printer_check_seconds`; 0 still means no checks), and a chang
 heartbeat at once, so a printer switched back on shows online in about 3 s (was up to 30 s).
 Once online it goes back to every `printer_check_seconds`. A slip that failed while it was off
 is not printed by itself: the cashier taps Retry (a slip never prints late).
+
+**1.2.4 (2026-10-30):** the offline re-check is every **2 s** (`OFFLINE_CHECK_SECONDS`), the
+online check every **15 s**. Apps before 1.2.4 wrote `printer_check_seconds: 30` into config.yaml
+on Connect, so a saved `30` (or missing) loads as 15; 0 (no checks) and any other value are kept.
+Connect no longer writes `printer_check_seconds`.
+
+Known gap (Mac + Bluetooth `rfcomm` only, deferred until a printer is at hand): a check of a
+switched-off printer blocks the loop ~21 s (macOS `openConnection()` waits ~16 s before it
+answers `0xe00002d6` timeout, then the 5 s wait), and a job's connect ~24 s (8 s wait). Windows,
+USB and LAN checks take ≤ 3 s. Fix ideas: a shorter page timeout
+(`openConnection:withPageTimeout:`), or the check on its own thread.
+
+### Offline printer (1.2.4, 2026-10-30)
+
+A job that arrives while `printer_status` is `offline` fails **at once**, without touching the
+printer: ack `failed` (never `printing`), `error_message` "Printer offline: `<printer_error>`
+Not printed - reprint when the printer is on." (`offline_job_error`). Before, the app tried
+every job anyway (a Mac Bluetooth slip took 24 s to fail). The POS shows **NOT PRINTED** within
+a poll (quick-bill.md § Pre-bill slip; KOT chip `Not printed`). The printer is re-checked every
+2 s, and the next job after it is back prints; the failed one is only printed by Reprint / Retry.
+A test page from the app still tries the printer. An app with no printer chosen (`unknown`)
+does not poll, as before.
 
 ### Job poll (1.2.2)
 

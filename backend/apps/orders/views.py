@@ -900,16 +900,21 @@ def parcel(request, order_id):
 
 
 def _quick_sale_response(tenant, result_order_id, rid, *, replayed: bool,
-                         bill_print_skipped: bool = False):
+                         bill_print_skipped: bool = False, pre_bill_job_id=None):
     """``{order: Order, invoice: Invoice | null}``; 201 for a new sale, 200 for a replay.
     ``meta.bill_print_skipped``: this call's close skipped the bill print (quick-bill.md
     § Printing when a bill is paid); always false for a ``client_uuid`` replay, ``bill`` and
-    ``hold``."""
+    ``hold``. ``meta.pre_bill_job_id``: ``bill``'s queued pre-bill slip (§ Pre-bill slip),
+    null when nothing was queued and on a replay."""
     return Response(
         envelope(
             data=_order_and_bill(tenant, result_order_id),
             request_id=rid,
-            meta={"replayed": replayed, "bill_print_skipped": bool(bill_print_skipped)},
+            meta={
+                "replayed": replayed,
+                "bill_print_skipped": bool(bill_print_skipped),
+                "pre_bill_job_id": str(pre_bill_job_id) if pre_bill_job_id else None,
+            },
         ),
         status=status.HTTP_200_OK if replayed else status.HTTP_201_CREATED,
     )
@@ -1007,6 +1012,7 @@ def quick_sale(request):
     return _quick_sale_response(
         tenant, result.order.id, rid, replayed=False,
         bill_print_skipped=result.bill_print_skipped,
+        pre_bill_job_id=result.pre_bill_job_id,
     )
 
 
@@ -1200,6 +1206,9 @@ def quick_edit(request, order_id):
         envelope(
             data={"order": OrderSerializer(order).data, "invoice": InvoiceSerializer(invoice).data},
             request_id=rid,
+            meta={
+                "pre_bill_job_id": str(result.pre_bill_job_id) if result.pre_bill_job_id else None,
+            },
         )
     )
 

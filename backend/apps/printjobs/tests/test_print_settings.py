@@ -72,7 +72,7 @@ class PrintSwitchesTests(TestCase):
                     self.assertEqual(res.data["error"]["code"], "managed_by_support")
         self.tenant.refresh_from_db()
         self.assertTrue(self.tenant.print_kot_on_send)
-        self.assertEqual(self.tenant.print_job_timeout_seconds, 15)
+        self.assertEqual(self.tenant.print_job_timeout_seconds, 5)
         self.assertFalse(AuditLog.objects.filter(tenant=self.tenant, action="print.settings.update").exists())
 
     def test_bills_only_counter_comes_from_the_map(self):

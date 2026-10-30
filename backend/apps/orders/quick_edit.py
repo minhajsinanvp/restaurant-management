@@ -23,6 +23,8 @@ class QuickEditResult:
     invoice_id: UUID
     total_before: Decimal
     total_after: Decimal
+    # The updated pre-bill slip queued for the print app, None when nothing was queued.
+    pre_bill_job_id: UUID | None = None
 
 
 def run_quick_edit(request, *, tenant: Tenant, order: Order, data: dict) -> QuickEditResult:
@@ -67,11 +69,13 @@ def run_quick_edit(request, *, tenant: Tenant, order: Order, data: dict) -> Quic
             total_before = result.total_before
 
     invoice = billing_selectors.get_invoice(tenant, result.invoice_id)
+    job = None
     if data.get("print_pre_bill", True):
-        enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
+        job = enqueue_pre_bill_if_enabled(tenant=tenant, invoice=invoice, order=order)
     return QuickEditResult(
         order=order,
         invoice_id=invoice.id,
         total_before=total_before,
         total_after=invoice.total,
+        pre_bill_job_id=job.id if job is not None else None,
     )

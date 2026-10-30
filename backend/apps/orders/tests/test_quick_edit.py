@@ -78,6 +78,7 @@ class QuickEditTests(QuickEditFixture, TestCase):
         _first, updated = self.jobs(PrintJob.Kind.BILL)
         self.assertEqual(updated.payload["total"], "97.00")
         self.assertIs(updated.payload["is_provisional"], True)
+        self.assertEqual(res.data["meta"]["pre_bill_job_id"], str(updated.id))
         row = self.audit("invoice.add_items")
         self.assertEqual((row.payload["total_before"], row.payload["total_after"]), ("67.00", "97.00"))
         self.assertFalse(
@@ -235,6 +236,7 @@ class QuickEditTests(QuickEditFixture, TestCase):
         )
         self.assertEqual(res.data["data"]["invoice"]["total"], "84.00")
         self.assertEqual(len(self.jobs(PrintJob.Kind.BILL)), 1)  # only the first pre-bill
+        self.assertIsNone(res.data["meta"]["pre_bill_job_id"])
         inv.refresh_from_db()
         self.assertEqual(inv.pre_bill_total, D("67.00"))
 

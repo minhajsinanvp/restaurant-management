@@ -75,9 +75,19 @@ class ConfigEditTests(TempHome):
         self.assertEqual(cfg.device_label, "BlueTooth Printer")
         self.assertEqual((cfg.paper_mm, cfg.stations), (80, ["kitchen"]))
         self.assertEqual(cfg.kot_layout, {"default": {"copies": 2}})
-        self.assertEqual(cfg.printer_check_seconds, 30)
+        self.assertNotIn("printer_check_seconds", raw)  # 1.2.4: the app's default (15 s)
+        self.assertEqual(cfg.printer_check_seconds, 15)
         self.assertNotIn("poll_seconds", raw)  # 1.2.2: the app's default, not frozen in the file
         self.assertEqual(cfg.poll_seconds, 1)
+
+    def test_saved_old_default_check_of_30_s_means_15_now(self):
+        for saved, want in ((30, 15), (None, 15), (60, 60), (0, 0), (5, 5)):
+            with self.subTest(saved=saved):
+                raw = {"token": "tok", "transport": "none"}
+                if saved is not None:
+                    raw["printer_check_seconds"] = saved
+                write_raw(ms.config_path(), raw)
+                self.assertEqual(load_config(ms.config_path()).printer_check_seconds, want)
 
     def test_config_file_is_owner_only(self):
         write_raw(ms.config_path(), {"token": "secret"})

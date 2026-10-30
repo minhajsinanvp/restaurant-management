@@ -1103,7 +1103,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "1.2.3")
+        self.assertEqual(AGENT_VERSION, "1.2.4")
 
 
 class CopiesTests(unittest.TestCase):

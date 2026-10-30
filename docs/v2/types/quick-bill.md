@@ -44,6 +44,9 @@ POST /api/v1/orders/quick-sale/
   → 201 { order: Order, invoice: Invoice | null }, meta.replayed = false
     (replay of a used client_uuid → 200, same shape, meta.replayed = true;
      an Idempotency-Key replay returns the stored 201 with meta.replayed = true)
+    meta.pre_bill_job_id: string | null   # 2026-10-30: `bill`'s queued pre-bill slip; null when
+                                          # nothing was queued (no bill printer, bill printing
+                                          # off), for pay / hold and on a client_uuid replay
 ```
 
 Fields the counter uses: `order.number`, `order.token_number` / `token_label`,
@@ -214,12 +217,34 @@ total plus a typed amount → "Return ₹270". The payment is always the bill to
 **Unpaid bills**. The bill is marked `Invoice.pay_later: true` (2026-10-29): the guest walked off
 with it even when the slip never printed (printer offline), so leaving its ticket never discards it
 and **Discard bill** needs the manager PIN, as for a printed bill (§ Leaving an open bill). Online, the panel then shows **that bill as printed**: a "Token N · waiting for
-payment" band, the slip (from the cart as sold) dimmed under a **PRINTED · NOT PAID** stamp, and
+payment" band, the slip (from the cart as sold) dimmed under a stamp that follows the print app
+(§ Pre-bill slip: **SENDING…**, then **PRINTED · NOT PAID** or amber **NOT PRINTED**), and
 the tiles become **Reprint** (receipt page) · **Cash** (F8) · **UPI** (F9), with **Card** and
 **Cash given…** below. Cash / UPI / Card there settle this bill (`POST …/settle/`, `expected_due`
 = its total). **New bill · keep unpaid** (Esc), or tapping any menu item, starts the next bill;
 the printed one stays in Unpaid bills. Offline the bill has no id yet, so the panel keeps the
 plain "Saved offline" strip.
+
+### Pre-bill slip (2026-10-30)
+
+Until then the Counter stamped **PRINTED** the moment Print bill was tapped, even with the
+printer off (Mazak, 2026-10-30: the slip failed after 24 s, the screen still said PRINTED). Now
+the stamp says what the print app answered, like the ticket's bill slip (print-jobs.md § POS
+print status, `lib/pos/preBillSlip.ts`): the job id is quick-sale `meta.pre_bill_job_id`,
+quick-edit's `meta.pre_bill_job_id`, or Reprint's `print_job_id`; the page polls
+`GET /print-jobs/?order=<id>&kind=bill&limit=10` every 1.5 s while it is on its way.
+
+| Slip | Stamp (second line) | Band | Last-bill strip |
+|---|---|---|---|
+| `pending` / `printing` | grey **SENDING…** (Not paid) | time | "Bill sent to printer · ₹X — waiting for payment" |
+| `printed` | red **PRINTED** (Not paid) | time | "Bill printed · ₹X — …" |
+| `failed` | amber **NOT PRINTED** (`No print app` / `Printer offline` / `Print failed`, from `error_message`) | time · not printed — tap Reprint | "Bill not printed · ₹X — …" |
+| nothing queued (`pre_bill_job_id` null) | amber **NOT PRINTED** (Tap Reprint) | as failed | as failed |
+
+Nothing blocks: Cash / UPI / Card, New bill and Edit items work in every state, and the bill is
+in Unpaid bills either way. **Reprint** queues a new pre-bill (or, with no bill printer, opens the
+receipt page for browser print) and the stamp follows that one. A failed slip never prints later
+by itself (print-jobs.md § Timeout: 5 s).
 
 **Unpaid bills**: a **top-bar button** "Unpaid N · ₹total ▾" (orange; hidden when none; 2026-10-24,
 it was a row above the menu and bill and cost them ~90 px of height; a bill unpaid for **30 min or
@@ -650,7 +675,7 @@ screen. The two endpoints above stay (older POS builds); the POS now sends every
 one call, so a bill is never half changed.
 
 ```
-POST /api/v1/orders/<order_id>/quick-edit/
+POST /api/v1/orders/<order_id>/quick-edit/   # 200 meta.pre_bill_job_id (§ Pre-bill slip), null when not printed
   perms: Cap.ORDERS_WRITE + billing rights (billing_permissions → 403 bill_forbidden)
          + Approval.REMOVE_BILL_ITEMS when `remove` has rows (non-managers, shop PIN switch on)
   headers: Idempotency-Key (one per attempt; a replay returns the stored response)
