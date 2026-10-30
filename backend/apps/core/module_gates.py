@@ -215,6 +215,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "sync-transactions": POS,
     "reporting-staff-me": POS,  # POS floor "my day" chip, not the Reports screen
     "reporting-open-orders": POS,  # Admin → Open orders (dashboard tile), follows POS billing
+    "reporting-orders": POS,  # Admin → Orders → All orders, follows POS billing like Open orders
     "feature-probe": POS,
     # billing.bills — bill history, refunds / credit notes.
     "billing-invoice-credit-notes": BILLS,

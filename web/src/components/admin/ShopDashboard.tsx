@@ -272,7 +272,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               value={String(today.open_orders)}
               hint="Live now"
               tone={today.open_orders > 0 ? "ok" : "default"}
-              href={posEnabled ? "/admin/open-orders" : undefined}
+              href={posEnabled ? "/admin/orders?tab=open" : undefined}
             />
             {tablesEnabled ? (
               <MetricCard

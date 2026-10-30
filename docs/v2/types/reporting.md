@@ -127,6 +127,7 @@ Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on the `Or
   days up to today, no branch filter); anything else → 403 `feature_disabled`.
 - `GET /api/v1/reporting/item-profit/` — profit per item, same params and rights as `day/` (§ Item profit)
 - `GET /api/v1/reporting/open-orders/` — the orders behind `open_orders`, `?branch=` only (§ Open orders list)
+- `GET /api/v1/reporting/orders/` — every order of the period with its insights, filters + counts + summary (§ Orders history)
 
 ## Item profit (2026-10-24)
 
@@ -228,6 +229,132 @@ OpenOrderRow {
 ```
 
 A fixed number of queries whatever the number of orders.
+
+## Orders history (2026-10-31)
+
+`GET /api/v1/reporting/orders/` — every order taken in the period as cards with what happened
+to it (owner: "all orders happened in shop like order card ... default today ... cards showing
+useful insight"). Opened from Admin → **Orders** → **All orders** (`/admin/orders`), read-only.
+
+- Rights / module / `branch` as § Open orders list (`Cap.REPORTING_READ`, `billing.pos`).
+- Period: `date` / `from` / `to` as `day/` (business days, shop time zone; none = today). An
+  order belongs to the period by its `created_at`, so a bill paid after midnight stays on the
+  day the order was taken (Reports count bills by `closed_at`: totals can differ at the edges).
+- Left out: `merged` orders (their items live on the order they joined) and orders that never
+  had a line (a table opened, nothing added). Void lines count as lines, so a cancelled order
+  and an order whose only item was voided are listed.
+- Filters (any mix; bad value → 400 `validation_error`):
+  - `state` = `open` | `unpaid` | `paid` | `cancelled` (blank = all)
+  - `kind` = `table` (on a floor table: `table` set) | `token` (`token_label` set: a token
+    and no table) | `parcel` (`is_parcel`)
+  - `taken_by` = `<staff uuid>` | `me` | `none` (staff-sales.md)
+- `limit` (default 60, max 200: more → 200, 0 → 60) / `offset`; not a whole number or below
+  0 → 400 `validation_error`. Newest first (`created_at`, then `id`).
+
+State (one per order):
+
+| state | rule |
+| --- | --- |
+| `cancelled` | order status `cancelled` |
+| `paid` | order status `billed` (every line on a closed bill) |
+| `unpaid` | still active, and one of its bills is open: its own `invoice` or a bill one of its lines is on (printed / pay later, money due) |
+| `open` | still active, no open bill (on the floor, not billed yet) |
+
+```
+OrderHistoryRow {
+  id: UUID
+  number: string
+  state: "open" | "unpaid" | "paid" | "cancelled"
+  status: string                # the order's own status (open / in_kitchen / ready / served / billed / cancelled)
+  table_label: string           # "" when none
+  token_label: string           # "Token 23", else ""
+  is_parcel: bool
+  is_quick_bill: bool
+  taken_by: StaffRef | null
+  created_at: datetime
+  paid_at: datetime | null      # paid: the latest closed_at of its closed bills
+  bill_printed_at: datetime | null  # unpaid: its open bill's pre_bill_printed_at (the bill's
+                                #   LATEST pre-bill: a reprint moves it; no first-print time is
+                                #   stored), else that bill's created_at; several open bills →
+                                #   the earliest. open / paid / cancelled: null
+  items: Array<{ name: string, quantity: Decimal, modifiers: string[] }>
+                                # non-void lines, oldest first, at most 6 (cancelled: every line)
+  items_more: int               # lines past those 6
+  quantity: Decimal             # Σ quantity of the lines counted in items (+ items_more), "5.000"
+  total: Decimal                # paid / unpaid / open: Σ total of its non-void bills; open /
+                                #   unpaid add the bill preview of its unbilled non-void lines
+                                #   (GET /orders/totals/ unbilled_total); cancelled: Σ qty ×
+                                #   unit_price of all its lines (what was lost, before tax)
+  amount_due: Decimal           # open / unpaid: still to collect = unbilled_total + its open
+                                #   bills' amount due (as § Open orders list); paid / cancelled: 0.00
+  currency_code: string
+  payments: Array<{ method: "cash" | "upi" | "card", amount: Decimal }>
+                                # Σ Payment.amount (tips not in it) per method over its non-void
+                                #   bills' payments, biggest first; [] when none
+  bill: { id: UUID, number: string, count: int } | null
+                                # the bill to open in Bills & refunds: Order.invoice (last made),
+                                #   else its lines' newest bill; count = its non-void bills
+  minutes_to_paid: number | null    # paid: paid_at − its first line's created_at (any line),
+                                #   1 decimal
+  kitchen_minutes: number | null    # its longest counted kitchen send (service-speed.md rules:
+                                #   cooked lines, Ready on every one, 30 s – 90 min), 1 decimal
+  kitchen_slow: bool            # a cooked line (not void, cooking time on) with Ready tapped
+                                #   later than its item's normal minutes + 5 (service-speed.md
+                                #   § 2; no normal = never slow). A send over 90 min is not in
+                                #   kitchen_minutes but its lines can still be slow
+  discount: Decimal             # Σ discount_amount + line_discount_amount of its non-void bills;
+                                #   open / unpaid add the bill preview's item discounts of its
+                                #   unbilled lines; no non-void bill and not active (cancelled):
+                                #   Σ its lines' discount_amount, complimentary (nc) lines left
+                                #   out as on a bill; 0.00 when none
+  voided_items: int             # how many of its lines are void (rows, not quantity; a
+                                #   cancelled order: every line)
+  reprints: int                 # Σ reprint_count of its bills (void ones too)
+  sent_to_kitchen: bool         # a line has sent_at, or (lines older than sent_at) status
+                                #   preparing / ready / served — void lines too (cancelled after
+                                #   cooking started → red tag)
+}
+```
+
+`meta`:
+
+```
+{
+  count: int                    # rows matching every filter (= counts[state], else counts.all)
+  limit: int, offset: int
+  date_from: "YYYY-MM-DD", date_to: "YYYY-MM-DD", timezone: string
+  counts: { all, open, unpaid, paid, cancelled }   # period + branch + kind + taken_by; state ignored
+  summary: {                    # same scope as counts (state ignored)
+    paid_total: Decimal         # Σ total of the paid orders' non-void bills (each bill once)
+    paid_orders: int
+    average_bill: Decimal | null    # paid_total / paid_orders (2 places); null with no paid order
+    usual_minutes_to_paid: number | null   # median minutes_to_paid of paid orders
+    usual_kitchen_minutes: number | null   # median of every counted kitchen send of these
+                                           #   orders, whenever it was sent
+    currency_code: string
+  }
+}
+```
+
+A fixed number of queries whatever the number of orders: 10 (counts, paid total, paid median,
+the scope's cooked lines, the page + its lines, its bills + their payments, the shop's GST rate
+for the bill preview, normal minutes) plus the shop's module switches, loaded once per request.
+Code: `apps/reporting/orders_history.py` (kitchen helpers shared with `service_speed.py`).
+
+**UI** (`/admin/orders`, sidebar **Orders**; design: the cards mockup of 2026-10-31):
+- Tabs **All orders** (default) · **Open now** (the § Open orders list table; `?tab=open`).
+  `/admin/open-orders` forwards to `?tab=open`; the dashboard's Open orders tile opens it too.
+- Filters: **Dates** (DateRangePicker, Today first) · **Waiter** · state chips with
+  `meta.counts` (All · Open · Unpaid · Paid · Cancelled) · kind chips (Table · Token · Parcel).
+- Summary strip: Paid (N orders) · Average bill · Usual time to pay · Usual kitchen time.
+- One card per order: place (`openOrderPlace`), state pill (Paid · UPI / Unpaid · 2 h /
+  Open / Cancelled), number · waiter · time taken → paid, first items + "+ N more", item count
+  and total, then tags: Done in N min · Kitchen N min (amber "slow") · Discount · N voided (red)
+  · Bill reprinted N× · Bill printed · Sent to kitchen, then cancelled (red).
+  A cancelled card leaves out "N voided" (cancelling voids every line).
+- Tap a card with a bill → `/admin/bills?bill=<id>` (Bills & refunds opens that bill). No bill →
+  not a link ("No bill yet" / "No bill (cancelled)").
+- **Load more** below the cards (60 at a time).
 
 ## Service speed (2026-10-29)
 

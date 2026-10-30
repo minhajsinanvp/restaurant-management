@@ -52,7 +52,7 @@ def oldest_active_orders_with_items(
     """Admin → Open orders: ``active_orders_with_items``, oldest first, at most ``limit``,
     loaded for ``open_orders.order_totals`` (lines with menu item, tax profile and variant;
     branch; taker) in two queries."""
-    qs = _with_bill_preview_relations(active_orders_with_items(tenant, branch=branch))
+    qs = with_bill_preview_relations(active_orders_with_items(tenant, branch=branch))
     return list(qs.order_by("created_at")[:limit])
 
 
@@ -86,9 +86,10 @@ def open_orders_without_bill(tenant: Tenant, *, branch: Branch | None = None) ->
     return list(scope_to_branch(qs, branch).order_by("-created_at")[:OPEN_ORDERS_CAP])
 
 
-def _with_bill_preview_relations(qs):
+def with_bill_preview_relations(qs):
     """What ``open_orders.bill_previews`` reads and nothing more: the order's branch and taker
-    (bill header), its lines with menu item, tax profile and variant (bill lines)."""
+    (bill header), its lines with menu item, tax profile and variant (bill lines). Also loads
+    Admin → All orders' page (``reporting.orders_history``)."""
     return qs.select_related("branch", "taken_by").prefetch_related(
         Prefetch(
             "lines",
@@ -102,7 +103,7 @@ def order_for_bill_preview(tenant: Tenant, order_id: UUID) -> Order | None:
     this shop's order, any branch and status (like ``get_order``), loaded for
     ``bill_previews`` in two queries."""
     return (
-        _with_bill_preview_relations(Order.objects.for_tenant(tenant))
+        with_bill_preview_relations(Order.objects.for_tenant(tenant))
         .filter(pk=order_id)
         .first()
     )
@@ -113,7 +114,7 @@ def active_orders_for_totals(tenant: Tenant, *, branch: Branch | None = None) ->
     every branch) — the set of ``GET /orders/?active=1`` — newest first, at most
     ``OPEN_ORDERS_CAP``, loaded for ``bill_previews`` (lines carry their ``invoice_id`` for the
     open-bill lookup) in two queries."""
-    qs = _with_bill_preview_relations(Order.objects.for_tenant(tenant)).filter(
+    qs = with_bill_preview_relations(Order.objects.for_tenant(tenant)).filter(
         status__in=ACTIVE_ORDER_STATUSES
     )
     return list(scope_to_branch(qs, branch).order_by("-created_at")[:OPEN_ORDERS_CAP])

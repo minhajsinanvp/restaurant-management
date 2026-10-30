@@ -75,11 +75,14 @@ export function BillHistory({
   api,
   apiMeta,
   surface,
+  initialBillId,
 }: {
   api: ApiFn;
   /** Same API returning `meta` too: the first page then carries the totals bar. */
   apiMeta?: ApiMetaFn;
   surface: "pos" | "admin";
+  /** Open this bill once on mount (Admin `?bill=<id>`, from Orders → All orders). */
+  initialBillId?: string;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -207,6 +210,14 @@ export function BillHistory({
     },
     [api],
   );
+
+  // A deep link (`?bill=<id>`) opens that bill once, whatever the list's filters show.
+  const openedInitial = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialBillId || openedInitial.current === initialBillId) return;
+    openedInitial.current = initialBillId;
+    void openBill(initialBillId);
+  }, [initialBillId, openBill]);
 
   async function reprint() {
     if (!selected) return;

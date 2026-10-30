@@ -20,6 +20,7 @@ export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   "/admin/shop-profile": "settings.shop_profile",
   "/admin/tax": "settings.tax",
   // Restaurant
+  "/admin/orders": "billing.pos",
   "/admin/open-orders": "billing.pos",
   "/admin/tables": "tables.floor",
   "/admin/reservations": "tables.reservations",

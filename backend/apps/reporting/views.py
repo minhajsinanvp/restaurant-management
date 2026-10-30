@@ -196,6 +196,45 @@ def open_orders_report(request):
 
 @api_view(["GET"])
 @permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def orders_history_report(request):
+    """Admin → Orders → All orders: the period's orders as cards, newest first, with counts
+    and a summary (reporting.md § Orders history). Day-report period / branch params plus
+    ``state`` / ``kind`` / ``taken_by`` / ``limit`` / ``offset``."""
+    from apps.core.pagination import page_params
+    from apps.reporting.orders_history import (
+        DEFAULT_LIMIT,
+        MAX_LIMIT,
+        build_orders_history,
+        parse_orders_history_filters,
+        serialize_orders_history,
+    )
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    params, err = _period_and_branch(request, tenant, rid)
+    if err:
+        return err
+    try:
+        filters = parse_orders_history_filters(request.query_params, request=request)
+        limit, offset = page_params(
+            request.query_params, default_limit=DEFAULT_LIMIT, max_limit=MAX_LIMIT
+        ) or (DEFAULT_LIMIT, 0)
+        data = build_orders_history(
+            tenant=tenant, **params, **filters, limit=limit, offset=offset
+        )
+    except ValueError as exc:  # PaginationError is a ValueError
+        return _validation_error(str(exc), rid)
+    rows, meta = serialize_orders_history(data)
+    return Response(envelope(data=rows, request_id=rid, meta=meta))
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
 def item_profit_report(request):
     """Profit per item and size (reporting.md § Item profit); day-report params and rights."""
     from apps.reporting.item_profit import (

@@ -2689,3 +2689,185 @@
   max-height: 16rem;
   overflow-y: auto;
 }
+
+/* ---- Orders → All orders (reporting.md § Orders history): filters, summary strip, order cards ---- */
+.orders-history {
+  --orders-card: #fff;
+  --orders-card-hover: #f6f8f2;
+  --orders-border: #e2e8db;
+  --orders-border-strong: #c7d5c2;
+  --orders-ink: #1d3d30;
+  --orders-muted: #5f6f64;
+  --orders-accent: #2a6f5f;
+  --orders-neutral-bg: #eef1ea;
+  --orders-neutral-fg: #46604f;
+  --orders-warn-bg: #fbefd9;
+  --orders-warn-fg: #8a5a1c;
+  --orders-bad-bg: #f6e9e4;
+  --orders-bad-fg: #984a37;
+  display: grid;
+  gap: .9rem;
+  min-width: 0;
+  color: var(--orders-ink);
+}
+
+.orders-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .75rem;
+}
+.orders-field { display: grid; gap: .3rem; min-width: 0; }
+.orders-field--dates { flex: 0 1 18rem; }
+.orders-field--waiter { flex: 0 1 14rem; }
+.orders-field-label { font-size: .85rem; font-weight: 600; color: var(--orders-muted); }
+.orders-field select {
+  min-height: 48px;
+  width: 100%;
+  padding: .5rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--orders-card);
+  color: var(--orders-ink);
+}
+/* The Dates button sits at the left: its pop-up opens to the right on wide screens. */
+@media (min-width: 761px) {
+  .orders-toolbar .dr-pop { left: 0; right: auto; }
+}
+
+.orders-chips { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.orders-chip-group { display: flex; flex-wrap: wrap; gap: .4rem; }
+.orders-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  padding: .35rem .95rem;
+  border: 1px solid var(--orders-border-strong);
+  border-radius: 999px;
+  background: var(--orders-card);
+  color: var(--orders-ink);
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.orders-chip:hover { background: var(--orders-card-hover); }
+.orders-chip.is-on { background: var(--orders-accent); border-color: var(--orders-accent); color: #fff; }
+.orders-chip-count {
+  min-width: 1.4rem;
+  padding: 0 .35rem;
+  border-radius: 999px;
+  background: var(--orders-neutral-bg);
+  color: var(--orders-neutral-fg);
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.35rem;
+  text-align: center;
+}
+.orders-chip.is-on .orders-chip-count { background: #ffffff2e; color: #fff; }
+
+.orders-banner {
+  margin: 0;
+  padding: .6rem .8rem;
+  border-radius: 8px;
+  background: var(--orders-warn-bg);
+  color: var(--orders-warn-fg);
+}
+.orders-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: 0; }
+.orders-error .btn { min-height: 44px; }
+
+/* Four tiles share the row on wide screens, two per row on a phone. */
+.orders-summary { list-style: none; padding: 0; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.orders-summary .dash-metric-card { min-height: 0; gap: .3rem; padding: .8rem .95rem; }
+.orders-summary .dash-metric-value { font-size: 1.25rem; }
+
+.orders-count { margin: 0; min-height: 1.2em; font-size: .85rem; color: var(--orders-muted); }
+
+.orders-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: .8rem;
+  transition: opacity .15s;
+}
+.orders-grid.is-loading { opacity: .55; }
+.orders-grid > li { display: flex; min-width: 0; }
+
+.orders-card {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  width: 100%;
+  min-width: 0;
+  padding: .85rem .95rem;
+  border: 1px solid var(--orders-border);
+  border-radius: 12px;
+  background: var(--orders-card);
+  color: var(--orders-ink);
+  text-decoration: none;
+}
+.orders-card.is-link { cursor: pointer; }
+.orders-card.is-link:hover { border-color: var(--orders-border-strong); background: var(--orders-card-hover); }
+.orders-card[data-state="cancelled"] { background: #fbfbf9; }
+.orders-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.orders-card-place { min-width: 0; font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.orders-card .orders-pill { flex: 0 0 auto; text-transform: none; }
+.orders-card .admin-status[data-status="neutral"] { background: var(--orders-neutral-bg); color: var(--orders-neutral-fg); }
+.orders-card-body { display: flex; flex-direction: column; gap: .45rem; min-width: 0; flex: 1 1 auto; }
+.orders-card-body p { margin: 0; }
+.orders-card-sub { font-size: .8rem; color: var(--orders-muted); overflow-wrap: anywhere; }
+.orders-card-items { font-size: .88rem; line-height: 1.4; overflow-wrap: anywhere; }
+.orders-card-mods { font-size: .78rem; color: var(--orders-muted); }
+.orders-card-more { color: var(--orders-muted); }
+.orders-card-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-top: auto;
+  font-size: .85rem;
+  color: var(--orders-muted);
+}
+.orders-card-total strong { font-size: 1rem; color: var(--orders-ink); white-space: nowrap; }
+.orders-card-lost { font-size: 1rem; color: var(--orders-muted); white-space: nowrap; }
+.orders-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem; }
+.orders-tag {
+  padding: .2rem .5rem;
+  border-radius: 6px;
+  background: var(--orders-neutral-bg);
+  color: var(--orders-neutral-fg);
+  font-size: .74rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.orders-tag[data-tone="warn"] { background: var(--orders-warn-bg); color: var(--orders-warn-fg); }
+.orders-tag[data-tone="bad"] { background: var(--orders-bad-bg); color: var(--orders-bad-fg); }
+.orders-card-nobill { font-size: .78rem; color: var(--orders-muted); }
+.orders-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.orders-more { display: flex; justify-content: center; }
+.orders-more .btn { min-height: 44px; min-width: 10rem; }
+
+@media (pointer: coarse) {
+  .orders-tabs .admin-tab { min-height: 44px; }
+}
+@media (max-width: 560px) {
+  .orders-field--dates,
+  .orders-field--waiter { flex: 1 1 100%; }
+  .orders-toolbar .dr-trigger { min-width: 0; }
+  .orders-chips { gap: .5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orders-grid { transition: none; }
+}

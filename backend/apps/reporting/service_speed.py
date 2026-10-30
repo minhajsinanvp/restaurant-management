@@ -216,36 +216,47 @@ def _table_part(
 # --- kitchen time ---------------------------------------------------------------------------
 
 
+#: One cooked line as ``cooked_line_rows`` returns it (``kitchen_sends`` / ``within_normal``
+#: read these positions).
+COOKED_LINE_FIELDS = (
+    "order_id", "sent_at", "ready_at", "menu_item_id", "menu_item__name",
+    "menu_item__cook_minutes",
+)
+
+
+def cooked_line_rows(lines) -> list[tuple]:
+    """The cooked lines (sent, not void, the item's cooking time on) of the ``OrderLine``
+    queryset ``lines`` as ``COOKED_LINE_FIELDS`` tuples. One query. Shared with Orders
+    history (``reporting.orders_history``)."""
+    qs = lines.filter(sent_at__isnull=False, menu_item__cooking_time=True).exclude(
+        status=OrderLine.Status.VOID
+    )
+    return list(qs.order_by().values_list(*COOKED_LINE_FIELDS))
+
+
 def _cooked_lines(
     tenant: Tenant, start: datetime, end: datetime, branch: Branch | None
 ) -> list[tuple]:
     """Cooked lines (not void, cooking time on) sent in [start, end]. One query."""
-    qs = (
-        OrderLine.objects.for_tenant(tenant)
-        .filter(sent_at__gte=start, sent_at__lte=end, menu_item__cooking_time=True)
-        .exclude(status=OrderLine.Status.VOID)
-    )
+    qs = OrderLine.objects.for_tenant(tenant).filter(sent_at__gte=start, sent_at__lte=end)
     if branch is not None:
         qs = qs.filter(order__branch=branch)
-    return list(
-        qs.order_by().values_list(
-            "order_id", "sent_at", "ready_at", "menu_item_id", "menu_item__name",
-            "menu_item__cook_minutes",
-        )
-    )
+    return cooked_line_rows(qs)
 
 
 def _line_seconds(sent_at: datetime, ready_at: datetime | None) -> float | None:
     return None if ready_at is None else (ready_at - sent_at).total_seconds()
 
 
-def _sends(lines: list[tuple]) -> tuple[list[dict], int]:
-    """(counted sends, left_out) — a send = one order's lines with the same ``sent_at``."""
+def kitchen_sends(lines: list[tuple]) -> tuple[list[dict], int]:
+    """(counted sends, left_out) — a send = one order's lines with the same ``sent_at``.
+    ``lines``: ``cooked_line_rows`` tuples; a counted send is ``{order_id, sent_at, seconds,
+    lines}``."""
     groups: dict[tuple, list[tuple]] = defaultdict(list)
     for line in lines:
         groups[(line[0], line[1])].append(line)
     counted, left_out = [], 0
-    for (_order_id, sent_at), group in groups.items():
+    for (order_id, sent_at), group in groups.items():
         readies = [line[2] for line in group]
         if any(r is None for r in readies):
             left_out += 1  # Ready never tapped for a cooked line
@@ -254,11 +265,15 @@ def _sends(lines: list[tuple]) -> tuple[list[dict], int]:
         if seconds < MIN_SECONDS or seconds > MAX_SECONDS:
             left_out += 1
             continue
-        counted.append({"sent_at": sent_at, "seconds": seconds, "lines": group})
+        counted.append(
+            {"order_id": order_id, "sent_at": sent_at, "seconds": seconds, "lines": group}
+        )
     return counted, left_out
 
 
-def _within_normal(line: tuple, normals: dict) -> bool:
+def within_normal(line: tuple, normals: dict) -> bool:
+    """A cooked line was ready by its item's normal minutes + ``LATE_GRACE_MINUTES``
+    (``normals`` from ``normal_times``). No normal → always; Ready never tapped → not."""
     normal = normals[line[3]].minutes if line[3] in normals else None
     if normal is None:
         return True  # no normal time: never late
@@ -285,7 +300,7 @@ def _slow_items(lines: list[tuple], normals: dict) -> list[dict]:
         normal_minutes = normal.minutes if normal else None
         # No normal → no line is ever over it → 0.0 (``normal_minutes`` null tells why).
         late = _percent(
-            sum(1 for line, _s in timed if not _within_normal(line, normals)), len(timed)
+            sum(1 for line, _s in timed if not within_normal(line, normals)), len(timed)
         )
         rows.append(
             {
@@ -315,14 +330,14 @@ def _kitchen_part(
 ) -> dict:
     cook_minutes = {line[3]: line[5] for line in lines}
     normals = normal_times(tenant, cook_minutes)
-    counted, left_out = _sends(lines)
-    compare_counted, _ = _sends(compare_lines)
+    counted, left_out = kitchen_sends(lines)
+    compare_counted, _ = kitchen_sends(compare_lines)
 
     hours: dict[int, list[float]] = defaultdict(list)
     on_time = 0
     for send in counted:
         hours[send["sent_at"].astimezone(tz).hour].append(send["seconds"])
-        if all(_within_normal(line, normals) for line in send["lines"]):
+        if all(within_normal(line, normals) for line in send["lines"]):
             on_time += 1
     return {
         "available": tenant.has_feature(KDS_MODULE),
