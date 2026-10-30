@@ -14,9 +14,17 @@ export type OpsShop = {
   status: string;
   owner_email: string | null;
   owner_username: string | null;
+  /** Trial shops only (null once active, ops-admin.md § Yearly plan). */
   days_left: number | null;
   trial_days?: number | null;
   trial_ends_at: string | null;
+  /** Yearly plan: shop-local day it was first made active ("YYYY-MM-DD"). */
+  active_since?: string | null;
+  /** Day the next yearly payment is due ("YYYY-MM-DD"); a reminder, the shop is not locked. */
+  paid_until?: string | null;
+  /** Days from the shop's today to `paid_until`; negative = overdue. */
+  payment_due_in_days?: number | null;
+  timezone?: string;
   created_at: string;
   print_agent_token?: string | null;
   print_agent_confirmed?: boolean;
@@ -82,6 +90,70 @@ export function opsPrinterLine(
     tone = "warn";
   }
   return { text: parts.join(" · "), tone };
+}
+
+/** Payments due within this many days show on Overview and turn the card line amber. */
+export const PAYMENT_SOON_DAYS = 30;
+
+/** "30 Oct 2027" from "2027-10-30" (no weekday, never shifts with the device timezone). */
+export function formatPlanDate(ymd: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || "");
+  if (!m) return ymd || "";
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString(
+    "en-IN",
+    { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
+  );
+}
+
+/** Same day next year, 29 Feb → 28 Feb (the server's `add_one_year`). */
+export function addOneYearYmd(ymd: string): string {
+  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
+  const day = m === 2 && d === 29 ? 28 : d;
+  return `${y + 1}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export type OpsTermLine = { text: string; tone: "ok" | "warn" | "off" };
+
+/**
+ * One line for a superadmin shop card: trial days left on a trial shop, the next yearly
+ * payment on a paid one (ops-admin.md § Yearly plan).
+ */
+export function opsTermLine(shop: OpsShop): OpsTermLine {
+  if (shop.status === "trial") {
+    if (shop.days_left == null) return { text: "No trial end", tone: "ok" };
+    return {
+      text: shop.days_left === 0 ? "Trial ended" : `${shop.days_left}d trial left`,
+      tone: shop.days_left <= 3 ? "warn" : "ok",
+    };
+  }
+  const due = shop.payment_due_in_days;
+  if (shop.paid_until && due != null) {
+    const day = formatPlanDate(shop.paid_until);
+    if (due < 0) return { text: `Payment overdue ${-due}d · was due ${day}`, tone: "off" };
+    if (due === 0) return { text: `Payment due today · ${day}`, tone: "warn" };
+    if (due <= PAYMENT_SOON_DAYS) return { text: `Payment due in ${due}d · ${day}`, tone: "warn" };
+    return { text: `Next payment ${day}`, tone: "ok" };
+  }
+  if (shop.status === "active") return { text: "Set next payment date", tone: "warn" };
+  if (shop.status === "expired") {
+    // A shop set to expired by hand can still hold a trial date in the future.
+    const ended = shop.trial_ends_at && Date.parse(shop.trial_ends_at) <= Date.now();
+    return {
+      text: ended ? `Trial ended ${formatPlanDate(shop.trial_ends_at)}` : "Trial ended",
+      tone: "off",
+    };
+  }
+  return { text: "No paid year", tone: "off" };
+}
+
+/** Shops whose yearly payment is due within PAYMENT_SOON_DAYS, or overdue. */
+export function paymentDueSoon(shop: OpsShop): boolean {
+  return (
+    !!shop.paid_until &&
+    shop.payment_due_in_days != null &&
+    shop.payment_due_in_days <= PAYMENT_SOON_DAYS &&
+    shop.status !== "trial"
+  );
 }
 
 export type OpsCreatedLogin = {

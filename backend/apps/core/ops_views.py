@@ -54,6 +54,7 @@ from apps.core.shop_delete import ShopDeleteBlocked, delete_blocker, delete_shop
 from apps.core.shop_reset import ShopResetBlocked, reset_preview, reset_shop
 from apps.core.tenant_host import is_reserved_slug, tenant_base_domain
 from apps.core.throttling import OpsLoginRateThrottle
+from apps.fiscal.numbering import tenant_local_today
 
 
 def _days_left(trial_ends_at: datetime | None) -> int | None:
@@ -106,13 +107,21 @@ def _shop_payload(tenant: Tenant) -> dict:
     owner = _owner(tenant)
     data["owner_email"] = (owner.email or None) if owner else None
     data["owner_username"] = owner.login_name if owner else None
-    data["days_left"] = _days_left(tenant.trial_ends_at)
+    # Trial days only on a trial shop: an active one showed its leftover "10d trial left".
+    on_trial = tenant.status == Tenant.Status.TRIAL
+    data["days_left"] = _days_left(tenant.trial_ends_at) if on_trial else None
+    # Yearly plan (ops-admin.md § Yearly plan): superadmin only, not in TenantSerializer.
+    data["active_since"] = tenant.active_since.isoformat() if tenant.active_since else None
+    data["paid_until"] = tenant.paid_until.isoformat() if tenant.paid_until else None
+    data["payment_due_in_days"] = (
+        (tenant.paid_until - tenant_local_today(tenant)).days if tenant.paid_until else None
+    )
     features = list_tenant_feature_keys(tenant)
     data["features"] = features
     describe = describe_preset(features)
     data["preset"] = describe["preset"]  # kept for older web builds
     data["describe"] = describe
-    if tenant.trial_ends_at:
+    if on_trial and tenant.trial_ends_at:
         data["trial_days"] = _days_left(tenant.trial_ends_at)
     else:
         data["trial_days"] = None
@@ -338,7 +347,8 @@ def ops_modules(request):
 def ops_tenant_detail(request, tenant_id):
     """
     PATCH: update editable shop fields. Body (any subset):
-      name, slug|subdomain|shop_code, status, owner_username, owner_email, trial_days
+      name, slug|subdomain|shop_code, status, owner_username, owner_email, trial_days,
+      paid_until | renew_year + paid_until_was (ops-admin.md § Yearly plan)
 
     DELETE ``{ confirm_slug }``: delete a suspended shop that never issued a bill
     (ops-admin.md § Delete a shop).
@@ -385,13 +395,18 @@ def ops_tenant_detail(request, tenant_id):
         kwargs["owner_email"] = data.get("owner_email")
     if "trial_days" in data:
         kwargs["trial_days"] = data.get("trial_days")
+    if "paid_until" in data:
+        kwargs["paid_until"] = data.get("paid_until") or ""
+    if _truthy(data.get("renew_year")):
+        kwargs["renew_year"] = True
+        kwargs["paid_until_was"] = data.get("paid_until_was") or None
     if not kwargs:
         return Response(
             error_envelope(
                 code="validation_error",
                 message=(
                     "Provide name, slug/subdomain/shop_code, status, "
-                    "owner_username, owner_email, and/or trial_days"
+                    "owner_username, owner_email, trial_days, paid_until and/or renew_year"
                 ),
                 request_id=rid,
             ),

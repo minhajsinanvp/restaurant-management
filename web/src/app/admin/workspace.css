@@ -2560,6 +2560,17 @@
 /* Admin → Printer agent row: "Printer offline — <error>" (agent 0.6.0 printer check). */
 .admin-agent-printer-warn { color: #6e4a17; font-weight: 600; }
 .admin-agent-printer-warn svg { width: 16px; height: 16px; vertical-align: -3px; }
+/* Superadmin shop cards: trial / next payment line (ops-admin.md § Yearly plan). */
+.admin-entity-card-meta[data-tone="warn"] { color: #6e4a17; font-weight: 600; }
+.admin-entity-card-meta[data-tone="off"] { color: #a0523f; font-weight: 600; }
+.ops-yearly-facts { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0 0 .75rem; }
+.ops-yearly-facts dt { color: #7a8b7e; font-size: .78rem; }
+.ops-yearly-facts dd { margin: .1rem 0 0; font-size: .95rem; color: inherit; }
+.ops-yearly-facts dd { font-weight: 600; }
+.ops-yearly-facts dd[data-tone="warn"] { color: #6e4a17; }
+.ops-yearly-facts dd[data-tone="off"] { color: #a0523f; }
+.ops-yearly-date { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin-bottom: .5rem; }
+.ops-yearly-date .field { margin: 0; width: 14rem; max-width: 100%; }
 
 /* Superadmin → shop → Printers: printer map cards + KOT sections (print-jobs.md § Printer map).
    Admin → Printer reuses the name / dot / meta classes for its read-only list. */

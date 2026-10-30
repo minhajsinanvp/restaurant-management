@@ -47,7 +47,7 @@ OnboardingStatus {
   total_required: int
   trial_status: string  # tenant.status
   trial_ends_at: datetime | null
-  days_left: int | null
+  days_left: int | null  # trial shops only (null once active, ops-admin.md § Yearly plan)
   steps: OnboardingStep[]
 }
 ```

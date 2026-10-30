@@ -60,7 +60,7 @@ It is sold in three tiers (Basic / Standard / Enterprise). Each tier switches mo
 | Payments gateway (UPI QR / Razorpay) | ❌ | — |
 | Aggregators (Zomato/Swiggy) | ❌ | — |
 | CRM / loyalty / QR ordering | ❌ | — |
-| SaaS subscription billing | ❌ | 🟡 read-only mode on expiry exists (`tenant-lifecycle.md`) |
+| SaaS subscription billing | ❌ | 🟡 read-only mode on expiry exists (`tenant-lifecycle.md`); yearly plan dates + "Paid +1 year" + due reminders in Superadmin (2026-10-31, ops-admin.md § Yearly plan), money is collected by hand |
 | Legal pages (Privacy/ToS/Refund) | ❌ | — |
 
 **Overall:** about **parity with Petpooja's ₹12k Base plan** on dine-in billing, KOT/KDS, inventory and day close, and ahead on GST correctness, audit and offline. Phases 0–2 are done. What blocks a client handover is now product scope, not hardening: see Phase 3 and [audits/COMPETITIVE_2026-10-17.md](audits/COMPETITIVE_2026-10-17.md).

@@ -70,12 +70,34 @@ Not a random soup and not a guessable `Slug@1234`. Response includes plaintext *
 }
 ```
 
-List row: tenant fields + `owner_username` + `owner_email` + `days_left` + `subdomain` + `domain` + `url`.
+List row: tenant fields + `owner_username` + `owner_email` + `days_left` + `subdomain` + `domain` + `url` + `active_since` + `paid_until` + `payment_due_in_days` (§ Yearly plan).
+`days_left` / `trial_days` are set on a **trial** shop only (null on any other status since 2026-10-31: an active shop showed its leftover "10d trial left").
 
 `PATCH /ops/tenants/<id>/` accepts any subset of:
-`name`, `slug|subdomain|shop_code`, `status`, `owner_username`, `owner_email` (blank clears), `trial_days`.
+`name`, `slug|subdomain|shop_code`, `status`, `owner_username`, `owner_email` (blank clears), `trial_days`, `paid_until`, `renew_year` + `paid_until_was`.
+`trial_days` is ignored on an active shop (older web builds re-send it on every Save).
 Slug rename rewrites staff Django usernames (`{slug}__{login_name}`) and dedicated `shop_<slug>` plan code.
-A status change writes AuditLog `tenant.status.update` (`{ before, after }`, actor = the ops user) on the shop; no row when the status stays the same.
+A status change writes AuditLog `tenant.status.update` (`{ before, after }`, actor = the ops user) on the shop; no row when the status stays the same. Made active, the payload also has `trial_ends_at` (the cleared trial date) and `paid_until` (when a paid year started).
+
+## Yearly plan
+
+MeelMate is paid yearly. Since 2026-10-31 the superadmin sees when each paid shop was made active and when its next payment is due. **A reminder only**: nothing locks after the date (the user's choice); the superadmin sets Status to `expired` or `suspended` by hand when a client doesn't pay. The shop owner doesn't see it (not in `TenantSerializer`, `auth/me` or the setup panel); their activity log does list the status / payment rows below.
+
+```
+Tenant.active_since: date | null   # shop-local day it was first made active
+Tenant.paid_until:   date | null   # next yearly payment due
+payment_due_in_days: int | null    # paid_until − the shop's today; negative = overdue
+```
+
+| Event | What changes |
+|---|---|
+| Status → `active` (any earlier status) | `trial_ends_at` cleared. If `paid_until` is empty: `active_since` = today (if empty) and `paid_until` = today + 1 year. A shop re-activated after `suspended` / `expired` keeps its due date. |
+| `PATCH { renew_year: true, paid_until_was }` | Active shop only. `paid_until` + 1 year from the **old due date** (a late payment keeps the cycle), or today + 1 year when empty. `paid_until_was` must equal the current `paid_until` (`null` when empty), else 400 "Reload…": a double click or a second tab can't add two years. AuditLog `tenant.subscription.renew` `{ before, after }`. |
+| `PATCH { paid_until: "YYYY-MM-DD" }` | Any status but `trial` (400). Sets the date by hand; no row when unchanged. AuditLog `tenant.subscription.update` `{ before, after }`. `null` / bad format → 400. Not together with `renew_year`. |
+
+Same day next year; 29 Feb → 28 Feb. Migration core.0037 cleared `trial_ends_at` on every active cafe shop and set the dates from the latest `tenant.status.update` → `active` row (its shop-local day); an active shop without such a row has none ("Set next payment date").
+
+UI: Superadmin → shop → Shop details → **Yearly plan** (Active since, Next payment "30 Oct 2027 · in 364 days", **Paid +1 year** with a confirm, a date box + Save date); a trial shop's panel says how to start it. The Status box says what Save does ("ends the trial and sets the next payment to …"). An active shop's Modules tab has no Trial days box and Save sends only the switches. Shop cards (All shops, Overview) show one line: `10d trial left` (trial) · `Next payment 30 Oct 2027` · amber `Payment due in 12d · …` (≤ 30 days) · red `Payment overdue 3d · …` · `Set next payment date` (active, no date) · `Trial ended …` (expired). Overview counts **Payments due ≤ 30 days** (overdue included).
 
 ## Full demo
 

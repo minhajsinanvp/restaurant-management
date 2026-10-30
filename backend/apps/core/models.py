@@ -59,6 +59,11 @@ class Tenant(models.Model):
     timezone = models.CharField(max_length=64, default="Asia/Kolkata")
     currency_code = models.CharField(max_length=3, default="INR")
     trial_ends_at = models.DateTimeField(null=True, blank=True)
+    # Yearly paid plan (ops-admin.md § Yearly plan, 2026-10-31): the shop-local day it was
+    # first made active, and the day the next yearly payment is due. A reminder only: the
+    # shop keeps working after ``paid_until`` (no lock). Superadmin only, not in TenantSerializer.
+    active_since = models.DateField(null=True, blank=True)
+    paid_until = models.DateField(null=True, blank=True)
     # Hardware-ready prefs (agent later). Safe defaults; no printer required.
     print_bill_on_close = models.BooleanField(default=True)
     # DEPRECATED (2026-10-24): replaced by ``paid_bill_print`` (false → "skip_after_pre_bill",

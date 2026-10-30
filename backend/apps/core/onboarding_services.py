@@ -123,7 +123,10 @@ def build_onboarding_status(tenant: Tenant) -> dict[str, Any]:
         "trial_ends_at": tenant.trial_ends_at.isoformat()
         if tenant.trial_ends_at
         else None,
-        "days_left": _days_left(tenant.trial_ends_at),
+        # Trial shops only: an active (paid) shop showed its leftover "10d trial left".
+        "days_left": (
+            _days_left(tenant.trial_ends_at) if tenant.status == Tenant.Status.TRIAL else None
+        ),
         "steps": steps,
     }
 

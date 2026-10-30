@@ -9,7 +9,7 @@ import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
 import { shopModulesLabel } from "@/lib/admin/planModules";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
-import { opsApi, shopHost, type OpsShop } from "@/lib/admin/opsShops";
+import { opsApi, opsTermLine, shopHost, type OpsShop } from "@/lib/admin/opsShops";
 
 export default function OpsShopsPage() {
   const router = useRouter();
@@ -68,6 +68,7 @@ export default function OpsShopsPage() {
           <div className="admin-card-grid" role="list" aria-label="Shops">
             {shops.map((shop) => {
               const host = shopHost(shop.slug, shop);
+              const term = opsTermLine(shop);
               return (
                 <article
                   key={shop.id}
@@ -95,10 +96,8 @@ export default function OpsShopsPage() {
                     <span className="admin-entity-card-meta">
                       {shopModulesLabel(shop)}
                     </span>
-                    <span className="admin-entity-card-meta">
-                      {shop.days_left != null
-                        ? `${shop.days_left}d trial left`
-                        : "No trial end"}
+                    <span className="admin-entity-card-meta" data-tone={term.tone}>
+                      {term.text}
                     </span>
                     <span className="admin-entity-card-meta">{host.url}</span>
                   </div>

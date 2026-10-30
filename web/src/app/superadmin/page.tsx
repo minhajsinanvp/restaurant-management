@@ -9,7 +9,14 @@ import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { api, ApiError } from "@/lib/admin/api";
 import { shopModulesLabel } from "@/lib/admin/planModules";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
-import { opsApi, type OpsEnquiry, type OpsShop } from "@/lib/admin/opsShops";
+import {
+  opsApi,
+  opsTermLine,
+  paymentDueSoon,
+  PAYMENT_SOON_DAYS,
+  type OpsEnquiry,
+  type OpsShop,
+} from "@/lib/admin/opsShops";
 
 export default function OpsOverviewPage() {
   const router = useRouter();
@@ -41,8 +48,9 @@ export default function OpsOverviewPage() {
 
   const newLeads = enquiries.filter((e) => e.status === "new").length;
   const trialSoon = shops.filter(
-    (s) => s.days_left != null && s.days_left <= 3,
+    (s) => s.status === "trial" && s.days_left != null && s.days_left <= 3,
   ).length;
+  const paymentsDue = shops.filter(paymentDueSoon).length;
 
   return (
     <>
@@ -88,6 +96,19 @@ export default function OpsOverviewPage() {
             <div className="admin-entity-card-body">
               <strong className="admin-entity-card-title">{loaded ? trialSoon : "—"}</strong>
               <span className="admin-entity-card-subtitle">Trials ≤ 3 days</span>
+            </div>
+          </article>
+          <article className="admin-entity-card" role="listitem">
+            <div className="admin-entity-card-top">
+              <span className="admin-entity-card-icon" aria-hidden="true">
+                P
+              </span>
+            </div>
+            <div className="admin-entity-card-body">
+              <strong className="admin-entity-card-title">{loaded ? paymentsDue : "—"}</strong>
+              <span className="admin-entity-card-subtitle">
+                Payments due ≤ {PAYMENT_SOON_DAYS} days
+              </span>
             </div>
           </article>
         </div>
@@ -147,7 +168,9 @@ export default function OpsOverviewPage() {
           />
         ) : (
           <div className="admin-card-grid" role="list" aria-label="Recent shops">
-            {shops.slice(0, 8).map((shop) => (
+            {shops.slice(0, 8).map((shop) => {
+              const term = opsTermLine(shop);
+              return (
               <article
                 key={shop.id}
                 className="admin-entity-card is-clickable"
@@ -164,9 +187,9 @@ export default function OpsOverviewPage() {
                 <div className="admin-entity-card-body">
                   <strong className="admin-entity-card-title">{shop.name}</strong>
                   <span className="admin-entity-card-subtitle">{shop.slug}</span>
-                  <span className="admin-entity-card-meta">
-                    {shopModulesLabel(shop)}
-                    {shop.days_left != null ? ` · ${shop.days_left}d left` : ""}
+                  <span className="admin-entity-card-meta">{shopModulesLabel(shop)}</span>
+                  <span className="admin-entity-card-meta" data-tone={term.tone}>
+                    {term.text}
                   </span>
                 </div>
                 <div className="admin-entity-card-actions">
@@ -178,7 +201,8 @@ export default function OpsOverviewPage() {
                   />
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

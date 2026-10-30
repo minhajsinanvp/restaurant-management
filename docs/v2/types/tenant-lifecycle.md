@@ -9,7 +9,7 @@ Source of truth in code: `backend/apps/core/lifecycle.py`.
 
 | `Tenant.status` | Condition | Access mode | Error on blocked calls |
 |---|---|---|---|
-| `active` | — | `full` | — |
+| `active` | — (no trial date since 2026-10-31; `paid_until` is a reminder, never a lock, ops-admin.md § Yearly plan) | `full` | — |
 | `trial` | `trial_ends_at` is null or in the future | `full` | — |
 | `trial` | `trial_ends_at <= now` (beat task has not flipped it yet) | `read_only` | 403 `subscription_expired` |
 | `expired` | — | `read_only` | 403 `subscription_expired` |

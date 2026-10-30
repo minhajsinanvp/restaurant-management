@@ -1496,8 +1496,29 @@ def _public_page(c: Ctx) -> Out:
 @_reg("tenant.status.update", SETTINGS, "Shop status")
 def _status(c: Ctx) -> Out:
     b, a = field_value("status", c.p.get("before")), field_value("status", c.p.get("after"))
+    # Made active (ops-admin.md § Yearly plan): the trial date it lost, the first due date.
+    paid = str(c.p.get("paid_until") or "")[:10]
+    details = [{"label": "Status", "value": f"{b} → {a}"}]
+    details += [d for d in (_detail("Next payment", paid),
+                            _detail("Trial end removed", str(c.p.get("trial_ends_at") or "")[:10])) if d]
     return Out(text=f"changed the shop status from {b} to {a}",
-               details=[{"label": "Status", "value": f"{b} → {a}"}])
+               note=f"Next payment {paid}" if paid else "", details=details)
+
+
+@_reg("tenant.subscription.update", SETTINGS, "Next payment")
+def _paid_until(c: Ctx) -> Out:
+    after = str(c.p.get("after") or "")[:10]
+    return Out(text=f"set the next yearly payment date to {after}",
+               details=[d for d in (_detail("Was", str(c.p.get("before") or "")[:10]),
+                                    _detail("Now", after)) if d])
+
+
+@_reg("tenant.subscription.renew", SETTINGS, "Year paid")
+def _paid_renew(c: Ctx) -> Out:
+    after = str(c.p.get("after") or "")[:10]
+    return Out(text="marked one more year paid", note=f"Next payment {after}",
+               details=[d for d in (_detail("Was due", str(c.p.get("before") or "")[:10]),
+                                    _detail("Next payment", after)) if d])
 
 
 @_reg("tenant.trial.update", SETTINGS, "Trial changed")

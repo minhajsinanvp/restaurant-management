@@ -12,6 +12,7 @@ import { OpsPosScreen } from "@/components/admin/OpsPosScreen";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopReset } from "@/components/admin/OpsShopReset";
 import { OpsShopPrinters } from "@/components/admin/OpsShopPrinters";
+import { OpsYearlyPlan } from "@/components/admin/OpsYearlyPlan";
 import { PlanModulesPanel } from "@/components/admin/PlanModulesPanel";
 import { api, ApiError } from "@/lib/admin/api";
 import {
@@ -29,7 +30,7 @@ import {
 import { shopActivityHref } from "@/lib/admin/opsActivity";
 import { previewShopModules, useModuleCatalog } from "@/lib/admin/useModuleCatalog";
 import { setSession as setAdminSession } from "@/lib/admin/session";
-import { formatDateTime } from "@/lib/datetime";
+import { formatDateTime, todayYmd } from "@/lib/datetime";
 import { setSession as setKdsSession } from "@/lib/kds/session";
 import { setSession as setPosSession } from "@/lib/pos/session";
 import { newHandoffBinding } from "@/lib/handoff";
@@ -39,8 +40,11 @@ import {
   copyText,
   DELETE_BLOCKED_TEXT,
   demoSummaryText,
+  addOneYearYmd,
+  formatPlanDate,
   formatShopShareMessage,
   opsApi,
+  opsTermLine,
   shopHost,
   shopLoginUrl,
   whatsappShareUrl,
@@ -106,7 +110,7 @@ type ShopViewTab = "details" | "modules" | "printers" | "cook-times" | "manager-
 type ModuleSave = {
   id: number;
   after: Set<string>;
-  days: number;
+  days: number | null;
   loading: boolean;
   preview: ModulePreview | null;
   error: string | null;
@@ -265,8 +269,9 @@ export default function OpsShopDetailPage() {
     if (!shop) return;
     setError(null);
     setModuleError(null);
-    const days = Number.parseInt(trialDays, 10);
-    if (!Number.isFinite(days) || days < 1 || days > 365) {
+    // An active (paid) shop has no trial: Save sends only the module switches.
+    const days = shop.status === "active" ? null : Number.parseInt(trialDays, 10);
+    if (days !== null && (!Number.isFinite(days) || days < 1 || days > 365)) {
       setError("Trial days must be between 1 and 365");
       return;
     }
@@ -298,7 +303,11 @@ export default function OpsShopDetailPage() {
     setModuleSave(null);
   }
 
-  async function commitSave(features: Set<string> | null, days: number, confirmCoreOff: boolean) {
+  async function commitSave(
+    features: Set<string> | null,
+    days: number | null,
+    confirmCoreOff: boolean,
+  ) {
     if (!shop) return;
     setBusy(true);
     setError(null);
@@ -325,12 +334,14 @@ export default function OpsShopDetailPage() {
             : cur,
         );
       }
-      const updated = await api<OpsShop>(`/ops/tenants/${shop.id}/`, {
-        method: "PATCH",
-        ...opsApi,
-        body: { trial_days: days },
-      });
-      applyShop(updated);
+      if (days !== null) {
+        const updated = await api<OpsShop>(`/ops/tenants/${shop.id}/`, {
+          method: "PATCH",
+          ...opsApi,
+          body: { trial_days: days },
+        });
+        applyShop(updated);
+      }
     } catch (err) {
       const blockers = blockersFromError(err);
       const coreOff = coreOffFromError(err);
@@ -636,6 +647,9 @@ export default function OpsShopDetailPage() {
   const loginUrl = shopLoginUrl(shop.slug, shop);
   const savedFeatures = new Set(shop.features || []);
   const modulesDirty = !sameModules(savedFeatures, modules);
+  const term = opsTermLine(shop);
+  // An active (paid) shop has no trial days (ops-admin.md § Yearly plan).
+  const onPaidPlan = shop.status === "active";
 
   let saveSheet = null;
   if (moduleSave && moduleCatalog) {
@@ -706,9 +720,12 @@ export default function OpsShopDetailPage() {
                 </a>
                 {" · "}
                 <code>{shop.slug}</code> · {shopModulesLabel(shop)}
-                {shop.days_left != null ? ` · ${shop.days_left}d left` : ""}
                 {" · "}
                 {shop.status}
+                {" · "}
+                <span className="admin-entity-card-meta" data-tone={term.tone}>
+                  {term.text}
+                </span>
               </p>
               {demoStatus?.demo ? (
                 <p className="muted ops-shop-toolbar-meta">
@@ -914,6 +931,15 @@ export default function OpsShopDetailPage() {
                     </option>
                   ))}
                 </select>
+                {editStatus === "active" && shop.status !== "active" ? (
+                  <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+                    {shop.paid_until
+                      ? `Save details keeps the next payment on ${formatPlanDate(shop.paid_until)}.`
+                      : `Save details ends the trial and sets the next payment to ${formatPlanDate(
+                          addOneYearYmd(todayYmd(shop.timezone || "Asia/Kolkata")),
+                        )}.`}
+                  </p>
+                ) : null}
               </div>
             </div>
             <div className="form-row">
@@ -939,12 +965,14 @@ export default function OpsShopDetailPage() {
                 />
               </div>
             </div>
-            {shop.trial_ends_at ? (
+            {shop.status === "trial" && shop.trial_ends_at ? (
               <p className="muted" style={{ margin: 0 }}>
                 Trial ends {formatDateTime(shop.trial_ends_at)}
               </p>
             ) : null}
           </section>
+
+          <OpsYearlyPlan shop={shop} confirm={confirm} onSaved={applyShop} />
 
           <section className="panel" style={{ marginTop: "1rem" }}>
             <div className="admin-panel-head">
@@ -1084,19 +1112,19 @@ export default function OpsShopDetailPage() {
       ) : (
         <section className="panel">
           <div className="admin-panel-head">
-            <h2>Modules & trial</h2>
+            <h2>{onPaidPlan ? "Modules" : "Modules & trial"}</h2>
             <AdminAction
               type="button"
               className="btn btn-primary"
               icon="save"
               label={busy ? "Saving…" : "Save modules"}
               showLabel
-              disabled={busy || !!moduleSave}
+              disabled={busy || !!moduleSave || (onPaidPlan && !modulesDirty)}
               onClick={() => saveModulesAndTrial()}
             />
             <p className="muted" aria-live="polite">
               Each switch shows what changes before it moves. Save shows one summary,
-              then applies the switches and the trial length.
+              then applies the switches{onPaidPlan ? "" : " and the trial length"}.
               {modulesDirty ? <strong> Module changes not saved yet.</strong> : null}
             </p>
           </div>
@@ -1115,17 +1143,19 @@ export default function OpsShopDetailPage() {
               ) : null}
             </div>
           ) : null}
-          <div className="field" style={{ maxWidth: "12rem" }}>
-            <label htmlFor="edit-trial-days">Trial days (from now)</label>
-            <input
-              id="edit-trial-days"
-              type="number"
-              min={1}
-              max={365}
-              value={trialDays}
-              onChange={(e) => setTrialDays(e.target.value)}
-            />
-          </div>
+          {onPaidPlan ? null : (
+            <div className="field" style={{ maxWidth: "12rem" }}>
+              <label htmlFor="edit-trial-days">Trial days (from now)</label>
+              <input
+                id="edit-trial-days"
+                type="number"
+                min={1}
+                max={365}
+                value={trialDays}
+                onChange={(e) => setTrialDays(e.target.value)}
+              />
+            </div>
+          )}
           <PlanModulesPanel
             catalogState={catalogState}
             enabled={modules}

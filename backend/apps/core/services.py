@@ -1,7 +1,7 @@
 """Write-side business logic for core (keep views thin)."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -249,6 +249,89 @@ def set_tenant_trial_days(tenant: Tenant, trial_days: int) -> Tenant:
     return tenant
 
 
+def add_one_year(day: date) -> date:
+    """Same day next year; 29 Feb → 28 Feb (ops-admin.md § Yearly plan)."""
+    try:
+        return day.replace(year=day.year + 1)
+    except ValueError:
+        return day.replace(year=day.year + 1, day=28)
+
+
+def _parse_day(raw, field: str) -> date:
+    try:
+        return date.fromisoformat(str(raw or "").strip())
+    except ValueError:
+        raise ValueError(f"{field} must be a date like 2027-10-30") from None
+
+
+def _start_paid_year(tenant: Tenant, payload: dict) -> list[str]:
+    """A shop made active has no trial any more, and its first activation starts the paid
+    year. Re-activating (after suspended / expired) keeps the due date it had."""
+    from apps.fiscal.numbering import tenant_local_today
+
+    fields: list[str] = []
+    if tenant.trial_ends_at is not None:
+        payload["trial_ends_at"] = tenant.trial_ends_at.isoformat()
+        tenant.trial_ends_at = None
+        fields.append("trial_ends_at")
+    if tenant.paid_until is None:
+        today = tenant_local_today(tenant)
+        if tenant.active_since is None:
+            tenant.active_since = today
+            fields.append("active_since")
+        tenant.paid_until = add_one_year(today)
+        fields.append("paid_until")
+        payload["paid_until"] = tenant.paid_until.isoformat()
+    return fields
+
+
+def _update_paid_year(
+    tenant: Tenant,
+    *,
+    paid_until: str | None,
+    renew_year: bool,
+    paid_until_was: str | None,
+    actor: User | None,
+    request_id: str,
+) -> None:
+    """Set the next payment date by hand, or mark the next year paid (ops-admin.md § Yearly plan)."""
+    from apps.audit.services import record_audit
+    from apps.fiscal.numbering import tenant_local_today
+
+    if paid_until is not None and renew_year:
+        raise ValueError("Send paid_until or renew_year, not both")
+    before = tenant.paid_until.isoformat() if tenant.paid_until else None
+    if paid_until is not None:
+        if tenant.status == Tenant.Status.TRIAL:
+            raise ValueError("A trial shop has no paid year. Set Status to active first.")
+        day = _parse_day(paid_until, "paid_until")
+        if day == tenant.paid_until:
+            return
+        action = "tenant.subscription.update"
+    else:
+        if tenant.status != Tenant.Status.ACTIVE:
+            raise ValueError("Only an active shop can be marked paid. Set Status to active first.")
+        # The date the page showed: a double click or a second tab must not add two years.
+        if (paid_until_was or None) != before:
+            raise ValueError(
+                f"The next payment date is now {before or 'not set'}. "
+                "Reload the page and check it before marking paid again."
+            )
+        day = add_one_year(tenant.paid_until or tenant_local_today(tenant))
+        action = "tenant.subscription.renew"
+    tenant.paid_until = day
+    tenant.save(update_fields=["paid_until"])
+    record_audit(
+        action=action,
+        tenant=tenant,
+        actor=actor,
+        object_type="Tenant",
+        object_id=str(tenant.id),
+        request_id=request_id,
+        payload={"before": before, "after": day.isoformat()},
+    )
+
+
 def _rewrite_user_usernames_for_slug(tenant: Tenant, *, new_slug: str) -> None:
     """Django USERNAME_FIELD is `{slug}__{login_name}` — keep in sync on rename."""
     for user in User.objects.filter(tenant=tenant).select_for_update():
@@ -301,12 +384,16 @@ def update_ops_tenant(
     owner_username: str | None = None,
     owner_email: str | None = None,
     trial_days: int | None = None,
+    paid_until: str | None = None,
+    renew_year: bool = False,
+    paid_until_was: str | None = None,
     actor: User | None = None,
     request_id: str = "",
 ) -> Tenant:
-    """Ops PATCH fields for a cafe shop (name, slug/subdomain, status, owner, trial).
+    """Ops PATCH fields for a cafe shop (name, slug/subdomain, status, owner, trial, paid year).
 
-    A status change is audited ``tenant.status.update`` (ops-admin.md).
+    A status change is audited ``tenant.status.update`` (ops-admin.md); made active, the shop
+    loses its trial date and its first activation starts a paid year (§ Yearly plan).
     """
     from apps.audit.services import record_audit
 
@@ -337,7 +424,11 @@ def update_ops_tenant(
             before = tenant.status
             if next_status != before:
                 tenant.status = next_status
-                tenant.save(update_fields=["status"])
+                fields = ["status"]
+                payload = {"before": before, "after": next_status}
+                if next_status == Tenant.Status.ACTIVE:
+                    fields += _start_paid_year(tenant, payload)
+                tenant.save(update_fields=fields)
                 record_audit(
                     action="tenant.status.update",
                     tenant=tenant,
@@ -345,10 +436,11 @@ def update_ops_tenant(
                     object_type="Tenant",
                     object_id=str(tenant.id),
                     request_id=request_id,
-                    payload={"before": before, "after": next_status},
+                    payload=payload,
                 )
 
-        if trial_days is not None:
+        # An active shop has no trial: older web builds re-send trial_days on every Save.
+        if trial_days is not None and tenant.status != Tenant.Status.ACTIVE:
             days_before = _whole_days_left(tenant.trial_ends_at)
             ends_before = tenant.trial_ends_at
             set_tenant_trial_days(tenant, trial_days)
@@ -367,6 +459,16 @@ def update_ops_tenant(
                         "trial_days": int(trial_days),
                     },
                 )
+
+        if paid_until is not None or renew_year:
+            _update_paid_year(
+                tenant,
+                paid_until=paid_until,
+                renew_year=renew_year,
+                paid_until_was=paid_until_was,
+                actor=actor,
+                request_id=request_id,
+            )
 
         owner = (
             User.objects.filter(tenant=tenant, role=User.Role.OWNER)
