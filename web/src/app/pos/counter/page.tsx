@@ -257,6 +257,8 @@ export default function QuickBillPage() {
   const [settleError, setSettleError] = useState<string | null>(null);
   /** `?settle=<bill id>`: a ticket's Unpaid button picked this bill (opened once the list has it). */
   const settleAsk = useRef<string | null>(null);
+  /** `?add=<menu item id>`: a menu tap on a paid Counter ticket — the next bill starts with it. */
+  const addAsk = useRef<string | null>(null);
 
   /** Bill discount on the cart (quick-bill.md § Discount and split pay); clears with the cart. */
   const [discount, setDiscount] = useState<QuickDiscount | null>(null);
@@ -345,7 +347,9 @@ export default function QuickBillPage() {
     if (params.get("takeaway") === "1") setParcel(true);
     // A ticket's Unpaid button sends the bill it picked (quick-bill.md § Unpaid bills).
     settleAsk.current = params.get("settle");
-    if (params.has("takeaway") || params.has("settle")) {
+    // A paid Counter ticket's menu tap (quick-bill.md § Unpaid bills, `?add=`).
+    addAsk.current = params.get("add");
+    if (params.has("takeaway") || params.has("settle") || params.has("add")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -495,6 +499,20 @@ export default function QuickBillPage() {
     }
     changeCart(addToCart(cart, cartEntryForItem(item)));
   }
+
+  // `?add=<id>`: once the menu is in, the item goes in as its own tap would (gone → nothing).
+  // (Next's bundled React has no useEffectEvent: the latest addItem is read through a ref.)
+  const addItemRef = useRef(addItem);
+  useEffect(() => {
+    addItemRef.current = addItem;
+  });
+  useEffect(() => {
+    const id = addAsk.current;
+    if (!id || !loaded) return;
+    addAsk.current = null;
+    const item = menu.find((m) => m.id === id);
+    if (item) addItemRef.current(item);
+  }, [loaded, menu]);
 
   function openSheet(item: MenuItem) {
     if (busy || isUnavailable(item)) return;

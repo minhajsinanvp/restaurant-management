@@ -274,6 +274,9 @@ The ticket's top bar shows the same button (2026-10-29); picking a bill there op
 `/pos/counter?settle=<invoice id>`, and Quick bill opens that bill's pay sheet once its list has it
 (a bill paid meanwhile → nothing). The list is shared (`lib/pos/unpaidBills.ts`), so a switch shows
 the button at once.
+`/pos/counter?add=<menu item id>` (2026-10-30) comes from a menu tap on a paid Counter /
+Takeaway ticket (§ Table bill panel): once the menu loads, Quick bill adds that item to the empty
+cart as its own tap would (a sheet for sizes / options; an item gone or unavailable → nothing).
 
 **Open as ticket**: `action: "hold"`, then opens `/pos/ticket/<id>`.
 
@@ -1026,6 +1029,15 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
   green **PAID · CASH** stamp, the foot "Paid ₹53 · Bill 2627-0077 · CASH" with **Print again**
   (F4). Closing already sends the bill to the bill printer (the shop's `paid_bill_print`), as on
   Quick bill. A bill paid in full by Split pay shows **Paid in full · Close bill** (F8) first.
+- **Next bill from a paid Counter / Takeaway ticket** (2026-10-30, Mazak: "when paid cash I
+  cannot quickly take order"): a paid ticket's menu used to fade (nothing can join a closed
+  bill), so the next customer needed a tap on the strip's Counter first. Now, when the paid
+  order has **no table** (Counter / Takeaway) and the role can bill, the menu stays live: a tap
+  on an item (or Enter in search) opens `/pos/counter?add=<menu item id>` and Quick bill starts
+  the next bill with it (sizes / options open its sheet there). **New bill** (Esc, also the
+  phone dock) next to More ▾ opens Quick bill empty. The paid bill, PAID stamp and **Print
+  again** stay until then. A paid **table** keeps the faded menu: a waiter's tap must never
+  start a Counter bill by mistake.
 - **Print bill**: the same bill, then `POST /billing/invoices/<id>/print/` to the bill printer
   (pre-bill); the slip gets Quick bill's red **PRINTED · NOT PAID** stamp and the tile says
   **Reprint**. Never a print screen: no bill printer → a message (set one in Admin → Printer, or
@@ -1054,7 +1066,8 @@ place of the age / LATE.
 
 **Keys** (`POS_SHORTCUT_HELP`): F2 send, F4 print bill (Bill selected while ticking; Print again
 on a paid bill), F8 cash
-(close when paid in full), F9 UPI, F6 discount, F7 split pay. F9 is New takeaway on the Floor only.
+(close when paid in full), F9 UPI, F6 discount, F7 split pay, Esc New bill (a paid Counter /
+Takeaway ticket). F9 is New takeaway on the Floor only.
 
 ## Out of this slice
 

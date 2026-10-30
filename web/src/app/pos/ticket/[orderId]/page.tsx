@@ -521,6 +521,13 @@ export default function TicketPage() {
   // Kept open if a refresh fires the line meanwhile: the server then says why it can't change.
   const noteLine = noteLineId && order && !closed ? order.lines.find((l) => l.id === noteLineId) ?? null : null;
   const isTakeaway = !!order && !order.table;
+  /**
+   * A paid Counter / Takeaway ticket (no table): the menu stays live and a tap starts the next
+   * bill on Quick bill (quick-bill.md § Table bill panel). A paid table keeps the faded menu.
+   */
+  const nextOnCounter = isTakeaway && roleCanBill && order?.status === "billed" && !invoiceOpen;
+  /** The menu takes taps: they join this order, or start the next bill on Quick bill. */
+  const menuLive = canAdd || nextOnCounter;
   const seatLabel = order?.table_label || (isTakeaway ? "Takeaway" : "Ticket");
   // A shop without tables came here from Quick bill ("Open as ticket"), so that is the way back;
   // a waiter who can't bill there came from Open orders (the Floor is off with Tables).
@@ -725,7 +732,16 @@ export default function TicketPage() {
     if (id) setMenu((prev) => applyAvailability(prev, [id], false));
   }
 
+  /** Quick bill, empty or with the tapped item: the next customer after a paid Counter ticket. */
+  function newCounterBill(item?: MenuItem) {
+    router.push(item ? `/pos/counter?add=${encodeURIComponent(item.id)}` : "/pos/counter");
+  }
+
   function onTapAdd(item: MenuItem) {
+    if (nextOnCounter && !busy && !isUnavailable(item)) {
+      newCounterBill(item);
+      return;
+    }
     if (!canAdd || busy || isUnavailable(item)) return;
     setError(null);
     setPickItem(item);
@@ -1126,7 +1142,8 @@ export default function TicketPage() {
     setInvoice(inv);
     setPayAmount("0.00");
     setSelectedIds(new Set());
-    setNote(`Paid ✓ ${formatCurrency(inv.total, inv.currency_code || currency)} · bill ${displayBillNumber(inv.number)} closed — pick the next table or Counter.`);
+    const next = !o.table && roleCanBill ? "tap an item for the next bill." : "pick the next table or Counter.";
+    setNote(`Paid ✓ ${formatCurrency(inv.total, inv.currency_code || currency)} · bill ${displayBillNumber(inv.number)} closed — ${next}`);
     void refreshLiveFloor(true);
   }
 
@@ -1690,11 +1707,11 @@ export default function TicketPage() {
   }
 
   // Quick bill's keys (quick-bill.md § Table bill panel): F4 print bill, F8 cash, F9 UPI,
-  // F6 discount, F7 split pay; F2 stays Send to kitchen.
+  // F6 discount, F7 split pay; F2 stays Send to kitchen; Esc New bill on a paid Counter ticket.
   useShortcuts(
     {
       [POS_KEYS.search]: () => {
-        if (!canAdd) return;
+        if (!menuLive) return;
         searchRef.current?.focus();
         searchRef.current?.select();
       },
@@ -1706,6 +1723,8 @@ export default function TicketPage() {
       [QUICK_KEYS.upi]: () => !busy && void payNow("upi"),
       [QUICK_KEYS.discount]: () => !busy && void openTool("discount"),
       [QUICK_KEYS.split]: () => !busy && void openTool("split"),
+      // Only then: Esc keeps its usual meaning everywhere else on the ticket.
+      ...(nextOnCounter ? { [QUICK_KEYS.keepUnpaid]: () => !busy && newCounterBill() } : {}),
     },
     !!order,
   );
@@ -1723,7 +1742,9 @@ export default function TicketPage() {
         ? { label: "Close bill", run: () => void closeBill(), disabled: busy }
         : canTapPay
           ? { label: payText ? `Cash ${payText}` : "Cash", run: () => void payNow("cash"), disabled: busy }
-          : null;
+          : nextOnCounter
+            ? { label: "New bill", run: () => newCounterBill(), disabled: busy }
+            : null;
   const activeLineCount = (order?.lines || []).filter((l) => l.status !== "void").length;
 
   // ---- table bill panel (quick-bill.md § Table bill panel) ----
@@ -1935,7 +1956,7 @@ export default function TicketPage() {
                   type="search"
                   placeholder="Search items…  ( / )"
                   value={menuQuery}
-                  disabled={busy || !canAdd}
+                  disabled={busy || !menuLive}
                   onChange={(e) => setMenuQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -1945,6 +1966,9 @@ export default function TicketPage() {
                     } else if (e.key === "Escape" && menuQuery) {
                       e.preventDefault();
                       setMenuQuery("");
+                    } else if (e.key === "Escape" && nextOnCounter) {
+                      e.preventDefault();
+                      newCounterBill();
                     }
                   }}
                   aria-keyshortcuts="/"
@@ -1976,7 +2000,7 @@ export default function TicketPage() {
                   type="button"
                   className={`quick-cat quick-cat--top${menuCategory === TOP_SELLERS ? " is-active" : ""}`}
                   aria-pressed={menuCategory === TOP_SELLERS}
-                  disabled={busy || !canAdd}
+                  disabled={busy || !menuLive}
                   onClick={() => pickCategory(TOP_SELLERS)}
                 >
                   ★ Top sellers
@@ -1986,7 +2010,7 @@ export default function TicketPage() {
                 type="button"
                 className={`quick-cat${menuCategory === "all" ? " is-active" : ""}`}
                 aria-pressed={menuCategory === "all"}
-                disabled={busy || !canAdd}
+                disabled={busy || !menuLive}
                 onClick={() => pickCategory("all")}
               >
                 All
@@ -1997,7 +2021,7 @@ export default function TicketPage() {
                   type="button"
                   className={`quick-cat${menuCategory === name ? " is-active" : ""}`}
                   aria-pressed={menuCategory === name}
-                  disabled={busy || !canAdd}
+                  disabled={busy || !menuLive}
                   onClick={() => pickCategory(name)}
                 >
                   {name}
@@ -2028,7 +2052,7 @@ export default function TicketPage() {
                           key={item.id}
                           type="button"
                           className={`menu-row${unavailable ? " is-unavailable" : ""}`}
-                          disabled={busy || !canAdd || unavailable}
+                          disabled={busy || !menuLive || unavailable}
                           onClick={() => onTapAdd(item)}
                         >
                           <span className="menu-row__name">{item.name}</span>
@@ -2055,7 +2079,7 @@ export default function TicketPage() {
                       key={item.id}
                       type="button"
                       className={`menu-tile${unavailable ? " is-unavailable" : ""}`}
-                      disabled={busy || !canAdd || unavailable}
+                      disabled={busy || !menuLive || unavailable}
                       onClick={() => onTapAdd(item)}
                     >
                       {/* No letter placeholder: a dish with no photo (or a broken one) is just name + price. */}
@@ -2364,6 +2388,18 @@ export default function TicketPage() {
                       Discount
                     </button>
                   </>
+                ) : null}
+                {nextOnCounter ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={() => newCounterBill()}
+                    aria-keyshortcuts="Escape"
+                    title="Next customer on Counter (or tap an item)"
+                  >
+                    New bill <span className="kbd-hint" aria-hidden="true">Esc</span>
+                  </button>
                 ) : null}
                 <MoreMenu disabled={busy || !order || moreItems.length === 0} items={moreItems} />
               </div>
