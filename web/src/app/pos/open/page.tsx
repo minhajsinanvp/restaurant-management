@@ -280,15 +280,22 @@ export default function OpenOrdersPage() {
             role="status"
             tabIndex={-1}
           >
-            <div className="quick-last__text">
+            <p className="quick-last__text">
               <strong>{note.text}</strong>
-              {note.printSkipped ? <span>No slip printed — tap Print if the guest wants the bill.</span> : null}
               {printMsg ? <span>{printMsg}</span> : null}
-            </div>
+              {note.printSkipped && !printMsg ? (
+                <span className="sr-only">No slip printed — tap Print if the guest wants the bill.</span>
+              ) : null}
+            </p>
             <div className="quick-last__actions">
               {noteInvoiceId ? (
                 note.printSkipped ? (
-                  <button type="button" className="btn btn-ghost" onClick={() => void printBill(noteInvoiceId)}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => void printBill(noteInvoiceId)}
+                    title="No slip printed — print the bill for the guest"
+                  >
                     Print
                   </button>
                 ) : (

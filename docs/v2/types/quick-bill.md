@@ -448,11 +448,17 @@ print app (the browser receipt page stays for shops without one). Body `{}`. Sam
 - The original claim runs under the invoice row lock, so two taps never issue two originals.
 
 **POS.**
-- Quick bill Last bill strip: when `meta.bill_print_skipped` (settle **or** pay), it says "No slip
-  printed — tap Print if the guest wants the bill" and its **Print** sends the bill to the printer
-  (`POST …/print/`); on 409 `no_bill_printer` it opens the receipt page (browser print), on
-  `already_printed` it opens the receipt page (Reprint). The same Print on a normal paid bill
-  (already printed) opens the receipt page as before.
+- Quick bill Last bill strip: when `meta.bill_print_skipped` (settle **or** pay), its **Print** sends
+  the bill to the printer (`POST …/print/`); on 409 `no_bill_printer` it opens the receipt page
+  (browser print), on `already_printed` it opens the receipt page (Reprint). The same Print on a
+  normal paid bill (already printed) opens the receipt page as before.
+- The strip is **one thin line** (2026-10-30, user's pick, so the next bill gets the height):
+  "✓ Paid ₹500.00 Cash · Token 11   Return ₹50.00 [Print] [✕]" (Print / ✕ 36 px, 44 px on
+  touch). The bill number and "No slip printed — tap Print if the guest wants the bill" moved to
+  its tooltip and screen-reader text; it wraps only when the words don't fit (offline text,
+  narrow phone). The **first item of the next bill hides it** (not during Edit items); a printed
+  pay-later bill then leaves the panel as with Esc and stays in Unpaid bills. Open orders' paid
+  note uses the same thin line.
 - Quick bill printed-bill panel **Reprint**: `POST …/print/` (pre-bill to the printer); on
   `no_bill_printer` it opens the receipt page.
 - Ticket: unchanged (it opens the receipt page after close).

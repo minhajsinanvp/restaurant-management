@@ -3358,13 +3358,15 @@ button {
   line-height: 1.15;
 }
 
+/* Last bill (Quick bill, Open orders): one thin line so the next bill gets the height
+   (quick-bill.md § Printing when a bill is paid); it wraps only when the words don't fit. */
 .quick-last {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
-  padding: 0.6rem 0.7rem;
+  margin-bottom: 0.5rem;
+  padding: 0.2rem 0.25rem 0.2rem 0.6rem;
   border-radius: 4px;
   background: #dff3ec;
   color: var(--ink);
@@ -3378,9 +3380,12 @@ button {
 
 .quick-last__text {
   display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75rem;
   min-width: 0;
+  margin: 0;
+  line-height: 1.3;
 }
 
 .quick-last__text > span {
@@ -3390,13 +3395,25 @@ button {
 
 .quick-last__text > .quick-last__change {
   opacity: 1;
-  font-size: 1.05rem;
+  font-size: 1rem;
+  white-space: nowrap;
 }
 
 .quick-last__actions {
   display: flex;
-  gap: 0.35rem;
+  gap: 0.25rem;
   flex-shrink: 0;
+}
+
+.quick-last__actions .btn {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+}
+
+@media (pointer: coarse) {
+  .quick-last__actions .btn {
+    min-height: 2.75rem;
+  }
 }
 
 /* Unpaid bills: a top-bar button with the list (quick-bill.md § Unpaid bills). */

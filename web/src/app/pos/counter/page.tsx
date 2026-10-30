@@ -377,6 +377,8 @@ export default function QuickBillPage() {
   }
 
   function changeCart(next: QuickCartLine[]) {
+    // The next bill's first item hides the last bill's line (it stays in Unpaid bills / history).
+    if (!editing && cart.length === 0 && next.length > 0) setLastSale(null);
     setCart(next);
     newAttempt();
     setError(null);
@@ -1674,7 +1676,7 @@ export default function QuickBillPage() {
   );
 }
 
-/** Result of the last sale: number · token · total · method · change, with Print / Show bill. */
+/** Result of the last sale on one line: total · method · token · change, with Print / Show bill. */
 function LastSaleStrip({
   sale,
   slip,
@@ -1703,29 +1705,41 @@ function LastSaleStrip({
     headline = `${what} · ${amount} — waiting for payment`;
   } else {
     const who = sale.settledTitle ? `${sale.settledTitle} paid` : "Paid";
-    headline = `${who} · ${amount} ${sale.split ?? (sale.method ? METHOD_LABEL[sale.method] : "")}`;
+    headline = `${who} ${amount} ${sale.split ?? (sale.method ? METHOD_LABEL[sale.method] : "")}`.trim();
   }
+  const paid = !sale.offline && sale.action === "pay";
+  const billNo = paid && sale.invoice ? `Bill ${sale.invoice.number}` : null;
   const note = sale.printSkipped ? "No slip printed — tap Print if the guest wants the bill." : null;
+  // One thin line (quick-bill.md § Printing when a bill is paid), so the next bill gets the
+  // height: the bill number and the no-slip note live in its tooltip and screen-reader text.
+  const extra = [billNo, note].filter(Boolean).join(". ");
   return (
-    <div className={`quick-last${sale.offline ? " is-offline" : ""}`} role="status">
-      <div className="quick-last__text">
-        <strong>{headline}</strong>
-        <span>
-          {[sale.invoice && !sale.offline && sale.action === "pay" ? sale.invoice.number : null, token]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        {note ? <span>{note}</span> : null}
+    <div
+      className={`quick-last${sale.offline ? " is-offline" : ""}`}
+      role="status"
+      title={[headline, token, billNo, note].filter(Boolean).join(" · ")}
+    >
+      <p className="quick-last__text">
+        <strong>
+          {paid ? <span aria-hidden="true">✓ </span> : null}
+          {token ? `${headline} · ${token}` : headline}
+        </strong>
         {sale.change ? (
           <span className="quick-last__change">
             Return <strong>{money(sale.change, sale.currency)}</strong>
           </span>
         ) : null}
-      </div>
+        {extra ? <span className="sr-only">{extra}</span> : null}
+      </p>
       <div className="quick-last__actions">
         {sale.invoice && !sale.offline ? (
           sale.printSkipped ? (
-            <button type="button" className="btn btn-ghost" onClick={() => onPrint(sale.invoice!.id)}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => onPrint(sale.invoice!.id)}
+              title="No slip printed — print the bill for the guest"
+            >
               Print
             </button>
           ) : (
