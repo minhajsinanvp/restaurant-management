@@ -172,6 +172,30 @@ def day_report(request):
 
 @api_view(["GET"])
 @permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def open_orders_report(request):
+    """Admin → Open orders: the orders behind the day report's ``open_orders``, oldest first
+    (reporting.md § Open orders list). ``?branch=`` only."""
+    from apps.reporting.open_orders import OPEN_ORDERS_LIST_CAP, open_orders_list
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    try:
+        branch = resolve_report_branch(tenant=tenant, branch_param=request.query_params.get("branch"))
+    except ValueError as exc:
+        return _validation_error(str(exc), rid)
+    rows, count = open_orders_list(tenant, branch)
+    return Response(
+        envelope(data=rows, request_id=rid, meta={"count": count, "limit": OPEN_ORDERS_LIST_CAP})
+    )
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
 def item_profit_report(request):
     """Profit per item and size (reporting.md § Item profit); day-report params and rights."""
     from apps.reporting.item_profit import (

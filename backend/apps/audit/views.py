@@ -60,6 +60,14 @@ def audit_logs(request):
         from django.db.models import Q
 
         qs = qs.filter(Q(action=action) | Q(action__startswith=action.rstrip(".") + "."))
+    group = (q.get("group") or "").strip()
+    if group:
+        # A named set of actions (audit.md § Voids group): ?group=voids.
+        from apps.audit.groups import ACTION_GROUPS
+
+        if group not in ACTION_GROUPS:
+            return _bad("validation_error", f"group must be one of: {', '.join(ACTION_GROUPS)}", rid)
+        qs = qs.filter(action__in=ACTION_GROUPS[group])
     actor = (q.get("actor") or "").strip()
     if actor:
         try:

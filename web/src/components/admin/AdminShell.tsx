@@ -46,6 +46,7 @@ const adminNavGroups: NavGroup[] = [
     label: "Restaurant",
     icon: "restaurant",
     links: [
+      { label: "Open orders", href: "/admin/open-orders", icon: "menu" },
       { label: "Tables", href: "/admin/tables", icon: "restaurant" },
       { label: "Reservations", href: "/admin/reservations", icon: "calendar" },
       { label: "Branches", href: "/admin/branches", icon: "link" },
@@ -131,6 +132,7 @@ const opsNavGroups: NavGroup[] = [
 const adminPageDescriptions: Record<string, string> = {
   "/admin": "Activation checklist — finish setup, then open the shop dashboard.",
   "/admin/dashboard": "Sales, payments, floor, top items, and recent bills for this shop.",
+  "/admin/open-orders": "Every order on the floor now — table, items, waiter, how long and what is still to collect.",
   "/admin/tables": "Organize your floor, manage seating, and keep tables ready for guests.",
   "/admin/reservations": "Plan arrivals and manage your daily guest list.",
   "/admin/branches": "Manage your locations and choose the outlet you’re working in.",

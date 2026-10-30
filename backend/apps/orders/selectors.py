@@ -38,6 +38,24 @@ def with_items(qs):
     return qs.filter(Exists(live))
 
 
+def active_orders_with_items(tenant: Tenant, *, branch: Branch | None = None):
+    """The dashboard's "Open orders" (reporting.md ``open_orders``): active orders with at
+    least one item in ``branch`` (``None`` = every branch). One queryset for the count and
+    Admin → Open orders (``GET /reporting/open-orders/``), so the two always agree."""
+    qs = Order.objects.for_tenant(tenant).filter(status__in=ACTIVE_ORDER_STATUSES)
+    return with_items(scope_to_branch(qs, branch))
+
+
+def oldest_active_orders_with_items(
+    tenant: Tenant, *, branch: Branch | None = None, limit: int
+) -> list[Order]:
+    """Admin → Open orders: ``active_orders_with_items``, oldest first, at most ``limit``,
+    loaded for ``open_orders.order_totals`` (lines with menu item, tax profile and variant;
+    branch; taker) in two queries."""
+    qs = _with_bill_preview_relations(active_orders_with_items(tenant, branch=branch))
+    return list(qs.order_by("created_at")[:limit])
+
+
 #: ``GET /orders/open/`` returns at most this many orders (quick-bill.md § Open orders screen).
 OPEN_ORDERS_CAP = 100
 

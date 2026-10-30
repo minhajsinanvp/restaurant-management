@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { DateRangePicker } from "@/components/DateRangePicker";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { apiEnvelope, api, ApiError } from "@/lib/admin/api";
+import { auditActionParam, auditFiltersFromSearch, VOIDS_GROUP } from "@/lib/admin/auditFilters";
 import { formatDateTime } from "@/lib/datetime";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 
@@ -45,14 +46,19 @@ const SUMMARY_KEYS: [string, string][] = [
   ["variance", "Variance"],
   ["qty_delta", "Qty change"],
   ["qty", "Qty"],
+  ["quantity", "Qty"],
+  ["voided_quantity", "Qty off"],
 ];
 
 const CODE_KEYS = new Set(["reason_code", "approved_action", "method", "refund_method"]);
+/** Item counts: "1.000" → "1". */
+const QTY_KEYS = new Set(["quantity", "voided_quantity"]);
 
 /** Human value: open bills carry a provisional OPEN-… reference — never show it; codes lose "_". */
 function showValue(key: string, v: unknown): string {
   const text = String(v);
   if ((key === "number" || key === "invoice_number") && text.startsWith("OPEN-")) return "open bill";
+  if (QTY_KEYS.has(key) && Number.isFinite(Number(text))) return String(Number(text));
   return CODE_KEYS.has(key) ? text.replace(/_/g, " ") : text;
 }
 
@@ -63,6 +69,13 @@ function summarize(row: AuditRow): string {
   for (const [key, label] of SUMMARY_KEYS) {
     const v = p[key];
     if (v !== undefined && v !== null && v !== "") parts.push(`${label}: ${showValue(key, v)}`);
+  }
+  // Items in a void / cancel / removal: "2× Tea, 1× Puff" (quantity_removed on a bill removal).
+  if (Array.isArray(p.lines) && p.lines.length && typeof p.lines[0] === "object") {
+    const items = (p.lines as Record<string, unknown>[])
+      .map((l) => `${Number(l.quantity_removed ?? l.quantity) || ""}× ${String(l.name ?? "")}`)
+      .join(", ");
+    parts.push(`Items: ${items}`);
   }
   const before = p.before as Record<string, string> | undefined;
   const after = p.after as Record<string, string> | undefined;
@@ -96,6 +109,17 @@ export default function AuditLogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Filters can come in the link (dashboard "Voids today"): read once before the first load.
+  const [linkRead, setLinkRead] = useState(false);
+
+  useEffect(() => {
+    const f = auditFiltersFromSearch(window.location.search);
+    setFrom(f.from);
+    setTo(f.to);
+    setAction(f.action);
+    setActor(f.actor);
+    setLinkRead(true);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -104,7 +128,8 @@ export default function AuditLogPage() {
       const qs = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
-      if (action) qs.set("action", action);
+      const actionParam = auditActionParam(action);
+      if (actionParam) qs.set(...actionParam);
       if (actor) qs.set("actor", actor);
       const res = await apiEnvelope<AuditRow[]>(`/audit/logs/?${qs}`);
       setRows(res.data);
@@ -118,13 +143,13 @@ export default function AuditLogPage() {
   }, [page, from, to, action, actor]);
 
   useEffect(() => {
-    if (!session.ready) return;
+    if (!session.ready || !linkRead) return;
     if (!session.token) {
       router.replace("/admin/login");
       return;
     }
     void load();
-  }, [load, router, session.ready, session.token]);
+  }, [linkRead, load, router, session.ready, session.token]);
 
   useEffect(() => {
     if (!session.ready || !session.token) return;
@@ -160,6 +185,7 @@ export default function AuditLogPage() {
             <label htmlFor="a-action">Action</label>
             <select id="a-action" value={action} onChange={(e) => { setPage(1); setAction(e.target.value); }}>
               <option value="">All actions</option>
+              <option value={VOIDS_GROUP}>Voids (every kind)</option>
               {families.map((f) => (
                 <optgroup key={f} label={f}>
                   <option value={f}>All {f}</option>

@@ -14,8 +14,7 @@ from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem
 from apps.core.branch_services import get_branch_for_tenant, scope_to_branch
 from apps.core.models import Branch, StaffShift, Tenant
-from apps.orders.models import Order, OrderLine
-from apps.orders.selectors import with_items
+from apps.orders.selectors import active_orders_with_items
 from apps.tables.models import Table
 
 MAX_RANGE_DAYS = 93  # inclusive
@@ -311,17 +310,10 @@ def build_day_report(
         sold_by_name, key=lambda r: (-r["revenue"], -r["quantity"], r["name"])
     )[:10]
 
-    voids = OrderLine.objects.for_tenant(tenant).filter(
-        status=OrderLine.Status.VOID,
-        updated_at__gte=start,
-        updated_at__lte=end,
-    )
-    if branch is not None:
-        voids = voids.filter(order__branch=branch)
-    void_agg = voids.aggregate(
-        n=Count("id"),
-        qty=Coalesce(Sum("quantity"), Decimal("0")),
-    )
+    # One void = one audit row (reporting.md § Voids): the Audit log's "Voids" shows the same.
+    from apps.reporting.voids import voids_summary
+
+    void_agg = voids_summary(tenant, start, end, branch)
 
     # Module switches (plan-modules.md): a panel whose switch is off is left out of the
     # report (keys absent), so the dashboard and Reports never show switched-off data.
@@ -329,20 +321,9 @@ def build_day_report(
     if tenant.has_feature(SHIFTS_MODULE):
         module_keys.update(_shift_keys(tenant, start, end, branch))
 
-    # Active orders with at least one item (an empty ticket is not an open order).
-    open_orders = with_items(
-        scope_to_branch(
-            Order.objects.for_tenant(tenant).filter(
-                status__in=[
-                    Order.Status.OPEN,
-                    Order.Status.IN_KITCHEN,
-                    Order.Status.READY,
-                    Order.Status.SERVED,
-                ]
-            ),
-            branch,
-        )
-    ).count()
+    # Active orders with at least one item (an empty ticket is not an open order); the same
+    # set Admin → Open orders lists (reporting.md § Open orders list).
+    open_orders = active_orders_with_items(tenant, branch=branch).count()
     if tenant.has_feature(TABLES_MODULE):
         module_keys["occupied_tables"] = scope_to_branch(
             Table.objects.for_tenant(tenant).filter(
@@ -386,8 +367,8 @@ def build_day_report(
         "payments_by_method": by_method,
         "payments_total": payments_total,
         "tips_total": tips_total,
-        "voids_count": void_agg["n"] or 0,
-        "voids_qty": void_agg["qty"] or Decimal("0"),
+        "voids_count": void_agg["count"],
+        "voids_qty": void_agg["qty"],
         # shifts_* / shift_hours (Shifts), occupied_tables (Tables), low_stock_* (Stock):
         # present only while that switch is on.
         **module_keys,

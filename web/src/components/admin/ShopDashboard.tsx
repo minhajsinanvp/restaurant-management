@@ -8,6 +8,7 @@ import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon, type AdminIconName } from "@/components/admin/AdminIcon";
 import { api, ApiError } from "@/lib/admin/api";
+import { voidsAuditHref } from "@/lib/admin/auditFilters";
 import {
   formatMoney,
   reportPeriodLabel,
@@ -97,6 +98,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
   const menuEnabled = tenantFeatures.has("catalog.menu");
   const staffEnabled = tenantFeatures.has("core.staff");
   const taxEnabled = tenantFeatures.has("settings.tax");
+  const auditEnabled = tenantFeatures.has("reports.audit");
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -270,7 +272,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               value={String(today.open_orders)}
               hint="Live now"
               tone={today.open_orders > 0 ? "ok" : "default"}
-              href={posEnabled ? "/pos/login" : undefined}
+              href={posEnabled ? "/admin/open-orders" : undefined}
             />
             {tablesEnabled ? (
               <MetricCard
@@ -311,6 +313,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               value={String(today.voids_count)}
               hint={`Qty ${today.voids_qty}`}
               tone={today.voids_count > 0 ? "warn" : "default"}
+              href={auditEnabled ? voidsAuditHref(today.date_from, today.date_to) : undefined}
             />
           </div>
 

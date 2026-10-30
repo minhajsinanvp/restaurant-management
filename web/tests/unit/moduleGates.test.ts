@@ -57,6 +57,7 @@ describe("admin route map", () => {
     ["/admin/staff", "core.staff"],
     ["/admin/shop-profile", "settings.shop_profile"],
     ["/admin/tax", "settings.tax"],
+    ["/admin/open-orders", "billing.pos"],
     ["/admin/tables", "tables.floor"],
     ["/admin/reservations", "tables.reservations"],
     ["/admin/printer", "hardware.print"],

@@ -36,8 +36,11 @@ DayReport {
   payments_total: Decimal      # sum of Payment.amount (bill only)
   tips_total: Decimal          # sum of Payment.tip_amount in range
 
-  voids_count: int             # OrderLine status=void in range (by updated_at)
-  voids_qty: Decimal           # sum voided line quantities
+  voids_count: int             # void actions in range: audit rows of the Voids group (audit.md
+                               #   § Voids group), by created_at — the rows Admin → Audit log shows
+                               #   for those dates with Action "Voids" (2026-10-30; before: OrderLine
+                               #   status=void by updated_at, which missed part removals 3 → 2)
+  voids_qty: Decimal           # items taken off by those actions (§ Voids)
 
   shifts_started: int          # StaffShift clocked_in_at in range
   shifts_open_now: int         # open shifts *now* (scoped)
@@ -105,7 +108,7 @@ one grouped query (sorted twice in Python; `top_items` ties now go by name); `it
 
 Does **not** use `X-Branch-Id` for filter — report scope is explicit so Admin **Use** shop does not silently change numbers. Live floor snapshots (`open_orders`, `occupied_tables`, `shifts_open_now`, `low_stock_count`) use the same scope.
 
-Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.branch`. Shifts on `StaffShift.branch`. Low stock on `StockItem.branch`.
+Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on the `Order.branch` of each audit row's order. Shifts on `StaffShift.branch`. Low stock on `StockItem.branch`.
 
 ## API
 
@@ -123,6 +126,7 @@ Invoices / payments / invoice lines filter on `Invoice.branch`. Voids on `Order.
   chip). With Reports off, `day/` still answers the admin dashboard window (today or the last 7
   days up to today, no branch filter); anything else → 403 `feature_disabled`.
 - `GET /api/v1/reporting/item-profit/` — profit per item, same params and rights as `day/` (§ Item profit)
+- `GET /api/v1/reporting/open-orders/` — the orders behind `open_orders`, `?branch=` only (§ Open orders list)
 
 ## Item profit (2026-10-24)
 
@@ -177,6 +181,53 @@ ItemProfitReport {
 - A fixed number of queries whatever the item count: 2 (the grouped bill lines with item / size
   names and shares joined in, and the recipe components of the items sold).
   Code: `apps/reporting/item_profit.py`.
+
+## Voids (2026-10-30)
+
+One void = one audit row of the Voids group (audit.md § Voids group), so the dashboard tile, the
+Reports Voids panel and Admin → Audit log (Action "Voids", same dates) always show the same count.
+Quantity per row:
+
+| Action | Items taken off |
+|---|---|
+| `order.line.void` | `quantity` |
+| `order.cancel` | Σ `lines[].quantity` |
+| `order.line.quantity_decrease` | `voided_quantity` (a fired line cut, e.g. 3 → 2 = 1) |
+| `invoice.remove_items` | Σ `lines[].quantity_removed` (whole lines and part removals) |
+
+With `branch=` a row counts when its order (`object_id` of `order.cancel`, else
+`payload.order_id`) is in that branch. Two queries whatever the number of voids. Day close keeps
+its own "Voided lines" count (cash-desk, lines with status void).
+
+## Open orders list (2026-10-30)
+
+`GET /api/v1/reporting/open-orders/?branch=` — the orders counted by the day report's
+`open_orders` (active, at least one item, same branch scope), oldest first, at most 200. Opened
+from the Admin dashboard **Open orders** tile (`/admin/open-orders`), read-only.
+
+- Rights: `Cap.REPORTING_READ` (owner / manager). Module: POS billing (`billing.pos`); off → 403
+  `feature_disabled`. `branch` as § Branch scope; bad value → 400 `validation_error`.
+- `meta: { count (all matching orders), limit: 200 }`.
+
+```
+OpenOrderRow {
+  id: UUID
+  number: string
+  status: "open" | "in_kitchen" | "ready" | "served"
+  table_label: string           # "" when no table
+  token_label: string           # "Token 23" for a takeaway with a token, else ""
+  is_parcel: bool
+  taken_by: StaffRef | null     # staff-sales.md
+  created_at: datetime
+  items: Array<{ name: string, quantity: Decimal, status: string }>   # non-void lines
+  amount_due: Decimal           # still to collect: unbilled lines' bill total + open bills' due
+                                #   (GET /orders/totals/ unbilled_total + bill_due)
+  bill_printed: bool            # an open bill of this order was printed for the guest
+  currency_code: string
+}
+```
+
+A fixed number of queries whatever the number of orders.
 
 ## Service speed (2026-10-29)
 

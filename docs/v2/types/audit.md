@@ -41,12 +41,24 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `ops.biometric.device_claim` / `.device_release` / `.device_update` / `.device_delete` / `.device_command` / `.profile_create` / `.profile_update` / `.profile_delete` | biometric/ops_views.py (superadmin, biometric.md § Ops) | tenant = the device's shop (claim: new, release: old; none for profiles / deleted pending devices); serial_number; changed + before/after; profile code / settings |
 
 ## Viewer
-`GET /api/v1/audit/logs/?from=YYYY-MM-DD&to=YYYY-MM-DD&action=&actor=<user id>&page=&page_size=`
+`GET /api/v1/audit/logs/?from=YYYY-MM-DD&to=YYYY-MM-DD&action=&group=&actor=<user id>&page=&page_size=`
 - Needs `Cap.REPORTING_READ` (owner/manager). Scoped to the tenant.
 - Dates are in the tenant timezone.
 - `action` matches exactly, or as a family prefix (`order` matches `order.cancel` and `order.line.void`).
+- `group=voids` — only the Voids group (below); an unknown group → 400 `validation_error`. Works with `action` (both must match).
 - `page_size` defaults to 50, max 200.
 - Row: `{ id, created_at, action, actor{id,name,role}|null, approver{id,name,role}|null, object_type, object_id, request_id, payload }`.
 - `meta: { page, page_size, total, actions: [all distinct actions in this shop] }`.
 
-UI: Admin → Reports → **Audit log** (`/admin/audit`). Filters: date, action, staff.
+UI: Admin → Reports → **Audit log** (`/admin/audit`). Filters: date, action, staff. The
+filters can come in the link: `?from=&to=&action=&group=voids&actor=` (the dashboard **Voids
+today** tile opens `?group=voids&from=<today>&to=<today>`; plain tile when Audit log is off). The
+Action menu's first choice **Voids (every kind)** is `group=voids`.
+
+### Voids group (2026-10-30)
+Every way items come off an order or a bill: `order.line.void`, `order.cancel`,
+`order.line.quantity_decrease` (a fired line's quantity cut, with manager approval; payload
+order_id, name, before_quantity, after_quantity, voided_quantity, reason, status, approved_by) and
+`invoice.remove_items` (whole lines and part removals). Listed once in `apps/audit/groups.py`;
+the day report's `voids_count` / `voids_qty` count these rows (reporting.md § Voids). Discarding
+an open bill (`invoice.discard`, its lines go back to the order) is not an item void.

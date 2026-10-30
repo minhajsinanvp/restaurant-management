@@ -214,6 +214,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "billing-invoice-reprint": POS,
     "sync-transactions": POS,
     "reporting-staff-me": POS,  # POS floor "my day" chip, not the Reports screen
+    "reporting-open-orders": POS,  # Admin → Open orders (dashboard tile), follows POS billing
     "feature-probe": POS,
     # billing.bills — bill history, refunds / credit notes.
     "billing-invoice-credit-notes": BILLS,
