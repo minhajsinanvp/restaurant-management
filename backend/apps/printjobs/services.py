@@ -1,12 +1,14 @@
 """Enqueue / route / claim / ack print jobs — see docs/v2/types/print-jobs.md."""
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Iterable
 from uuid import UUID
 
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.utils import timezone
@@ -17,6 +19,8 @@ from apps.catalog.modifier_services import modifier_names
 from apps.core.models import Branch, Tenant
 from apps.orders.models import KITCHEN_NOTE_MAX, Order, OrderLine
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
+
+logger = logging.getLogger(__name__)
 
 # Agent considered live if heartbeat (or station-aware poll) within this window
 ONLINE_WINDOW_SECONDS = 45
@@ -1351,6 +1355,97 @@ def claim_agent_jobs(
 def list_agent_pending_jobs(*, tenant: Tenant, limit: int = 10) -> list[PrintJob]:
     """Legacy catch-all poll (no agent identity) — claims what it returns."""
     return claim_agent_jobs(tenant=tenant, limit=limit)
+
+
+# --- poll shortcut: "nothing waiting" without the database ----------------------
+# Print apps ask every second (agent >= 1.2.2) and nearly every answer is "nothing", yet a
+# full poll costs ~10 queries (3 writes) on a 1-CPU server. A per-shop stamp in the shared
+# cache (Redis in production) changes whenever a job becomes pending (post_save signal in
+# apps.printjobs.signals, again on commit). A full poll that leaves the shop with no pending
+# job at all marks it idle at the stamp it read first; while the stamp still matches, a
+# known app gets [] without touching the database. Routing and printer-map changes cannot
+# matter then: there is nothing to route. Each app still runs a full poll at least every
+# POLL_RECHECK_SECONDS, so last_poll_at (online state, served stations within
+# ONLINE_WINDOW_SECONDS) stays fresh. print-jobs.md § Poll shortcut.
+POLL_RECHECK_SECONDS = 15
+_POLL_STAMP_TTL = 24 * 3600
+
+
+def _poll_stamp_key(tenant_id) -> str:
+    return f"mm:pj:stamp:{tenant_id}"
+
+
+def _poll_idle_key(tenant_id) -> str:
+    return f"mm:pj:idle:{tenant_id}"
+
+
+def _poll_agent_key(tenant_id, agent_id: str) -> str:
+    return f"mm:pj:polled:{tenant_id}:{agent_id}"
+
+
+def bump_poll_stamp(tenant_id) -> None:
+    """A job became pending: the next poll of every app in the shop is a full one."""
+    key = _poll_stamp_key(tenant_id)
+
+    def _bump() -> None:
+        try:
+            cache.set(key, uuid.uuid4().hex, _POLL_STAMP_TTL)
+        except Exception:  # the cache must never stop a print job
+            logger.warning("print poll stamp not changed for tenant %s", tenant_id, exc_info=True)
+
+    _bump()
+    # Again once the row is visible to other connections: a poll that ran between the first
+    # bump and the commit could not see the job and may have marked the shop idle.
+    transaction.on_commit(_bump)
+
+
+def poll_stamp(tenant_id) -> str | None:
+    """The shop's current stamp (created when missing); None when the cache is down."""
+    key = _poll_stamp_key(tenant_id)
+    try:
+        stamp = cache.get(key)
+        if stamp is None:
+            cache.add(key, uuid.uuid4().hex, _POLL_STAMP_TTL)
+            stamp = cache.get(key)
+        return stamp
+    except Exception:
+        return None
+
+
+def poll_nothing_waiting(*, tenant_id, agent_id: str) -> bool:
+    """True = answer this app's pending poll with [] and skip the database: the shop was
+    idle at the current stamp and this app ran a full poll in the last
+    POLL_RECHECK_SECONDS. ``agent_id`` is the slugified id (as stored by touch_agent_poll)."""
+    if not agent_id:
+        return False
+    stamp_key, idle_key = _poll_stamp_key(tenant_id), _poll_idle_key(tenant_id)
+    agent_key = _poll_agent_key(tenant_id, agent_id)
+    try:
+        got = cache.get_many([stamp_key, idle_key, agent_key])
+    except Exception:
+        return False
+    stamp = got.get(stamp_key)
+    return stamp is not None and got.get(idle_key) == stamp and agent_key in got
+
+
+def poll_done(*, tenant: Tenant, agent_id: str, stamp: str | None, claimed: int) -> None:
+    """After a full pending poll by ``agent_id``: remember it for POLL_RECHECK_SECONDS and
+    mark the shop idle at ``stamp`` (read before the poll) when no job is pending in it."""
+    if not agent_id:
+        return
+    idle = (
+        stamp is not None
+        and not claimed
+        and not PrintJob.objects.for_tenant(tenant).filter(status=PrintJob.Status.PENDING).exists()
+    )
+    try:
+        cache.set(_poll_agent_key(tenant.id, agent_id), 1, POLL_RECHECK_SECONDS)
+        if idle:
+            cache.set(_poll_idle_key(tenant.id), stamp, _POLL_STAMP_TTL)
+        else:
+            cache.delete(_poll_idle_key(tenant.id))
+    except Exception:
+        return
 
 
 @transaction.atomic

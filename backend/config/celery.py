@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
-from celery import Celery
+from celery import Celery, bootsteps
 from celery.schedules import crontab
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
@@ -11,8 +12,40 @@ app = Celery("meelmate")
 app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks()
 
+# Worker liveness for the container health check (docker-compose.prod.yml): the worker's own
+# timer touches this file; the check only reads its age. `celery inspect ping` started a new
+# Python + Django process for every check (3-5 s of the droplet's one CPU each minute).
+WORKER_ALIVE_FILE = Path(os.environ.get("CELERY_WORKER_ALIVE_FILE", "/tmp/celery-worker-alive"))
+WORKER_ALIVE_SECONDS = 30.0
+
+
+class WorkerAliveFile(bootsteps.StartStopStep):
+    """Touch WORKER_ALIVE_FILE every WORKER_ALIVE_SECONDS while the worker's event loop runs."""
+
+    requires = {"celery.worker.components:Timer"}
+
+    def __init__(self, parent, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.tref = None
+
+    def start(self, parent):
+        WORKER_ALIVE_FILE.touch()
+        self.tref = parent.timer.call_repeatedly(
+            WORKER_ALIVE_SECONDS, WORKER_ALIVE_FILE.touch, priority=10
+        )
+
+    def stop(self, parent):
+        if self.tref is not None:
+            self.tref.cancel()
+            self.tref = None
+        WORKER_ALIVE_FILE.unlink(missing_ok=True)
+
+
+app.steps["worker"].add(WorkerAliveFile)
+
 # Beat schedule (UTC). Every task is idempotent, so a missed or doubled run is harmless.
-# Worker: `celery -A config worker`; beat: `celery -A config beat` (ops wires the containers).
+# Production runs beat inside the worker (`celery -A config worker -B`, docker-compose.prod.yml);
+# dev: `celery -A config worker` + `celery -A config beat` (docker-compose.yml profile celery).
 app.conf.timezone = "UTC"
 app.conf.beat_schedule = {
     # tenant-lifecycle.md — trial → expired (read-only), audited.

@@ -115,6 +115,7 @@ Tick items here when closed and log them in `LEARNING_LOG.md`. Owner: **FE** = `
 - [x] FE: POS ergonomics. 48px targets, in-app confirm dialogs, keyboard shortcuts, phone breakpoint, KDS sound alert.
 - [x] Print: station routing (kitchen/bar), ~~KOT ADD-ON / CANCEL slips~~, cash drawer kick (auto + PIN no-sale). _(Moved to Phase 3: Malayalam raster, notarised Mac app, CANCEL slip for partial qty void, one agent → several printers.)_
 - [ ] Ops follow-ups: one-time droplet switch (`OPS.md` §2), re-run the broken-migration deploy drill, Spaces + Sentry DSNs + uptime monitor, Playwright e2e in CI, non-root API container.
+- [x] Droplet load on 1 CPU / 1 GB (no budget to resize, 2026-10-31): print polls answered from Redis when the shop has nothing pending (`print-jobs.md` § Poll shortcut), health checks without Python / Node / Django starts, beat inside the worker (`OPS.md` §1). _Still open (user, root): delete Step Up / Gandhi quiz / snapcall from the droplet, Docker live-restore + restart, then watch dockerd memory per deploy._
 
 ### Phase 3: Client handover + growth (order from [audits/COMPETITIVE_2026-10-17.md](audits/COMPETITIVE_2026-10-17.md))
 Start the slow external steps now: entity/D-U-N-S, UrbanPiper partner email, Meta business verification, lawyer review of legal pages.

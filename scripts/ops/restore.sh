@@ -11,8 +11,8 @@
 # The live database ($LIVE_DB, default $POSTGRES_DB / $PGDATABASE) is refused unless
 # --allow-live. Even then it is never dropped: the dump is restored into
 # <live>_restore_<stamp>, checked, then the live DB is renamed to <live>_pre_restore_<stamp>
-# and the restored copy takes its name. Stop api / worker / beat first
-# (scripts/ops/compose.sh stop api worker beat); other sessions are terminated.
+# and the restored copy takes its name. Stop api / worker first (beat runs inside the worker)
+# (scripts/ops/compose.sh stop api worker); other sessions are terminated.
 set -euo pipefail
 OPS_SCRIPT=restore
 # shellcheck source=lib.sh

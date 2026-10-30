@@ -40,6 +40,28 @@ the same job, and a payload the server rewrites later (see receipt original, bel
 races an agent that already holds the old copy. Agents ≥ 0.3.0 already ack `printing`
 first, so this needs no agent change.
 
+### Poll shortcut (2026-10-31)
+
+Print apps ≥ 1.2.2 poll every second, and nearly every answer is "nothing". A full poll is
+~10 queries (3 writes) on the 1-CPU droplet, so an **idle shop answers a known app from the
+cache** (Redis in production), with no database work beyond the middleware's tenant / branch
+lookup and the token check:
+
+- **Stamp** `mm:pj:stamp:<tenant>`: changes whenever a job is saved as `pending` (new job,
+  retry) via a `post_save` signal (`apps/printjobs/signals.py`), and again on commit.
+  Queryset `.update()` sends no signal, so code that makes jobs pending that way must call
+  `bump_poll_stamp(tenant_id)` itself.
+- **Idle** `mm:pj:idle:<tenant>`: a full poll (with `agent_id`) that claimed nothing and leaves
+  **no pending job in the whole shop** stores the stamp it read *before* polling.
+- **Shortcut:** idle == stamp **and** this `agent_id` ran a full poll in the last
+  `POLL_RECHECK_SECONDS` (15 s) → `200 data: []`, nothing written. Routing and printer-map
+  changes cannot matter while nothing is pending.
+- Each app still runs a full poll at least every 15 s, so `last_poll_at` stays well inside
+  `ONLINE_WINDOW_SECONDS` (45 s) for online state and served stations.
+- No `agent_id` (legacy catch-all), printers switched off, or the cache unreachable →
+  always the full poll. A job that becomes pending ends the shortcut for every app at once.
+- Stale-job expiry still runs on every full poll, heartbeat and staff read (unchanged).
+
 ### Timeout / no backlog dump
 
 ```
@@ -594,6 +616,7 @@ nothing else → 400 "No fields to update").
   No `agent_id` = legacy catch-all; no `kinds` = every kind except `drawer_kick`.
   `agent_id` also records `last_poll_at` and the declared stations/branch (creates the agent
   row if the heartbeat has not yet).
+  An idle shop answers a known `agent_id` from the cache for up to 15 s (§ Poll shortcut).
 - `POST /api/v1/print-jobs/<id>/ack/` — `failed` clears `claimed_at`
 - `POST /api/v1/print-jobs/agent/heartbeat/` — also expires stale jobs; optional
   `stations: string[]`, `branch: string`, `printer_status` (see "Printer status").

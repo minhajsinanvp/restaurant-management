@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 
+from django.utils.text import slugify
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -31,6 +32,9 @@ from apps.printjobs.services import (
     clean_paper_mm,
     expire_stale_print_jobs,
     open_cash_drawer,
+    poll_done,
+    poll_nothing_waiting,
+    poll_stamp,
     print_copies,
     print_job_timeout_seconds,
     printers_on,
@@ -129,6 +133,12 @@ def print_job_list(request):
     # Agent pending poll: expire stale, then CLAIM (pending → printing) the still-eligible
     # jobs routed to this agent (print-jobs.md § Routing (poll), § Claim on poll).
     if is_agent and (not st or st == PrintJob.Status.PENDING):
+        # Nothing pending in the shop since this app's last full poll → [] from the cache,
+        # no database (print-jobs.md § Poll shortcut).
+        poll_id = slugify(params.get("agent_id") or "")[:64]
+        if poll_nothing_waiting(tenant_id=tenant.id, agent_id=poll_id):
+            return Response(envelope(data=[], request_id=rid))
+        stamp = poll_stamp(tenant.id) if poll_id else None
         agent = None
         if params.get("agent_id"):
             stations = params.get("stations")
@@ -154,6 +164,7 @@ def print_job_list(request):
             if not kinds:
                 return Response(envelope(data=[], request_id=rid))
         jobs = claim_agent_jobs(tenant=tenant, agent=agent, kinds=kinds, limit=limit)
+        poll_done(tenant=tenant, agent_id=poll_id, stamp=stamp, claimed=len(jobs))
         return Response(
             envelope(data=PrintJobSerializer(jobs, many=True).data, request_id=rid)
         )

@@ -252,11 +252,11 @@ backups, restore drill, monitoring, incidents) is [`docs/v2/OPS.md`](docs/v2/OPS
 | Gunicorn | 1 worker, `--reload` | `(2*CPU+1)` workers, `--timeout 60`, max-requests recycling |
 | Postgres / Redis ports | published on 0.0.0.0 | **not published** (internal network only) |
 | Credentials | `meelmate/meelmate`, Redis no auth | from `.env.prod`; Redis `--requirepass` |
-| Migrations | manual | one-shot `migrate` service; **api/worker/beat do not start if it fails** |
-| Celery | opt-in profile `celery` | `worker` + `beat` always on |
+| Migrations | manual | one-shot `migrate` service; **api/worker do not start if it fails** |
+| Celery | opt-in profile `celery` | `worker` always on, beat inside it (`-B`) |
 | Backups | — | `backup` service: daily `pg_dump` + media tarball (+ Spaces), weekly restore drill |
 | `/media/` | served by Django | served by Caddy from `MEDIA_DIR` (Django does not serve it) |
-| Healthchecks | db only | db, redis, api (`/health/`), worker, beat, backup, web |
+| Healthchecks | db only | db, redis, api (`/health/`), worker (+ beat), backup, web; light (no Python / Node start), every 30-60 s |
 | Logs | unlimited | json-file rotated 10 MB × 5 per container |
 | API / web ports | 0.0.0.0 | `127.0.0.1` only (host Caddy proxies; `deploy/Caddyfile.example`) |
 

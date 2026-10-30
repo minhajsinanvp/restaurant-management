@@ -8,10 +8,13 @@
 #   - gunicorn (2*CPU+1) workers + timeout; GUNICORN_WORKERS overrides
 #   - Postgres / Redis NOT published; only 127.0.0.1:8000 / :3000 for host Caddy
 #   - credentials from .env.prod (required), Redis requirepass
-#   - one-shot `migrate` service: a failed migration stops api / worker / beat from starting
+#   - one-shot `migrate` service: a failed migration stops api / worker from starting
 #     (but `up` replaces the old containers first — deploy_staging.sh runs
 #     `run --rm migrate` before `up` so a broken migration never causes downtime)
-#   - Celery `worker` + `beat`, daily `backup` (+ weekly restore drill), log rotation
+#   - Celery `worker` (beat runs inside it: -B), daily `backup` (+ weekly restore drill),
+#     log rotation
+#   - light health checks: 1 GB / 1 CPU droplet, so no check starts Python / Node / Django;
+#     db / redis / api / web check every 30-60 s once up (start_interval keeps startup fast)
 #   - Django does not serve /media/ (Caddy serves MEDIA_DIR; deploy/Caddyfile.example)
 # Runbook: docs/v2/OPS.md · cheat sheet: DOCKER.md → "Production".
 name: meelmate
@@ -68,9 +71,11 @@ services:
     shm_size: 256mb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     logging: *logging
 
   redis:
@@ -83,9 +88,11 @@ services:
       - meelmate_redis:/data
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
-      interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
     logging: *logging
 
   migrate:
@@ -125,22 +132,26 @@ services:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"   # host Caddy only
     healthcheck:
       # Liveness only (no DB/Redis); uptime monitors poll /health/ready/ through Caddy.
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/', timeout=4).status == 200 else 1)"]
-      interval: 15s
+      # curl (in the image), not a new Python process.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "-m", "4", "http://127.0.0.1:8000/health/"]
+      interval: 30s
       timeout: 5s
-      retries: 5
-      start_period: 20s
+      retries: 3
+      start_period: 60s
+      start_interval: 3s
     stop_grace_period: 35s
     depends_on: *app-deps
     logging: *logging
 
   worker:
-    # Celery tasks (apps/*/tasks.py, autodiscovered by config/celery.py).
+    # Celery tasks (apps/*/tasks.py, autodiscovered by config/celery.py) AND the periodic
+    # scheduler: -B runs beat inside this worker (schedule in config/celery.py), so there is
+    # exactly ONE beat per stack. Never scale this service past 1.
     image: ${API_IMAGE:-meelmate-api:prod}
     restart: unless-stopped
     environment:
       <<: *api-env
-      CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-2}
+      CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-1}
     volumes: *api-volumes
     entrypoint: []   # skip collectstatic (entrypoint.sh)
     command:
@@ -149,44 +160,21 @@ services:
       - >-
         exec celery -A config worker
         --loglevel "$${DJANGO_LOG_LEVEL:-INFO}"
-        --concurrency "$${CELERY_CONCURRENCY:-2}"
+        --concurrency "$${CELERY_CONCURRENCY:-1}"
         --max-tasks-per-child 200
         --without-gossip --without-mingle
         --hostname "worker@%h"
+        -B --schedule-filename /tmp/celerybeat-schedule
     healthcheck:
-      # Round-trip through Redis to this worker's control queue.
-      test: ["CMD-SHELL", "celery -A config inspect ping --destination \"worker@$$HOSTNAME\" --timeout 10 >/dev/null 2>&1"]
-      interval: 60s
-      timeout: 30s
-      retries: 3
-      start_period: 60s
-    stop_grace_period: 60s   # let running tasks finish (warm shutdown)
-    depends_on: *app-deps
-    logging: *logging
-
-  beat:
-    # Periodic task scheduler (schedule in config/celery.py). Exactly ONE beat per stack.
-    image: ${API_IMAGE:-meelmate-api:prod}
-    restart: unless-stopped
-    environment: *api-env
-    volumes: *api-volumes
-    entrypoint: []
-    command:
-      - sh
-      - -c
-      - >-
-        exec celery -A config beat
-        --loglevel "$${DJANGO_LOG_LEVEL:-INFO}"
-        --schedule /tmp/celerybeat-schedule
-        --pidfile=
-    healthcheck:
-      # Beat rewrites its schedule file at least every few minutes (CELERY_BEAT_MAX_LOOP_INTERVAL
-      # / sync interval); a stale file means the scheduler loop is stuck.
-      test: ["CMD-SHELL", "test -n \"$$(find /tmp -maxdepth 1 -name 'celerybeat-schedule*' -mmin -10)\""]
+      # Worker: its own timer touches /tmp/celery-worker-alive every 30 s (config/celery.py
+      # WorkerAliveFile). Beat: rewrites its schedule file at least every few minutes; a stale
+      # file means the scheduler loop is stuck. Only `find` runs, no Python.
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp -maxdepth 1 -name celery-worker-alive -mmin -2)\" && test -n \"$$(find /tmp -maxdepth 1 -name 'celerybeat-schedule*' -mmin -10)\""]
       interval: 60s
       timeout: 10s
       retries: 3
       start_period: 60s
+    stop_grace_period: 60s   # let running tasks finish (warm shutdown)
     depends_on: *app-deps
     logging: *logging
 
@@ -265,11 +253,13 @@ services:
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"   # host Caddy only
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
-      interval: 30s
+      # The image's busybox wget on a static file, not a new Node process + page render.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "5", "http://127.0.0.1:3000/favicon.ico"]
+      interval: 60s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      start_period: 60s
+      start_interval: 3s
     depends_on:
       api:
         condition: service_healthy

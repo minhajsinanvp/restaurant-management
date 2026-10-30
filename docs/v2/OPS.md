@@ -12,20 +12,25 @@ is in `docs/v2/deploy/CI_CD.md`.
                             │
      ┌──────────┬───────────┼───────────┬──────────────┐
      ▼          ▼           ▼           ▼              ▼
-   db (pg18)  redis (auth)  worker     beat         backup ──► /var/backups/meelmate ──► Spaces (optional)
-   (internal) (internal)    (celery)   (1 only)     (daily dump + weekly restore drill)
+   db (pg18)  redis (auth)  worker                  backup ──► /var/backups/meelmate ──► Spaces (optional)
+   (internal) (internal)    (celery + beat, 1 only)  (daily dump + weekly restore drill)
 ```
 
 | Service | What | Healthcheck | Restart |
 |---|---|---|---|
-| `db` | Postgres 18, volume `<project>_meelmate_pg`, not published | `pg_isready` | unless-stopped |
-| `redis` | Redis 8, `--requirepass`, AOF, not published | `PING` | unless-stopped |
-| `migrate` | one-shot `manage.py migrate`. If it fails, api/worker/beat do not start. The deploy script runs it before replacing any container (§4) | — | no |
-| `api` | gunicorn `(2*CPU+1)` workers, `127.0.0.1:8000` | `GET /health/` (liveness) | unless-stopped |
-| `worker` | `celery -A config worker` (tasks in `apps/*/tasks.py`) | `celery inspect ping` | unless-stopped |
-| `beat` | `celery -A config beat` (schedule in `config/celery.py`). **Run exactly one.** | schedule file written in the last 10 min | unless-stopped |
+| `db` | Postgres 18, volume `<project>_meelmate_pg`, not published | `pg_isready` every 30 s | unless-stopped |
+| `redis` | Redis 8, `--requirepass`, AOF, not published | `PING` every 30 s | unless-stopped |
+| `migrate` | one-shot `manage.py migrate`. If it fails, api/worker do not start. The deploy script runs it before replacing any container (§4) | — | no |
+| `api` | gunicorn `(2*CPU+1)` workers, `127.0.0.1:8000` | `curl /health/` (liveness) every 30 s | unless-stopped |
+| `worker` | `celery -A config worker -B`: tasks in `apps/*/tasks.py` **and** beat (schedule in `config/celery.py`) in one container. **Run exactly one.** | alive file touched in the last 2 min (`WorkerAliveFile`) + schedule file written in the last 10 min | unless-stopped |
 | `backup` | `scripts/ops/backup_loop.sh` (daily dump, weekly restore drill) | `backup_health.sh` (last run ok and < 26 h old) | unless-stopped |
-| `web` | Next.js standalone (node:22-alpine, runs as non-root `node`), `127.0.0.1:3000` | `GET /` < 500 | unless-stopped |
+| `web` | Next.js standalone (node:22-alpine, runs as non-root `node`), `127.0.0.1:3000` | busybox `wget /favicon.ico` every 60 s | unless-stopped |
+
+Health checks are deliberately light (2026-10-31): the droplet has 1 CPU / 1 GB, and the old
+checks started a new Python, Node or Django process every 5-60 s (`celery inspect ping` took
+3-5 s each). `start_interval` keeps the checks every 2-3 s while a container starts, so
+`up --wait` and the deploy stay fast. Beat runs inside the worker (`-B`) to save a container and
+a Python process; the deploy's `up --remove-orphans` removes an old `beat` container.
 
 Every container logs JSON to stdout. The json-file driver rotates at 10 MB × 5 per container.
 
@@ -210,7 +215,7 @@ The script runs these steps:
 4. **Pre-deploy backup** `db/…-predeploy-<sha>.dump`. If it fails, the deploy stops.
 5. **Migrate in a one-off container** (`compose run --rm migrate`) while the old release is still
    serving. If it fails, the deploy stops and nothing is restarted.
-   - Don't rely on `up -d` for this. Compose replaces the api, worker and beat containers before
+   - Don't rely on `up -d` for this. Compose replaces the api and worker containers before
      the gated `migrate` service runs, so a broken migration there means downtime (seen in the
      deploy drill).
    - Old code briefly runs on the new schema. Keep migrations backward compatible: add first,
@@ -310,10 +315,10 @@ scripts/ops/compose.sh exec db psql -U meelmate -d postgres -c 'DROP DATABASE me
 live DB:
 
 ```bash
-scripts/ops/compose.sh stop api worker beat                # stop writers (web shows errors meanwhile)
+scripts/ops/compose.sh stop api worker                     # stop writers (web shows errors meanwhile)
 scripts/ops/compose.sh exec backup bash /opt/ops/restore.sh /backups/db/<file>.dump meelmate --allow-live
 #   → restores into meelmate_restore_<ts>, renames meelmate → meelmate_pre_restore_<ts>, then restored → meelmate
-scripts/ops/compose.sh up -d --no-build                    # migrate runs, then api/worker/beat
+scripts/ops/compose.sh up -d --no-build                    # migrate runs, then api/worker
 curl -fsS http://127.0.0.1:8000/health/ready/
 # after verifying: DROP DATABASE meelmate_pre_restore_<ts>
 ```
@@ -321,7 +326,7 @@ curl -fsS http://127.0.0.1:8000/health/ready/
 **Disaster recovery onto a new droplet:**
 1. Do §1 up to `.env.prod`, using the same `POSTGRES_*` values.
 2. Run `ALLOW_NEW_DB=1 SKIP_SYNC=1 scripts/ci/deploy_staging.sh`.
-3. Run `scripts/ops/compose.sh stop api worker beat`.
+3. Run `scripts/ops/compose.sh stop api worker`.
 4. Run `scripts/ops/compose.sh exec backup bash /opt/ops/restore.sh s3:latest meelmate --allow-live`.
 5. Fetch the newest `media/*.tar.gz` with `s3.py download`, then extract it into `MEDIA_DIR`:
    `tar -xzf … -C /srv/meelmate/media`.
@@ -373,7 +378,7 @@ Both accept HEAD and are never redirected to HTTPS.
 
 ```bash
 scripts/ops/compose.sh logs -f --tail 200 api            # JSON lines with request_id
-scripts/ops/compose.sh logs --since 1h worker beat
+scripts/ops/compose.sh logs --since 1h worker
 scripts/ops/compose.sh logs api | grep '"request_id": "<X-Request-ID from the client>"'
 sudo tail -f /var/log/caddy/meelmate-api.log            # access log (JSON, credentials removed)
 journalctl -u caddy --since today                        # TLS / ACME problems
@@ -397,7 +402,7 @@ logs rotate at 10 MB × 5. Caddy logs rotate at 50 MiB × 10 (30 days).
    - Check `scripts/ops/compose.sh logs --tail 100 db`.
    - Disk full? Prune old images/build cache (`docker system df`, `docker builder prune`).
      Never `down -v`.
-5. **Redis or worker:** run `scripts/ops/compose.sh restart redis worker beat`. The API keeps
+5. **Redis or worker:** run `scripts/ops/compose.sh restart redis worker`. The API keeps
    working without Celery.
 6. **Data damaged?** Stop writers and restore (§6). Keep the `_pre_restore_` copy until verified.
 7. **Communicate:** post on the status page. Tell cafés to keep billing on the POS, since the offline
@@ -412,10 +417,11 @@ logs rotate at 10 MB × 5. Caddy logs rotate at 50 MiB × 10 (30 days).
 - **Worker:** `scripts/ops/compose.sh exec worker celery -A config inspect active` (or `registered`).
 - **Run a task now:**
   `scripts/ops/compose.sh exec worker celery -A config call apps.core.tasks.expire_trials`.
-- **Beat:** exactly one `beat` per stack. Its schedule (UTC) lives in `config/celery.py` and its
-  state in `/tmp/celerybeat-schedule` inside the container. If beat is down, periodic jobs are only
+- **Beat:** runs inside the single `worker` container (`-B`, since 2026-10-31; never scale the
+  worker past 1). Its schedule (UTC) lives in `config/celery.py` and its state in
+  `/tmp/celerybeat-schedule` inside the worker container. If beat is down, periodic jobs are only
   late; every task is idempotent.
-- **Dev:** `docker compose --profile celery up -d worker beat`.
+- **Dev:** `docker compose --profile celery up -d worker beat` (dev keeps them separate).
 
 ## 11. Security notes
 
