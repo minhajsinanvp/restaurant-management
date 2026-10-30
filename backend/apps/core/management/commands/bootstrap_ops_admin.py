@@ -4,7 +4,7 @@ from __future__ import annotations
 from django.core.management.base import BaseCommand
 
 from apps.core.models import User
-from apps.core.services import PLATFORM_SLUG, ensure_platform_tenant
+from apps.core.services import ensure_platform_tenant
 
 
 class Command(BaseCommand):
@@ -42,11 +42,15 @@ class Command(BaseCommand):
             user.set_password(password)
             user.save()
             self.stdout.write(f"Updated ops user {username}")
+        # The staff tenant can be "danvelo" as well as "platform" (PLATFORM_SLUGS), and Django
+        # admin signs in with the full username, so print the real ones.
         self.stdout.write(
             self.style.SUCCESS(
-                f"Ops login (no shop code):\n"
+                f"Superadmin login (no shop code):\n"
                 f"  username={username}\n"
                 f"  email={email}\n"
-                f"  tenant={PLATFORM_SLUG}"
+                f"  tenant={tenant.slug}\n"
+                f"Django admin login (/admin/):\n"
+                f"  username={user.username}"
             )
         )

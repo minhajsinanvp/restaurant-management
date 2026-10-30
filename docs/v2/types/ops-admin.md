@@ -194,6 +194,13 @@ Apex fallback: `/admin/login?slug=&username=` still works and asks for shop code
 `manage.py bootstrap_ops_admin --username meelmate --password '…'`
 Internal email defaults to `meelmate@meelmate.in`.
 
+Creates (or, when that login already exists, updates the password of) a superuser in the MeelMate staff tenant: the first of `PLATFORM_SLUGS = ("platform", "danvelo")` that exists, else a new `platform`. On prod that is `danvelo`. It prints both logins:
+
+- Superadmin (`/superadmin`): the plain `--username`, no shop code.
+- Django admin (`https://api.meelmate.in/admin/`): the full Django username `<tenant>__<username>`, e.g. `danvelo__minhaj`.
+
+Since 2026-10-30 it prints the real tenant (before, it always said `tenant=platform`).
+
 ## Unknown subdomain
 
 Cafe host with no matching `Tenant` → enquiry form (not login). See `shop-enquiry.md`.
