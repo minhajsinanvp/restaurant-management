@@ -6,6 +6,7 @@ import {
   PRE_BILL_POLL_MS,
   preBillJobsPath,
   preBillSlip,
+  preBillStamp,
   slipFailShort,
   usePreBillSlip,
   type PreBillSlip,
@@ -70,9 +71,17 @@ describe("latestPreBillJob / preBillSlip", () => {
     expect(preBillJobsPath(ORDER)).toBe(`/print-jobs/?order=${ORDER}&kind=bill&limit=10`);
   });
 
-  it("gives the NOT PRINTED stamp a short reason", () => {
-    expect(slipFailShort("Timed out after 5s waiting for printer")).toBe("No print app");
-    expect(slipFailShort("No reply from print agent 120s after it took the job")).toBe("No print app");
+  it("gives the NOT PRINTED stamp a short reason, in the printer pill's words", () => {
+    // print-jobs.md § Timeout: the server adds the pill's reason in brackets.
+    expect(slipFailShort("Timed out after 5s waiting for printer (print app offline)")).toBe("Print app offline");
+    expect(slipFailShort("Timed out after 5s waiting for printer (no print app)")).toBe("No print app");
+    expect(slipFailShort("Timed out after 5s waiting for printer (printer offline)")).toBe("Printer offline");
+    expect(
+      slipFailShort("Timed out after 5s waiting for printer (printer offline: Bluetooth link down)"),
+    ).toBe("Printer offline");
+    // The apps looked fine but none answered: never "No print app" while the pill says it runs.
+    expect(slipFailShort("Timed out after 5s waiting for printer")).toBe("No answer");
+    expect(slipFailShort("No reply from print agent 120s after it took the job")).toBe("No answer");
     expect(slipFailShort("Printer offline: BlueTooth Printer not reachable (0xe00002d6).")).toBe("Printer offline");
     expect(
       slipFailShort("Bluetooth connect to 66-32-d8-85-fb-52 failed (0xe00002d6). Printer on and in range?"),
@@ -80,6 +89,18 @@ describe("latestPreBillJob / preBillSlip", () => {
     expect(slipFailShort("USB printer not found (0x0416:0x5011). Plug in and power on.")).toBe("Printer offline");
     expect(slipFailShort("Render failed: bad payload")).toBe("Print failed");
     expect(slipFailShort("")).toBe("Print failed");
+  });
+
+  it("stamps the bill the same way on Counter and the ticket", () => {
+    expect(preBillStamp({ state: "sending", error: "" })).toEqual({
+      title: "Printing…",
+      sub: "Please wait",
+      tone: "sending",
+    });
+    expect(preBillStamp({ state: "printed", error: "" })).toEqual({ title: "Printed", sub: "Not paid", tone: "printed" });
+    expect(
+      preBillStamp({ state: "failed", error: "Timed out after 5s waiting for printer (printer offline)" }),
+    ).toEqual({ title: "Not printed", sub: "Printer offline", tone: "failed" });
   });
 });
 

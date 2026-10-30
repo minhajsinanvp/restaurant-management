@@ -218,7 +218,7 @@ total plus a typed amount → "Return ₹270". The payment is always the bill to
 with it even when the slip never printed (printer offline), so leaving its ticket never discards it
 and **Discard bill** needs the manager PIN, as for a printed bill (§ Leaving an open bill). Online, the panel then shows **that bill as printed**: a "Token N · waiting for
 payment" band, the slip (from the cart as sold) dimmed under a stamp that follows the print app
-(§ Pre-bill slip: **SENDING…**, then **PRINTED · NOT PAID** or amber **NOT PRINTED**), and
+(§ Pre-bill slip: **PRINTING…**, then **PRINTED · NOT PAID** or amber **NOT PRINTED**), and
 the tiles become **Reprint** (receipt page) · **Cash** (F8) · **UPI** (F9), with **Card** and
 **Cash given…** below. Cash / UPI / Card there settle this bill (`POST …/settle/`, `expected_due`
 = its total). **New bill · keep unpaid** (Esc), or tapping any menu item, starts the next bill;
@@ -236,15 +236,31 @@ quick-edit's `meta.pre_bill_job_id`, or Reprint's `print_job_id`; the page polls
 
 | Slip | Stamp (second line) | Band | Last-bill strip |
 |---|---|---|---|
-| `pending` / `printing` | grey **SENDING…** (Not paid) | time | "Bill sent to printer · ₹X — waiting for payment" |
+| `pending` / `printing` | grey **PRINTING…** (Please wait) | time | "Bill printing… · ₹X — waiting for payment" |
 | `printed` | red **PRINTED** (Not paid) | time | "Bill printed · ₹X — …" |
-| `failed` | amber **NOT PRINTED** (`No print app` / `Printer offline` / `Print failed`, from `error_message`) | time · not printed — tap Reprint | "Bill not printed · ₹X — …" |
+| `failed` | amber **NOT PRINTED** (`Printer offline` / `Print app offline` / `No print app` / `No answer` / `Print failed`, from `error_message`) | time · not printed — tap Reprint | "Bill not printed · ₹X — …" |
 | nothing queued (`pre_bill_job_id` null) | amber **NOT PRINTED** (Tap Reprint) | as failed | as failed |
 
 Nothing blocks: Cash / UPI / Card, New bill and Edit items work in every state, and the bill is
 in Unpaid bills either way. **Reprint** queues a new pre-bill (or, with no bill printer, opens the
 receipt page for browser print) and the stamp follows that one. A failed slip never prints later
 by itself (print-jobs.md § Timeout: 5 s).
+
+**Same stamp on the ticket** (2026-10-30, Mazak: Counter showed the stamp while the same bill's
+ticket showed a red pop-up with the server's sentence). One helper, `preBillStamp()` in
+`lib/pos/preBillSlip.ts`, gives the words for both screens; the ticket's bill picture
+(`TicketReceipt`) takes the same grey / red / amber stamp and no pop-up opens on either screen
+(print-jobs.md § POS print status → Bill slip). The reason is the **printer pill's word**: a slip
+no print app took in 5 s carries the server's reason in brackets (print-jobs.md § Timeout), so
+the stamp never says "No print app" while the pill says the app runs:
+
+| `error_message` | Stamp second line |
+|---|---|
+| `… (printer offline[: <error>])`, or the app's own printer error (Bluetooth / USB not reachable …) | Printer offline |
+| `… (print app offline)` | Print app offline |
+| `… (no print app)` | No print app |
+| `Timed out …` without a reason, `No reply from print agent …` | No answer |
+| anything else | Print failed |
 
 **Unpaid bills**: a **top-bar button** "Unpaid N · ₹total ▾" (orange; hidden when none; 2026-10-24,
 it was a row above the menu and bill and cost them ~90 px of height; a bill unpaid for **30 min or

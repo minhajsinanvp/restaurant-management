@@ -67,8 +67,9 @@ export function TicketReceipt({
   onToggle?: (lineId: string) => void;
   selectDisabled?: boolean;
   totals: ReactNode;
-  /** Across the slip, like Quick bill's: red PRINTED · NOT PAID, or green PAID · Cash. */
-  stamp?: { title: string; sub: string; tone: "printed" | "paid" } | null;
+  /** Across the slip, like Quick bill's (quick-bill.md § Pre-bill slip): grey PRINTING…, red
+   * PRINTED · NOT PAID, amber NOT PRINTED · reason, or green PAID · Cash. */
+  stamp?: { title: string; sub: string; tone: "printed" | "sending" | "failed" | "paid" } | null;
 }) {
   return (
     <div className={`qr-paper tb-paper${stamp ? " is-printed" : ""}`}>
@@ -166,7 +167,7 @@ export function TicketReceipt({
         ) : null}
       </div>
       {stamp ? (
-        <div className={`qr-stamp${stamp.tone === "paid" ? " is-paid" : ""}`} aria-hidden="true">
+        <div className={`qr-stamp${stamp.tone === "printed" ? "" : ` is-${stamp.tone}`}`} aria-hidden="true">
           {stamp.title}
           <small>{stamp.sub}</small>
         </div>

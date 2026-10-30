@@ -60,7 +60,7 @@ import {
   type QuickTaxContext,
   type QuickTotals,
 } from "@/lib/pos/quickBill";
-import { slipFailShort, usePreBillSlip, type PreBillSlip } from "@/lib/pos/preBillSlip";
+import { preBillStamp, usePreBillSlip, type PreBillSlip, type SlipStampTone } from "@/lib/pos/preBillSlip";
 import {
   postQuickEdit,
   postQuickSale,
@@ -370,7 +370,7 @@ export default function QuickBillPage() {
 
   /**
    * The Print bill slip (quick-bill.md § Pre-bill slip): the stamp says PRINTED only when the
-   * print app answered printed; SENDING… till then, amber NOT PRINTED when it failed.
+   * print app answered printed; PRINTING… till then, amber NOT PRINTED when it failed.
    */
   const slipSale =
     lastSale?.action === "bill" && lastSale.invoice && lastSale.order && lastSale.snapshot && !lastSale.offline
@@ -840,7 +840,7 @@ export default function QuickBillPage() {
     try {
       const sent = await printOnBillPrinter(invoiceId);
       if (sent.kind === "pre_bill" && sent.print_job_id) {
-        // The stamp follows the new slip: SENDING… → PRINTED / NOT PRINTED.
+        // The stamp follows the new slip: PRINTING… → PRINTED / NOT PRINTED.
         setLastSale((prev) =>
           prev?.snapshot && prev.invoice?.id === invoiceId
             ? { ...prev, snapshot: { ...prev.snapshot, jobId: sent.print_job_id } }
@@ -1917,7 +1917,7 @@ function LastSaleStrip({
         ? `Saved offline · ${amount} — the bill prints when back online`
         : `Saved offline · ${amount} ${sale.split ?? (sale.method ? METHOD_LABEL[sale.method] : "")} — bill number and print after sync`;
   } else if (sale.action === "bill") {
-    const what = slip === "sending" ? "Bill sent to printer" : slip === "failed" ? "Bill not printed" : "Bill printed";
+    const what = slip === "sending" ? "Bill printing…" : slip === "failed" ? "Bill not printed" : "Bill printed";
     headline = `${what} · ${amount} — waiting for payment`;
   } else {
     const who = sale.settledTitle ? `${sale.settledTitle} paid` : "Paid";
@@ -1960,20 +1960,20 @@ function LastSaleStrip({
   );
 }
 
-type SlipStamp = { stamp: string; stampSub: string; tone: "printed" | "sending" | "failed" };
+type SlipStamp = { stamp: string; stampSub: string; tone: SlipStampTone };
 
 /**
- * The printed bill's stamp (quick-bill.md § Pre-bill slip): PRINTED only when the print app
- * answered printed; SENDING… while it has the slip; amber NOT PRINTED with the reason when it
- * failed or nothing was queued (no bill printer). Reprint sends it again.
+ * The printed bill's stamp (quick-bill.md § Pre-bill slip), the ticket's words: PRINTED only
+ * when the print app answered printed; PRINTING… while it has the slip; amber NOT PRINTED with
+ * the reason when it failed or nothing was queued (no bill printer). Reprint sends it again.
  */
 function slipStamp(snapshot: PrintedSnapshot, slip: PreBillSlip | null): SlipStamp {
+  const of = (s: ReturnType<typeof preBillStamp>): SlipStamp => ({ stamp: s.title, stampSub: s.sub, tone: s.tone });
   if (snapshot.printed === false) return { stamp: "Updated", stampSub: "Not paid", tone: "printed" };
-  if (slip?.state === "failed") return { stamp: "Not printed", stampSub: slipFailShort(slip.error), tone: "failed" };
-  if (slip?.state === "printed") return { stamp: "Printed", stampSub: "Not paid", tone: "printed" };
+  if (slip && slip.state !== "sending") return of(preBillStamp(slip));
   if (snapshot.jobId === null) return { stamp: "Not printed", stampSub: "Tap Reprint", tone: "failed" };
-  if (slip?.state === "sending" || snapshot.jobId) return { stamp: "Sending…", stampSub: "Not paid", tone: "sending" };
-  return { stamp: "Printed", stampSub: "Not paid", tone: "printed" };
+  if (slip?.state === "sending" || snapshot.jobId) return of(preBillStamp({ state: "sending", error: "" }));
+  return of(preBillStamp({ state: "printed", error: "" }));
 }
 
 function slipStampProps(s: SlipStamp) {

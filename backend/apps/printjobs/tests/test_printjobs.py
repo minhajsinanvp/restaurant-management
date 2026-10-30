@@ -139,6 +139,52 @@ class PrintJobHookTests(TestCase):
         ids2 = {row["id"] for row in lst2.data["data"]}
         self.assertIn(str(job.id), ids2)
 
+    def test_timed_out_job_says_why_like_the_printer_pill(self):
+        """print-jobs.md § Timeout: the message ends with the pill's reason when it is known."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.printjobs.models import PrintAgent
+        from apps.printjobs.services import expire_stale_print_jobs, timeout_reason
+
+        now = timezone.now()
+        self.assertEqual(timeout_reason(self.tenant), "no print app")
+
+        agent = PrintAgent.objects.create(
+            tenant=self.tenant, agent_id="counter-1", last_seen=now - timedelta(minutes=10)
+        )
+        # Retired app that prints nothing is ignored, even while it runs.
+        PrintAgent.objects.create(tenant=self.tenant, agent_id="old-pc", last_seen=now, prints_nothing=True)
+        self.assertEqual(timeout_reason(self.tenant), "print app offline")
+
+        agent.last_seen = now
+        agent.printer_status = "offline"
+        agent.meta = {"printer_error": "Bluetooth link down"}
+        agent.save()
+        self.assertEqual(timeout_reason(self.tenant), "printer offline: Bluetooth link down")
+        agent.meta = {}
+        agent.save()
+        self.assertEqual(timeout_reason(self.tenant), "printer offline")
+
+        agent.printer_status = "online"
+        agent.save()
+        self.assertEqual(timeout_reason(self.tenant), "")
+
+        agent.printer_status = "offline"
+        agent.meta = {"printer_error": "Bluetooth link down"}
+        agent.save()
+        job = PrintJob.objects.create(
+            tenant=self.tenant, kind=PrintJob.Kind.BILL, queued_at=now - timedelta(seconds=30)
+        )
+        self.assertEqual(expire_stale_print_jobs(tenant=self.tenant), 1)
+        job.refresh_from_db()
+        self.assertEqual(job.status, PrintJob.Status.FAILED)
+        self.assertEqual(
+            job.error_message,
+            "Timed out after 5s waiting for printer (printer offline: Bluetooth link down)",
+        )
+
     def test_print_agent_token_survives_password_change(self):
         before = self.tenant.print_agent_token
         self.assertTrue(before)

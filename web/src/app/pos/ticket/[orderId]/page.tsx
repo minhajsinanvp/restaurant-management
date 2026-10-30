@@ -47,7 +47,7 @@ import {
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
 import { discardsOnLeave, dropsOnLeave } from "@/lib/pos/leaveBill";
-import { usePreBillSlip, type PreBillSlip } from "@/lib/pos/preBillSlip";
+import { preBillStamp, usePreBillSlip } from "@/lib/pos/preBillSlip";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import {
   adjustmentTotals,
@@ -425,9 +425,10 @@ export default function TicketPage() {
   const closed = isOrderClosed(order?.status);
   const invoiceOpen = invoice?.status === "open";
   /**
-   * The open bill's print-app slip (quick-bill.md § Printing when a bill is paid): the bill
-   * counts as printed only when the print app says so. Sending → "sending to printer…";
-   * printed → the bill's marker is fetched; failed → the reason, and Print bill again.
+   * The open bill's print-app slip (quick-bill.md § Pre-bill slip, the same stamp as Counter):
+   * the bill counts as printed only when the print app says so. Grey PRINTING… while it is on
+   * its way; red PRINTED (the bill's marker is fetched); amber NOT PRINTED with the reason, and
+   * "tap Print bill" in the band. No pop-up.
    */
   const billSlip = usePreBillSlip({
     orderId,
@@ -1271,8 +1272,9 @@ export default function TicketPage() {
         return;
       }
       const sent = await printOnBillPrinter(inv.id);
+      // A pre-bill: the stamp on the bill says PRINTING… → PRINTED / NOT PRINTED (no pop-up).
       if (sent.kind === "pre_bill") billSlip.watch(sent.print_job_id, inv.id);
-      setNote("Sending the bill to the printer…");
+      else setNote("Bill sent to the printer.");
       await refreshInvoice(inv.id).catch(() => undefined);
     } catch (err) {
       if (err instanceof ApiError && err.code === "no_bill_printer") {
@@ -1290,17 +1292,10 @@ export default function TicketPage() {
     }
   }
 
-  /** The print app answered for the pre-bill slip: show it, and take the bill's printed mark
-   * only (a full refresh would reset a bill form the cashier may be typing in). */
-  function preBillSlipDone(slip: PreBillSlip) {
-    if (slip.state === "printed") {
-      setNote("Bill printed — take the payment with Cash / UPI when the guest pays.");
-    } else {
-      setNote(null);
-      setError(
-        `Bill not printed — ${slip.error || "the print app did not answer"}. Check the printer, then tap Print bill again.`,
-      );
-    }
+  /** The print app answered for the pre-bill slip: the stamp on the bill shows it (PRINTED or
+   * NOT PRINTED, like Counter; no pop-up). Take the bill's printed mark only (a full refresh
+   * would reset a bill form the cashier may be typing in). */
+  function preBillSlipDone() {
     const id = invoice?.id;
     if (!id) return;
     void api<Invoice>(`/billing/invoices/${id}/`)
@@ -1761,9 +1756,14 @@ export default function TicketPage() {
       : null;
   const slipStamp = paidBill
     ? { title: "Paid", sub: paidMethods || money(paidBill.total), tone: "paid" as const }
-    : invoiceOpen && invoice?.pre_bill_printed_at
-      ? { title: "Printed", sub: "Not paid", tone: "printed" as const }
-      : null;
+    : invoiceOpen && billSlip.slip
+      ? preBillStamp(billSlip.slip)
+      : invoiceOpen && invoice?.pre_bill_printed_at
+        ? preBillStamp({ state: "printed", error: "" })
+        : null;
+  /** The open bill's slip in the band: printing… / printed / not printed — tap Print bill. */
+  const slipTone = slipStamp && slipStamp.tone !== "paid" ? slipStamp.tone : null;
+  const printLabel = invoice?.pre_bill_printed_at && invoiceOpen ? "Reprint" : "Print bill";
   const slipTotals = invoice ? (
     <>
       <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} />
@@ -2112,14 +2112,23 @@ export default function TicketPage() {
               </div>
 
               {invoiceOpen && invoice ? (
-                <div className={`tb-billbar${invoice.pre_bill_printed_at ? " is-printed" : ""}`} role="status">
+                <div
+                  className={`tb-billbar${slipTone === "printed" ? " is-printed" : slipTone === "failed" ? " is-failed" : ""}`}
+                  role="status"
+                >
                   <span className="qr-wait__dot" aria-hidden="true" />
                   <span className="tb-billbar__text">
                     <strong>
                       {isProvisionalNumber(invoice.number) ? "Bill open" : `Bill ${displayBillNumber(invoice.number)}`}
                     </strong>
                     {" · "}
-                    {slipSending ? "sending to printer…" : invoice.pre_bill_printed_at ? "printed" : "not printed"}
+                    {slipTone === "sending"
+                      ? "printing…"
+                      : slipTone === "failed"
+                        ? `not printed — tap ${printLabel}`
+                        : slipTone === "printed"
+                          ? "printed"
+                          : "not printed"}
                     {" · "}
                     {amountPaid > 0 ? `paid ${money(amountPaid)} · due ${money(amountDue)}` : `due ${money(amountDue)}`}
                     {invoice.buyer_name || invoice.buyer_gstin ? ` · ${invoice.buyer_name || invoice.buyer_gstin}` : ""}
@@ -2271,7 +2280,7 @@ export default function TicketPage() {
                   >
                     <TileIcon name="print" />
                     <span className="qr-tile__label">
-                      {slipSending ? "Sending…" : invoice?.pre_bill_printed_at && invoiceOpen ? "Reprint" : "Print bill"}
+                      {slipSending ? "Printing…" : printLabel}
                     </span>
                     <small>pay later · F4</small>
                   </button>

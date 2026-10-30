@@ -7,7 +7,7 @@ import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
  * Quick bill panel drawn as the slip (quick-bill.md "Bill panel = receipt preview"): shop
  * name, token / order type / time, rows, subtotal + discount (when there is one), packing, GST, TOTAL. Paper width is the printer's
  * (set by support on the print app), so the preview just fills the panel. Editable rows carry − qty +;
- * a printed bill is dimmed under a PRINTED · NOT PAID stamp (SENDING… while the print app has it,
+ * a printed bill is dimmed under a PRINTED · NOT PAID stamp (PRINTING… while the print app has it,
  * amber NOT PRINTED when it failed). Edit items: the bill's own rows get
  * − qty + and a bin (`fixedEdit`), new rows follow under "+ New items".
  */

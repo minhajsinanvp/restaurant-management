@@ -1127,25 +1127,54 @@ def print_job_timeout_seconds(tenant: Tenant) -> int:
     return max(5, min(raw, 600))
 
 
+def timeout_reason(tenant: Tenant, *, now=None) -> str:
+    """Why no print app took a job in time, by the POS printer pill's rule (print-jobs.md
+    § Timeout): "no print app" (none set up), "print app offline" (none of the apps that
+    print is running), "printer offline[: <error>]" (a running app cannot reach its
+    printer), else "" (the apps look fine; they just did not answer)."""
+    now = now or timezone.now()
+    agents = list(
+        PrintAgent.objects.for_tenant(tenant)
+        .filter(prints_nothing=False)
+        .only("last_seen", "last_poll_at", "printer_status", "meta")
+    )
+    if not agents:
+        return "no print app"
+    live = [a for a in agents if agent_is_online(a, now=now)]
+    if not live:
+        return "print app offline"
+    down = [a for a in live if a.printer_status == PRINTER_OFFLINE]
+    if down:
+        error = agent_printer_error(down[0])
+        return f"printer offline: {error}" if error else "printer offline"
+    return ""
+
+
 def expire_stale_print_jobs(*, tenant: Tenant) -> int:
     """
     Auto-fail pending jobs past the shop timeout so a returning agent only sees fresh
     work (not a backlog dump). Claimed (printing) jobs get ``PRINTING_GRACE_SECONDS``
-    from the claim; unclaimed legacy printing rows keep the queued_at rule.
+    from the claim; unclaimed legacy printing rows keep the queued_at rule. A timed-out
+    job's message ends with ``timeout_reason`` in brackets when it is known.
     """
     seconds = print_job_timeout_seconds(tenant)
     now = timezone.now()
     cutoff = now - timedelta(seconds=seconds)
     grace = max(seconds, PRINTING_GRACE_SECONDS)
     base = PrintJob.objects.for_tenant(tenant)
-    waiting = base.filter(
+    stale = base.filter(
         Q(status=PrintJob.Status.PENDING, queued_at__lt=cutoff)
         | Q(status=PrintJob.Status.PRINTING, claimed_at__isnull=True, queued_at__lt=cutoff)
-    ).update(
-        status=PrintJob.Status.FAILED,
-        error_message=f"Timed out after {seconds}s waiting for printer"[:512],
-        updated_at=now,
     )
+    waiting = 0
+    if stale.exists():
+        reason = timeout_reason(tenant, now=now)
+        message = f"Timed out after {seconds}s waiting for printer"
+        waiting = stale.update(
+            status=PrintJob.Status.FAILED,
+            error_message=(f"{message} ({reason})" if reason else message)[:512],
+            updated_at=now,
+        )
     stuck = base.filter(
         status=PrintJob.Status.PRINTING,
         claimed_at__lt=now - timedelta(seconds=grace),

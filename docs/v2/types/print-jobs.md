@@ -52,6 +52,12 @@ the cashier reprints (Counter stamp **NOT PRINTED**, quick-bill.md § Pre-bill s
 1.2.4 also fails a job at once while its printer is offline (print-agent.md § Offline printer).
 
 - Pending jobs older than `queued_at + timeout` auto-**fail** (`Timed out after Ns waiting for printer`).
+  2026-10-30: the message ends with the **printer pill's reason** in brackets when it is known
+  (`timeout_reason()`, the pill's rule over the shop's apps that print — `prints_nothing` left
+  out): `(no print app)` none set up · `(print app offline)` none running · `(printer offline)` or
+  `(printer offline: <printer_error>)` a running app cannot reach its printer; nothing added when
+  the apps look fine. Example: `Timed out after 5s waiting for printer (printer offline: Bluetooth
+  link down)`. The POS stamp turns it into two words (quick-bill.md § Pre-bill slip).
 - Claimed (`printing`) jobs fail after `claimed_at + max(timeout, 120 s)` (the agent has the
   job in hand; failing it at 5 s would invite a second print). Unclaimed legacy `printing`
   rows keep the old `queued_at + timeout` rule.
@@ -686,11 +692,15 @@ its pill); the **KOT strip** only when `print_kot_on_send` is true (`usePosPrint
   payload has `is_provisional: true` and this bill's `invoice_id`. Polled every 1.5 s while it is
   `pending` / `printing` (the list call times stale jobs out, so it always ends).
 
-  | Slip | Bill bar · tile |
-  |---|---|
-  | `pending` / `printing` | `Bill open · sending to printer…` · tile **Sending…** (disabled); leaving keeps the bill |
-  | `printed` | `printed` · **Reprint** + note "Bill printed — take the payment …" (marker re-read) |
-  | `failed` | `not printed` · **Print bill** (or the earlier slip's `printed` · **Reprint**) + error "Bill not printed — `error_message`. Check the printer, then tap Print bill again." |
+  | Slip | Stamp on the bill | Bill bar · tile |
+  |---|---|---|
+  | `pending` / `printing` | grey **PRINTING…** (Please wait) | `Bill open · printing…` · tile **Printing…** (disabled); leaving keeps the bill |
+  | `printed` | red **PRINTED** (Not paid) | `printed` · **Reprint** (marker re-read) |
+  | `failed` | amber **NOT PRINTED** (reason, quick-bill.md § Pre-bill slip) | amber outline `not printed — tap Print bill` (or `— tap Reprint` when an earlier slip printed) · **Print bill** / **Reprint** |
+
+  2026-10-30: the stamp and words are Counter's (`preBillStamp()`); the ticket's "Sending the bill
+  to the printer…" / "Bill printed — …" notes and the red "Bill not printed — …" pop-up are gone
+  (Mazak: two screens, two ways of saying the same thing).
 
   **Counter** (2026-10-30) follows the same slip on its printed-bill panel: the job id comes from
   quick-sale `bill` / quick-edit `meta.pre_bill_job_id` and from Reprint's `print_job_id`

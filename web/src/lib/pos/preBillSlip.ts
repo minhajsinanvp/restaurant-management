@@ -5,7 +5,7 @@
  * § POS print status, quick-bill.md § Printing when a bill is paid.
  *
  * The server marks a bill printed (`pre_bill_printed_at`) only when the print app answers
- * "printed". Till then the slip is on its way: the ticket shows "sending to printer…" and
+ * "printed". Till then the slip is on its way: Counter and the ticket stamp it PRINTING… and
  * follows the job until it printed or failed (no app took it in time, printer off …).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -46,17 +46,38 @@ export function latestPreBillJob(rows: readonly PrintJobRow[], invoiceId: string
 }
 
 /**
- * Two or three words for the NOT PRINTED stamp (quick-bill.md § Pre-bill slip): "No print app"
- * when no app took the slip in time (print-jobs.md § Timeout), "Printer offline" when the app
- * could not reach its printer, else "Print failed". The full reason stays in `error`.
+ * Two or three words for the NOT PRINTED stamp (quick-bill.md § Pre-bill slip), the same
+ * words as the POS printer pill: a timed-out slip carries the server's reason in brackets
+ * (print-jobs.md § Timeout) — "Print app offline", "No print app", "Printer offline"; the app's
+ * own printer errors → "Printer offline"; a slip no app answered for any other reason →
+ * "No answer"; else "Print failed". The full reason stays in `error`.
  */
 export function slipFailShort(error: string): string {
   const text = error.toLowerCase();
-  if (text.startsWith("timed out") || text.startsWith("no reply from print agent")) return "No print app";
+  if (text.includes("(print app offline)")) return "Print app offline";
+  if (text.includes("(no print app)")) return "No print app";
   if (/offline|not reachable|not found|connect|not linked|not paired|missing|unplug|power/.test(text)) {
     return "Printer offline";
   }
+  if (text.startsWith("timed out") || text.startsWith("no reply from print agent")) return "No answer";
   return "Print failed";
+}
+
+export type SlipStampTone = "printed" | "sending" | "failed";
+
+/**
+ * The stamp across the bill picture for a pre-bill slip — the same on Counter and the ticket
+ * (quick-bill.md § Pre-bill slip): grey PRINTING… (Please wait), red PRINTED (Not paid), amber
+ * NOT PRINTED (the short reason).
+ */
+export function preBillStamp(slip: Pick<PreBillSlip, "state" | "error">): {
+  title: string;
+  sub: string;
+  tone: SlipStampTone;
+} {
+  if (slip.state === "sending") return { title: "Printing…", sub: "Please wait", tone: "sending" };
+  if (slip.state === "failed") return { title: "Not printed", sub: slipFailShort(slip.error), tone: "failed" };
+  return { title: "Printed", sub: "Not paid", tone: "printed" };
 }
 
 export function preBillSlip(job: Pick<PrintJobRow, "id" | "status" | "error_message"> | null): PreBillSlip | null {
