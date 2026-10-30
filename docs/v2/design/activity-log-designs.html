@@ -1,0 +1,449 @@
+<title>Superadmin Activity Designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* One reading column: the same Mazak entry before/after, then 3 Activity page layouts drawn in MeelMate's admin look, then what new rows get logged. */
+:root {
+  --bg: #eef1ec; --fg: #1f302a; --muted: #5c6b64; --card: #ffffff; --rule: rgba(31,48,42,.13);
+  --accent: #235b45; --clay: #b9562d; --code-bg: #e4e9e3;
+  /* Drawn admin screens keep the app's own look in every page theme. */
+  --m-side: #16362b; --m-side-fg: #dfe9e1; --m-side-dim: rgba(223,233,225,.6);
+  --m-paper: #f6f7f2; --m-card: #ffffff; --m-ink: #243c35; --m-muted: #62726b; --m-line: #dfe5dc;
+  --m-forest: #235b45; --m-clay: #cf663e;
+  --k-lost-bg: #fbe4da; --k-lost: #983915; --k-in-bg: #e0f0e6; --k-in: #1c5c3f;
+  --k-cash-bg: #f6ecd2; --k-cash: #74560f; --k-menu-bg: #e2ebf5; --k-menu: #2c4d78;
+  --k-staff-bg: #ebe5f3; --k-staff: #563f78; --k-set-bg: #eaece8; --k-set: #4a5550;
+  --k-sign-bg: #dcefee; --k-sign: #1c5d5e; --k-kot-bg: #efefea; --k-kot: #696d66;
+  --f-display: "Fraunces", Georgia, serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #111714; --fg: #e3eae5; --muted: #9daaa3; --card: #19211d; --rule: rgba(227,234,229,.13); --accent: #7cc4a3; --clay: #e48b62; --code-bg: #1f2823; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #111714; --fg: #e3eae5; --muted: #9daaa3; --card: #19211d; --rule: rgba(227,234,229,.13); --accent: #7cc4a3; --clay: #e48b62; --code-bg: #1f2823; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 var(--f-body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-inline: 16px; padding-block: 36px 90px; display: grid; gap: 64px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 700; text-wrap: balance; margin: 0; letter-spacing: -.02em; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.08; }
+h2 { font-size: 27px; line-height: 1.15; }
+h3 { font-size: 17px; font-family: var(--f-body); font-weight: 700; letter-spacing: 0; }
+p { margin: 0; max-width: 70ch; }
+.lede { color: var(--muted); font-size: 18px; margin-top: 12px; }
+.eyebrow { font: 600 12px/1 var(--f-body); letter-spacing: .12em; text-transform: uppercase; color: var(--clay); margin-bottom: 10px; }
+section { display: grid; gap: 18px; }
+.muted { color: var(--muted); }
+.note { font-size: 14px; color: var(--muted); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 840px) { .two { grid-template-columns: 1fr; } }
+.two > * { min-width: 0; }
+.scrollx { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.hint { display: none; font-size: 13px; color: var(--muted); }
+@media (max-width: 840px) { .hint { display: block; } }
+.design-head { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+.letter { font: 700 48px/1 var(--f-display); color: var(--clay); }
+.tag { display: inline-block; font: 600 12px/1 var(--f-body); padding: 5px 9px; border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); }
+.tag.rec { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.pros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 700px) { .pros { grid-template-columns: 1fr; } }
+.pros h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
+.pros ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+table.facts { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.facts th, table.facts td { text-align: left; padding: 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+table.facts th { font: 600 12px var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+table.facts td:first-child { font-weight: 700; white-space: nowrap; }
+.label { font: 600 12px/1 var(--f-body); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .pick { grid-template-columns: 1fr; } }
+.pick > div { background: var(--card); border: 1px solid var(--rule); border-radius: 12px; padding: 16px; display: grid; gap: 8px; align-content: start; }
+.pick b.l { font: 700 30px/1 var(--f-display); color: var(--clay); }
+
+/* ---------- drawn admin screen ---------- */
+.shot { min-width: 1040px; border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); background: var(--m-paper); color: var(--m-ink); font: 14px/1.45 var(--f-body); display: grid; grid-template-columns: 196px 1fr; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+.shot.small { min-width: 0; grid-template-columns: 1fr; }
+.side { background: var(--m-side); color: var(--m-side-fg); padding: 14px 10px; display: grid; gap: 14px; align-content: start; }
+.brand { font: 700 17px/1 var(--f-display); padding: 4px 8px 10px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.brand small { display: block; font: 500 11px var(--f-body); color: var(--m-side-dim); margin-top: 4px; letter-spacing: .06em; text-transform: uppercase; }
+.ngroup { display: grid; gap: 2px; }
+.ngroup > span { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--m-side-dim); padding: 0 8px 4px; }
+.nlink { padding: 7px 8px; border-radius: 8px; font-size: 13.5px; display: flex; justify-content: space-between; align-items: center; }
+.nlink.on { background: rgba(255,255,255,.12); font-weight: 600; }
+.nlink i { font-style: normal; font-size: 10px; font-weight: 700; background: var(--m-clay); color: #fff; padding: 2px 6px; border-radius: 999px; }
+.main { padding: 18px 22px 22px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+.ptitle { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; }
+.ptitle h4 { margin: 0; font: 700 24px/1.1 var(--f-display); letter-spacing: -.03em; }
+.ptitle p { font-size: 13px; color: var(--m-muted); margin-top: 3px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.sel { border: 1px solid var(--m-line); background: var(--m-card); border-radius: 8px; padding: 6px 10px; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; color: var(--m-ink); }
+.sel b { font-weight: 600; }
+.sel::after { content: "▾"; font-size: 10px; color: var(--m-muted); }
+.sel.plain::after { content: none; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.chip.off { opacity: .45; text-decoration: line-through; }
+.k-lost { background: var(--k-lost-bg); color: var(--k-lost); }
+.k-in { background: var(--k-in-bg); color: var(--k-in); }
+.k-cash { background: var(--k-cash-bg); color: var(--k-cash); }
+.k-menu { background: var(--k-menu-bg); color: var(--k-menu); }
+.k-staff { background: var(--k-staff-bg); color: var(--k-staff); }
+.k-set { background: var(--k-set-bg); color: var(--k-set); }
+.k-sign { background: var(--k-sign-bg); color: var(--k-sign); }
+.k-kot { background: var(--k-kot-bg); color: var(--k-kot); }
+.shop { font-size: 12px; font-weight: 700; color: var(--m-forest); border: 1px solid var(--m-line); background: var(--m-card); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.box { background: var(--m-card); border: 1px solid var(--m-line); border-radius: 12px; }
+.money { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; text-align: right; }
+.money.minus { color: var(--k-lost); }
+.money.plus { color: var(--k-in); }
+.money small { display: block; font-weight: 500; font-size: 11.5px; color: var(--m-muted); }
+.who { color: var(--m-muted); font-size: 12.5px; }
+.t { font-variant-numeric: tabular-nums; color: var(--m-muted); font-size: 12.5px; white-space: nowrap; }
+mark.hl { background: none; color: inherit; font-weight: 700; }
+.hidden-tag { font-size: 11px; font-weight: 600; color: var(--k-cash); background: var(--k-cash-bg); border-radius: 999px; padding: 2px 7px; white-space: nowrap; }
+
+/* detail card (shared by all designs) */
+.detail { display: grid; grid-template-columns: 120px 1fr; gap: 6px 14px; font-size: 13.5px; }
+.detail dt { color: var(--m-muted); }
+.detail dd { margin: 0; }
+.detail dd b { font-variant-numeric: tabular-nums; }
+.links { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--m-line); background: var(--m-card); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; color: var(--m-forest); }
+details.tech { border-top: 1px dashed var(--m-line); padding-top: 8px; font-size: 12.5px; color: var(--m-muted); }
+details.tech summary { cursor: pointer; font-weight: 600; }
+details.tech summary:focus-visible, details.row > summary:focus-visible { outline: 3px solid var(--m-clay); outline-offset: 2px; }
+pre.json { font: 11.5px/1.5 var(--f-mono); background: #f0f2ee; color: #33443d; border-radius: 8px; padding: 10px 12px; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- before / after ---------- */
+.old-row { display: grid; grid-template-columns: 92px 120px 1fr; gap: 10px; padding: 12px; font-size: 13px; }
+.old-row .h { font-size: 11px; color: var(--m-muted); text-transform: uppercase; letter-spacing: .06em; }
+.rawbtn { display: inline-block; margin-top: 6px; border: 1px solid var(--m-line); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+.new-row { padding: 14px; display: grid; gap: 10px; }
+.sentence { font-size: 14.5px; line-height: 1.45; }
+.rowtop { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---------- Design A: day diary ---------- */
+.day { display: grid; gap: 0; }
+.dayhead { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px; border-bottom: 1px solid var(--m-line); gap: 12px; flex-wrap: wrap; }
+.dayhead b { font: 700 16px var(--f-display); }
+.dayhead span { font-size: 12.5px; color: var(--m-muted); }
+details.row { border-bottom: 1px solid var(--m-line); }
+details.row:last-child { border-bottom: 0; }
+details.row > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 64px 128px 1fr 110px; gap: 12px; align-items: start; padding: 9px 14px; }
+details.row > summary::-webkit-details-marker { display: none; }
+details.row[open] > summary { background: #f3f6f2; }
+details.row .open { padding: 4px 14px 14px 218px; display: grid; gap: 10px; background: #f3f6f2; }
+.kotrow > summary { color: var(--m-muted); }
+
+/* ---------- Design B: shop cards + list ---------- */
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.scard { padding: 11px 12px; display: grid; gap: 6px; }
+.scard.on { border: 2px solid var(--m-forest); padding: 10px 11px; }
+.scard .nm { display: flex; justify-content: space-between; gap: 6px; align-items: center; font-weight: 700; }
+.scard .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; font-size: 12.5px; }
+.scard .nums b { font-variant-numeric: tabular-nums; }
+.scard .last { font-size: 11.5px; color: var(--m-muted); }
+.scard.quiet { align-content: center; justify-items: start; color: var(--m-muted); font-size: 13px; background: transparent; border-style: dashed; }
+.bsplit { display: grid; grid-template-columns: 1fr 300px; gap: 12px; align-items: start; }
+table.list { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.list th { text-align: left; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--m-muted); font-weight: 600; padding: 9px 10px; border-bottom: 1px solid var(--m-line); }
+table.list td { padding: 9px 10px; border-bottom: 1px solid var(--m-line); vertical-align: top; }
+table.list tr:last-child td { border-bottom: 0; }
+table.list tr.sel td { background: #eef4ef; }
+table.list tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--m-forest); }
+.panel { padding: 14px; display: grid; gap: 10px; position: relative; }
+.panel h5 { margin: 0; font: 700 17px/1.2 var(--f-display); }
+.x { position: absolute; top: 10px; right: 12px; color: var(--m-muted); font-size: 16px; }
+
+/* ---------- Design C: needs a look ---------- */
+.alerts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.alert { padding: 11px 12px; display: grid; gap: 5px; border-left: 4px solid var(--m-clay); border-radius: 4px 12px 12px 4px; }
+.alert .why { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--k-lost); }
+.alert .s { font-size: 13px; }
+.alert .m { font-size: 11.5px; color: var(--m-muted); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--m-line); flex-wrap: wrap; }
+.tab { padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--m-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab.on { color: var(--m-ink); border-color: var(--m-forest); }
+.tab small { font-weight: 500; color: var(--m-muted); margin-left: 3px; font-variant-numeric: tabular-nums; }
+.crow { display: grid; grid-template-columns: 70px 1fr 120px; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--m-line); align-items: start; }
+.crow:last-child { border-bottom: 0; }
+.flag { font-size: 11px; font-weight: 700; color: var(--k-lost); margin-left: 4px; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">MeelMate · Superadmin · design pick</div>
+  <h1>One activity log for every shop</h1>
+  <p class="lede">A new Superadmin page that shows what happened in each shop as plain sentences, including shops that have their Audit log switched off. Pick A, B or C. The shop's own Admin → Audit log will use the same plain rows, with no Raw button.</p>
+  <p class="note" style="margin-top:10px">The Peri peri mandhi removal is Mazak's real entry. Times, staff names, table numbers, shop-card numbers and the other rows are examples.</p>
+</header>
+
+<!-- ============ BEFORE / AFTER ============ -->
+<section>
+  <div>
+    <div class="eyebrow">Same entry, two ways</div>
+    <h2>What the owner sees today, and what they would see</h2>
+  </div>
+  <div class="two">
+    <div style="display:grid;gap:8px">
+      <div class="label">Today · Admin → Audit log</div>
+      <div class="box" style="background:var(--m-card);color:var(--m-ink)">
+        <div class="old-row">
+          <div><div class="h">When</div>30 Oct, 10:42 pm</div>
+          <div><div class="h">Action</div>Invoice · remove items</div>
+          <div><div class="h">Details</div>Reason: Wrong item · Items: 1× Peri peri alfaham mandhi (Quarter)<br><span class="rawbtn">Hide raw</span>
+<pre class="json">{
+  "object": "Invoice:67a1ffe0-b4b7-4086-856e-8b65de9e2206",
+  "request_id": "2e861ef3-0769-4f7d-…",
+  "lines": [{ "name": "Peri peri alfaham mandhi (Quarter)",
+    "was_status": "pending",
+    "order_line_id": "d9804950-…",
+    "invoice_line_id": "534f9e66-…",
+    "quantity_before": "1.000",
+    "quantity_removed": "1.000" }],
+  "reason": "Wrong item",
+  "order_id": "ce07f244-…",
+  "approved_by": "8f917403-…",
+  "total_after": "260.00",
+  "total_before": "500.00",
+  "removed_value": "240.00"
+}</pre></div>
+        </div>
+      </div>
+      <p class="note">The ₹500 → ₹260 and "not cooked yet" are only inside the raw box. The bill number and table are missing.</p>
+    </div>
+    <div style="display:grid;gap:8px">
+      <div class="label">New · same row, opened</div>
+      <div class="box new-row" style="color:var(--m-ink)">
+        <div class="rowtop"><span class="chip k-lost">Item removed</span><span class="t">30 Oct, 10:42 pm</span></div>
+        <div class="sentence"><b>Shabeer</b> (cashier) removed <mark class="hl">1× Peri peri alfaham mandhi (Quarter)</mark> from Table 4's bill.</div>
+        <dl class="detail">
+          <dt>Bill total</dt><dd><b>₹500 → ₹260</b> &nbsp;<span style="color:var(--k-lost);font-weight:700">−₹240</span></dd>
+          <dt>Reason</dt><dd>Wrong item</dd>
+          <dt>Kitchen</dt><dd>Not started yet, so no food wasted</dd>
+          <dt>OK'd by</dt><dd>Siju (manager), with manager PIN</dd>
+          <dt>Bill</dt><dd>Table 4 · open bill, not printed yet</dd>
+        </dl>
+        <div class="links"><span class="btn">Open this bill</span><span class="btn">Shabeer's activity today</span></div>
+      </div>
+      <p class="note">Superadmin also gets a closed "Technical details" line under this for debugging. Shop staff never see ids or JSON.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DESIGN A ============ -->
+<section>
+  <div class="design-head"><span class="letter">A</span><h2>Day diary</h2><span class="tag">Simple</span></div>
+  <p class="muted">One long list grouped by day, newest first. Each line is one sentence. Click a line to open it in place.</p>
+  <p class="hint">Scroll sideways to see the whole screen.</p>
+  <div class="scrollx">
+    <div class="shot">
+      <nav class="side" aria-label="Superadmin menu (drawing)">
+        <div class="brand">MeelMate<small>Superadmin</small></div>
+        <div class="ngroup"><span>Overview</span><div class="nlink">Overview</div></div>
+        <div class="ngroup"><span>Shops</span><div class="nlink">All shops</div><div class="nlink on">Activity <i>NEW</i></div><div class="nlink">New shop</div></div>
+        <div class="ngroup"><span>Leads</span><div class="nlink">Enquiries</div></div>
+        <div class="ngroup"><span>Hardware</span><div class="nlink">Printer</div><div class="nlink">Biometric</div></div>
+      </nav>
+      <div class="main">
+        <div class="ptitle">
+          <div><h4>Activity</h4><p>Everything that happened in every shop, even when a shop's Audit log is off.</p></div>
+        </div>
+        <div class="filters">
+          <span class="sel">Shop: <b>All shops</b></span>
+          <span class="sel">Today</span>
+          <span class="sel">Staff: <b>Everyone</b></span>
+          <span class="chip k-lost">Money lost</span><span class="chip k-in">Money in</span><span class="chip k-cash">Cash &amp; day</span><span class="chip k-menu">Menu</span><span class="chip k-staff">Staff</span><span class="chip k-set">Settings</span><span class="chip k-sign">Sign-ins</span><span class="chip k-kot off">Orders &amp; KOT</span>
+        </div>
+        <div class="box day">
+          <div class="dayhead"><b>Today, Fri 30 Oct</b><span>212 entries · money lost <b style="color:var(--k-lost)">₹472</b> · 2 settings changed</span></div>
+
+          <details class="row" open>
+            <summary><span class="t">10:42 pm</span><span><span class="chip k-lost">Item removed</span></span><span><span class="shop">Mazak</span> <b>Shabeer</b> removed 1× Peri peri alfaham mandhi (Quarter) from Table 4's bill · Wrong item</span><span class="money minus">−₹240<small>₹500 → ₹260</small></span></summary>
+            <div class="open">
+              <dl class="detail">
+                <dt>Kitchen</dt><dd>Not started yet, so no food wasted</dd>
+                <dt>OK'd by</dt><dd>Siju (manager), with manager PIN</dd>
+                <dt>Bill</dt><dd>Table 4 · open bill, not printed yet</dd>
+              </dl>
+              <div class="links"><span class="btn">Open this bill</span><span class="btn">Shabeer's activity today</span></div>
+              <details class="tech"><summary>Technical details</summary><pre class="json">invoice.remove_items · Invoice 67a1ffe0-… · request 2e861ef3-…</pre></details>
+            </div>
+          </details>
+          <details class="row"><summary><span class="t">10:15 pm</span><span><span class="chip k-lost">Discount</span></span><span><span class="shop">Nut.Mug</span> <b>Anu</b> gave 10% off on bill N-1188 · Regular customer</span><span class="money minus">−₹82<small>₹820 → ₹738</small></span></summary></details>
+          <details class="row"><summary><span class="t">9:58 pm</span><span><span class="chip k-menu">Price changed</span></span><span><span class="shop">Mazak</span> <b>Fathima</b> changed Chicken madhooth (Full) from ₹1,200 to ₹1,280</span><span class="money"></span></summary></details>
+          <details class="row kotrow"><summary><span class="t">9:05–10:00</span><span><span class="chip k-kot">Orders &amp; KOT</span></span><span><span class="shop">Mazak</span> 14 orders, 19 KOTs sent to kitchen (hidden; turn on the chip to list them)</span><span class="money"></span></summary></details>
+          <details class="row"><summary><span class="t">9:40 pm</span><span><span class="chip k-lost">Refund</span></span><span><span class="shop">Big Day Cafe</span> <span class="hidden-tag">log off for shop</span> <b>Owner</b> refunded bill B-2201 in cash · Cold food</span><span class="money minus">−₹150</span></summary></details>
+          <details class="row"><summary><span class="t">9:30 pm</span><span><span class="chip k-cash">Drawer opened</span></span><span><span class="shop">Mazak</span> <b>Shabeer</b> opened the cash drawer without a sale</span><span class="money"></span></summary></details>
+          <details class="row"><summary><span class="t">9:12 pm</span><span><span class="chip k-sign">Signed in</span></span><span><span class="shop">Nut.Mug</span> <b>Anu</b> signed in on Counter PC (Windows, Chrome)</span><span class="money"></span></summary></details>
+          <details class="row"><summary><span class="t">8:47 pm</span><span><span class="chip k-in">Bill paid</span></span><span><span class="shop">Mazak</span> Bill M-0398 paid by UPI · <b>Shabeer</b></span><span class="money plus">+₹1,640</span></summary></details>
+          <details class="row"><summary><span class="t">7:05 pm</span><span><span class="chip k-set">Settings</span></span><span><span class="shop">Mazak</span> <b>Owner</b> changed bill look from Classic to Khamang</span><span class="money"></span></summary></details>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pros">
+    <div><h3>Good for</h3><ul><li>Reading one shop's day like a diary</li><li>Fewest new parts, quickest to build</li></ul></div>
+    <div><h3>Watch out</h3><ul><li>With many shops it becomes a long scroll</li><li>No quick per-shop summary at the top</li></ul></div>
+  </div>
+</section>
+
+<!-- ============ DESIGN B ============ -->
+<section>
+  <div class="design-head"><span class="letter">B</span><h2>Shop cards and a list</h2><span class="tag rec">Recommended</span></div>
+  <p class="muted">A card per shop for today on top. Click a card to filter the list to that shop. Clicking a row opens a side panel, the same way Admin → Staff works now.</p>
+  <p class="hint">Scroll sideways to see the whole screen.</p>
+  <div class="scrollx">
+    <div class="shot">
+      <nav class="side" aria-label="Superadmin menu (drawing)">
+        <div class="brand">MeelMate<small>Superadmin</small></div>
+        <div class="ngroup"><span>Overview</span><div class="nlink">Overview</div></div>
+        <div class="ngroup"><span>Shops</span><div class="nlink">All shops</div><div class="nlink on">Activity <i>NEW</i></div><div class="nlink">New shop</div></div>
+        <div class="ngroup"><span>Leads</span><div class="nlink">Enquiries</div></div>
+        <div class="ngroup"><span>Hardware</span><div class="nlink">Printer</div><div class="nlink">Biometric</div></div>
+      </nav>
+      <div class="main">
+        <div class="ptitle">
+          <div><h4>Activity</h4><p>Everything that happened in every shop, even when a shop's Audit log is off.</p></div>
+          <div class="filters"><span class="sel">Today</span><span class="sel">Kind: <b>All but Orders &amp; KOT</b></span><span class="sel">Staff: <b>Everyone</b></span></div>
+        </div>
+        <div class="cards">
+          <div class="box scard on">
+            <div class="nm">Mazak <span class="last">2 min ago</span></div>
+            <div class="nums"><span>Bills</span><b>₹38,420</b><span>Money lost</span><b style="color:var(--k-lost)">₹240</b><span>Changes</span><b>3</b><span>Sign-ins</span><b>4</b></div>
+          </div>
+          <div class="box scard">
+            <div class="nm">Nut.Mug <span class="last">27 min ago</span></div>
+            <div class="nums"><span>Bills</span><b>₹12,960</b><span>Money lost</span><b style="color:var(--k-lost)">₹82</b><span>Changes</span><b>0</b><span>Sign-ins</span><b>2</b></div>
+          </div>
+          <div class="box scard">
+            <div class="nm">Big Day Cafe <span class="hidden-tag">log off</span></div>
+            <div class="nums"><span>Bills</span><b>₹21,300</b><span>Money lost</span><b style="color:var(--k-lost)">₹150</b><span>Changes</span><b>1</b><span>Sign-ins</span><b>3</b></div>
+          </div>
+          <div class="box scard quiet">5 more shops, nothing today<span class="btn" style="margin-top:4px">Show them</span></div>
+        </div>
+        <div class="bsplit">
+          <div class="box" style="overflow:hidden">
+            <table class="list">
+              <thead><tr><th>When</th><th>What</th><th>What happened</th><th style="text-align:right">Money</th></tr></thead>
+              <tbody>
+                <tr class="sel"><td class="t">10:42 pm</td><td><span class="chip k-lost">Item removed</span></td><td><b>Shabeer</b> removed 1× Peri peri alfaham mandhi (Quarter) from Table 4's bill<div class="who">Wrong item · OK'd by Siju</div></td><td class="money minus">−₹240</td></tr>
+                <tr><td class="t">9:58 pm</td><td><span class="chip k-menu">Price changed</span></td><td><b>Fathima</b> changed Chicken madhooth (Full) ₹1,200 → ₹1,280</td><td class="money"></td></tr>
+                <tr><td class="t">9:30 pm</td><td><span class="chip k-cash">Drawer opened</span></td><td><b>Shabeer</b> opened the cash drawer without a sale</td><td class="money"></td></tr>
+                <tr><td class="t">8:47 pm</td><td><span class="chip k-in">Bill paid</span></td><td>Bill M-0398 paid by UPI · <b>Shabeer</b></td><td class="money plus">+₹1,640</td></tr>
+                <tr><td class="t">8:02 pm</td><td><span class="chip k-sign">Signed in</span></td><td><b>Siju</b> signed in on Kitchen tablet (Android)</td><td class="money"></td></tr>
+                <tr><td class="t">7:05 pm</td><td><span class="chip k-set">Settings</span></td><td><b>Owner</b> changed bill look from Classic to Khamang</td><td class="money"></td></tr>
+                <tr><td class="t">6:00 pm</td><td><span class="chip k-cash">Day opened</span></td><td><b>Siju</b> opened the day with ₹2,000 float</td><td class="money"></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="box panel">
+            <span class="x" aria-hidden="true">×</span>
+            <span class="chip k-lost" style="justify-self:start">Item removed</span>
+            <h5>1× Peri peri alfaham mandhi (Quarter)</h5>
+            <div class="who">Mazak · 30 Oct, 10:42 pm</div>
+            <dl class="detail" style="grid-template-columns:96px 1fr">
+              <dt>Bill total</dt><dd><b>₹500 → ₹260</b></dd>
+              <dt>Removed</dt><dd style="color:var(--k-lost);font-weight:700">₹240</dd>
+              <dt>Reason</dt><dd>Wrong item</dd>
+              <dt>Kitchen</dt><dd>Not started yet</dd>
+              <dt>Done by</dt><dd>Shabeer (cashier)</dd>
+              <dt>OK'd by</dt><dd>Siju (manager PIN)</dd>
+              <dt>Bill</dt><dd>Table 4 · open bill</dd>
+            </dl>
+            <div class="links"><span class="btn">Open this bill</span><span class="btn">Shabeer today</span></div>
+            <details class="tech"><summary>Technical details</summary><pre class="json">invoice.remove_items
+Invoice 67a1ffe0-b4b7-…
+request 2e861ef3-0769-…</pre></details>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pros">
+    <div><h3>Good for</h3><ul><li>Seeing all shops at a glance, then one shop in detail</li><li>"Log off" tag shows which shops can't see this themselves</li><li>Side panel matches how Admin → Staff already works</li></ul></div>
+    <div><h3>Watch out</h3><ul><li>Cards add one extra summary query per page load</li><li>On a phone the side panel opens full screen</li></ul></div>
+  </div>
+</section>
+
+<!-- ============ DESIGN C ============ -->
+<section>
+  <div class="design-head"><span class="letter">C</span><h2>Needs a look first</h2><span class="tag">Most work</span></div>
+  <p class="muted">The top row lists only the things worth checking: removed after cooking, refunds, drawer opened without a sale, price changes during service, sign-ins from a new device. Below that are tabs by kind with counts.</p>
+  <p class="hint">Scroll sideways to see the whole screen.</p>
+  <div class="scrollx">
+    <div class="shot">
+      <nav class="side" aria-label="Superadmin menu (drawing)">
+        <div class="brand">MeelMate<small>Superadmin</small></div>
+        <div class="ngroup"><span>Overview</span><div class="nlink">Overview</div></div>
+        <div class="ngroup"><span>Shops</span><div class="nlink">All shops</div><div class="nlink on">Activity <i>NEW</i></div><div class="nlink">New shop</div></div>
+        <div class="ngroup"><span>Leads</span><div class="nlink">Enquiries</div></div>
+        <div class="ngroup"><span>Hardware</span><div class="nlink">Printer</div><div class="nlink">Biometric</div></div>
+      </nav>
+      <div class="main">
+        <div class="ptitle">
+          <div><h4>Activity</h4><p>Everything that happened in every shop, even when a shop's Audit log is off.</p></div>
+          <div class="filters"><span class="sel">Shop: <b>All shops</b></span><span class="sel">Today</span><span class="sel">Staff: <b>Everyone</b></span></div>
+        </div>
+        <div class="label" style="color:var(--k-lost)">Needs a look today · 4</div>
+        <div class="alerts">
+          <div class="box alert"><span class="why">Drawer, no sale</span><span class="s"><b>Shabeer</b> opened the cash drawer without a sale</span><span class="m">Mazak · 9:30 pm</span></div>
+          <div class="box alert"><span class="why">Refund</span><span class="s"><b>Owner</b> refunded ₹150 in cash · Cold food</span><span class="m">Big Day Cafe · 9:40 pm</span></div>
+          <div class="box alert"><span class="why">Price changed in service</span><span class="s"><b>Fathima</b> raised Chicken madhooth (Full) to ₹1,280</span><span class="m">Mazak · 9:58 pm</span></div>
+          <div class="box alert"><span class="why">New device</span><span class="s"><b>Anu</b> signed in from a phone never seen before</span><span class="m">Nut.Mug · 9:12 pm</span></div>
+        </div>
+        <div class="box" style="overflow:hidden">
+          <div class="tabs" style="padding:0 10px">
+            <span class="tab on">All<small>169</small></span><span class="tab">Money lost<small>3</small></span><span class="tab">Money in<small>148</small></span><span class="tab">Cash &amp; day<small>4</small></span><span class="tab">Menu<small>1</small></span><span class="tab">Staff<small>1</small></span><span class="tab">Settings<small>2</small></span><span class="tab">Sign-ins<small>9</small></span><span class="tab">Orders &amp; KOT<small>43</small></span>
+          </div>
+          <div class="crow"><span class="t">10:42 pm</span><span><span class="shop">Mazak</span> <span class="chip k-lost">Item removed</span> <b>Shabeer</b> removed 1× Peri peri alfaham mandhi (Quarter) from Table 4's bill · Wrong item · OK'd by Siju</span><span class="money minus">−₹240<small>₹500 → ₹260</small></span></div>
+          <div class="crow"><span class="t">10:15 pm</span><span><span class="shop">Nut.Mug</span> <span class="chip k-lost">Discount</span> <b>Anu</b> gave 10% off on bill N-1188 · Regular customer</span><span class="money minus">−₹82</span></div>
+          <div class="crow"><span class="t">9:58 pm</span><span><span class="shop">Mazak</span> <span class="chip k-menu">Price changed</span> <b>Fathima</b> Chicken madhooth (Full) ₹1,200 → ₹1,280 <span class="flag">● needs a look</span></span><span class="money"></span></div>
+          <div class="crow"><span class="t">9:40 pm</span><span><span class="shop">Big Day Cafe</span> <span class="chip k-lost">Refund</span> <b>Owner</b> refunded bill B-2201 in cash · Cold food <span class="flag">● needs a look</span></span><span class="money minus">−₹150</span></div>
+          <div class="crow"><span class="t">8:47 pm</span><span><span class="shop">Mazak</span> <span class="chip k-in">Bill paid</span> Bill M-0398 paid by UPI · <b>Shabeer</b></span><span class="money plus">+₹1,640</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pros">
+    <div><h3>Good for</h3><ul><li>Spotting cash leaks fast without reading everything</li><li>Tab counts show the day's shape at a glance</li></ul></div>
+    <div><h3>Watch out</h3><ul><li>Needs new "worth checking" rules, which is extra work and can raise false alarms</li><li>The rules could be added on top of B later</li></ul></div>
+  </div>
+</section>
+
+<!-- ============ NEW ROWS ============ -->
+<section>
+  <div>
+    <div class="eyebrow">You picked these too</div>
+    <h2>New things the log will start recording</h2>
+  </div>
+  <div class="scrollx">
+    <table class="facts">
+      <thead><tr><th>Kind</th><th>A row looks like</th><th>How many</th><th>Shown by default?</th></tr></thead>
+      <tbody>
+        <tr><td><span class="chip k-sign">Sign-ins</span></td><td>Anu signed in on Counter PC (Windows, Chrome) · Anu signed out</td><td>A few per staff per day</td><td>Yes</td></tr>
+        <tr><td><span class="chip k-kot">Orders &amp; KOT</span></td><td>Shabeer started an order for Table 4 · KOT 23 sent to kitchen: 2 items · Parcel order 41 started</td><td>About 2–3 rows per bill, so a shop with 100 bills a day adds about 300 small rows</td><td>No. Hidden behind the chip or tab so they don't bury voids and refunds</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">These rows only start from the day the change ships. Older days won't have sign-ins or orders.</p>
+</section>
+
+<!-- ============ PICK ============ -->
+<section>
+  <div>
+    <div class="eyebrow">Your pick</div>
+    <h2>Which layout should I build?</h2>
+  </div>
+  <div class="pick">
+    <div><b class="l">A</b><h3>Day diary</h3><p class="muted">One list by day, sentence per line, open in place. Simplest.</p></div>
+    <div><b class="l">B</b><h3>Shop cards and a list</h3><p class="muted">Card per shop on top, list below, side panel for detail. <span class="tag rec">Recommended</span></p></div>
+    <div><b class="l">C</b><h3>Needs a look first</h3><p class="muted">Flagged items on top, tabs by kind. Most work.</p></div>
+  </div>
+  <p class="note">All three share the plain rows, the coloured kind labels and the shop's Admin → Audit log change (plain rows, no Raw button).</p>
+</section>
+
+</div>

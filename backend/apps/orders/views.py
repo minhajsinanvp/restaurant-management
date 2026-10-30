@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from apps.audit.services import request_actor
 from apps.billing.line_discounts import LineDiscountError
 from apps.billing.locking import InvoiceNotOpen, conflict_response
 from apps.catalog.modifier_services import ModifierSelectionError
@@ -201,6 +202,9 @@ def orders(request):
             table=table,
             branch=getattr(request, "branch", None),
             taken_by=acting_staff(request),  # staff-sales.md
+            audit=True,  # order.create (audit.md § New actions); not on a client_uuid replay
+            actor=request_actor(request),
+            request_id=rid or "",
             **data,
         )
     except ValueError as exc:
@@ -342,7 +346,9 @@ def send_kitchen(request, order_id):
             status=status.HTTP_404_NOT_FOUND,
         )
     try:
-        send_to_kitchen(tenant=tenant, order=order)
+        send_to_kitchen(
+            tenant=tenant, order=order, audit=True, actor=request_actor(request), request_id=rid or ""
+        )
     except ValueError as exc:
         return Response(
             error_envelope(code="order_error", message=str(exc), request_id=rid),

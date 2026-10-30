@@ -15,6 +15,7 @@ from uuid import UUID
 
 from django.db import IntegrityError
 
+from apps.audit.services import request_actor
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Tenant
 from apps.orders.models import Order
@@ -146,6 +147,9 @@ def _create_order(request, *, tenant: Tenant, data: dict) -> Order:
             taken_by=acting_staff(request),  # staff-sales.md
             is_parcel=bool(data.get("is_parcel", False)),
             is_quick_bill=True,  # the order's origin (quick-bill.md)
+            audit=True,  # order.create (audit.md § New actions)
+            actor=request_actor(request),
+            request_id=getattr(request, "request_id", "") or "",
         )
     except IntegrityError:
         # Same client_uuid committed by a concurrent request (shop without tokens: no
@@ -245,7 +249,10 @@ def run_quick_sale(request, *, tenant: Tenant, data: dict) -> QuickSaleResult:
         return QuickSaleResult(order=order, invoice_id=None)
 
     if kitchen_in_use(tenant):
-        send_to_kitchen(tenant=tenant, order=order)  # KOT when print_kot_on_send
+        send_to_kitchen(  # KOT when print_kot_on_send; audited order.kot
+            tenant=tenant, order=order, audit=True, actor=request_actor(request),
+            request_id=getattr(request, "request_id", "") or "",
+        )
     order = create_invoice_from_order(
         tenant=tenant, order=order, client_uuid=data.get("client_uuid")
     )
@@ -378,7 +385,10 @@ def run_quick_add(request, *, tenant: Tenant, order: Order, data: dict) -> Quick
     ]
     line_ids = [line.id for line in new_lines]
     if kitchen_in_use(tenant):
-        send_to_kitchen(tenant=tenant, order=order, line_ids=line_ids)  # ADD-ON KOT
+        send_to_kitchen(  # ADD-ON KOT; audited order.kot
+            tenant=tenant, order=order, line_ids=line_ids, audit=True,
+            actor=request_actor(request), request_id=getattr(request, "request_id", "") or "",
+        )
 
     for line in new_lines:
         # Bill at the order line's snapshot (orders.md / modifiers.md § Billing), like

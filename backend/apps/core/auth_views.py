@@ -40,7 +40,7 @@ from apps.core.handoff import (
     issue_handoff_code,
     redeem_handoff_code,
 )
-from apps.audit.services import record_audit
+from apps.audit.services import audit_login, record_audit
 
 
 @api_view(["POST"])
@@ -100,6 +100,9 @@ def login(request):
 
     label, user_agent = device_label_from_request(request)
     token = issue_token(user, device_label=label, user_agent=user_agent)
+    # audit.md § New actions: one row per password sign-in, ``new_device`` flags a device
+    # this person never signed in on before.
+    audit_login(user=user, device=token.device_label, request_id=rid or "")
     return Response(
         envelope(
             data={
@@ -135,6 +138,15 @@ def logout(request):
     token = _current_token(request)
     if token is not None:
         revoke_token(token)
+    record_audit(
+        action="auth.logout",
+        tenant=request.user.tenant,
+        actor=request.user,
+        object_type="User",
+        object_id=str(request.user.id),
+        request_id=rid or "",
+        payload={"device": token.device_label if token is not None else ""},
+    )
     return Response(envelope(data={"logged_out": True}, request_id=rid))
 
 

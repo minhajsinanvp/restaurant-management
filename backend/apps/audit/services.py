@@ -27,6 +27,33 @@ def record_audit(
     )
 
 
+def request_actor(request) -> User | None:
+    """The signed-in user of a request (as ``audit_request`` records it), else ``None``. A
+    MeelMate staff member acting in a shop stays themselves; the viewer shows "MeelMate"."""
+    user = getattr(request, "user", None) if request is not None else None
+    return user if isinstance(user, User) and user.is_authenticated else None
+
+
+LOGIN_ACTION = "auth.login"
+
+
+def audit_login(*, user: User, device: str, request_id: str = "") -> AuditLog:
+    """``auth.login`` for a password sign-in (audit.md § New actions). ``new_device``: the
+    person signed in before (an earlier ``auth.login`` row) but never on this device label,
+    so the first logged sign-in is never "new"."""
+    earlier = AuditLog.objects.filter(tenant_id=user.tenant_id, actor=user, action=LOGIN_ACTION)
+    new_device = earlier.exists() and not earlier.filter(payload__device=device).exists()
+    return record_audit(
+        action=LOGIN_ACTION,
+        tenant=user.tenant,
+        actor=user,
+        object_type="User",
+        object_id=str(user.id),
+        request_id=request_id,
+        payload={"device": device, "new_device": new_device},
+    )
+
+
 def snapshot(obj, fields: tuple[str, ...] | list[str]) -> dict[str, str]:
     """Stringified field values for before/after diffs (FKs as ``<field>_id``)."""
     out: dict[str, str] = {}
@@ -64,8 +91,7 @@ def audit_request(
         data["after"] = {k: after[k] for k in changed}
     if approver is not None:
         data["approved_by"] = str(approver.id)
-    user = getattr(request, "user", None)
-    actor = user if isinstance(user, User) and user.is_authenticated else None
+    actor = request_actor(request)
     return record_audit(
         action=action,
         tenant=getattr(request, "tenant", None) or getattr(actor, "tenant", None),

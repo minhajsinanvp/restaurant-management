@@ -14,6 +14,8 @@ urlpatterns = [
     path("health/ready/", health_ready, name="health-ready"),
     # Superadmin biometric devices / profiles (biometric.md § Ops) — before the generic api/v1/.
     path("api/v1/ops/biometric/", include("apps.biometric.ops_urls")),
+    # Superadmin Activity: every shop's audit log as plain rows (audit.md § Superadmin Activity).
+    path("api/v1/ops/activity/", include("apps.audit.ops_urls")),
     path("api/v1/", include("apps.core.urls")),
     path("api/v1/catalog/", include("apps.catalog.urls")),
     path("api/v1/inventory/", include("apps.inventory.urls")),

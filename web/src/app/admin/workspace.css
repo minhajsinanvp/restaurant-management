@@ -426,6 +426,9 @@
   flex: 1 1 auto;
 }
 
+/* Filters a page puts beside its title (AdminHeadingTools); empty on most pages. */
+.admin-page-heading-tools:empty { display: none; }
+
 .admin-page-kicker {
   margin: 0 0 .4rem;
   color: #6f8475;

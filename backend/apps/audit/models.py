@@ -35,6 +35,8 @@ class AuditLog(models.Model):
         indexes = [
             models.Index(fields=["tenant", "-created_at"]),
             models.Index(fields=["request_id"]),
+            # Superadmin Activity reads every shop by date (audit.md § Superadmin Activity).
+            models.Index(fields=["-created_at"], name="audit_log_created_at_idx"),
         ]
 
     def __str__(self) -> str:

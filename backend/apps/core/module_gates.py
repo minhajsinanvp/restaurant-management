@@ -380,6 +380,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-biometric-device-commands": "ops",
     "ops-biometric-profiles": "ops",
     "ops-biometric-profile-detail": "ops",
+    "ops-activity": "ops (reads every shop's log, also with Audit log off)",
 }
 
 #: ``PATCH /tenant/settings/`` field → the switch whose screen owns it. A PATCH that

@@ -111,6 +111,7 @@ const opsNavGroups: NavGroup[] = [
     icon: "restaurant",
     links: [
       { label: "All shops", href: "/superadmin/shops", icon: "restaurant" },
+      { label: "Activity", href: "/superadmin/activity", icon: "activity" },
       { label: "New shop", href: "/superadmin/shops/new", icon: "plus" },
     ],
   },
@@ -159,6 +160,7 @@ const adminPageDescriptions: Record<string, string> = {
 const opsPageDescriptions: Record<string, string> = {
   "/superadmin": "Platform ops at a glance — shops, trials, and open enquiries.",
   "/superadmin/shops": "Every cafe on MeelMate. Open a shop to manage modules and trial.",
+  "/superadmin/activity": "Everything that happened in every shop, even when a shop's Audit log is off.",
   "/superadmin/shops/new": "Provision a trial shop with plan modules and custom trial days.",
   "/superadmin/enquiries": "Requests from cafe subdomains that are not provisioned yet.",
   "/superadmin/printer": "Each shop’s print apps at a glance, and their print tokens.",
@@ -613,6 +615,8 @@ export function AdminShell({
             <h1>{activePage.label}</h1>
             <p>{description}</p>
           </div>
+          {/* A page's filters can sit here, right of the title (AdminHeadingTools). */}
+          <div className="admin-page-heading-tools" />
         </header>
         <div className={`admin-page-content admin-page-${pageSlug}`}>
           {pageGate.state === "off" ? (

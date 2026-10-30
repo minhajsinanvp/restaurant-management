@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from apps.audit.services import request_actor
 from apps.core.models import Branch, Tenant
 from apps.orders.models import Order, OrderLine
 from apps.orders.quick_sale import (
@@ -208,7 +209,10 @@ def run_checkout(request, *, tenant: Tenant, order: Order, data: dict) -> QuickS
     if kitchen_in_use(tenant) and any(ln.status == OrderLine.Status.PENDING for ln in active):
         # Only the lines not sent yet (a KOT for those, like Send to kitchen); lines already
         # in the kitchen are left alone.
-        send_to_kitchen(tenant=tenant, order=order)
+        send_to_kitchen(
+            tenant=tenant, order=order, audit=True, actor=request_actor(request),
+            request_id=getattr(request, "request_id", "") or "",
+        )
     order = create_invoice_from_order(tenant=tenant, order=order)
     invoice = billing_selectors.get_invoice(tenant, order.invoice_id)
     check_expected_total(invoice, data["expected_total"])

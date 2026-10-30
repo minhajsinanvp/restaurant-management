@@ -6,7 +6,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from apps.billing.line_discounts import (
@@ -119,12 +119,18 @@ def create_order(
     taken_by: User | None = None,
     is_parcel: bool | None = None,
     is_quick_bill: bool = False,
+    audit: bool = False,
+    actor: User | None = None,
+    request_id: str = "",
 ) -> Order:
     """``taken_by`` (staff-sales.md): who took the order. A ``client_uuid`` replay returns
     the existing order unchanged, so a replay never changes who is recorded.
     ``is_parcel`` (packing-charge.md): ``None`` = the default (takeaway is a parcel, dine-in
     is not); the counter quick sale passes the cashier's choice (quick-bill.md).
-    ``is_quick_bill``: the order comes from the counter quick sale (quick-bill.md)."""
+    ``is_quick_bill``: the order comes from the counter quick sale (quick-bill.md).
+    ``audit``: write ``order.create`` (audit.md § New actions) for a NEW order only — POS and
+    quick sale pass it; a replay returns the existing order with no row, and a table-move
+    split (``table_moves``) never logs one. Same transaction as the order."""
     from apps.core.branch_services import ensure_default_branch
     from apps.core.staff_attribution import staff_for_tenant
 
@@ -166,7 +172,7 @@ def create_order(
             if existing:
                 return existing
         token = tokens.take_token(seq, token_max=int(tenant.token_max or 0))
-    return Order.objects.create(
+    order = Order.objects.create(
         tenant=tenant,
         branch=branch,
         number=_next_order_number(tenant),
@@ -182,6 +188,24 @@ def create_order(
         taken_by=taken_by,
         is_quick_bill=bool(is_quick_bill),
     )
+    if audit:
+        from apps.audit.services import record_audit
+
+        record_audit(
+            action="order.create",
+            tenant=tenant,
+            actor=actor,
+            object_type="Order",
+            object_id=str(order.id),
+            request_id=request_id or "",
+            payload={
+                "number": order.number,
+                "table": order.table_label if order.table_id else "",
+                "parcel": bool(order.is_parcel),
+                "quick_bill": bool(order.is_quick_bill),
+            },
+        )
+    return order
 
 
 @transaction.atomic
@@ -255,13 +279,23 @@ def add_order_line(
 
 
 @transaction.atomic
-def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = None) -> Order:
+def send_to_kitchen(
+    *,
+    tenant: Tenant,
+    order: Order,
+    line_ids: list | None = None,
+    audit: bool = False,
+    actor: User | None = None,
+    request_id: str = "",
+) -> Order:
     """Fire pending lines to kitchen (first send or fire-new).
 
     Pending lines become preparing so a later fire-new only sends new adds. ``line_ids``:
     fire only those pending lines (quick-add, quick-bill.md § Add items to a printed bill).
     Every line fired here gets the same ``sent_at`` (one "send", service-speed.md § 1) —
     Send kitchen, quick sale, quick-add, checkout and their offline replays all come here.
+    ``audit``: write ``order.kot`` for this send (audit.md § New actions); every caller from
+    a request passes it with the request's ``actor`` / ``request_id``.
     """
     if order.tenant_id != tenant.id:
         raise ValueError("Order tenant mismatch")
@@ -282,6 +316,15 @@ def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = Non
             exclude_order_line_ids={line.id},
             variant=line.variant,
         )
+    # ``order.kot`` add-on: lines of this order went to the kitchen before this send.
+    add_on = audit and (
+        order.lines.exclude(pk__in=[line.id for line in pending])
+        .filter(
+            Q(sent_at__isnull=False)
+            | Q(status__in=(OrderLine.Status.PREPARING, OrderLine.Status.READY, OrderLine.Status.SERVED))
+        )
+        .exists()
+    )
     sent_at = timezone.now()
     for line in pending:
         line.status = OrderLine.Status.PREPARING
@@ -289,6 +332,24 @@ def send_to_kitchen(*, tenant: Tenant, order: Order, line_ids: list | None = Non
         line.save(update_fields=["status", "sent_at", "updated_at"])
     order.status = Order.Status.IN_KITCHEN
     order.save(update_fields=["status", "updated_at"])
+    if audit:
+        from apps.audit.services import record_audit
+
+        record_audit(
+            action="order.kot",
+            tenant=tenant,
+            actor=actor,
+            object_type="Order",
+            object_id=str(order.id),
+            request_id=request_id or "",
+            payload={
+                "order_id": str(order.id),
+                "number": order.number,
+                "table": order.table_label if order.table_id else "",
+                "add_on": bool(add_on),
+                "lines": [{"name": line.name_snapshot, "quantity": str(line.quantity)} for line in pending],
+            },
+        )
     from apps.printjobs.services import enqueue_kot_if_enabled
 
     enqueue_kot_if_enabled(tenant=tenant, order=order, lines=pending)

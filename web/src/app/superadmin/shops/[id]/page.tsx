@@ -25,6 +25,7 @@ import {
   type ModuleBlocker,
   type ModulePreview,
 } from "@/lib/admin/planModules";
+import { shopActivityHref } from "@/lib/admin/opsActivity";
 import { previewShopModules, useModuleCatalog } from "@/lib/admin/useModuleCatalog";
 import { setSession as setAdminSession } from "@/lib/admin/session";
 import { formatDateTime } from "@/lib/datetime";
@@ -710,6 +711,14 @@ export default function OpsShopDetailPage() {
               href="/superadmin/printer"
               icon="power"
               label="Printer"
+              showLabel
+              className="btn btn-ghost"
+            />
+            {/* Everything this shop did, also when its Audit log is off (audit.md § Superadmin Activity). */}
+            <AdminActionLink
+              href={shopActivityHref(shop.id)}
+              icon="activity"
+              label="Activity"
               showLabel
               className="btn btn-ghost"
             />

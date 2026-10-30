@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  auditActionParam,
+  actionWords,
   auditFiltersFromSearch,
-  VOIDS_GROUP,
+  auditKindParams,
+  VOIDS_KIND,
   voidsAuditHref,
 } from "@/lib/admin/auditFilters";
 import {
@@ -51,31 +52,51 @@ describe("Admin → Open orders helpers (reporting.md § Open orders list)", () 
   });
 });
 
-describe("Audit log filters in the link (audit.md § Viewer)", () => {
+describe("Audit log filters in the link (audit.md § Viewer, § Shop viewer additions)", () => {
   it("the Voids tile link opens today's voids", () => {
     const href = voidsAuditHref("2026-10-30", "2026-10-30");
     expect(href).toBe("/admin/audit?group=voids&from=2026-10-30&to=2026-10-30");
     expect(auditFiltersFromSearch(href.split("?")[1])).toEqual({
       from: "2026-10-30",
       to: "2026-10-30",
-      action: VOIDS_GROUP,
+      kind: VOIDS_KIND,
+      action: "",
       actor: "",
     });
   });
 
-  it("keeps a plain action and staff, drops bad dates and unknown groups", () => {
+  it("keeps an old plain action and staff, drops bad dates and unknown groups", () => {
     expect(auditFiltersFromSearch("?action=order&actor=u1&from=30-10-2026&group=nope")).toEqual({
       from: "",
       to: "",
+      kind: "",
       action: "order",
       actor: "u1",
     });
-    expect(auditFiltersFromSearch("")).toEqual({ from: "", to: "", action: "", actor: "" });
+    expect(auditFiltersFromSearch("")).toEqual({ from: "", to: "", kind: "", action: "", actor: "" });
   });
 
-  it("sends the menu choice as group= or action=", () => {
-    expect(auditActionParam(VOIDS_GROUP)).toEqual(["group", "voids"]);
-    expect(auditActionParam("order.cancel")).toEqual(["action", "order.cancel"]);
-    expect(auditActionParam("")).toBeNull();
+  it("reads a kind; a kind or the Voids group wins over an old action", () => {
+    expect(auditFiltersFromSearch("?kind=money_lost&action=order").kind).toBe("money_lost");
+    expect(auditFiltersFromSearch("?kind=money_lost&action=order").action).toBe("");
+    expect(auditFiltersFromSearch("?group=voids&action=order.cancel")).toMatchObject({
+      kind: VOIDS_KIND,
+      action: "",
+    });
+    expect(auditFiltersFromSearch("?kind=voids").kind).toBe(VOIDS_KIND);
+    expect(auditFiltersFromSearch("?kind=nope").kind).toBe("");
+  });
+
+  it("sends the Kind menu choice as group=voids, kind= or an old link's action=", () => {
+    expect(auditKindParams({ kind: VOIDS_KIND, action: "" })).toEqual([["group", "voids"]]);
+    expect(auditKindParams({ kind: "sign_in", action: "" })).toEqual([["kind", "sign_in"]]);
+    expect(auditKindParams({ kind: "", action: "order.cancel" })).toEqual([["action", "order.cancel"]]);
+    expect(auditKindParams({ kind: "", action: "" })).toEqual([]);
+  });
+
+  it("names an old link's action in words", () => {
+    expect(actionWords("order.line.void")).toBe("Order line void");
+    expect(actionWords("cash_drawer.open")).toBe("Cash drawer open");
+    expect(actionWords("")).toBe("");
   });
 });
