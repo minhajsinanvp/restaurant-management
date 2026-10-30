@@ -17,7 +17,7 @@ import { BillEditFields } from "@/components/pos/BillEditFields";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { SplitPaySheet } from "@/components/pos/SplitPaySheet";
-import { SettleSheet, UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
+import { UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import {
   APPROVAL_HEADER,
@@ -59,7 +59,8 @@ import {
   type QuickTaxContext,
   type QuickTotals,
 } from "@/lib/pos/quickBill";
-import { loadEditTarget, useBillEdit } from "@/lib/pos/billEdit";
+import { billAge } from "@/lib/pos/billAge";
+import { billPicture, loadEditTarget, loadOpenBill, useBillEdit } from "@/lib/pos/billEdit";
 import { preBillStamp, usePreBillSlip, type PreBillSlip, type SlipStampTone } from "@/lib/pos/preBillSlip";
 import {
   postQuickSale,
@@ -105,6 +106,9 @@ type PrintedSnapshot = {
   jobId?: string | null;
   /** "Discount 10% · Regular customer" when the bill carries a discount. */
   discountLabel?: string;
+  /** A bill picked from Unpaid bills: its `pre_bill_printed_at` was set (the stamp until its
+   * slip is known). */
+  wasPrinted?: boolean;
 };
 
 type LastSale = {
@@ -125,10 +129,28 @@ type LastSale = {
   printSkipped?: boolean;
   /** Split pay: "Cash ₹500.00 + UPI ₹237.10" instead of one method. */
   split?: string;
+  /** Picked from Unpaid bills (quick-bill.md § Unpaid bills): the panel shows this bill, with
+   * the total / paid / due the server gave when it opened. */
+  opened?: UnpaidBill;
 };
 
-/** Who the Split pay sheet pays: the cart, the printed bill, the add-items bill or an unpaid bill. */
-type SplitTarget = "cart" | "printed" | "editing" | UnpaidBill;
+/** Who the Split pay sheet pays: the cart, the printed bill on the panel or the Edit items bill. */
+type SplitTarget = "cart" | "printed" | "editing";
+
+/**
+ * The new bill put aside while a bill from Unpaid bills is on the panel (quick-bill.md § Unpaid
+ * bills): it comes back as it was, with its discount, the manager's approval and the sale key.
+ */
+type ParkedBill = {
+  cart: QuickCartLine[];
+  parcel: boolean;
+  discount: QuickDiscount | null;
+  approval: { key: string; token: string } | null;
+  key: string | null;
+  keySent: boolean;
+  serverTotal: string | null;
+  given: string;
+};
 
 const METHOD_LABEL: Record<QuickPayMethod, string> = { cash: "Cash", upi: "UPI", card: "Card" };
 
@@ -168,6 +190,17 @@ function tokenText(order: Pick<Order, "token_number" | "token_label"> | null | u
   if (!order) return null;
   if (order.token_label) return order.token_label;
   return order.token_number ? `Token ${order.token_number}` : null;
+}
+
+/** How the slip and Edit items name an unpaid bill: "Token 6", else its table / order number. */
+function billInfo(bill: UnpaidBill, currency: string) {
+  return {
+    orderId: bill.order_id ?? "",
+    token: bill.token_number ? `Token ${bill.token_number}` : bill.label || bill.order_number || "Bill",
+    title: unpaidBillTitle(bill),
+    takeaway: bill.label === QUICK_TAKEAWAY_LABEL,
+    currency: bill.currency_code || currency,
+  };
 }
 
 export default function QuickBillPage() {
@@ -211,8 +244,10 @@ export default function QuickBillPage() {
   const [pickItem, setPickItem] = useState<MenuItem | null>(null);
   const [pickQtys, setPickQtys] = useState<Record<string, number>>({});
 
-  const [settling, setSettling] = useState<UnpaidBill | null>(null);
-  const [settleError, setSettleError] = useState<string | null>(null);
+  /** A bill picked from Unpaid bills while its rows load (the panel says "Opening …"). */
+  const [opening, setOpening] = useState<UnpaidBill | null>(null);
+  /** The new bill put aside while a bill from Unpaid bills is on the panel. */
+  const [parked, setParked] = useState<ParkedBill | null>(null);
   /** `?settle=<bill id>`: a ticket's Unpaid button picked this bill (opened once the list has it). */
   const settleAsk = useRef<string | null>(null);
   /** `?add=<menu item id>`: a menu tap on a paid Counter ticket — the next bill starts with it. */
@@ -335,29 +370,19 @@ export default function QuickBillPage() {
    * print app answered printed; PRINTING… till then, amber NOT PRINTED when it failed.
    */
   const slipSale =
-    lastSale?.action === "bill" && lastSale.invoice && lastSale.order && lastSale.snapshot && !lastSale.offline
+    lastSale?.action === "bill" &&
+    lastSale.invoice &&
+    (lastSale.order || lastSale.opened?.order_id) &&
+    lastSale.snapshot &&
+    !lastSale.offline
       ? lastSale
       : null;
   const billSlip = usePreBillSlip({
-    orderId: slipSale?.order?.id ?? "",
+    orderId: slipSale?.order?.id ?? slipSale?.opened?.order_id ?? "",
     invoiceId: slipSale?.invoice?.id ?? null,
     enabled: session.ready && !!session.token,
     onDone: () => void refreshUnpaid(),
   });
-
-  // `?settle=<id>`: open that bill's payment once the list has it; gone (paid meanwhile) → nothing.
-  useEffect(() => {
-    const id = settleAsk.current;
-    if (!id) return;
-    const bill = unpaid.find((b) => b.id === id);
-    if (bill) {
-      settleAsk.current = null;
-      setSettleError(null);
-      setSettling(bill);
-    } else if (unpaidLoaded) {
-      settleAsk.current = null;
-    }
-  }, [unpaid, unpaidLoaded]);
 
   // ---- cart -------------------------------------------------------------------------
 
@@ -433,7 +458,7 @@ export default function QuickBillPage() {
       openSheet(item);
       return;
     }
-    changeCart(addToCart(cart, cartEntryForItem(item)));
+    changeCart(addToCart(menuTapCart(), cartEntryForItem(item)));
   }
 
   // `?add=<id>`: once the menu is in, the item goes in as its own tap would (gone → nothing).
@@ -464,16 +489,14 @@ export default function QuickBillPage() {
   function confirmSheet(optionIds: string[], kitchenNote: string) {
     const item = pickItem;
     if (!item) return;
-    let next = cart;
-    if (item.variants.length > 1) {
-      for (const v of item.variants) {
-        const q = pickQtys[v.id] ?? 0;
-        if (q > 0) next = addToCart(next, cartEntryFromSheet(item, v.id, optionIds, kitchenNote), q);
-      }
-      if (next === cart) {
-        setError("Set quantity on at least one size");
-        return;
-      }
+    const sizes = item.variants.length > 1 ? item.variants.filter((v) => (pickQtys[v.id] ?? 0) > 0) : null;
+    if (sizes?.length === 0) {
+      setError("Set quantity on at least one size");
+      return;
+    }
+    let next = menuTapCart();
+    if (sizes) {
+      for (const v of sizes) next = addToCart(next, cartEntryFromSheet(item, v.id, optionIds, kitchenNote), pickQtys[v.id]);
     } else {
       const q = Math.max(1, pickQtys[SINGLE_QTY_KEY] ?? 1);
       next = addToCart(next, cartEntryFromSheet(item, item.variants[0]?.id ?? null, optionIds, kitchenNote), q);
@@ -684,19 +707,19 @@ export default function QuickBillPage() {
   }
 
   /**
-   * Pay what is due on an open bill and close it: a bill picked from Unpaid bills (the settle
-   * sheet), or the bill just printed with Print bill (`fromPanel`, errors show on the page).
+   * Pay what is due on the bill on the panel and close it: the bill just printed with Print
+   * bill, one picked from Unpaid bills, or the Edit items bill once saved.
    */
-  async function settle(method: QuickPayMethod, fromPanel?: UnpaidBill, split?: QuickSplit) {
-    const bill = fromPanel ?? settling;
-    if (!bill || busy) return;
-    const showError = fromPanel ? setError : setSettleError;
+  async function settle(method: QuickPayMethod, bill: UnpaidBill, split?: QuickSplit) {
+    if (busy) return;
     // A split is a different request body: its own key, so it never replays a one-method try.
     const attempt = `${bill.id}${split ? ":split" : ""}`;
     if (settleKey.current?.id !== attempt) settleKey.current = { id: attempt, key: newClientUuid() };
-    const change = fromPanel && method === "cash" && !split ? changeDue(bill.amount_due, given) : null;
+    const change = method === "cash" && !split ? changeDue(bill.amount_due, given) : null;
+    /** 409 total_changed: what to say once the panel shows the bill again. */
+    let changed: string | null = null;
     setBusy(true);
-    showError(null);
+    setError(null);
     try {
       const res = await settleBill({
         invoiceId: bill.id,
@@ -719,12 +742,9 @@ export default function QuickBillPage() {
         printSkipped: "queued" in res && res.queued ? false : res.meta?.bill_print_skipped === true,
         split: split ? splitLabel(split, bill.amount_due, (v) => money(v, bill.currency_code)) : undefined,
       });
-      if (fromPanel) {
-        setGiven("");
-        setShowGiven(false);
-        searchRef.current?.focus();
-      }
-      setSettling(null);
+      setGiven("");
+      setShowGiven(false);
+      searchRef.current?.focus();
       settleKey.current = null;
       dropUnpaid(bill.id);
       if (data) void refreshUnpaid();
@@ -732,32 +752,155 @@ export default function QuickBillPage() {
       if (err instanceof ApiError && err.code === "total_changed") {
         void refreshUnpaid();
         const real = changedTotal(err.details);
-        if (fromPanel) {
-          // Someone changed it on a ticket: pay it from Unpaid bills with the new amount.
-          setLastSale(null);
-          setError(`This bill changed — due is now ${real ? money(real, bill.currency_code) : "different"}. Pay it from Unpaid bills.`);
-          return;
-        }
-        setSettling((prev) => (prev && real ? { ...prev, amount_due: real } : prev));
-        setSettleError(`This bill changed — due is now ${real ? money(real, bill.currency_code) : "different"}. Tap again.`);
+        changed = `This bill changed — due is now ${real ? money(real, bill.currency_code) : "different"}. Check it and tap again.`;
+      } else {
+        if (err instanceof ApiError && err.status === 409) void refreshUnpaid();
+        setError(err instanceof ApiError ? err.message : "Payment failed — try again");
+      }
+    } finally {
+      setBusy(false);
+    }
+    // Someone changed it on a ticket: the panel shows it again with its rows and what is due now.
+    if (changed) await openBill(bill, changed);
+  }
+
+  /**
+   * A bill picked from Unpaid bills goes on the panel, drawn as the printed bill with its rows
+   * (quick-bill.md § Unpaid bills). A half-made new bill is parked first; it comes back once this
+   * one is paid or left (New bill / Esc), and a menu tap carries on with it.
+   */
+  function showUnpaid(bill: UnpaidBill) {
+    if (busy) return;
+    if (editing) {
+      if (editChanged) {
+        setError(`Save or cancel the changes on ${editing.token} first.`);
         return;
       }
-      if (err instanceof ApiError && err.status === 409) {
+      edit.end();
+    }
+    if (cart.length > 0) {
+      // Only one bill waits aside (a parked one is already back in the cart by now).
+      if (parked) return;
+      park();
+    }
+    void openBill(bill);
+  }
+
+  /** Load an open bill's rows onto the panel (`note`: shown above it, e.g. why it reloaded). */
+  async function openBill(bill: UnpaidBill, note?: string) {
+    setBusy(true);
+    setOpening(bill);
+    setError(note ?? null);
+    try {
+      const open = await loadOpenBill(bill.id, billInfo(bill, currency));
+      if (!open) {
+        setLastSale(null);
+        dropUnpaid(bill.id);
         void refreshUnpaid();
+        setError(`${unpaidBillTitle(bill)} was already paid or cancelled.`);
+        return;
       }
-      showError(err instanceof ApiError ? err.message : "Payment failed — try again");
+      const { invoice, target } = open;
+      const picture = billPicture(target, settings, taxEnabled);
+      setLastSale({
+        action: "bill",
+        method: null,
+        total: invoice.total,
+        currency: target.currency,
+        change: null,
+        invoice,
+        order: null,
+        offline: false,
+        opened: {
+          ...bill,
+          total: invoice.total,
+          amount_paid: invoice.amount_paid ?? bill.amount_paid,
+          amount_due: invoice.amount_due ?? bill.amount_due,
+          currency_code: target.currency,
+        },
+        snapshot: {
+          lines: target.lines,
+          totals: picture.totals,
+          parcel: target.takeaway,
+          // Service charge, line discounts …: the device's GST split is off, so show the total only.
+          serverTotal: !picture.exact,
+          printedAt: Date.parse(bill.created_at) || Date.now(),
+          wasPrinted: !!invoice.pre_bill_printed_at,
+          discountLabel: target.discount
+            ? `Discount ${quickDiscountShort(target.discount, money)} · ${target.discount.reason}`
+            : undefined,
+        },
+      });
+      setGiven("");
+      setShowGiven(false);
+      searchRef.current?.focus();
+    } catch (err) {
+      const offline = err instanceof ApiError && (err.status === 0 || err.code === "network_error");
+      setError(
+        offline
+          ? "You're offline — opening an unpaid bill needs a connection."
+          : err instanceof ApiError
+            ? err.message
+            : "Could not open the bill — check your connection",
+      );
     } finally {
+      setOpening(null);
       setBusy(false);
     }
   }
 
+  /** Put the half-made bill aside: its rows, order type, discount (and PIN), sale key, cash given. */
+  function park() {
+    setParked({
+      cart,
+      parcel,
+      discount,
+      approval: discountApproval.current,
+      key: saleKey.current,
+      keySent: saleKeySent.current,
+      serverTotal,
+      given,
+    });
+    setCart([]);
+    setParcel(false);
+    setDiscount(null);
+    discountApproval.current = null;
+    saleKey.current = null;
+    saleKeySent.current = false;
+    setServerTotal(null);
+    setGiven("");
+    setShowGiven(false);
+  }
+
+  /** The parked bill back as it was; its rows (null when nothing is parked). */
+  function unpark(): QuickCartLine[] | null {
+    const p = parked;
+    if (!p) return null;
+    setParked(null);
+    setCart(p.cart);
+    setParcel(p.parcel);
+    setDiscount(p.discount);
+    discountApproval.current = p.approval;
+    saleKey.current = p.key;
+    saleKeySent.current = p.keySent;
+    setServerTotal(p.serverTotal);
+    setGiven(p.given);
+    return p.cart;
+  }
+
+  /** What a menu tap adds to: the cart, or the parked bill when an unpaid bill is on the panel. */
+  function menuTapCart(): QuickCartLine[] {
+    if (!editing && cart.length === 0 && parked) return unpark() ?? cart;
+    return cart;
+  }
+
   /**
-   * The bill just printed with Print bill, while no new bill is started: the panel shows it
-   * and Cash / UPI / Card settle it (quick-bill.md "After Print bill").
+   * The bill just printed with Print bill, or one picked from Unpaid bills, while no new bill is
+   * started: the panel shows it and Cash / UPI / Card settle it (quick-bill.md "After Print bill").
    */
   const printedBill: UnpaidBill | null =
     !editing && cart.length === 0 && lastSale?.action === "bill" && lastSale.invoice && lastSale.snapshot && !lastSale.offline
-      ? {
+      ? lastSale.opened ?? {
           id: lastSale.invoice.id,
           number: lastSale.invoice.number,
           order_id: lastSale.order?.id ?? null,
@@ -771,6 +914,35 @@ export default function QuickBillPage() {
           created_at: new Date(lastSale.snapshot.printedAt).toISOString(),
         }
       : null;
+
+  // The parked bill comes back once the panel is free: the unpaid bill paid, or left with New
+  // bill / Esc (it stays in Unpaid bills), or it could not be opened.
+  const panelFree = !editing && !printedBill && cart.length === 0 && !busy && !opening;
+  const unparkRef = useRef(unpark);
+  useEffect(() => {
+    unparkRef.current = unpark;
+  });
+  useEffect(() => {
+    if (panelFree && parked) unparkRef.current();
+  }, [panelFree, parked]);
+
+  // `?settle=<id>`: once the menu (shop settings) and the list are in, that bill goes on the
+  // panel; gone (paid meanwhile) → nothing.
+  const showUnpaidRef = useRef(showUnpaid);
+  useEffect(() => {
+    showUnpaidRef.current = showUnpaid;
+  });
+  useEffect(() => {
+    const id = settleAsk.current;
+    if (!id || !loaded) return;
+    const bill = unpaid.find((b) => b.id === id);
+    if (bill) {
+      settleAsk.current = null;
+      showUnpaidRef.current(bill);
+    } else if (unpaidLoaded) {
+      settleAsk.current = null;
+    }
+  }, [loaded, unpaid, unpaidLoaded]);
 
   /** What Cash / UPI / Card take now: the printed bill on the panel, else the cart. */
   const payTotal = editing
@@ -819,24 +991,16 @@ export default function QuickBillPage() {
     return sell("pay", method, split);
   }
 
-  /** Split pay sheet for what Cash / UPI would pay now (F7), or for an unpaid bill. */
-  function openSplit(target?: UnpaidBill) {
-    if (busy) return;
-    if (target) {
-      setSettleError(null);
-      setSplitFor(target);
-      return;
-    }
-    if (!canPay) return;
+  /** Split pay sheet for what Cash / UPI would pay now (F7). */
+  function openSplit() {
+    if (busy || !canPay) return;
     setSplitFor(editing ? "editing" : printedBill ? "printed" : "cart");
   }
 
   /** Split pay sheet → Pay: the sheet closes; errors show where that payment's errors always do. */
   function paySplit(split: QuickSplit) {
-    const target = splitFor;
     setSplitFor(null);
-    if (target && typeof target === "object") void settle("cash", undefined, split);
-    else void pay("cash", split);
+    void pay("cash", split);
   }
 
   /** Edit items on a printed bill: its rows come from the server (it may be an old bill). */
@@ -849,21 +1013,13 @@ export default function QuickBillPage() {
     setBusy(true);
     setError(null);
     try {
-      const target = await loadEditTarget(bill.id, {
-        orderId: bill.order_id,
-        token: bill.token_number ? `Token ${bill.token_number}` : bill.label || bill.order_number || "Bill",
-        title: unpaidBillTitle(bill),
-        takeaway: bill.label === QUICK_TAKEAWAY_LABEL,
-        currency: bill.currency_code || currency,
-      });
+      const target = await loadEditTarget(bill.id, billInfo(bill, currency));
       if (!target) {
         setError("This bill was already paid or cancelled — start a new bill.");
         void refreshUnpaid();
         return;
       }
       edit.begin(target);
-      setSettling(null);
-      setSettleError(null);
       changeCart([]);
       setGiven("");
       setShowGiven(false);
@@ -1062,6 +1218,13 @@ export default function QuickBillPage() {
   const payTotalText = payTotal ? money(payTotal, editing?.currency ?? printedBill?.currency_code) : "";
   const shopName = settings?.name || session.slug || "Bill";
   const taxLabel = settings?.prices_include_tax ? "GST (included)" : "GST";
+  /** The bill on the panel came from Unpaid bills (not printed here just now). */
+  const opened = printedBill ? lastSale?.opened ?? null : null;
+  const panelToken = opened ? billInfo(opened, currency).token : tokenText(lastSale?.order) ?? "Bill";
+  const openedAge = opened ? billAge(opened.created_at, now) : "";
+  const parkedTotal = parked
+    ? parked.serverTotal ?? estimateQuickTotal(parked.cart, taxCtx, { parcel: parked.parcel, discount: parked.discount }).total
+    : null;
 
   return (
     <div className="app-shell app-shell--quick">
@@ -1071,16 +1234,7 @@ export default function QuickBillPage() {
         onNote={setPrintNote}
         onError={setError}
       >
-        <UnpaidBillsMenu
-          bills={unpaid}
-          now={now}
-          disabled={busy}
-          money={money}
-          onPick={(b) => {
-            setSettleError(null);
-            setSettling(b);
-          }}
-        />
+        <UnpaidBillsMenu bills={unpaid} now={now} disabled={busy} money={money} onPick={showUnpaid} />
       </PosTopBar>
       <BillStrip
         active="counter"
@@ -1268,11 +1422,21 @@ export default function QuickBillPage() {
                 />
               ) : null}
 
+              {parked ? (
+                <ParkedStrip
+                  count={cartCount(parked.cart)}
+                  total={money(parkedTotal)}
+                  busy={busy}
+                  editing={!!editing}
+                  onResume={() => setLastSale(null)}
+                />
+              ) : null}
+
               {/* No band above a printed bill or Edit items: the slip says it (token, time, stamp,
                   Edit items / Cancel), so its rows get the height. */}
               {printedBill && lastSale?.snapshot ? (
                 <h2 id="quick-cart-title" className="sr-only">
-                  {tokenText(lastSale.order) ?? "Bill"} · waiting for payment
+                  {panelToken} · waiting for payment
                 </h2>
               ) : editing ? (
                 <h2 id="quick-cart-title" className="sr-only">
@@ -1317,21 +1481,30 @@ export default function QuickBillPage() {
                 <QuickReceipt
                   shopName={shopName}
                   meta={[
-                    tokenText(lastSale.order) ?? "Bill",
+                    panelToken,
                     lastSale.snapshot.parcel || lastSale.order?.table_label === QUICK_TAKEAWAY_LABEL ? "Takeaway" : "Eat here",
-                    clockText(lastSale.snapshot.printedAt),
+                    // A bill from Unpaid bills: when it was made, and how long it has waited.
+                    `${clockText(lastSale.snapshot.printedAt)}${opened && openedAge !== "now" ? ` · ${openedAge}` : ""}`,
                   ]}
                   lines={lastSale.snapshot.lines}
                   totals={lastSale.snapshot.totals}
                   totalText={money(lastSale.total, lastSale.currency)}
-                  taxLabel={taxLabel}
+                  taxLabel={opened ? (lastSale.invoice?.prices_include_tax ? "GST (included)" : "GST") : taxLabel}
                   showTax={!lastSale.snapshot.serverTotal}
                   discountLabel={lastSale.snapshot.discountLabel}
+                  paidDue={
+                    opened && moneyUnits(opened.amount_paid) > 0
+                      ? {
+                          paid: money(opened.amount_paid, opened.currency_code),
+                          due: money(opened.amount_due, opened.currency_code),
+                        }
+                      : undefined
+                  }
                   money={money}
                   printed
                   {...slipStampProps(slipStamp(lastSale.snapshot, billSlip.slip))}
                   busy={busy}
-                  onOpen={() => void startEditing(printedBill)}
+                  onOpen={printedBill.order_id ? () => void startEditing(printedBill) : undefined}
                 />
               ) : editing && editEstimate ? (
                 <QuickReceipt
@@ -1366,7 +1539,7 @@ export default function QuickBillPage() {
                   money={money}
                   busy={busy}
                   onQty={(key, qty) => changeCart(setCartQty(cart, key, qty))}
-                  emptyText="Tap items to start a bill."
+                  emptyText={opening ? `Opening ${unpaidBillTitle(opening)}…` : "Tap items to start a bill."}
                 />
               )}
             </div>
@@ -1512,16 +1685,37 @@ export default function QuickBillPage() {
                     />
                   </>
                 ) : printedBill ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busy}
-                    onClick={() => setLastSale(null)}
-                    aria-keyshortcuts="Escape"
-                    title="The bill stays in Unpaid bills"
-                  >
-                    New bill <span className="kbd-hint" aria-hidden="true">Esc</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy}
+                      onClick={() => setLastSale(null)}
+                      aria-keyshortcuts="Escape"
+                      title={parked ? "The bill stays in Unpaid bills; the parked bill comes back" : "The bill stays in Unpaid bills"}
+                    >
+                      New bill <span className="kbd-hint" aria-hidden="true">Esc</span>
+                    </button>
+                    <MoreMenu
+                      disabled={busy}
+                      items={[
+                        ...(printedBill.order_id
+                          ? [
+                              {
+                                label: "Open ticket",
+                                hint: "Move, merge or cancel the order",
+                                onSelect: () => router.push(`/pos/ticket/${printedBill.order_id}`),
+                              },
+                            ]
+                          : []),
+                        {
+                          label: "Show bill",
+                          hint: "The bill page, to print from the browser",
+                          onSelect: () => router.push(`/pos/receipt/${printedBill.id}`),
+                        },
+                      ]}
+                    />
+                  </>
                 ) : (
                   <>
                     <button
@@ -1557,7 +1751,7 @@ export default function QuickBillPage() {
       <div className="pos-dock" role="group" aria-label="Quick bill actions">
         <a className="btn btn-ghost pos-dock__summary" href="#quick-cart">
           <span>
-            {editing ? "Editing" : printedBill ? "Printed bill" : `${count} item${count === 1 ? "" : "s"}`}
+            {editing ? "Editing" : opened ? panelToken : printedBill ? "Printed bill" : `${count} item${count === 1 ? "" : "s"}`}
           </span>
           <small>{payTotalText || totalText}</small>
         </a>
@@ -1611,11 +1805,9 @@ export default function QuickBillPage() {
 
       {splitFor ? (
         <SplitPaySheet
-          title={typeof splitFor === "object" ? `Split pay · ${unpaidBillTitle(splitFor)}` : "Split pay"}
-          total={(typeof splitFor === "object" ? splitFor.amount_due : payTotal) ?? "0"}
-          money={(v) =>
-            money(v, typeof splitFor === "object" ? splitFor.currency_code : editing?.currency ?? printedBill?.currency_code)
-          }
+          title={opened ? `Split pay · ${unpaidBillTitle(opened)}` : "Split pay"}
+          total={payTotal ?? "0"}
+          money={(v) => money(v, editing?.currency ?? printedBill?.currency_code)}
           busy={busy}
           onPay={paySplit}
           onCancel={() => setSplitFor(null)}
@@ -1635,23 +1827,6 @@ export default function QuickBillPage() {
         >
           The discount{discount ? ` (${quickDiscountShort(discount, money)})` : ""} isn&apos;t carried over — add it again on the ticket.
         </ConfirmSheet>
-      ) : null}
-
-      {settling && !(splitFor && typeof splitFor === "object") ? (
-        <SettleSheet
-          bill={settling}
-          busy={busy}
-          error={settleError}
-          money={money}
-          onSettle={(m) => void settle(m)}
-          onSplit={() => openSplit(settling)}
-          onEditItems={settling.order_id && cart.length === 0 && !editing ? () => void startEditing(settling) : undefined}
-          onCancel={() => {
-            if (busy) return;
-            setSettling(null);
-            setSettleError(null);
-          }}
-        />
       ) : null}
 
       {clearAsk ? (
@@ -1769,7 +1944,50 @@ function slipStamp(snapshot: PrintedSnapshot, slip: PreBillSlip | null): SlipSta
   if (slip && slip.state !== "sending") return of(preBillStamp(slip));
   if (snapshot.jobId === null) return { stamp: "Not printed", stampSub: "Tap Reprint", tone: "failed" };
   if (slip?.state === "sending" || snapshot.jobId) return of(preBillStamp({ state: "sending", error: "" }));
+  // A bill from Unpaid bills with no slip on record (no bill printer): printed only if the server says so.
+  if (snapshot.wasPrinted === false) return { stamp: "Not printed", stampSub: "Tap Reprint", tone: "failed" };
   return of(preBillStamp({ state: "printed", error: "" }));
+}
+
+/**
+ * The new bill parked while an unpaid bill is on the panel, on one thin line: it comes back by
+ * itself once that bill is paid or left; **Bring back** leaves it now (it stays in Unpaid bills).
+ */
+function ParkedStrip({
+  count,
+  total,
+  busy,
+  editing,
+  onResume,
+}: {
+  count: number;
+  total: string;
+  busy: boolean;
+  /** Edit items is open: save or cancel it first. */
+  editing: boolean;
+  onResume: () => void;
+}) {
+  return (
+    <div className="quick-last quick-parked" role="status">
+      <p className="quick-last__text">
+        <strong>
+          New bill parked · {count} item{count === 1 ? "" : "s"} · {total}
+        </strong>
+        <span>comes back after this bill</span>
+      </p>
+      <div className="quick-last__actions">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={busy || editing}
+          onClick={onResume}
+          title={editing ? "Save or cancel Edit items first" : "Leave this bill in Unpaid bills and carry on with the new bill"}
+        >
+          Bring back
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function slipStampProps(s: SlipStamp) {

@@ -268,13 +268,42 @@ it was a row above the menu and bill and cost them ~90 px of height; a bill unpa
 more** is **late**: its row turns red and the button adds "· N late", 2026-10-24) that opens the list
 (`GET /billing/invoices/unpaid/`, every 8 s
 while visible) with label · token · amount due · age, newest first (the customer at the counter
-most likely got their bill a moment ago; day close still lists every open bill). Tap one → pay sheet with Cash / UPI / Card
-and cash given → `POST …/settle/` → the tax invoice prints (unless § Printing when a bill is paid
-skips it). **View** opens the receipt page (browser print of the pre-bill).
+most likely got their bill a moment ago; day close still lists every open bill). Tap one → it opens
+**on the bill panel** (below) → Cash / UPI / Card → `POST …/settle/` → the tax invoice prints (unless
+§ Printing when a bill is paid skips it).
 The ticket's top bar shows the same button (2026-10-29); picking a bill there opens
-`/pos/counter?settle=<invoice id>`, and Quick bill opens that bill's pay sheet once its list has it
-(a bill paid meanwhile → nothing). The list is shared (`lib/pos/unpaidBills.ts`), so a switch shows
-the button at once.
+`/pos/counter?settle=<invoice id>`, and Quick bill puts that bill on the panel once its menu and list
+are in (a bill paid meanwhile → nothing). The list is shared (`lib/pos/unpaidBills.ts`), so a switch
+shows the button at once.
+
+**A picked bill opens on the bill panel** (2026-10-30; asked on Mazak: the old pay sheet showed only
+"Due ₹100" with no items, so taking the money there was confusing). Picked: the right bill area, and
+a half-made new bill is **parked**, not cleared.
+- The bill loads with its rows (`GET /billing/invoices/<id>/`, the call Edit items uses;
+  `lib/pos/billEdit.ts` `loadOpenBill` + `billPicture`) and is drawn as the printed bill of § Print
+  bill · pay later: meta row **Token 6 · Eat here · 18:01 · 5 h 27 min** (made at · how long it has
+  waited), rows, GST (only when the device's figure comes to the bill's total; else Total only),
+  **Total**, then **Paid / Due** when something is already paid. The stamp follows the bill's latest
+  pre-bill slip (§ Pre-bill slip); with no slip on record it says **PRINTED** when
+  `pre_bill_printed_at` is set, else amber **NOT PRINTED · Tap Reprint**. "Opening Token 6…" shows
+  while it loads; a bill paid or cancelled meanwhile → "Token 6 · Counter was already paid or
+  cancelled." and the list refreshes. Online only.
+- Tiles **Reprint** · **Cash** (F8) · **UPI** (F9), then **Card · Split pay · Cash given… · New bill
+  (Esc) · More** (More → **Open ticket**, **Show bill** = receipt page). Cash / UPI / Card / Split
+  settle what is **due**. A tap on the bill (or its Edit items button) opens Edit items, as for a
+  bill printed here; a bill without an order has no Edit items. **New bill** / Esc, or a menu tap,
+  leaves it in Unpaid bills. A 409 `total_changed` (changed on a ticket) loads it again with
+  "This bill changed — due is now ₹X. Check it and tap again."
+- **Parked bill**: picking an unpaid bill while the cart has items puts the new bill aside (rows,
+  Eat here / Takeaway, discount with the manager's approval, sale key, cash given). A thin strip
+  above the slip says **New bill parked · 1 item · ₹95.00 — comes back after this bill** with
+  **Bring back** (= New bill; greyed while Edit items is open). It comes back by itself, exactly as
+  it was, once the panel is free: the unpaid bill paid (the ✓ Paid line stays above it), left with
+  New bill / Esc, or not opened. A menu tap while the unpaid bill is on the panel carries on with
+  the parked bill (the item joins it). Only one bill is parked; it is not kept over a reload (the
+  cart never is). Edit items on another bill with unsaved changes → "Save or cancel the changes on
+  Token 7 first."
+- The old pay sheet (`SettleSheet`) is gone.
 `/pos/counter?add=<menu item id>` (2026-10-30) comes from a menu tap on a paid Counter /
 Takeaway ticket (§ Table bill panel): once the menu loads, Quick bill adds that item to the empty
 cart as its own tap would (a sheet for sizes / options; an item gone or unavailable → nothing).
@@ -602,7 +631,7 @@ The row under the three tiles (`quick-actions`), per mode:
 - **Split pay** sheet: total; **Cash** amount typed (chips: half to the rupee, then ₹100 / 200 / 500 /
   1000 below the total); the **rest** goes on **UPI** (a switch makes it **Card**); **Pay
   ₹737.10 · Cash 500.00 + UPI 237.10**. Cash must be > 0 and below the total. New bill →
-  quick-sale `payments`; printed bill / Unpaid bills (a **Split pay** button in the pay sheet) /
+  quick-sale `payments`; printed bill / a bill from Unpaid bills (on the panel since 2026-10-30) /
   adding items → `…/settle/` `payments`. Works offline like one-method pay (queued). The Last bill
   strip says "Paid · ₹737.10 Cash 500.00 + UPI 237.10".
 
@@ -745,8 +774,9 @@ One transaction (any error saves nothing, a 403 included):
 
 **POS** (`/pos/counter`, replaces the two buttons and `RemoveItemsSheet`; the ticket since
 2026-10-30, below):
-- **Edit items** on the printed bill (its own button, or a tap anywhere on the bill) and in the
-  Unpaid bills pay sheet → edit mode: the slip's top line says **Editing** with **Cancel** (Esc);
+- **Edit items** on the printed bill (its own button, or a tap anywhere on the bill; a bill picked
+  from Unpaid bills is on the panel the same way since 2026-10-30) → edit mode: the slip's top
+  line says **Editing** with **Cancel** (Esc, back to the bill as it was);
   More → Fix on ticket; menu taps add new rows.
 - The slip lists the bill's rows, each with − qty + (0 … what is on the bill) and a bin
   (all of it; ↺ puts it back). A lowered row shows "−1", a removed one is struck through.

@@ -1,15 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { CashGiven } from "@/components/pos/CashGiven";
 import { moneyUnits, unitsToMoney } from "@/lib/money";
 import { billAge, isLateBill } from "@/lib/pos/billAge";
-import type { QuickPayMethod } from "@/lib/pos/quickBill";
 import type { UnpaidBill } from "@/lib/pos/quickSale";
-import { useBackdropDismiss } from "@/lib/ui/useBackdropDismiss";
-import { useDialog } from "@/lib/useDialog";
 
 /** "Token 23 · Counter", or just the label / order number. */
 export function unpaidBillTitle(bill: Pick<UnpaidBill, "token_number" | "label" | "order_number">): string {
@@ -112,114 +107,6 @@ export function UnpaidBillsMenu({
           </ul>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** Take payment for an unpaid bill: one tap pays what is due and closes it (…/settle/). */
-export function SettleSheet({
-  bill,
-  busy,
-  error,
-  money,
-  onSettle,
-  onSplit,
-  onEditItems,
-  onCancel,
-}: {
-  bill: UnpaidBill;
-  busy: boolean;
-  error: string | null;
-  money: (v: string | number | null | undefined, currency?: string) => string;
-  onSettle: (method: QuickPayMethod) => void;
-  /** Split pay (quick-bill.md § Discount and split pay); missing → no button. */
-  onSplit?: () => void;
-  /** Add or take off items on this bill (quick-bill.md § Edit items); missing → no button. */
-  onEditItems?: () => void;
-  onCancel: () => void;
-}) {
-  const titleId = useId();
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const cashRef = useRef<HTMLButtonElement>(null);
-  const [given, setGiven] = useState("");
-  useDialog(sheetRef, onCancel, { initialFocus: cashRef, canClose: !busy });
-  const backdrop = useBackdropDismiss(onCancel, !busy);
-  const due = money(bill.amount_due, bill.currency_code);
-  const fmt = (v: string | number | null | undefined) => money(v, bill.currency_code);
-
-  return (
-    <div className="variant-sheet-backdrop" role="presentation" {...backdrop}>
-      <div
-        ref={sheetRef}
-        className="variant-sheet panel settle-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-      >
-        <h2 id={titleId} style={{ marginTop: 0, marginBottom: "0.25rem" }}>
-          {unpaidBillTitle(bill)}
-        </h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          {bill.order_number}
-          {Number(bill.amount_paid) > 0 ? ` · paid ${fmt(bill.amount_paid)} of ${fmt(bill.total)}` : ""}
-        </p>
-        <p className="settle-sheet__due">
-          <span>Due</span> <strong>{due}</strong>
-        </p>
-        <CashGiven total={bill.amount_due} value={given} disabled={busy} money={fmt} onChange={setGiven} />
-        {error ? (
-          <div className="error" role="alert" style={{ marginTop: "0.75rem" }}>
-            {error}
-          </div>
-        ) : null}
-        <div className="quick-pay">
-          <button
-            ref={cashRef}
-            type="button"
-            className="btn btn-primary quick-pay__main"
-            disabled={busy}
-            onClick={() => onSettle("cash")}
-            data-dialog-primary
-          >
-            {busy ? "Saving…" : `Cash ${due}`}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary quick-pay__main"
-            disabled={busy}
-            onClick={() => onSettle("upi")}
-          >
-            UPI {due}
-          </button>
-        </div>
-        <div className="quick-actions">
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => onSettle("card")}>
-            Card
-          </button>
-          {onSplit ? (
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onSplit}>
-              Split pay
-            </button>
-          ) : null}
-          <Link className="btn btn-ghost" href={`/pos/receipt/${bill.id}`}>
-            Show bill
-          </Link>
-          {onEditItems ? (
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={onEditItems}>
-              Edit items
-            </button>
-          ) : null}
-          {bill.order_id ? (
-            <Link className="btn btn-ghost" href={`/pos/ticket/${bill.order_id}`}>
-              Open ticket
-            </Link>
-          ) : null}
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>
-            Close
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

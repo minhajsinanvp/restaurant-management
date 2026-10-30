@@ -3378,6 +3378,12 @@ button {
   border-left-color: var(--reserved);
 }
 
+/* The new bill parked while a bill from Unpaid bills is paid (quick-bill.md § Unpaid bills). */
+.quick-last.quick-parked {
+  background: #f1ead8;
+  border-left-color: var(--reserved);
+}
+
 .quick-last__text {
   display: flex;
   flex-wrap: wrap;
@@ -4003,12 +4009,19 @@ a.qr-more__item {
   white-space: nowrap;
 }
 
-/* The row under the tiles: Card · Split pay · Cash given… · Discount · More (widths follow
-   the labels, so five fit the bill column and a narrow one wraps instead of clipping). */
+/* A part-paid bill picked from Unpaid bills: what Cash / UPI take now. */
+.qr-totals > .qr-totals__due {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* The row under the tiles: Card · Split pay · Cash given… · Discount · More, or on a printed bill
+   Card · Split pay · Cash given… · New bill Esc · More (widths follow the labels, so five fit the
+   bill column at 1366 px and a narrow one wraps instead of clipping). */
 .quick-actions--qb {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  gap: 0.25rem;
 }
 
 .quick-actions--qb > .btn,
@@ -4018,7 +4031,7 @@ a.qr-more__item {
 }
 
 .quick-actions--qb .btn {
-  padding-inline: 0.35rem;
+  padding-inline: 0.3rem;
   font-size: 0.82rem;
 }
 
@@ -4781,10 +4794,6 @@ a.qr-more__item {
   .qr-tile {
     min-height: 4rem;
   }
-}
-
-.settle-sheet .quick-actions {
-  grid-template-columns: 1fr 1fr;
 }
 
 /* Phones: the menu is a plain list — name left, price right, no photos (asked 2026-10-24). */

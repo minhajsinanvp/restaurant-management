@@ -25,6 +25,7 @@ export function QuickReceipt({
   taxLabel,
   showTax,
   discountLabel,
+  paidDue,
   money,
   printed = false,
   stamp = "Printed",
@@ -49,6 +50,8 @@ export function QuickReceipt({
   showTax: boolean;
   /** "Discount 10% · Regular customer": shown with Subtotal when `totals.discount` > 0. */
   discountLabel?: string;
+  /** A bill already part paid (picked from Unpaid bills): Paid / Due under the Total. */
+  paidDue?: { paid: string; due: string };
   money: (v: string | number | null | undefined) => string;
   printed?: boolean;
   /** Stamp headline over a printed slip ("Printed"; "Bill" when the update was not printed). */
@@ -268,6 +271,18 @@ export function QuickReceipt({
                 <dt>Total</dt>
                 <dd>{totalText}</dd>
               </div>
+              {paidDue ? (
+                <>
+                  <div>
+                    <dt>Paid</dt>
+                    <dd>{paidDue.paid}</dd>
+                  </div>
+                  <div className="qr-totals__due">
+                    <dt>Due</dt>
+                    <dd>{paidDue.due}</dd>
+                  </div>
+                </>
+              ) : null}
             </dl>
           </div>
         ) : null}

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BillSummary } from "@/components/pos/BillSummary";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { TicketReceipt } from "@/components/pos/TicketReceipt";
-import { editTargetFrom, type EditInvoice } from "@/lib/pos/billEdit";
+import { billPicture, editTargetFrom, type EditInvoice } from "@/lib/pos/billEdit";
 import type { QuickCartLine } from "@/lib/pos/quickBill";
 import type { Invoice, OrderLine } from "@/lib/pos/types";
 
@@ -211,5 +211,54 @@ describe("editTargetFrom", () => {
     expect(t).toMatchObject({ invoiceId: "inv1", orderId: "o1", token: "Table T2", total: "95.00", billOfSupply: false, discount: null });
     expect(t.lines).toHaveLength(1);
     expect(t.lines[0]).toMatchObject({ key: "bill:l1", invoiceLineId: "l1", name: "Lime soda", qty: 2 });
+  });
+});
+
+describe("billPicture (a bill picked from Unpaid bills, drawn on Counter's panel)", () => {
+  const INR = { currency_code: "INR", tax_regime: "regular" };
+  function target(total: string) {
+    const inv = {
+      id: "inv1",
+      status: "open",
+      number: "OPEN-1",
+      total,
+      currency_code: "INR",
+      document_type: "tax_invoice",
+      packing_applied: false,
+      prices_include_tax: false,
+      lines: [
+        { id: "l1", menu_item: "m1", variant: null, name_snapshot: "Lime soda", quantity: "2", unit_price: "40.00", tax_rate: "5.00" },
+      ],
+    } as unknown as EditInvoice;
+    return editTargetFrom(inv, { orderId: "o1", token: "Token 6", title: "Token 6 · Counter", takeaway: false, currency: "INR" });
+  }
+
+  it("the device's totals for the bill's rows; exact when they come to the bill's total", () => {
+    const p = billPicture(target("84.00"), INR, undefined);
+    expect(p.totals).toMatchObject({ subtotal: "80.00", tax: "4.00", total: "84.00" });
+    expect(p.exact).toBe(true);
+  });
+
+  it("a bill the device can't work out (service charge …) is not exact: the slip shows the total only", () => {
+    expect(billPicture(target("95.00"), INR, undefined).exact).toBe(false);
+  });
+});
+
+describe("QuickReceipt: a part-paid bill", () => {
+  it("shows Paid and Due under the Total", () => {
+    mounted = mount(QuickReceipt, {
+      shopName: "Demo Cafe",
+      meta: ["Token 6", "Eat here", "4:37 pm · 6 h 22 min"],
+      lines: [cartLine],
+      totals: { packing: "0.00", tax: "2.50", round_off: "0.50" },
+      totalText: "₹53.00",
+      taxLabel: "GST",
+      showTax: true,
+      paidDue: { paid: "₹20.00", due: "₹33.00" },
+      money,
+      printed: true,
+    });
+    const rows = Array.from(mounted.container.querySelectorAll(".qr-totals > div")).map((d) => d.textContent);
+    expect(rows.slice(-3)).toEqual(["Total₹53.00", "Paid₹20.00", "Due₹33.00"]);
   });
 });

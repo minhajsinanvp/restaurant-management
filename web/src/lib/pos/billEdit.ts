@@ -98,9 +98,46 @@ export async function loadEditTarget(
   invoiceId: string,
   o: { orderId: string; token: string; title: string; takeaway: boolean; currency: string },
 ): Promise<EditTarget | null> {
+  return (await loadOpenBill(invoiceId, o))?.target ?? null;
+}
+
+/** The open bill with its rows (Counter shows a bill picked from Unpaid bills); null when closed. */
+export async function loadOpenBill(
+  invoiceId: string,
+  o: { orderId: string; token: string; title: string; takeaway: boolean; currency: string },
+): Promise<{ invoice: EditInvoice; target: EditTarget } | null> {
   const inv = await api<EditInvoice>(`/billing/invoices/${invoiceId}/`);
   if (inv.status !== "open") return null;
-  return editTargetFrom(inv, o);
+  return { invoice: inv, target: editTargetFrom(inv, o) };
+}
+
+type EditSettings = (QuickTaxContext & { manager_pin_required?: boolean }) | null;
+
+/** The device's tax context for an open bill: the bill's own packing, GST-inclusive prices and type. */
+function billTaxContext(target: EditTarget, settings: EditSettings, taxEnabled: boolean | undefined): QuickTaxContext {
+  return {
+    ...(settings ?? { currency_code: target.currency }),
+    tax_enabled: target.billOfSupply ? false : taxEnabled,
+    currency_code: target.currency,
+    prices_include_tax: target.pricesIncludeTax,
+    packing_charge_enabled: target.packing,
+  };
+}
+
+/**
+ * The open bill as the slip draws it: the device's totals for its rows, and `exact` when they
+ * come to the bill's own total (else the slip shows the total only, no GST line).
+ */
+export function billPicture(
+  target: EditTarget,
+  settings: EditSettings,
+  taxEnabled: boolean | undefined,
+): { totals: QuickTotals; exact: boolean } {
+  const totals = estimateQuickTotal(target.lines, billTaxContext(target, settings, taxEnabled), {
+    parcel: target.packing,
+    discount: target.discount,
+  });
+  return { totals, exact: moneyUnits(totals.total) === moneyUnits(target.total) };
 }
 
 /** Saved: the server's order and bill, plus the device's picture of it for the printed panel. */
@@ -129,8 +166,6 @@ export type BillEditOutcome =
       closed: boolean;
       err?: unknown;
     };
-
-type EditSettings = (QuickTaxContext & { manager_pin_required?: boolean }) | null;
 
 export function useBillEdit({
   newLines,
@@ -161,18 +196,11 @@ export function useBillEdit({
    */
   const estimate = useMemo(() => {
     if (!editing) return null;
-    const ctx: QuickTaxContext = {
-      ...(settings ?? { currency_code: editing.currency }),
-      tax_enabled: editing.billOfSupply ? false : taxEnabled,
-      currency_code: editing.currency,
-      prices_include_tax: editing.pricesIncludeTax,
-      packing_charge_enabled: editing.packing,
-    };
+    const ctx = billTaxContext(editing, settings, taxEnabled);
     const opts = { parcel: editing.packing, discount: editing.discount };
-    const before = estimateQuickTotal(editing.lines, ctx, opts);
+    const { totals: before, exact } = billPicture(editing, settings, taxEnabled);
     const stay = remainingLines(editing.lines, keep);
     const after = estimateQuickTotal([...stay, ...newLines], ctx, opts);
-    const exact = moneyUnits(before.total) === moneyUnits(editing.total);
     const totalUnits = moneyUnits(editing.total) + moneyUnits(after.total) - moneyUnits(before.total);
     return { stay, totals: { ...after, total: unitsToMoney(totalUnits) }, exact };
   }, [editing, keep, newLines, settings, taxEnabled]);
