@@ -141,6 +141,12 @@ urlpatterns = [
         ops_views.ops_clear_demo,
         name="ops-clear-demo",
     ),
+    path("ops/tenants/<uuid:tenant_id>/demo/", ops_views.ops_demo, name="ops-demo"),
+    path(
+        "ops/tenants/<uuid:tenant_id>/demo/clear/",
+        ops_views.ops_demo_clear,
+        name="ops-demo-clear",
+    ),
     path(
         "ops/tenants/<uuid:tenant_id>/clear-data/",
         ops_views.ops_clear_data,

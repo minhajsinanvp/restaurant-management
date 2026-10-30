@@ -116,6 +116,63 @@ export type OpsCreated = {
   };
 };
 
+/** Superadmin full demo (ops-admin.md § Full demo): what one Load demo added. */
+export type OpsDemoSummary = {
+  bills: number;
+  orders: number;
+  credit_notes: number;
+  cash_days: number;
+  stock_moves: number;
+  purchase_orders: number;
+  reservations: number;
+  clock_ins: number;
+  audit_rows: number;
+};
+
+export type OpsDemo = {
+  id: string;
+  loaded_at: string;
+  loaded_by: string;
+  days: number;
+  summary: OpsDemoSummary;
+};
+
+/** ``GET /ops/tenants/<id>/demo/``: the loaded demo, or why activity can't load now. */
+export type OpsDemoStatus = {
+  demo: OpsDemo | null;
+  blocked: "shop_not_trial" | "demo_loaded" | null;
+};
+
+/** ``POST /ops/tenants/<id>/demo/`` */
+export type OpsDemoLoaded = {
+  tenant: OpsShop;
+  seed: NonNullable<OpsCreated["seed"]>;
+  demo: OpsDemo | null;
+  skipped: string | null;
+  skipped_message: string;
+};
+
+/** ``POST /ops/tenants/<id>/demo/clear/`` */
+export type OpsDemoCleared = {
+  tenant: OpsShop;
+  activity: { summary: OpsDemoSummary; numbers_rewound: number; tables_freed: number };
+  cleared: NonNullable<OpsCreated["cleared"]>;
+};
+
+/** "2,140 bills, 90 days" — the short line under the shop's actions. */
+export function demoSummaryText(summary: OpsDemoSummary, days?: number): string {
+  const n = (v: number) => v.toLocaleString("en-IN");
+  const parts = [
+    `${n(summary.bills)} bills`,
+    `${n(summary.cash_days)} cash days`,
+    `${n(summary.stock_moves)} stock moves`,
+    `${n(summary.purchase_orders)} purchase orders`,
+    `${n(summary.reservations)} reservations`,
+    `${n(summary.clock_ins)} clock-ins`,
+  ];
+  return days ? `${parts.join(", ")} over ${days} days` : parts.join(", ");
+}
+
 export type OpsEnquiry = {
   id: string;
   requested_slug: string;

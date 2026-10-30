@@ -219,13 +219,14 @@ def _deactivate_removed_menu_items(tenant: Tenant) -> int:
     )
 
 
-def seed_kerala_cafe(tenant: Tenant) -> dict:
+def seed_kerala_cafe(tenant: Tenant, *, all_modules: bool = False) -> dict:
     """Fill a shop so POS / Admin / KDS show a realistic Kerala cafe. Idempotent. Seeds
-    only what the shop's switches show (see the module constants above)."""
+    only what the shop's switches show (see the module constants above); ``all_modules``
+    (Superadmin full demo, ops-admin.md § Full demo) seeds every part whatever the switches."""
     branch = ensure_default_branch(tenant=tenant)
     seed_tax_profiles(tenant)
-    seed_tables = tenant.has_feature(TABLES_MODULE)
-    seed_stock = tenant.has_feature(STOCK_MODULE)
+    seed_tables = all_modules or tenant.has_feature(TABLES_MODULE)
+    seed_stock = all_modules or tenant.has_feature(STOCK_MODULE)
 
     tables_spec = [
         ("T1", "Sit-out 1", 2),
@@ -508,7 +509,7 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
 
     recipes_linked = _seed_recipes(tenant, stock_by_sku)
 
-    if tenant.has_feature(PURCHASING_MODULE):
+    if all_modules or tenant.has_feature(PURCHASING_MODULE):
         supplier = Supplier.objects.for_tenant(tenant).filter(name=KERALA_SUPPLIER_NAME).first()
         if supplier is None:
             if not Supplier.objects.for_tenant(tenant).exists():
@@ -528,7 +529,7 @@ def seed_kerala_cafe(tenant: Tenant) -> dict:
         (User.Role.KITCHEN, "kitchen"),
         (User.Role.WAITER, "waiter"),
     ):
-        if role == User.Role.KITCHEN and not tenant.has_feature(KDS_MODULE):
+        if role == User.Role.KITCHEN and not (all_modules or tenant.has_feature(KDS_MODULE)):
             continue
         email = f"{prefix}@{tenant.slug}.test"
         user = User.objects.filter(tenant=tenant, login_name=prefix).first()

@@ -1207,3 +1207,70 @@ def ops_shop_reset(request, tenant_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
     return Response(envelope(data={"reset": result}, request_id=rid))
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_demo(request, tenant_id):
+    """GET: the shop's loaded demo, or why it can't load. POST: Load demo — the Kerala setup
+    for every module, then (trial shop, not loaded yet) 90 days of activity
+    (ops-admin.md § Full demo)."""
+    from apps.core.demo_activity import (
+        BLOCK_MESSAGES as DEMO_BLOCKS,
+        demo_blocker,
+        demo_payload,
+        demo_status,
+        load_demo_activity,
+    )
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    if request.method == "GET":
+        return Response(envelope(data=demo_status(tenant), request_id=rid))
+    seed = seed_kerala_cafe(tenant, all_modules=True)
+    skipped = demo_blocker(tenant)
+    demo = None
+    if skipped is None:
+        try:
+            demo = demo_payload(
+                load_demo_activity(tenant, actor=request.user, request_id=rid or "")
+            )
+        except ValueError as exc:
+            skipped = str(exc)
+    tenant.refresh_from_db()
+    return Response(
+        envelope(
+            data={
+                "tenant": _shop_payload(tenant),
+                "seed": seed,
+                "demo": demo,
+                "skipped": skipped,
+                "skipped_message": DEMO_BLOCKS.get(skipped, skipped) if skipped else "",
+            },
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_demo_clear(request, tenant_id):
+    """Clear demo: delete the demo activity (bills, orders, cash days … made by Load demo,
+    never the shop's own), then hide the Kerala setup (ops-admin.md § Full demo)."""
+    from apps.core.demo_activity import clear_demo_activity
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    activity = clear_demo_activity(tenant, actor=request.user, request_id=rid or "")
+    cleared = clear_kerala_cafe(tenant)
+    tenant.refresh_from_db()
+    return Response(
+        envelope(
+            data={"tenant": _shop_payload(tenant), "activity": activity, "cleared": cleared},
+            request_id=rid,
+        )
+    )

@@ -38,6 +38,7 @@ import {
   consumeCreatedLogin,
   copyText,
   DELETE_BLOCKED_TEXT,
+  demoSummaryText,
   formatShopShareMessage,
   opsApi,
   shopHost,
@@ -45,6 +46,9 @@ import {
   whatsappShareUrl,
   type OpsCreated,
   type OpsCreatedLogin,
+  type OpsDemoCleared,
+  type OpsDemoLoaded,
+  type OpsDemoStatus,
   type OpsPreviewSession,
   type OpsPreviewSurface,
   type OpsShop,
@@ -150,6 +154,8 @@ export default function OpsShopDetailPage() {
   const [clearedNote, setClearedNote] = useState<OpsCreated["cleared"] | null>(
     null,
   );
+  const [demoStatus, setDemoStatus] = useState<OpsDemoStatus | null>(null);
+  const [demoNote, setDemoNote] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -178,6 +184,11 @@ export default function OpsShopDetailPage() {
       }
       applyShop(row);
       setError(null);
+      try {
+        setDemoStatus(await api<OpsDemoStatus>(`/ops/tenants/${row.id}/demo/`, opsApi));
+      } catch {
+        setDemoStatus(null); // older API: the buttons still work, without the status line
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load shop");
     }
@@ -346,18 +357,38 @@ export default function OpsShopDetailPage() {
 
   async function loadDemo() {
     if (!shop) return;
+    // ops-admin.md § Full demo: setup for every module (switches stay); bills and the
+    // rest of the activity only on a trial shop, once until Clear demo.
+    const blocked = demoStatus?.blocked ?? null;
+    const body =
+      blocked === "shop_not_trial"
+        ? "This shop is not on trial, so only the menu, tables, stock, supplier and cashier / kitchen / waiter logins are added. No demo bills: a live shop's bills are GST records."
+        : blocked === "demo_loaded"
+          ? "Demo bills and activity are already loaded. This only refreshes the menu, tables, stock, supplier and staff logins. Clear demo first to load the activity again."
+          : "Adds the Kerala menu, tables, stock, supplier and cashier / kitchen / waiter logins for every module (module switches stay as they are), plus 90 days of bills, orders, kitchen times, refunds, cash days with Z reports, stock deliveries, purchase orders, transfers, reservations, clock-ins and a few live tables and kitchen tickets. Bill numbers continue from the shop's. Takes up to a minute.";
+    const ok = await confirm({
+      title: `Load demo on ${shop.name} (${shop.slug})?`,
+      body,
+      confirmLabel: "Load demo",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
+    setDemoNote(blocked ? null : "Loading demo… this can take up to a minute.");
     try {
-      const data = await api<{ seed: OpsCreated["seed"] }>(
-        `/ops/tenants/${shop.id}/seed/`,
-        { method: "POST", ...opsApi, body: {} },
-      );
+      const data = await api<OpsDemoLoaded>(`/ops/tenants/${shop.id}/demo/`, {
+        method: "POST",
+        ...opsApi,
+        body: {},
+      });
       setSeedNote(data.seed || null);
       setClearedNote(null);
+      // Loaded: the "Demo loaded …" line under the shop name says what was added.
+      setDemoNote(data.demo ? null : data.skipped_message || null);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Seed failed");
+      setDemoNote(null);
+      setError(err instanceof ApiError ? err.message : "Load demo failed");
     } finally {
       setBusy(false);
     }
@@ -366,8 +397,8 @@ export default function OpsShopDetailPage() {
   async function clearDemo() {
     if (!shop) return;
     const ok = await confirm({
-      title: `Clear Kerala demo on ${shop.name} (${shop.slug})?`,
-      body: "Hides demo categories, menu items, tables, stock, supplier, and cashier/kitchen/waiter (signed out). Recipes stay with the hidden items, so Load demo brings everything back. Owner login stays.",
+      title: `Clear demo on ${shop.name} (${shop.slug})?`,
+      body: "Deletes the demo's bills, orders, refunds, cash days, stock moves, purchase orders, transfers, reservations and clock-ins. Bills you made yourself stay. Bill numbers go back when nothing was billed after the demo. Then hides the demo menu, tables, stock, supplier and cashier / kitchen / waiter logins (signed out); Load demo brings them back. Owner login stays.",
       confirmLabel: "Clear demo data",
       danger: true,
     });
@@ -375,12 +406,19 @@ export default function OpsShopDetailPage() {
     setBusy(true);
     setError(null);
     try {
-      const data = await api<{ cleared: NonNullable<OpsCreated["cleared"]> }>(
-        `/ops/tenants/${shop.id}/clear-demo/`,
-        { method: "POST", ...opsApi, body: {} },
-      );
+      const data = await api<OpsDemoCleared>(`/ops/tenants/${shop.id}/demo/clear/`, {
+        method: "POST",
+        ...opsApi,
+        body: {},
+      });
       setClearedNote(data.cleared);
       setSeedNote(null);
+      const removed = data.activity.summary;
+      setDemoNote(
+        removed.bills || removed.orders
+          ? `Demo activity deleted: ${demoSummaryText(removed)}.`
+          : null,
+      );
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Clear demo failed");
@@ -672,6 +710,18 @@ export default function OpsShopDetailPage() {
                 {" · "}
                 {shop.status}
               </p>
+              {demoStatus?.demo ? (
+                <p className="muted ops-shop-toolbar-meta">
+                  Demo loaded {formatDateTime(demoStatus.demo.loaded_at)}
+                  {demoStatus.demo.loaded_by ? ` by ${demoStatus.demo.loaded_by}` : ""}:{" "}
+                  {demoSummaryText(demoStatus.demo.summary, demoStatus.demo.days)}
+                </p>
+              ) : null}
+              {demoNote ? (
+                <p className="muted ops-shop-toolbar-meta" role="status">
+                  {demoNote}
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="admin-panel-actions">

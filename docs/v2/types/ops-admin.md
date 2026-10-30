@@ -28,6 +28,7 @@ meelmate.ops.user
 - `POST /api/v1/ops/tenants/` — 14-day trial + owner + default branch + tax profiles. Menu, tables, stock and staff start **empty**; `seed_demo: true` also loads the **Kerala demo pack** (categories, menu + portion prices + images, recipes → stock, tables, stock, demo staff). Opt-in since 2026-10-18 (was always on).
 - `POST /api/v1/ops/tenants/<id>/seed/` — load/refresh demo on an existing shop (idempotent; re-activates cleared pack)
 - `POST /api/v1/ops/tenants/<id>/clear-demo/` — soft-clear demo pack (menu, categories, tables, stock, supplier, demo staff — signed out; owner kept). Recipe links stay on the hidden items, so Load demo brings them back as they were (since 2026-10-29; before, they were deleted).
+- `GET|POST /api/v1/ops/tenants/<id>/demo/` · `POST …/demo/clear/` — **full demo**: Kerala setup for every module plus 90 days of activity on a trial shop, and its clear (§ Full demo, since 2026-10-31). UI: shop page **Load demo** / **Clear demo** (the old `seed/` and `clear-demo/` stay for older web builds)
 - `GET|POST /api/v1/ops/tenants/<id>/clear-data/` · `POST …/clear-data/<clear_id>/restore/` — soft-clear any shop data module by module, and restore it (§ Clear shop data)
 - `GET|POST /api/v1/ops/tenants/<id>/reset/` — trial shop only: delete all test bills, orders and other activity, restart bill numbers at 1, keep menu and settings (§ Reset a shop for go-live, since 2026-10-30)
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
@@ -75,6 +76,37 @@ List row: tenant fields + `owner_username` + `owner_email` + `days_left` + `subd
 `name`, `slug|subdomain|shop_code`, `status`, `owner_username`, `owner_email` (blank clears), `trial_days`.
 Slug rename rewrites staff Django usernames (`{slug}__{login_name}`) and dedicated `shop_<slug>` plan code.
 A status change writes AuditLog `tenant.status.update` (`{ before, after }`, actor = the ops user) on the shop; no row when the status stays the same.
+
+## Full demo
+
+So a client sees every page with real-looking data while we present (asked 2026-10-30). Code: `core/demo_activity.py`, `core/demo_seed.py` (`seed_kerala_cafe(all_modules=True)`), model `core.DemoActivity` (core.0036).
+
+**Load demo** — `POST /ops/tenants/<id>/demo/` `{}` → `{ tenant, seed, demo: Demo | null, skipped: null | "shop_not_trial" | "demo_loaded" | <message>, skipped_message }`
+
+1. Setup, every module whatever its switch: Kerala menu + portion prices + images, recipes → stock, tables T1–T8, stock, supplier, logins `cashier` / `kitchen` / `waiter`. **Module switches are never changed**: an off module's page stays hidden until it is switched on, and then has data.
+2. Activity, **trial shops only** (a live shop's bills are GST records; `skipped: "shop_not_trial"`) and **once** until Clear demo (`skipped: "demo_loaded"`): 90 days back from now, ~20–35 bills a day (weekends busier, breakfast / lunch / tea / dinner peaks).
+   - Bills priced by the same pure `pricing.price_bill` as real ones (GST / bill of supply from the shop's Tax switch), numbered from the shop's own series in time order (gapless), Cash / UPI / Card + a few split, ~4% with a 10% "Regular customer" discount; dine-in (waiter), Counter quick bill and Takeaway with daily tokens (when tokens are on).
+   - Orders with kitchen send / ready times (service speed), ~2.5% with a voided item and a few cancelled orders (voids report, audit log), ~1 full credit note per 2 weeks.
+   - One cash day per day (opened 6:45 with ₹2,000 float, pay-outs like "Milk – Milma", closed 10:35 pm with a small variance) and its Z report built by the real `build_report`; today's till left open.
+   - Stock: opening count, weekly deliveries as received purchase orders + goods received, sales by recipe, waste every ~4 days, two stock counts; two items end below reorder level (low-stock bar). An open and a draft purchase order. Transfers to a second outlet **Kakkanad outlet** (code `kakkanad`, active only when the Branches module is on).
+   - Reservations (past seated / no-show / cancelled, next 7 days booked), clock-ins for cashier (POS) / waiter + kitchen (fingerprint) with work hours and some late days, audit rows for every bill, payment, discount, void, refund, waste and day close.
+   - Live now: 3 tables in use (in kitchen / ready / bill printed), 2 paid takeaways still cooking (kitchen board), 1 unpaid Counter bill.
+   - Written with `bulk_create` in one transaction: ~7 s of work for 90 days (local), well inside the 60 s request limit.
+
+Demo:
+```
+{ id, loaded_at, loaded_by, days,
+  summary: { bills, orders, credit_notes, cash_days, stock_moves, purchase_orders, reservations, clock_ins, audit_rows } }
+```
+
+`GET /ops/tenants/<id>/demo/` → `{ demo: Demo | null, blocked: null | "shop_not_trial" | "demo_loaded" }` — the shop page shows "Demo loaded <date> by <who>: …" under the shop name.
+
+**Clear demo** — `POST /ops/tenants/<id>/demo/clear/` `{}` → `{ tenant, activity: { summary, numbers_rewound, tables_freed }, cleared }`
+
+- Every activity row has an id from `d3e0d3e0-d3e0-0000-…` to `d3e0d3e0-d3e0-ffff-…`; the clear deletes exactly those, in `shop_delete.delete_order()` order, plus the shop's own rows that point at one with PROTECT (a Z report made on the demo's open till, a credit note on a demo bill). Bills, orders and everything else made by hand while presenting stay. The outlet is deleted (or switched off when something real uses it).
+- Bill / credit-note counters go back to where they were when nothing was numbered after the demo (`DemoActivity.sequences`); stock `qty_on_hand` loses the demo's movements; tables with no open ticket left go free.
+- Then the setup is hidden as before (`clear_kerala_cafe`). Audited `tenant.demo.load` / `tenant.demo.clear`.
+- Reset for go-live deletes the demo rows with everything else and the `DemoActivity` row (group "Demo loads"), so Load demo works again after it.
 
 ## Delete a shop
 

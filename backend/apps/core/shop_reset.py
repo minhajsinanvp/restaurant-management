@@ -54,6 +54,9 @@ WIPED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("attendance", "Clock-ins and punches", ("core.StaffShift", "biometric.AttendanceEvent")),
     ("print_jobs", "Print jobs", ("printjobs.PrintJob",)),
     ("sync", "Offline sync records", ("sync.SyncTransaction", "sync.IdempotencyRecord")),
+    # A reset deletes the demo's bills with the rest, so its record goes too (Load demo works
+    # again afterwards) — ops-admin.md § Full demo.
+    ("demo", "Demo loads", ("core.DemoActivity",)),
 )
 
 # The model whose rows a group's count shows (the rest of the group are its lines).

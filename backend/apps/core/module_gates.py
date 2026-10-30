@@ -370,6 +370,8 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-print-agent-token": "ops",
     "ops-seed-shop": "ops",
     "ops-clear-demo": "ops",
+    "ops-demo": "ops",
+    "ops-demo-clear": "ops",
     "ops-clear-data": "ops",
     "ops-clear-data-restore": "ops",
     "ops-shop-reset": "ops",

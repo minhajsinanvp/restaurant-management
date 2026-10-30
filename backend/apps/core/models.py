@@ -544,3 +544,32 @@ class ShopDataClear(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.tenant_id}:{','.join(self.modules)}@{self.created_at:%Y-%m-%d}"
+
+
+class DemoActivity(TenantAwareModel):
+    """One Superadmin Load demo on a trial shop — docs/v2/types/ops-admin.md § Full demo.
+
+    The activity rows themselves carry ids in ``demo_activity.DEMO_ID_MIN``–``DEMO_ID_MAX``;
+    this row keeps what was added (per model) and the bill / credit-note counters the demo
+    moved, so Clear demo can put them back.
+    """
+
+    days = models.PositiveSmallIntegerField(default=0)
+    # "<app_label>.<Model>" → rows added
+    counts = models.JSONField(default=dict)
+    # DocumentSequence moves [{id, from, to}]: rewound on clear when next_value is still "to"
+    sequences = models.JSONField(default=list)
+    loaded_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    cleared_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    clear_counts = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.tenant_id}:demo@{self.created_at:%Y-%m-%d}"

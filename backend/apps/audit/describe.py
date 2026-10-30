@@ -1547,6 +1547,26 @@ def _reset_log_cleared(c: Ctx) -> Out:
     return Out(text=f"cleared {plural(n, 'log row')} left from before the go-live reset")
 
 
+def _demo_bills(p: dict) -> int:
+    summary = p.get("summary") if isinstance(p.get("summary"), dict) else {}
+    n = summary.get("bills")
+    return n if isinstance(n, int) else 0
+
+
+@_reg("tenant.demo.load", SETTINGS, "Demo loaded")
+def _demo_load(c: Ctx) -> Out:
+    days = c.p.get("days")
+    days = days if isinstance(days, int) else 0
+    return Out(text=f"loaded demo data: {plural(_demo_bills(c.p), 'bill')} over {plural(days, 'day')}",
+               note="Made-up data for a client demo")
+
+
+@_reg("tenant.demo.clear", SETTINGS, "Demo cleared")
+def _demo_clear(c: Ctx) -> Out:
+    return Out(text=f"cleared the demo data: {plural(_demo_bills(c.p), 'demo bill')} deleted",
+               note="The shop's own bills were kept")
+
+
 @_reg("tenant.data.clear", SETTINGS, "Data cleared")
 def _data_clear(c: Ctx) -> Out:
     modules = [str(x) for x in (c.p.get("modules") or [])]
