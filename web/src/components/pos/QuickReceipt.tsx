@@ -1,5 +1,7 @@
 "use client";
 
+import type { MouseEvent } from "react";
+
 import { moneyUnits, multiplyMoney } from "@/lib/money";
 import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
 
@@ -8,8 +10,10 @@ import type { QuickCartLine, QuickTotals } from "@/lib/pos/quickBill";
  * name, token / order type / time, rows, subtotal + discount (when there is one), packing, GST, TOTAL. Paper width is the printer's
  * (set by support on the print app), so the preview just fills the panel. Editable rows carry − qty +;
  * a printed bill is dimmed under a PRINTED · NOT PAID stamp (PRINTING… while the print app has it,
- * amber NOT PRINTED when it failed). Edit items: the bill's own rows get
- * − qty + and a bin (`fixedEdit`), new rows follow under "+ New items".
+ * amber NOT PRINTED when it failed). No band above the bill: a printed bill carries its own
+ * **Edit items** button and a tap anywhere on it opens Edit items (`onOpen`); in Edit items the
+ * slip's top line says "Editing" with Cancel (`editHead`), the bill's own rows get − qty + and a
+ * bin (`fixedEdit`), new rows follow under "+ New items".
  */
 export function QuickReceipt({
   shopName,
@@ -31,6 +35,8 @@ export function QuickReceipt({
   busy = false,
   onQty,
   emptyText,
+  onOpen,
+  editHead,
 }: {
   shopName: string;
   subtitle?: string;
@@ -64,12 +70,41 @@ export function QuickReceipt({
   /** Present → rows get − qty + (qty 0 removes the row). */
   onQty?: (key: string, qty: number) => void;
   emptyText?: string;
+  /** A printed bill: its Edit items button and a tap anywhere on it open Edit items. */
+  onOpen?: () => void;
+  /** Edit items: the slip's top line ("Editing" + Cancel / Esc) instead of the shop name. */
+  editHead?: { onCancel: () => void };
 }) {
+  const open = onOpen && !busy ? onOpen : undefined;
   return (
-    <div className={`qr-paper${printed ? " is-printed" : ""}`}>
+    // The tap anywhere is a shortcut for the mouse / touch; keyboard users have the bill's own
+    // Edit items button, so the paper itself needs no key handler or role.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div
+      className={`qr-paper${printed ? " is-printed" : ""}${onOpen ? " is-openable" : ""}`}
+      onClick={open ? (e: MouseEvent) => openFromPaper(e, open) : undefined}
+    >
       <div className="qr-slip">
-        {/* Edit items: the band names the bill, so the rows get the room. */}
-        {fixedEdit ? null : <div className="qr-shop">{shopName}</div>}
+        {editHead ? (
+          <div className="qr-edit-head">
+            <span className="qr-edit-head__title">
+              <PenIcon />
+              Editing
+              <small>menu adds · − takes off</small>
+            </span>
+            <button
+              type="button"
+              className="qr-edit-head__cancel"
+              disabled={busy}
+              onClick={editHead.onCancel}
+              aria-keyshortcuts="Escape"
+            >
+              Cancel <span className="kbd-hint" aria-hidden="true">Esc</span>
+            </button>
+          </div>
+        ) : fixedEdit ? null : (
+          <div className="qr-shop">{shopName}</div>
+        )}
         {subtitle ? <div className="qr-sub">{subtitle}</div> : null}
         <div className="qr-meta">
           {meta.map((m, i) => (
@@ -243,7 +278,54 @@ export function QuickReceipt({
           <small>{stampSub}</small>
         </div>
       ) : null}
+      {onOpen ? <OpenButton busy={busy} onOpen={onOpen} /> : null}
     </div>
+  );
+}
+
+/**
+ * A tap on the printed bill opens Edit items — not one on a control inside it (the bill's own
+ * Edit items button handles itself) and not the end of a text selection.
+ */
+export function openFromPaper(e: MouseEvent, open: () => void) {
+  if ((e.target as HTMLElement).closest("button, a, input, label, select, textarea")) return;
+  if (window.getSelection()?.toString()) return;
+  open();
+}
+
+/** The printed bill's own Edit items button, top right on the slip (keyboard: Tab + Enter). */
+export function OpenButton({ busy, onOpen }: { busy: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="qr-open"
+      disabled={busy}
+      onClick={onOpen}
+      title="Add items, or take some off (or tap the bill)"
+    >
+      <PenIcon />
+      Edit items
+    </button>
+  );
+}
+
+function PenIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
   );
 }
 

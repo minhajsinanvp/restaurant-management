@@ -3,7 +3,8 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { AddItemSheet } from "@/components/pos/AddItemSheet";
+import { AddItemSheet, SINGLE_QTY_KEY } from "@/components/pos/AddItemSheet";
+import { BillEditFields } from "@/components/pos/BillEditFields";
 import { MoreMenu, TileIcon } from "@/components/pos/BillPanelBits";
 import { BillStrip } from "@/components/pos/BillStrip";
 import { OfflineBanner } from "@/components/pos/OfflineBanner";
@@ -18,6 +19,7 @@ import { KotPrintStatus } from "@/components/pos/KotPrintStatus";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
 import { ParcelToggle, type ParcelOutcome } from "@/components/pos/ParcelToggle";
+import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { PricingBox, type PricingType } from "@/components/pos/PricingBox";
 import { PosTopBar } from "@/components/pos/PosTopBar";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
@@ -44,6 +46,7 @@ import {
   type MenuBundle,
   type PosShopPrefs,
 } from "@/lib/pos/menuStore";
+import { EDIT_OFFLINE_MESSAGE, loadEditTarget, useBillEdit } from "@/lib/pos/billEdit";
 import { billPreviewKey, billPreviewRows, fetchBillPreview, type BillPreview } from "@/lib/pos/billPreview";
 import { shortAge } from "@/lib/pos/billStrip";
 import { discardsOnLeave, dropsOnLeave } from "@/lib/pos/leaveBill";
@@ -55,7 +58,21 @@ import {
   LINE_DISCOUNT_OFFLINE_MESSAGE,
 } from "@/lib/pos/lineDiscounts";
 import { withLineKitchenNote } from "@/lib/pos/kitchenNotes";
-import { changeDue, compactPriceText, groupMenuRows, prefersMenuList, searchMenu } from "@/lib/pos/quickBill";
+import {
+  addToCart,
+  cartEntryForItem,
+  cartEntryFromSheet,
+  changeDue,
+  compactPriceText,
+  groupMenuRows,
+  prefersMenuList,
+  QUICK_COUNTER_LABEL,
+  quickAddNeedsSheet,
+  searchMenu,
+  setCartQty,
+  type QuickCartLine,
+  type QuickTaxContext,
+} from "@/lib/pos/quickBill";
 import {
   isParcelOrder,
   PARCEL_NO_BILLING_MESSAGE,
@@ -82,8 +99,10 @@ import {
   TABLE_MOVES_OFFLINE_MESSAGE,
 } from "@/lib/pos/tableMoves";
 import { usePosShopShape } from "@/lib/pos/printGate";
+import { stepKeep, type RemovableLine } from "@/lib/pos/removeItems";
 import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
 import { useUnpaidBills } from "@/lib/pos/unpaidBills";
+import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isManagerRole } from "@/lib/roles";
 import { waiterLabel } from "@/lib/staffRef";
@@ -195,6 +214,17 @@ export default function TicketPage() {
   const [pricesIncludeTax, setPricesIncludeTax] = useState(() => !!menuSnapshot()?.prefs?.prices_include_tax);
   /** Shop name at the top of the slip (`/tenant/settings/` name; else the shop code). */
   const [shopTitle, setShopTitle] = useState<string | null>(() => menuSnapshot()?.prefs?.name || null);
+  /** Shop switches Edit items' estimate and PIN box follow (tax, GST-inclusive, PIN switch). */
+  const [shopPrefs, setShopPrefs] = useState<PosShopPrefs | null>(() => menuSnapshot()?.prefs ?? null);
+  /** Edit items (quick-bill.md § Edit items on a printed bill): the new rows from menu taps. */
+  const [editLines, setEditLines] = useState<QuickCartLine[]>([]);
+  /** The add sheet adds to Edit items instead of the order. */
+  const [pickForEdit, setPickForEdit] = useState(false);
+  /** One key per save attempt; a change after a sent attempt needs a new one (as on Counter). */
+  const editKey = useRef<string | null>(null);
+  const editKeySent = useRef(false);
+  /** The bill saved with Save only: its slip is old, so the stamp says Updated (as on Counter). */
+  const [editUpdated, setEditUpdated] = useState<string | null>(null);
   /** "Cash given…" helper under the bill (display only, as on Counter): the note the guest gave. */
   const [showGiven, setShowGiven] = useState(false);
   const [given, setGiven] = useState("");
@@ -262,6 +292,7 @@ export default function TicketPage() {
         setPackingOn(shopChargesPacking(prefs));
         setPricesIncludeTax(!!prefs.prices_include_tax);
         setShopTitle(prefs.name || null);
+        setShopPrefs(prefs);
       }
       setMenu(bundle.items);
       setCategories(bundle.categories);
@@ -403,6 +434,29 @@ export default function TicketPage() {
   const currency = invoice?.currency_code || menu[0]?.currency_code || "INR";
   const money = useCallback((v: string | number | null | undefined) => formatCurrency(v, currency), [currency]);
 
+  /** Edit items on the open bill, shared with Counter (lib/pos/billEdit.ts). */
+  const posFeatures = usePosFeatures();
+  const editSettings = useMemo(
+    () =>
+      shopPrefs
+        ? {
+            currency_code: shopPrefs.currency_code || currency,
+            tax_regime: shopPrefs.tax_regime as QuickTaxContext["tax_regime"],
+            prices_include_tax: !!shopPrefs.prices_include_tax,
+            packing_charge_enabled: !!shopPrefs.packing_charge_enabled,
+            manager_pin_required: shopPrefs.manager_pin_required,
+          }
+        : null,
+    [shopPrefs, currency],
+  );
+  const edit = useBillEdit({
+    newLines: editLines,
+    settings: editSettings,
+    taxEnabled: posFeatures.features ? posFeatures.has("settings.tax") : undefined,
+    selfApproves: isManagerRole(session.user?.role),
+  });
+  const editing = edit.editing;
+
   // Nets: item discounts and complimentary lines already taken off (line-discounts.md).
   const ticketTotals = useMemo(() => adjustmentTotals(order?.lines ?? []), [order]);
   // Packing preview on a parcel ticket (packing-charge.md); a bill shows its own amount.
@@ -475,6 +529,14 @@ export default function TicketPage() {
     setGiven("");
     setShowGiven(false);
   }, [orderId]);
+
+  // Another ticket opened from the strip: an unsaved edit of this one's bill is dropped.
+  const endEdit = edit.end;
+  useEffect(() => {
+    endEdit();
+    setEditLines([]);
+    setEditUpdated(null);
+  }, [orderId, endEdit]);
 
   // A note is a pop-up: it fades after a few seconds (errors stay until closed).
   useEffect(() => {
@@ -555,6 +617,7 @@ export default function TicketPage() {
   function resetAddSheet() {
     setPickItem(null);
     setPickQtys({});
+    setPickForEdit(false);
   }
 
   function closeAddSheet() {
@@ -568,6 +631,10 @@ export default function TicketPage() {
   }
 
   async function confirmAdd(modifierOptionIds: string[] = [], kitchenNote = "") {
+    if (pickForEdit) {
+      confirmEditSheet(modifierOptionIds, kitchenNote);
+      return;
+    }
     if (!pickItem || !order) return;
     const item = pickItem;
 
@@ -743,7 +810,13 @@ export default function TicketPage() {
       return;
     }
     if (!canAdd || busy || isUnavailable(item)) return;
+    // A printed bill: the dish goes on that bill (Edit items), not on a second bill later.
+    if (editing || billEditable) {
+      addForEdit(item);
+      return;
+    }
     setError(null);
+    setPickForEdit(false);
     setPickItem(item);
     if (item.variants.length > 1) {
       // Each size starts at 0 — set Half=4 without touching Full
@@ -752,6 +825,182 @@ export default function TicketPage() {
       setPickQtys(next);
     } else {
       setPickQtys({ _: 1 });
+    }
+  }
+
+  // ---- Edit items on the open bill (quick-bill.md § Edit items on a printed bill) ----
+
+  /** "Token 5" for a Counter / takeaway ticket, "Table T2" for a table. */
+  function editLabel(o: Order): string {
+    if (!o.table) return o.token_label || (o.token_number ? `Token ${o.token_number}` : seatLabel);
+    return `Table ${seatLabel}`;
+  }
+
+  /** Edit items on the open bill, with the first new rows (a menu tap) when there are some. */
+  async function startTicketEdit(first: QuickCartLine[] = []) {
+    if (!order || !invoice || busy) return;
+    if (!isOnline()) {
+      setError(EDIT_OFFLINE_MESSAGE);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const label = editLabel(order);
+      const target = await loadEditTarget(invoice.id, {
+        orderId: order.id,
+        token: label,
+        title: label,
+        takeaway: parcel,
+        currency,
+      });
+      if (!target) {
+        setError("This bill was already paid or cancelled.");
+        void load();
+        return;
+      }
+      edit.begin(target);
+      setEditLines(first);
+      editKey.current = null;
+      editKeySent.current = false;
+      setExpandedLineId(null);
+      setPanelTool(null);
+      setShowGiven(false);
+      setGiven("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not open the bill — check your connection");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelTicketEdit() {
+    edit.end();
+    setEditLines([]);
+    editKey.current = null;
+    editKeySent.current = false;
+    setError(null);
+  }
+
+  /** Something in the edit changed: a key already sent is spent (Counter's new attempt). */
+  function editTouched() {
+    if (editKeySent.current) {
+      editKey.current = null;
+      editKeySent.current = false;
+    }
+    setError(null);
+  }
+
+  function changeEditLines(next: QuickCartLine[]) {
+    setEditLines(next);
+    editTouched();
+  }
+
+  function setTicketEditRow(key: string, next: (line: RemovableLine, kept: number) => number) {
+    if (busy || !edit.setRow(key, next)) return;
+    editTouched();
+  }
+
+  /** A menu tap while the bill is open: into Edit items with it (sizes / options: the sheet first). */
+  function addForEdit(item: MenuItem) {
+    setError(null);
+    if (quickAddNeedsSheet(item)) {
+      setPickForEdit(true);
+      setPickItem(item);
+      setPickQtys(item.variants.length > 1 ? Object.fromEntries(item.variants.map((v) => [v.id, 0])) : { [SINGLE_QTY_KEY]: 1 });
+      return;
+    }
+    const lines = addToCart(editing ? editLines : [], cartEntryForItem(item));
+    if (editing) changeEditLines(lines);
+    else void startTicketEdit(lines);
+  }
+
+  function confirmEditSheet(optionIds: string[], kitchenNote: string) {
+    const item = pickItem;
+    if (!item) return;
+    const before = editing ? editLines : [];
+    let next = before;
+    if (item.variants.length > 1) {
+      for (const v of item.variants) {
+        const q = pickQtys[v.id] ?? 0;
+        if (q > 0) next = addToCart(next, cartEntryFromSheet(item, v.id, optionIds, kitchenNote), q);
+      }
+      if (next === before) {
+        setError("Set quantity on at least one size");
+        return;
+      }
+    } else {
+      const q = Math.max(1, pickQtys[SINGLE_QTY_KEY] ?? 1);
+      next = addToCart(next, cartEntryFromSheet(item, item.variants[0]?.id ?? null, optionIds, kitchenNote), q);
+    }
+    resetAddSheet();
+    if (editing) changeEditLines(next);
+    else void startTicketEdit(next);
+  }
+
+  /**
+   * Save the edit (`quick-edit`): new rows (an ADD-ON KOT for the kitchen) and rows taken off in
+   * one go, on the same bill; with `printPreBill` the updated bill prints.
+   */
+  async function saveTicketEdit(printPreBill: boolean): Promise<Invoice | null> {
+    if (!editing || busy) return null;
+    if (!editKey.current) editKey.current = newClientUuid();
+    const hadNew = editLines.length > 0;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const out = await edit.save(printPreBill, editKey.current);
+      if (!out.ok) {
+        if (out.sent) editKeySent.current = true;
+        if (out.refused) {
+          editKey.current = null;
+          editKeySent.current = false;
+        }
+        if (out.closed) {
+          setEditLines([]);
+          void load();
+        }
+        if (out.err) markUnavailableFrom(out.err);
+        if (out.error) setError(out.error);
+        return null;
+      }
+      editKey.current = null;
+      editKeySent.current = false;
+      setEditLines([]);
+      const inv = out.saved.invoice;
+      setOrder(out.saved.order);
+      setInvoice(inv);
+      setPayAmount(inv.amount_due ?? inv.total);
+      syncPricingForm(inv);
+      if (hadNew) setKotSends((n) => n + 1);
+      setEditUpdated(printPreBill ? null : inv.id);
+      if (printPreBill && out.saved.preBillJobId) billSlip.watch(out.saved.preBillJobId, inv.id);
+      setNote(printPreBill ? "Bill updated." : "Bill updated — not printed. Tap Reprint for the guest.");
+      return inv;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Cash / UPI / Card while editing: save without a new slip, then take the payment and close. */
+  async function ticketEditAndPay(method: PayMethod) {
+    const inv = await saveTicketEdit(false);
+    if (!inv) return;
+    setNote(null);
+    setBusy(true);
+    setPayMethod(method);
+    try {
+      await settleInvoice(inv, method);
+    } catch (err) {
+      if (isInvoiceLocked(err)) {
+        setError(invoiceLockedMessage(err));
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1234,6 +1483,10 @@ export default function TicketPage() {
    */
   async function payNow(method: PayMethod) {
     if (!order || busy) return;
+    if (editing) {
+      void ticketEditAndPay(method);
+      return;
+    }
     if (!roleCanBill) {
       setError(WAITER_NO_BILL);
       return;
@@ -1269,6 +1522,10 @@ export default function TicketPage() {
    * this shop → the receipt screen prints from the browser.
    */
   async function printNow() {
+    if (editing) {
+      void saveTicketEdit(true);
+      return;
+    }
     if (!order || busy || slipSending) return;
     if (!roleCanBill) {
       setError(WAITER_NO_BILL);
@@ -1289,6 +1546,7 @@ export default function TicketPage() {
         return;
       }
       const sent = await printOnBillPrinter(inv.id);
+      setEditUpdated(null);
       // A pre-bill: the stamp on the bill says PRINTING… → PRINTED / NOT PRINTED (no pop-up).
       if (sent.kind === "pre_bill") billSlip.watch(sent.print_job_id, inv.id);
       else setNote("Bill sent to the printer.");
@@ -1645,6 +1903,20 @@ export default function TicketPage() {
   const amountDue = Number(invoice?.amount_due ?? invoice?.total ?? 0);
   const amountPaid = Number(invoice?.amount_paid ?? 0);
   const canCloseBill = canPay && amountDue <= 0;
+  /**
+   * The open bill can be changed here (quick-bill.md § Edit items on a printed bill): a billing
+   * role, nothing paid on it yet, not complimentary, the order still running. A tap on the bill
+   * or a menu tap opens Edit items; otherwise menu taps join the order as before.
+   */
+  const billEditable =
+    !!order &&
+    !!invoice &&
+    invoiceOpen &&
+    invoice.number !== "OFFLINE" &&
+    roleCanBill &&
+    amountPaid <= 0 &&
+    !invoice.is_no_charge &&
+    isOrderActive(order.status);
   const seatsOnTicket = useMemo(() => {
     const s = new Set<string>();
     for (const l of unbilledLines) {
@@ -1717,26 +1989,43 @@ export default function TicketPage() {
       },
       [POS_KEYS.help]: () => setHelpOpen(true),
       [POS_KEYS.helpAlt]: () => setHelpOpen(true),
-      [POS_KEYS.sendKot]: () => !busy && sendShortcut(),
+      [POS_KEYS.sendKot]: () => !busy && !editing && sendShortcut(),
       [QUICK_KEYS.printBill]: () => !busy && billShortcut(),
       [QUICK_KEYS.cash]: () => !busy && void payNow("cash"),
       [QUICK_KEYS.upi]: () => !busy && void payNow("upi"),
-      [QUICK_KEYS.discount]: () => !busy && void openTool("discount"),
-      [QUICK_KEYS.split]: () => !busy && void openTool("split"),
+      [QUICK_KEYS.discount]: () => !busy && !editing && void openTool("discount"),
+      [QUICK_KEYS.split]: () => !busy && !editing && void openTool("split"),
       // Only then: Esc keeps its usual meaning everywhere else on the ticket.
-      ...(nextOnCounter ? { [QUICK_KEYS.keepUnpaid]: () => !busy && newCounterBill() } : {}),
+      ...(editing
+        ? { [QUICK_KEYS.keepUnpaid]: () => !busy && cancelTicketEdit() }
+        : nextOnCounter
+          ? { [QUICK_KEYS.keepUnpaid]: () => !busy && newCounterBill() }
+          : {}),
     },
     !!order,
   );
 
-  /** What Cash / UPI would take now: the open bill's due, else the preview's total. */
-  const payText = invoiceOpen && invoice ? money(amountDue) : shownPreview ? money(shownPreview.total) : "";
-  const canTapPay = roleCanBill && !closed && ((invoiceOpen && !!invoice) || canBillAll);
+  /** What Cash / UPI would take now: the edited bill, the open bill's due, else the preview's total. */
+  const payText =
+    editing && edit.estimate
+      ? money(edit.estimate.totals.total)
+      : invoiceOpen && invoice
+        ? money(amountDue)
+        : shownPreview
+          ? money(shownPreview.total)
+          : "";
+  /** Edit items: Cash / UPI save the change and take the payment, once there is a change. */
+  const editReady = !!editing && edit.changed && !edit.empty;
+  const canTapPay = editing
+    ? editReady
+    : roleCanBill && !closed && ((invoiceOpen && !!invoice) || canBillAll);
 
   /** One contextual primary action for the phone/portrait dock. */
   const dockAction: { label: string; run: () => void; disabled: boolean } | null = !order
     ? null
-    : canSendKitchen
+    : editing
+      ? { label: payText ? `Cash ${payText}` : "Cash", run: () => void payNow("cash"), disabled: busy || !editReady }
+      : canSendKitchen
       ? { label: sendLabel, run: () => void sendKitchen(), disabled: busy }
       : canCloseBill
         ? { label: "Close bill", run: () => void closeBill(), disabled: busy }
@@ -1758,18 +2047,33 @@ export default function TicketPage() {
         waiterLabel(order.taken_by) || "",
         order.status !== "open" ? ORDER_STATUS_LABEL[order.status] || order.status.replace(/_/g, " ") : "",
         order.number,
+        // The business buyer on the open bill (was in the band above the bill).
+        invoiceOpen && invoice ? invoice.buyer_name || invoice.buyer_gstin || "" : "",
       ]
         .filter(Boolean)
         .join(" · ")
     : "…";
   const taxLabel = pricesIncludeTax ? "GST (included)" : "GST";
+  /** Same words as Counter: a Counter bill (no table, label "Counter") is Eat here. */
+  const orderTypeLabel = parcel
+    ? "Parcel"
+    : isTakeaway && order?.table_label !== QUICK_COUNTER_LABEL
+      ? "Takeaway"
+      : "Eat here";
   /** The order's last bill is paid and closed: the panel shows PAID and Print again. */
   const paidBill = !!invoice && invoice.status === "closed" && closed && !cancelled ? invoice : null;
   const paidMethods = paidBill
     ? Array.from(new Set((paidBill.payments || []).map((p) => p.method.toUpperCase()))).join(" + ")
     : "";
   /** What Cash takes now (the open bill's due, else the preview's total), for "Cash given…". */
-  const cashTotal = invoiceOpen && invoice ? String(invoice.amount_due ?? invoice.total) : shownPreview ? shownPreview.total : "";
+  const cashTotal =
+    editing && edit.estimate
+      ? edit.estimate.totals.total
+      : invoiceOpen && invoice
+        ? String(invoice.amount_due ?? invoice.total)
+        : shownPreview
+          ? shownPreview.total
+          : "";
   /** "Return ₹X" on the paid bill when it was paid in cash and the note was typed. */
   const givenChange =
     paidBill && given && (paidBill.payments || []).some((p) => p.method === "cash")
@@ -1777,17 +2081,17 @@ export default function TicketPage() {
       : null;
   const slipStamp = paidBill
     ? { title: "Paid", sub: paidMethods || money(paidBill.total), tone: "paid" as const }
-    : invoiceOpen && billSlip.slip
-      ? preBillStamp(billSlip.slip)
-      : invoiceOpen && invoice?.pre_bill_printed_at
-        ? preBillStamp({ state: "printed", error: "" })
-        : null;
-  /** The open bill's slip in the band: printing… / printed / not printed — tap Print bill. */
-  const slipTone = slipStamp && slipStamp.tone !== "paid" ? slipStamp.tone : null;
+    : invoiceOpen && invoice && editUpdated === invoice.id
+      ? { title: "Updated", sub: "Not paid", tone: "printed" as const }
+      : invoiceOpen && billSlip.slip
+        ? preBillStamp(billSlip.slip)
+        : invoiceOpen && invoice?.pre_bill_printed_at
+          ? preBillStamp({ state: "printed", error: "" })
+          : null;
   const printLabel = invoice?.pre_bill_printed_at && invoiceOpen ? "Reprint" : "Print bill";
   const slipTotals = invoice ? (
     <>
-      <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} />
+      <BillSummary invoice={invoice} amountPaid={amountPaid} amountDue={amountDue} compact={invoiceOpen} />
       {(invoice.payments || []).length > 0 ? (
         <ul className="lines tb-payments">
           {invoice.payments!.map((p) => (
@@ -2100,7 +2404,11 @@ export default function TicketPage() {
             )}
           </section>
 
-          <section className="panel quick-cart ticket-bill" id="ticket-check" aria-labelledby="ticket-check-title">
+          <section
+            className={`panel quick-cart ticket-bill${editing ? " is-editing" : ""}`}
+            id="ticket-check"
+            aria-labelledby="ticket-check-title"
+          >
             <div className="quick-cart__body">
               <div className="tb-head">
                 <div className="tb-head__id">
@@ -2112,7 +2420,9 @@ export default function TicketPage() {
                       <span className="tb-age">{orderAge}</span>
                     ) : null}
                   </h2>
-                  <p className="tb-head__sub">{headSub}</p>
+                  <p className="tb-head__sub" title={headSub}>
+                    {headSub}
+                  </p>
                 </div>
                 <div className="tb-head__tools">
                   <TokenBadge order={order} />
@@ -2135,74 +2445,72 @@ export default function TicketPage() {
                 </div>
               </div>
 
-              {invoiceOpen && invoice ? (
-                <div
-                  className={`tb-billbar${slipTone === "printed" ? " is-printed" : slipTone === "failed" ? " is-failed" : ""}`}
-                  role="status"
-                >
-                  <span className="qr-wait__dot" aria-hidden="true" />
-                  <span className="tb-billbar__text">
-                    <strong>
-                      {isProvisionalNumber(invoice.number) ? "Bill open" : `Bill ${displayBillNumber(invoice.number)}`}
-                    </strong>
-                    {" · "}
-                    {slipTone === "sending"
-                      ? "printing…"
-                      : slipTone === "failed"
-                        ? `not printed — tap ${printLabel}`
-                        : slipTone === "printed"
-                          ? "printed"
-                          : "not printed"}
-                    {" · "}
-                    {amountPaid > 0 ? `paid ${money(amountPaid)} · due ${money(amountDue)}` : `due ${money(amountDue)}`}
-                    {invoice.buyer_name || invoice.buyer_gstin ? ` · ${invoice.buyer_name || invoice.buyer_gstin}` : ""}
-                  </span>
-                </div>
-              ) : null}
-
-              <TicketReceipt
-                shopName={shopName}
-                meta={[
-                  isTakeaway ? seatLabel : `Table ${seatLabel}`,
-                  parcel ? "Parcel" : isTakeaway ? "Takeaway" : "Eat here",
-                  order?.number || "",
-                ]}
-                lines={order?.lines ?? []}
-                money={money}
-                showStatus={!noKitchen}
-                emptyText={order ? "No items yet — tap a dish to add it." : "Loading…"}
-                expandedId={expandedLineId}
-                onExpand={setExpandedLineId}
-                renderActions={(line) => {
-                  const onBill = lineHasInvoice(line);
-                  const voided = line.status === "void";
-                  const canVoid = !voided && !onBill && !closed;
-                  const canDiscount = canDiscountLine(line);
-                  const canEditNote = kitchenNotes !== null && !closed && line.status === "pending";
-                  if (!canVoid && !canDiscount && !canEditNote) return null;
-                  return (
-                    <TicketLineActions
-                      line={line}
-                      canChangeQty={canVoid && !invoiceOpen}
-                      canVoid={canVoid}
-                      canDiscount={canDiscount}
-                      canEditNote={canEditNote}
-                      busy={busy}
-                      onQty={(next) => void changeLineQty(line.id, next)}
-                      onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
-                      onDiscount={() => openDiscountSheet(line.id)}
-                      onEditNote={() => setNoteLineId(line.id)}
-                    />
-                  );
-                }}
-                selectMode={selectMode}
-                isSelectable={(line) => line.status !== "void" && !lineHasInvoice(line)}
-                selectedIds={selectedIds}
-                onToggle={toggleLine}
-                selectDisabled={busy || invoiceOpen}
-                totals={slipTotals}
-                stamp={slipStamp}
-              />
+              {/* No band above the bill (quick-bill.md § Edit items on a printed bill): a printed bill
+                  opens Edit items itself; in Edit items the bill is Counter's editing slip. */}
+              {editing && edit.estimate ? (
+                <QuickReceipt
+                  shopName={shopName}
+                  meta={[editing.token, orderTypeLabel, order?.number || ""]}
+                  editHead={{ onCancel: cancelTicketEdit }}
+                  fixedLines={editing.lines}
+                  fixedEdit={{
+                    kept: edit.kept,
+                    onStep: (key, dir) => setTicketEditRow(key, (line, kept) => stepKeep(kept, line.qty, dir)),
+                    onAll: (key) => setTicketEditRow(key, (line, kept) => (kept === 0 ? line.qty : 0)),
+                  }}
+                  lines={editLines}
+                  totals={edit.estimate.totals}
+                  totalText={money(edit.estimate.totals.total)}
+                  taxLabel={editing.pricesIncludeTax ? "GST (included)" : "GST"}
+                  showTax={edit.estimate.exact}
+                  money={money}
+                  busy={busy}
+                  onQty={(key, qty) => changeEditLines(setCartQty(editLines, key, qty))}
+                />
+              ) : (
+                <TicketReceipt
+                  shopName={shopName}
+                  meta={[isTakeaway ? seatLabel : `Table ${seatLabel}`, orderTypeLabel, order?.number || ""]}
+                  lines={order?.lines ?? []}
+                  money={money}
+                  showStatus={!noKitchen}
+                  emptyText={order ? "No items yet — tap a dish to add it." : "Loading…"}
+                  expandedId={expandedLineId}
+                  onExpand={setExpandedLineId}
+                  renderActions={(line) => {
+                    const onBill = lineHasInvoice(line);
+                    const voided = line.status === "void";
+                    const canVoid = !voided && !onBill && !closed;
+                    const canDiscount = canDiscountLine(line);
+                    const canEditNote = kitchenNotes !== null && !closed && line.status === "pending";
+                    if (!canVoid && !canDiscount && !canEditNote) return null;
+                    return (
+                      <TicketLineActions
+                        line={line}
+                        canChangeQty={canVoid && !invoiceOpen}
+                        canVoid={canVoid}
+                        canDiscount={canDiscount}
+                        canEditNote={canEditNote}
+                        busy={busy}
+                        onQty={(next) => void changeLineQty(line.id, next)}
+                        onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
+                        onDiscount={() => openDiscountSheet(line.id)}
+                        onEditNote={() => setNoteLineId(line.id)}
+                      />
+                    );
+                  }}
+                  selectMode={selectMode}
+                  isSelectable={(line) => line.status !== "void" && !lineHasInvoice(line)}
+                  selectedIds={selectedIds}
+                  onToggle={toggleLine}
+                  selectDisabled={busy || invoiceOpen}
+                  totals={slipTotals}
+                  stamp={slipStamp}
+                  billOpen={invoiceOpen}
+                  busy={busy}
+                  onOpen={billEditable ? () => void startTicketEdit() : undefined}
+                />
+              )}
               {!online && order?.lines.some((l) => l.status !== "pending" && l.status !== "void" && !lineHasInvoice(l)) ? (
                 <p className="muted tb-hint">
                   Offline: items already sent to the kitchen can&apos;t be reduced or voided until you reconnect.
@@ -2237,7 +2545,7 @@ export default function TicketPage() {
                 </div>
               ) : null}
 
-              {canSendKitchen ? (
+              {canSendKitchen && !editing ? (
                 <button
                   type="button"
                   className="btn tb-send"
@@ -2251,6 +2559,17 @@ export default function TicketPage() {
 
               {showGiven && !paidBill && roleCanBill && cashTotal ? (
                 <CashGiven total={cashTotal} value={given} disabled={busy} money={money} onChange={setGiven} />
+              ) : null}
+
+              {editing ? (
+                <BillEditFields
+                  edit={edit}
+                  busy={busy}
+                  money={(v) => money(v)}
+                  emptyNote="That is every item. To cancel the whole bill: Cancel here, then More → Discard bill and Cancel ticket."
+                  onInput={editTouched}
+                  onPinEnter={() => void saveTicketEdit(true)}
+                />
               ) : null}
 
               {paidBill ? (
@@ -2294,20 +2613,33 @@ export default function TicketPage() {
                 </button>
               ) : (
                 <div className="qr-tiles">
-                  <button
-                    type="button"
-                    className={`qr-tile ${invoice?.pre_bill_printed_at && invoiceOpen ? "qr-tile--reprint" : "qr-tile--print"}`}
-                    disabled={busy || slipSending || !canTapPay}
-                    onClick={() => void printNow()}
-                    aria-keyshortcuts="F4"
-                    title="Print the bill now; take the payment later"
-                  >
-                    <TileIcon name="print" />
-                    <span className="qr-tile__label">
-                      {slipSending ? "Printing…" : printLabel}
-                    </span>
-                    <small>pay later · F4</small>
-                  </button>
+                  {editing ? (
+                    <button
+                      type="button"
+                      className="qr-tile qr-tile--print"
+                      disabled={busy || !editReady}
+                      onClick={() => void saveTicketEdit(true)}
+                      aria-keyshortcuts="F4"
+                      title="Save the changes and print the bill again"
+                    >
+                      <TileIcon name="print" />
+                      <span className="qr-tile__label">Print bill</span>
+                      <small>updated · F4</small>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`qr-tile ${invoice?.pre_bill_printed_at && invoiceOpen ? "qr-tile--reprint" : "qr-tile--print"}`}
+                      disabled={busy || slipSending || !canTapPay}
+                      onClick={() => void printNow()}
+                      aria-keyshortcuts="F4"
+                      title="Print the bill now; take the payment later"
+                    >
+                      <TileIcon name="print" />
+                      <span className="qr-tile__label">{slipSending ? "Printing…" : printLabel}</span>
+                      <small>pay later · F4</small>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="qr-tile qr-tile--cash qr-tile--pay"
@@ -2353,7 +2685,31 @@ export default function TicketPage() {
               ) : null}
 
               <div className="quick-actions quick-actions--qb">
-                {roleCanBill && !paidBill ? (
+                {editing ? (
+                  <>
+                    <button type="button" className="btn btn-ghost" disabled={busy || !editReady} onClick={() => void payNow("card")}>
+                      Card
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-ghost${showGiven ? " is-active" : ""}`}
+                      aria-expanded={showGiven}
+                      disabled={!editReady}
+                      onClick={() => setShowGiven((v) => !v)}
+                    >
+                      Cash given…
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={busy || !editReady}
+                      onClick={() => void saveTicketEdit(false)}
+                      title="Save the changes without printing"
+                    >
+                      Save only
+                    </button>
+                  </>
+                ) : roleCanBill && !paidBill ? (
                   <>
                     <button type="button" className="btn btn-ghost" disabled={busy || !canTapPay} onClick={() => void payNow("card")}>
                       Card
@@ -2401,7 +2757,7 @@ export default function TicketPage() {
                     New bill <span className="kbd-hint" aria-hidden="true">Esc</span>
                   </button>
                 ) : null}
-                <MoreMenu disabled={busy || !order || moreItems.length === 0} items={moreItems} />
+                {editing ? null : <MoreMenu disabled={busy || !order || moreItems.length === 0} items={moreItems} />}
               </div>
             </div>
           </section>

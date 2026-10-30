@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
+import { OpenButton, openFromPaper } from "@/components/pos/QuickReceipt";
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { lineKitchenNote } from "@/lib/pos/kitchenNotes";
 import { lineDiscountLabel, lineDiscountOf, lineGross, lineNet } from "@/lib/pos/lineDiscounts";
@@ -30,7 +31,9 @@ export function lineStatusText(line: Pick<Line, "status" | "void_reason">, showS
  * discount, kitchen status ("New · not sent" in chili) — × qty and amount. A tap on a row opens
  * its controls (`renderActions`: − qty +, note, discount, void) under it; another tap closes
  * them. In select mode (Bill some items) the billable rows get a tick box. `totals` sits under
- * the rows and stays in view while the rows scroll.
+ * the rows and stays in view while the rows scroll. A printed bill (`billOpen`) looks like
+ * Counter's: rows on it drop their kitchen / "On bill" line, and with `onOpen` the bill has its
+ * own Edit items button and a tap on it (or on a row on it) opens Edit items.
  */
 export function TicketReceipt({
   shopName,
@@ -49,6 +52,9 @@ export function TicketReceipt({
   selectDisabled = false,
   totals,
   stamp = null,
+  billOpen = false,
+  onOpen,
+  busy = false,
 }: {
   shopName: string;
   meta: [string, string, string];
@@ -70,9 +76,20 @@ export function TicketReceipt({
   /** Across the slip, like Quick bill's (quick-bill.md § Pre-bill slip): grey PRINTING…, red
    * PRINTED · NOT PAID, amber NOT PRINTED · reason, or green PAID · Cash. */
   stamp?: { title: string; sub: string; tone: "printed" | "sending" | "failed" | "paid" } | null;
+  /** The order has an open bill: its rows are drawn like Counter's printed bill. */
+  billOpen?: boolean;
+  /** The open bill can be edited here: Edit items button + tap on the bill. */
+  onOpen?: () => void;
+  busy?: boolean;
 }) {
+  const openBill = onOpen && !busy ? onOpen : undefined;
   return (
-    <div className={`qr-paper tb-paper${stamp ? " is-printed" : ""}`}>
+    // A tap anywhere is the mouse / touch shortcut; the keyboard has the Edit items button.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div
+      className={`qr-paper tb-paper${stamp ? " is-printed" : ""}${onOpen ? " is-openable" : ""}`}
+      onClick={openBill ? (e: MouseEvent) => openFromPaper(e, openBill) : undefined}
+    >
       <div className="qr-slip">
         <div className="qr-shop">{shopName}</div>
         <div className="qr-meta">
@@ -93,8 +110,10 @@ export function TicketReceipt({
                 const adjusted = !voided && adj.type !== "none";
                 const mods = lineModifierNames(line.modifiers);
                 const note = lineKitchenNote(line);
-                const status = lineStatusText(line, showStatus);
-                const sub = [status, line.seat ? `Seat ${line.seat}` : "", onBill ? "On bill" : ""]
+                // On a printed bill a row is just the item (Counter's look); the rest keep their status.
+                const printedRow = billOpen && onBill && !voided;
+                const status = printedRow ? "" : lineStatusText(line, showStatus);
+                const sub = [status, line.seat ? `Seat ${line.seat}` : "", onBill && !printedRow ? "On bill" : ""]
                   .filter(Boolean)
                   .join(" · ");
                 const open = expandedId === line.id;
@@ -122,7 +141,7 @@ export function TicketReceipt({
                       className="tb-line__main"
                       aria-expanded={open}
                       disabled={voided}
-                      onClick={() => onExpand(open ? null : line.id)}
+                      onClick={() => (printedRow && onOpen ? openBill?.() : onExpand(open ? null : line.id))}
                     >
                       <span className="qr-line__main">
                         <span className="qr-line__name">{line.name_snapshot}</span>
@@ -172,6 +191,7 @@ export function TicketReceipt({
           <small>{stamp.sub}</small>
         </div>
       ) : null}
+      {onOpen ? <OpenButton busy={busy} onOpen={onOpen} /> : null}
     </div>
   );
 }

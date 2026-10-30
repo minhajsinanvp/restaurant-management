@@ -13,17 +13,21 @@ function pct(v: string | null | undefined): string {
 
 /**
  * Bill totals on the POS ticket/pay panel — server values only (billing.md § Tax maths),
- * so the amount collected always equals the printed grand total.
+ * so the amount collected always equals the printed grand total. `compact`: the open bill
+ * drawn like Counter's slip (quick-bill.md § Edit items on a printed bill) — Subtotal only
+ * with something taken off or added, one GST row, Total; Paid / Due once something is paid.
  */
 export function BillSummary({
   invoice,
   amountPaid,
   amountDue,
+  compact = false,
 }: {
   invoice: Invoice;
   /** Ticket-computed values (include optimistic / queued payments). */
   amountPaid: number;
   amountDue: number;
+  compact?: boolean;
 }) {
   const currency = invoice.currency_code || "INR";
   const money = (v: string | number | null | undefined) => formatCurrency(v, currency);
@@ -43,6 +47,84 @@ export function BillSummary({
   const inclusive = invoice.prices_include_tax === true && !isBos;
   const plus = inclusive ? "" : "+";
   const incl = inclusive ? "Incl. " : "";
+
+  if (compact) {
+    const adjusted = itemDiscount > 0 || noCharge > 0 || discount > 0 || service > 0;
+    return (
+      <dl className="qr-totals">
+        {invoice.is_no_charge ? (
+          <div>
+            <dt>Complimentary — no charge</dt>
+            <dd />
+          </div>
+        ) : null}
+        {adjusted ? (
+          <div>
+            <dt>Subtotal</dt>
+            <dd>{money(invoice.subtotal)}</dd>
+          </div>
+        ) : null}
+        {itemDiscount > 0 ? (
+          <div className="qr-totals__discount">
+            <dt>Item discounts</dt>
+            <dd>−{money(itemDiscount)}</dd>
+          </div>
+        ) : null}
+        {noCharge > 0 ? (
+          <div className="qr-totals__discount">
+            <dt>Complimentary</dt>
+            <dd>−{money(noCharge)}</dd>
+          </div>
+        ) : null}
+        {discount > 0 ? (
+          <div className="qr-totals__discount">
+            <dt>Discount{invoice.discount_reason ? ` · ${invoice.discount_reason}` : ""}</dt>
+            <dd>−{money(discount)}</dd>
+          </div>
+        ) : null}
+        {service > 0 ? (
+          <div>
+            <dt>{invoice.service_charge_label || "Service charge"}</dt>
+            <dd>{money(service)}</dd>
+          </div>
+        ) : null}
+        {hasPacking(packing) ? (
+          <div>
+            <dt>Packing</dt>
+            <dd>{money(packing)}</dd>
+          </div>
+        ) : null}
+        {tax > 0 ? (
+          <div>
+            <dt>{inclusive ? "GST (included)" : "GST"}</dt>
+            <dd>{money(tax)}</dd>
+          </div>
+        ) : null}
+        {roundOff !== 0 ? (
+          <div>
+            <dt>Round off</dt>
+            <dd>{money(roundOff)}</dd>
+          </div>
+        ) : null}
+        <div className="qr-totals__grand">
+          <dt>Total</dt>
+          <dd>{money(invoice.total)}</dd>
+        </div>
+        {paid > 0 ? (
+          <>
+            <div>
+              <dt>Paid</dt>
+              <dd>{money(paid)}</dd>
+            </div>
+            <div className="qr-totals__grand">
+              <dt>Due</dt>
+              <dd>{money(due)}</dd>
+            </div>
+          </>
+        ) : null}
+      </dl>
+    );
+  }
 
   return (
     <ul className="lines" style={{ marginTop: "0.45rem" }}>

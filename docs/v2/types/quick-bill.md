@@ -216,9 +216,10 @@ total plus a typed amount → "Return ₹270". The payment is always the bill to
 **Print bill · pay later** (F4): `action: "bill"`. The cart clears and the bill joins
 **Unpaid bills**. The bill is marked `Invoice.pay_later: true` (2026-10-29): the guest walked off
 with it even when the slip never printed (printer offline), so leaving its ticket never discards it
-and **Discard bill** needs the manager PIN, as for a printed bill (§ Leaving an open bill). Online, the panel then shows **that bill as printed**: a "Token N · waiting for
-payment" band, the slip (from the cart as sold) dimmed under a stamp that follows the print app
-(§ Pre-bill slip: **PRINTING…**, then **PRINTED · NOT PAID** or amber **NOT PRINTED**), and
+and **Discard bill** needs the manager PIN, as for a printed bill (§ Leaving an open bill). Online, the panel then shows **that bill as printed**: no band above it (2026-10-30, § Edit items
+on a printed bill), the slip (from the cart as sold) dimmed under a stamp that follows the print app
+(§ Pre-bill slip: **PRINTING…**, then **PRINTED · NOT PAID** or amber **NOT PRINTED**) with its
+own **Edit items** button top right (a tap anywhere on the bill does the same), and
 the tiles become **Reprint** (receipt page) · **Cash** (F8) · **UPI** (F9), with **Card** and
 **Cash given…** below. Cash / UPI / Card there settle this bill (`POST …/settle/`, `expected_due`
 = its total). **New bill · keep unpaid** (Esc), or tapping any menu item, starts the next bill;
@@ -720,9 +721,11 @@ One transaction (any error saves nothing, a 403 included):
 4. Audit: `invoice.add_items` and/or `invoice.remove_items` with their usual payloads (the
    add row's `total_after` is the total before the removals).
 
-**POS** (`/pos/counter`, replaces the two buttons and `RemoveItemsSheet`):
-- **Edit items** on the printed-bill panel and in the Unpaid bills pay sheet → edit mode:
-  an "Editing Token N" band (Cancel / Esc, Fix on ticket), menu taps add new rows.
+**POS** (`/pos/counter`, replaces the two buttons and `RemoveItemsSheet`; the ticket since
+2026-10-30, below):
+- **Edit items** on the printed bill (its own button, or a tap anywhere on the bill) and in the
+  Unpaid bills pay sheet → edit mode: the slip's top line says **Editing** with **Cancel** (Esc);
+  More → Fix on ticket; menu taps add new rows.
 - The slip lists the bill's rows, each with − qty + (0 … what is on the bill) and a bin
   (all of it; ↺ puts it back). A lowered row shows "−1", a removed one is struck through.
   New rows follow under "+ New items" with − qty + as before.
@@ -736,6 +739,44 @@ One transaction (any error saves nothing, a 403 included):
   "Wrong PIN. Try again." and nothing is saved.
 - Online only; 409 `bill_not_open` / `split_bill` / `bill_changed` → edit mode closes and
   Unpaid bills refresh.
+
+### No band, tap the bill, and the ticket too (2026-10-30)
+
+Asked 2026-10-30 (owner, testing Print bill → add / remove): "if I click the print bill screen it
+should also turn to edit", "currently old design is showing in that card", and "instead of Token
+waiting make it short so the bill gets more height". Picked: **tap the bill = edit**, **a menu tap
+on a printed ticket adds to the same bill**, **no band**.
+
+- **No band** above a printed bill or Edit items, on Counter and the ticket: the token, order type
+  and time are on the slip's meta row, the print state on the stamp, so the band only took rows
+  away (at 1366 × 768 it was 83 px of the 609 px panel; about 5 rows showed). The screen-reader
+  heading stays (`sr-only`). The slip's top line in Edit items: **✎ Editing · menu adds · −
+  takes off** + **Cancel** (Esc).
+- **Tap the bill**: a printed bill carries an **Edit items** button (top right, keyboard: Tab +
+  Enter) and a tap anywhere on it opens Edit items (not on a button inside it, not after
+  selecting text). A menu tap on Counter still starts the next guest's bill.
+- **The ticket** (`/pos/ticket/<id>`, table or Counter / takeaway token) gets the same Edit items
+  (shared `lib/pos/billEdit.ts`, `BillEditFields`), through the same `quick-edit` call — it has no
+  Counter-only check — when the order has one open bill, nothing is paid on it, it is not
+  complimentary, the order still runs and the role can bill:
+  - The printed bill looks like Counter's: rows on it drop "In kitchen · On bill"; totals are
+    Subtotal (only with a discount / service / complimentary), Packing, **GST** (one row),
+    Round off, **Total**; Paid / Due only once something is paid (`BillSummary compact`). The
+    "Bill open · printed · due ₹X" band is gone (the customer's name / GSTIN moved to the header
+    line, which is now one line with the full text as a tooltip).
+  - Its **Edit items** button, a tap on the bill or on a row on it, or **a menu tap** (sizes /
+    options: the sheet first) opens Edit items — the dish goes on the same bill, not on a second
+    bill later (before, it joined the order unbilled while Cash still took the old total).
+    Rows not on the bill (e.g. added from the waiter app) keep their own controls.
+  - Edit items there: Counter's editing slip (`QuickReceipt`), reason chips + Manager PIN, tiles
+    **Print bill** (updated · F4) · **Cash** (F8) · **UPI** (F9), then **Card · Cash given… ·
+    Save only**; Send to kitchen, Split pay, Discount and More wait until it is saved or
+    cancelled. New rows go to the kitchen as an ADD-ON KOT (`quick-add`). Esc / Cancel drops the
+    change; opening another ticket from the strip drops it too.
+  - **Save only** on the ticket stamps the bill **UPDATED · NOT PAID** (as on Counter) until it is
+    printed again (the server keeps `pre_bill_printed_at` from the old slip).
+  - A Counter token's ticket now says **EAT HERE** like Counter (it said TAKEAWAY for every order
+    without a table; `table_label` "Counter" = eat here).
 
 ## Open orders screen (2026-10-25)
 
@@ -1002,9 +1043,9 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
 **The panel** (`/pos/ticket/<id>`, right column, the same width as Quick bill's bill):
 - Header: **Table T4** (takeaway: its label) with **LATE · 25M** (or the age), then
   "4 seats · Waiter: Arun · In kitchen · ORD-0091"; Token, Parcel and **Move** on the right.
-- **Bill open** bar, one line, when the order has an open bill: "Bill open · printed · due ₹567"
-  (+ the customer's name / GSTIN when set). **No charge (whole bill)** and **Customer / GST
-  details** live in **More ▾** (2026-10-29: most shops rarely use them; there is no plan module
+- ~~**Bill open** bar~~ (gone 2026-10-30, § Edit items on a printed bill: the stamp and the tiles
+  say it; the customer's name / GSTIN is on the header line). **No charge (whole bill)** and
+  **Customer / GST details** live in **More ▾** (2026-10-29: most shops rarely use them; there is no plan module
   for them, and a GST-registered shop must still be able to give a business customer a GSTIN
   bill, so they stay one tap away rather than switchable off).
 - The slip (Quick bill's look, `TicketReceipt`): shop name, "TABLE T4 · EAT HERE / PARCEL ·
@@ -1014,7 +1055,8 @@ Mine / All) opens from the strip's **All tables** and counts as Billing. Waiters
   void: the ticket's own rules and sheets). Totals before a bill: `GET /orders/<id>/bill-preview/`
   (Subtotal, item discounts, complimentary, service, packing, GST / GST (included), round off,
   Total), asked again when the unbilled lines change; offline / older API → "Items ₹X / Total
-  ₹X + GST". With a bill open: its own summary (CGST / SGST …) and payments. On a desktop the
+  ₹X + GST". With a bill open: its own summary — since 2026-10-30 Counter's short one (GST,
+  Total; § Edit items on a printed bill) — and payments; a paid bill keeps CGST / SGST. On a desktop the
   whole slip scrolls as one, items first.
 - **Send to kitchen · N new** (F2), full width, when new lines wait.
 - **Print bill** (pay later · F4) · **Cash** (F8) · **UPI** (F9), each with the amount (the open
