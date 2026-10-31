@@ -54,4 +54,9 @@ urlpatterns = [
         name="inventory-transfer-detail",
     ),
     path("recipe-components/", views.recipe_components, name="inventory-recipe"),
+    path(
+        "recipes/<uuid:menu_item_id>/",
+        views.recipe_detail,
+        name="inventory-recipe-detail",
+    ),
 ]

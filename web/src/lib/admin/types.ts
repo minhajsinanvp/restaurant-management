@@ -138,6 +138,10 @@ export type RecipeComponent = {
   stock_item: string;
   stock_item_name: string;
   stock_item_sku: string;
+  /** inventory.md § Recipe per dish (2026-10-31); missing on an older API. */
+  stock_item_unit?: string;
+  stock_item_cost_per_unit?: string | null;
+  stock_item_is_active?: boolean;
   qty_per_sale: string;
 };
 

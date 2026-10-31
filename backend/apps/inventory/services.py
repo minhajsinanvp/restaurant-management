@@ -716,6 +716,95 @@ def link_recipe_component(
     return obj
 
 
+def _recipe_line(stock_item: StockItem, qty: Decimal) -> dict:
+    return {"name": stock_item.name, "qty": str(qty), "unit": stock_item.unit}
+
+
+def recipe_lines(tenant: Tenant, menu_item: MenuItem) -> list[dict]:
+    """``[{name, qty, unit}]`` of one dish's recipe, stock name order (audit payloads)."""
+    rows = (
+        RecipeComponent.objects.for_tenant(tenant)
+        .filter(menu_item=menu_item)
+        .select_related("stock_item")
+        .order_by("stock_item__name", "stock_item_id")
+    )
+    return [_recipe_line(c.stock_item, c.qty_per_sale) for c in rows]
+
+
+@transaction.atomic
+def save_recipe(
+    *,
+    tenant: Tenant,
+    menu_item: MenuItem,
+    components: list[tuple[StockItem, Decimal]],
+) -> dict:
+    """
+    Replace one dish's whole recipe (inventory.md § Recipe per dish): a listed stock item is
+    added or gets its new quantity, a linked one left out is unlinked. Returns ``{added,
+    removed, updated, lines}`` for the audit row; added / removed / updated are all empty when
+    nothing changed.
+    """
+    if menu_item.tenant_id != tenant.id:
+        raise ValueError("Tenant mismatch")
+    if not components:
+        raise ValueError("Add at least one ingredient")
+    seen: set = set()
+    for stock_item, _qty in components:
+        if stock_item.tenant_id != tenant.id:
+            raise ValueError("Tenant mismatch")
+        if stock_item.pk in seen:
+            raise ValueError(f"{stock_item.name} is in the recipe twice")
+        seen.add(stock_item.pk)
+
+    # Two saves of one dish run one after the other.
+    MenuItem.objects.select_for_update().filter(pk=menu_item.pk).first()
+    current = {
+        c.stock_item_id: c
+        for c in RecipeComponent.objects.for_tenant(tenant)
+        .filter(menu_item=menu_item)
+        .select_related("stock_item")
+    }
+    added: list[dict] = []
+    updated: list[dict] = []
+    for stock_item, qty in components:
+        old = current.pop(stock_item.pk, None)
+        if old is None:
+            if not stock_item.is_active:
+                raise ValueError(f"{stock_item.name} was removed from stock")
+            RecipeComponent.objects.create(
+                tenant=tenant, menu_item=menu_item, stock_item=stock_item, qty_per_sale=qty
+            )
+            added.append(_recipe_line(stock_item, qty))
+        elif old.qty_per_sale != qty:
+            updated.append({
+                "name": stock_item.name,
+                "before": str(old.qty_per_sale),
+                "after": str(qty),
+                "unit": stock_item.unit,
+            })
+            old.qty_per_sale = qty
+            old.save(update_fields=["qty_per_sale", "updated_at"])
+    removed = [_recipe_line(c.stock_item, c.qty_per_sale) for c in current.values()]
+    if current:
+        RecipeComponent.objects.filter(pk__in=[c.pk for c in current.values()]).delete()
+    return {
+        "added": added,
+        "removed": sorted(removed, key=lambda ln: ln["name"]),
+        "updated": updated,
+        "lines": recipe_lines(tenant, menu_item),
+    }
+
+
+@transaction.atomic
+def delete_recipe(*, tenant: Tenant, menu_item: MenuItem) -> list[dict]:
+    """Unlink every ingredient of one dish; returns the removed ``[{name, qty, unit}]``."""
+    if menu_item.tenant_id != tenant.id:
+        raise ValueError("Tenant mismatch")
+    lines = recipe_lines(tenant, menu_item)
+    RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item).delete()
+    return lines
+
+
 _ONE = Decimal("1")
 _QTY_PLACES = Decimal("0.001")  # StockItem.qty_on_hand / StockMovement.qty_delta scale
 

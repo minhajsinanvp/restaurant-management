@@ -1365,6 +1365,57 @@ def _low_stock(c: Ctx) -> Out:
                details=[d for d in (_detail("Items", ", ".join(names)),) if d])
 
 
+def _recipe_rows(raw) -> list[dict]:
+    return [ln for ln in raw if isinstance(ln, dict)] if isinstance(raw, list) else []
+
+
+def _recipe_line(ln: dict) -> str:
+    """``{name, qty, unit}`` → ``"Rice 0.2 kg"``."""
+    return f"{ln.get('name') or 'an ingredient'} {qty(ln.get('qty'))} {ln.get('unit') or ''}".strip()
+
+
+def _recipe_list(lines: list[dict]) -> str:
+    return ", ".join(_recipe_line(ln) for ln in lines)
+
+
+@_reg("inventory.recipe.save", MENU, "Recipe changed")
+def _recipe_save(c: Ctx) -> Out:
+    p = c.p
+    dish = p.get("name") or "a dish"
+    added, removed = _recipe_rows(p.get("added")), _recipe_rows(p.get("removed"))
+    updated, lines = _recipe_rows(p.get("updated")), _recipe_rows(p.get("lines"))
+    changed = ", ".join(
+        f"{u.get('name') or 'an ingredient'} {qty(u.get('before'))} → {qty(u.get('after'))} {u.get('unit') or ''}".strip()
+        for u in updated
+    )
+    details = [
+        _detail("Added", _recipe_list(added)),
+        _detail("Changed", changed),
+        _detail("Removed", _recipe_list(removed)),
+        _detail("Recipe now", _recipe_list(lines)),
+    ]
+    if added and not removed and not updated and len(added) == len(lines):
+        return Out(text=f"set the recipe of {dish}", note=_recipe_list(lines),
+                   details=[d for d in details[3:] if d])
+    parts = [
+        f"added {_recipe_list(added)}" if added else "",
+        f"changed {changed}" if changed else "",
+        f"removed {', '.join(str(r.get('name') or 'an ingredient') for r in removed)}" if removed else "",
+    ]
+    return Out(text=f"changed the recipe of {dish}", note=_note(*parts),
+               details=[d for d in details if d])
+
+
+@_reg("inventory.recipe.delete", MENU, "Recipe removed")
+def _recipe_delete(c: Ctx) -> Out:
+    lines = _recipe_rows(c.p.get("lines"))
+    return Out(
+        text=f"removed the recipe of {c.p.get('name') or 'a dish'}",
+        note=_recipe_list(lines),
+        details=[d for d in (_detail("Ingredients", _recipe_list(lines)),) if d],
+    )
+
+
 # --- staff -----------------------------------------------------------------------------------
 
 def _staff_name(c: Ctx) -> str:

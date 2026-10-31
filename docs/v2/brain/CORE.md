@@ -67,7 +67,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Suppliers: `GET/POST/PATCH/DELETE /inventory/suppliers/` — vendor master; Admin `/suppliers`; types `suppliers.md`
 - Purchase orders: `GET/POST /inventory/purchase-orders/` + `.../order/` + `.../cancel/`; receive via `purchase_order_id`; Admin `/purchase-orders`; types `purchase-orders.md`
 - `GET /inventory/items/?branch=` — list stock for explicit branch (transfer UI)
-- Admin `/inventory` — create stock, adjust, recipe links, low-stock banner
+- Admin `/inventory` — create stock, adjust, recipes (one row per dish with dish cost + % of price; one form per dish's whole recipe, many ingredient rows, Edit / Delete; `PUT|DELETE /inventory/recipes/<menu_item_id>/`, audited `inventory.recipe.save` / `.delete`, 2026-10-31, `inventory.md` § Recipe per dish), low-stock banner
 - `GET /inventory/low-stock/` · `/low-stock/summary/` · `POST .../notify/` (email stub)
 - Day report: `low_stock_count` / `low_stock_sample` live snapshot
 - Types: `docs/v2/types/low-stock-alerts.md`

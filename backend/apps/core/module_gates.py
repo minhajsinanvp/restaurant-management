@@ -284,6 +284,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "inventory-low-stock-notify": STOCK,
     "inventory-movements": STOCK,
     "inventory-recipe": STOCK,
+    "inventory-recipe-detail": STOCK,
     # inventory.purchasing
     "inventory-suppliers": PURCHASING,
     "inventory-supplier-detail": PURCHASING,

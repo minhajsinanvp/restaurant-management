@@ -8,7 +8,9 @@ import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
+import { RecipesPanel } from "@/components/admin/RecipesPanel";
 import { api, ApiError } from "@/lib/admin/api";
+import { recipeDishCount } from "@/lib/admin/recipes";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -50,16 +52,11 @@ export default function InventoryPage() {
   const [cost, setCost] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [recipeFormOpen, setRecipeFormOpen] = useState(false);
 
   const [adjItem, setAdjItem] = useState("");
   const [adjKind, setAdjKind] = useState<"receive" | "adjust" | "waste">("receive");
   const [adjQty, setAdjQty] = useState("");
   const [adjReason, setAdjReason] = useState("");
-
-  const [recMenu, setRecMenu] = useState("");
-  const [recStock, setRecStock] = useState("");
-  const [recQty, setRecQty] = useState("");
 
   const [histItem, setHistItem] = useState("");
   const [histKind, setHistKind] = useState("");
@@ -83,8 +80,6 @@ export default function InventoryPage() {
       setRecipes(comps);
       setMovements(moves);
       setAdjItem((prev) => prev || stock[0]?.id || "");
-      setRecMenu((prev) => prev || menuItems[0]?.id || "");
-      setRecStock((prev) => prev || stock[0]?.id || "");
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -189,7 +184,6 @@ export default function InventoryPage() {
       await api(`/inventory/items/${item.id}/`, { method: "DELETE" });
       if (editingId === item.id) resetItemForm();
       if (adjItem === item.id) setAdjItem("");
-      if (recStock === item.id) setRecStock("");
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Remove failed");
@@ -251,38 +245,6 @@ export default function InventoryPage() {
     }
   }
 
-  async function linkRecipe(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api("/inventory/recipe-components/", {
-        method: "POST",
-        body: {
-          menu_item_id: recMenu,
-          stock_item_id: recStock,
-          qty_per_sale: recQty,
-        },
-      });
-      setRecQty("");
-      setRecipeFormOpen(false);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Recipe link failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function openAddRecipe() {
-    setRecipeFormOpen(true);
-    setTab("recipes");
-  }
-
-  function closeRecipeForm() {
-    setRecipeFormOpen(false);
-  }
-
   return (
     <>
       {dialog}
@@ -327,7 +289,7 @@ export default function InventoryPage() {
           { id: "stock", label: "Stock", count: items.length },
           { id: "adjust", label: "Adjust" },
           { id: "history", label: "History", count: movements.length },
-          { id: "recipes", label: "Recipes", count: recipes.length },
+          { id: "recipes", label: "Recipes", count: recipeDishCount(recipes) },
         ]}
       />
 
@@ -585,59 +547,14 @@ export default function InventoryPage() {
       ) : null}
 
       {tab === "recipes" ? (
-        <div className="admin-tab-panel">
-          <section className="panel">
-              <div className="admin-panel-head">
-                <h2>Recipes</h2>
-                {recipes.length > 0 ? (
-                  <AdminAction
-                    type="button"
-                    className="btn btn-primary"
-                    icon="plus"
-                    label="Add recipe"
-                    showLabel
-                    disabled={busy}
-                    onClick={openAddRecipe}
-                  />
-                ) : null}
-              </div>
-              {!loaded ? (
-                <AdminListSkeleton />
-              ) : recipes.length === 0 ? (
-                <AdminEmptyState
-                  icon="link"
-                  title="No recipe links"
-                  description="Link menu dishes to stock so sales deduct inventory."
-                  actionLabel="Add recipe"
-                  onAction={openAddRecipe}
-                />
-              ) : (
-              <div className="admin-table-region">
-                <span className="admin-table-hint" aria-hidden="true">Scroll horizontally to see all columns</span>
-                <div className="admin-table-scroll" role="region" aria-label="Recipes" tabIndex={0}>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Menu</th>
-                        <th>Stock</th>
-                        <th>Per sale</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recipes.map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.menu_item_name}</td>
-                          <td>{r.stock_item_name}</td>
-                          <td>{r.qty_per_sale}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              )}
-            </section>
-        </div>
+        <RecipesPanel
+          loaded={loaded}
+          menu={menu}
+          stock={items}
+          components={recipes}
+          onChanged={load}
+          confirm={confirm}
+        />
       ) : null}
 
       <AdminDrawer
@@ -721,71 +638,6 @@ export default function InventoryPage() {
         </form>
       </AdminDrawer>
 
-      <AdminDrawer open={recipeFormOpen} title="Link recipe" onClose={closeRecipeForm}>
-        <p className="muted">Stock used when one menu item sells.</p>
-        <form onSubmit={linkRecipe}>
-          <div className="field">
-            <label htmlFor="rmenu">Menu item</label>
-            <select
-              id="rmenu"
-              value={recMenu}
-              onChange={(e) => setRecMenu(e.target.value)}
-              required
-            >
-              {menu.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="rstock">Stock item</label>
-            <select
-              id="rstock"
-              value={recStock}
-              onChange={(e) => setRecStock(e.target.value)}
-              required
-            >
-              {items.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.unit})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="rqty">Qty per sale</label>
-            <input
-              id="rqty"
-              value={recQty}
-              onChange={(e) => setRecQty(e.target.value)}
-              placeholder="0.250"
-              inputMode="decimal"
-              required
-            />
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <AdminAction
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy || !recMenu || !recStock}
-              icon="link"
-              label="Add recipe"
-              showLabel
-            />
-            <AdminAction
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy}
-              onClick={closeRecipeForm}
-              icon="close"
-              label="Cancel"
-              showLabel
-            />
-          </div>
-        </form>
-      </AdminDrawer>
     </>
   );
 }
