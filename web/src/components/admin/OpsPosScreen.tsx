@@ -6,29 +6,59 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { api, ApiError } from "@/lib/admin/api";
 import { opsApi } from "@/lib/admin/opsShops";
 
-type PosScreenState = { pos_top_sellers: boolean };
+type PosScreenState = { pos_top_sellers: boolean; staff_app_attendance: boolean };
+type SwitchKey = keyof PosScreenState;
 
-const CHOICES = [
+type Choice = { value: boolean; label: string; help: string };
+
+const SWITCHES: { key: SwitchKey; legend: string; choices: readonly Choice[]; on: string; off: string }[] = [
   {
-    value: true,
-    label: "Show Top sellers",
-    help: "A ★ Top sellers button with the 24 most-sold items of the last 30 days. Counter and the table / token ticket open on it once at least 4 items have sold.",
+    key: "pos_top_sellers",
+    legend: "Top sellers on POS",
+    choices: [
+      {
+        value: true,
+        label: "Show Top sellers",
+        help: "A ★ Top sellers button with the 24 most-sold items of the last 30 days. Counter and the table / token ticket open on it once at least 4 items have sold.",
+      },
+      {
+        value: false,
+        label: "Hide Top sellers",
+        help: "No ★ Top sellers button. Counter and the ticket always open on All, the full menu.",
+      },
+    ],
+    on: "The ★ Top sellers button comes back when the shop next opens the POS.",
+    off: "The ★ Top sellers button goes away when the shop next opens the POS.",
   },
   {
-    value: false,
-    label: "Hide Top sellers",
-    help: "No ★ Top sellers button. Counter and the ticket always open on All, the full menu.",
+    key: "staff_app_attendance",
+    legend: "Attendance in the staff phone app",
+    choices: [
+      {
+        value: true,
+        label: "Show attendance",
+        help: "Account → Attendance in the phone app: today’s check in, last check out, hours and break, the last 7 days, and requests to add a missed shift or remove a wrong one (the owner approves in Admin). Needs Shifts or the attendance machine.",
+      },
+      {
+        value: false,
+        label: "Hide attendance",
+        help: "Staff don’t see attendance in the phone app and can’t send requests. Admin → Attendance works as before.",
+      },
+    ],
+    on: "Staff see Attendance in the phone app’s Account screen after their next refresh.",
+    off: "Attendance leaves the phone app’s Account screen after the next refresh.",
   },
-] as const;
+];
 
 /**
- * Superadmin → shop → **POS screen** (quick-bill.md § Short codes and top sellers, 2026-10-30):
- * the ★ Top sellers chip on or off for the whole shop. The shop owner doesn't see it. Loads and
- * saves `pos_top_sellers` on `/ops/tenants/<id>/pos-screen/`.
+ * Superadmin → shop → **POS screen**: the ★ Top sellers chip on or off for the whole shop
+ * (quick-bill.md § Short codes and top sellers, 2026-10-30) and attendance in the staff phone app
+ * (staff-shifts.md § Shop switch, 2026-10-31). The shop owner doesn't see it. Loads and saves both
+ * on `/ops/tenants/<id>/pos-screen/`.
  */
 export function OpsPosScreen({ shopId }: { shopId: string }) {
   const [saved, setSaved] = useState<PosScreenState | null>(null);
-  const [draft, setDraft] = useState<boolean | null>(null);
+  const [draft, setDraft] = useState<PosScreenState | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -39,8 +69,10 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
     api<PosScreenState>(url, opsApi)
       .then((data) => {
         if (cancelled) return;
-        setSaved(data);
-        setDraft(data.pos_top_sellers);
+        // An older server sends only pos_top_sellers: attendance reads as off.
+        const state = { pos_top_sellers: data.pos_top_sellers, staff_app_attendance: !!data.staff_app_attendance };
+        setSaved(state);
+        setDraft(state);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Could not load the POS screen settings");
@@ -50,32 +82,25 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
     };
   }, [url]);
 
+  const changed = draft && saved ? SWITCHES.filter((s) => draft[s.key] !== saved[s.key]) : [];
+
   async function save() {
-    if (draft === null) return;
+    if (!draft || changed.length === 0) return;
     setSaving(true);
     setError(null);
     setNote(null);
     try {
-      const data = await api<PosScreenState>(url, {
-        method: "PATCH",
-        ...opsApi,
-        body: { pos_top_sellers: draft },
-      });
+      const body = Object.fromEntries(changed.map((s) => [s.key, draft[s.key]]));
+      const data = await api<PosScreenState>(url, { method: "PATCH", ...opsApi, body });
       setSaved(data);
-      setDraft(data.pos_top_sellers);
-      setNote(
-        data.pos_top_sellers
-          ? "Saved. The ★ Top sellers button comes back when the shop next opens the POS."
-          : "Saved. The ★ Top sellers button goes away when the shop next opens the POS.",
-      );
+      setDraft(data);
+      setNote(`Saved. ${changed.map((s) => (data[s.key] ? s.on : s.off)).join(" ")}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save the POS screen settings");
     } finally {
       setSaving(false);
     }
   }
-
-  const dirty = draft !== null && saved !== null && draft !== saved.pos_top_sellers;
 
   return (
     <section className="panel" aria-labelledby="ops-pos-screen-head">
@@ -87,43 +112,49 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
           icon="save"
           label={saving ? "Saving…" : "Save POS screen"}
           showLabel
-          disabled={saving || !dirty}
+          disabled={saving || changed.length === 0}
           onClick={() => void save()}
         />
-        <p className="muted">What the shop’s billing screen shows. The shop owner doesn’t see this.</p>
+        <p className="muted">What the shop’s billing screen and staff phone app show. The shop owner doesn’t see this.</p>
       </div>
       {error ? <div className="error">{error}</div> : null}
       {draft === null ? (
         error ? null : <p className="muted">Loading…</p>
       ) : (
-        <fieldset disabled={saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <legend className="muted" style={{ padding: 0, marginBottom: "0.5rem" }}>
-            Top sellers on POS
-          </legend>
-          <ul className="lines">
-            {CHOICES.map((c) => (
-              <li key={String(c.value)}>
-                <label
-                  style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start", flex: "1 1 auto", cursor: "pointer" }}
-                >
-                  <input
-                    type="radio"
-                    name={`ops-pos-top-sellers-${shopId}`}
-                    checked={draft === c.value}
-                    onChange={() => setDraft(c.value)}
-                    style={{ marginTop: "0.2rem" }}
-                  />
-                  <span style={{ display: "flex", flexDirection: "column" }}>
-                    <strong>{c.label}</strong>
-                    <span className="muted" style={{ fontSize: "0.85rem" }}>
-                      {c.help}
+        SWITCHES.map((sw, i) => (
+          <fieldset
+            key={sw.key}
+            disabled={saving}
+            style={{ border: 0, padding: 0, margin: i ? "1.25rem 0 0" : 0, minWidth: 0 }}
+          >
+            <legend className="muted" style={{ padding: 0, marginBottom: "0.5rem" }}>
+              {sw.legend}
+            </legend>
+            <ul className="lines">
+              {sw.choices.map((c) => (
+                <li key={String(c.value)}>
+                  <label
+                    style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start", flex: "1 1 auto", cursor: "pointer" }}
+                  >
+                    <input
+                      type="radio"
+                      name={`ops-${sw.key}-${shopId}`}
+                      checked={draft[sw.key] === c.value}
+                      onChange={() => setDraft({ ...draft, [sw.key]: c.value })}
+                      style={{ marginTop: "0.2rem" }}
+                    />
+                    <span style={{ display: "flex", flexDirection: "column" }}>
+                      <strong>{c.label}</strong>
+                      <span className="muted" style={{ fontSize: "0.85rem" }}>
+                        {c.help}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </fieldset>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ))
       )}
       {note ? (
         <p className="muted" role="status" style={{ marginTop: "0.75rem" }}>

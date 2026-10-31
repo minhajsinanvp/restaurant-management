@@ -131,9 +131,13 @@ class StaffShiftAdmin(admin.ModelAdmin):
         "clocked_in_at",
         "clocked_out_at",
         "source",
+        "removed_at",
     )
     list_filter = ("source",)
     search_fields = ("user__email", "note")
+
+    def get_queryset(self, request):  # removed (hidden) shifts too
+        return StaffShift.all_objects.select_related("user", "tenant")
 
 
 @admin.register(ShopEnquiry)

@@ -17,7 +17,8 @@ import { tenantTimeZone } from "@/lib/tenantLocale";
 // Types
 // ---------------------------------------------------------------------------
 
-export type ShiftSourceKind = "manual" | "biometric";
+/** manual = POS clock in; admin = added in Admin; request = a staff request approved here. */
+export type ShiftSourceKind = "manual" | "biometric" | "admin" | "request";
 
 export type AttendanceStatus =
   | "present"
@@ -35,6 +36,20 @@ export type DayPunch = {
   source: ShiftSourceKind;
   /** An out after midnight of that date (night shift). */
   next_day: boolean;
+};
+
+/** One shift of the day, for Edit / Remove (staff-shifts.md § Report additions). */
+export type DayEntry = {
+  id: string;
+  /** Shop-local "HH:MM". */
+  in: string;
+  /** null while open or when auto-closed (missed clock-out). */
+  out: string | null;
+  out_next_day: boolean;
+  source: ShiftSourceKind;
+  open: boolean;
+  missed_out: boolean;
+  edited: boolean;
 };
 
 export type AttendanceDay = {
@@ -55,6 +70,8 @@ export type AttendanceDay = {
   missed_out: boolean;
   sources: ShiftSourceKind[];
   punches: DayPunch[];
+  /** The day's shifts in clock-in order ([] from an older server). */
+  entries: DayEntry[];
   late_minutes: number | null;
   early_minutes: number | null;
 };
@@ -223,6 +240,9 @@ export function normalizeDay(raw: RawDay | undefined, date: string, today: strin
   const punches = Array.isArray(r.punches)
     ? r.punches.filter((p): p is DayPunch => !!p && typeof p.time === "string")
     : [];
+  const entries = Array.isArray(r.entries)
+    ? r.entries.filter((e): e is DayEntry => !!e && typeof e.id === "string" && typeof e.in === "string")
+    : [];
   return {
     date,
     status: r.status ?? deriveStatus(r, date, today),
@@ -236,6 +256,7 @@ export function normalizeDay(raw: RawDay | undefined, date: string, today: strin
     missed_out: !!r.missed_out,
     sources: Array.isArray(r.sources) ? r.sources : [],
     punches,
+    entries,
     late_minutes: numOrNull(r.late_minutes),
     early_minutes: numOrNull(r.early_minutes),
   };
@@ -396,8 +417,15 @@ export function dayChips(day: Pick<AttendanceDay, "status" | "late_minutes" | "e
   return chips;
 }
 
+const SOURCE_LABELS: Record<ShiftSourceKind, string> = {
+  manual: "POS",
+  biometric: "Fingerprint",
+  admin: "Added by admin",
+  request: "Request",
+};
+
 export function sourceLabel(source: ShiftSourceKind): string {
-  return source === "biometric" ? "Fingerprint" : "POS";
+  return SOURCE_LABELS[source] ?? "POS";
 }
 
 /** "9:02 AM in · Fingerprint", "1:10 AM out · POS (next day)". */

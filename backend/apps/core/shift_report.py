@@ -21,7 +21,12 @@ from apps.core.shift_services import AUTO_CLOSE_NOTE, _tenant_tz
 
 MAX_REPORT_DAYS = 31
 EXPORTS = ("daily", "summary")
-SOURCE_ORDER = (StaffShift.Source.MANUAL, StaffShift.Source.BIOMETRIC)
+SOURCE_ORDER = (
+    StaffShift.Source.MANUAL,
+    StaffShift.Source.BIOMETRIC,
+    StaffShift.Source.ADMIN,
+    StaffShift.Source.REQUEST,
+)
 _CSV_INJECTION_LEAD = ("=", "+", "-", "@", "\t", "\r")
 
 # Day status values; a day with shifts is still_in > half_day > present, a day without one is
@@ -37,7 +42,12 @@ STATUS_LABELS = {
     "not_joined": "Not joined",
 }
 CSV_SKIP_STATUSES = ("upcoming", "not_joined")
-SOURCE_LABELS = {StaffShift.Source.MANUAL: "POS", StaffShift.Source.BIOMETRIC: "Fingerprint"}
+SOURCE_LABELS = {
+    StaffShift.Source.MANUAL: "POS",
+    StaffShift.Source.BIOMETRIC: "Fingerprint",
+    StaffShift.Source.ADMIN: "Admin",
+    StaffShift.Source.REQUEST: "Request",
+}
 
 DAILY_HEADER = [
     "Date", "Staff", "Role", "Device ID", "Status", "Shift", "First in", "Last out", "Working hours",
@@ -174,6 +184,7 @@ def _empty_day(day: date, status: str) -> dict:
         "missed_out": False,
         "sources": [],
         "punches": [],
+        "entries": [],
         "late_minutes": None,
         "early_minutes": None,
     }
@@ -227,6 +238,22 @@ def build_day(
                                                "source": s.source, "next_day": out_local.date() > day}))
     punches.sort(key=lambda item: item[0])
 
+    # One row per shift for Admin Edit / Remove and the app's "remove" pick (staff-shifts.md
+    # § Report additions); out is null while open or when auto-closed.
+    entries = []
+    for s in shifts:
+        real_out = s.clocked_out_at.astimezone(tz) if _has_real_out(s) else None
+        entries.append({
+            "id": str(s.id),
+            "in": _hhmm(s.clocked_in_at, tz),
+            "out": real_out.strftime("%H:%M") if real_out else None,
+            "out_next_day": bool(real_out and real_out.date() > day),
+            "source": s.source,
+            "open": s.clocked_out_at is None,
+            "missed_out": is_auto_closed(s),
+            "edited": getattr(s, "edited_at", None) is not None,
+        })
+
     late = early = None
     start_t, end_t = hours
     if start_t is not None and end_t is not None:
@@ -262,6 +289,7 @@ def build_day(
         "missed_out": bool(missed),
         "sources": [s for s in SOURCE_ORDER if s in sources],
         "punches": [p for _, p in punches],
+        "entries": entries,
         "late_minutes": late,
         "early_minutes": early,
         # counters used by the row totals (removed before returning)
@@ -298,7 +326,7 @@ def build_report(
         qs = qs.filter(user=user)
     shifts = list(
         qs.order_by("clocked_in_at", "created_at").only(
-            "id", "user_id", "clocked_in_at", "clocked_out_at", "source", "note"
+            "id", "user_id", "clocked_in_at", "clocked_out_at", "source", "note", "edited_at"
         )
     )
     by_day: dict[tuple, list[StaffShift]] = {}
@@ -429,6 +457,12 @@ def _day_notes(day: dict) -> str:
         notes.append("Fingerprint")
     if StaffShift.Source.MANUAL in day["sources"]:
         notes.append("POS")
+    if StaffShift.Source.ADMIN in day["sources"]:
+        notes.append("Added by admin")
+    if StaffShift.Source.REQUEST in day["sources"]:
+        notes.append("Request")
+    if any(e["edited"] for e in day.get("entries", [])):
+        notes.append("Edited")
     return "; ".join(notes)
 
 

@@ -89,8 +89,14 @@ def list_shifts(
     open_only: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
+    removed: bool = False,
 ) -> QuerySet[StaffShift]:
-    qs = StaffShift.objects.for_tenant(tenant).select_related("user")
+    """``removed`` = only shifts that were removed (hidden), else only the ones that count."""
+    if removed:
+        qs = StaffShift.all_objects.for_tenant(tenant).filter(removed_at__isnull=False)
+        qs = qs.select_related("user", "removed_by")
+    else:
+        qs = StaffShift.objects.for_tenant(tenant).select_related("user")
     if user is not None:
         qs = qs.filter(user=user)
     if open_only:

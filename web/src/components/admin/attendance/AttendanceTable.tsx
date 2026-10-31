@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import { api } from "@/lib/admin/api";
+import { entryLine } from "@/lib/attendanceFix";
 import {
   dayChips,
   durationCell,
@@ -12,6 +13,7 @@ import {
   punchLine,
   runningWorkedSeconds,
   type AttendanceDay,
+  type DayEntry,
   type StaffOption,
 } from "@/lib/attendanceReport";
 
@@ -90,9 +92,18 @@ export function AttendanceTable({
   );
 }
 
+/** Owner / manager fixes on a day row (staff-shifts.md § Owner / manager). */
+export type DayRowFixes = {
+  onAdd: () => void;
+  onEdit: (entry: DayEntry) => void;
+  onRemove: (entry: DayEntry) => void;
+  disabled?: boolean;
+};
+
 /**
  * One day of one person: the row, and (when expanded) every punch under it. The first cell is
- * the person (day table) or the date (a person's days); it holds the expand button.
+ * the person (day table) or the date (a person's days); it holds the expand button. With
+ * `fixes` every row opens (an absent day too) to its shifts with Edit / Remove and Add shift.
  */
 export function AttendanceDayRow({
   rowId,
@@ -103,6 +114,7 @@ export function AttendanceDayRow({
   nowHHMM,
   expanded,
   onToggle,
+  fixes,
 }: {
   rowId: string;
   label: string;
@@ -112,9 +124,11 @@ export function AttendanceDayRow({
   nowHHMM: string;
   expanded: boolean;
   onToggle: () => void;
+  fixes?: DayRowFixes;
 }) {
   const detailId = `${rowId}-punches`;
   const hasPunches = day.punches.length > 0;
+  const opens = hasPunches || !!fixes;
   const running = runningWorkedSeconds(day, today, nowHHMM);
   const quiet = isQuietStatus(day.status);
   const cols = 7;
@@ -122,13 +136,13 @@ export function AttendanceDayRow({
     <Fragment>
       <tr className={quiet ? "is-quiet" : day.status === "absent" ? "is-absent" : undefined} data-status={day.status}>
         <th scope="row">
-          {hasPunches ? (
+          {opens ? (
             <button
               type="button"
               className="att-expander"
               aria-expanded={expanded}
               aria-controls={detailId}
-              aria-label={`${label}: ${expanded ? "hide" : "show"} punches`}
+              aria-label={`${label}: ${expanded ? "hide" : "show"} ${fixes ? "shifts" : "punches"}`}
               onClick={onToggle}
             >
               <span className="att-chevron" aria-hidden="true">
@@ -159,20 +173,71 @@ export function AttendanceDayRow({
           <StatusChips day={day} />
         </td>
       </tr>
-      {hasPunches && expanded ? (
+      {opens && expanded ? (
         <tr className="att-detail" id={detailId}>
           <td colSpan={cols}>
-            <ul className="att-punch-line" aria-label={`Punches: ${label}`}>
-              {day.punches.map((p, i) => (
-                <li key={`${p.time}-${p.kind}-${i}`} data-kind={p.kind}>
-                  {punchLine(p)}
-                </li>
-              ))}
-            </ul>
+            {hasPunches ? (
+              <ul className="att-punch-line" aria-label={`Punches: ${label}`}>
+                {day.punches.map((p, i) => (
+                  <li key={`${p.time}-${p.kind}-${i}`} data-kind={p.kind}>
+                    {punchLine(p)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {fixes ? <DayFixes label={label} entries={day.entries} fixes={fixes} /> : null}
           </td>
         </tr>
       ) : null}
     </Fragment>
+  );
+}
+
+/** The day's shifts, each with Edit / Remove, and Add shift (owner / manager). */
+function DayFixes({ label, entries, fixes }: { label: string; entries: DayEntry[]; fixes: DayRowFixes }) {
+  return (
+    <div className="att-fixes">
+      {entries.length > 0 ? (
+        <ul className="att-fix-list" aria-label={`Shifts: ${label}`}>
+          {entries.map((e) => (
+            <li key={e.id}>
+              <span>{entryLine(e)}</span>
+              <span className="att-fix-buttons">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={fixes.disabled}
+                  onClick={() => fixes.onEdit(e)}
+                  aria-label={`Change times: ${label} ${entryLine(e)}`}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm att-danger-text"
+                  disabled={fixes.disabled}
+                  onClick={() => fixes.onRemove(e)}
+                  aria-label={`Remove shift: ${label} ${entryLine(e)}`}
+                >
+                  Remove
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="att-hint">No shifts this day.</p>
+      )}
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        disabled={fixes.disabled}
+        onClick={fixes.onAdd}
+        aria-label={`Add a shift for ${label}`}
+      >
+        + Add shift
+      </button>
+    </div>
   );
 }
 

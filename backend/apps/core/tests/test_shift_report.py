@@ -173,6 +173,11 @@ class ShiftReportTests(TestCase):
 
     def test_days_of_one_person(self):
         anu = self.rows(self.get())["anu"]["days"]
+        entries = anu["2026-10-01"].pop("entries")  # one row per shift (staff-shifts.md § Report additions)
+        self.assertEqual(
+            [(e["in"], e["out"], e["source"], e["open"], e["missed_out"], e["edited"]) for e in entries],
+            [("09:05", "13:00", "manual", False, False, False), ("14:00", "18:30", "biometric", False, False, False)],
+        )
         self.assertEqual(
             anu["2026-10-01"],
             {

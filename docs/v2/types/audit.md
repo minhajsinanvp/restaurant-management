@@ -41,6 +41,7 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `manager_approval.issued` / `manager_pin.set` | auth views | approved_action, requested_by |
 | `cashdesk.*` | cashdesk | see day-close.md |
 | `biometric.device_add` / `.device_update` / `.device_remove` / `.device_command` / `.settings_update` / `.staff_device_id` / `.staff_consent` / `.staff_hours` | biometric/views.py (biometric.md § Shop API, § Staff consent, § Work hours) | serial_number, label; before/after; kind + queued; device_user_id before/after; consent `given` / `withdrawn`; work_start / work_end before/after |
+| `staff.shift_add` / `.shift_edit` / `.shift_remove` / `.shift_restore` / `staff.attendance_request` / `_cancel` / `_approve` / `_reject` | core/attendance_fix.py (staff-shifts.md § Staff app attendance, requests and admin fixes, 2026-10-31) | object = the person (`user`); shift_id or request_id, date / in / out (shop-local), reason; edit: before / after, source; replaced (missed clock-outs hidden by the fix); approve / reject: note |
 | `ops.biometric.device_claim` / `.device_release` / `.device_update` / `.device_delete` / `.device_command` / `.profile_create` / `.profile_update` / `.profile_delete` | biometric/ops_views.py (superadmin, biometric.md § Ops) | tenant = the device's shop (claim: new, release: old; none for profiles / deleted pending devices); serial_number; changed + before/after; profile code / settings |
 
 ## Viewer

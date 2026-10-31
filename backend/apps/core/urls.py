@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.catalog import ops_cook_times
 from apps.core import (
+    attendance_views,
     auth_views,
     branch_views,
     enquiry_views,
@@ -230,4 +231,25 @@ urlpatterns = [
     path("shifts/clock-in/", shift_views.shift_clock_in, name="shifts-clock-in"),
     path("shifts/clock-out/", shift_views.shift_clock_out, name="shifts-clock-out"),
     path("shifts/report/", shift_views.AttendanceReportView.as_view(), name="shifts-report"),
+    # Staff app attendance, requests and admin fixes (staff-shifts.md, 2026-10-31)
+    path("shifts/my-days/", attendance_views.my_days, name="shifts-my-days"),
+    path("shifts/requests/", attendance_views.requests_view, name="shifts-requests"),
+    path(
+        "shifts/requests/<uuid:request_id>/cancel/",
+        attendance_views.request_cancel,
+        name="shifts-request-cancel",
+    ),
+    path(
+        "shifts/requests/<uuid:request_id>/approve/",
+        attendance_views.request_approve,
+        name="shifts-request-approve",
+    ),
+    path(
+        "shifts/requests/<uuid:request_id>/reject/",
+        attendance_views.request_reject,
+        name="shifts-request-reject",
+    ),
+    path("shifts/<uuid:shift_id>/", attendance_views.shift_detail, name="shifts-detail"),
+    path("shifts/<uuid:shift_id>/remove/", attendance_views.shift_remove, name="shifts-remove"),
+    path("shifts/<uuid:shift_id>/restore/", attendance_views.shift_restore, name="shifts-restore"),
 ]

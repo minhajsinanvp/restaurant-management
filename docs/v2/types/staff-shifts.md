@@ -203,9 +203,132 @@ AttendanceDay {
 - `summary` — `Staff, Role, Device ID, Shift, Days present, Half days, Absent, Late days,
   Early days, Working hours, Break hours, Open shifts, Missed clock-outs`, then `Total`.
 
+## Staff app attendance, requests and admin fixes — added 2026-10-31
+
+Asked 2026-10-31: waiters kept tapping the phone app's Floor "Clock in / On shift" pill by
+accident, and some shops want staff to see their own attendance (fingerprint or POS) while others
+don't. Staff can't change attendance themselves; they **ask**, and the owner / manager approves in
+Admin. The owner / manager can also add, change and remove a person's shifts directly.
+
+"Attendance on" below = the shop has `staff.shifts` **or** `hr.biometric`.
+
+### Shop switch (superadmin)
+
+`Tenant.staff_app_attendance` (bool, **default off**, core.0038): "Show attendance in staff app".
+Superadmin → shop → **POS screen** tab (`GET|PATCH /ops/tenants/<id>/pos-screen/` gains the field,
+same rules and `tenant.settings.update` audit as `pos_top_sellers`). The shop can't see or change
+it. Off → the app shows no attendance and staff can't send requests (admin fixes still work).
+
+### StaffShift additions
+
+```
+ShiftSource += "admin"     # added by the owner / manager (POST /shifts/)
+             | "request"   # a staff request the owner / manager approved
+StaffShift += {
+  edited_at: datetime | null, edited_by: UUID | null,      # times changed in Admin
+  removed_at: datetime | null, removed_by: UUID | null,    # hidden, never deleted
+  remove_reason: string
+}
+```
+
+- A **removed** shift is hidden everywhere — `/shifts/`, `/shifts/me/`, the report and CSV, the
+  dashboard, module checks and the fingerprint toggle (the model's default manager leaves it out;
+  `StaffShift.all_objects` has every row) — but stays in the database with who / when / why, and
+  can be put back. A shop reset wipes it with the rest.
+- The machine's own punch log (`AttendanceEvent`) is never changed by any of this.
+
+### Times in a fix
+
+Add / request / change all send shop-local times on a shop date:
+`{ date: "YYYY-MM-DD", in_time: "HH:MM", out_time: "HH:MM" | null }`. `out_time` earlier than
+`in_time` = the next day (22:00 → 02:00); equal → 400. Rules (400 `validation_error` unless said):
+
+- Not in the future (in or out later than now + 1 min).
+- No overlap with the person's other shifts (409 `shift_overlap`, message names the clash). A
+  **zero-length** shift (the "Missed clock-out" auto-close, or in = out) never counts as a clash:
+  one that starts inside the new times is removed with reason "Replaced by fixed attendance", so
+  fixing a missed clock-out is one step.
+- `out_time: null` (still in) only for admin add / change, only on the shop's today, and only
+  when the person has no other open shift.
+- Fixing a "Missed clock-out" shift's out time drops the auto-close note, so it counts as real.
+
+### Staff (the app)
+
+Any signed-in staff member, about **themselves** only. Needs the switch on and attendance on:
+`GET` then answers `{ "enabled": false }`, writes 403 `feature_off`.
+
+- `GET /api/v1/shifts/my-days/` → `MyAttendance`
+- `POST /api/v1/shifts/requests/` → 201 `AttendanceRequestRow`
+  - add: `{ kind: "add", date, in_time, out_time, reason }` (out required)
+  - remove: `{ kind: "remove", shift_id, reason }` (own shift, open or closed)
+  - `date` (or the shift's clock-in date) within `request_from` .. today (today + the 7 days
+    before); `reason` 3–255 characters. 400 when the same shift already has a waiting remove,
+    or an add overlaps another waiting add of theirs.
+- `POST /api/v1/shifts/requests/<id>/cancel/` → own **waiting** request → `cancelled` (else 409
+  `request_closed`).
+
+```
+MyAttendance {
+  enabled: true,
+  timezone, today: "YYYY-MM-DD", request_from: "YYYY-MM-DD",
+  days: AttendanceDay[],               # today first, then the 7 days before (8 entries)
+  requests: AttendanceRequestRow[]     # mine, newest 20
+}
+```
+
+### Owner / manager (Admin)
+
+`Cap.STAFF_MANAGE` (owner / manager), attendance on (route gate as `/shifts/report/`).
+
+- `GET /api/v1/shifts/requests/?status=waiting|approved|rejected|cancelled|all` (default
+  `waiting`) → `AttendanceRequestRow[]`, newest first, `meta.waiting` = waiting count. A
+  non-manager gets only their own (`?status=` still applies).
+- `POST /api/v1/shifts/requests/<id>/approve/` `{ note? }` — add → a new shift `source=request`
+  (note `Request: <reason>`); remove → the shift is removed with the request's reason. Times are
+  checked again (409 `shift_overlap` when something changed since; reject it instead). Not
+  waiting → 409 `request_closed`.
+- `POST /api/v1/shifts/requests/<id>/reject/` `{ note? }`.
+- `POST /api/v1/shifts/` `{ user, date, in_time, out_time?, reason, branch? }` → 201 shift,
+  `source=admin`, note = reason. Inactive staff allowed (back pay for someone who left).
+- `PATCH /api/v1/shifts/<id>/` `{ date, in_time, out_time, reason }` → new times, `edited_at` set,
+  source kept.
+- `POST /api/v1/shifts/<id>/remove/` `{ reason }` → hidden (404 when already removed).
+- `POST /api/v1/shifts/<id>/restore/` → back (overlap checked; 404 when not removed).
+- `GET /api/v1/shifts/?mine=0&removed=1&from=&to=` → removed shifts (manager only).
+
+`reason` 3–255 characters on add / change / remove. Every write is audited (kind Staff):
+`staff.shift_add` · `staff.shift_edit` · `staff.shift_remove` · `staff.shift_restore` ·
+`staff.attendance_request` · `staff.attendance_request_cancel` ·
+`staff.attendance_request_approve` · `staff.attendance_request_reject`; object = the person.
+
+```
+AttendanceRequestRow {
+  id, user_id, username, role,
+  kind: "add" | "remove",
+  status: "waiting" | "approved" | "rejected" | "cancelled",
+  date: "YYYY-MM-DD", in_time: "HH:MM", out_time: "HH:MM" | null, out_next_day: bool,
+  shift_id: UUID | null,         # remove: the shift; add: the shift made on approval
+  reason, created_at,
+  decided_by_name: string | null, decided_at: datetime | null, decision_note: string
+}
+
+StaffShift (list / detail) += { edited_at, removed_at, remove_reason, removed_by_username }
+```
+
+### Report additions
+
+- `AttendanceDay.entries` = the day's shifts for Edit / Remove buttons and the app's "remove"
+  pick: `[{ id, in: "HH:MM", out: "HH:MM" | null, out_next_day, source, open, missed_out,
+  edited }]` in clock-in order (`out` null when open or auto-closed).
+- `sources` and `punches[].source` may be `admin` / `request`. CSV punches say `(Admin)` /
+  `(Request)`; Notes add `Added by admin`, `Request`, `Edited`.
+
 ## Clients
 
-- **POS:** Account / floor — Clock in · Clock out + on-duty badge
+- **Phone app:** Account → Attendance card (when the switch is on): today (status, check in, last
+  check out, worked, break, punches), the 7 days before, Request attendance (add missed / remove
+  wrong) and My requests. No clock in / out in the app any more (2026-10-31).
+- **Web POS:** Clock in · Clock out + on-duty badge
 - **Admin → Attendance** (`/admin/attendance`, feature `hr.biometric`, 2026-10-27): opens on the
   attendance table — tabs **Day** (default; date with ‹ › and Today, staff filter, daily CSV for that
   date; each row expands to every punch) · **Summary** (date range, default 1st of month → today;
@@ -214,8 +337,16 @@ AttendanceDay {
   device IDs with consent and shift times, punches, rules incl. work hours).
 - **Admin → Staff shifts:** "Today" (who is on duty) + "Attendance report" with the same Day /
   Summary components, for shops that clock in on the POS without a device.
+- **Admin fixes (2026-10-31), both pages:** a **Requests** tab (count of waiting ones; Waiting /
+  Approved / Turned down / All; Approve or Turn down with an optional note). Day view: **Add
+  attendance** (anyone, any past date), every row opens (an absent day too) to its shifts with
+  **Edit** (date, in, out or "Still in" today, reason) / **Remove** (reason) and **+ Add shift**;
+  **Removed on this day (N)** under the table with **Put back**. Superadmin → shop → POS screen:
+  "Attendance in the staff phone app" Show / Hide.
 
 ## Out of this slice
 
 - Break punches (breaks are the gaps between shifts, § Attendance day view), per-day rosters
   (one shift time per person, not per date), salary calculation, force-close by manager PIN
+- Approving requests in the phone app, requests older than 7 days, notifying the manager of a new
+  request (Admin shows the waiting count)

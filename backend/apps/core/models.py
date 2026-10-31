@@ -110,6 +110,9 @@ class Tenant(models.Model):
     # ★ Top sellers chip on the POS (quick-bill.md § Short codes and top sellers; superadmin,
     # default on, 2026-10-30): off → GET /catalog/items/top/ is empty, screens open on All.
     pos_top_sellers = models.BooleanField(default=True, db_default=True)
+    # Attendance card + requests in the staff phone app (staff-shifts.md § Staff app attendance;
+    # superadmin, default off, 2026-10-31): some shops want staff to see it, some don't.
+    staff_app_attendance = models.BooleanField(default=False, db_default=False)
     print_kot_on_send = models.BooleanField(default=True)
     # Manager PIN (manager-approval.md § Shop setting; superadmin only since 2026-10-30): off =
     # no action asks for a PIN, on = every protected action asks a non-manager.
@@ -450,12 +453,25 @@ class TaxProfile(TenantAwareModel):
         return f"{self.tenant.slug}:{self.code}"
 
 
+class StaffShiftManager(TenantManager):
+    """Default manager: shifts that were not removed (staff-shifts.md § StaffShift additions), so
+    every list, report and the fingerprint toggle leave removed ones out without a filter."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(removed_at__isnull=True)
+
+
 class StaffShift(TenantAwareModel):
     """Clock-in / clock-out — see docs/v2/types/staff-shifts.md."""
 
     class Source(models.TextChoices):
         MANUAL = "manual", "Manual"
         BIOMETRIC = "biometric", "Biometric"
+        ADMIN = "admin", "Added by admin"
+        REQUEST = "request", "Request"
+
+    objects = StaffShiftManager()
+    all_objects = TenantManager()  # removed shifts too (Admin "removed" list, restore)
 
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="shifts"
@@ -473,6 +489,17 @@ class StaffShift(TenantAwareModel):
         max_length=16, choices=Source.choices, default=Source.MANUAL
     )
     note = models.CharField(max_length=255, blank=True, default="")
+    # Times changed in Admin (source stays what it was).
+    edited_at = models.DateTimeField(null=True, blank=True)
+    edited_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    # Removed = hidden from everything but kept (put back with restore).
+    removed_at = models.DateTimeField(null=True, blank=True)
+    removed_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    remove_reason = models.CharField(max_length=255, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["-clocked_in_at"]
@@ -486,6 +513,53 @@ class StaffShift(TenantAwareModel):
     @property
     def is_open(self) -> bool:
         return self.clocked_out_at is None
+
+
+class AttendanceRequest(TenantAwareModel):
+    """A staff member asks to add a missed shift or remove a wrong one; the owner / manager
+    approves in Admin — staff-shifts.md § Staff app attendance, requests and admin fixes."""
+
+    class Kind(models.TextChoices):
+        ADD = "add", "Add"
+        REMOVE = "remove", "Remove"
+
+    class Status(models.TextChoices):
+        WAITING = "waiting", "Waiting"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="attendance_requests"
+    )
+    branch = models.ForeignKey(
+        "core.Branch", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.WAITING
+    )
+    # Shop date of the clock-in; add = the asked times, remove = a copy of the shift's times.
+    date = models.DateField()
+    clock_in_at = models.DateTimeField()
+    clock_out_at = models.DateTimeField(null=True, blank=True)
+    # remove: the shift to hide; add: the shift made when approved.
+    shift = models.ForeignKey(
+        StaffShift, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    reason = models.CharField(max_length=255)
+    decided_by = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["tenant", "status", "created_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.user_id}:{self.date}:{self.status}"
 
 
 class ShopEnquiry(models.Model):

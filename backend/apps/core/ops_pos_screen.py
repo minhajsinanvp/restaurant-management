@@ -1,6 +1,7 @@
 """Superadmin → shop → **POS screen** (quick-bill.md § Short codes and top sellers, 2026-10-30):
-the ★ Top sellers chip on the shop's POS, on or off. Platform superuser only; the shop doesn't
-see it."""
+the ★ Top sellers chip on the shop's POS, on or off; and (staff-shifts.md § Staff app
+attendance, 2026-10-31) the attendance card + requests in the staff phone app. Platform superuser
+only; the shop doesn't see them."""
 from __future__ import annotations
 
 from rest_framework import status
@@ -11,7 +12,7 @@ from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import Tenant
 from apps.core.permissions import IsPlatformSuperuser
 
-SWITCHES = ("pos_top_sellers",)
+SWITCHES = ("pos_top_sellers", "staff_app_attendance")
 
 
 def pos_screen_settings(tenant: Tenant) -> dict:
@@ -30,7 +31,7 @@ def _invalid(field: str, message: str, rid):
 @api_view(["GET", "PATCH"])
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_pos_screen(request, tenant_id):
-    """GET → ``{ pos_top_sellers }``. PATCH it as a JSON boolean, else 400 naming the field (an
+    """GET → ``{ pos_top_sellers, staff_app_attendance }``. PATCH any of them as a JSON boolean, else 400 naming the field (an
     empty body names ``pos_top_sellers``). Audited ``tenant.settings.update`` with before / after
     of what changed; nothing changed → no audit row."""
     from apps.audit.services import record_audit

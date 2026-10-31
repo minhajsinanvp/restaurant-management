@@ -24,6 +24,7 @@ function day(date: string, over: Partial<AttendanceDay> = {}): AttendanceDay {
     missed_out: false,
     sources: [],
     punches: [],
+    entries: [],
     late_minutes: null,
     early_minutes: null,
     ...over,
@@ -166,9 +167,9 @@ describe("AttendanceDayView", () => {
     expect(cells(rows[1])[3]).toMatch(/so far$/);
     expect(cells(rows[1])[6]).toBe("Still in");
     expect(rows[2].getAttribute("data-status")).toBe("absent");
-    expect(cells(rows[2])).toEqual(["Riyas", "—", "—", "—", "—", "—", "Absent"]);
-    // No punches → no expander.
-    expect(rows[2].querySelector("button")).toBeNull();
+    expect(cells(rows[2])).toEqual(["▸Riyas", "—", "—", "—", "—", "—", "Absent"]);
+    // No punches, but the row still opens: the owner can add a shift for an absent day.
+    expect(rows[2].querySelector("button")!.getAttribute("aria-label")).toBe("Riyas: show shifts");
 
     expect(view.container.querySelector(".att-day-summary")!.textContent).toBe(
       "Present 1 · Half day 0 · Absent 1 · Still in 1 · Late 1",

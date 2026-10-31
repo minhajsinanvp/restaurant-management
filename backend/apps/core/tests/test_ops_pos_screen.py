@@ -30,12 +30,12 @@ class OpsPosScreenTests(FiscalFixture, TestCase):
     def test_default_on(self):
         res = self.ops.get(self.url)
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"], {"pos_top_sellers": True})
+        self.assertEqual(res.data["data"], {"pos_top_sellers": True, "staff_app_attendance": False})
 
     def test_switch_off_saves_audits_and_empties_top_sellers(self):
         res = self.ops.patch(self.url, {"pos_top_sellers": False}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"], {"pos_top_sellers": False})
+        self.assertEqual(res.data["data"], {"pos_top_sellers": False, "staff_app_attendance": False})
         self.tenant.refresh_from_db()
         self.assertFalse(self.tenant.pos_top_sellers)
         log = AuditLog.objects.get(tenant=self.tenant, action="tenant.settings.update")
@@ -58,6 +58,19 @@ class OpsPosScreenTests(FiscalFixture, TestCase):
         self.assertEqual(self.ops.patch(self.url, {"pos_top_sellers": True}, format="json").status_code, 200)
         top = self.client_for(self.owner).get("/api/v1/catalog/items/top/")
         self.assertEqual(len(top.data["data"]), 1)
+
+    def test_staff_app_attendance_switch(self):
+        """staff-shifts.md § Shop switch: off by default, on → saved and audited alone."""
+        res = self.ops.patch(self.url, {"staff_app_attendance": True}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["data"], {"pos_top_sellers": True, "staff_app_attendance": True})
+        self.tenant.refresh_from_db()
+        self.assertTrue(self.tenant.staff_app_attendance)
+        log = AuditLog.objects.get(tenant=self.tenant, action="tenant.settings.update")
+        self.assertEqual(log.payload["changed"], ["staff_app_attendance"])
+        bad = self.ops.patch(self.url, {"staff_app_attendance": "yes"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("staff_app_attendance", bad.data["error"]["details"])
 
     def test_bad_values_are_refused(self):
         for body in ({"pos_top_sellers": "no"}, {"pos_top_sellers": 0}, {"pos_top_sellers": None}, {}):

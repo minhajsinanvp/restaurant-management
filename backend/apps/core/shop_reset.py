@@ -52,7 +52,11 @@ WIPED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
     ("reservations", "Reservations", ("tables.Reservation",)),
     ("promotions", "Promoted dish history", ("catalog.MenuItemPromotion",)),
-    ("attendance", "Clock-ins and punches", ("core.StaffShift", "biometric.AttendanceEvent")),
+    (
+        "attendance",
+        "Clock-ins and punches",
+        ("core.AttendanceRequest", "core.StaffShift", "biometric.AttendanceEvent"),
+    ),
     ("print_jobs", "Print jobs", ("printjobs.PrintJob",)),
     ("sync", "Offline sync records", ("sync.SyncTransaction", "sync.IdempotencyRecord")),
     # A reset deletes the demo's bills with the rest, so its record goes too (Load demo works

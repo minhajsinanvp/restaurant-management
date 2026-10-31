@@ -31,6 +31,7 @@ class StaffShiftSerializer(serializers.ModelSerializer):
     user_role = serializers.CharField(source="user.role", read_only=True)
     is_open = serializers.SerializerMethodField()
     duration_seconds = serializers.SerializerMethodField()
+    removed_by_username = serializers.SerializerMethodField()
 
     class Meta:
         model = StaffShift
@@ -46,6 +47,10 @@ class StaffShiftSerializer(serializers.ModelSerializer):
             "note",
             "is_open",
             "duration_seconds",
+            "edited_at",
+            "removed_at",
+            "remove_reason",
+            "removed_by_username",
             "created_at",
             "updated_at",
         )
@@ -56,6 +61,9 @@ class StaffShiftSerializer(serializers.ModelSerializer):
 
     def get_duration_seconds(self, obj: StaffShift) -> int | None:
         return shift_duration_seconds(obj)
+
+    def get_removed_by_username(self, obj: StaffShift) -> str | None:
+        return obj.removed_by.login_name if obj.removed_by_id else None
 
 
 class ClockNoteSerializer(serializers.Serializer):
@@ -165,9 +173,13 @@ def shift_clock_out(request):
     return Response(envelope(data=StaffShiftSerializer(shift).data, request_id=rid))
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsTenantMember])
 def shifts_list(request):
+    if request.method == "POST":  # owner / manager adds a shift (staff-shifts.md § Owner / manager)
+        from apps.core.attendance_views import shift_add
+
+        return shift_add(request)
     tenant, err = _require_tenant(request)
     if err:
         return err
@@ -178,10 +190,20 @@ def shifts_list(request):
 
     mine = request.query_params.get("mine", "1") != "0"
     open_only = request.query_params.get("open") == "1"
+    removed = request.query_params.get("removed") == "1"
     date_from_s = request.query_params.get("from")
     date_to_s = request.query_params.get("to")
 
     filter_user = request.user
+    if removed and not _can_list_all(request.user):
+        return Response(
+            error_envelope(
+                code="forbidden",
+                message="Only owner/manager can list removed shifts",
+                request_id=rid,
+            ),
+            status=status.HTTP_403_FORBIDDEN,
+        )
     if not mine:
         if not _can_list_all(request.user):
             return Response(
@@ -206,6 +228,7 @@ def shifts_list(request):
             open_only=open_only,
             date_from=date_from,
             date_to=date_to,
+            removed=removed,
         )
     except ValueError as exc:
         return Response(

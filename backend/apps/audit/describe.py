@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
@@ -196,6 +196,7 @@ FIELD_WORDS: dict[str, str] = {
     "bill_upi_qr": "UPI QR on bills",
     "bill_waiter_name": "waiter name on bills",
     "pos_top_sellers": "top sellers on POS",
+    "staff_app_attendance": "attendance in staff app",
     "print_bill_on_close": "print bill on close",
     "print_kot_on_send": "print KOT on send",
     "receipt_paper_mm": "bill paper (mm)",
@@ -243,6 +244,7 @@ BOOL_FIELDS = frozenset({
     "waiters_can_bill", "packing_charge_enabled", "prices_include_tax", "tokens_enabled",
     "manager_pin_required", "bill_brand_line", "bill_upi_qr", "bill_waiter_name",
     "pos_top_sellers", "print_bill_on_close", "print_kot_on_send", "split_halves",
+    "staff_app_attendance",
 })
 VALUE_WORDS = {
     "classic": "Classic",
@@ -1523,6 +1525,81 @@ def _staff_hours(c: Ctx) -> Out:
     else:
         text = f"changed {_target(c)}'s work hours from {b} to {a}"
     return Out(text=text, details=change_details(before, after, keys))
+
+
+# --- attendance fixes and requests (staff-shifts.md § Staff app attendance) ----------------
+
+
+def _shift_span(p: dict) -> str:
+    """``31 Oct 09:00–18:00`` / ``31 Oct 09:00–still in`` from the payload's date / in / out."""
+    day = str(p.get("date") or "")
+    try:
+        parsed = date.fromisoformat(day)
+        day = f"{parsed.day} {parsed:%b}"
+    except ValueError:
+        pass
+    return f"{day} {p.get('in') or '?'}–{p.get('out') or 'still in'}".strip()
+
+
+def _fix_details(c: Ctx, *extra) -> list:
+    return [d for d in (*extra, _detail("Reason", c.p.get("reason"))) if d]
+
+
+@_reg("staff.shift_add", STAFF, "Attendance added")
+def _shift_add(c: Ctx) -> Out:
+    return Out(text=f"added attendance for {_target(c)}: {_shift_span(c.p)}", details=_fix_details(c))
+
+
+@_reg("staff.shift_edit", STAFF, "Attendance changed")
+def _shift_edit(c: Ctx) -> Out:
+    before, after = c.p.get("before") or {}, c.p.get("after") or {}
+    return Out(
+        text=f"changed {_target(c)}'s attendance: {_shift_span(before)} → {_shift_span(after)}",
+        details=_fix_details(c, _detail("Was", _shift_span(before)), _detail("Now", _shift_span(after))),
+    )
+
+
+@_reg("staff.shift_remove", STAFF, "Attendance removed")
+def _shift_remove(c: Ctx) -> Out:
+    return Out(text=f"removed {_target(c)}'s attendance {_shift_span(c.p)}", details=_fix_details(c))
+
+
+@_reg("staff.shift_restore", STAFF, "Attendance put back")
+def _shift_restore(c: Ctx) -> Out:
+    return Out(
+        text=f"put back {_target(c)}'s attendance {_shift_span(c.p)}",
+        details=[d for d in (_detail("Was removed for", c.p.get("removed_reason")),) if d],
+    )
+
+
+def _request_words(p: dict) -> str:
+    return "add" if p.get("kind") == "add" else "remove"
+
+
+@_reg("staff.attendance_request", STAFF, "Attendance request")
+def _att_request(c: Ctx) -> Out:
+    return Out(text=f"asked to {_request_words(c.p)} attendance {_shift_span(c.p)}", details=_fix_details(c))
+
+
+@_reg("staff.attendance_request_cancel", STAFF, "Attendance request")
+def _att_request_cancel(c: Ctx) -> Out:
+    return Out(text=f"cancelled their request to {_request_words(c.p)} attendance {_shift_span(c.p)}")
+
+
+@_reg("staff.attendance_request_approve", STAFF, "Attendance request")
+def _att_request_approve(c: Ctx) -> Out:
+    return Out(
+        text=f"approved {_target(c)}'s request to {_request_words(c.p)} attendance {_shift_span(c.p)}",
+        details=_fix_details(c, _detail("Note", c.p.get("note"))),
+    )
+
+
+@_reg("staff.attendance_request_reject", STAFF, "Attendance request")
+def _att_request_reject(c: Ctx) -> Out:
+    return Out(
+        text=f"turned down {_target(c)}'s request to {_request_words(c.p)} attendance {_shift_span(c.p)}",
+        details=_fix_details(c, _detail("Note", c.p.get("note"))),
+    )
 
 
 # --- settings --------------------------------------------------------------------------------

@@ -100,7 +100,7 @@ These are the `affects` lines shown in the popup.
 | `inventory.purchasing` | Admin › Suppliers, Purchase orders, Receive stock | supplier / PO / receive endpoints 403 |
 | `inventory.waste` | Admin › Waste | waste endpoints 403 |
 | `inventory.transfers` | Admin › Transfers | transfer endpoints 403 |
-| `staff.shifts` | Admin › Shifts; POS Clock in / out; Reports shifts panel; dashboard "Shifts open" | `/shifts/*` 403 (`/shifts/report/` stays open while the attendance machine is on; biometric punches still create shifts internally); day report leaves out `shifts_*` / `shift_hours` |
+| `staff.shifts` | Admin › Shifts; POS Clock in / out; Reports shifts panel; dashboard "Shifts open" | `/shifts/*` 403 (`/shifts/report/`, the shift list, my-days, requests and the admin fixes stay open while the attendance machine is on — staff-shifts.md § Staff app attendance; biometric punches still create shifts internally); day report leaves out `shifts_*` / `shift_hours` |
 | `hr.biometric` | Admin › Attendance | `/biometric/*` 403; device push refused |
 | `tenant.branches` | Admin › Branches; POS branch picker; Reports branch selector | branch create / edit / set default 403 (`GET` stays open); only one active branch |
 | `reports.audit` | Admin › Audit log | `/audit/logs/` 403 (the log is still written) |
@@ -161,7 +161,7 @@ membership and the role check, so a wrong role still gets `role_forbidden`.
 | `inventory.purchasing` | `/inventory/suppliers/*`, `/inventory/purchase-orders/*`, `/inventory/receives/*` |
 | `inventory.waste` | `/inventory/waste/` |
 | `inventory.transfers` | `/inventory/transfers/*` |
-| `staff.shifts` | `/shifts/`, `/shifts/me/`, `/shifts/clock-in/`, `/shifts/clock-out/`; `/shifts/report/` when the attendance machine is off too |
+| `staff.shifts` | `/shifts/me/`, `/shifts/clock-in/`, `/shifts/clock-out/`; when the attendance machine is off too: `/shifts/`, `/shifts/report/`, `/shifts/my-days/`, `/shifts/requests/*`, `/shifts/<id>/` (+ `remove/`, `restore/`) |
 | `hr.biometric` | `/biometric/*` (device push on `/iclock/` refused in the service) |
 | `tenant.branches` | `POST /branches/`, `PATCH /branches/<id>/`, `POST /branches/<id>/default/` |
 | `reports.audit` | `/audit/logs/` |

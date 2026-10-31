@@ -724,11 +724,11 @@ export function effectiveShift(
 // Page tabs (Admin → Attendance)
 // ---------------------------------------------------------------------------
 
-export type AttendanceTab = "day" | "summary" | "setup";
+export type AttendanceTab = "day" | "summary" | "requests" | "setup";
 
-const ATTENDANCE_TABS: readonly AttendanceTab[] = ["day", "summary", "setup"];
+const ATTENDANCE_TABS: readonly AttendanceTab[] = ["day", "summary", "requests", "setup"];
 
-/** `?tab=day|summary|setup` → the tab; anything else (or none) → Day. */
+/** `?tab=day|summary|requests|setup` → the tab; anything else (or none) → Day. */
 export function attendanceTabFromSearch(search: string): AttendanceTab {
   const t = new URLSearchParams(search).get("tab");
   return (ATTENDANCE_TABS as readonly string[]).includes(t ?? "") ? (t as AttendanceTab) : "day";

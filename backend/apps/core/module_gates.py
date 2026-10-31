@@ -106,8 +106,9 @@ def _print_jobs_list(request) -> Spec:
 
 
 def _attendance_report(request) -> Spec:
-    """``GET /shifts/report/`` feeds Admin › Shifts and Admin › Attendance: open while
-    either switch is on."""
+    """``GET /shifts/report/`` feeds Admin › Shifts and Admin › Attendance; the shift list, the
+    staff app's my-days / requests and the admin fixes (staff-shifts.md § Staff app attendance)
+    serve both too: open while either switch is on."""
     tenant = getattr(request, "tenant", None)
     if tenant is not None and tenant.has_feature(BIOMETRIC):
         return None
@@ -300,11 +301,19 @@ ROUTE_MODULES: dict[str, Spec] = {
     "inventory-transfers": TRANSFERS,
     "inventory-transfer-detail": TRANSFERS,
     # staff.shifts
-    "shifts-list": SHIFTS,
+    "shifts-list": _attendance_report,
     "shifts-me": SHIFTS,
     "shifts-clock-in": SHIFTS,
     "shifts-clock-out": SHIFTS,
     "shifts-report": _attendance_report,
+    "shifts-my-days": _attendance_report,
+    "shifts-requests": _attendance_report,
+    "shifts-request-cancel": _attendance_report,
+    "shifts-request-approve": _attendance_report,
+    "shifts-request-reject": _attendance_report,
+    "shifts-detail": _attendance_report,
+    "shifts-remove": _attendance_report,
+    "shifts-restore": _attendance_report,
     # hr.biometric (device push on /iclock/ is refused in biometric.services)
     "biometric-devices": BIOMETRIC,
     "biometric-device-detail": BIOMETRIC,

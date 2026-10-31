@@ -7,8 +7,10 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { AttendanceDayView } from "@/components/admin/attendance/AttendanceDayView";
+import { AttendanceRequestsView } from "@/components/admin/attendance/AttendanceRequestsView";
 import { AttendanceSummaryView } from "@/components/admin/attendance/AttendanceSummaryView";
 import { api, ApiError } from "@/lib/admin/api";
+import { fetchWaitingCount } from "@/lib/attendanceFix";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime, todayYmd } from "@/lib/datetime";
 
@@ -24,14 +26,21 @@ type StaffShift = {
   source: string;
 };
 
-/** Shifts opened / closed by a fingerprint device (biometric.md) get a small badge. */
+const SOURCE_BADGES: Record<string, { label: string; title: string }> = {
+  biometric: { label: "Fingerprint", title: "Clocked by a fingerprint device" },
+  admin: { label: "Added by admin", title: "Added in Admin by the owner or a manager" },
+  request: { label: "Request", title: "Asked from the phone app and approved in Admin" },
+};
+
+/** Shifts not clocked on the POS (fingerprint, added in Admin, an approved request) get a small badge. */
 function SourceBadge({ source }: { source: string }) {
-  if (source !== "biometric") return null;
+  const badge = SOURCE_BADGES[source];
+  if (!badge) return null;
   return (
     <>
       {" "}
-      <span className="admin-status" title="Clocked by a fingerprint device">
-        Fingerprint
+      <span className="admin-status" title={badge.title}>
+        {badge.label}
       </span>
     </>
   );
@@ -45,18 +54,20 @@ function formatDuration(sec: number | null) {
   return `${m}m`;
 }
 
-/** "Today" (who is on duty + closed today) or the attendance report (staff-shifts.md). */
-type ShiftsTab = "today" | "report";
+/** "Today" (who is on duty + closed today), the attendance report, or staff requests (staff-shifts.md). */
+type ShiftsTab = "today" | "report" | "requests";
 
-/** Deep link: `/admin/shifts?tab=report` opens the attendance report. */
+/** Deep link: `/admin/shifts?tab=report|requests`. */
 function tabFromSearch(search: string): ShiftsTab {
-  return new URLSearchParams(search).get("tab") === "report" ? "report" : "today";
+  const t = new URLSearchParams(search).get("tab");
+  return t === "report" || t === "requests" ? t : "today";
 }
 
 export default function ShiftsPage() {
   const router = useRouter();
   const session = useAdminSession();
   const [tab, setTab] = useState<ShiftsTab>("today");
+  const [waiting, setWaiting] = useState<number | null>(null);
   const [openRows, setOpenRows] = useState<StaffShift[]>([]);
   const [recent, setRecent] = useState<StaffShift[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -95,10 +106,22 @@ export default function ShiftsPage() {
     setTab(tabFromSearch(window.location.search));
   }, []);
 
+  const signedIn = session.ready && !!session.token;
+  useEffect(() => {
+    if (!signedIn) return;
+    let live = true;
+    fetchWaitingCount()
+      .then((n) => live && setWaiting(n))
+      .catch(() => undefined); // the badge is a hint; the tab still opens
+    return () => {
+      live = false;
+    };
+  }, [signedIn]);
+
   function pickTab(next: ShiftsTab) {
     setTab(next);
     const url = new URL(window.location.href);
-    if (next === "report") url.searchParams.set("tab", "report");
+    if (next !== "today") url.searchParams.set("tab", next);
     else url.searchParams.delete("tab");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }
@@ -112,12 +135,15 @@ export default function ShiftsPage() {
         tabs={[
           { id: "today", label: "Today" },
           { id: "report", label: "Attendance report" },
+          { id: "requests", label: "Requests", count: waiting ? waiting : undefined },
         ]}
       />
 
       <div role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
         {tab === "report" ? (
-          <AttendanceReport enabled={session.ready && !!session.token} />
+          <AttendanceReport enabled={signedIn} />
+        ) : tab === "requests" ? (
+          <AttendanceRequestsView enabled={signedIn} onWaitingChange={setWaiting} />
         ) : (
           <TodayShifts openRows={openRows} recent={recent} error={error} loaded={loaded} />
         )}

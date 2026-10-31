@@ -331,9 +331,16 @@ class SharedReadsTests(_Shop, TestCase):
         self.features(_off("staff.shifts"))  # attendance machine still on
         report = "/api/v1/shifts/report/?date=2026-10-01"
         self.assertEqual(self.call("GET", report).status_code, 200)
-        self.assert_module_off(self.call("GET", "/api/v1/shifts/"), "staff.shifts")
+        # The list, my-days and requests serve Admin fixes and the staff app too (staff-shifts.md
+        # § Staff app attendance); the POS clock in / out stays Shifts only.
+        self.assertEqual(self.call("GET", "/api/v1/shifts/").status_code, 200)
+        self.assertEqual(self.call("GET", "/api/v1/shifts/my-days/").status_code, 200)
+        self.assertEqual(self.call("GET", "/api/v1/shifts/requests/").status_code, 200)
+        self.assert_module_off(self.call("POST", "/api/v1/shifts/clock-in/"), "staff.shifts")
+        self.assert_module_off(self.call("GET", "/api/v1/shifts/me/"), "staff.shifts")
         self.features(_off("staff.shifts") - {"hr.biometric"})
         self.assert_module_off(self.call("GET", report), "staff.shifts")
+        self.assert_module_off(self.call("GET", "/api/v1/shifts/my-days/"), "staff.shifts")
 
     def test_print_agent_poll_stays_open_and_gets_nothing_while_printers_off(self):
         self.features(EVERYTHING)

@@ -63,6 +63,7 @@ function day(over: Partial<AttendanceDay> = {}): AttendanceDay {
       { time: "15:00", kind: "in", source: "manual", next_day: false },
       { time: "21:10", kind: "out", source: "biometric", next_day: false },
     ],
+    entries: [],
     late_minutes: null,
     early_minutes: null,
     ...over,

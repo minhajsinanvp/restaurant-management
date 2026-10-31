@@ -7,6 +7,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { DatePicker } from "@/components/DateRangePicker";
 import { ApiError } from "@/lib/admin/api";
+import { fetchRemovedShifts, restoreShift, type ShiftRow } from "@/lib/attendanceFix";
 import {
   DAY_POLL_MS,
   dayCounts,
@@ -21,7 +22,7 @@ import {
   type AttendanceReport,
   type StaffOption,
 } from "@/lib/attendanceReport";
-import { addDaysYmd, todayYmd } from "@/lib/datetime";
+import { addDaysYmd, formatTime, todayYmd } from "@/lib/datetime";
 import { useOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
 
@@ -33,6 +34,8 @@ import {
   StaffFilter,
   useBranches,
 } from "./AttendanceTable";
+import { AttendanceToast, type AttendanceToastState } from "./AttendanceToast";
+import { ShiftFixDrawer, type FixTarget } from "./ShiftFixDrawer";
 
 import "@/styles/attendance.css";
 
@@ -42,8 +45,10 @@ function errorText(err: unknown, fallback: string): string {
 
 /**
  * Attendance → Day (staff-shifts.md § Attendance day view): one date, every staff member with
- * first in, last out, working, break, total and status; a row opens to every punch. Refreshes
- * every minute while today is shown.
+ * first in, last out, working, break, total and status; a row opens to every punch and the day's
+ * shifts with Edit / Remove / Add shift, plus "Add attendance" for anyone and "Removed on this
+ * day" with Put back (§ Staff app attendance, requests and admin fixes). Refreshes every minute
+ * while today is shown.
  */
 export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: boolean; idPrefix?: string }) {
   const online = useOnline();
@@ -59,7 +64,12 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  const [fix, setFix] = useState<{ key: number; target: FixTarget } | null>(null);
+  const [removed, setRemoved] = useState<ShiftRow[]>([]);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [toast, setToast] = useState<AttendanceToastState | null>(null);
   const generation = useRef(0);
+  const fixCount = useRef(0);
 
   const filter = useMemo(() => ({ date, user: userId, branch: branchId }), [date, userId, branchId]);
 
@@ -81,10 +91,51 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
     }
   }, [filter]);
 
+  const loadRemoved = useCallback(async () => {
+    try {
+      setRemoved(await fetchRemovedShifts(date));
+    } catch {
+      setRemoved([]); // the list is a side note; the table's own error says what is wrong
+    }
+  }, [date]);
+
   useEffect(() => {
     if (!enabled) return;
     void load();
   }, [enabled, load]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    void loadRemoved();
+  }, [enabled, loadRemoved]);
+
+  const closeToast = useCallback(() => setToast(null), []);
+
+  function openFix(target: FixTarget) {
+    fixCount.current += 1;
+    setFix({ key: fixCount.current, target });
+  }
+
+  function fixSaved(message: string) {
+    setFix(null);
+    setToast({ id: Date.now(), text: message, tone: "ok" });
+    void load();
+    void loadRemoved();
+  }
+
+  async function putBack(row: ShiftRow) {
+    setRestoring(row.id);
+    try {
+      await restoreShift(row.id);
+      setToast({ id: Date.now(), text: `Put back ${row.user_username}’s shift.`, tone: "ok" });
+      void load();
+      void loadRemoved();
+    } catch (err) {
+      setToast({ id: Date.now(), text: errorText(err, "Could not put the shift back"), tone: "error" });
+    } finally {
+      setRestoring(null);
+    }
+  }
 
   const today = report?.today ?? todayYmd();
   const isToday = date === today;
@@ -133,6 +184,14 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
         <div className="admin-panel-head">
           <h2 id={headId}>Attendance · {periodText(date, date)}</h2>
           <AdminAction
+            className="btn btn-primary"
+            icon="plus"
+            label="Add attendance"
+            showLabel
+            disabled={!online || !report}
+            onClick={() => openFix({ mode: "add", date, userId: userId || undefined })}
+          />
+          <AdminAction
             className="btn btn-ghost"
             icon="refresh"
             label={loading ? "Loading…" : "Refresh"}
@@ -141,7 +200,7 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
           />
           <p className="muted">
             Every staff member for one day, from fingerprint punches and POS clock in/out. Tap a name
-            to see each punch.
+            to see each punch and to change, remove or add a shift.
             {isToday ? " Updates every minute." : ""}
           </p>
         </div>
@@ -237,6 +296,14 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
                       nowHHMM={nowHHMM}
                       expanded={!!expanded[key]}
                       onToggle={() => setExpanded((e) => ({ ...e, [key]: !e[key] }))}
+                      fixes={{
+                        disabled: !online || stale,
+                        onAdd: () => openFix({ mode: "add", date: shownDate, userId: r.user_id }),
+                        onEdit: (entry) =>
+                          openFix({ mode: "edit", date: shownDate, userId: r.user_id, userName: r.username, entry }),
+                        onRemove: (entry) =>
+                          openFix({ mode: "remove", date: shownDate, userId: r.user_id, userName: r.username, entry }),
+                      }}
                     />
                   );
                 })}
@@ -255,7 +322,48 @@ export function AttendanceDayView({ enabled, idPrefix = "att-day" }: { enabled: 
             ) : null}
           </>
         )}
+
+        {removed.length > 0 ? (
+          <details className="att-removed">
+            <summary>Removed on this day ({removed.length})</summary>
+            <ul aria-label={`Removed shifts on ${periodText(date, date)}`}>
+              {removed.map((row) => (
+                <li key={row.id}>
+                  <span>
+                    <strong>{row.user_username}</strong> · {formatTime(row.clocked_in_at)} –{" "}
+                    {row.clocked_out_at ? formatTime(row.clocked_out_at) : "still in"}
+                    <span className="att-sub">
+                      Removed{row.removed_by_username ? ` by ${row.removed_by_username}` : ""}: {row.remove_reason}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={!online || restoring === row.id}
+                    onClick={() => void putBack(row)}
+                  >
+                    {restoring === row.id ? "Putting back…" : "Put back"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
       </section>
+
+      {fix ? (
+        <ShiftFixDrawer
+          key={fix.key}
+          open
+          target={fix.target}
+          staffOptions={staffOptions}
+          today={today}
+          canWrite={online}
+          onClose={() => setFix(null)}
+          onSaved={fixSaved}
+        />
+      ) : null}
+      <AttendanceToast toast={toast} onClose={closeToast} />
     </div>
   );
 }
