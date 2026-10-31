@@ -181,7 +181,7 @@ export default function ReservationsPage() {
     <>
 
       <p className="muted">
-        Book guests · hold window ±15 min around start · Seat frees table for POS ·
+        Book guests · table held from 1 h before start to 15 min after · Seat frees table for POS ·
         party size need not match seats (soft warn only).
       </p>
       {error ? <div className="error">{error}</div> : null}

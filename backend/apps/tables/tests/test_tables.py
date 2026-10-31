@@ -241,3 +241,96 @@ class TablesTests(TestCase):
             **auth,
         )
         self.assertEqual(opened.status_code, 201)
+
+    def _book(self, starts):
+        return self.client.post(
+            "/api/v1/tables/reservations/",
+            {
+                "guest_name": "Ravi",
+                "party_size": 4,
+                "starts_at": starts.isoformat(),
+                "table_id": str(self.t5.id),
+            },
+            format="json",
+            **self.read,
+        )
+
+    def _floor_status(self):
+        floor = self.client.get("/api/v1/tables/floor/", **self.read)
+        return floor.data["data"][0]["table"]["status"]
+
+    def test_booking_tomorrow_leaves_table_open_for_walk_in(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        self.assertEqual(self._book(timezone.now() + timedelta(days=1)).status_code, 201)
+        self.t5.refresh_from_db()
+        self.assertEqual(self.t5.status, Table.Status.FREE)
+        self.assertEqual(self._floor_status(), "free")
+
+        opened = self.client.post(
+            "/api/v1/orders/", {"table_id": str(self.t5.id)}, format="json", **self.read
+        )
+        self.assertEqual(opened.status_code, 201)
+
+    def test_booking_within_the_hour_holds_table(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        self.assertEqual(self._book(timezone.now() + timedelta(minutes=45)).status_code, 201)
+        self.t5.refresh_from_db()
+        self.assertEqual(self.t5.status, Table.Status.RESERVED)
+        self.assertEqual(self._floor_status(), "reserved")
+
+        blocked = self.client.post(
+            "/api/v1/orders/", {"table_id": str(self.t5.id)}, format="json", **self.read
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("reserved for ravi", blocked.data["error"]["message"].lower())
+
+    def test_hold_window_is_hour_before_to_grace_after(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.tables.models import Reservation
+        from apps.tables.services import active_booked_hold
+
+        starts = timezone.now() + timedelta(hours=3)
+        Reservation.objects.create(
+            tenant=self.tenant, table=self.t5, guest_name="Ravi", starts_at=starts
+        )
+
+        def held(at):
+            return active_booked_hold(tenant=self.tenant, table=self.t5, now=at)
+
+        self.assertIsNone(held(starts - timedelta(minutes=61)))
+        self.assertIsNotNone(held(starts - timedelta(minutes=59)))
+        self.assertIsNotNone(held(starts + timedelta(minutes=14)))
+        self.assertIsNone(held(starts + timedelta(minutes=16)))
+
+    def test_floor_frees_table_saved_reserved_by_far_off_booking(self):
+        """Tables marked reserved by an older server (booking days ahead) open again."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.tables.models import Reservation
+
+        Reservation.objects.create(
+            tenant=self.tenant,
+            table=self.t5,
+            guest_name="Ravi",
+            starts_at=timezone.now() + timedelta(days=3),
+        )
+        Table.objects.filter(pk=self.t5.pk).update(status=Table.Status.RESERVED)
+        self.assertEqual(self._floor_status(), "free")
+
+        opened = self.client.post(
+            "/api/v1/orders/", {"table_id": str(self.t5.id)}, format="json", **self.read
+        )
+        self.assertEqual(opened.status_code, 201)
+        self.t5.refresh_from_db()
+        self.assertEqual(self.t5.status, Table.Status.OCCUPIED)

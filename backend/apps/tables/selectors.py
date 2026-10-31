@@ -9,7 +9,7 @@ from apps.core.branch_services import scope_to_branch
 from apps.core.models import Branch, Tenant
 from apps.orders.models import OrderTable
 from apps.tables.models import Reservation, Table
-from apps.tables.services import active_orders_on_tables
+from apps.tables.services import active_orders_on_tables, held_table_ids
 
 
 def list_tables(
@@ -29,7 +29,9 @@ def floor_snapshot(tenant: Tenant, *, branch: Branch | None = None) -> list[dict
     """Tables + the newest active order on each (primary **or** linked table, table-moves.md).
 
     ``joined_with`` = the order's other table codes (primary first), ``is_linked`` = this
-    table was joined into the order by a merge. Three queries regardless of table count.
+    table was joined into the order by a merge. A table with no order shows ``reserved`` only
+    while a booking holds it now (reservations.md § Hold window), else ``free``. Four queries
+    regardless of table count.
     """
     tables = list(list_tables(tenant, branch=branch))
     orders = (
@@ -55,10 +57,15 @@ def floor_snapshot(tenant: Tenant, *, branch: Branch | None = None) -> list[dict
             if all(tid != link.table_id for tid, _ in codes):
                 codes.append((link.table_id, link.table.code))
         codes_by_order[order.id] = codes
+    held = held_table_ids(tenant=tenant, table_ids=[t.id for t in tables])
     rows = []
     for table in tables:
         order = by_table.get(table.id)
         codes = codes_by_order.get(order.id, []) if order else []
+        if order is None and table.status in (Table.Status.FREE, Table.Status.RESERVED):
+            # The saved status only changes when something is booked, seated or released;
+            # the hold window opens and closes with the clock (not saved here).
+            table.status = Table.Status.RESERVED if table.id in held else Table.Status.FREE
         rows.append(
             {
                 "table": table,

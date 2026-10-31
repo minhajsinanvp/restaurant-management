@@ -13,8 +13,9 @@ from apps.tables.models import Reservation, Table
 
 ACTIVE_ORDER_STATUSES = Order.ACTIVE_STATUSES
 
-# Common restaurant practice (OpenTable / NRA-style defaults).
-HOLD_BEFORE_MINUTES = 15
+# Common restaurant practice (OpenTable / NRA-style defaults). A booking holds its table only
+# inside this window, so a table booked for tonight or tomorrow stays open for walk-ins now.
+HOLD_BEFORE_MINUTES = 60
 HOLD_AFTER_MINUTES = 15
 
 
@@ -211,24 +212,39 @@ def reservation_hold_bounds(starts_at):
     return hold_from, hold_until
 
 
+def _held_now_q(now) -> Q:
+    """Bookings whose hold window (``reservation_hold_bounds``) covers ``now``."""
+    return Q(
+        status=Reservation.Status.BOOKED,
+        starts_at__gte=now - timedelta(minutes=HOLD_AFTER_MINUTES),
+        starts_at__lte=now + timedelta(minutes=HOLD_BEFORE_MINUTES),
+    )
+
+
 def active_booked_hold(
     *, tenant: Tenant, table: Table, now=None
 ) -> Reservation | None:
     """
-    Booked reservation that still owns the table (until late grace ends).
+    Booked reservation that holds the table right now: from HOLD_BEFORE_MINUTES before it
+    starts until the late grace ends. A booking further ahead does not hold the table yet.
     """
     now = now or timezone.now()
-    qs = (
+    return (
         Reservation.objects.for_tenant(tenant)
-        .filter(table=table, status=Reservation.Status.BOOKED)
+        .filter(_held_now_q(now), table=table)
         .order_by("starts_at")
+        .first()
     )
-    for res in qs:
-        _from, until = reservation_hold_bounds(res.starts_at)
-        # Hold from booking: block walk-ins until grace ends
-        if now <= until:
-            return res
-    return None
+
+
+def held_table_ids(*, tenant: Tenant, table_ids, now=None) -> set:
+    """Tables among ``table_ids`` that a booking holds right now (one query, for the floor)."""
+    now = now or timezone.now()
+    return set(
+        Reservation.objects.for_tenant(tenant)
+        .filter(_held_now_q(now), table_id__in=list(table_ids))
+        .values_list("table_id", flat=True)
+    )
 
 
 def assert_table_openable_for_walk_in(*, tenant: Tenant, table: Table) -> None:
@@ -288,7 +304,12 @@ def create_reservation(
         notes=(notes or "").strip()[:255],
         status=Reservation.Status.BOOKED,
     )
-    if table and table.status == Table.Status.FREE:
+    # Reserved only once the hold window starts; a booking for later leaves the table free.
+    if (
+        table
+        and table.status == Table.Status.FREE
+        and active_booked_hold(tenant=tenant, table=table)
+    ):
         table.status = Table.Status.RESERVED
         table.save(update_fields=["status", "updated_at"])
     return res

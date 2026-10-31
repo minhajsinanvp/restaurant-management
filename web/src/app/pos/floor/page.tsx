@@ -487,7 +487,7 @@ export default function FloorPage() {
         <p className="muted" style={{ marginTop: "0.35rem" }}>
           {mineOnly
             ? "Showing your tables and takeaways, plus free tables to seat new guests."
-            : "Tap free table or start takeaway. Reserved tables need Seated first (hold ±15 min)."}
+            : "Tap free table or start takeaway. Reserved tables need Seated first (held 1 h before to 15 min after the booking)."}
         </p>
         {error ? (
           <div className="error" style={{ marginTop: "1rem" }}>

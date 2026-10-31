@@ -6,7 +6,7 @@ Plan module: `tables.reservations` (needs `tables.floor`; plan-modules.md).
 
 ## Concept
 
-Host books **guest + party size + time** (± table). Assigned table stays **reserved** so walk-ins cannot snatch it on POS until host **Seats** (or cancel / no-show / grace ends).
+Host books **guest + party size + time** (± table). Assigned table turns **reserved** once the hold window opens, so walk-ins cannot snatch it on POS until host **Seats** (or cancel / no-show / grace ends). Before the window (later today, tomorrow, next week) the table stays free for walk-ins.
 
 ## Hold window (global cafe default)
 
@@ -14,11 +14,14 @@ Aligned with common practice (OpenTable / NRA-style):
 
 | | Minutes | Meaning |
 |---|---------|---------|
-| **Early** | 15 before `starts_at` | Guest may arrive / host may Seat |
+| Before window | — | Walk-in OK (a booking for later does not hold the table) |
+| **Early** | 60 before `starts_at` | Table held; guest may arrive / host may Seat |
 | **Grace** | 15 after `starts_at` | Table still held if late |
 | After grace | — | Walk-in OK; host may mark **no_show** |
 
-Constants: `HOLD_BEFORE_MINUTES = 15`, `HOLD_AFTER_MINUTES = 15` (tenant settings later).
+Constants: `HOLD_BEFORE_MINUTES = 60`, `HOLD_AFTER_MINUTES = 15` (tenant settings later).
+
+Until 2026-10-31 the hold started at **booking time**, so a booking days ahead blocked the table; the app and POS floor only list today's bookings, so such a table looked free but refused every order.
 
 ## Party size vs table capacity
 
@@ -37,9 +40,10 @@ booked → seated | cancelled | no_show
 
 ## Rules
 
-- Create: `status=booked`; if `table` free → `reserved`
-- Walk-in / `occupy_table` / create order: refuse if table has **booked** reservation still inside grace (`now ≤ starts_at + 15m`)
-- Past grace: walk-in allowed (table may still show reserved until no_show/cancel — occupy clears)
+- Create: `status=booked`; if `table` free **and** the hold window is already open → `reserved`
+- Walk-in / `occupy_table` / create order: refuse if table has a **booked** reservation whose hold window covers now (`starts_at − 60m ≤ now ≤ starts_at + 15m`)
+- Past grace: walk-in allowed
+- Floor (`GET /tables/floor/`): a table with no order shows `reserved` only while a hold window covers now, else `free` (the saved status may lag; the floor follows the clock). Admin `/tables/` still shows the saved status.
 - Seated: release reserved → free so POS can open
 - Cancel / no_show: release if no other booked on that table
 

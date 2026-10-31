@@ -105,7 +105,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 
 - App: `apps.tables` — Table, Reservation; floor snapshot
 - Types: `docs/v2/types/tables.md`, `docs/v2/types/reservations.md`
-- Admin `/reservations` — book + seated/cancel/no-show; soft capacity warn; hold ±15 min
+- Admin `/reservations` — book + seated/cancel/no-show; soft capacity warn; hold 1 h before → 15 min after
 - POS: reserved tile blocked until Seated / grace end; today’s bookings strip
 - Occupy on order create refuses active booked hold; free (or re-reserve) when idle
 - Admin edit/soft-delete; refuse remove while open ticket
