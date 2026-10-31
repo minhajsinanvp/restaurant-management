@@ -189,6 +189,9 @@ ROUTE_MODULES: dict[str, Spec] = {
     "orders-drop-empty": POS,
     "orders-bill": POS,
     "orders-parcel": POS,
+    "orders-rings": POS,  # waiter-rings.md
+    "orders-served": POS,
+    "orders-ring": POS,
     "orders-quick-add": POS,
     "orders-quick-remove": POS,
     "orders-quick-edit": POS,
@@ -373,6 +376,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-tenant-manager-pin": "ops",
     "ops-tenant-bill-look": "ops",
     "ops-tenant-pos-screen": "ops",
+    "ops-tenant-waiter-rings": "ops",
     "ops-tenant-cook-times": "ops",
     "ops-tenant-cook-times-sheet": "ops",
     "ops-tenant-cook-time-item": "ops",

@@ -88,6 +88,13 @@ class Order(TenantAwareModel):
         on_delete=models.SET_NULL,
         related_name="orders_taken",
     )
+    # Waiter rings (waiter-rings.md § 2). ``served_at``: the waiter tapped Served / Given, or
+    # every sent dish was bumped to served. ``ring_quiet_until``: snoozed until then (cleared
+    # by Served and by a send). ``ring_closed_at``: the waiter tapped Done; a ring due at or
+    # before it never comes back. db_default null: nothing to backfill.
+    served_at = models.DateTimeField(null=True, blank=True)
+    ring_quiet_until = models.DateTimeField(null=True, blank=True)
+    ring_closed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

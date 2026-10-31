@@ -146,7 +146,7 @@ membership and the role check, so a wrong role still gets `role_forbidden`.
 | Module | Gated (403 `feature_disabled`) |
 |---|---|
 | `catalog.menu` | `/catalog/*` |
-| `billing.pos` | `/orders/` (list, create), `quick-sale/`, `open/`, `totals/`, `<id>/` and its lines, send-kitchen, cancel, bill, parcel, quick-add / quick-remove / quick-edit, checkout, bill-preview, line void / note / discount / quantity; `POST /billing/invoices/`, `invoices/unpaid/`, `invoices/<id>/` (detail, lines, payments, close, settle, discard, pricing, receipt, receipt/print, print, buyer, no-charge, reprint); `/sync/transactions/`; `/reporting/staff/me/` |
+| `billing.pos` | `/orders/` (list, create), `quick-sale/`, `open/`, `totals/`, `rings/`, `<id>/` and its lines, send-kitchen, cancel, bill, parcel, served, ring, quick-add / quick-remove / quick-edit, checkout, bill-preview, line void / note / discount / quantity; `POST /billing/invoices/`, `invoices/unpaid/`, `invoices/<id>/` (detail, lines, payments, close, settle, discard, pricing, receipt, receipt/print, print, buyer, no-charge, reprint); `/sync/transactions/`; `/reporting/staff/me/` |
 | `billing.bills` | `GET /billing/invoices/` (bill history), `invoices/<id>/credit-notes/`, `/billing/credit-notes/*` |
 | `reports.sales` | `/reporting/day/` outside the dashboard window, `/reporting/staff/`, `/reporting/service-speed/`, `/reporting/item-profit/` (also needs `inventory.stock`) |
 | `core.staff` | `POST /staff/`, `/staff/<id>/active/`, `/staff/<id>/password/`, `/staff/<id>/devices/*`; `waiters_can_bill` in `PATCH /tenant/settings/` |

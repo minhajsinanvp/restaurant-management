@@ -113,6 +113,15 @@ class Tenant(models.Model):
     # Attendance card + requests in the staff phone app (staff-shifts.md § Staff app attendance;
     # superadmin, default off, 2026-10-31): some shops want staff to see it, some don't.
     staff_app_attendance = models.BooleanField(default=False, db_default=False)
+    # Waiter rings (waiter-rings.md § 1; superadmin, 2026-10-31): the order taker's app rings
+    # "food served?" after the last send, "ask for more or close the bill" after Served, and
+    # "check the parcel" on a takeaway. Each off by default; minutes 1–180.
+    ring_food_on = models.BooleanField(default=False, db_default=False)
+    ring_food_minutes = models.PositiveSmallIntegerField(default=15, db_default=15)
+    ring_table_on = models.BooleanField(default=False, db_default=False)
+    ring_table_minutes = models.PositiveSmallIntegerField(default=20, db_default=20)
+    ring_parcel_on = models.BooleanField(default=False, db_default=False)
+    ring_parcel_minutes = models.PositiveSmallIntegerField(default=20, db_default=20)
     print_kot_on_send = models.BooleanField(default=True)
     # Manager PIN (manager-approval.md § Shop setting; superadmin only since 2026-10-30): off =
     # no action asks for a PIN, on = every protected action asks a non-manager.

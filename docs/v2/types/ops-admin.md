@@ -34,6 +34,7 @@ meelmate.ops.user
 - `POST /api/v1/ops/tenants/<id>/owner-password/` `{ password }` — reset owner login
 - `GET|PATCH /api/v1/ops/tenants/<id>/manager-pin/` `{ manager_pin_required: bool }` → `{ manager_pin_required, managers_with_pin }` — the shop's one Manager PIN switch (manager-approval.md § Shop setting, since 2026-10-30)
 - `GET|PATCH /api/v1/ops/tenants/<id>/pos-screen/` `{ pos_top_sellers?: bool, staff_app_attendance?: bool }` → `{ pos_top_sellers, staff_app_attendance }` — show or hide the ★ Top sellers chip on the shop's POS (quick-bill.md § Short codes and top sellers; default on, since 2026-10-30); show attendance + requests in the staff phone app (staff-shifts.md § Staff app attendance; default off, since 2026-10-31). UI: shop → **POS screen** tab
+- `GET|PATCH /api/v1/ops/tenants/<id>/waiter-rings/` `{ ring_food_on, ring_food_minutes, ring_table_on, ring_table_minutes, ring_parcel_on, ring_parcel_minutes }` (booleans; minutes 1–180) → the six fields — timed reminders on the order taker's app (waiter-rings.md § 1; all off by default, 15 / 20 / 20 min; since 2026-10-31). UI: shop → **Waiter rings** tab
 - `POST /api/v1/ops/tenants/<id>/print-agent-token/` `{ action?: "create"|"rotate"|"confirm"|"republish", rotate?: bool }`
   - **create** — mint/show token (default)
   - **confirm** — lock after cafe Mac app built (rotate blocked; copy still ok)

@@ -60,6 +60,7 @@ from apps.orders.services import (
     void_order_line,
 )
 from apps.orders.empty_orders import DropRefused, drop_empty_order
+from apps.orders.rings import SNOOZE_MAX, SNOOZE_MIN, mark_served, ring_feed, set_ring
 from apps.orders.models import Order
 from apps.orders.table_moves import merge_orders, move_order_lines, move_order_table
 from apps.tables.models import Table
@@ -1352,3 +1353,72 @@ def checkout(request, order_id):
             meta={"bill_print_skipped": bool(result.bill_print_skipped)},
         )
     )
+
+
+# --- waiter rings (waiter-rings.md) ----------------------------------------------------
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.ORDERS_READ)])
+def rings(request):
+    """The shop's ring settings and the signed-in user's due rings (waiter-rings.md § 5)."""
+    rid = getattr(request, "request_id", None)
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    return Response(envelope(data=ring_feed(tenant=tenant, user=request.user), request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def served(request, order_id):
+    """Served / parcel Given (waiter-rings.md § 3): every sent dish → served, ``served_at``."""
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    try:
+        mark_served(tenant=tenant, order=order)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def ring(request, order_id):
+    """Snooze the order's ring ``{snooze_minutes}`` or close it ``{done: true}`` (§ 4)."""
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    body = request.data if isinstance(request.data, dict) else {}
+    snooze, done = body.get("snooze_minutes"), body.get("done")
+    if done is True and snooze is None:
+        data = set_ring(tenant=tenant, order=order, done=True)
+    elif (
+        done is None
+        and isinstance(snooze, int)
+        and not isinstance(snooze, bool)
+        and SNOOZE_MIN <= snooze <= SNOOZE_MAX
+    ):
+        data = set_ring(tenant=tenant, order=order, snooze_minutes=snooze)
+    else:
+        message = f"Send snooze_minutes ({SNOOZE_MIN}–{SNOOZE_MAX}) or done: true"
+        field = "done" if "done" in body else "snooze_minutes"
+        return Response(
+            error_envelope(
+                code="validation_error", message=message, details={field: message}, request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=data, request_id=rid))

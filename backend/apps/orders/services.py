@@ -71,13 +71,20 @@ def _refresh_order_status_from_lines(order: Order) -> Order:
             order.save(update_fields=["status", "updated_at"])
         return order
     # all ready or served
+    update_fields = ["status", "updated_at"]
     if active.filter(status=OrderLine.Status.READY).exists():
         order.status = Order.Status.READY
     elif active.filter(status=OrderLine.Status.SERVED).count() == active.count():
         order.status = Order.Status.SERVED
+        # Every sent dish is served (kitchen screen or the waiter's Served tap): the "food
+        # served?" ring of the last send is over (waiter-rings.md § 2).
+        last_send = active.aggregate(last=Max("sent_at"))["last"]
+        if order.served_at is None or (last_send is not None and order.served_at < last_send):
+            order.served_at = timezone.now()
+            update_fields.append("served_at")
     else:
         order.status = Order.Status.READY
-    order.save(update_fields=["status", "updated_at"])
+    order.save(update_fields=update_fields)
     return order
 
 
@@ -331,7 +338,9 @@ def send_to_kitchen(
         line.sent_at = sent_at
         line.save(update_fields=["status", "sent_at", "updated_at"])
     order.status = Order.Status.IN_KITCHEN
-    order.save(update_fields=["status", "updated_at"])
+    # A new send starts a new "food served?" / parcel ring: an old snooze must not hold it.
+    order.ring_quiet_until = None
+    order.save(update_fields=["status", "ring_quiet_until", "updated_at"])
     if audit:
         from apps.audit.services import record_audit
 

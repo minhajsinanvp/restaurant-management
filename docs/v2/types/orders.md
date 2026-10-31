@@ -27,6 +27,7 @@ Order {
   token_label: string         # "Token 23" or ""
   invoice_id: UUID | null     # set when billed
   taken_by: StaffRef | null   # who took the order (staff-sales.md); null = not recorded
+  served_at: datetime | null  # Served / parcel Given, or every sent dish served (waiter-rings.md § 2)
   created_at / updated_at
 }
 ```
@@ -79,6 +80,7 @@ OrderLine {
 - `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1; modifiers validated per `modifiers.md`)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
 - `POST /api/v1/orders/<id>/parcel/` — `{ is_parcel }` (see `packing-charge.md`)
+- `POST /api/v1/orders/<id>/served/`, `POST /api/v1/orders/<id>/ring/` `{ snooze_minutes } | { done: true }`, `GET /api/v1/orders/rings/` — waiter rings: Served / parcel Given, snooze / Done, my due rings (see `waiter-rings.md`)
 - `POST /api/v1/orders/<id>/cancel/` `{ reason }` (required, ≥3 chars) — cancel + release table. Needs manager approval `cancel_order` when any line was fired to kitchen (manager-approval.md). Audited `order.cancel`.
 - `POST /api/v1/orders/<id>/drop-empty/` — leaving a ticket with no items: removed when never used (token given back when still the newest), else cancelled "No items left" (quick-bill.md § Leaving an empty bill). Audited `order.drop_empty` / `order.cancel`.
 - `POST /api/v1/orders/lines/<id>/status/` — `{ status }` (not void)

@@ -102,6 +102,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "notes",
             "is_parcel",  # packing-charge.md
             "taken_by",  # staff-sales.md
+            "served_at",  # waiter-rings.md § 2
             "invoice",
             "lines",
             "created_at",

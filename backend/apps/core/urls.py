@@ -10,6 +10,7 @@ from apps.core import (
     ops_bill_look,
     ops_pos_screen,
     ops_views,
+    ops_waiter_rings,
     public_views,
     shift_views,
     staff_views,
@@ -85,6 +86,11 @@ urlpatterns = [
         "ops/tenants/<uuid:tenant_id>/pos-screen/",
         ops_pos_screen.ops_tenant_pos_screen,
         name="ops-tenant-pos-screen",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/waiter-rings/",
+        ops_waiter_rings.ops_tenant_waiter_rings,
+        name="ops-tenant-waiter-rings",
     ),
     # Cook times are superadmin's (service-speed.md § Superadmin cook times).
     path(

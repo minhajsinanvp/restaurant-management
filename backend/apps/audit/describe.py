@@ -197,6 +197,12 @@ FIELD_WORDS: dict[str, str] = {
     "bill_waiter_name": "waiter name on bills",
     "pos_top_sellers": "top sellers on POS",
     "staff_app_attendance": "attendance in staff app",
+    "ring_food_on": "food served? ring",
+    "ring_food_minutes": "food served? ring (minutes)",
+    "ring_table_on": "ask for more / close bill ring",
+    "ring_table_minutes": "ask for more / close bill ring (minutes)",
+    "ring_parcel_on": "parcel check ring",
+    "ring_parcel_minutes": "parcel check ring (minutes)",
     "print_bill_on_close": "print bill on close",
     "print_kot_on_send": "print KOT on send",
     "receipt_paper_mm": "bill paper (mm)",
@@ -245,6 +251,7 @@ BOOL_FIELDS = frozenset({
     "manager_pin_required", "bill_brand_line", "bill_upi_qr", "bill_waiter_name",
     "pos_top_sellers", "print_bill_on_close", "print_kot_on_send", "split_halves",
     "staff_app_attendance",
+    "ring_food_on", "ring_table_on", "ring_parcel_on",
 })
 VALUE_WORDS = {
     "classic": "Classic",
