@@ -1951,6 +1951,16 @@ button {
 .staff-check__off { margin: 0; color: #9a4524; font-weight: 600; }
 .staff-check__split { display: grid; gap: 0.25rem; padding-top: 0.7rem; border-top: 1px solid var(--line); font-size: 0.88rem; }
 
+/* ---- Reports → Promoted items (promote-item.md § Reports → Sales) ---- */
+.promo-rpt__table td { vertical-align: top; font-variant-numeric: tabular-nums; }
+.promo-rpt__table .is-num { text-align: right; }
+.promo-rpt__table td.is-num { font-weight: 700; }
+.promo-rpt__on { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.4rem; border-radius: 4px; background: #e0560f; color: #fff; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; vertical-align: 1px; }
+.promo-rpt__note { display: block; margin-top: 0.15rem; font-size: 0.8rem; color: #5f7064; }
+.promo-rpt__who { color: #3d4137; }
+.promo-rpt__who strong { color: var(--ink); }
+.promo-rpt__best { margin: 0.85rem 0 0; padding: 0.6rem 0.75rem; border-radius: 8px; background: #fff1e6; font-size: 0.9rem; }
+
 /* ---- Reports → Service speed (service-speed.md § 5) ---- */
 .svc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.75rem; margin-bottom: 0.75rem; }
 .svc-head h2 { margin: 0; }

@@ -99,6 +99,7 @@ import {
   TABLE_MOVES_OFFLINE_MESSAGE,
 } from "@/lib/pos/tableMoves";
 import { usePosShopShape } from "@/lib/pos/printGate";
+import { PROMOTED, usePromotedItems } from "@/lib/pos/promoted";
 import { stepKeep, type RemovableLine } from "@/lib/pos/removeItems";
 import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
 import { useUnpaidBills } from "@/lib/pos/unpaidBills";
@@ -1946,6 +1947,13 @@ export default function TicketPage() {
     if (!showTopChip && menuCategory === TOP_SELLERS) setMenuCategory("all");
   }, [showTopChip, menuCategory]);
 
+  /** Promoted chip and tiles, as on Counter (promote-item.md § Web POS). Never opens on it. */
+  const promo = usePromotedItems(menu, session.ready && !!session.token);
+  const promotedCount = promo.promotedItems.length;
+  useEffect(() => {
+    if (promotedCount === 0 && menuCategory === PROMOTED) setMenuCategory("all");
+  }, [promotedCount, menuCategory]);
+
   function pickCategory(next: string) {
     categoryPicked.current = true;
     setMenuCategory(next);
@@ -1955,10 +1963,11 @@ export default function TicketPage() {
   // without it, the chip.
   const filteredMenu = useMemo(() => {
     if (menuQuery.trim()) return searchMenu(menu, menuQuery, topRank);
+    if (menuCategory === PROMOTED) return promo.promotedItems;
     if (menuCategory === TOP_SELLERS) return topItems;
     if (menuCategory === "all") return menu;
     return menu.filter((item) => item.category_name === menuCategory);
-  }, [menu, menuCategory, menuQuery, topItems, topRank]);
+  }, [menu, menuCategory, menuQuery, topItems, topRank, promo.promotedItems]);
 
   const sendLabel =
     order?.status === "open" || !order
@@ -2299,6 +2308,21 @@ export default function TicketPage() {
             </div>
             {/* Quick bill's chips, tiles and list: switching Counter ↔ a table keeps the menu in place. */}
             <div className="quick-cats" role="group" aria-label="Menu categories">
+              {promotedCount > 0 ? (
+                <button
+                  type="button"
+                  className={`quick-cat quick-cat--promo${menuCategory === PROMOTED ? " is-active" : ""}`}
+                  aria-pressed={menuCategory === PROMOTED}
+                  aria-label={`Promoted, ${promotedCount} ${promotedCount === 1 ? "item" : "items"}`}
+                  disabled={busy || !menuLive}
+                  onClick={() => pickCategory(PROMOTED)}
+                >
+                  Promoted
+                  <span className="quick-cat__count" aria-hidden="true">
+                    {promotedCount}
+                  </span>
+                </button>
+              ) : null}
               {showTopChip ? (
                 <button
                   type="button"
@@ -2350,16 +2374,24 @@ export default function TicketPage() {
                     {group.name ? <h3 className="quick-list__head">{group.name}</h3> : null}
                     {group.items.map((item) => {
                       const unavailable = isUnavailable(item);
+                      const promoted = promo.promotedIds.has(item.id);
                       const choice = item.variants.length > 1 ? "Sizes" : item.modifier_groups?.length ? "Options" : null;
                       return (
                         <button
                           key={item.id}
                           type="button"
-                          className={`menu-row${unavailable ? " is-unavailable" : ""}`}
+                          className={`menu-row${unavailable ? " is-unavailable" : ""}${promoted ? " is-promoted" : ""}`}
                           disabled={busy || !menuLive || unavailable}
                           onClick={() => onTapAdd(item)}
                         >
-                          <span className="menu-row__name">{item.name}</span>
+                          {promoted ? (
+                            <span className="menu-row__stack">
+                              <span className="menu-row__promo">Promoted</span>
+                              <span className="menu-row__name">{item.name}</span>
+                            </span>
+                          ) : (
+                            <span className="menu-row__name">{item.name}</span>
+                          )}
                           {unavailable ? (
                             <span className="menu-row__price menu-tile__unavailable">Not available</span>
                           ) : (
@@ -2378,16 +2410,18 @@ export default function TicketPage() {
               <div className="menu-grid quick-grid">
                 {filteredMenu.map((item) => {
                   const unavailable = isUnavailable(item);
+                  const promoted = promo.promotedIds.has(item.id);
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      className={`menu-tile${unavailable ? " is-unavailable" : ""}`}
+                      className={`menu-tile${unavailable ? " is-unavailable" : ""}${promoted ? " is-promoted" : ""}`}
                       disabled={busy || !menuLive || unavailable}
                       onClick={() => onTapAdd(item)}
                     >
                       {/* No letter placeholder: a dish with no photo (or a broken one) is just name + price. */}
                       <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
+                      {promoted ? <span className="menu-tile__promo">Promoted</span> : null}
                       <span className="menu-tile__name">{item.name}</span>
                       {unavailable ? (
                         <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
@@ -2806,6 +2840,11 @@ export default function TicketPage() {
           money={money}
           error={error}
           kitchenNotes={kitchenNotes}
+          promote={
+            isManagerRole(session.user?.role)
+              ? { promotion: promo.promotionOf(pickItem), onChange: (next) => promo.setPromoted(pickItem.id, next) }
+              : null
+          }
           onSetQty={setVariantQty}
           onConfirm={(modifierIds, kitchenNote) => void confirmAdd(modifierIds, kitchenNote)}
           onCancel={closeAddSheet}

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Promote An Item</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #f4f2ec; --text: #1b1d18; --muted: #5d6157; --card: #fff; --rule: rgba(0,0,0,.1); --accent: #c44b16; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); }
+}
+:root[data-theme="dark"] { --bg: #121411; --text: #ecebe4; --muted: #a3a69b; --card: #1b1e19; --rule: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Source Sans 3", system-ui, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 32px 16px 72px; }
+h1 { font: 700 38px/1.1 "Archivo Narrow", sans-serif; margin: 0 0 10px; }
+.lede { max-width: 74ch; color: var(--muted); font-size: 18px; margin: 0; }
+.story { margin-top: 22px; padding: 16px 20px; border-left: 4px solid var(--accent); background: var(--card); border-radius: 0 10px 10px 0; max-width: 80ch; }
+.story p { margin: 0 0 6px; } .story p:last-child { margin: 0; }
+.part { margin-top: 56px; }
+.part-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.num { font: 700 20px "Archivo Narrow", sans-serif; background: var(--accent); color: #fff; border-radius: 4px; padding: 0 10px; }
+.part h2 { font: 700 30px/1.1 "Archivo Narrow", sans-serif; margin: 0; }
+.idea { color: var(--muted); font-size: 17px; margin: 6px 0 16px; max-width: 80ch; }
+.cap { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+.row2 { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.row2 > div { min-width: 0; flex: 0 1 auto; max-width: 440px; }
+.notes { margin: 14px 0 0; padding-left: 20px; max-width: 80ch; }
+.notes li { margin: 4px 0; }
+table.rules { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 8px; overflow: hidden; font-size: 15px; }
+table.rules th, table.rules td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+table.rules th { width: 30%; font-weight: 600; }
+.scroll { overflow-x: auto; }
+.ask { margin-top: 40px; padding: 18px 20px; border-radius: 10px; background: var(--card); border: 2px solid var(--accent); }
+.ask h3 { margin: 0 0 6px; font: 700 22px "Archivo Narrow", sans-serif; }
+.ask p { margin: 0; }
+
+/* ============ Web POS mock (real POS palette) ============ */
+.pos { --ink: #12140f; --paper: #f3ecda; --mint: #2a6f5f; --chili: #c44b16; --chili-deep: #9a3610; --reserved: #b8892a;
+  --line: rgba(18,20,15,.12); --promo: #e0560f; --promo-ink: #a83c06; --promo-soft: #fff1e6;
+  width: 860px; max-width: 100%; padding: 14px; background: var(--paper); color: var(--ink); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.18); font: 16px/1.3 "Source Sans 3", sans-serif; }
+.pos .search { background: #fbf8ef; border: 1px solid var(--line); border-radius: 4px; padding: 11px 14px; color: #7a7d72; font-size: 16px; }
+.pos .cats { display: flex; gap: 6px; margin: 10px 0; overflow-x: auto; padding-bottom: 2px; }
+.pos .cat { flex: 0 0 auto; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; background: #fff;
+  border: 1px solid var(--line); font-weight: 600; white-space: nowrap; }
+.pos .cat.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pos .cat.top { border-color: var(--reserved); color: #7a5512; }
+.pos .cat.top.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pos .cat.promo { border-color: var(--promo); color: var(--promo-ink); }
+.pos .cat.promo.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pos .cat .n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--promo); color: #fff; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+.pos .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.pos .tile { position: relative; min-height: 118px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 6px; overflow: hidden; }
+.pos .tile b { font-size: 17px; line-height: 1.2; }
+.pos .tile .price { font-weight: 700; font-size: 14px; color: var(--mint); font-variant-numeric: tabular-nums; }
+.pos .tile.promo { background: var(--promo-soft); border-color: rgba(224,86,15,.45); box-shadow: inset 5px 0 0 var(--promo); padding-left: 16px; }
+.pos .tile.cart { border-color: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); }
+.pos .tile.promo.cart { border-color: var(--mint); box-shadow: inset 5px 0 0 var(--promo), inset 0 0 0 1px var(--mint); }
+.pos .tag { align-self: flex-start; padding: 2px 7px; border-radius: 4px; background: var(--promo); color: #fff; font: 700 11px/1.4 "Source Sans 3", sans-serif; letter-spacing: .07em; text-transform: uppercase; }
+.pos .qty { position: absolute; top: 6px; right: 6px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--mint); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+.pos .tile.na { background: #f4f1ea; border-style: dashed; color: #6b6d64; }
+.pos .tile.na .price { color: var(--chili-deep); text-transform: uppercase; letter-spacing: .04em; font-size: 12px; }
+.pos .sizes { display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 3px; background: #e7f1ec; color: var(--mint); font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; vertical-align: 1px; }
+.pos.narrow { width: 420px; }
+.pos.narrow .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Web POS hold sheet */
+.sheet { width: 420px; max-width: 100%; background: #fff; color: #12140f; border-radius: 12px; padding: 18px 18px 16px; box-shadow: 0 18px 40px rgba(18,20,15,.22); font: 16px/1.35 "Source Sans 3", sans-serif; }
+.sheet h4 { margin: 0 0 10px; font: 700 22px "Archivo Narrow", sans-serif; }
+.sheet .line { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid rgba(18,20,15,.1); }
+.sheet .step { display: inline-flex; align-items: center; gap: 10px; }
+.sheet .step span { width: 40px; height: 40px; border: 1px solid rgba(18,20,15,.18); border-radius: 6px; display: grid; place-items: center; font-weight: 700; }
+.sheet .field { margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(18,20,15,.18); border-radius: 6px; color: #7a7d72; }
+.sheet .promo-row { margin-top: 14px; padding: 12px; border-radius: 8px; background: #fff1e6; border: 1px solid rgba(224,86,15,.35); display: flex; gap: 12px; align-items: flex-start; }
+.sheet .promo-row strong { display: block; }
+.sheet .promo-row small { color: #6b5a4c; font-size: 13px; }
+.sw { flex: 0 0 auto; width: 46px; height: 26px; border-radius: 999px; background: #c9c6bd; position: relative; margin-top: 2px; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+.sw.on { background: #e0560f; } .sw.on::after { left: 23px; }
+.sw.mint.on { background: #2a6f5f; }
+.sheet .btns { display: flex; gap: 8px; margin-top: 16px; }
+.sheet .btns span { flex: 1; text-align: center; padding: 11px; border-radius: 6px; font-weight: 700; border: 1px solid rgba(18,20,15,.18); }
+.sheet .btns .go { background: #2a6f5f; color: #fff; border-color: #2a6f5f; }
+
+/* ============ Phone app mock (dark & bold palette) ============ */
+.phone { --bg: #0f1013; --surface: #1a1c21; --high: #23262d; --line: #2c2f37; --ink: #f4f3ef; --muted: #a6a9b2; --accent: #f5a524;
+  --promo: #ff7a33; --promo-soft: rgba(255,122,51,.12); --free: #6fd39a; --danger: #ff8f80;
+  width: 360px; max-width: 100%; background: var(--bg); color: var(--ink); border-radius: 28px; padding: 14px 12px 18px; border: 8px solid #2b2d33;
+  box-shadow: 0 14px 36px rgba(0,0,0,.35); font: 15px/1.3 "Source Sans 3", sans-serif; }
+.phone .hdr { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 4px 10px; }
+.phone .hdr b { font: 700 22px "Archivo Narrow", sans-serif; }
+.phone .hdr span { color: var(--muted); font-size: 13px; }
+.phone .search { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; color: #8b8f99; }
+.phone .chips { display: flex; gap: 6px; margin: 10px 0; overflow: hidden; }
+.phone .pill { flex: 0 0 auto; padding: 8px 13px; border-radius: 999px; background: var(--surface); border: 1.5px solid var(--line); font-weight: 700; font-size: 14px; display: inline-flex; gap: 6px; align-items: center; }
+.phone .pill.on { background: var(--accent); border-color: var(--accent); color: #1b1203; }
+.phone .pill.promo { border-color: var(--promo); color: #ffb48a; }
+.phone .pill .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--promo); color: #1b0a02; font-size: 11px; display: inline-grid; place-items: center; }
+.phone .mrow { position: relative; background: var(--surface); border: 1.5px solid var(--surface); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; min-height: 64px; }
+.phone .mrow.promo { background: var(--promo-soft); border-color: rgba(255,122,51,.55); box-shadow: inset 5px 0 0 var(--promo); padding-left: 16px; }
+.phone .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.phone .nm { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 16px; }
+.phone .meta { color: var(--muted); font-size: 14px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.phone .ptag { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 4px; background: var(--promo); color: #1b0a02; font: 700 11px/1.5 "Source Sans 3", sans-serif; letter-spacing: .07em; }
+.phone .add { flex: 0 0 auto; padding: 0 12px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--high); border: 1.5px solid var(--accent); color: var(--accent); font-weight: 800; font-size: 13px; }
+.phone .stepper { display: inline-flex; align-items: center; gap: 8px; }
+.phone .stepper span { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent); color: #1b1203; font-weight: 800; }
+.phone .stepper i { font-style: normal; font-weight: 800; min-width: 14px; text-align: center; }
+.phone .diet { width: 14px; height: 14px; border: 1.5px solid; border-radius: 3px; display: grid; place-items: center; }
+.phone .diet::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.phone .size { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding: 6px 0 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 14px; }
+/* App hold sheet */
+.phone .sheetbg { background: rgba(0,0,0,.55); margin: -14px -12px -18px; padding: 70px 0 0; border-radius: 20px; }
+.phone .asheet { background: var(--surface); border-radius: 20px 20px 14px 14px; padding: 16px 14px 14px; }
+.phone .asheet h5 { margin: 0 0 8px; font: 700 21px "Archivo Narrow", sans-serif; }
+.phone .afield { background: var(--high); border-radius: 12px; padding: 11px 12px; color: #8b8f99; margin-top: 8px; }
+.phone .apromo { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--promo-soft); border: 1.5px solid rgba(255,122,51,.55); display: flex; gap: 10px; align-items: flex-start; }
+.phone .apromo small { color: var(--muted); font-size: 12.5px; }
+.phone .asw { flex: 0 0 auto; width: 46px; height: 26px; border-radius: 999px; background: var(--promo); position: relative; margin-top: 2px; }
+.phone .asw::after { content: ""; position: absolute; top: 3px; left: 23px; width: 20px; height: 20px; border-radius: 50%; background: #1b0a02; }
+.phone .abtn { margin-top: 14px; height: 48px; border-radius: 12px; background: var(--accent); color: #1b1203; font-weight: 800; display: grid; place-items: center; }
+
+/* ============ Admin mock ============ */
+.adm { width: 760px; max-width: 100%; background: #f7f5ef; color: #12140f; border-radius: 10px; padding: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.14); font: 15px/1.35 "Source Sans 3", sans-serif; }
+.adm .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.adm .f { padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(18,20,15,.15); background: #fff; font-weight: 600; font-size: 14px; }
+.adm .f.on { background: #12140f; color: #f3ecda; border-color: #12140f; }
+.adm .f.promo { border-color: #e0560f; color: #a83c06; }
+.adm .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.adm .c { background: #fff; border: 1px solid rgba(18,20,15,.12); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.adm .c.promo { border-color: rgba(224,86,15,.5); box-shadow: inset 0 4px 0 #e0560f; }
+.adm .st { align-self: flex-start; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e7f1ec; color: #2a6f5f; }
+.adm .st.promo { background: #e0560f; color: #fff; letter-spacing: .05em; text-transform: uppercase; font-size: 11px; }
+.adm .c b { font-size: 17px; }
+.adm .sub { color: #5d6157; font-size: 13px; }
+.adm .swrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; font-weight: 600; }
+.adm .since { font-size: 12.5px; color: #a83c06; }
+
+/* ============ Report mock ============ */
+.rpt { width: 760px; max-width: 100%; background: #fff; color: #12140f; border-radius: 10px; padding: 18px 20px; box-shadow: 0 10px 30px rgba(0,0,0,.14); font: 15px/1.4 "Source Sans 3", sans-serif; }
+.rpt h4 { margin: 0 0 2px; font: 700 22px "Archivo Narrow", sans-serif; }
+.rpt .hint { color: #5d6157; font-size: 13.5px; margin: 0 0 12px; }
+.rpt table { width: 100%; border-collapse: collapse; }
+.rpt th, .rpt td { text-align: left; padding: 9px 8px; border-bottom: 1px solid rgba(18,20,15,.1); vertical-align: top; }
+.rpt th { font-size: 13px; color: #5d6157; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.rpt td.r { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.rpt th.r { text-align: right; }
+.rpt .who { color: #3d4137; }
+.rpt .who b { color: #12140f; }
+.rpt .live { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #e0560f; color: #fff; margin-left: 4px; letter-spacing: .05em; }
+.rpt .best { margin-top: 12px; padding: 10px 12px; background: #fff1e6; border-radius: 8px; font-size: 14.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Promote an item</h1>
+  <p class="lede">The manager marks a dish <b>Promoted</b>. Every waiter and cashier screen (web POS and the phone app) shows it with an orange <b>PROMOTED</b> badge and a <b>Promoted</b> chip, so staff suggest it to customers and less food is thrown away. It switches off by itself at the shop's day end.</p>
+
+  <div class="story">
+    <p><b>Example.</b> At 3 pm the kitchen still has 12 plates of fish curry from the morning. Fish won't keep until tomorrow, so anything unsold at closing is a loss of about ₹1,800.</p>
+    <p>The manager presses and holds <b>Fish curry</b> on the POS and switches on <b>Promote</b>. Every waiter now sees it marked. They suggest it at each table, and by 9 pm Reports shows 9 plates sold: Anu 5, Rahul 3, Sajeev 1.</p>
+  </div>
+
+  <!-- 1 Web POS -->
+  <section class="part">
+    <div class="part-head"><span class="num">1</span><h2>Web POS: Counter and table / token ticket</h2></div>
+    <p class="idea">Both screens use the same menu tiles, so they get the same look. A promoted tile has an orange edge, a light orange tint and a <b>PROMOTED</b> badge above the name. The <b>Promoted</b> chip comes first, before ★ Top sellers, with a count, and lists only promoted items. The screen still opens on the same chip as today.</p>
+    <div class="pos">
+      <div class="search">Search menu or code…</div>
+      <div class="cats">
+        <span class="cat promo">Promoted <span class="n">2</span></span>
+        <span class="cat top on">★ Top sellers</span>
+        <span class="cat">All</span>
+        <span class="cat">Rice</span>
+        <span class="cat">Curries</span>
+        <span class="cat">Breads</span>
+        <span class="cat">Drinks</span>
+      </div>
+      <div class="grid">
+        <div class="tile promo cart"><span class="qty">2</span><span class="tag">Promoted</span><b>Fish curry</b><span class="price">₹150.00</span></div>
+        <div class="tile promo"><span class="tag">Promoted</span><b>Beef fry</b><span class="price">₹140.00 <span class="sizes">2 sizes</span></span></div>
+        <div class="tile"><b>Chicken biriyani</b><span class="price">₹180.00</span></div>
+        <div class="tile cart"><span class="qty">4</span><b>Kerala parotta</b><span class="price">₹15.00</span></div>
+        <div class="tile"><b>Veg meals</b><span class="price">₹100.00</span></div>
+        <div class="tile"><b>Chicken 65</b><span class="price">₹160.00</span></div>
+        <div class="tile na"><b>Ghee rice</b><span class="price">Not available</span></div>
+        <div class="tile"><b>Lime soda</b><span class="price">₹30.00</span></div>
+      </div>
+    </div>
+    <p class="cap">Counter, ★ Top sellers open. Fish curry is promoted and already on the bill (green count 2). Ghee rice shows "Not available" as today, for comparison.</p>
+
+    <div class="row2" style="margin-top:22px">
+      <div>
+        <div class="pos narrow">
+          <div class="cats">
+            <span class="cat promo on">Promoted <span class="n">2</span></span>
+            <span class="cat top">★ Top sellers</span>
+            <span class="cat">All</span>
+            <span class="cat">Rice</span>
+          </div>
+          <div class="grid">
+            <div class="tile promo"><span class="tag">Promoted</span><b>Fish curry</b><span class="price">₹150.00</span></div>
+            <div class="tile promo"><span class="tag">Promoted</span><b>Beef fry</b><span class="price">₹140.00 <span class="sizes">2 sizes</span></span></div>
+          </div>
+        </div>
+        <p class="cap">Tapping the <b>Promoted</b> chip on a table ticket shows only promoted items.</p>
+      </div>
+      <div>
+        <div class="sheet">
+          <h4>Fish curry</h4>
+          <div class="line"><span>Fish curry · ₹150.00</span><span class="step"><span>−</span>1<span>+</span></span></div>
+          <div class="field">Kitchen note (optional)</div>
+          <div class="promo-row">
+            <span class="sw on"></span>
+            <div><strong>Promote this item</strong><small>Waiters see PROMOTED on it · since 3:10 pm · ends by itself at 5:00 am</small></div>
+          </div>
+          <div class="btns"><span>Cancel</span><span class="go">Add</span></div>
+        </div>
+        <p class="cap">The manager presses and holds a tile: the sheet that opens today gets a <b>Promote this item</b> switch.<br>It is shown only to owners and managers; cashiers and waiters never see it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 Phone app -->
+  <section class="part">
+    <div class="part-head"><span class="num">2</span><h2>Phone app: waiter's Ticket screen</h2></div>
+    <p class="idea">The same idea in the app's dark look. The <b>Promoted</b> chip comes first, and a promoted row has an orange edge, a tint and a <b>PROMOTED</b> label above the name. The orange is different from the app's yellow, which already means "busy / selected".</p>
+    <div class="row2">
+      <div>
+        <div class="phone">
+          <div class="hdr"><b>Table 4</b><span>Rahul · 2 guests</span></div>
+          <div class="search">Search menu</div>
+          <div class="chips">
+            <span class="pill promo">Promoted <span class="n">2</span></span>
+            <span class="pill on">All</span>
+            <span class="pill">Rice</span>
+            <span class="pill">Curries</span>
+          </div>
+          <div class="mrow promo">
+            <span class="ptag">PROMOTED</span>
+            <div class="top">
+              <div><div class="nm"><span class="diet" style="color:#ff8f80"></span>Fish curry</div><div class="meta">₹150</div></div>
+              <span class="stepper"><span>−</span><i>1</i><span>+</span></span>
+            </div>
+          </div>
+          <div class="mrow promo">
+            <span class="ptag">PROMOTED</span>
+            <div class="nm"><span class="diet" style="color:#ff8f80"></span>Beef fry</div>
+            <div class="size"><span><b>Half</b>  ₹90</span><span class="add">ADD +</span></div>
+            <div class="size"><span><b>Full</b>  ₹140</span><span class="add">ADD +</span></div>
+          </div>
+          <div class="mrow">
+            <div class="top">
+              <div><div class="nm"><span class="diet" style="color:#ff8f80"></span>Chicken biriyani</div><div class="meta">₹180</div></div>
+              <span class="add">ADD +</span>
+            </div>
+          </div>
+          <div class="mrow">
+            <div class="top">
+              <div><div class="nm"><span class="diet" style="color:#6fd39a"></span>Kerala parotta</div><div class="meta">₹15</div></div>
+              <span class="add">ADD +</span>
+            </div>
+          </div>
+        </div>
+        <p class="cap">Waiter's view. Nothing else on the screen changes.</p>
+      </div>
+      <div>
+        <div class="phone">
+          <div class="sheetbg">
+            <div class="asheet">
+              <h5>Fish curry</h5>
+              <div class="afield">Kitchen note</div>
+              <div class="afield">Seat: Shared</div>
+              <div class="apromo">
+                <span class="asw"></span>
+                <div><b>Promote this item</b><br><small>Waiters see PROMOTED · since 3:10 pm · ends by itself at 5:00 am</small></div>
+              </div>
+              <div class="abtn">Add 1 · ₹150</div>
+            </div>
+          </div>
+        </div>
+        <p class="cap">Manager's view: press and hold a row. The sheet that opens today gets the same <b>Promote this item</b> switch, for owners and managers only.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 Admin -->
+  <section class="part">
+    <div class="part-head"><span class="num">3</span><h2>Admin → Menu</h2></div>
+    <p class="idea">Each item card gets a <b>Promote</b> switch under <b>Available</b>. A <b>Promoted</b> filter shows only the promoted items. A promoted card shows since when it has been on and when it ends.</p>
+    <div class="adm">
+      <div class="filters">
+        <span class="f on">All 24</span><span class="f">Available 23</span><span class="f">Not available 1</span><span class="f promo">Promoted 2</span>
+      </div>
+      <div class="cards">
+        <div class="c promo">
+          <span class="st promo">Promoted</span>
+          <b>Fish curry</b><span class="sub">Curries · ₹150.00</span>
+          <span class="swrow"><span class="sw mint on"></span>Available</span>
+          <span class="swrow"><span class="sw on"></span>Promote</span>
+          <span class="since">Since 3:10 pm · ends 5:00 am</span>
+        </div>
+        <div class="c">
+          <span class="st">base price</span>
+          <b>Chicken biriyani</b><span class="sub">Rice · ₹180.00</span>
+          <span class="swrow"><span class="sw mint on"></span>Available</span>
+          <span class="swrow"><span class="sw"></span>Promote</span>
+        </div>
+        <div class="c promo">
+          <span class="st promo">Promoted</span>
+          <b>Beef fry</b><span class="sub">Curries · ₹90 – ₹140</span>
+          <span class="swrow"><span class="sw mint on"></span>Available</span>
+          <span class="swrow"><span class="sw on"></span>Promote</span>
+          <span class="since">Since 6:00 pm · ends 5:00 am</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 Reports -->
+  <section class="part">
+    <div class="part-head"><span class="num">4</span><h2>Reports → Sales: who sold the promoted items</h2></div>
+    <p class="idea">A new <b>Promoted items</b> box comes after Top items and before Staff. It counts each plate ordered while the item was promoted, under the waiter who took the order. Voided plates don't count. It follows the report's dates and branch.</p>
+    <div class="rpt">
+      <h4>Promoted items</h4>
+      <p class="hint">Plates ordered while promoted, by the person who took the order.</p>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Item</th><th>Promoted</th><th class="r">Sold</th><th>By staff</th></tr></thead>
+        <tbody>
+          <tr><td><b>Fish curry</b></td><td>3:10 pm → now <span class="live">ON</span></td><td class="r">9</td><td class="who"><b>Anu</b> 5 · <b>Rahul</b> 3 · <b>Sajeev</b> 1</td></tr>
+          <tr><td><b>Beef fry</b></td><td>6:00 pm → 9:40 pm<br><span style="color:#5d6157;font-size:13px">stopped by Ramesh (manager)</span></td><td class="r">4</td><td class="who"><b>Anu</b> 2 · <b>Rahul</b> 2</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="best">Most promoted plates today: <b>Anu, 7</b> · Rahul 5 · Sajeev 1</div>
+    </div>
+  </section>
+
+  <!-- 5 Rules -->
+  <section class="part">
+    <div class="part-head"><span class="num">5</span><h2>Small rules</h2></div>
+    <div class="scroll" style="margin-top:12px">
+    <table class="rules">
+      <tr><th>Who can switch it</th><td>Owner and manager only. Cashiers and waiters only see the badge and the chip.</td></tr>
+      <tr><th>Where</th><td>Admin → Menu, press and hold on a web POS tile, press and hold on a phone app row.</td></tr>
+      <tr><th>When it stops</th><td>By itself at the shop's day end (5:00 am, the same as Day close), or earlier when the manager switches it off.</td></tr>
+      <tr><th>Not available</th><td>"Not available" wins: the tile shows Not available and the item drops out of the Promoted chip.</td></tr>
+      <tr><th>How fast staff see it</th><td>Web POS within about a minute. The phone app the next time a table is opened or the menu is pulled down to refresh.</td></tr>
+      <tr><th>Branches</th><td>Shop-wide, like Not available.</td></tr>
+      <tr><th>Bill and kitchen ticket</th><td>No change. The customer's bill and the kitchen ticket never show "Promoted".</td></tr>
+      <tr><th>Price</th><td>No change. Promote does not give a discount.</td></tr>
+      <tr><th>Activity log</th><td>Every on / off is recorded: "Ramesh promoted Fish curry", "Promote ended at day end".</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <div class="ask">
+    <h3>Approve or change</h3>
+    <p>Reply <b>approve</b> to start building, or tell me what to change by part number (for example "2: put the badge on the right").</p>
+  </div>
+</div>
+</body>
+</html>

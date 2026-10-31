@@ -23,6 +23,8 @@ urlpatterns = [
     ),
     # Top sellers for Quick bill — docs/v2/types/quick-bill.md § Short codes and top sellers
     path("items/top/", views.menu_items_top, name="catalog-items-top"),
+    # Promote an item — docs/v2/types/promote-item.md
+    path("items/promoted/", views.menu_items_promoted, name="catalog-items-promoted"),
     # Cook times sheet — docs/v2/types/service-speed.md § 2
     path(
         "items/cook-times.xlsx",
@@ -35,6 +37,11 @@ urlpatterns = [
         name="catalog-items-cook-times-import",
     ),
     path("items/<uuid:item_id>/", views.menu_item_detail, name="catalog-item-detail"),
+    path(
+        "items/<uuid:item_id>/promote/",
+        views.menu_item_promote,
+        name="catalog-item-promote",
+    ),
     path(
         "items/<uuid:item_id>/image/",
         views.menu_item_image,

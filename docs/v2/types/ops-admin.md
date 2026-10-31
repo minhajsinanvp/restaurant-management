@@ -214,6 +214,7 @@ ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows th
 | Cash desk | `CashSession`, `CashMovement`, `ZReport` |
 | Stock activity | `StockMovement`, `PurchaseOrder(Line)`, `StockReceive(Line)`, `StockTransfer(Line)`; every stock item's quantity → 0 |
 | Reservations | `Reservation` |
+| Promoted dish history (since 2026-10-31) | `MenuItemPromotion` (a dish promoted now stops being promoted) — promote-item.md |
 | Attendance | clock-ins `StaffShift`, punches `AttendanceEvent` |
 | Print jobs, offline sync | `PrintJob`, `SyncTransaction`, `IdempotencyRecord` |
 | Audit log rows (since 2026-10-30, group `audit_log`) | every `AuditLog` row of the shop except `tenant.reset` rows (so the log always shows when a shop was reset); the dashboard Voids tile, Reports and Admin → Audit log start empty. `AuditLog` links to the shop with SET_NULL, so it is outside `WIPED` / `KEPT` |

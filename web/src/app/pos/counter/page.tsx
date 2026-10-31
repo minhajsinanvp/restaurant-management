@@ -71,10 +71,12 @@ import {
 } from "@/lib/pos/quickSale";
 import { stepKeep, type RemovableLine } from "@/lib/pos/removeItems";
 import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/lib/pos/types";
+import { PROMOTED, usePromotedItems } from "@/lib/pos/promoted";
 import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
 import { useUnpaidBills } from "@/lib/pos/unpaidBills";
 import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
+import { isManagerRole } from "@/lib/roles";
 import { QUICK_KEYS, QUICK_SHORTCUT_HELP, useShortcuts } from "@/lib/ui/shortcuts";
 import { isOnline } from "@/lib/ui/useOnline";
 
@@ -1170,6 +1172,14 @@ export default function QuickBillPage() {
     if (!showTopChip && category === TOP_SELLERS) setCategory("all");
   }, [showTopChip, category]);
 
+  /** Promoted chip and tiles (promote-item.md § Web POS), shared with the ticket. Never opens on it. */
+  const promo = usePromotedItems(menu, session.ready && !!session.token);
+  const promotedCount = promo.promotedItems.length;
+  const canPromote = isManagerRole(role);
+  useEffect(() => {
+    if (promotedCount === 0 && category === PROMOTED) setCategory("all");
+  }, [promotedCount, category]);
+
   function pickCategory(next: string) {
     categoryPicked.current = true;
     setCategory(next);
@@ -1178,17 +1188,18 @@ export default function QuickBillPage() {
   // Search looks through the whole menu (short code, first letters, word, name); without it, the chip.
   const shownMenu = useMemo(() => {
     if (query.trim()) return searchMenu(menu, query, topRank);
+    if (category === PROMOTED) return promo.promotedItems;
     if (category === TOP_SELLERS) return topItems;
     if (category === "all") return menu;
     return menu.filter((item) => item.category_name === category);
-  }, [menu, category, query, topItems, topRank]);
+  }, [menu, category, query, topItems, topRank, promo.promotedItems]);
 
   /** Tap / hold / right-click on a menu card or row (same behaviour for both looks). */
   function itemPress(item: MenuItem, inCart: number) {
     return {
       type: "button" as const,
       disabled: busy || isUnavailable(item),
-      "aria-label": `${item.name}, ${priceHint(item)}${inCart ? `, ${inCart} in bill` : ""}`,
+      "aria-label": `${item.name}${promo.promotedIds.has(item.id) ? ", promoted" : ""}, ${priceHint(item)}${inCart ? `, ${inCart} in bill` : ""}`,
       onClick: () => tileClick(item),
       onPointerDown: (e: PointerEvent) => {
         if (e.button === 0) pressStart(item);
@@ -1290,6 +1301,20 @@ export default function QuickBillPage() {
               </label>
             </div>
             <div className="quick-cats" role="group" aria-label="Categories">
+              {promotedCount > 0 ? (
+                <button
+                  type="button"
+                  className={`quick-cat quick-cat--promo${category === PROMOTED ? " is-active" : ""}`}
+                  aria-pressed={category === PROMOTED}
+                  aria-label={`Promoted, ${promotedCount} ${promotedCount === 1 ? "item" : "items"}`}
+                  onClick={() => pickCategory(PROMOTED)}
+                >
+                  Promoted
+                  <span className="quick-cat__count" aria-hidden="true">
+                    {promotedCount}
+                  </span>
+                </button>
+              ) : null}
               {showTopChip ? (
                 <button
                   type="button"
@@ -1341,12 +1366,13 @@ export default function QuickBillPage() {
                       {group.name ? <h3 className="quick-list__head">{group.name}</h3> : null}
                       {group.items.map((item) => {
                         const unavailable = isUnavailable(item);
+                        const promoted = promo.promotedIds.has(item.id);
                         const inCart = qtyByItem.get(item.id) ?? 0;
                         const choice = item.variants.length > 1 ? "Sizes" : quickAddNeedsSheet(item) ? "Options" : null;
                         return (
                           <button
                             key={item.id}
-                            className={`menu-row${unavailable ? " is-unavailable" : ""}${inCart ? " is-in-cart" : ""}`}
+                            className={`menu-row${unavailable ? " is-unavailable" : ""}${promoted ? " is-promoted" : ""}${inCart ? " is-in-cart" : ""}`}
                             {...itemPress(item, inCart)}
                           >
                             {inCart ? (
@@ -1354,7 +1380,14 @@ export default function QuickBillPage() {
                                 {inCart}
                               </span>
                             ) : null}
-                            <span className="menu-row__name">{item.name}</span>
+                            {promoted ? (
+                              <span className="menu-row__stack">
+                                <span className="menu-row__promo">Promoted</span>
+                                <span className="menu-row__name">{item.name}</span>
+                              </span>
+                            ) : (
+                              <span className="menu-row__name">{item.name}</span>
+                            )}
                             {unavailable ? (
                               <span className="menu-row__price menu-tile__unavailable">Not available</span>
                             ) : (
@@ -1373,16 +1406,18 @@ export default function QuickBillPage() {
                 <div className="menu-grid quick-grid">
                   {shownMenu.map((item) => {
                     const unavailable = isUnavailable(item);
+                    const promoted = promo.promotedIds.has(item.id);
                     const inCart = qtyByItem.get(item.id) ?? 0;
                     // A price range already says "sizes"; Options tells a tap opens the sheet.
                     const options = item.variants.length <= 1 && quickAddNeedsSheet(item);
                     return (
                       <button
                         key={item.id}
-                        className={`menu-tile${unavailable ? " is-unavailable" : ""}${inCart ? " is-in-cart" : ""}`}
+                        className={`menu-tile${unavailable ? " is-unavailable" : ""}${promoted ? " is-promoted" : ""}${inCart ? " is-in-cart" : ""}`}
                         {...itemPress(item, inCart)}
                       >
                         <PosThumb className="menu-tile__img" src={item.image_url} fallback={null} />
+                        {promoted ? <span className="menu-tile__promo">Promoted</span> : null}
                         <span className="menu-tile__name">{item.name}</span>
                         {unavailable ? (
                           <span className="menu-tile__meta menu-tile__unavailable">Not available</span>
@@ -1403,7 +1438,9 @@ export default function QuickBillPage() {
                 </div>
               )
             )}
-            <p className="muted quick-menu__hint">Tap adds one · hold (or right-click) for size, options or a note.</p>
+            <p className="muted quick-menu__hint">
+              Tap adds one · hold (or right-click) for size, options{canPromote ? ", a note or Promote" : " or a note"}.
+            </p>
           </section>
 
           <section
@@ -1771,6 +1808,11 @@ export default function QuickBillPage() {
           money={money}
           error={error}
           kitchenNotes={kitchenNotes}
+          promote={
+            canPromote
+              ? { promotion: promo.promotionOf(pickItem), onChange: (next) => promo.setPromoted(pickItem.id, next) }
+              : null
+          }
           onSetQty={(key, qty) => setPickQtys((prev) => ({ ...prev, [key]: Math.max(0, Math.min(99, Math.floor(qty))) }))}
           onConfirm={confirmSheet}
           onCancel={() => {

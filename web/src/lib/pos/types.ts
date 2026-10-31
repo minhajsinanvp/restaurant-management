@@ -1,4 +1,5 @@
 import type { LineModifier } from "@/lib/lineModifiers";
+import type { Promotion } from "@/lib/menuPromotion";
 import type { StaffRef } from "@/lib/staffRef";
 
 export type FloorRow = {
@@ -62,6 +63,11 @@ export type MenuItem = {
   short_code?: string;
   /** Combined GST % the bill will charge (item profile, else shop default), e.g. "5.00". */
   tax_rate?: string;
+  /**
+   * Promoted now (promote-item.md): the open promotion, else null. Missing on an older API.
+   * Shown only while `ends_at` is ahead of the device clock and the item is available.
+   */
+  promotion?: Promotion | null;
 };
 
 /**

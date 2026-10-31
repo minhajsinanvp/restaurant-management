@@ -1,3 +1,5 @@
+import type { Promotion } from "@/lib/menuPromotion";
+
 /** Preset kitchen note (kitchen-notes.md) — same shape on admin and POS. */
 export type { KitchenNote } from "@/lib/pos/types";
 
@@ -56,6 +58,8 @@ export type MenuItem = {
   normal_source?: "learned" | "set" | null;
   /** Kitchen-timed lines behind a learned normal (last 30 days). */
   learned_lines?: number;
+  /** Promoted now (promote-item.md): the open promotion, else null. Missing on an older API. */
+  promotion?: Promotion | null;
 };
 
 /** Modifier group as embedded on a menu item (POS shape). */

@@ -281,6 +281,29 @@ def staff_report(request):
 
 
 @api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def promoted_report(request):
+    """Plates of promoted dishes per person (promote-item.md § Report); day-report params."""
+    from apps.reporting.promoted_items import build_promoted_report
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    params, err = _period_and_branch(request, tenant, rid)
+    if err:
+        return err
+    try:
+        data = build_promoted_report(tenant=tenant, **params)
+    except ValueError as exc:
+        return _validation_error(str(exc), rid)
+    return Response(envelope(data=data, request_id=rid))
+
+
+@api_view(["GET"])
 @permission_classes([tenant_permission(read=Cap.ORDERS_READ, write=Cap.ORDERS_READ)])
 def staff_my_day(request):
     """The caller's own row for today, all branches (staff-sales.md § My day)."""

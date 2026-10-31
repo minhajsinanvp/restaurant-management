@@ -2085,6 +2085,46 @@
 }
 .admin-entity-card.is-unavailable .admin-availability-switch-label { color: #a0523f; }
 
+/* Menu → Items: Promote (docs/v2/types/promote-item.md § Admin → Menu). Right under Available;
+   on = orange switch, orange top edge, PROMOTED pill (Not available still wins the pill). */
+.admin-promote-block {
+  display: grid;
+  gap: .1rem;
+  margin-top: -.85rem;
+}
+.admin-promote-block .admin-availability-row { margin-top: 0; }
+.admin-workbench .admin-promote-switch .admin-availability-switch-label { color: #5b665f; }
+.admin-workbench .admin-promote-switch input:checked ~ .admin-availability-switch-label { color: #a83c06; }
+.admin-workbench .admin-promote-switch input:checked + .plan-module-switch-track {
+  background: #e0560f;
+  border-color: #e0560f;
+}
+.admin-promote-since {
+  font-size: .78rem;
+  font-weight: 600;
+  color: #a83c06;
+}
+.admin-entity-card.is-promoted {
+  border-color: rgba(224, 86, 15, .5);
+  box-shadow: inset 0 4px 0 #e0560f;
+}
+.admin-entity-card.is-promoted.is-editing,
+.admin-entity-card.is-promoted.is-selected {
+  border-color: #cf8054;
+  box-shadow: inset 0 4px 0 #e0560f, inset 0 0 0 1px #cf805455;
+}
+.admin-status[data-status="promoted"] {
+  background: #e0560f;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.admin-shell .admin-availability-chips .admin-promo-filter.btn-ghost {
+  border-color: #e0560f;
+  color: #a83c06;
+}
+
 .admin-variant-library {
   margin: 0 0 1.25rem;
   padding: 1rem;

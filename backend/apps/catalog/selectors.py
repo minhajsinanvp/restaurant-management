@@ -15,6 +15,7 @@ from apps.catalog.models import (
     ModifierGroup,
     ModifierOption,
 )
+from apps.catalog.promotion_services import open_promotions_prefetch
 from apps.core.models import Tenant
 
 
@@ -64,7 +65,9 @@ def list_menu_items(
     qs = (
         MenuItem.objects.for_tenant(tenant)
         .select_related("category")
-        .prefetch_related(_active_variants_prefetch(), _item_modifier_links_prefetch())
+        .prefetch_related(
+            _active_variants_prefetch(), _item_modifier_links_prefetch(), open_promotions_prefetch()
+        )
     )
     if active_only:
         qs = qs.filter(is_active=True)
@@ -81,7 +84,9 @@ def get_menu_item(tenant: Tenant, item_id: UUID) -> MenuItem | None:
     return (
         MenuItem.objects.for_tenant(tenant)
         .select_related("category")
-        .prefetch_related(_active_variants_prefetch(), _item_modifier_links_prefetch())
+        .prefetch_related(
+            _active_variants_prefetch(), _item_modifier_links_prefetch(), open_promotions_prefetch()
+        )
         .filter(pk=item_id)
         .first()
     )

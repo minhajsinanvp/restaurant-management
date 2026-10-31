@@ -160,9 +160,11 @@ ROUTE_MODULES: dict[str, Spec] = {
     "catalog-items": MENU,
     "catalog-items-availability": MENU,
     "catalog-items-top": MENU,
+    "catalog-items-promoted": MENU,
     "catalog-items-cook-times-sheet": MENU,
     "catalog-items-cook-times-import": MENU,
     "catalog-item-detail": MENU,
+    "catalog-item-promote": MENU,
     "catalog-item-image": MENU,
     "catalog-item-variants": MENU,
     "catalog-variant-detail": MENU,
@@ -226,6 +228,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     # reports.sales — Admin › Reports (the dashboard window of /reporting/day/ stays open).
     "reporting-day": _day_report,
     "reporting-staff": REPORTS,
+    "reporting-promoted": REPORTS,  # Reports › Sales › Promoted items (promote-item.md)
     "reporting-service-speed": REPORTS,
     "reporting-item-profit": (REPORTS, STOCK),  # Reports › Profit per item follows Stock
     # core.staff — staff management; the list read stays open (POS / bills / audit filters).

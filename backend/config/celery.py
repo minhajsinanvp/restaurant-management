@@ -68,6 +68,11 @@ app.conf.beat_schedule = {
         "task": "apps.inventory.tasks.low_stock_digest",
         "schedule": crontab(minute=5),
     },
+    # promote-item.md — promotions past the shop's day end (05:00) are closed + audited.
+    "catalog-end-expired-promotions": {
+        "task": "apps.catalog.tasks.end_expired_promotions",
+        "schedule": crontab(minute=7),  # hourly
+    },
     # biometric.md — device debug log retention (BIOMETRIC_REQUEST_LOG_DAYS, default 7).
     "biometric-purge-request-logs": {
         "task": "apps.biometric.tasks.purge_device_request_logs",

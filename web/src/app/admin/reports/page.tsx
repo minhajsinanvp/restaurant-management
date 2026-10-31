@@ -7,6 +7,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ItemProfitPanel } from "@/components/admin/ItemProfitPanel";
+import { PromotedItemsPanel } from "@/components/admin/PromotedItemsPanel";
 import { ServiceSpeedPanel } from "@/components/admin/ServiceSpeedPanel";
 import { HourlySalesChart, ItemInsights, ReportCompare } from "@/components/admin/ReportInsights";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
@@ -17,6 +18,7 @@ import {
   reportPeriodLabel,
   type DayReport,
 } from "@/lib/admin/dayReport";
+import { fetchPromotedReport, type PromotedReport } from "@/lib/admin/promotedReport";
 import {
   fetchStaffSales,
   staffReportMatches,
@@ -152,6 +154,9 @@ export default function ReportsPage() {
   const [staffReport, setStaffReport] = useState<StaffSalesReport | null>(null);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [staffMissing, setStaffMissing] = useState(false);
+  /** Promoted items (promote-item.md § Report): hidden on an older API (403 / 404) or with none. */
+  const [promotedReport, setPromotedReport] = useState<PromotedReport | null>(null);
+  const [promotedError, setPromotedError] = useState<string | null>(null);
 
   const load = useCallback(
     async (from?: string, to?: string, branch: string = "all") => {
@@ -169,10 +174,14 @@ export default function ReportsPage() {
         }
         params.set("branch", branch || "all");
         const query = params.toString();
-        // Same period / branch for both; a staff-report failure never hides the day report.
-        const [data, staff] = await Promise.all([
+        // Same period / branch for all; a staff or promoted failure never hides the day report.
+        const [data, staff, promoted] = await Promise.all([
           api<DayReport>(`/reporting/day/?${query}`),
           fetchStaffSales(api, query).then(
+            (r) => ({ report: r, err: null }),
+            (err: unknown) => ({ report: null, err }),
+          ),
+          fetchPromotedReport(api, query).then(
             (r) => ({ report: r, err: null }),
             (err: unknown) => ({ report: null, err }),
           ),
@@ -193,6 +202,14 @@ export default function ReportsPage() {
           setStaffMissing(false);
           setStaffError(null);
         }
+        setPromotedReport(promoted.report);
+        setPromotedError(
+          !promoted.err || (promoted.err instanceof ApiError && [403, 404].includes(promoted.err.status))
+            ? null
+            : promoted.err instanceof ApiError
+              ? promoted.err.message
+              : "Could not load promoted items",
+        );
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           router.replace("/admin/login");
@@ -462,6 +479,8 @@ export default function ReportsPage() {
               />
             </section>
           )}
+
+          <PromotedItemsPanel report={promotedReport} error={promotedError} />
 
           {staffMissing ? null : (
             <StaffSalesPanel report={staffReport} loading={busy} error={staffError} />

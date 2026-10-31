@@ -16,6 +16,7 @@ import { ModifierGroupsPanel } from "@/components/admin/ModifierGroupsPanel";
 import { api, apiUpload, ApiError } from "@/lib/admin/api";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { setItemsAvailability, type AvailabilityScope } from "@/lib/admin/itemAvailability";
+import { setItemPromoted } from "@/lib/admin/itemPromotion";
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import { menuItemSaveBody } from "@/lib/admin/menuItemBody";
 import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
@@ -30,6 +31,13 @@ import {
   matchesAvailability,
   type AvailabilityFilter,
 } from "@/lib/menuAvailability";
+import {
+  applyPromotion,
+  isPromotionOn,
+  pendingPromotion,
+  promoteNote,
+  promotionSinceLine,
+} from "@/lib/menuPromotion";
 import { currencySymbol, formatCurrency } from "@/lib/money";
 import {
   hasPacking,
@@ -47,10 +55,14 @@ const VARIANT_NAMES_KEY = "meelmate.admin.variant_names";
 
 type MenuTab = "items" | "categories" | "variants" | "modifiers" | "notes";
 
-const AVAILABILITY_FILTERS: { id: AvailabilityFilter; label: string }[] = [
+/** The Show chips: availability, or promoted now (promote-item.md § Admin → Menu). */
+type ItemStatusFilter = AvailabilityFilter | "promoted";
+
+const AVAILABILITY_FILTERS: { id: ItemStatusFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "available", label: "Available" },
   { id: "unavailable", label: "Not available" },
+  { id: "promoted", label: "Promoted" },
 ];
 
 function plural(n: number, word: string) {
@@ -158,11 +170,13 @@ export default function MenuPage() {
   const [menuTab, setMenuTab] = useState<MenuTab>("items");
   // Available / not available (item-availability.md § Admin UI). "all" or a category id.
   const [itemCatFilter, setItemCatFilter] = useState("all");
-  const [itemStatusFilter, setItemStatusFilter] = useState<AvailabilityFilter>("all");
+  const [itemStatusFilter, setItemStatusFilter] = useState<ItemStatusFilter>("all");
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => new Set());
   // Items with an availability save in flight (their switches wait; bulk buttons wait for all).
   const [pendingAvailIds, setPendingAvailIds] = useState<Set<string>>(() => new Set());
   const [availNote, setAvailNote] = useState<string | null>(null);
+  // Items with a Promote save in flight (their switch waits).
+  const [pendingPromoIds, setPendingPromoIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     setCustomVariantNames(loadStoredVariantNames());
@@ -178,10 +192,16 @@ export default function MenuPage() {
     [filterCategory, items],
   );
   const visibleItems = useMemo(
-    () => catItems.filter((i) => matchesAvailability(i, itemStatusFilter)),
+    () =>
+      catItems.filter((i) =>
+        itemStatusFilter === "promoted" ? isPromotionOn(i.promotion) : matchesAvailability(i, itemStatusFilter),
+      ),
     [catItems, itemStatusFilter],
   );
-  const catCounts = useMemo(() => availabilityCounts(catItems), [catItems]);
+  const catCounts = useMemo(
+    () => ({ ...availabilityCounts(catItems), promoted: catItems.filter((i) => isPromotionOn(i.promotion)).length }),
+    [catItems],
+  );
   const unavailableTotal = useMemo(() => availabilityCounts(items).unavailable, [items]);
   const selectedVisible = visibleItems.filter((i) => selectedItemIds.has(i.id));
   const allVisibleSelected = visibleItems.length > 0 && selectedVisible.length === visibleItems.length;
@@ -535,6 +555,33 @@ export default function MenuPage() {
     void changeAvailability(isAvailable, { item_ids: [item.id] }, [item.id], item.name);
   }
 
+  /** Promote switch (promote-item.md § Admin → Menu): flip now, save, roll back on failure. */
+  async function toggleItemPromoted(item: MenuItem, promoted: boolean) {
+    const before = item.promotion ?? null;
+    setItems((prev) => applyPromotion(prev, item.id, promoted ? pendingPromotion() : null));
+    setPendingPromoIds((prev) => new Set([...prev, item.id]));
+    setError(null);
+    setAvailNote(null);
+    try {
+      const res = await setItemPromoted(item.id, promoted);
+      setItems((prev) => applyPromotion(prev, item.id, res.promotion ?? null));
+      setAvailNote(promoteNote(item.name, res.promotion ?? null));
+    } catch (err) {
+      setItems((prev) => applyPromotion(prev, item.id, before));
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace("/admin/login");
+        return;
+      }
+      setError(err instanceof ApiError ? err.message : "Could not change Promote");
+    } finally {
+      setPendingPromoIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  }
+
   /** Whole menu, or the filtered category (the status filter only changes what is shown). */
   async function markAllShown(isAvailable: boolean) {
     const changing = catItems.filter((i) => isUnavailable(i) === isAvailable).length;
@@ -825,12 +872,18 @@ export default function MenuPage() {
                 <div className="admin-availability-chips" role="group" aria-label="Show">
                   {AVAILABILITY_FILTERS.map((f) => {
                     const n =
-                      f.id === "all" ? catItems.length : f.id === "available" ? catCounts.available : catCounts.unavailable;
+                      f.id === "all"
+                        ? catItems.length
+                        : f.id === "available"
+                          ? catCounts.available
+                          : f.id === "unavailable"
+                            ? catCounts.unavailable
+                            : catCounts.promoted;
                     return (
                       <button
                         key={f.id}
                         type="button"
-                        className={itemStatusFilter === f.id ? "btn btn-primary" : "btn btn-ghost"}
+                        className={`${itemStatusFilter === f.id ? "btn btn-primary" : "btn btn-ghost"}${f.id === "promoted" ? " admin-promo-filter" : ""}`}
                         aria-pressed={itemStatusFilter === f.id}
                         onClick={() => {
                           setItemStatusFilter(f.id);
@@ -916,7 +969,9 @@ export default function MenuPage() {
                   ? "Everything here is available."
                   : itemStatusFilter === "available"
                     ? "Nothing here is available."
-                    : "No items in this category."}
+                    : itemStatusFilter === "promoted"
+                      ? "Nothing here is promoted. Switch on Promote on a dish that must sell today."
+                      : "No items in this category."}
               </p>
             ) : null}
             <div className="admin-card-grid admin-menu-card-grid" role="list" aria-label="Menu items">
@@ -924,6 +979,9 @@ export default function MenuPage() {
                 const unavailable = isUnavailable(item);
                 const savingThis = pendingAvailIds.has(item.id);
                 const switchId = `avail-${item.id}`;
+                const promoted = isPromotionOn(item.promotion);
+                const promotingThis = pendingPromoIds.has(item.id);
+                const promoteId = `promote-${item.id}`;
                 const priceLabel =
                   item.variants.length > 0
                     ? item.variants
@@ -933,7 +991,7 @@ export default function MenuPage() {
                 return (
                   <article
                     key={item.id}
-                    className={`admin-entity-card${editingItemId === item.id ? " is-editing" : ""}${variantItemId === item.id ? " is-selected" : ""}${unavailable ? " is-unavailable" : ""}`}
+                    className={`admin-entity-card${editingItemId === item.id ? " is-editing" : ""}${variantItemId === item.id ? " is-selected" : ""}${unavailable ? " is-unavailable" : ""}${promoted ? " is-promoted" : ""}`}
                     data-status={unavailable ? "off" : undefined}
                     role="listitem"
                   >
@@ -959,6 +1017,10 @@ export default function MenuPage() {
                       {unavailable ? (
                         <span className="admin-status" data-status="off">
                           Not available
+                        </span>
+                      ) : promoted ? (
+                        <span className="admin-status" data-status="promoted">
+                          Promoted
                         </span>
                       ) : (
                         <span className="admin-status" data-status={item.variants.length > 0 ? "reserved" : "active"}>
@@ -1003,6 +1065,35 @@ export default function MenuPage() {
                           {unavailable ? "Not available" : "Available"}
                         </span>
                       </label>
+                    </div>
+                    <div className="admin-promote-block">
+                      <div className="admin-availability-row">
+                        <label className="plan-module-switch admin-availability-switch admin-promote-switch" htmlFor={promoteId}>
+                          <input
+                            id={promoteId}
+                            type="checkbox"
+                            role="switch"
+                            checked={promoted}
+                            disabled={!canEditMenu || promotingThis}
+                            aria-checked={promoted}
+                            aria-label={`Promote ${item.name}`}
+                            aria-describedby={promoted && item.promotion?.id ? `${promoteId}-since` : undefined}
+                            onChange={(e) => void toggleItemPromoted(item, e.target.checked)}
+                          />
+                          <span className="plan-module-switch-track" aria-hidden="true">
+                            <span className="plan-module-switch-thumb" />
+                          </span>
+                          <span className="admin-availability-switch-label" aria-hidden="true">
+                            Promote
+                          </span>
+                        </label>
+                      </div>
+                      {promoted && item.promotion?.id ? (
+                        <span className="admin-promote-since" id={`${promoteId}-since`}>
+                          {promotionSinceLine(item.promotion)}
+                          {unavailable ? " · shows on the POS once available" : ""}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="admin-entity-card-actions">
                       <AdminAction

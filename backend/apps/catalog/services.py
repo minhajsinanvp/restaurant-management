@@ -16,8 +16,10 @@ from apps.catalog.models import (
     VARIANT_SHORT_NAME_MAX,
     Category,
     MenuItem,
+    MenuItemPromotion,
     MenuItemVariant,
 )
+from apps.catalog.promotion_services import stop_promotion
 from apps.core.models import Tenant
 
 
@@ -347,6 +349,12 @@ def update_menu_item(
         if "short_code" not in update_fields:
             update_fields.append("short_code")
     item.save(update_fields=update_fields)
+    if fields.get("is_active") is False:
+        # A removed dish stops being promoted (promote-item.md § Write); the item update is
+        # the audit row.
+        stop_promotion(
+            tenant=tenant, item=item, user=None, reason=MenuItemPromotion.EndReason.REMOVED
+        )
     return item
 
 

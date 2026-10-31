@@ -1249,6 +1249,30 @@ def _availability(c: Ctx) -> Out:
     return Out(text=text, details=[{"label": "Items changed", "value": str(n)}])
 
 
+@_reg("catalog.item.promote", MENU, "Promoted")
+def _promote(c: Ctx) -> Out:
+    return Out(text=f"promoted {_promo_name(c)} for waiters until the day ends")
+
+
+@_reg("catalog.item.promote_stop", MENU, "Promote stopped")
+def _promote_stop(c: Ctx) -> Out:
+    return Out(text=f"stopped promoting {_promo_name(c)}")
+
+
+@_reg("catalog.item.promote_end", MENU, "Promote ended")
+def _promote_end(c: Ctx) -> Out:
+    names = [str(n) for n in (c.p.get("names") or []) if n]
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return Out(text=f"Promote ended at day end: {shown or 'items'}",
+               details=[{"label": "Items", "value": str(len(names))}])
+
+
+def _promo_name(c: Ctx) -> str:
+    return (str(c.p.get("name") or "")
+            or c.look.items.get((c.row.tenant_id, c.row.object_id), "")
+            or "an item")
+
+
 @_reg("catalog.cook_times_import", MENU, "Cook times")
 def _cook_times(c: Ctx) -> Out:
     p = c.p

@@ -15,6 +15,7 @@ from apps.catalog.kitchen_note_services import (
 )
 from apps.catalog.models import Category
 from apps.catalog.ops_cook_times import managed_by_support
+from apps.catalog.promotion_services import list_promoted, start_promotion, stop_promotion
 from apps.catalog.modifier_services import (
     ModifierError,
     add_modifier_option,
@@ -48,6 +49,7 @@ from apps.catalog.serializers import (
     ModifierOptionInputSerializer,
     ModifierOptionSerializer,
     ModifierOptionUpdateSerializer,
+    PromotionSerializer,
     VariantCreateSerializer,
     VariantUpdateSerializer,
 )
@@ -70,6 +72,7 @@ from apps.catalog.services import (
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.permissions import tenant_permission
 from apps.core.roles import Cap
+from apps.core.staff_attribution import acting_staff
 
 
 # Audited on update (price changes need before/after — docs/v2/types/audit.md).
@@ -620,6 +623,99 @@ def menu_items_top(request):
                 {"menu_item_id": str(row["menu_item_id"]), "quantity": str(row["quantity"])}
                 for row in rows
             ],
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["GET"])
+@permission_classes([tenant_permission(read=Cap.MENU_READ, write=Cap.CATALOG_WRITE)])
+def menu_items_promoted(request):
+    """Promotions on now (promote-item.md § Read): the web POS polls this every minute."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    rows = list_promoted(tenant)
+    return Response(
+        envelope(
+            data=[
+                {"menu_item_id": str(row.menu_item_id), "promotion": PromotionSerializer(row).data}
+                for row in rows
+            ],
+            request_id=rid,
+        )
+    )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.CATALOG_WRITE)])
+def menu_item_promote(request, item_id):
+    """Promote on / off (promote-item.md § Write). Idempotent; audited only when it changes."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    body = request.data if isinstance(request.data, dict) else {}
+    promoted = body.get("promoted")
+    if not isinstance(promoted, bool):
+        message = "promoted must be true or false"
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message=message,
+                details={"promoted": [message]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    item = selectors.get_menu_item(tenant, item_id)
+    if item is None or not item.is_active:
+        return Response(
+            error_envelope(code="not_found", message="Menu item not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    user = acting_staff(request)
+    with transaction.atomic():
+        if promoted:
+            promotion, created = start_promotion(tenant=tenant, item=item, user=user)
+            if created:
+                audit_request(
+                    request,
+                    action="catalog.item.promote",
+                    object_type="MenuItem",
+                    object_id=item.id,
+                    payload={
+                        "menu_item_id": str(item.id),
+                        "name": item.name,
+                        "ends_at": promotion.ends_at.isoformat(),
+                    },
+                )
+        else:
+            stopped = stop_promotion(tenant=tenant, item=item, user=user)
+            promotion = None
+            if stopped is not None:
+                audit_request(
+                    request,
+                    action="catalog.item.promote_stop",
+                    object_type="MenuItem",
+                    object_id=item.id,
+                    payload={
+                        "menu_item_id": str(item.id),
+                        "name": item.name,
+                        "started_at": stopped.started_at.isoformat(),
+                    },
+                )
+    return Response(
+        envelope(
+            data={
+                "menu_item_id": str(item.id),
+                "promotion": PromotionSerializer(promotion).data if promotion else None,
+            },
             request_id=rid,
         )
     )

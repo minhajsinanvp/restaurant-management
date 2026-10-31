@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { KitchenNotePicker } from "@/components/pos/KitchenNotePicker";
 import { ModifierPicker } from "@/components/pos/ModifierPicker";
+import { isPromotionOn, promoteSwitchHint, type Promotion } from "@/lib/menuPromotion";
 import { addMoney, moneyUnits, multiplyMoney } from "@/lib/money";
 import {
   buildKitchenNote,
@@ -37,10 +38,19 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+/** Owner / manager's Promote this item switch on the sheet (promote-item.md § Web POS). */
+export type SheetPromote = {
+  /** The item's promotion as the tile shows it (on only while `ends_at` is ahead), else null. */
+  promotion: Promotion | null;
+  /** Switch it; resolves to the error text, or null when saved. Never adds or closes. */
+  onChange: (next: boolean) => Promise<string | null>;
+};
+
 /**
  * Add-item sheet: modifier groups (if the item has any), the kitchen note (preset chips +
  * free text, kitchen-notes.md), then a qty stepper (+ quick 1–6 chips) for plain items, or a
- * stepper per size. The chosen modifiers and the note apply to every size.
+ * stepper per size. The chosen modifiers and the note apply to every size. Owners / managers
+ * also get the Promote this item switch above the buttons (`promote`).
  * Keyboard: Enter adds (also from a modifier chip or the note field) once every required
  * group is picked, Esc cancels, 1–9 set the quantity and +/− change it (plain items, not
  * while typing in the note field), arrows/Space pick chips.
@@ -52,6 +62,7 @@ export function AddItemSheet({
   money,
   error,
   kitchenNotes,
+  promote,
   onSetQty,
   onConfirm,
   onCancel,
@@ -67,6 +78,8 @@ export function AddItemSheet({
    * no Kitchen note section; [] = free text only.
    */
   kitchenNotes?: readonly KitchenNote[] | null;
+  /** Owner / manager only; missing / null = no switch (cashiers and waiters). */
+  promote?: SheetPromote | null;
   onSetQty: (key: string, qty: number) => void;
   /**
    * Called with `modifier_option_ids` in server order ([] when the item has none) and the
@@ -77,6 +90,7 @@ export function AddItemSheet({
 }) {
   const titleId = useId();
   const reasonId = useId();
+  const promoteHintId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const firstPlusRef = useRef<HTMLButtonElement>(null);
@@ -103,6 +117,27 @@ export function AddItemSheet({
     canClose: !busy,
   });
   const backdrop = useBackdropDismiss(onCancel, !busy);
+
+  const promoteOn = isPromotionOn(promote?.promotion);
+  const [promoteBusy, setPromoteBusy] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
+  const sheetLive = useRef(true);
+  useEffect(() => {
+    sheetLive.current = true;
+    return () => {
+      sheetLive.current = false;
+    };
+  }, []);
+
+  async function switchPromote(next: boolean) {
+    if (!promote || promoteBusy) return;
+    setPromoteBusy(true);
+    setPromoteError(null);
+    const err = await promote.onChange(next);
+    if (!sheetLive.current) return;
+    setPromoteBusy(false);
+    setPromoteError(err);
+  }
 
   const single = qtys[SINGLE_QTY_KEY] ?? 1;
   const total = multi
@@ -286,6 +321,37 @@ export function AddItemSheet({
             </div>
           </>
         )}
+        {promote ? (
+          <div className={`add-sheet-promo${promoteOn ? " is-on" : ""}`}>
+            <label className="add-sheet-promo__row">
+              <input
+                type="checkbox"
+                role="switch"
+                className="add-sheet-promo__input"
+                checked={promoteOn}
+                aria-checked={promoteOn}
+                aria-describedby={promoteHintId}
+                aria-busy={promoteBusy || undefined}
+                disabled={busy}
+                onChange={(e) => void switchPromote(e.target.checked)}
+              />
+              <span className="add-sheet-promo__track" aria-hidden="true">
+                <span className="add-sheet-promo__thumb" />
+              </span>
+              <span className="add-sheet-promo__text">
+                <strong>Promote this item</strong>
+                <small id={promoteHintId}>
+                  {promoteSwitchHint(promoteOn, promoteBusy || !promote.promotion?.id ? null : promote.promotion)}
+                </small>
+              </span>
+            </label>
+            {promoteError ? (
+              <p className="add-sheet-promo__error" role="alert">
+                {promoteError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className={groups.length || showNotes ? "add-sheet-footer is-sticky" : "add-sheet-footer"}>
           {groups.length ? (
             <p className="add-sheet-preview" aria-live="polite">

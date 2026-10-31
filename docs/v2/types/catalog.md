@@ -46,6 +46,7 @@ MenuItem {
   tax_profile_id: UUID | null  # null → tenant default TaxProfile
   is_active: bool           # false = removed from the menu (soft delete)
   is_available: bool        # false = not available right now (still listed) — item-availability.md
+  promotion: Promotion | null  # on now: { id, started_at, ends_at, started_by } — promote-item.md
   sort_order: int
   image_url: string | null  # absolute URL when set; optional dish photo
   print_station: string     # station code override ("" = use the category's) — print-jobs.md
@@ -100,6 +101,7 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `POST /api/v1/catalog/items/` — create (auth + tenant); optional `short_code`
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
 - `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / is_available / short_code / …
+- `POST /api/v1/catalog/items/<id>/promote/` `{ promoted: bool }` and `GET /api/v1/catalog/items/promoted/` — promote-item.md
   (`short_code` rules and errors: quick-bill.md § Short codes; removing an item clears its code)
 - `POST /api/v1/catalog/items/availability/` — bulk available / not available (item-availability.md)
 - `DELETE /api/v1/catalog/items/<id>/` — soft-deactivate (keeps order/invoice FKs)

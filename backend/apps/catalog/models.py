@@ -153,6 +153,52 @@ class MenuItem(TenantAwareModel):
         return f"{self.tenant.slug}:{self.slug}"
 
 
+class MenuItemPromotion(TenantAwareModel):
+    """One "Promote" run of a dish (promote-item.md): waiters see it marked until the shop's
+    next day end or until the manager stops it. On now = ``stopped_at`` null and ``ends_at`` in
+    the future; past rows stay for Reports."""
+
+    class EndReason(models.TextChoices):
+        NONE = "", "On"
+        STOPPED = "stopped", "Stopped"
+        DAY_END = "day_end", "Day end"
+        REMOVED = "removed", "Item removed"
+
+    menu_item = models.ForeignKey(
+        MenuItem, on_delete=models.CASCADE, related_name="promotions"
+    )
+    started_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    stopped_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(
+        max_length=16, choices=EndReason.choices, blank=True, default=EndReason.NONE
+    )
+    started_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    stopped_by = models.ForeignKey(
+        "core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-started_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["menu_item"],
+                condition=Q(stopped_at__isnull=True),
+                name="catalog_promotion_one_open_per_item",
+            ),
+        ]
+        indexes = [
+            # Open rows (POS list, day-end task) and the report's overlap scan.
+            models.Index(fields=["tenant", "stopped_at", "ends_at"], name="cat_promo_t_stop_ends"),
+            models.Index(fields=["tenant", "started_at"], name="cat_promo_t_started"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.menu_item_id}@{self.started_at:%Y-%m-%d %H:%M}"
+
+
 class MenuItemVariant(TenantAwareModel):
     item = models.ForeignKey(
         MenuItem, on_delete=models.CASCADE, related_name="variants"

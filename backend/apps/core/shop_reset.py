@@ -51,6 +51,7 @@ WIPED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ),
     ),
     ("reservations", "Reservations", ("tables.Reservation",)),
+    ("promotions", "Promoted dish history", ("catalog.MenuItemPromotion",)),
     ("attendance", "Clock-ins and punches", ("core.StaffShift", "biometric.AttendanceEvent")),
     ("print_jobs", "Print jobs", ("printjobs.PrintJob",)),
     ("sync", "Offline sync records", ("sync.SyncTransaction", "sync.IdempotencyRecord")),

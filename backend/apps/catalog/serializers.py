@@ -21,10 +21,12 @@ from apps.catalog.models import (
     Category,
     KitchenNote,
     MenuItem,
+    MenuItemPromotion,
     MenuItemVariant,
     ModifierGroup,
     ModifierOption,
 )
+from apps.core.serializers import StaffRefSerializer
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -90,6 +92,17 @@ class MenuItemVariantSerializer(serializers.ModelSerializer):
         read_only_fields = ("id",)
 
 
+class PromotionSerializer(serializers.ModelSerializer):
+    """``Promotion`` (promote-item.md § Read): the run on now."""
+
+    started_by = StaffRefSerializer(read_only=True, allow_null=True)
+
+    class Meta:
+        model = MenuItemPromotion
+        fields = ("id", "started_at", "ends_at", "started_by")
+        read_only_fields = fields
+
+
 class MenuItemSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     variants = MenuItemVariantSerializer(many=True, read_only=True)
@@ -105,6 +118,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
     normal_minutes = serializers.SerializerMethodField()
     normal_source = serializers.SerializerMethodField()
     learned_lines = serializers.SerializerMethodField()
+    # promote-item.md: the promotion on now (``selectors`` prefetch ``open_promotions``) or null.
+    promotion = serializers.SerializerMethodField()
 
     class Meta:
         model = MenuItem
@@ -132,6 +147,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             "normal_minutes",
             "normal_source",
             "learned_lines",
+            "promotion",
             "variants",
             "modifier_groups",
             "modifier_group_ids",
@@ -204,6 +220,12 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
     def get_learned_lines(self, obj: MenuItem) -> int:
         return self._normal(obj).learned_lines
+
+    def get_promotion(self, obj: MenuItem) -> dict | None:
+        from apps.catalog.promotion_services import current_promotion
+
+        promotion = current_promotion(obj)
+        return PromotionSerializer(promotion).data if promotion is not None else None
 
     def get_tax_rate(self, obj: MenuItem) -> str:
         from apps.core.tax_services import resolve_tax_rate
