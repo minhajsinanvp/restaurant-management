@@ -765,7 +765,7 @@ export default function OpsShopDetailPage() {
               <AdminAction
                 type="button"
                 className="btn btn-secondary"
-                icon="menu"
+                icon="till"
                 label="POS"
                 showLabel
                 disabled={busy}
@@ -776,7 +776,7 @@ export default function OpsShopDetailPage() {
               <AdminAction
                 type="button"
                 className="btn btn-secondary"
-                icon="overview"
+                icon="chef"
                 label="KDS"
                 showLabel
                 disabled={busy}
@@ -793,7 +793,7 @@ export default function OpsShopDetailPage() {
             </a>
             <AdminActionLink
               href="/superadmin/printer"
-              icon="power"
+              icon="printer"
               label="Printer"
               showLabel
               className="btn btn-ghost"

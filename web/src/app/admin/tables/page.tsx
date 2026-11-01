@@ -183,7 +183,7 @@ export default function TablesPage() {
               >
                 <div className="admin-floor-card-top">
                   <span className="admin-floor-card-icon" aria-hidden="true">
-                    <AdminIcon name="restaurant" />
+                    <AdminIcon name="table" />
                   </span>
                   <span className="admin-status" data-status={t.status}>{t.status}</span>
                 </div>

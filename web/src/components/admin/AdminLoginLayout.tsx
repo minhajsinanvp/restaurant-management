@@ -133,7 +133,7 @@ const COPY: Record<LoginProduct, ProductCopy> = {
     noteTitle: "Ready to take orders",
     noteSub: "Seat guests · fire kitchen · close bills",
     features: [
-      { icon: "restaurant", label: "Tables & seats" },
+      { icon: "table", label: "Tables & seats" },
       { icon: "menu", label: "Menu & tickets" },
       { icon: "reports", label: "Pay & close" },
     ],
@@ -189,7 +189,7 @@ export function AdminLoginLayout({
     <main className="admin-login">
       <section className="login-story" aria-label="MeelMate restaurant management">
         <Link href="/" className="login-brand">
-          <Image src={brand.logoSrc} alt="" width={44} height={44} priority />
+          <Image src={brand.logoOnDarkSrc} alt="" width={44} height={44} priority />
           <span>
             {brand.name}
             <small>{copy.brandSub}</small>

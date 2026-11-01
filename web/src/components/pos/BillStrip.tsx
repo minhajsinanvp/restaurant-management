@@ -231,11 +231,9 @@ export function BillStrip({
       </div>
       {tables ? (
         <Link href="/pos/floor" className="bill-strip__all">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
-            <rect x="14" y="14" width="7" height="7" rx="1" />
+          {/* Dining table with a chair each side: the same picture as Admin → Tables (AdminIcon "table"). */}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 5v14 M4 14h4v5 M20 5v14 M20 14h-4v5 M7.5 10h9 M12 10v9 M9.5 19h5" />
           </svg>
           All tables
         </Link>

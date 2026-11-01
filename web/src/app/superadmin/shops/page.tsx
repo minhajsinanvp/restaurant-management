@@ -58,7 +58,7 @@ export default function OpsShopsPage() {
           <AdminListSkeleton />
         ) : shops.length === 0 ? (
           <AdminEmptyState
-            icon="restaurant"
+            icon="store"
             title="No shops yet"
             description="Create a trial shop: pick a module preset (Basic by default) and a trial length."
             actionLabel="New shop"

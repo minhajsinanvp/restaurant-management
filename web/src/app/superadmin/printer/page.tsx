@@ -123,7 +123,7 @@ export default function SuperadminPrinterPage() {
           <AdminListSkeleton />
         ) : shops.length === 0 ? (
           <AdminEmptyState
-            icon="power"
+            icon="printer"
             title="No shops yet"
             description="Create a shop first, then manage its print-agent token here."
             actionLabel="New shop"
@@ -185,7 +185,7 @@ export default function SuperadminPrinterPage() {
                     <AdminActionLink
                       href={`/superadmin/shops/${shop.id}?tab=printers`}
                       className="btn btn-ghost"
-                      icon="power"
+                      icon="printer"
                       label={`Printers of ${shop.name}`}
                     />
                     {!confirmed ? (
@@ -201,7 +201,7 @@ export default function SuperadminPrinterPage() {
                         <AdminAction
                           type="button"
                           className="btn btn-ghost"
-                          icon="download"
+                          icon="copy"
                           label={copiedId === shop.id ? "Copied" : "Copy"}
                           disabled={busy || !token}
                           onClick={() => void copyToken(shop)}
@@ -228,7 +228,7 @@ export default function SuperadminPrinterPage() {
                         <AdminAction
                           type="button"
                           className="btn btn-ghost"
-                          icon="download"
+                          icon="copy"
                           label={
                             copiedId === shop.id ? "Copied" : "Copy (read-only)"
                           }

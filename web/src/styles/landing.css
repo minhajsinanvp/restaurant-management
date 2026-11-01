@@ -71,16 +71,8 @@
   min-height: 44px;
 }
 .mm-landing .mm-brand img {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-}
-.mm-landing .mm-brand span {
-  font-family: var(--mm-display);
-  font-size: 1.7rem;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1;
+  width: auto;
+  height: 48px;
 }
 .mm-landing .mm-nav { display: flex; align-items: center; gap: 1.4rem; }
 .mm-landing .mm-nav a,

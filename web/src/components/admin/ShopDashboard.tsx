@@ -194,7 +194,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               <AdminActionLink
                 href="/pos/login"
                 className="btn btn-secondary"
-                icon="menu"
+                icon="till"
                 label="Open POS"
                 showLabel
               />
@@ -203,7 +203,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               <AdminActionLink
                 href="/kds/login"
                 className="btn btn-ghost"
-                icon="overview"
+                icon="chef"
                 label="KDS"
                 showLabel
               />
@@ -242,7 +242,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
             />
             {taxEnabled ? (
               <MetricCard
-                icon="reports"
+                icon="percent"
                 label="Tax today"
                 value={formatMoney(cur, today.tax_total)}
                 hint={`Subtotal ${formatMoney(cur, today.subtotal)}`}
@@ -267,7 +267,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
               hint="Today"
             />
             <MetricCard
-              icon="menu"
+              icon="orders"
               label="Open orders"
               value={String(today.open_orders)}
               hint="Live now"
@@ -276,7 +276,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
             />
             {tablesEnabled ? (
               <MetricCard
-                icon="restaurant"
+                icon="table"
                 label="Occupied tables"
                 value={String(today.occupied_tables ?? 0)}
                 hint="Live now"
@@ -464,7 +464,7 @@ export function ShopDashboard({ trial }: { trial?: TrialBits }) {
                 <AdminActionLink
                   href="/admin/tables"
                   className="btn btn-ghost"
-                  icon="restaurant"
+                  icon="table"
                   label="Tables"
                   showLabel
                 />

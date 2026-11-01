@@ -168,7 +168,7 @@ export default function LoginPage() {
     <AdminLoginLayout product="kds">
       <form className="admin-login-form" onSubmit={onSubmit} aria-busy={busy}>
         <div className="login-form-icon">
-          <AdminIcon name="menu" width={24} height={24} />
+          <AdminIcon name="chef" width={24} height={24} />
         </div>
         <span className="login-form-kicker">KITCHEN DISPLAY</span>
         <h2>Welcome back.</h2>

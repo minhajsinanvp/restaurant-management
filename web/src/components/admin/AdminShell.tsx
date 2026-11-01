@@ -46,10 +46,10 @@ const adminNavGroups: NavGroup[] = [
     label: "Restaurant",
     icon: "restaurant",
     links: [
-      { label: "Orders", href: "/admin/orders", icon: "menu" },
-      { label: "Tables", href: "/admin/tables", icon: "restaurant" },
+      { label: "Orders", href: "/admin/orders", icon: "orders" },
+      { label: "Tables", href: "/admin/tables", icon: "table" },
       { label: "Reservations", href: "/admin/reservations", icon: "calendar" },
-      { label: "Branches", href: "/admin/branches", icon: "link" },
+      { label: "Branches", href: "/admin/branches", icon: "branches" },
     ],
   },
   {
@@ -63,8 +63,8 @@ const adminNavGroups: NavGroup[] = [
     links: [
       { label: "Stock", href: "/admin/inventory", icon: "inventory" },
       { label: "Receive stock", href: "/admin/receive", icon: "receive" },
-      { label: "Suppliers", href: "/admin/suppliers", icon: "team" },
-      { label: "Purchase orders", href: "/admin/purchase-orders", icon: "download" },
+      { label: "Suppliers", href: "/admin/suppliers", icon: "truck" },
+      { label: "Purchase orders", href: "/admin/purchase-orders", icon: "cart" },
       { label: "Transfers", href: "/admin/transfer", icon: "transfer" },
       { label: "Waste", href: "/admin/waste", icon: "trash" },
     ],
@@ -83,19 +83,19 @@ const adminNavGroups: NavGroup[] = [
     icon: "reports",
     links: [
       { label: "Reports", href: "/admin/reports", icon: "reports" },
-      { label: "Bills & refunds", href: "/admin/bills", icon: "copy" },
-      { label: "Day close", href: "/admin/day-close", icon: "calendar" },
-      { label: "Audit log", href: "/admin/audit", icon: "lock" },
+      { label: "Bills & refunds", href: "/admin/bills", icon: "receipt" },
+      { label: "Day close", href: "/admin/day-close", icon: "sunset" },
+      { label: "Audit log", href: "/admin/audit", icon: "history" },
     ],
   },
   {
     label: "Settings",
     icon: "settings",
     links: [
-      { label: "Shop profile", href: "/admin/shop-profile", icon: "restaurant" },
-      { label: "Tax", href: "/admin/tax", icon: "settings" },
-      { label: "Account", href: "/admin/account", icon: "lock" },
-      { label: "Printer", href: "/admin/printer", icon: "power" },
+      { label: "Shop profile", href: "/admin/shop-profile", icon: "store" },
+      { label: "Tax", href: "/admin/tax", icon: "percent" },
+      { label: "Account", href: "/admin/account", icon: "user" },
+      { label: "Printer", href: "/admin/printer", icon: "printer" },
     ],
   },
 ];
@@ -108,23 +108,23 @@ const opsNavGroups: NavGroup[] = [
   },
   {
     label: "Shops",
-    icon: "restaurant",
+    icon: "store",
     links: [
-      { label: "All shops", href: "/superadmin/shops", icon: "restaurant" },
+      { label: "All shops", href: "/superadmin/shops", icon: "store" },
       { label: "Activity", href: "/superadmin/activity", icon: "activity" },
       { label: "New shop", href: "/superadmin/shops/new", icon: "plus" },
     ],
   },
   {
     label: "Leads",
-    icon: "team",
-    links: [{ label: "Enquiries", href: "/superadmin/enquiries", icon: "team" }],
+    icon: "inbox",
+    links: [{ label: "Enquiries", href: "/superadmin/enquiries", icon: "inbox" }],
   },
   {
     label: "Hardware",
     icon: "power",
     links: [
-      { label: "Printer", href: "/superadmin/printer", icon: "power" },
+      { label: "Printer", href: "/superadmin/printer", icon: "printer" },
       { label: "Biometric", href: "/superadmin/biometric", icon: "fingerprint" },
     ],
   },
@@ -282,7 +282,7 @@ export function AdminShell({
       group.links.some((link) => matchesRoute(mode, pathname, link.href)),
     ) || navGroups[0];
   const activePage = shopDetail
-    ? { label: "Shop", href: pathname, icon: "restaurant" as AdminIconName }
+    ? { label: "Shop", href: pathname, icon: "store" as AdminIconName }
     : activeGroup?.links.find((link) =>
         matchesRoute(mode, pathname, link.href),
       ) ||
@@ -451,7 +451,7 @@ export function AdminShell({
           </Link>
           <div className="admin-workspace" title={workspaceLabel}>
             <span className="admin-workspace-icon" aria-hidden="true">
-              <AdminIcon name={isOps ? "settings" : "restaurant"} />
+              <AdminIcon name={isOps ? "settings" : "store"} />
             </span>
             <span className="admin-workspace-copy">
               <small>Workspace</small>
@@ -476,7 +476,7 @@ export function AdminShell({
                 aria-label="Open POS in a new tab"
                 title="Open POS in a new tab"
               >
-                <AdminIcon name="menu" />
+                <AdminIcon name="till" />
                 <span>POS</span>
               </button>
             ) : null}

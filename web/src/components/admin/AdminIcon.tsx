@@ -94,6 +94,70 @@ const paths = {
     "M18.5 4.5a4 4 0 0 1 2.5 3.5",
     "M21 4.5v3h-3",
   ],
+  /** Dining table with a chair each side — Tables, All tables */
+  table: ["M4 5v14 M4 14h4v5", "M20 5v14 M20 14h-4v5", "M7.5 10h9 M12 10v9 M9.5 19h5"],
+  /** Order slip on a clipboard — Orders, open orders */
+  orders: [
+    "M9 3h6v3H9Z",
+    "M7.5 4.5H6A1.5 1.5 0 0 0 4.5 6v14A1.5 1.5 0 0 0 6 21.5h12a1.5 1.5 0 0 0 1.5-1.5V6A1.5 1.5 0 0 0 18 4.5h-1.5",
+    "M8 11h8 M8 15h5",
+  ],
+  /** Main shop with two branches — Branches */
+  branches: ["M9 2h6v5H9Z", "M3 17h6v5H3Z M15 17h6v5h-6Z", "M12 7v5 M6 17v-5h12v5"],
+  /** Shop front with awning — Shop profile, All shops */
+  store: [
+    "M4.5 4h15L21 9H3Z",
+    "M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0",
+    "M5 11.5V21h14v-9.5",
+    "M10 21v-5h4v5",
+  ],
+  /** Delivery truck — Suppliers */
+  truck: [
+    "M3 6h11v10H3Z",
+    "M14 9h4l3 3.5V16h-7",
+    "M5 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M15 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  ],
+  /** Shopping cart — Purchase orders */
+  cart: [
+    "M2 3h2.5l2.6 12.2a1 1 0 0 0 1 .8h9.4a1 1 0 0 0 1-.8L20.5 7H5.6",
+    "M8 20.5a1 1 0 1 0 2 0 1 1 0 1 0-2 0 M16 20.5a1 1 0 1 0 2 0 1 1 0 1 0-2 0",
+  ],
+  /** Torn-off bill — Bills & refunds */
+  receipt: ["M5 3h14v18l-2.5-1.5L14 21l-2-1.5L10 21l-2.5-1.5L5 21Z", "M8.5 8h7 M8.5 12h7 M8.5 16h4"],
+  /** Percent sign — Tax */
+  percent: [
+    "M19 5 5 19",
+    "M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+    "M17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+  ],
+  /** Clock with a back arrow — Audit log */
+  history: ["M3 12a9 9 0 1 0 2.6-6.4L3 8", "M3 3v5h5", "M12 7v5l3.5 2"],
+  /** Person in a circle — Account */
+  user: [
+    "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+    "M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+    "M6.2 18.6a7 7 0 0 1 11.6 0",
+  ],
+  /** Printer — Printer pages */
+  printer: [
+    "M6 9V3h12v6",
+    "M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2",
+    "M6 14h12v7H6Z",
+  ],
+  /** Till with screen and keys — Open POS */
+  till: ["M8 3h8v6H8Z", "M5 9h14v6", "M3 15h18v6H3Z", "M8 12h.01 M12 12h.01 M16 12h.01", "M10 18h4"],
+  /** Chef's hat — KDS (kitchen screen) */
+  chef: [
+    "M17 21a1 1 0 0 0 1-1v-5.35c0-.46.32-.84.73-1.04a4 4 0 0 0-2.14-7.59 5 5 0 0 0-9.18 0 4 4 0 0 0-2.14 7.59c.41.2.73.58.73 1.04V20a1 1 0 0 0 1 1Z",
+    "M6 17h12",
+  ],
+  /** Inbox tray — Enquiries */
+  inbox: [
+    "M22 12h-6l-2 3h-4l-2-3H2",
+    "M5.5 5 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-7Z",
+  ],
+  /** Sun going down — Day close */
+  sunset: ["M3 18h18 M8 21h8", "M7 18a5 5 0 0 1 10 0", "M12 3v5 M9.5 5.5 12 8l2.5-2.5", "M4.5 11.5l1.4 1.4 M19.5 11.5l-1.4 1.4"],
 } as const;
 
 export type AdminIconName = keyof typeof paths;

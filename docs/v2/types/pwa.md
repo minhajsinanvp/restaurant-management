@@ -18,23 +18,27 @@ one file-based manifest, at the app root).
 | icons | `/icons/icon-{192,512}.png` (`any`), `/icons/maskable-{192,512}.png` (`maskable`, mark inside the 80 % safe circle) |
 | shortcuts | Floor `/pos/floor`, Bills `/pos/bills`, Kitchen display `/kds` |
 
-Also: `/favicon.ico` (32 px), `/icons/favicon-{16,32}.png`, `/icons/apple-touch-icon.png`
+Also: `/favicon.ico` (16 + 32 + 48 px), `/icons/favicon-{16,32}.png`, `/icons/apple-touch-icon.png`
 (180 px), `appleWebApp` meta in the root layout, `theme-color` meta on `/pos` and `/kds`.
 
-Icons are generated from `web/public/brand/meelmate-mark-brass.png` with macOS `sips` (the
-transparent mark is centre-cropped to 760 px, resized, then padded onto `#12140f`; sips fills
-the transparent pixels with the pad colour):
+Icons come from the plate-monogram logo (fork · plate with M · knife; ink `#1F1D1A`, chilli
+red `#B23A2E`, cream `#F4EEE2`), whose SVG sources live in `docs/v2/design/logo/`
+(`preview.html` shows every use). App icons are the mark on a full-bleed cream square
+(`maskable`: mark inside the 80 % safe circle); the tab icon is the plate + M only, and the
+16 px one has a pixel-drawn M (a smooth M blurs into an H at 16 px on 1x Windows screens).
+Rebuild and copy:
 
 ```bash
-cd web/public && SRC=brand/meelmate-mark-brass.png
-sips -c 760 760 "$SRC" --out /tmp/mm-sq.png
-mk() { sips -z $2 $2 /tmp/mm-sq.png --out /tmp/mm-t.png; sips -p $1 $1 --padColor 12140F /tmp/mm-t.png --out "$3"; }
-mk 512 425 icons/icon-512.png;     mk 192 160 icons/icon-192.png
-mk 512 340 icons/maskable-512.png; mk 192 128 icons/maskable-192.png
-mk 180 140 icons/apple-touch-icon.png
-mk 32 30 icons/favicon-32.png;     mk 16 15 icons/favicon-16.png
-sips -s format ico icons/favicon-32.png --out favicon.ico
+python3 docs/v2/design/logo/make_logo.py && docs/v2/design/logo/render.sh
+P=docs/v2/design/logo/png; I=web/public/icons
+cp $P/favicon-16.png $P/favicon-32.png $P/apple-touch-icon.png $P/icon-192.png $P/icon-512.png \
+   $P/maskable-192.png $P/maskable-512.png $I/ && cp $P/favicon.ico web/public/favicon.ico
+cp docs/v2/design/logo/meelmate-{mark,mark-dark,logo-horizontal}.svg web/public/brand/
 ```
+
+In-app logo (`lib/{pos,admin,kds}/brand.ts`): `/brand/meelmate-mark.svg` on light grounds
+(Admin sidebar), `/brand/meelmate-mark-dark.svg` on dark ones (POS top bar, KDS, the login
+story panel); the hub landing header shows `/brand/meelmate-logo-horizontal.svg`.
 
 ## 2. Service worker (`web/public/sw.js`)
 
