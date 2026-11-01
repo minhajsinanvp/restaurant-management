@@ -13,7 +13,7 @@ from apps.catalog.kitchen_note_services import (
     note_category_ids,
     update_kitchen_note,
 )
-from apps.catalog.models import Category
+from apps.catalog.models import Category, MenuItemVariant
 from apps.catalog.ops_cook_times import managed_by_support
 from apps.catalog.promotion_services import list_promoted, start_promotion, stop_promotion
 from apps.catalog.modifier_services import (
@@ -63,6 +63,7 @@ from apps.catalog.services import (
     deactivate_menu_item,
     deactivate_variant,
     set_category_image,
+    set_item_sizes,
     set_items_availability,
     set_menu_item_image,
     update_category,
@@ -343,7 +344,7 @@ def menu_items(request):
                 tenant=tenant,
                 category=category,
                 name=data["name"],
-                base_price=data["base_price"],
+                base_price=data.get("base_price"),
                 description=data.get("description", ""),
                 currency_code=data.get("currency_code"),
                 is_veg=data.get("is_veg"),
@@ -351,9 +352,15 @@ def menu_items(request):
                 sort_order=data.get("sort_order", 0),
                 packing_charge=data.get("packing_charge"),
                 short_code=data.get("short_code"),
+                sizes=data.get("variants"),
             )
     except IntegrityError as exc:
         return _short_code_taken(exc, rid)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="catalog_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     item = selectors.get_menu_item(tenant, item.id)
     return Response(
         envelope(data=_item_data(item, request), request_id=rid),
@@ -445,9 +452,21 @@ def menu_item_detail(request, item_id):
                 )
 
     before = snapshot(item, _ITEM_AUDIT_FIELDS)
+    sizes = data.get("variants")
+    # Each size the save keeps or removes is audited like a Variants tab edit.
+    sizes_before = (
+        {
+            v.id: snapshot(v, _VARIANT_AUDIT_FIELDS)
+            for v in MenuItemVariant.objects.for_tenant(tenant).filter(item=item, is_active=True)
+        }
+        if sizes is not None
+        else {}
+    )
     try:
         with transaction.atomic():
             update_menu_item(tenant=tenant, item=item, fields=fields)
+            if sizes is not None:
+                set_item_sizes(tenant=tenant, item=item, sizes=sizes)
     except IntegrityError as exc:
         return _short_code_taken(exc, rid)
     except ValueError as exc:
@@ -460,6 +479,12 @@ def menu_item_detail(request, item_id):
         payload={"name": item.name}, before=before,
         after=snapshot(item, _ITEM_AUDIT_FIELDS), only_if_changed=True,
     )
+    for variant in MenuItemVariant.objects.for_tenant(tenant).filter(pk__in=sizes_before):
+        audit_request(
+            request, action="catalog.variant.update", object_type="MenuItemVariant",
+            object_id=variant.id, payload={"item_id": str(item.id)}, before=sizes_before[variant.id],
+            after=snapshot(variant, _VARIANT_AUDIT_FIELDS), only_if_changed=True,
+        )
     item = selectors.get_menu_item(tenant, item_id)
     return Response(envelope(data=_item_data(item, request), request_id=rid))
 

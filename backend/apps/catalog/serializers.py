@@ -313,10 +313,45 @@ def _cook_minutes_field():
     )
 
 
+# --- sizes on the item form (catalog.md § Sizes on the item form) ----------------------
+
+ITEM_SIZES_MAX = 20
+ITEM_PRICE_MISSING = "Enter a price, or add sizes."
+
+
+def _size_price_field():
+    return serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0"))
+
+
+class NewItemSizeSerializer(serializers.Serializer):
+    """A size added with the item: ``{name, price}``."""
+
+    name = serializers.CharField(max_length=64)
+    price = _size_price_field()
+
+
+class ItemSizeSerializer(serializers.Serializer):
+    """One row of the item's whole size list on PATCH: ``{id, price}`` keeps a size,
+    ``{name, price}`` adds one."""
+
+    id = serializers.UUIDField(required=False)
+    name = serializers.CharField(max_length=64, required=False)
+    price = _size_price_field()
+
+    def validate(self, attrs):
+        if "id" not in attrs and not attrs.get("name"):
+            raise serializers.ValidationError({"name": ["This field is required."]})
+        return attrs
+
+
 class MenuItemCreateSerializer(_ShortCodeMixin, serializers.Serializer):
     category_id = serializers.UUIDField()
     name = serializers.CharField(max_length=255)
-    base_price = serializers.DecimalField(max_digits=12, decimal_places=2)
+    # Optional with sizes: omitted → the lowest size price (create_menu_item).
+    base_price = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    variants = serializers.ListField(
+        child=NewItemSizeSerializer(), required=False, min_length=1, max_length=ITEM_SIZES_MAX
+    )
     description = serializers.CharField(required=False, allow_blank=True, default="")
     currency_code = serializers.CharField(required=False, max_length=3)
     is_veg = serializers.BooleanField(required=False, allow_null=True, default=None)
@@ -327,12 +362,21 @@ class MenuItemCreateSerializer(_ShortCodeMixin, serializers.Serializer):
     cooking_time = serializers.BooleanField(required=False, default=True)
     cook_minutes = _cook_minutes_field()
 
+    def validate(self, attrs):
+        if "base_price" not in attrs and not attrs.get("variants"):
+            raise serializers.ValidationError({"base_price": [ITEM_PRICE_MISSING]})
+        return attrs
+
 
 class MenuItemUpdateSerializer(_ShortCodeMixin, serializers.Serializer):
     category_id = serializers.UUIDField(required=False)
     name = serializers.CharField(max_length=255, required=False)
     base_price = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False
+    )
+    # The item's whole size list after the save (set_item_sizes); [] = no sizes.
+    variants = serializers.ListField(
+        child=ItemSizeSerializer(), required=False, max_length=ITEM_SIZES_MAX
     )
     description = serializers.CharField(required=False, allow_blank=True)
     is_veg = serializers.BooleanField(required=False, allow_null=True)

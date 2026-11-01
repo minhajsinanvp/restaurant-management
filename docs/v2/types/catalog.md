@@ -84,6 +84,15 @@ MenuItemVariant {
 If an item has **no** variants, POS uses `MenuItem.base_price`.
 If it has variants, POS picks a variant `price` (base_price is fallback / display only).
 
+### Sizes on the item form (2026-11-01)
+
+Admin → Menu → Add / Edit item asks **Price: One price | Sizes**. One price = `base_price`.
+Sizes = one row per size (name + full price), saved with the item in one request (`variants` below);
+no base price box. A new item with sizes and no `base_price` gets the **lowest size price** as its
+base price, so it still has a sensible price if every size is removed later. Editing never
+recalculates the base price on its own (it changes only when `base_price` is sent). Short name and
+recipe share stay in the Variants tab (a new size gets share 1 and no short name).
+
 ## API (v1 slice)
 
 - `GET  /api/v1/catalog/categories/` — list (header `X-Tenant-Slug`)
@@ -98,9 +107,21 @@ If it has variants, POS picks a variant `price` (base_price is fallback / displa
 - `DELETE /api/v1/catalog/categories/<id>/image/` — clear image (auth)
 - `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional
 - `GET  /api/v1/catalog/items/top/?days=30` — most-sold active items (quick-bill.md § Short codes and top sellers)
-- `POST /api/v1/catalog/items/` — create (auth + tenant); optional `short_code`
+- `POST /api/v1/catalog/items/` — create (auth + tenant); optional `short_code`; optional
+  `variants: [{ name, price }]` (1–20 sizes, list order = size order). With `variants`, `base_price`
+  is optional (omitted → lowest size price); without, it is required (400 `validation_error`
+  `details.base_price` ["Enter a price, or add sizes."]).
 - `GET  /api/v1/catalog/items/<id>/` — detail + variants
-- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / is_available / short_code / …
+- `PATCH /api/v1/catalog/items/<id>/` — update name / price / category / is_available / short_code / …;
+  optional `variants` = the item's **whole** size list after the save, in order (0–20):
+  `{ id, price }` keeps that size (new price; name, short name and share kept), `{ name, price }` adds
+  one (a removed size with that name comes back with its old share and short name), an active size not
+  in the list is removed (soft). `[]` = no sizes (sells at `base_price`). Same transaction as the
+  item fields; each kept / removed size with a change is audited as `catalog.variant.update`.
+- Size rows (both): `name` trimmed, 1–64 characters, no two alike (any case); `price` ≥ 0, 2 places.
+  400 `validation_error` `details.variants` for a bad row or list; 400 `catalog_error` "Size not
+  found on this item" for an `id` that is not an active size of this item, "Each size needs its own
+  name" for a repeat name.
 - `POST /api/v1/catalog/items/<id>/promote/` `{ promoted: bool }` and `GET /api/v1/catalog/items/promoted/` — promote-item.md
   (`short_code` rules and errors: quick-bill.md § Short codes; removing an item clears its code)
 - `POST /api/v1/catalog/items/availability/` — bulk available / not available (item-availability.md)

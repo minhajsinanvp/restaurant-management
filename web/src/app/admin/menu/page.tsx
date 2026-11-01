@@ -18,6 +18,16 @@ import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { setItemsAvailability, type AvailabilityScope } from "@/lib/admin/itemAvailability";
 import { setItemPromoted } from "@/lib/admin/itemPromotion";
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
+import {
+  ITEM_SIZES_MAX,
+  newSizeRow,
+  removedSizeNames,
+  sizeRowsFrom,
+  sizeRowsProblem,
+  starterSizeRows,
+  type PriceMode,
+  type SizeRow,
+} from "@/lib/admin/itemSizes";
 import { menuItemSaveBody } from "@/lib/admin/menuItemBody";
 import { sameIds, setItemModifierGroups, useModifierGroups } from "@/lib/admin/modifierGroups";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
@@ -129,6 +139,10 @@ export default function MenuPage() {
 
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
+  // Price: One price | Sizes (catalog.md § Sizes on the item form); sizes save with the item.
+  const [itemPriceMode, setItemPriceMode] = useState<PriceMode>("one");
+  const [itemSizes, setItemSizes] = useState<SizeRow[]>([]);
+  const [itemSizesError, setItemSizesError] = useState<string | null>(null);
   const [itemCategory, setItemCategory] = useState("");
   const [itemTaxProfile, setItemTaxProfile] = useState("");
   // Per-unit packing charge on parcel orders (packing-charge.md); "" = 0.
@@ -152,6 +166,7 @@ export default function MenuPage() {
     [modifiers.groups],
   );
   const canEditMenu = isManagerRole(session.user?.role);
+  const editingItem = items.find((i) => i.id === editingItemId) ?? null;
   const itemPackingError = (itemPackingTouched ? packingChargeError(itemPacking) : null) || itemPackingServerError;
   // Preset kitchen notes (kitchen-notes.md § Admin UI).
   const kitchenNotes = useKitchenNotes(session.ready && Boolean(session.token));
@@ -255,6 +270,9 @@ export default function MenuPage() {
     setEditingItemId(null);
     setItemName("");
     setItemPrice("");
+    setItemPriceMode("one");
+    setItemSizes([]);
+    setItemSizesError(null);
     setItemCategory(categories[0]?.id || "");
     setItemTaxProfile("");
     setItemPacking("");
@@ -268,6 +286,29 @@ export default function MenuPage() {
     setItemGroupIds([]);
     setItemGroupIdsSaved([]);
     setItemFormOpen(false);
+  }
+
+  function pickPriceMode(mode: PriceMode) {
+    setItemPriceMode(mode);
+    setItemSizesError(null);
+    if (mode === "sizes" && itemSizes.length === 0) setItemSizes(starterSizeRows());
+  }
+
+  function changeSizeRow(key: string, change: Partial<SizeRow>) {
+    setItemSizes((rows) => rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
+    setItemSizesError(null);
+  }
+
+  function removeSizeRow(key: string) {
+    setItemSizes((rows) => rows.filter((r) => r.key !== key));
+    setItemSizesError(null);
+  }
+
+  function addSizeRow() {
+    const row = newSizeRow();
+    setItemSizes((rows) => [...rows, row]);
+    setItemSizesError(null);
+    requestAnimationFrame(() => document.getElementById(`isize-name-${row.key}`)?.focus());
   }
 
   function onItemImagePick(file: File | null) {
@@ -380,9 +421,31 @@ export default function MenuPage() {
   async function saveItem(e: FormEvent) {
     e.preventDefault();
     setItemPackingTouched(true);
+    if (itemPriceMode === "sizes") {
+      const problem = sizeRowsProblem(itemSizes);
+      setItemSizesError(problem?.message ?? null);
+      if (problem) {
+        const at = problem.key ? `isize-${problem.field}-${problem.key}` : "isize-add";
+        document.getElementById(at)?.focus();
+        return;
+      }
+    }
     if (packingChargeError(itemPacking)) {
       document.getElementById("ipacking")?.focus();
       return;
+    }
+    const removing = removedSizeNames(editingItem, itemPriceMode, itemSizes);
+    if (removing.length > 0) {
+      const ok = await confirm({
+        title: `Remove ${removing.length === 1 ? "size" : "sizes"} ${removing.join(", ")}?`,
+        body:
+          itemPriceMode === "one"
+            ? `“${itemName.trim()}” will sell at one price, ${formatCurrency(itemPrice || "0", editingItem?.currency_code || tenantCurrency())}.`
+            : "Bills already made keep them.",
+        confirmLabel: removing.length === 1 ? "Remove size" : "Remove sizes",
+        danger: true,
+      });
+      if (!ok) return;
     }
     setBusy(true);
     setError(null);
@@ -390,11 +453,17 @@ export default function MenuPage() {
     setItemShortCodeError(null);
     try {
       let itemId = editingItemId;
+      if (itemPriceMode === "sizes") {
+        for (const row of itemSizes) if (!row.id) rememberVariantName(row.name);
+      }
       // No cooking time / minutes: Superadmin → Cook times owns them (service-speed.md § 2).
       const fields = menuItemSaveBody({
         categoryId: itemCategory,
         name: itemName,
         basePrice: itemPrice,
+        priceMode: itemPriceMode,
+        sizes: itemSizes,
+        hadSizes: (editingItem?.variants.length ?? 0) > 0,
         taxOn,
         taxProfileId: itemTaxProfile,
         packing: itemPacking,
@@ -435,6 +504,11 @@ export default function MenuPage() {
           setItemShortCodeError(fieldErrs.short_code);
           document.getElementById("ishortcode")?.focus();
         }
+        // A refused size list shows under the sizes ("Each size needs its own name", …).
+        const sizeRowsRefused = typeof err.details === "object" && err.details !== null && "variants" in err.details;
+        if (itemPriceMode === "sizes" && (err.code === "catalog_error" || sizeRowsRefused)) {
+          setItemSizesError(err.code === "catalog_error" ? err.message : "Check the size names and prices.");
+        }
       }
       setError(err instanceof ApiError ? err.message : "Item failed");
     } finally {
@@ -447,6 +521,9 @@ export default function MenuPage() {
     setEditingItemId(item.id);
     setItemName(item.name);
     setItemPrice(item.base_price);
+    setItemPriceMode(item.variants.length > 0 ? "sizes" : "one");
+    setItemSizes(sizeRowsFrom(item));
+    setItemSizesError(null);
     setItemCategory(item.category);
     setItemTaxProfile(item.tax_profile_id || "");
     setItemPacking(packingChargeInput(item));
@@ -468,6 +545,9 @@ export default function MenuPage() {
     setEditingItemId(null);
     setItemName("");
     setItemPrice("");
+    setItemPriceMode("one");
+    setItemSizes([]);
+    setItemSizesError(null);
     setItemCategory(categories[0]?.id || "");
     setItemTaxProfile("");
     setItemPacking("");
@@ -1024,7 +1104,7 @@ export default function MenuPage() {
                         </span>
                       ) : (
                         <span className="admin-status" data-status={item.variants.length > 0 ? "reserved" : "active"}>
-                          {item.variants.length > 0 ? `${item.variants.length} variants` : "base price"}
+                          {item.variants.length > 0 ? `${item.variants.length} variants` : "one price"}
                         </span>
                       )}
                     </div>
@@ -1508,16 +1588,120 @@ export default function MenuPage() {
               required
             />
           </div>
-          <div className="field">
-            <label htmlFor="iprice">Base price ({currencySymbol(tenantCurrency())})</label>
-            <input
-              id="iprice"
-              value={itemPrice}
-              onChange={(e) => setItemPrice(e.target.value)}
-              placeholder="120.00"
-              required
-            />
-          </div>
+          <fieldset className="admin-price-mode">
+            <legend>Price</legend>
+            <div className="admin-price-mode-choice">
+              <button
+                type="button"
+                className={itemPriceMode === "one" ? "btn btn-primary" : "btn btn-ghost"}
+                aria-pressed={itemPriceMode === "one"}
+                disabled={busy}
+                onClick={() => pickPriceMode("one")}
+              >
+                One price
+              </button>
+              <button
+                type="button"
+                className={itemPriceMode === "sizes" ? "btn btn-primary" : "btn btn-ghost"}
+                aria-pressed={itemPriceMode === "sizes"}
+                disabled={busy}
+                onClick={() => pickPriceMode("sizes")}
+              >
+                Sizes
+              </button>
+            </div>
+          </fieldset>
+          {itemPriceMode === "one" ? (
+            <div className="field">
+              <label htmlFor="iprice">Price ({currencySymbol(tenantCurrency())})</label>
+              <input
+                id="iprice"
+                inputMode="decimal"
+                autoComplete="off"
+                value={itemPrice}
+                onChange={(e) => setItemPrice(e.target.value)}
+                placeholder="120.00"
+                required
+                aria-describedby={editingItem && editingItem.variants.length > 0 ? "iprice-hint" : undefined}
+              />
+              {editingItem && editingItem.variants.length > 0 ? (
+                <p id="iprice-hint" className="muted" style={{ margin: 0 }}>
+                  Saving removes the sizes {editingItem.variants.map((v) => v.name).join(", ")}.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <fieldset
+              className="admin-size-rows"
+              aria-label="Sizes"
+              aria-describedby={itemSizesError ? "isizes-err isizes-hint" : "isizes-hint"}
+            >
+              <datalist id="isize-names">
+                {variantNameOptions.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              {itemSizes.map((row, i) => (
+                <div key={row.key} className="admin-size-row">
+                  <div className="field">
+                    <label htmlFor={`isize-name-${row.key}`}>Size {i + 1}</label>
+                    <input
+                      id={`isize-name-${row.key}`}
+                      list={row.id ? undefined : "isize-names"}
+                      autoComplete="off"
+                      maxLength={64}
+                      value={row.name}
+                      readOnly={Boolean(row.id)}
+                      className={row.id ? "admin-size-fixed-name" : undefined}
+                      title={row.id ? "Rename a size in the Variants tab" : undefined}
+                      placeholder={i === 0 ? "Half" : i === 1 ? "Full" : ""}
+                      disabled={busy}
+                      onChange={(e) => changeSizeRow(row.key, { name: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`isize-price-${row.key}`}>Price ({currencySymbol(tenantCurrency())})</label>
+                    <input
+                      id={`isize-price-${row.key}`}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={row.price}
+                      placeholder="0.00"
+                      disabled={busy}
+                      onChange={(e) => changeSizeRow(row.key, { price: e.target.value.replace(/[^\d.]/g, "") })}
+                    />
+                  </div>
+                  <AdminAction
+                    type="button"
+                    className="btn btn-ghost"
+                    icon="trash"
+                    label={`Remove size · ${row.name.trim() || i + 1}`}
+                    disabled={busy || itemSizes.length === 1}
+                    onClick={() => removeSizeRow(row.key)}
+                  />
+                </div>
+              ))}
+              {itemSizesError ? (
+                <p id="isizes-err" className="error" role="alert" style={{ margin: "0 0 .5rem" }}>
+                  {itemSizesError}
+                </p>
+              ) : null}
+              <AdminAction
+                id="isize-add"
+                type="button"
+                className="btn btn-ghost"
+                icon="plus"
+                label="Add size"
+                showLabel
+                disabled={busy || itemSizes.length >= ITEM_SIZES_MAX}
+                onClick={addSizeRow}
+              />
+              <p id="isizes-hint" className="muted" style={{ margin: ".35rem 0 0" }}>
+                Each size has its own full price (Half 100, Full 180). Short name
+                {stockOn ? " and recipe share" : ""}: Variants tab.
+              </p>
+            </fieldset>
+          )}
           {taxOn ? (
             <div className="field">
               <label htmlFor="itax">Tax</label>

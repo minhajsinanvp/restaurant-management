@@ -33,6 +33,27 @@ describe("menuItemSaveBody", () => {
     expect(body).not.toHaveProperty("cook_minutes");
   });
 
+  it("Sizes sends the size list and no base price", () => {
+    const body = menuItemSaveBody({
+      ...DRAFT,
+      priceMode: "sizes",
+      sizes: [
+        { key: "v1", id: "v1", name: "Half", price: " 100 " },
+        { key: "new-1", name: " Full ", price: "180" },
+      ],
+    });
+    expect(body).not.toHaveProperty("base_price");
+    expect(body.variants).toEqual([
+      { id: "v1", price: "100" },
+      { name: "Full", price: "180" },
+    ]);
+  });
+
+  it("One price on an item that had sizes removes them; otherwise sends no size list", () => {
+    expect(menuItemSaveBody({ ...DRAFT, priceMode: "one", hadSizes: true }).variants).toEqual([]);
+    expect(menuItemSaveBody({ ...DRAFT, priceMode: "one" })).not.toHaveProperty("variants");
+  });
+
   it("leaves the tax profile out when the shop charges no tax", () => {
     const body = menuItemSaveBody({ ...DRAFT, taxOn: false, packing: "" });
     expect(body).not.toHaveProperty("tax_profile_id");

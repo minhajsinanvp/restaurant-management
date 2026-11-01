@@ -1083,6 +1083,45 @@
   padding: .35rem 0;
   border-bottom: 1px solid var(--line);
 }
+/* Item drawer → Price: One price | Sizes (catalog.md § Sizes on the item form). */
+.admin-price-mode {
+  margin: 0 0 .8rem;
+  padding: 0;
+  border: 0;
+}
+.admin-price-mode legend {
+  padding: 0;
+  margin-bottom: .35rem;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.admin-price-mode-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.admin-price-mode-choice .btn {
+  min-width: 7.5rem;
+  min-height: 44px;
+}
+.admin-price-mode-choice .btn-ghost { border: 1px solid var(--line); }
+.admin-size-rows {
+  margin: 0 0 1rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.admin-size-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 9rem) auto;
+  gap: .5rem;
+  align-items: end;
+}
+.admin-size-row .field { margin-bottom: .6rem; }
+.admin-size-row > .admin-action { margin-bottom: .6rem; min-height: 44px; }
+.field input.admin-size-fixed-name { background: #f4f6f1; }
 .admin-item-modifiers {
   margin: 0 0 1rem;
   padding: .85rem 1rem;

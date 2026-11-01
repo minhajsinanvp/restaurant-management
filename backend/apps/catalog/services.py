@@ -96,12 +96,26 @@ def create_category(
     )
 
 
+SIZE_NAME_REPEAT = "Each size needs its own name"
+SIZE_NOT_FOUND = "Size not found on this item"
+
+
+def _check_size_names(names: list[str]) -> None:
+    """No two sizes of one item alike, in any case ("Half" / "half")."""
+    seen: set[str] = set()
+    for name in names:
+        key = name.strip().casefold()
+        if key in seen:
+            raise ValueError(SIZE_NAME_REPEAT)
+        seen.add(key)
+
+
 def create_menu_item(
     *,
     tenant: Tenant,
     category: Category,
     name: str,
-    base_price: Decimal,
+    base_price: Decimal | None = None,
     slug: str | None = None,
     description: str = "",
     currency_code: str | None = None,
@@ -112,7 +126,11 @@ def create_menu_item(
     short_code: str | None = None,
     cooking_time: bool = True,
     cook_minutes: int | None = None,
+    sizes: list[dict] | None = None,
 ) -> MenuItem:
+    """``sizes`` (catalog.md § Sizes on the item form): ``[{name, price}]`` added in that
+    order. ``base_price`` omitted → the lowest size price. Call inside a transaction when
+    sizes are sent (the item and its sizes are one save)."""
     if category.tenant_id != tenant.id:
         raise ValueError("Category belongs to another tenant")
     packing_charge = _clean_packing_charge(packing_charge)
@@ -120,7 +138,13 @@ def create_menu_item(
     cook_minutes = clean_cook_minutes(cook_minutes)
     if tax_profile is not None and tax_profile.tenant_id != tenant.id:
         raise ValueError("Tax profile belongs to another tenant")
-    return MenuItem.objects.create(
+    sizes = sizes or []
+    _check_size_names([s["name"] for s in sizes])
+    if base_price is None:
+        if not sizes:
+            raise ValueError("Enter a price, or add sizes")
+        base_price = min(Decimal(s["price"]) for s in sizes)
+    item = MenuItem.objects.create(
         tenant=tenant,
         category=category,
         name=name,
@@ -136,6 +160,9 @@ def create_menu_item(
         cooking_time=bool(cooking_time),
         cook_minutes=cook_minutes,
     )
+    for order, size in enumerate(sizes):
+        add_variant(tenant=tenant, item=item, name=size["name"], price=size["price"], sort_order=order)
+    return item
 
 
 def _clean_packing_charge(value) -> Decimal:
@@ -494,6 +521,42 @@ def update_variant(
 
 def deactivate_variant(*, tenant: Tenant, variant: MenuItemVariant) -> MenuItemVariant:
     return update_variant(tenant=tenant, variant=variant, fields={"is_active": False})
+
+
+def set_item_sizes(*, tenant: Tenant, item: MenuItem, sizes: list[dict]) -> None:
+    """The item form's whole size list (catalog.md § API, PATCH ``variants``), in order:
+    ``{id, price}`` keeps that active size (new price; name, short name and share kept),
+    ``{name, price}`` adds one (``add_variant``: a removed size with that name comes back),
+    an active size left out is removed (soft). The base price is not touched. Call inside
+    a transaction."""
+    if item.tenant_id != tenant.id:
+        raise ValueError("Item belongs to another tenant")
+    active = {
+        v.id: v
+        for v in MenuItemVariant.objects.for_tenant(tenant)
+        .select_for_update()
+        .filter(item=item, is_active=True)
+    }
+    kept = [s["id"] for s in sizes if s.get("id")]
+    if len(set(kept)) != len(kept) or any(vid not in active for vid in kept):
+        raise ValueError(SIZE_NOT_FOUND)
+    _check_size_names([active[s["id"]].name if s.get("id") else s["name"] for s in sizes])
+    # Removed first, so a new row can bring back a size of the same name.
+    for vid, variant in active.items():
+        if vid not in kept:
+            update_variant(tenant=tenant, variant=variant, fields={"is_active": False})
+    for order, size in enumerate(sizes):
+        if not size.get("id"):
+            add_variant(tenant=tenant, item=item, name=size["name"], price=size["price"], sort_order=order)
+            continue
+        variant = active[size["id"]]
+        fields: dict = {}
+        if variant.price != size["price"]:
+            fields["price"] = size["price"]
+        if variant.sort_order != order:
+            fields["sort_order"] = order
+        if fields:
+            update_variant(tenant=tenant, variant=variant, fields=fields)
 
 
 def seed_sample_menu(tenant: Tenant) -> Category:
