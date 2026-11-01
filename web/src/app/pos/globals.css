@@ -3136,11 +3136,11 @@ button {
   outline-offset: 2px;
 }
 
-/* Menu list (shops with few photos, quick-bill.md "Layout"): rows in columns, grouped by
-   category under "All". Columns ≥ 17rem, 3 at most; phones get one. */
+/* Menu list (shops with few photos, quick-bill.md "Layout"): category rows under "All" — the
+   name runs full width, its rows fill a grid below, left to right. Columns ≥ 17rem, 3 at most;
+   phones get one. Every group uses the same column sizes, so rows line up across categories
+   (CSS `columns` split a category anywhere and left rows without their name). */
 .quick-list {
-  columns: 17rem 3;
-  column-gap: 1rem;
   overflow-y: auto;
   max-height: calc(100dvh - 11rem);
   padding: 0 0.15rem 0.25rem;
@@ -3149,17 +3149,20 @@ button {
 }
 
 .quick-list__group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(17rem, calc((100% - 2rem) / 3)), 1fr));
+  gap: 0.4rem 1rem;
   margin-bottom: 0.6rem;
 }
 
 .quick-list__head {
-  margin: 0.15rem 0 0.35rem;
+  grid-column: 1 / -1;
+  margin: 0.15rem 0 -0.05rem;
   font-family: var(--font-display), sans-serif;
   font-size: 0.85rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #5d6157;
-  break-after: avoid;
 }
 
 .menu-row {
@@ -3167,8 +3170,9 @@ button {
   align-items: center;
   gap: 0.6rem;
   width: 100%;
+  min-width: 0;
   min-height: 3.4rem;
-  margin: 0 0 0.4rem;
+  margin: 0;
   padding: 0.45rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -3176,7 +3180,6 @@ button {
   color: var(--ink);
   font: inherit;
   text-align: left;
-  break-inside: avoid;
   touch-action: manipulation;
   transition: border-color 120ms ease;
 }

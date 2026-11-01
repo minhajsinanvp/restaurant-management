@@ -158,6 +158,11 @@ menu has two looks, the same rule for every shop (2026-10-24, option B of
   a **SIZES** tag for 2+ sizes, **OPTIONS** for a required choice), qty in the bill at the row
   start; in columns of ≥ 17 rem (3 at most). **All** with no search groups the rows under the
   category names, in chip order ("Other" last); a category or a search shows only the rows.
+  Category rows, not newspaper columns (2026-11-01, user: "why the alignment of menu items is not
+  correct"): each category name runs the full width and its rows fill a grid under it, left to
+  right, so every row lines up with the one above and a name always heads its own rows. (CSS
+  `columns` cut the stream into equal-height columns anywhere: bigdaycafe's 2nd burger landed alone
+  at the top of column 2 with no heading.) A short category leaves its last grid line part empty.
 - **Photo cards** otherwise: near-square tiles that grow with the screen, photo on top.
 - Phones (≤ 600 px) always get rows (no photos). The cart is a sticky dock with the total and
   the Cash / UPI buttons.
