@@ -20,11 +20,14 @@ import { setItemPromoted } from "@/lib/admin/itemPromotion";
 import { activeKitchenNoteCount, useKitchenNotes } from "@/lib/admin/kitchenNotes";
 import {
   ITEM_SIZES_MAX,
+  NEW_SIZE_CHOICE,
   newSizeRow,
   removedSizeNames,
+  sizeNameChoices,
   sizeRowsFrom,
   sizeRowsProblem,
   starterSizeRows,
+  withListSpelling,
   type PriceMode,
   type SizeRow,
 } from "@/lib/admin/itemSizes";
@@ -299,6 +302,21 @@ export default function MenuPage() {
     setItemSizesError(null);
   }
 
+  // Size dropdown: a name from the list, or "+ New size…" → a box for a name the list lacks.
+  function pickSizeName(key: string, value: string) {
+    if (value !== NEW_SIZE_CHOICE) {
+      changeSizeRow(key, { name: value, typed: false });
+      return;
+    }
+    changeSizeRow(key, { name: "", typed: true });
+    requestAnimationFrame(() => document.getElementById(`isize-name-${key}`)?.focus());
+  }
+
+  function backToSizeList(key: string) {
+    changeSizeRow(key, { name: "", typed: false });
+    requestAnimationFrame(() => document.getElementById(`isize-name-${key}`)?.focus());
+  }
+
   function removeSizeRow(key: string) {
     setItemSizes((rows) => rows.filter((r) => r.key !== key));
     setItemSizesError(null);
@@ -421,8 +439,10 @@ export default function MenuPage() {
   async function saveItem(e: FormEvent) {
     e.preventDefault();
     setItemPackingTouched(true);
+    const itemSizesToSave = withListSpelling(itemSizes, variantNameOptions);
     if (itemPriceMode === "sizes") {
-      const problem = sizeRowsProblem(itemSizes);
+      setItemSizes(itemSizesToSave);
+      const problem = sizeRowsProblem(itemSizesToSave);
       setItemSizesError(problem?.message ?? null);
       if (problem) {
         const at = problem.key ? `isize-${problem.field}-${problem.key}` : "isize-add";
@@ -434,7 +454,7 @@ export default function MenuPage() {
       document.getElementById("ipacking")?.focus();
       return;
     }
-    const removing = removedSizeNames(editingItem, itemPriceMode, itemSizes);
+    const removing = removedSizeNames(editingItem, itemPriceMode, itemSizesToSave);
     if (removing.length > 0) {
       const ok = await confirm({
         title: `Remove ${removing.length === 1 ? "size" : "sizes"} ${removing.join(", ")}?`,
@@ -454,7 +474,7 @@ export default function MenuPage() {
     try {
       let itemId = editingItemId;
       if (itemPriceMode === "sizes") {
-        for (const row of itemSizes) if (!row.id) rememberVariantName(row.name);
+        for (const row of itemSizesToSave) if (!row.id) rememberVariantName(row.name);
       }
       // No cooking time / minutes: Superadmin → Cook times owns them (service-speed.md § 2).
       const fields = menuItemSaveBody({
@@ -462,7 +482,7 @@ export default function MenuPage() {
         name: itemName,
         basePrice: itemPrice,
         priceMode: itemPriceMode,
-        sizes: itemSizes,
+        sizes: itemSizesToSave,
         hadSizes: (editingItem?.variants.length ?? 0) > 0,
         taxOn,
         taxProfileId: itemTaxProfile,
@@ -1636,28 +1656,57 @@ export default function MenuPage() {
               aria-label="Sizes"
               aria-describedby={itemSizesError ? "isizes-err isizes-hint" : "isizes-hint"}
             >
-              <datalist id="isize-names">
-                {variantNameOptions.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
               {itemSizes.map((row, i) => (
                 <div key={row.key} className="admin-size-row">
                   <div className="field">
-                    <label htmlFor={`isize-name-${row.key}`}>Size {i + 1}</label>
-                    <input
-                      id={`isize-name-${row.key}`}
-                      list={row.id ? undefined : "isize-names"}
-                      autoComplete="off"
-                      maxLength={64}
-                      value={row.name}
-                      readOnly={Boolean(row.id)}
-                      className={row.id ? "admin-size-fixed-name" : undefined}
-                      title={row.id ? "Rename a size in the Variants tab" : undefined}
-                      placeholder={i === 0 ? "Half" : i === 1 ? "Full" : ""}
-                      disabled={busy}
-                      onChange={(e) => changeSizeRow(row.key, { name: e.target.value })}
-                    />
+                    <div className="admin-size-label">
+                      <label htmlFor={`isize-name-${row.key}`}>Size {i + 1}</label>
+                      {row.typed && !row.id ? (
+                        <button
+                          type="button"
+                          className="admin-size-back"
+                          disabled={busy}
+                          onClick={() => backToSizeList(row.key)}
+                        >
+                          Pick from list
+                        </button>
+                      ) : null}
+                    </div>
+                    {row.id ? (
+                      <input
+                        id={`isize-name-${row.key}`}
+                        value={row.name}
+                        readOnly
+                        className="admin-size-fixed-name"
+                        title="Rename a size in the Variants tab"
+                        disabled={busy}
+                      />
+                    ) : row.typed ? (
+                      <input
+                        id={`isize-name-${row.key}`}
+                        autoComplete="off"
+                        maxLength={64}
+                        value={row.name}
+                        placeholder="New size, e.g. Family"
+                        disabled={busy}
+                        onChange={(e) => changeSizeRow(row.key, { name: e.target.value })}
+                      />
+                    ) : (
+                      <select
+                        id={`isize-name-${row.key}`}
+                        value={row.name}
+                        disabled={busy}
+                        onChange={(e) => pickSizeName(row.key, e.target.value)}
+                      >
+                        <option value="">Pick a size</option>
+                        {sizeNameChoices(variantNameOptions, itemSizes, row.key).map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                        <option value={NEW_SIZE_CHOICE}>+ New size…</option>
+                      </select>
+                    )}
                   </div>
                   <div className="field">
                     <label htmlFor={`isize-price-${row.key}`}>Price ({currencySymbol(tenantCurrency())})</label>
@@ -1697,7 +1746,8 @@ export default function MenuPage() {
                 onClick={addSizeRow}
               />
               <p id="isizes-hint" className="muted" style={{ margin: ".35rem 0 0" }}>
-                Each size has its own full price (Half 100, Full 180). Short name
+                Each size has its own full price (Half 100, Full 180). Size not in the list? Pick + New size… at
+                its end. Short name
                 {stockOn ? " and recipe share" : ""}: Variants tab.
               </p>
             </fieldset>

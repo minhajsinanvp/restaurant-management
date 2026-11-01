@@ -4,14 +4,18 @@
  * Sizes are saved with the item, as `variants` on `POST /catalog/items/` (`{name, price}` rows; no
  * base price, the server keeps the lowest size price) and `PATCH /catalog/items/<id>/` (the item's
  * whole size list: `{id, price}` keeps a size, `{name, price}` adds one, a size left out is removed).
- * Short name and recipe share stay in the Variants tab.
+ * Short name and recipe share stay in the Variants tab. A new size's name is picked from the shop's
+ * size names (the same list as the Variants tab), or typed after "+ New size…".
  */
 import type { MenuItem } from "@/lib/admin/types";
 
 export type PriceMode = "one" | "sizes";
 
-/** One size row as typed. `id` = a size the item already has (its name is not changed here). */
-export type SizeRow = { key: string; id?: string; name: string; price: string };
+/**
+ * One size row. `id` = a size the item already has (its name is not changed here).
+ * `typed` = a new name typed after "+ New size…" instead of picked from the size dropdown.
+ */
+export type SizeRow = { key: string; id?: string; name: string; price: string; typed?: boolean };
 
 export type SizeSaveRow = { id: string; price: string } | { name: string; price: string };
 
@@ -31,6 +35,33 @@ export function newSizeRow(name = ""): SizeRow {
 /** What Sizes starts with on an item that has none: Half and Full, prices to fill in. */
 export function starterSizeRows(): SizeRow[] {
   return [newSizeRow("Half"), newSizeRow("Full")];
+}
+
+/** The size dropdown's last choice, "+ New size…": the row becomes a box for a name the list lacks. */
+export const NEW_SIZE_CHOICE = "__new_size__";
+
+/**
+ * What a row's size dropdown offers: the shop's size names (the Variants tab list) minus the names
+ * other rows already have, so one size can't be picked twice. The row's own name always stays.
+ */
+export function sizeNameChoices(names: string[], rows: SizeRow[], key: string): string[] {
+  const taken = new Set(
+    rows.filter((r) => r.key !== key && r.name.trim()).map((r) => r.name.trim().toLocaleLowerCase()),
+  );
+  const choices = names.filter((n) => !taken.has(n.trim().toLocaleLowerCase()));
+  const own = rows.find((r) => r.key === key)?.name ?? "";
+  if (own && !choices.includes(own)) choices.push(own);
+  return choices;
+}
+
+/** A typed name the list already has in another case ("half ") takes the list's spelling ("Half"). */
+export function withListSpelling(rows: SizeRow[], names: string[]): SizeRow[] {
+  const listed = new Map(names.map((n) => [n.trim().toLocaleLowerCase(), n.trim()]));
+  return rows.map((r) => {
+    if (r.id || !r.typed) return r;
+    const name = listed.get(r.name.trim().toLocaleLowerCase());
+    return name ? { ...r, name } : r;
+  });
 }
 
 /** The item's sizes as rows, in the order the POS shows them. */

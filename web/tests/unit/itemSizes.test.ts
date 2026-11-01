@@ -6,12 +6,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   ITEM_SIZES_MAX,
+  NEW_SIZE_CHOICE,
   newSizeRow,
   removedSizeNames,
+  sizeNameChoices,
   sizeRowsFrom,
   sizeRowsProblem,
   sizesSaveBody,
   starterSizeRows,
+  withListSpelling,
   type SizeRow,
 } from "@/lib/admin/itemSizes";
 
@@ -64,6 +67,32 @@ describe("sizeRowsProblem", () => {
   });
 });
 
+describe("size dropdown", () => {
+  const LIST = ["Half", "Full", "Quarter", "Regular", "Small", "Large", "Family"];
+
+  it("offers the list minus names other rows have, keeping the row's own", () => {
+    const rows = [row("Half", "100"), row("Full", "180"), row("", "")];
+    expect(sizeNameChoices(LIST, rows, "k-Half")).toEqual(["Half", "Quarter", "Regular", "Small", "Large", "Family"]);
+    expect(sizeNameChoices(LIST, rows, "k-")).toEqual(["Quarter", "Regular", "Small", "Large", "Family"]);
+  });
+
+  it("hides a name another row has in any case, and keeps a row's own name the list lacks", () => {
+    const rows = [{ ...row(" quarter ", "60"), typed: true }, row("Plate", "90", "v-plate"), row("", "")];
+    expect(sizeNameChoices(LIST, rows, "k-")).not.toContain("Quarter");
+    expect(sizeNameChoices(["Half"], [row("Jumbo", "1")], "k-Jumbo")).toEqual(["Half", "Jumbo"]);
+  });
+
+  it("gives a typed name the list's spelling, leaves picked and saved rows alone", () => {
+    const rows = [
+      { ...row(" half ", "100"), typed: true },
+      { ...row("Bucket", "500"), typed: true },
+      row("full", "180", "v-full"),
+    ];
+    expect(withListSpelling(rows, LIST).map((r) => r.name)).toEqual(["Half", "Bucket", "full"]);
+    expect(LIST).not.toContain(NEW_SIZE_CHOICE);
+  });
+});
+
 describe("sizesSaveBody", () => {
   it("sends kept sizes by id and new ones by name, in order", () => {
     expect(sizesSaveBody([row("Half", " 110 ", "v-half"), row(" Quarter ", "60")])).toEqual([
@@ -89,6 +118,13 @@ describe("Admin → Menu item drawer", () => {
     expect(page).toContain(">\n                One price\n");
     expect(page).toContain(">\n                Sizes\n");
     expect(page).not.toContain("Base price (");
-    expect(page).toContain("sizeRowsProblem(itemSizes)");
+    expect(page).toContain("sizeRowsProblem(itemSizesToSave)");
+  });
+
+  it("picks a new size's name from a dropdown with + New size… last, not a typing box", () => {
+    expect(page).not.toContain("<datalist");
+    expect(page).toContain("sizeNameChoices(variantNameOptions, itemSizes, row.key)");
+    expect(page).toContain("<option value={NEW_SIZE_CHOICE}>+ New size…</option>");
+    expect(page).toContain("Pick from list");
   });
 });

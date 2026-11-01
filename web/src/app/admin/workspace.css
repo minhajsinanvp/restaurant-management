@@ -1122,6 +1122,23 @@
 .admin-size-row .field { margin-bottom: .6rem; }
 .admin-size-row > .admin-action { margin-bottom: .6rem; min-height: 44px; }
 .field input.admin-size-fixed-name { background: #f4f6f1; }
+.admin-size-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.admin-size-back {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--teal);
+  font-size: .8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .admin-item-modifiers {
   margin: 0 0 1rem;
   padding: .85rem 1rem;

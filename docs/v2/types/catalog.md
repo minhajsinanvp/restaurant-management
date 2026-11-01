@@ -93,6 +93,14 @@ base price, so it still has a sensible price if every size is removed later. Edi
 recalculates the base price on its own (it changes only when `base_price` is sent). Short name and
 recipe share stay in the Variants tab (a new size gets share 1 and no short name).
 
+A new size's name is a **dropdown** (since 2026-11-01, was a typing box with suggestions): the shop's
+size names, the same list as the Variants tab (Half, Full, Quarter, Regular, Small, Large, names added
+there, names any item uses), minus names the other rows already have. Its last choice **+ New size…**
+turns the row into a box for a name the list lacks, with **Pick from list** to go back; the new name
+joins the list on save. A typed name the list already has in another case ("half") is saved with the
+list's spelling ("Half"). Saved sizes show their name fixed (rename in the Variants tab). Web only, the
+API is unchanged.
+
 ## API (v1 slice)
 
 - `GET  /api/v1/catalog/categories/` — list (header `X-Tenant-Slug`)
