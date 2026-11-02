@@ -181,7 +181,7 @@ class PrinterMapGetTests(MapFixture):
         self.assertEqual(
             data["sections"],
             [{"id": str(self.bar.id), "branch_id": str(self.branch.id), "code": "bar", "name": "Bar",
-              "category_ids": [str(self.drinks.id)]}],
+              "category_ids": [str(self.drinks.id)], "item_ids": []}],
         )
         drinks = next(cat for cat in data["categories"] if cat["id"] == str(self.drinks.id))
         self.assertEqual(drinks["print_station"], "bar")
@@ -787,3 +787,82 @@ class ShopLockdownTests(MapFixture):
         self.drinks.refresh_from_db()
         self.assertEqual((self.soda.name, self.soda.print_station), ("Soda", ""))
         self.assertEqual(self.drinks.print_station, "bar")
+
+
+class KotSectionItemTests(MapFixture):
+    """KOT sections pick single menu items too (print-jobs.md § KOT sections, slice 4)."""
+
+    def setUp(self):
+        super().setUp()
+        self.tea = create_menu_item(
+            tenant=self.tenant, category=self.drinks, name="Masala Tea", base_price=Decimal("20.00")
+        )
+
+    def section(self, body, section_id=None, expect=None):
+        if section_id:
+            res = self.ops.patch(f"{self.base}/kot-sections/{section_id}/", body, format="json")
+        else:
+            res = self.ops.post(f"{self.base}/kot-sections/", body, format="json")
+        self.assertEqual(res.status_code, expect or (200 if section_id else 201), res.content)
+        return res.data["data"] if res.status_code < 300 else res.data
+
+    def test_item_section_wins_over_its_category(self):
+        juice = self.section({"name": "Juice", "category_ids": [str(self.drinks.id)]})
+        tea = self.section({"name": "Tea counter", "item_ids": [str(self.tea.id)]})
+        self.assertEqual((tea["code"], tea["item_ids"], tea["category_ids"]), ("tea-counter", [str(self.tea.id)], []))
+        kitchen_pc, juice_pc, tea_pc = (self.make_agent(a) for a in ("kitchen-pc", "juice-pc", "tea-pc"))
+        stations = {s.code: s for s in PrintStation.objects.filter(tenant=self.tenant)}
+        self.put_map({"printers": [
+            self.tick(kitchen_pc, kot=True),
+            self.tick(juice_pc, sections=[stations["juice"]]),
+            self.tick(tea_pc, sections=[stations["tea-counter"]]),
+        ]})
+        jobs = self.send(self.biryani, self.soda, self.tea)
+        by_station = {j.station.code: [ln["name"] for ln in j.payload["lines"]] for j in jobs}
+        self.assertEqual(by_station["juice"], ["Lime Soda"])
+        self.assertEqual(by_station["tea-counter"], ["Masala Tea"])
+        self.assertEqual(by_station["kitchen"], ["Chicken Biryani"])
+        data = self.get_map()
+        sections = {s["code"]: s for s in data["sections"]}
+        self.assertEqual(sections["tea-counter"]["item_ids"], [str(self.tea.id)])
+        self.assertEqual(sections["juice"]["item_ids"], [])
+        items = {i["name"]: i for i in data["items"]}
+        self.assertEqual(items["Masala Tea"]["print_station"], "tea-counter")
+        self.assertEqual(items["Masala Tea"]["category_id"], str(self.drinks.id))
+        self.assertEqual(items["Lime Soda"]["print_station"], "")  # follows its category
+        self.assertEqual(juice["category_ids"], [str(self.drinks.id)])
+
+    def test_ticking_moves_an_item_and_replace_unlists_it(self):
+        a = self.section({"name": "Counter A", "item_ids": [str(self.tea.id)]})
+        b = self.section({"name": "Counter B"})
+        b = self.section({"item_ids": [str(self.tea.id), str(self.soda.id)]}, b["id"])
+        self.tea.refresh_from_db()
+        self.assertEqual(self.tea.print_station, "counter-b")
+        self.assertEqual(self.section({"name": "Counter A"}, a["id"])["item_ids"], [])
+        b = self.section({"item_ids": [str(self.soda.id)]}, b["id"])
+        self.tea.refresh_from_db()
+        self.assertEqual(self.tea.print_station, "")
+        row = AuditLog.objects.filter(tenant=self.tenant, action="print.section.update").latest("created_at")
+        self.assertEqual(
+            (sorted(row.payload["before"]["item_ids"]), row.payload["after"]["item_ids"]),
+            (sorted([str(self.tea.id), str(self.soda.id)]), [str(self.soda.id)]),
+        )
+        # Deleting the section sends its items back to their category.
+        res = self.ops.delete(f"{self.base}/kot-sections/{b['id']}/")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.soda.refresh_from_db()
+        self.assertEqual(self.soda.print_station, "")
+        delete_row = AuditLog.objects.get(tenant=self.tenant, action="print.section.delete")
+        self.assertEqual(delete_row.payload["item_ids"], [str(self.soda.id)])
+
+    def test_item_validation(self):
+        other = provision_trial_tenant(
+            slug="othermap", name="Other", owner_email="owner@othermap.test", password="pass12345"
+        )
+        stranger = MenuItem.objects.for_tenant(other).first()
+        for body in ({"name": "X", "item_ids": [str(stranger.id)]}, {"name": "Y", "item_ids": "tea"},
+                     {"name": "Z", "item_ids": ["nope"]}):
+            err = self.section(body, expect=400)
+            self.assertIn("item_ids", err["error"]["details"], body)
+        stranger.refresh_from_db()
+        self.assertEqual(stranger.print_station, "")

@@ -2265,3 +2265,9 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 ## 2026-11-15 — Reports: Print on bill printer (print app 1.3.0)
 - [CODE_FACT] Reports › Print (80 mm) used `window.print()`, so the computer's print window opened; at Mazak the KP307 is driven by the print app over USB and isn't a Windows printer.
 - [DECISION] User picked the print-app path: web sends its built sheet to `POST /reporting/statement/print/` (cleaned, nothing computed), server queues kind `sales_statement` on the Bills station only for print app ≥ 1.3.0 (`bill_slip_route`), else `browser` + reason; print app 1.3.0 `build_sales_statement`. printjobs.0017 (kind choice). Tests: server statement 6 + gates, print app 384, web 1360.
+## 2026-11-02 — KOT sections pick single items (slice 4)
+
+- [DECISION] User: "Categories + single items" — e.g. Beverages → juice counter but one dish to another counter. `MenuItem.print_station` and the router's item → category → kitchen order already existed; only a way to set it was missing (catalog API read-only since 2026-10-18).
+- [CODE_FACT] `set_print_station_items` mirrors `set_print_station_categories` (moves an item between sections, unlisted active items back to ""); `delete_kot_section` now clears items too (`items=True`). The map ships `items` (active, menu order) for the drawer's search; ~200 items on the 15 s poll is a few KB.
+- [CODE_FACT] Not supported: sending one item back to the plain KOT printer while its category sits in a section (the map save clears codes of Kitchen / Bills stations from items). Pick the category's other items one by one instead.
+- [CODE_FACT] Browser check (printlab DB copy): Bar → Edit → Single items → search "dosa" → Dosa (In Breakfast.) ticked → Save section → row "Bar · Beverages + Dosa"; order Dosa + Idli sambar → Bar [Dosa], Kitchen [Idli sambar], Supplier [both].

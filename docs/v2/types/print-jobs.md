@@ -499,7 +499,7 @@ PrintStation.supplier_takeaway: bool = true     # orders with no table: takeaway
   - Web: Superadmin → Printers, under the cards while any printer has Supplier: **Supplier slips**
     "When items are added: New items only | Full order again (new items marked NEW)" and "When an
     item is cancelled: Small cancel slip | Full order, cancelled item crossed"; saved with the map.
-- Next (not built yet): single menu items in KOT sections.
+- Single items in KOT sections: § KOT sections (slice 4, 2026-11-02).
 
 ### Model additions
 
@@ -586,7 +586,8 @@ PrinterMap {
   receipt_paper_mm: 58 | 80             # § Paper width: shop's browser-bill paper (default 80)
   branches: [{ id, name, is_default }]
   categories: [{ id, name, print_station }]       # active categories; print_station = section code or ""
-  sections: [{ id, branch_id, code, name, category_ids: UUID[] }]   # sort_order, name
+  sections: [{ id, branch_id, code, name, category_ids: UUID[], item_ids: UUID[] }]   # sort_order, name
+  items: [{ id, name, category_id, print_station }]   # active menu items; print_station = section code or "" (slice 4)
   tables: [{ id, branch_id, name }]    # § Supplier printer → Tables: active tables to pick from
   supplier_addon: "new_items" | "full_order", supplier_cancel: "small" | "full_order"  # § Supplier printer → Shop choices
   printers: [PrinterMapRow]             # online first, then newest last_seen
@@ -679,22 +680,29 @@ Response: the new `PrinterMap`.
 
 ### KOT sections — `/api/v1/ops/tenants/<id>/kot-sections/`
 
-- `POST` `{ name (1–64), branch_id? (default branch), category_ids?: UUID[] }` → 201 section
-  `{ id, branch_id, code, name, category_ids }`. Code = slug of the name (`section` when the name
+- `POST` `{ name (1–64), branch_id? (default branch), category_ids?: UUID[], item_ids?: UUID[] }`
+  → 201 section `{ id, branch_id, code, name, category_ids, item_ids }`. Code = slug of the name (`section` when the name
   has no latin letters), unique in the branch (`-2`, `-3` …) and never the code of a Bills /
   Kitchen station in any branch. A second section with the same name (any case) in the branch →
   400. `category_ids` omitted = categories already pointing at the code stay; sent = replace (below).
-- `PATCH <section_id>/` `{ name?, category_ids? }` — code immutable (`code` / `branch_id` in the
-  body → 400; neither key → 400). `category_ids` replaces the set: listed categories get
+- `PATCH <section_id>/` `{ name?, category_ids?, item_ids? }` — code immutable (`code` /
+  `branch_id` in the body → 400; none of the three keys → 400). `category_ids` replaces the set: listed categories get
   `print_station = code` (a category is in at most one section, so this moves it); **active**
   categories with this code that are not listed go back to `""` (an inactive one keeps its section
   for when it comes back).
+- **Single items** (2026-11-02 slice 4): `item_ids` replaces the section's items the same way on
+  `MenuItem.print_station` (listed items get the code, so an item is in at most one section and
+  ticking moves it; active items with the code not listed go back to `""`). An item's own
+  section wins over its category's (§ Routing: item → category → default kitchen), e.g.
+  Beverages → Juice counter but Tea → Tea counter. Unknown item id → 400 `item_ids`.
 - `DELETE <section_id>/` → `{ id, deleted: true }` — station deleted (queued jobs unrouted, links
   dropped). A printer left with no station in a managed branch becomes `prints_nothing`. Categories
-  with its code → `""` unless another branch still has a section with that code.
+  and menu items with its code → `""` unless another branch still has a section with that code.
 - Only stations that are neither receipt nor default kitchen are sections (others → 404). Unknown
-  category id → 400. Audited `print.section.create|update|delete` (`object_type: "PrintStation"`).
-- `MenuItem.print_station` (item override) is not edited here; it stays API-only.
+  category id → 400. Audited `print.section.create|update|delete` (`object_type: "PrintStation"`,
+  payloads carry `item_ids` too).
+- An item cannot be sent back to the plain KOT printer while its category is in a section (pick
+  the other items of that category one by one instead).
 
 ### `DELETE /api/v1/ops/tenants/<id>/print-agents/<agent_pk>/`
 

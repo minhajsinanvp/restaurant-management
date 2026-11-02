@@ -26,7 +26,12 @@ from django.utils.text import slugify
 
 from apps.audit.services import record_audit
 from apps.catalog.selectors import list_categories
-from apps.catalog.services import clear_print_station_codes, set_print_station_categories
+from apps.catalog.models import MenuItem
+from apps.catalog.services import (
+    clear_print_station_codes,
+    set_print_station_categories,
+    set_print_station_items,
+)
 from apps.core.models import Branch, Tenant
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
 from apps.printjobs.printer_health import (
@@ -300,6 +305,10 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
     by_code: dict[str, list[str]] = {}
     for cat in categories:
         by_code.setdefault(cat.print_station or "", []).append(str(cat.id))
+    items = _active_items(tenant)
+    items_by_code: dict[str, list[str]] = {}
+    for item in items:
+        items_by_code.setdefault(item.print_station or "", []).append(str(item.id))
     printers = []
     extras = AgentExtras(tenant, shop.agents)
     for row in shop.derive():
@@ -357,9 +366,20 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
                 "code": s.code,
                 "name": s.name,
                 "category_ids": by_code.get(s.code, []),
+                "item_ids": items_by_code.get(s.code, []),
             }
             for s in shop.stations
             if _is_section(s)
+        ],
+        # § KOT sections → single items: what a section can pick.
+        "items": [
+            {
+                "id": str(i.id),
+                "name": i.name,
+                "category_id": str(i.category_id) if i.category_id else None,
+                "print_station": i.print_station if i.print_station in section_codes else "",
+            }
+            for i in items
         ],
         # § Supplier printer → Tables: what a supplier printer can pick.
         "tables": [
@@ -373,6 +393,16 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
         ],
         "printers": printers,
     }
+
+
+def _active_items(tenant: Tenant) -> list[MenuItem]:
+    """Active menu items, menu order (category, then item), lean rows for the map."""
+    return list(
+        MenuItem.objects.for_tenant(tenant)
+        .filter(is_active=True)
+        .only("id", "name", "category_id", "print_station", "sort_order")
+        .order_by("category__sort_order", "category__name", "sort_order", "name")
+    )
 
 
 def receipt_paper_mm(tenant: Tenant) -> int:
@@ -1024,12 +1054,14 @@ def _section_payload(tenant: Tenant, station: PrintStation) -> dict[str, Any]:
         .order_by("sort_order", "name")
         .values_list("pk", flat=True)
     ]
+    item_ids = [str(i.id) for i in _active_items(tenant) if i.print_station == station.code]
     return {
         "id": str(station.id),
         "branch_id": str(station.branch_id),
         "code": station.code,
         "name": station.name,
         "category_ids": ids,
+        "item_ids": item_ids,
     }
 
 
@@ -1050,17 +1082,18 @@ def _clean_section_name(tenant: Tenant, raw: Any, branch_id, *, exclude_pk=None)
     return name
 
 
-def _clean_category_ids(data: dict) -> list[str] | None:
-    if "category_ids" not in data:
+def _clean_category_ids(data: dict, key: str = "category_ids") -> list[str] | None:
+    if key not in data:
         return None
-    raw = data.get("category_ids")
+    raw = data.get(key)
     if not isinstance(raw, list):
-        raise PrintConfigError("category_ids must be a list.", field="category_ids")
+        raise PrintConfigError(f"{key} must be a list.", field=key)
+    what = "category" if key == "category_ids" else "menu item"
     out = []
     for value in raw:
         pk = _uuid_str(value)
         if not pk:
-            raise PrintConfigError("Unknown category for this shop.", field="category_ids")
+            raise PrintConfigError(f"Unknown {what} for this shop.", field=key)
         if pk not in out:
             out.append(pk)
     return out
@@ -1071,6 +1104,13 @@ def _set_categories(tenant: Tenant, code: str, ids: list[str]) -> None:
         set_print_station_categories(tenant=tenant, code=code, category_ids=ids)
     except ValueError as exc:
         raise PrintConfigError(str(exc), field="category_ids") from exc
+
+
+def _set_items(tenant: Tenant, code: str, ids: list[str]) -> None:
+    try:
+        set_print_station_items(tenant=tenant, code=code, item_ids=ids)
+    except ValueError as exc:
+        raise PrintConfigError(str(exc), field="item_ids") from exc
 
 
 def _section_code(tenant: Tenant, branch_id, name: str) -> str:
@@ -1105,7 +1145,7 @@ def create_kot_section(
     from apps.core.branch_services import ensure_default_branch
 
     if not isinstance(data, dict):
-        raise PrintConfigError("Send { name, branch_id?, category_ids? }.", field="name")
+        raise PrintConfigError("Send { name, branch_id?, category_ids?, item_ids? }.", field="name")
     raw_branch = data.get("branch_id")
     if raw_branch in (None, ""):
         branch = ensure_default_branch(tenant=tenant)
@@ -1116,16 +1156,19 @@ def create_kot_section(
             raise PrintConfigError("Branch not found.", field="branch_id")
     name = _clean_section_name(tenant, data.get("name"), branch.id)
     ids = _clean_category_ids(data)
+    item_ids = _clean_category_ids(data, "item_ids")
     station = PrintStation.objects.create(
         tenant=tenant, branch=branch, code=_section_code(tenant, branch.id, name), name=name
     )
     if ids is not None:
         _set_categories(tenant, station.code, ids)
+    if item_ids is not None:
+        _set_items(tenant, station.code, item_ids)
     out = _section_payload(tenant, station)
     _audit_section(
         "print.section.create", tenant, actor, request_id, station.id,
         {"code": station.code, "name": name, "branch_id": str(branch.id),
-         "category_ids": out["category_ids"]},
+         "category_ids": out["category_ids"], "item_ids": out["item_ids"]},
     )
     return out
 
@@ -1134,8 +1177,8 @@ def create_kot_section(
 def update_kot_section(
     tenant: Tenant, station: PrintStation, data: Any, *, actor=None, request_id: str = ""
 ) -> dict[str, Any]:
-    """``PATCH …/kot-sections/<id>/`` ``{ name?, category_ids? }`` — code / branch immutable;
-    ``category_ids`` replaces the set."""
+    """``PATCH …/kot-sections/<id>/`` ``{ name?, category_ids?, item_ids? }`` — code / branch
+    immutable; ``category_ids`` / ``item_ids`` replace the set."""
     if station.tenant_id != tenant.id:
         raise PrintConfigError("Section belongs to another shop.")
     if not isinstance(data, dict):
@@ -1145,8 +1188,8 @@ def update_kot_section(
             raise PrintConfigError(
                 "Cannot be changed; delete the section and add it again.", field=immutable
             )
-    if "name" not in data and "category_ids" not in data:
-        raise PrintConfigError("Send name and/or category_ids.", field="name")
+    if not any(key in data for key in ("name", "category_ids", "item_ids")):
+        raise PrintConfigError("Send name, category_ids and/or item_ids.", field="name")
     before = _section_payload(tenant, station)
     if "name" in data:
         station.name = _clean_section_name(
@@ -1154,15 +1197,19 @@ def update_kot_section(
         )
         station.save(update_fields=["name", "updated_at"])
     ids = _clean_category_ids(data)
+    item_ids = _clean_category_ids(data, "item_ids")
     if ids is not None:
         _set_categories(tenant, station.code, ids)
+    if item_ids is not None:
+        _set_items(tenant, station.code, item_ids)
     after = _section_payload(tenant, station)
+    keep = ("name", "category_ids", "item_ids")
     _audit_section(
         "print.section.update", tenant, actor, request_id, station.id,
         {
             "code": station.code,
-            "before": {"name": before["name"], "category_ids": before["category_ids"]},
-            "after": {"name": after["name"], "category_ids": after["category_ids"]},
+            "before": {k: before[k] for k in keep},
+            "after": {k: after[k] for k in keep},
         },
     )
     return after
@@ -1193,7 +1240,7 @@ def delete_kot_section(
         code=code, is_receipt=False, is_default_kitchen=False, is_supplier=False
     ).exists()
     if not still_used:
-        clear_print_station_codes(tenant=tenant, codes=[code])
+        clear_print_station_codes(tenant=tenant, codes=[code], items=True)
     _audit_section(
         "print.section.delete", tenant, actor, request_id, snapshot["id"],
         {
@@ -1201,6 +1248,7 @@ def delete_kot_section(
             "name": snapshot["name"],
             "branch_id": snapshot["branch_id"],
             "category_ids": snapshot["category_ids"],
+            "item_ids": snapshot["item_ids"],
             "agents": sorted(a.agent_id for a in agents),
         },
     )

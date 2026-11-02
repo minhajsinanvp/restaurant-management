@@ -223,6 +223,25 @@ def set_print_station_categories(*, tenant: Tenant, code: str, category_ids) -> 
     return sorted(wanted)
 
 
+def set_print_station_items(*, tenant: Tenant, code: str, item_ids) -> list[str]:
+    """Single items of a KOT section (print-jobs.md § KOT sections, slice 4): the listed menu
+    items get ``print_station = code`` (an item is in one section, so this moves it; its own
+    code wins over its category's); *active* items with ``code`` that are not listed go back
+    to "". Returns the listed ids. Raises ``ValueError`` for an id that is not one of the
+    shop's menu items."""
+    wanted = {str(pk) for pk in item_ids or []}
+    shop = MenuItem.objects.for_tenant(tenant)
+    found = {str(pk) for pk in shop.filter(pk__in=wanted).values_list("pk", flat=True)}
+    if found != wanted:
+        raise ValueError("Unknown menu item for this shop.")
+    now = timezone.now()
+    shop.filter(print_station=code, is_active=True).exclude(pk__in=wanted).update(
+        print_station="", updated_at=now
+    )
+    shop.filter(pk__in=wanted).exclude(print_station=code).update(print_station=code, updated_at=now)
+    return sorted(wanted)
+
+
 def clear_print_station_codes(*, tenant: Tenant, codes, items: bool = False) -> dict[str, int]:
     """Point categories (and with ``items`` menu items) routed to any of ``codes`` back at
     the default kitchen (""). Used when a KOT section goes away or the printer map retires

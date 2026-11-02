@@ -368,7 +368,7 @@ describe("OpsShopPrinters (superadmin printer map)", () => {
     await settle();
 
     const post = calls.find((c) => c.method === "POST");
-    expect(post?.body).toEqual({ name: "Bar", branch_id: "main", category_ids: ["c-juice"] });
+    expect(post?.body).toEqual({ name: "Bar", branch_id: "main", category_ids: ["c-juice"], item_ids: [] });
     expect(document.getElementById("kot-section-name")).toBeNull();
     expect(tickBox(card("counter-pc"), "KOT: Bar")).toBeTruthy();
   });

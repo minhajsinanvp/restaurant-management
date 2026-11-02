@@ -71,6 +71,7 @@ import {
   setSupplierTakeaway,
   SUPPLIER_TAKEAWAY_LABEL,
   branchTables,
+  kotSectionSummary,
   supplierChoices,
   supplierGaps,
   supplierPickEmpty,
@@ -764,7 +765,6 @@ function PrinterCard({
 }: CardProps) {
   const id = `pm-${row.id}`;
   const sections = map.sections.filter((s) => s.branch_id === ticks.branch_id);
-  const categoryName = new Map(map.categories.map((c) => [c.id, c.name]));
   const printerOk = agentPrinterOnline(row);
   const seen = row.last_seen || row.last_poll_at;
   const locked = disabled || !row.supports_routing;
@@ -921,14 +921,14 @@ function PrinterCard({
           />
           {sections.map((s) => {
             const key = sectionTickKey(s.id);
-            const cats = s.category_ids.map((c) => categoryName.get(c)).filter(Boolean).join(", ");
+            const cats = kotSectionSummary(s, map.categories, map.items);
             return (
               <PrinterTickBox
                 variant="chip"
                 key={s.id}
                 id={`${id}-section-${s.id}`}
                 title={`KOT: ${s.name}`}
-                hint={cats ? `Only ${cats}.` : "No categories yet: add some under KOT sections below."}
+                hint={cats ? `Only ${cats}.` : "Nothing in it yet: add categories or items under KOT sections below."}
                 note={note(key)}
                 checked={ticks.section_ids.includes(s.id)}
                 disabled={locked}

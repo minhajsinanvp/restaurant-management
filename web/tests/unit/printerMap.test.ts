@@ -4,6 +4,8 @@ import {
   PRINTS_EVERYTHING_LABEL,
   agentPrintsLabels,
   agentPrintsText,
+  kotSectionSummary,
+  matchMenuItems,
   cleanPaperMm,
   isTicked,
   mergePrinterMapStatus,
@@ -490,5 +492,34 @@ describe("Supplier slip choices (§ Supplier printer → Shop choices)", () => {
       print_job_timeout_seconds: 15,
       receipt_paper_mm: 80,
     });
+  });
+});
+
+describe("KOT section single items (slice 4)", () => {
+  const categories = [
+    { id: "c-juice", name: "Fresh juice" },
+    { id: "c-shake", name: "Shakes" },
+  ];
+  const items = [
+    { id: "i-tea", name: "Masala Tea", category_id: "c-hot", print_station: "" },
+    { id: "i-ice", name: "Iced tea", category_id: "c-juice", print_station: "" },
+    { id: "i-soda", name: "Lime soda", category_id: "c-juice", print_station: "" },
+  ];
+
+  it("sums up categories then items", () => {
+    expect(kotSectionSummary({ category_ids: ["c-juice", "c-shake"], item_ids: ["i-tea"] }, categories, items)).toBe(
+      "Fresh juice, Shakes + Masala Tea",
+    );
+    expect(kotSectionSummary({ category_ids: [], item_ids: ["i-tea", "i-soda"] }, categories, items)).toBe(
+      "Masala Tea, Lime soda",
+    );
+    expect(kotSectionSummary({ category_ids: ["c-juice"] }, categories)).toBe("Fresh juice");
+    expect(kotSectionSummary({ category_ids: [], item_ids: [] }, categories, items)).toBe("");
+  });
+
+  it("finds items by any part of the name, none for an empty search", () => {
+    expect(matchMenuItems(items, "TEA").map((i) => i.id)).toEqual(["i-tea", "i-ice"]);
+    expect(matchMenuItems(items, "  ")).toEqual([]);
+    expect(matchMenuItems(items, "a", 2)).toHaveLength(2);
   });
 });

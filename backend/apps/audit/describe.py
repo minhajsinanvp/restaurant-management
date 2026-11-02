@@ -2087,6 +2087,8 @@ def _section_update(c: Ctx) -> Out:
         details.append({"label": "Name", "value": f"{before.get('name')} → {after.get('name')}"})
     if before.get("category_ids") != after.get("category_ids"):
         details.append({"label": "Categories", "value": "changed"})
+    if before.get("item_ids", []) != after.get("item_ids", []):
+        details.append({"label": "Single items", "value": "changed"})
     return Out(text=f"changed the KOT section {name}".strip(), details=details)
 
 

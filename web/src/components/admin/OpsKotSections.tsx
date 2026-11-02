@@ -8,7 +8,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
 import { opsApi } from "@/lib/admin/opsShops";
-import type { KotSection, PrinterMap } from "@/lib/printing";
+import { matchMenuItems, type KotSection, type PrinterMap } from "@/lib/printing";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 
 type Props = {
@@ -23,6 +23,7 @@ type SectionDraft = {
   name: string;
   branch_id: string;
   category_ids: string[];
+  item_ids: string[];
 };
 
 export const KOT_SECTION_NAME_MAX = 64;
@@ -33,7 +34,8 @@ function errorText(err: unknown, fallback: string): string {
 
 /**
  * Superadmin → shop → Printers → KOT sections (print-jobs.md § KOT sections): split kitchen
- * tickets by menu category, e.g. juices to a juice counter printer. A section is ticked on a
+ * tickets by menu category or single item, e.g. juices to a juice counter printer and Tea to the
+ * tea counter (an item's own section wins over its category's). A section is ticked on a
  * printer card above.
  */
 export function OpsKotSections({ shopId, map, onChanged }: Props) {
@@ -42,11 +44,14 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [itemQuery, setItemQuery] = useState("");
   const base = `/ops/tenants/${shopId}/kot-sections/`;
   const multiBranch = map.branches.length > 1;
   const defaultBranch = map.branches.find((b) => b.is_default)?.id || map.branches[0]?.id || "";
 
   const categoryName = useMemo(() => new Map(map.categories.map((c) => [c.id, c.name])), [map.categories]);
+  const items = useMemo(() => map.items ?? [], [map.items]);
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const branchName = useMemo(() => new Map(map.branches.map((b) => [b.id, b.name])), [map.branches]);
 
   /** Saved printers that print a section (from the server, not unsaved ticks). */
@@ -62,19 +67,44 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
     );
   }
 
+  /** The other section of the same branch an item is in now (ticking moves it). */
+  function sectionOfItem(itemId: string, d: SectionDraft): KotSection | undefined {
+    return map.sections.find(
+      (s) => s.id !== d.id && s.branch_id === d.branch_id && (s.item_ids || []).includes(itemId),
+    );
+  }
+
   function openAdd() {
     setFormError(null);
-    setDraft({ id: null, name: "", branch_id: defaultBranch, category_ids: [] });
+    setItemQuery("");
+    setDraft({ id: null, name: "", branch_id: defaultBranch, category_ids: [], item_ids: [] });
   }
 
   function openEdit(section: KotSection) {
     setFormError(null);
+    setItemQuery("");
     setDraft({
       id: section.id,
       name: section.name,
       branch_id: section.branch_id,
       category_ids: [...section.category_ids],
+      item_ids: [...(section.item_ids || [])],
     });
+  }
+
+  function toggleItem(id: string, on: boolean) {
+    setDraft((d) =>
+      d
+        ? {
+            ...d,
+            item_ids: on
+              ? d.item_ids.includes(id)
+                ? d.item_ids
+                : [...d.item_ids, id]
+              : d.item_ids.filter((i) => i !== id),
+          }
+        : d,
+    );
   }
 
   function toggleCategory(id: string, on: boolean) {
@@ -107,7 +137,7 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
         await api(`${base}${draft.id}/`, {
           method: "PATCH",
           ...opsApi,
-          body: { name, category_ids: draft.category_ids },
+          body: { name, category_ids: draft.category_ids, item_ids: draft.item_ids },
         });
       } else {
         await api(base, {
@@ -117,6 +147,7 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
             name,
             ...(draft.branch_id ? { branch_id: draft.branch_id } : {}),
             category_ids: draft.category_ids,
+            item_ids: draft.item_ids,
           },
         });
       }
@@ -133,7 +164,7 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
   async function remove(section: KotSection) {
     const ok = await confirm({
       title: `Delete KOT section “${section.name}”?`,
-      body: "Its categories go back to the printer with KOT ticked. A printer that only printed this section will print nothing until you tick something else.",
+      body: "Its categories and single items go back to the printer with KOT ticked. A printer that only printed this section will print nothing until you tick something else.",
       confirmLabel: "Delete section",
       danger: true,
     });
@@ -165,9 +196,10 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
           onClick={openAdd}
         />
         <p className="muted">
-          Send some menu categories to another printer, e.g. juices to the juice counter. Then
-          tick the section on that printer above. Everything else prints on the printer with KOT
-          ticked.
+          Send some menu categories or single items to another printer, e.g. juices to the juice
+          counter and Masala Tea to the tea counter (an item&apos;s own section wins over its
+          category&apos;s). Then tick the section on that printer above. Everything else prints on
+          the printer with KOT ticked.
         </p>
       </div>
       {error ? (
@@ -179,7 +211,7 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
         <AdminEmptyState
           icon="restaurant"
           title="No KOT sections"
-          description="All kitchen tickets print on the printer with KOT ticked. Add a section only when some categories should print somewhere else."
+          description="All kitchen tickets print on the printer with KOT ticked. Add a section only when some categories or items should print somewhere else."
           actionLabel="Add section"
           onAction={openAdd}
         />
@@ -194,16 +226,21 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
-                {s.category_ids.length ? (
+                {s.category_ids.length || s.item_ids?.length ? (
                   <span className="printer-map-chips">
                     {s.category_ids.map((id) => (
                       <span key={id} className="printer-map-chip">
                         {categoryName.get(id) || "Removed category"}
                       </span>
                     ))}
+                    {(s.item_ids || []).map((id) => (
+                      <span key={id} className="printer-map-chip printer-map-chip-item" title="Single item">
+                        + {itemById.get(id)?.name || "Removed item"}
+                      </span>
+                    ))}
                   </span>
                 ) : (
-                  <span className="muted">No categories yet</span>
+                  <span className="muted">No categories or items yet</span>
                 )}
               </span>
               <span style={{ display: "flex", gap: "0.25rem" }}>
@@ -279,6 +316,50 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
                   );
                 })
               )}
+            </fieldset>
+            <fieldset className="printer-map-ticks" style={{ marginTop: "0.75rem" }}>
+              <legend>Single items</legend>
+              <p className="muted" style={{ margin: "0 0 0.4rem" }}>
+                For a dish that should print here while the rest of its category prints elsewhere.
+              </p>
+              <div className="field">
+                <label htmlFor="kot-section-item-search">Find a menu item</label>
+                <input
+                  id="kot-section-item-search"
+                  type="search"
+                  value={itemQuery}
+                  placeholder="e.g. Tea"
+                  autoComplete="off"
+                  onChange={(e) => setItemQuery(e.target.value)}
+                />
+              </div>
+              {[
+                ...draft.item_ids.map((id) => itemById.get(id)).filter((i) => i !== undefined),
+                ...matchMenuItems(items, itemQuery).filter((i) => !draft.item_ids.includes(i.id)),
+              ].map((item) => {
+                const other = sectionOfItem(item.id, draft);
+                const category = item.category_id ? categoryName.get(item.category_id) : undefined;
+                return (
+                  <PrinterTickBox
+                    key={item.id}
+                    id={`kot-section-item-${item.id}`}
+                    title={item.name}
+                    hint={
+                      other
+                        ? `Now in ${other.name}. Ticking moves it here.`
+                        : category
+                          ? `In ${category}.`
+                          : undefined
+                    }
+                    checked={draft.item_ids.includes(item.id)}
+                    disabled={busy}
+                    onChange={(on) => toggleItem(item.id, on)}
+                  />
+                );
+              })}
+              {itemQuery.trim() && matchMenuItems(items, itemQuery).length === 0 ? (
+                <p className="muted">No menu item matches “{itemQuery.trim()}”.</p>
+              ) : null}
             </fieldset>
             {formError ? (
               <div className="error" role="alert" style={{ marginTop: "0.75rem" }}>

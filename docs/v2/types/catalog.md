@@ -108,7 +108,7 @@ API is unchanged.
 - `PATCH /api/v1/catalog/categories/<id>/` — update name / sort_order / is_active
   (`print_station` is **read-only** here since 2026-10-18, on categories and items: input is ignored,
   and a PATCH carrying only `print_station` → 400 "No fields to update". Superadmin sets it through
-  KOT sections, print-jobs.md § Printer map. A code with no matching station in the order's branch
+  KOT sections (categories, and single items since 2026-11-02), print-jobs.md § KOT sections. A code with no matching station in the order's branch
   falls back to the default kitchen station.)
 - `DELETE /api/v1/catalog/categories/<id>/` — soft-deactivate (`is_active=false`)
 - `POST /api/v1/catalog/categories/<id>/image/` — multipart field `image` (auth); replaces prior file

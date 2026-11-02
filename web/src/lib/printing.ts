@@ -652,7 +652,36 @@ export type KotSection = {
   code: string;
   name: string;
   category_ids: string[];
+  /** Single menu items in the section (slice 4); their own section wins over the category's. */
+  item_ids?: string[];
 };
+
+/** Active menu item a KOT section can pick; `print_station` = the section code it is in, or "". */
+export type PrinterMapItem = { id: string; name: string; category_id: string | null; print_station: string };
+
+/** "Juices, Shakes + Masala Tea, Lime soda" — what a KOT section prints ("" when nothing). */
+export function kotSectionSummary(
+  section: Pick<KotSection, "category_ids" | "item_ids">,
+  categories: readonly Pick<PrinterMapCategory, "id" | "name">[],
+  items: readonly Pick<PrinterMapItem, "id" | "name">[] = [],
+): string {
+  const catName = new Map(categories.map((c) => [c.id, c.name]));
+  const itemName = new Map(items.map((i) => [i.id, i.name]));
+  const cats = section.category_ids.map((id) => catName.get(id)).filter(Boolean).join(", ");
+  const its = (section.item_ids || []).map((id) => itemName.get(id)).filter(Boolean).join(", ");
+  return [cats, its ? (cats ? `+ ${its}` : its) : ""].filter(Boolean).join(" ");
+}
+
+/** Menu items whose name contains `query` (case-insensitive), menu order, at most `limit`. */
+export function matchMenuItems<T extends Pick<PrinterMapItem, "name">>(
+  items: readonly T[],
+  query: string,
+  limit = 30,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return items.filter((i) => i.name.toLowerCase().includes(q)).slice(0, limit);
+}
 
 /** Supplier slip on an add-on: only the new items, or the full order again (one choice per shop). */
 export type SupplierAddonChoice = "new_items" | "full_order";
@@ -760,6 +789,8 @@ export type PrinterMap = {
   sections: KotSection[];
   /** Active tables a supplier printer can pick (an older server sends none). */
   tables?: PrinterMapTable[];
+  /** Active menu items a KOT section can pick (an older server sends none). */
+  items?: PrinterMapItem[];
   /** Shop choices for supplier slips (§ Supplier printer → Shop choices). */
   supplier_addon?: SupplierAddonChoice;
   supplier_cancel?: SupplierCancelChoice;
