@@ -445,8 +445,28 @@ PrintStation.supplier_takeaway: bool = true     # orders with no table: takeaway
   per table of the printer's branch + **Takeaway & counter**. Under the cards, per branch with
   supplier printers: "No supplier slip for T21, T22, Takeaway & counter" while something is
   left out.
-- Next (not built yet): shop choices "full order again" for add-ons and "full order, item
-  crossed" for cancels; single menu items in KOT sections.
+- **Shop choices** (slice 3, one per shop, kept on every branch's `BranchPrintSettings`):
+  ```
+  BranchPrintSettings.supplier_addon: "new_items" | "full_order" = "new_items"
+  BranchPrintSettings.supplier_cancel: "small" | "full_order" = "small"
+  ```
+  - Map GET top level `supplier_addon`, `supplier_cancel` (the default branch's row; defaults
+    without one). PUT top level, optional (missing = unchanged); another value → 400 (`details`
+    key = the field); saved on every branch; audit payload `supplier_addon` /
+    `supplier_cancel` + `…_before` when changed. Not part of a settings-only PUT.
+  - `full_order` add-on: the slip lists every line of the order still fired (`preparing` /
+    `ready` / `served`) in send order, then this send's lines with ` (NEW)` after the name;
+    `kot_type: "new"` (no ADD-ON banner), `station_name: "Supplier - full order"`,
+    `full_order: true`.
+  - `full_order` cancel: every line still fired (a part removal shows its new qty) plus this
+    cancel's lines crossed (row `cancelled: true`: `X Lime soda  -1` + `** CANCELLED **`, every
+    agent ≥ 0.3.0), in send order; `kot_type: "new"`, same header, `reason` kept. Nothing left
+    (whole order cancelled) → the small cancel slip.
+  - Print app (next build after 1.2.5): Total Qty leaves crossed rows out; older apps count them.
+  - Web: Superadmin → Printers, under the cards while any printer has Supplier: **Supplier slips**
+    "When items are added: New items only | Full order again (new items marked NEW)" and "When an
+    item is cancelled: Small cancel slip | Full order, cancelled item crossed"; saved with the map.
+- Next (not built yet): single menu items in KOT sections.
 
 ### Model additions
 
@@ -535,6 +555,7 @@ PrinterMap {
   categories: [{ id, name, print_station }]       # active categories; print_station = section code or ""
   sections: [{ id, branch_id, code, name, category_ids: UUID[] }]   # sort_order, name
   tables: [{ id, branch_id, name }]    # § Supplier printer → Tables: active tables to pick from
+  supplier_addon: "new_items" | "full_order", supplier_cancel: "small" | "full_order"  # § Supplier printer → Shop choices
   printers: [PrinterMapRow]             # online first, then newest last_seen
 }
 PrinterMapRow {
@@ -575,6 +596,8 @@ PrinterMapRow {
               paper_mm?: 58 | 80 | null }],   # § Paper width: missing = unchanged
   print_job_timeout_seconds?: int        # clamped 5–600
   receipt_paper_mm?: 58 | 80             # § Paper width: missing = unchanged
+  supplier_addon?: "new_items" | "full_order"   # § Supplier printer → Shop choices
+  supplier_cancel?: "small" | "full_order"
 }
 # or settings only (no `printers`): { receipt_paper_mm?, print_job_timeout_seconds? } — § Paper width
 ```

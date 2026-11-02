@@ -1796,6 +1796,10 @@ def _copies(c: Ctx) -> Out:
                details=change_details(before, after, keys))
 
 
+_SUPPLIER_ADDON = {"new_items": "New items only", "full_order": "Full order again"}
+_SUPPLIER_CANCEL = {"small": "Small cancel slip", "full_order": "Full order, item crossed"}
+
+
 @_reg("print.map.update", SETTINGS, "Printer setup")
 def _print_map(c: Ctx) -> Out:
     p = c.p
@@ -1808,6 +1812,15 @@ def _print_map(c: Ctx) -> Out:
             details.append({"label": cap(field_label(key)), "value": field_value(key, p[key])})
     if "print_job_timeout_seconds" in p:
         details.append({"label": "Print wait (seconds)", "value": str(p["print_job_timeout_seconds"])})
+    # Supplier printer → Shop choices (print-jobs.md).
+    for key, label, choices in (
+        ("supplier_addon", "Supplier slip when items are added", _SUPPLIER_ADDON),
+        ("supplier_cancel", "Supplier slip when an item is cancelled", _SUPPLIER_CANCEL),
+    ):
+        if f"{key}_before" in p:
+            before, after = p.get(f"{key}_before"), p.get(key)
+            details.append({"label": label,
+                            "value": f"{choices.get(before, before)} → {choices.get(after, after)}"})
     return Out(text="changed the print settings" if p.get("settings_only") else "changed which printer prints what",
                details=details)
 

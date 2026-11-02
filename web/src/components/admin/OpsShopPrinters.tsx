@@ -45,6 +45,7 @@ import {
   setSupplierTakeaway,
   SUPPLIER_TAKEAWAY_LABEL,
   branchTables,
+  supplierChoices,
   supplierGaps,
   supplierPickEmpty,
   type PaperMm,
@@ -53,6 +54,9 @@ import {
   type PrintCopiesState,
   type PrinterMap,
   type PrinterMapDraft,
+  type SupplierAddonChoice,
+  type SupplierCancelChoice,
+  type SupplierChoices,
   type PrinterMapRow,
   type PrinterMapSettingsPut,
   type PrinterTickKey,
@@ -108,6 +112,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
   const [draft, setDraft] = useState<PrinterMapDraft>({});
   const [timeoutDraft, setTimeoutDraft] = useState("");
   const [receiptPaperDraft, setReceiptPaperDraft] = useState<PaperMm>(DEFAULT_RECEIPT_PAPER);
+  const [supplierDraft, setSupplierDraft] = useState<SupplierChoices>({ addon: "new_items", cancel: "small" });
   const [moveNotes, setMoveNotes] = useState<MoveNotes>({});
   const [announce, setAnnounce] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -121,7 +126,12 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
   const timeoutValue = parsePrintTimeout(timeoutDraft);
   const timeoutChanged = !!map && timeoutDraft.trim() !== String(map.print_job_timeout_seconds);
   const receiptPaperChanged = !!map && receiptPaperDraft !== shopReceiptPaper(map);
-  const dirty = !!map && (printerMapDirty(map, draft) || timeoutChanged || receiptPaperChanged);
+  const savedSupplier = map ? supplierChoices(map) : null;
+  const supplierChanged =
+    !!savedSupplier &&
+    (supplierDraft.addon !== savedSupplier.addon || supplierDraft.cancel !== savedSupplier.cancel);
+  const dirty =
+    !!map && (printerMapDirty(map, draft) || timeoutChanged || receiptPaperChanged || supplierChanged);
 
   // Polls read these through refs: while there are unsaved ticks only status fields refresh.
   const dirtyRef = useRef(false);
@@ -141,6 +151,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setDraft(printerMapDraft(next.printers));
     setTimeoutDraft(String(next.print_job_timeout_seconds));
     setReceiptPaperDraft(shopReceiptPaper(next));
+    setSupplierDraft(supplierChoices(next));
     setMoveNotes({});
   }, []);
 
@@ -249,7 +260,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     const settingsOnly = map.printers.length === 0;
     const body: PrinterMapSettingsPut | ReturnType<typeof printerMapPutBody> = settingsOnly
       ? { receipt_paper_mm: receiptPaperDraft }
-      : printerMapPutBody(map, draft, timeoutValue, receiptPaperDraft);
+      : printerMapPutBody(map, draft, timeoutValue, receiptPaperDraft, supplierDraft);
     try {
       const next = await api<PrinterMap>(mapUrl, { method: "PUT", ...opsApi, body });
       generation.current += 1;
@@ -412,6 +423,54 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
         )}
         {map ? (
           <>
+            {rows.some((r) => draftTicks(draft, r).supplier) ||
+            (savedSupplier && (savedSupplier.addon !== "new_items" || savedSupplier.cancel !== "small")) ? (
+              <fieldset className="printer-map-supplier-slips">
+                <legend>Supplier slips</legend>
+                <div className="field printer-map-timeout">
+                  <label htmlFor="ops-supplier-addon">When items are added</label>
+                  <select
+                    id="ops-supplier-addon"
+                    value={supplierDraft.addon}
+                    disabled={locked}
+                    aria-describedby="ops-supplier-addon-hint"
+                    onChange={(e) => {
+                      setSupplierDraft((d) => ({ ...d, addon: e.target.value as SupplierAddonChoice }));
+                      setSavedNote(null);
+                    }}
+                  >
+                    <option value="new_items">New items only</option>
+                    <option value="full_order">Full order again</option>
+                  </select>
+                  <span id="ops-supplier-addon-hint" className="muted printer-map-tick-hint">
+                    {supplierDraft.addon === "full_order"
+                      ? "SUPPLIER - FULL ORDER: every item of the table, the new ones marked (NEW)."
+                      : "SUPPLIER - NEW ITEMS with ADD-ON: only what was just added."}
+                  </span>
+                </div>
+                <div className="field printer-map-timeout">
+                  <label htmlFor="ops-supplier-cancel">When an item is cancelled</label>
+                  <select
+                    id="ops-supplier-cancel"
+                    value={supplierDraft.cancel}
+                    disabled={locked}
+                    aria-describedby="ops-supplier-cancel-hint"
+                    onChange={(e) => {
+                      setSupplierDraft((d) => ({ ...d, cancel: e.target.value as SupplierCancelChoice }));
+                      setSavedNote(null);
+                    }}
+                  >
+                    <option value="small">Small cancel slip</option>
+                    <option value="full_order">Full order, cancelled item crossed</option>
+                  </select>
+                  <span id="ops-supplier-cancel-hint" className="muted printer-map-tick-hint">
+                    {supplierDraft.cancel === "full_order"
+                      ? "SUPPLIER - FULL ORDER: what is left on the table, the cancelled item crossed out."
+                      : "CANCEL KOT with only the cancelled item, like the kitchen gets."}
+                  </span>
+                </div>
+              </fieldset>
+            ) : null}
             {rows.length > 0 ? (
               <div className="field printer-map-timeout">
                 <label htmlFor="ops-print-timeout">Slip timeout (seconds)</label>

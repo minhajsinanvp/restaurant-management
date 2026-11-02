@@ -157,6 +157,15 @@ kot_layout:            # per station; "default" applies to all
 - Fixtures `kot_token.json`, `bill_token.json`, `kot_move_token.json` (real democafe payloads,
   generated in a rolled-back transaction).
 
+## Supplier printer slips (2026-11-02)
+
+- A supplier printer's slips are plain KOT / `kot_move` jobs (print-jobs.md § Supplier printer):
+  every agent ≥ 0.4.0 prints them, header `SUPPLIER`, `SUPPLIER - NEW ITEMS` (+ ADD-ON) or
+  `SUPPLIER - FULL ORDER`.
+- A full-order cancel slip is `kot_type: "new"` with some rows `cancelled: true` (printed
+  `X Lime soda  -1` + `** CANCELLED **`, as before). **Next build after 1.2.5:** Total Qty leaves
+  those crossed rows out (`render.build_kot`), so it matches the tray; older apps count them.
+
 ## Copies (agent 0.7.0, 2026-10-18)
 
 Superadmin sets copies per print kind for a shop (print-jobs.md § Copies); the server then adds

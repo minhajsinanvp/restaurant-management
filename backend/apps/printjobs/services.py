@@ -521,6 +521,10 @@ def _kot_note(line: OrderLine) -> str:
 #: ``station_name`` of supplier slips (printed big at the top, print-jobs.md § Supplier printer).
 SUPPLIER_NAME = "Supplier"
 SUPPLIER_ADDON_NAME = "Supplier - new items"
+SUPPLIER_FULL_NAME = "Supplier - full order"
+#: Shop choices (§ Supplier printer → Shop choices).
+SUPPLIER_FULL_ORDER = "full_order"
+SUPPLIER_NEW_MARK = " (NEW)"
 
 
 def _move_line(line: OrderLine) -> dict:
@@ -542,6 +546,43 @@ def _move_line(line: OrderLine) -> dict:
 
 def _kot_line(line: OrderLine, *, cancelled: bool) -> dict:
     return {**_move_line(line), "cancelled": cancelled}
+
+
+def supplier_choices(tenant: Tenant, branch_id) -> tuple[str, str]:
+    """``(supplier_addon, supplier_cancel)`` of the branch (§ Supplier printer → Shop choices)."""
+    row = (
+        BranchPrintSettings.objects.for_tenant(tenant)
+        .filter(branch_id=branch_id)
+        .only("supplier_addon", "supplier_cancel")
+        .first()
+        if branch_id
+        else None
+    )
+    if row is None:
+        return "new_items", "small"
+    return row.supplier_addon, row.supplier_cancel
+
+
+def _full_order_rows(order: Order, lines: list[OrderLine], *, cancelled: bool) -> list[dict]:
+    """A ``full_order`` supplier slip: every line of the order still fired, in send order.
+    Add-on: this send's lines last, marked `` (NEW)``. Cancel: this cancel's lines crossed
+    (``cancelled``) right after what is left of them (a part removal). [] when a cancel leaves
+    nothing (the caller prints the small cancel slip)."""
+    ids = {line.id for line in lines}
+    fired = order.lines.filter(status__in=_FIRED).order_by("created_at", "id")
+    if cancelled:
+        kept = list(fired)
+        if not kept:
+            return []
+        rows = [(line, False) for line in kept] + [(line, True) for line in lines]
+        rows.sort(key=lambda r: (r[0].created_at, str(r[0].id), r[1]))
+        return [_kot_line(line, cancelled=crossed) for line, crossed in rows]
+    out = [_kot_line(line, cancelled=False) for line in fired.exclude(id__in=ids)]
+    for line in lines:
+        row = _kot_line(line, cancelled=False)
+        row["name"] = f"{row['name']}{SUPPLIER_NEW_MARK}"
+        out.append(row)
+    return out
 
 
 def token_payload(order: Order | None) -> dict:
@@ -637,7 +678,11 @@ def enqueue_kot_jobs(
                 station=station,
             )
         )
-    # Supplier printers: every line of this send on one slip each (§ Supplier printer).
+    # Supplier printers: every line of this send on one slip each (§ Supplier printer); the
+    # shop may want the full order again on add-ons / cancels (§ Shop choices).
+    addon_choice, cancel_choice = (
+        supplier_choices(tenant, suppliers[0].branch_id) if suppliers else ("", "")
+    )
     for station in suppliers:
         station_prior = prior.filter(station=station)
         this_type = kot_type
@@ -647,16 +692,35 @@ def enqueue_kot_jobs(
                 for job in station_prior.only("payload")
             )
             this_type = KOT_ADDON if fired_before else KOT_NEW
-        payload = {
-            **base,
-            "kot_type": this_type,
-            "is_addon": this_type == KOT_ADDON,
-            "kot_seq": station_prior.count() + 1,
-            "station_code": station.code,
-            "station_name": SUPPLIER_ADDON_NAME if this_type == KOT_ADDON else SUPPLIER_NAME,
-            "supplier": True,
-            "lines": [_kot_line(line, cancelled=cancelled) for line in lines],
-        }
+        full_rows: list[dict] = []
+        if (this_type == KOT_ADDON and addon_choice == SUPPLIER_FULL_ORDER) or (
+            cancelled and cancel_choice == SUPPLIER_FULL_ORDER
+        ):
+            full_rows = _full_order_rows(order, lines, cancelled=cancelled)
+        if full_rows:
+            payload = {
+                **base,
+                # "new": no ADD-ON / CANCEL banner; the crossed rows say what came off.
+                "kot_type": KOT_NEW,
+                "is_addon": False,
+                "kot_seq": station_prior.count() + 1,
+                "station_code": station.code,
+                "station_name": SUPPLIER_FULL_NAME,
+                "supplier": True,
+                "full_order": True,
+                "lines": full_rows,
+            }
+        else:
+            payload = {
+                **base,
+                "kot_type": this_type,
+                "is_addon": this_type == KOT_ADDON,
+                "kot_seq": station_prior.count() + 1,
+                "station_code": station.code,
+                "station_name": SUPPLIER_ADDON_NAME if this_type == KOT_ADDON else SUPPLIER_NAME,
+                "supplier": True,
+                "lines": [_kot_line(line, cancelled=cancelled) for line in lines],
+            }
         jobs.append(
             enqueue_print_job(
                 tenant=tenant,

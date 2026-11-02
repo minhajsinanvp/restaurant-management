@@ -21,6 +21,7 @@ import {
   setSupplierAllTables,
   setSupplierTable,
   setSupplierTakeaway,
+  supplierChoices,
   supplierGaps,
   supplierPickEmpty,
   type PrintAgent,
@@ -459,5 +460,26 @@ describe("Supplier tables (§ Supplier printer → Tables)", () => {
     expect([moved.draft.p1.supplier_tables, moved.draft.p1.supplier_takeaway]).toEqual([null, true]);
     const polled = mergePrinterMapStatus(map, printerMap([row({ id: "p1", supplier: true })], { tables }));
     expect([polled.printers[0].supplier_tables, polled.printers[0].supplier_takeaway]).toEqual([["t1"], false]);
+  });
+});
+
+describe("Supplier slip choices (§ Supplier printer → Shop choices)", () => {
+  it("reads the shop's choices, defaulting for an older server", () => {
+    expect(supplierChoices({})).toEqual({ addon: "new_items", cancel: "small" });
+    expect(supplierChoices({ supplier_addon: "full_order", supplier_cancel: "full_order" })).toEqual({
+      addon: "full_order",
+      cancel: "full_order",
+    });
+  });
+
+  it("sends them with the map only when given", () => {
+    const map = printerMap([row({ id: "p1", supplier: true })]);
+    expect(printerMapPutBody(map, {})).not.toHaveProperty("supplier_addon");
+    expect(printerMapPutBody(map, {}, 15, 80, { addon: "full_order", cancel: "small" })).toMatchObject({
+      supplier_addon: "full_order",
+      supplier_cancel: "small",
+      print_job_timeout_seconds: 15,
+      receipt_paper_mm: 80,
+    });
   });
 });

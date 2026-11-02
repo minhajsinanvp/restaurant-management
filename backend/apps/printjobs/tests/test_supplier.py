@@ -5,15 +5,23 @@ from decimal import Decimal
 
 from apps.audit.models import AuditLog
 from apps.core.models import Branch
-from apps.orders.services import add_order_line, create_order, send_to_kitchen, void_order_line
+from apps.orders.services import (
+    add_order_line,
+    cancel_order,
+    create_order,
+    send_to_kitchen,
+    void_order_line,
+)
 from apps.orders.table_moves import move_order_table
-from apps.printjobs.models import PrintJob, PrintStation
+from apps.printjobs.models import BranchPrintSettings, PrintJob, PrintStation
 from apps.printjobs.services import agent_prints_labels, enqueue_kot_move_jobs
 from apps.printjobs.tests.test_printer_map import MapFixture
 from apps.tables.services import create_table
 
 
-class SupplierPrinterTests(MapFixture):
+class SupplierFixture(MapFixture):
+    """Kitchen (Bills + KOT), Bar section and a supplier pass printer."""
+
     def setUp(self):
         super().setUp()
         self.kitchen_pc = self.make_agent("kitchen-pc", age=1)
@@ -52,6 +60,8 @@ class SupplierPrinterTests(MapFixture):
     def names(job):
         return [ln["name"] for ln in job.payload["lines"]]
 
+
+class SupplierPrinterTests(SupplierFixture):
     def test_tick_round_trip_station_and_audit(self):
         data = self.put_map(self.full_map()).data["data"]
         self.assertTrue(self.row(data, self.pass_pc)["supplier"])
@@ -200,6 +210,77 @@ class SupplierPrinterTests(MapFixture):
     def test_supplier_must_be_true_or_false(self):
         res = self.put_map({"printers": [self.tick(self.pass_pc, supplier="yes")]}, expect=400)
         self.assertIn("printers[0].supplier", res.data["error"]["details"])
+        self.assertFalse(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).exists())
+
+
+class SupplierChoicesTests(SupplierFixture):
+    """§ Supplier printer → Shop choices: full order again on add-ons / cancels."""
+
+    def rows(self, job):
+        return [(ln["name"], ln["quantity"], ln["cancelled"]) for ln in job.payload["lines"]]
+
+    def test_full_order_on_add_on(self):
+        data = self.put_map({**self.full_map(), "supplier_addon": "full_order"}).data["data"]
+        self.assertEqual((data["supplier_addon"], data["supplier_cancel"]), ("full_order", "small"))
+        audit = AuditLog.objects.filter(tenant=self.tenant, action="print.map.update").latest("created_at")
+        self.assertEqual((audit.payload["supplier_addon_before"], audit.payload["supplier_addon"]), ("new_items", "full_order"))
+        order = create_order(tenant=self.tenant, table_label="T5")
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("2"))
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.soda, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        first = self.supplier_jobs(order)[-1]
+        self.assertEqual(first.payload["station_name"], "Supplier")  # the first slip is the whole order anyway
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.soda, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        full = self.supplier_jobs(order)[-1]
+        p = full.payload
+        self.assertEqual(
+            (p["station_name"], p["kot_type"], p["is_addon"], p["full_order"], p["kot_seq"]),
+            ("Supplier - full order", "new", False, True, 2),
+        )
+        self.assertEqual(
+            self.rows(full),
+            [("Chicken Biryani", "2", False), ("Lime Soda", "1", False), ("Lime Soda (NEW)", "1", False)],
+        )
+        # The bar still gets its own ADD-ON with just the new soda.
+        bar = [j for j in self.kots(order) if j.station == self.bar][-1]
+        self.assertEqual((bar.payload["kot_type"], self.names(bar)), ("addon", ["Lime Soda"]))
+
+    def test_full_order_on_cancel_and_small_slip_when_nothing_is_left(self):
+        self.put_map({**self.full_map(), "supplier_cancel": "full_order"})
+        order = create_order(tenant=self.tenant, table_label="T2")
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1"))
+        soda = add_order_line(tenant=self.tenant, order=order, menu_item=self.soda, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        soda.refresh_from_db()
+        void_order_line(tenant=self.tenant, line=soda, reason="Guest changed mind")
+        full = self.supplier_jobs(order)[-1]
+        self.assertEqual(
+            (full.payload["station_name"], full.payload["kot_type"], full.payload["reason"]),
+            ("Supplier - full order", "new", "Guest changed mind"),
+        )
+        self.assertEqual(self.rows(full), [("Chicken Biryani", "1", False), ("Lime Soda", "1", True)])
+        cancel_order(tenant=self.tenant, order=order, reason="Left")
+        last = self.supplier_jobs(order)[-1]
+        self.assertEqual((last.payload["station_name"], last.payload["kot_type"]), ("Supplier", "cancel"))
+        self.assertEqual(self.rows(last), [("Chicken Biryani", "1", True)])
+
+    def test_one_choice_for_every_branch_and_missing_is_unchanged(self):
+        beach = Branch.objects.create(tenant=self.tenant, code="beach", name="Beach")
+        self.put_map({**self.full_map(), "supplier_addon": "full_order", "supplier_cancel": "full_order"})
+        rows = BranchPrintSettings.objects.filter(tenant=self.tenant)
+        self.assertEqual(
+            {(r.branch_id, r.supplier_addon, r.supplier_cancel) for r in rows},
+            {(self.branch.id, "full_order", "full_order"), (beach.id, "full_order", "full_order")},
+        )
+        data = self.put_map(self.full_map()).data["data"]
+        self.assertEqual((data["supplier_addon"], data["supplier_cancel"]), ("full_order", "full_order"))
+
+    def test_bad_choice_is_refused(self):
+        res = self.put_map({**self.full_map(), "supplier_addon": "everything"}, expect=400)
+        self.assertIn("supplier_addon", res.data["error"]["details"])
+        res = self.put_map({**self.full_map(), "supplier_cancel": None}, expect=400)
+        self.assertIn("supplier_cancel", res.data["error"]["details"])
         self.assertFalse(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).exists())
 
 

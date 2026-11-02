@@ -496,6 +496,16 @@ class KotTests(unittest.TestCase):
         self.assertIn("2 X Banana chips", t)
         self.assertIn("** CANCELLED **", t)
 
+    def test_crossed_rows_stay_out_of_total_qty(self):
+        """Full-order supplier slip (print-jobs.md § Supplier printer): the crossed row came
+        off the tray, so Total Qty counts only what is left."""
+        j = job("kot_new")
+        lines = j["payload"]["lines"]
+        expected = sum(float(r["quantity"]) for r in lines[:1] + lines[2:])
+        lines[1]["cancelled"] = True
+        total = next(ln for ln in text(j).splitlines() if ln.startswith("Total Qty"))
+        self.assertEqual(float(total.split()[-1]), expected)
+
 
 class StationKotTests(unittest.TestCase):
     def test_station_header_is_first_and_big(self):

@@ -2701,6 +2701,11 @@
 .printer-map-paper { max-width: 26rem; }
 .printer-map-receipt-paper select { min-height: 44px; width: 9rem; }
 .printer-map-timeout { display: flex; flex-direction: column; gap: .3rem; max-width: 26rem; margin-top: 1rem; }
+/* Supplier printer → Shop choices (print-jobs.md § Supplier printer) */
+.printer-map-supplier-slips { margin: 1rem 0 0; padding: 0; border: 0; min-width: 0; }
+.printer-map-supplier-slips > legend { padding: 0; font-weight: 600; }
+.printer-map-supplier-slips .printer-map-timeout { margin-top: .6rem; }
+.printer-map-supplier { display: grid; gap: .35rem; margin-top: .35rem; }
 .printer-map-timeout input { width: 7rem; }
 .printer-map-footer { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; flex-wrap: wrap; margin-top: 1rem; }
 .printer-map-dirty { color: #6e4a17; font-size: .85rem; }

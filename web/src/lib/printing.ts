@@ -619,6 +619,20 @@ export type KotSection = {
   category_ids: string[];
 };
 
+/** Supplier slip on an add-on: only the new items, or the full order again (one choice per shop). */
+export type SupplierAddonChoice = "new_items" | "full_order";
+/** Supplier slip on a cancel: a small cancel slip, or the full order with the item crossed. */
+export type SupplierCancelChoice = "small" | "full_order";
+export type SupplierChoices = { addon: SupplierAddonChoice; cancel: SupplierCancelChoice };
+
+/** The shop's supplier slip choices as the server sent them (an older server sends none). */
+export function supplierChoices(map: Pick<PrinterMap, "supplier_addon" | "supplier_cancel">): SupplierChoices {
+  return {
+    addon: map.supplier_addon === "full_order" ? "full_order" : "new_items",
+    cancel: map.supplier_cancel === "full_order" ? "full_order" : "small",
+  };
+}
+
 /** A table a supplier printer can pick (§ Supplier printer → Tables); `name` = name or code. */
 export type PrinterMapTable = { id: string; branch_id: string | null; name: string };
 
@@ -692,6 +706,9 @@ export type PrinterMap = {
   sections: KotSection[];
   /** Active tables a supplier printer can pick (an older server sends none). */
   tables?: PrinterMapTable[];
+  /** Shop choices for supplier slips (§ Supplier printer → Shop choices). */
+  supplier_addon?: SupplierAddonChoice;
+  supplier_cancel?: SupplierCancelChoice;
   printers: PrinterMapRow[];
 };
 
@@ -736,6 +753,8 @@ export type PrinterMapPutRow = {
 
 export type PrinterMapPut = {
   printers: PrinterMapPutRow[];
+  supplier_addon?: SupplierAddonChoice;
+  supplier_cancel?: SupplierCancelChoice;
   print_job_timeout_seconds?: number;
   receipt_paper_mm?: PaperMm;
 };
@@ -1002,6 +1021,7 @@ export function printerMapPutBody(
   draft: PrinterMapDraft,
   timeoutSeconds?: number | null,
   receiptPaperMm?: PaperMm | null,
+  supplier?: SupplierChoices | null,
 ): PrinterMapPut {
   const printers = map.printers.map((row): PrinterMapPutRow => {
     const t = cleanTicks(draftTicks(draft, row), map.sections, map.tables);
@@ -1022,6 +1042,7 @@ export function printerMapPutBody(
     printers,
     ...(timeoutSeconds == null ? {} : { print_job_timeout_seconds: timeoutSeconds }),
     ...(receiptPaperMm == null ? {} : { receipt_paper_mm: receiptPaperMm }),
+    ...(supplier == null ? {} : { supplier_addon: supplier.addon, supplier_cancel: supplier.cancel }),
   };
 }
 

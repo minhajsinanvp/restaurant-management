@@ -71,6 +71,12 @@ class BranchPrintSettings(TenantAwareModel):
     # Routing comes from the superadmin printer map (print-jobs.md § Printer map): set by the
     # first map save, never cleared by the UI. Jobs with no printer to go to are not created.
     routing_managed = models.BooleanField(default=False)
+    # Supplier printer slips (print-jobs.md § Supplier printer → Shop choices): one choice per
+    # shop, saved on every branch by the printer map.
+    SUPPLIER_ADDON_CHOICES = (("new_items", "New items only"), ("full_order", "Full order again"))
+    SUPPLIER_CANCEL_CHOICES = (("small", "Small cancel slip"), ("full_order", "Full order, item crossed"))
+    supplier_addon = models.CharField(max_length=16, choices=SUPPLIER_ADDON_CHOICES, default="new_items")
+    supplier_cancel = models.CharField(max_length=16, choices=SUPPLIER_CANCEL_CHOICES, default="small")
 
     class Meta:
         constraints = [

@@ -199,6 +199,14 @@ class _Shop:
             return self.branch_by_code[agent.branch_code].id
         return self.default_branch_id
 
+    def supplier_choices(self) -> tuple[str, str]:
+        """Shop choices for supplier slips (§ Supplier printer → Shop choices): the default
+        branch's row (the map saves the same on every branch)."""
+        row = self.settings.get(self.default_branch_id)
+        if row is None:
+            return "new_items", "small"
+        return row.supplier_addon, row.supplier_cancel
+
     def drawer(self, branch_id) -> tuple[bool, int]:
         row = self.settings.get(branch_id)
         if row is None:
@@ -308,8 +316,11 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
                 "supports_paper": supports_paper(row.agent),
             }
         )
+    supplier_addon, supplier_cancel = shop.supplier_choices()
     return {
         "managed": any(row.routing_managed for row in shop.settings.values()),
+        "supplier_addon": supplier_addon,
+        "supplier_cancel": supplier_cancel,
         "print_job_timeout_seconds": print_job_timeout_seconds(tenant),
         # § Paper width: browser bills when no print app's paper is known for Bills.
         "receipt_paper_mm": receipt_paper_mm(tenant),
@@ -392,6 +403,17 @@ def _clean_timeout(value: Any) -> int:
             field="print_job_timeout_seconds",
         )
     return max(TIMEOUT_MIN, min(value, TIMEOUT_MAX))
+
+
+def _clean_choice(data: dict, key: str, choices) -> str | None:
+    """A shop choice for supplier slips; missing = None (unchanged)."""
+    if key not in data:
+        return None
+    value = data[key]
+    allowed = [c[0] for c in choices]
+    if value not in allowed:
+        raise PrintConfigError(f"{key} must be one of: {', '.join(allowed)}.", field=key)
+    return value
 
 
 def _clean_receipt_paper(value: Any) -> int:
@@ -715,6 +737,10 @@ def save_printer_map(
     receipt_paper = None
     if "receipt_paper_mm" in data:
         receipt_paper = _clean_receipt_paper(data["receipt_paper_mm"])
+    supplier_addon = _clean_choice(data, "supplier_addon", BranchPrintSettings.SUPPLIER_ADDON_CHOICES)
+    supplier_cancel = _clean_choice(
+        data, "supplier_cancel", BranchPrintSettings.SUPPLIER_CANCEL_CHOICES
+    )
     if settings_only:
         return _save_shop_settings(
             tenant, timeout=timeout, receipt_paper=receipt_paper, actor=actor,
@@ -728,6 +754,7 @@ def save_printer_map(
         shop = _Shop(tenant)
         before = {row.agent.agent_id: shop.ticks(row) for row in shop.derive()}
         receipt_paper_before = receipt_paper_mm(tenant)
+        addon_before, cancel_before = shop.supplier_choices()
         wants = _validate(shop, data["printers"])
 
         split = _split_combined(tenant)
@@ -805,6 +832,15 @@ def save_printer_map(
             row.cash_drawer_enabled = bool(bills and bills.cash_drawer)
             if bills is not None and bills.drawer_pin is not None:
                 row.drawer_pin = bills.drawer_pin
+            # One choice per shop: every branch gets the same (§ Supplier printer).
+            if supplier_addon is not None:
+                row.supplier_addon = supplier_addon
+            elif branch.id != shop.default_branch_id:
+                row.supplier_addon = addon_before
+            if supplier_cancel is not None:
+                row.supplier_cancel = supplier_cancel
+            elif branch.id != shop.default_branch_id:
+                row.supplier_cancel = cancel_before
             row.save()
 
         # Step 5: shop switches follow the ticks (POS print pill / KOT strip stay right).
@@ -837,6 +873,13 @@ def save_printer_map(
             payload["created"] = created
         if removed:
             payload["removed"] = removed
+        addon_after, cancel_after = after_shop.supplier_choices()
+        if addon_after != addon_before:
+            payload["supplier_addon_before"] = addon_before
+            payload["supplier_addon"] = addon_after
+        if cancel_after != cancel_before:
+            payload["supplier_cancel_before"] = cancel_before
+            payload["supplier_cancel"] = cancel_after
         if cleared["categories"] or cleared["items"]:
             payload["cleared_codes"] = cleared_codes
         record_audit(

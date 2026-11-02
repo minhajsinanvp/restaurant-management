@@ -1394,7 +1394,9 @@ def build_kot(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict | None
     total_qty = Decimal("0")
     for i, row in enumerate([r for r in (p.get("lines") or []) if isinstance(r, dict)], 1):
         qty_raw = _qty(row.get("quantity"))
-        total_qty += _dec(qty_raw) or Decimal("1")
+        # A crossed row on a full-order supplier slip came off the tray: not in Total Qty.
+        if not (row.get("cancelled") and kot_type != "cancel"):
+            total_qty += _dec(qty_raw) or Decimal("1")
         name = _txt(row.get("name"))
         seat = _txt(row.get("seat"))
         if seat and lay["show_seat"]:
