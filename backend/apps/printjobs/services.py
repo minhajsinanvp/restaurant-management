@@ -253,17 +253,40 @@ def station_has_printer(station: PrintStation | None) -> bool:
     return station.agents.filter(prints_nothing=False).exists()
 
 
-def supplier_stations(tenant: Tenant, branch_id) -> list[PrintStation]:
+def _supplier_takes(station: PrintStation, table_ids: set) -> bool:
+    """Does a supplier station take an order on ``table_ids`` (empty = no table: takeaway,
+    token, Counter)? print-jobs.md § Supplier printer → Tables."""
+    if station.supplier_all_tables:
+        return True
+    if not table_ids:
+        return station.supplier_takeaway
+    return any(t.pk in table_ids for t in station.supplier_tables.all())
+
+
+def order_sides(order: Order) -> set:
+    """The order's tables (primary + joined by a merge); empty = no table."""
+    from apps.tables.services import order_table_ids
+
+    return set(order_table_ids(order))
+
+
+def supplier_stations(tenant: Tenant, branch_id, *, sides: list[set] | None = None) -> list[PrintStation]:
     """Supplier stations of the branch that have a printer (print-jobs.md § Supplier printer):
-    each gets a copy of every KOT / KOT_MOVE of the branch."""
+    each gets a copy of every KOT / KOT_MOVE of the orders it takes. ``sides`` = table-id sets
+    (``order_sides``; a move passes the old side too): a station that takes any of them;
+    None = every supplier station."""
     if not branch_id:
         return []
-    return list(
+    stations = list(
         PrintStation.objects.for_tenant(tenant)
         .filter(branch_id=branch_id, is_supplier=True, agents__prints_nothing=False)
         .distinct()
+        .prefetch_related("supplier_tables")
         .order_by("sort_order", "name")
     )
+    if sides is None:
+        return stations
+    return [s for s in stations if any(_supplier_takes(s, side) for side in sides)]
 
 
 def managed_skip(tenant: Tenant, branch_id, station: PrintStation | None) -> bool:
@@ -552,7 +575,9 @@ def enqueue_kot_jobs(
     if not lines:
         return []
     groups = _printable_groups(tenant, order, route_kot_lines(tenant, order, lines))
-    suppliers = supplier_stations(tenant, _branch_id(tenant, order=order))
+    suppliers = supplier_stations(
+        tenant, _branch_id(tenant, order=order), sides=[order_sides(order)]
+    )
     if not groups and not suppliers:
         return []
     prior = PrintJob.objects.for_tenant(tenant).filter(order=order, kind=PrintJob.Kind.KOT)
@@ -687,9 +712,12 @@ def enqueue_kot_move_jobs(
     to_table: str,
     order_number: str | None = None,
     to_order_number: str | None = None,
+    from_table_ids: Iterable | None = None,
 ) -> list[PrintJob]:
     """Table move slip(s): one ``kot_move`` job per station that holds a moved line still
     to deliver (``preparing`` / ``ready``), same routing as KOTs (table-moves.md § Printing).
+    Supplier printers that take the new side or the old one (``from_table_ids``: the tables
+    the lines left, [] = takeaway) get every moved line (§ Supplier printer).
 
     ``order`` = the order the lines now belong to (routing branch + job link).
     ``order_number`` = the ticket the kitchen is cooking from (defaults to ``order``'s).
@@ -710,9 +738,12 @@ def enqueue_kot_move_jobs(
     number = order_number or order.number
     groups = _printable_groups(tenant, order, route_kot_lines(tenant, order, lines))
     # Supplier printers get every moved line on one slip (§ Supplier printer).
+    sides = [order_sides(order)]
+    if from_table_ids is not None:
+        sides.append(set(from_table_ids))
     groups += [
         (station, lines, True)
-        for station in supplier_stations(tenant, _branch_id(tenant, order=order))
+        for station in supplier_stations(tenant, _branch_id(tenant, order=order), sides=sides)
     ]
     jobs: list[PrintJob] = []
     for station, group, *supplier in groups:

@@ -393,6 +393,10 @@ Its printer gets a copy of **every** KOT of its branch, on top of the kitchen / 
 
 ```
 PrintStation.is_supplier: bool = false   # one station per supplier printer; several per branch
+# slice 2 (2026-11-02): which orders a supplier printer takes
+PrintStation.supplier_all_tables: bool = true   # false = only supplier_tables (+ takeaway)
+PrintStation.supplier_tables: M2M tables.Table  # picked tables of its branch
+PrintStation.supplier_takeaway: bool = true     # orders with no table: takeaway, token, Counter
 ```
 
 - **Tick:** `supplier` on the printer card (GET row `supplier: bool`; PUT row `supplier?: bool`,
@@ -405,10 +409,25 @@ PrintStation.is_supplier: bool = false   # one station per supplier printer; sev
   are cleared on save, like Bills / Kitchen codes) and never part of a catch-all printer's map.
 - **What prints** (same enqueue call, after the station slips):
   - KOT new / add-on / cancel → one `kot` job per supplier station of the order's branch that
-    has a printer (`station_has_printer`), with **all** lines of the send in send order, also
-    lines whose own station prints nothing (a kitchen on the KDS still shows on the tray slip).
+    has a printer (`station_has_printer`) and **takes this order** (Tables below), with **all**
+    lines of the send in send order, also lines whose own station prints nothing (a kitchen on
+    the KDS still shows on the tray slip).
   - KOT_MOVE → one `kot_move` job per such supplier station with every moved line still to
-    deliver.
+    deliver; a station that takes the **old** side of the move (the source order's tables, or
+    Takeaway when it had none) gets it too, so both trays hear about it.
+- **Tables** (slice 2): a supplier station takes an order when `supplier_all_tables`, or one of
+  the order's tables (`Order.table` + tables joined by a merge) is in `supplier_tables`, or the
+  order has no table and `supplier_takeaway`. A table with no branch counts as the default
+  branch's.
+  - GET top level `tables: [{ id, branch_id, name }]` (active tables, `sort_order`, code; `name`
+    = name or code). GET row `supplier_tables: UUID[] | null` (null = all tables; [] with
+    `supplier_takeaway` = takeaway only), `supplier_takeaway: bool` (true when not a supplier).
+  - PUT row `supplier_tables?: UUID[] | null`, `supplier_takeaway?: bool`, read only with
+    `supplier: true`; missing = unchanged (a new supplier printer: all tables + takeaway).
+    400 (`printers[<i>].supplier_tables` / `.supplier_takeaway`): not a list / not a boolean;
+    a table that is not in the printer's branch ("Not a table of Main."); picked list empty
+    and takeaway off ("Pick at least one table or Takeaway & counter.").
+  - Audit tick `supplier` (all tables) or `supplier:<T1,T2,takeaway>` (codes in table order).
 - **Payload** = the KOT / KOT_MOVE payload + `supplier: true`; `station_code` = the supplier
   station's code; `station_name` (every agent prints it big at the top):
   - `"Supplier"`: the order's first slip (`new`), cancel slips (`*** CANCEL KOT ***` banner) and
@@ -422,9 +441,12 @@ PrintStation.is_supplier: bool = false   # one station per supplier printer; sev
 - POS KOT strip and Admin slips name it by its station: `KOT 1 · Supplier`, `ADD-ON KOT 2 ·
   Supplier 2`. Agent "prints" labels (heartbeat, Admin → Printer): `Supplier`.
 - `print_kot_on_send` = any printer has KOT, a section **or Supplier**. Audit tick `"supplier"`.
-- Next (not built yet): pick tables / Takeaway per supplier printer; shop choices "full order
-  again" for add-ons and "full order, item crossed" for cancels; single menu items in KOT
-  sections.
+- UI (slice 2): a ticked Supplier chip shows "Tables: All tables | Pick tables"; Pick shows a chip
+  per table of the printer's branch + **Takeaway & counter**. Under the cards, per branch with
+  supplier printers: "No supplier slip for T21, T22, Takeaway & counter" while something is
+  left out.
+- Next (not built yet): shop choices "full order again" for add-ons and "full order, item
+  crossed" for cancels; single menu items in KOT sections.
 
 ### Model additions
 
@@ -512,6 +534,7 @@ PrinterMap {
   branches: [{ id, name, is_default }]
   categories: [{ id, name, print_station }]       # active categories; print_station = section code or ""
   sections: [{ id, branch_id, code, name, category_ids: UUID[] }]   # sort_order, name
+  tables: [{ id, branch_id, name }]    # § Supplier printer → Tables: active tables to pick from
   printers: [PrinterMapRow]             # online first, then newest last_seen
 }
 PrinterMapRow {
@@ -522,6 +545,7 @@ PrinterMapRow {
   mode: "set" | "default" | "nothing"   # set = has stations; default = catch-all (never set up); nothing = prints_nothing
   bills: bool, kot: bool, cash_drawer: bool, drawer_pin: 0 | 1, section_ids: UUID[]
   supplier: bool           # § Supplier printer (2026-11-02): has its own supplier station
+  supplier_tables: UUID[] | null, supplier_takeaway: bool   # § Supplier printer → Tables
   supports_routing: bool   # agent_version ≥ 0.4.0 (or it polled with its agent_id); older apps
                            # print everything regardless of ticks
   paper_mm: 58 | 80 | null          # § Paper width (2026-10-24): superadmin's; null = app config
@@ -547,6 +571,7 @@ PrinterMapRow {
 ```
 {
   printers: [{ id, branch_id?, bills, kot, cash_drawer, drawer_pin?, section_ids?, supplier?,
+              supplier_tables?: UUID[] | null, supplier_takeaway?: bool,
               paper_mm?: 58 | 80 | null }],   # § Paper width: missing = unchanged
   print_job_timeout_seconds?: int        # clamped 5–600
   receipt_paper_mm?: 58 | 80             # § Paper width: missing = unchanged

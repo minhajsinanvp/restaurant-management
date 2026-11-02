@@ -27,6 +27,13 @@ class PrintStation(TenantAwareModel):
     # Supplier (pass) printer: a copy of every KOT of the branch on one slip. One station per
     # supplier printer, several per branch (print-jobs.md § Supplier printer).
     is_supplier = models.BooleanField(default=False)
+    # Which orders a supplier station takes: every table, else its picked tables (+ orders
+    # with no table when ``supplier_takeaway``). Unused on other stations.
+    supplier_all_tables = models.BooleanField(default=True)
+    supplier_tables = models.ManyToManyField(
+        "tables.Table", blank=True, related_name="supplier_stations"
+    )
+    supplier_takeaway = models.BooleanField(default=True)
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:

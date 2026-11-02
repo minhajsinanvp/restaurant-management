@@ -254,6 +254,7 @@ def move_order_table(
         raise TableMoveError(_paid_msg(order))
 
     from_label = order.table_label or "Takeaway"
+    from_ids = table_services.order_table_ids(order)  # supplier printers of the old side
     from_table = tables.get(order.table_id)
     table_services.occupy_table(tenant=tenant, table=target)
     order.table = target
@@ -278,6 +279,7 @@ def move_order_table(
         lines=list(order.lines.filter(status__in=_TO_DELIVER).order_by("created_at", "id")),
         from_table=from_label,
         to_table=order.table_label,
+        from_table_ids=from_ids,
     )
     _audit(
         tenant=tenant,
@@ -464,6 +466,7 @@ def move_order_lines(
             raise TableMoveError(str(exc)) from exc
 
     from_label = source.table_label or "Takeaway"
+    from_ids = table_services.order_table_ids(source)  # supplier printers of the old side
     OrderLine.objects.for_tenant(tenant).filter(pk__in=[line.id for line in lines]).update(
         order=target
     )
@@ -491,6 +494,7 @@ def move_order_lines(
         to_table=target.table_label,
         order_number=source.number,
         to_order_number=target.number,
+        from_table_ids=from_ids,
     )
     _audit(
         tenant=tenant,

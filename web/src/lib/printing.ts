@@ -619,6 +619,9 @@ export type KotSection = {
   category_ids: string[];
 };
 
+/** A table a supplier printer can pick (§ Supplier printer → Tables); `name` = name or code. */
+export type PrinterMapTable = { id: string; branch_id: string | null; name: string };
+
 /** set = has ticks; default = never set up (prints what no other printer takes); nothing = no ticks. */
 export type PrinterMapMode = "set" | "default" | "nothing";
 
@@ -664,6 +667,10 @@ export type PrinterMapRow = Pick<
   section_ids: string[];
   /** Supplier printer: a copy of every KOT of its branch; several printers may have it. */
   supplier: boolean;
+  /** Tables it takes: null = all tables; else the picked ids (+ `supplier_takeaway`). */
+  supplier_tables: string[] | null;
+  /** Orders with no table (takeaway, token, Counter) when it picks tables. */
+  supplier_takeaway: boolean;
   /** agent ≥ 0.4.0; older apps print everything whatever is ticked. */
   supports_routing: boolean;
   /** Paper superadmin set; null = the print app's own setting (§ Paper width). */
@@ -683,13 +690,24 @@ export type PrinterMap = {
   branches: PrinterMapBranch[];
   categories: PrinterMapCategory[];
   sections: KotSection[];
+  /** Active tables a supplier printer can pick (an older server sends none). */
+  tables?: PrinterMapTable[];
   printers: PrinterMapRow[];
 };
 
 /** The editable part of a printer card. */
 export type PrinterTicks = Pick<
   PrinterMapRow,
-  "branch_id" | "bills" | "kot" | "cash_drawer" | "drawer_pin" | "section_ids" | "supplier" | "paper_mm"
+  | "branch_id"
+  | "bills"
+  | "kot"
+  | "cash_drawer"
+  | "drawer_pin"
+  | "section_ids"
+  | "supplier"
+  | "supplier_tables"
+  | "supplier_takeaway"
+  | "paper_mm"
 >;
 
 /** Superadmin's unsaved ticks, by printer (`PrinterMapRow.id`). */
@@ -708,6 +726,9 @@ export type PrinterMapPutRow = {
   drawer_pin?: 0 | 1;
   section_ids?: string[];
   supplier?: boolean;
+  /** Sent with `supplier` only: null = all tables. */
+  supplier_tables?: string[] | null;
+  supplier_takeaway?: boolean;
   /** Missing = unchanged; null = the app's own setting. Any app version (older apps keep their
    * config until updated, but bills printed from the browser use it). */
   paper_mm?: PaperMm | null;
@@ -747,8 +768,10 @@ export function printerTicks(row: PrinterTicks): PrinterTicks {
     cash_drawer: row.bills && row.cash_drawer,
     drawer_pin: row.drawer_pin === 1 ? 1 : 0,
     section_ids: [...(row.section_ids || [])],
-    // An older server sends no `supplier`.
+    // An older server sends no `supplier` / table picks.
     supplier: row.supplier === true,
+    supplier_tables: Array.isArray(row.supplier_tables) ? [...row.supplier_tables] : null,
+    supplier_takeaway: row.supplier_takeaway !== false,
     paper_mm: cleanPaperMm(row.paper_mm),
   };
 }
@@ -902,22 +925,41 @@ export function setPrinterBranch(
     ...was,
     branch_id: branchId,
     section_ids: was.section_ids.filter((id) => inBranch.has(id)),
+    // The old branch's tables are not in the new one: back to all tables.
+    supplier_tables: null,
+    supplier_takeaway: true,
   };
   const movedFrom = claim(rows, next, printerId, exclusiveKeys(next[printerId]));
   return { draft: next, movedFrom };
 }
 
-/** Ticks as the server would apply them: sections of the printer's branch only, sorted. */
+/** Ticks as the server would apply them: sections of the printer's branch only, sorted;
+ * table picks of its branch in table order, and only while Supplier is ticked. */
 function cleanTicks(
   ticks: PrinterTicks,
   sections: readonly Pick<KotSection, "id" | "branch_id">[],
+  tables?: readonly PrinterMapTable[],
 ): PrinterTicks {
   const valid = new Set(sections.filter((s) => s.branch_id === ticks.branch_id).map((s) => s.id));
+  let picked = ticks.supplier ? ticks.supplier_tables : null;
+  if (picked && tables) {
+    const mine = new Set(picked);
+    picked = branchTables(tables, ticks.branch_id)
+      .filter((t) => mine.has(t.id))
+      .map((t) => t.id);
+  }
   return {
     ...ticks,
     cash_drawer: ticks.bills && ticks.cash_drawer,
     section_ids: ticks.section_ids.filter((id) => valid.has(id)).sort(),
+    supplier_tables: picked,
+    supplier_takeaway: ticks.supplier ? ticks.supplier_takeaway : true,
   };
+}
+
+function sameList(a: readonly string[] | null, b: readonly string[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
 function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
@@ -927,6 +969,8 @@ function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
     a.kot === b.kot &&
     a.cash_drawer === b.cash_drawer &&
     a.supplier === b.supplier &&
+    sameList(a.supplier_tables, b.supplier_tables) &&
+    a.supplier_takeaway === b.supplier_takeaway &&
     // The pin only matters while the drawer is ticked.
     (!a.cash_drawer || a.drawer_pin === b.drawer_pin) &&
     a.section_ids.length === b.section_ids.length &&
@@ -937,12 +981,15 @@ function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
 
 /** Any card's ticks differ from what the server sent. */
 export function printerMapDirty(
-  map: Pick<PrinterMap, "printers" | "sections">,
+  map: Pick<PrinterMap, "printers" | "sections" | "tables">,
   draft: PrinterMapDraft,
 ): boolean {
   return map.printers.some(
     (row) =>
-      !sameTicks(cleanTicks(draftTicks(draft, row), map.sections), cleanTicks(printerTicks(row), map.sections)),
+      !sameTicks(
+        cleanTicks(draftTicks(draft, row), map.sections, map.tables),
+        cleanTicks(printerTicks(row), map.sections, map.tables),
+      ),
   );
 }
 
@@ -951,13 +998,13 @@ export function printerMapDirty(
  * would be set to print nothing), sections limited to the printer's branch.
  */
 export function printerMapPutBody(
-  map: Pick<PrinterMap, "printers" | "sections">,
+  map: Pick<PrinterMap, "printers" | "sections" | "tables">,
   draft: PrinterMapDraft,
   timeoutSeconds?: number | null,
   receiptPaperMm?: PaperMm | null,
 ): PrinterMapPut {
   const printers = map.printers.map((row): PrinterMapPutRow => {
-    const t = cleanTicks(draftTicks(draft, row), map.sections);
+    const t = cleanTicks(draftTicks(draft, row), map.sections, map.tables);
     return {
       id: row.id,
       ...(t.branch_id ? { branch_id: t.branch_id } : {}),
@@ -967,6 +1014,7 @@ export function printerMapPutBody(
       drawer_pin: t.drawer_pin,
       section_ids: t.section_ids,
       supplier: t.supplier,
+      ...(t.supplier ? { supplier_tables: t.supplier_tables, supplier_takeaway: t.supplier_takeaway } : {}),
       paper_mm: t.paper_mm ?? null,
     };
   });
@@ -1000,8 +1048,93 @@ export function mergePrinterMapStatus(prev: PrinterMap, next: PrinterMap): Print
         drawer_pin: was.drawer_pin,
         section_ids: was.section_ids,
         supplier: was.supplier,
+        supplier_tables: was.supplier_tables,
+        supplier_takeaway: was.supplier_takeaway,
         paper_mm: was.paper_mm,
       };
     });
   return { ...next, printers: [...kept, ...next.printers.filter((p) => !known.has(p.id))] };
+}
+
+/* ---- Supplier printer → Tables (print-jobs.md § Supplier printer, 2026-11-02 slice 2) ---- */
+
+/** Tables of a branch; a table with no branch counts as the default branch's (server does that). */
+export function branchTables(tables: readonly PrinterMapTable[], branchId: string): PrinterMapTable[] {
+  return tables.filter((t) => t.branch_id === branchId);
+}
+
+/** "All tables" (null) or "Pick tables" (start with nothing picked, Takeaway & counter kept). */
+export function setSupplierAllTables(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  all: boolean,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  const was = draftTicks(draft, row);
+  if (all === (was.supplier_tables === null)) return draft;
+  return { ...draft, [printerId]: { ...was, supplier_tables: all ? null : [] } };
+}
+
+/** Pick / unpick one table on a supplier printer that picks tables. */
+export function setSupplierTable(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  tableId: string,
+  on: boolean,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  const was = draftTicks(draft, row);
+  const picked = was.supplier_tables ?? [];
+  const next = on
+    ? picked.includes(tableId)
+      ? picked
+      : [...picked, tableId]
+    : picked.filter((id) => id !== tableId);
+  return { ...draft, [printerId]: { ...was, supplier_tables: next } };
+}
+
+/** Takeaway & counter (orders with no table) on a supplier printer that picks tables. */
+export function setSupplierTakeaway(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  on: boolean,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  return { ...draft, [printerId]: { ...draftTicks(draft, row), supplier_takeaway: on } };
+}
+
+/** A picking supplier printer with no table and no Takeaway & counter (the server refuses it). */
+export function supplierPickEmpty(ticks: PrinterTicks): boolean {
+  return ticks.supplier && ticks.supplier_tables !== null && ticks.supplier_tables.length === 0 && !ticks.supplier_takeaway;
+}
+
+/** "Takeaway & counter" — orders with no table. */
+export const SUPPLIER_TAKEAWAY_LABEL = "Takeaway & counter";
+
+/**
+ * What no supplier printer of `branchId` takes, with the draft ticks: table names in table
+ * order + `takeaway`. null when the branch has no supplier printer or one takes all tables
+ * (nothing to warn about).
+ */
+export function supplierGaps(
+  map: Pick<PrinterMap, "printers" | "tables">,
+  draft: PrinterMapDraft,
+  branchId: string,
+): { tables: string[]; takeaway: boolean } | null {
+  const suppliers = map.printers
+    .map((row) => draftTicks(draft, row))
+    .filter((t) => t.supplier && t.branch_id === branchId);
+  if (suppliers.length === 0 || suppliers.some((t) => t.supplier_tables === null)) return null;
+  const covered = new Set(suppliers.flatMap((t) => t.supplier_tables ?? []));
+  const tables = branchTables(map.tables ?? [], branchId)
+    .filter((t) => !covered.has(t.id))
+    .map((t) => t.name);
+  const takeaway = !suppliers.some((t) => t.supplier_takeaway);
+  return tables.length || takeaway ? { tables, takeaway } : null;
 }

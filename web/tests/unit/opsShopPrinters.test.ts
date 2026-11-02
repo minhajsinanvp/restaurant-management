@@ -51,6 +51,8 @@ const printer = (over: Partial<PrinterMapRow>): PrinterMapRow => ({
   drawer_pin: 0,
   section_ids: [],
   supplier: false,
+  supplier_tables: null,
+  supplier_takeaway: true,
   supports_routing: true,
   paper_mm: null,
   reported_paper_mm: null,

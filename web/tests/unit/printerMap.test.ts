@@ -18,6 +18,11 @@ import {
   setPrinterDrawerPin,
   setPrinterPaper,
   setPrinterTick,
+  setSupplierAllTables,
+  setSupplierTable,
+  setSupplierTakeaway,
+  supplierGaps,
+  supplierPickEmpty,
   type PrintAgent,
   type PrinterMap,
   type PrinterMapRow,
@@ -64,6 +69,8 @@ const row = (over: Partial<PrinterMapRow>): PrinterMapRow => ({
   drawer_pin: 0,
   section_ids: [],
   supplier: false,
+  supplier_tables: null,
+  supplier_takeaway: true,
   supports_routing: true,
   // agent_version 0.7.0 above: no superadmin paper yet (§ Paper width needs 0.8.0).
   paper_mm: null,
@@ -261,6 +268,8 @@ describe("printerMapDirty / printerMapPutBody", () => {
         drawer_pin: 0 as const,
         section_ids: [],
         supplier: false,
+        supplier_tables: null,
+        supplier_takeaway: true,
         paper_mm: null,
       },
     };
@@ -398,5 +407,57 @@ describe("Supplier tick (§ Supplier printer)", () => {
     delete old.supplier;
     const draft = printerMapDraft([old as PrinterMapRow]);
     expect(draft.p9.supplier).toBe(false);
+  });
+});
+
+describe("Supplier tables (§ Supplier printer → Tables)", () => {
+  const tables = [
+    { id: "t1", branch_id: "main", name: "T1" },
+    { id: "t2", branch_id: "main", name: "T2" },
+    { id: "b1", branch_id: "b2", name: "B1" },
+  ];
+  const pass1 = row({ id: "p1", agent_id: "pass-1", supplier: true });
+  const pass2 = row({ id: "p2", agent_id: "pass-2", supplier: true });
+
+  it("picks tables and takeaway, sends them only with Supplier, in table order", () => {
+    const map = printerMap([pass1, pass2], { tables });
+    let draft = printerMapDraft(map.printers);
+    expect(supplierGaps(map, draft, "main")).toBeNull(); // both on all tables
+    draft = setSupplierAllTables(map.printers, draft, "p1", false);
+    draft = setSupplierTable(map.printers, draft, "p1", "t2", true);
+    draft = setSupplierTable(map.printers, draft, "p1", "t1", true);
+    draft = setSupplierTable(map.printers, draft, "p1", "b1", true); // another branch: dropped
+    draft = setSupplierTakeaway(map.printers, draft, "p1", false);
+    expect(printerMapDirty(map, draft)).toBe(true);
+    const body = printerMapPutBody(map, draft);
+    expect(body.printers[0]).toMatchObject({ supplier: true, supplier_tables: ["t1", "t2"], supplier_takeaway: false });
+    expect(body.printers[1]).toMatchObject({ supplier: true, supplier_tables: null, supplier_takeaway: true });
+    const plain = printerMapPutBody(printerMap([row({ id: "p3" })], { tables }), {});
+    expect(plain.printers[0]).not.toHaveProperty("supplier_tables");
+  });
+
+  it("warns about tables and takeaway no supplier printer takes", () => {
+    const map = printerMap([pass1, pass2], { tables });
+    let draft = printerMapDraft(map.printers);
+    draft = setSupplierAllTables(map.printers, draft, "p1", false);
+    draft = setSupplierTable(map.printers, draft, "p1", "t1", true);
+    draft = setSupplierTakeaway(map.printers, draft, "p1", false);
+    expect(supplierGaps(map, draft, "main")).toBeNull(); // p2 still takes all
+    draft = setSupplierAllTables(map.printers, draft, "p2", false);
+    expect(supplierGaps(map, draft, "main")).toEqual({ tables: ["T2"], takeaway: false });
+    draft = setSupplierTakeaway(map.printers, draft, "p2", false);
+    expect(supplierGaps(map, draft, "main")).toEqual({ tables: ["T2"], takeaway: true });
+    expect(supplierPickEmpty(draft.p2)).toBe(true);
+    expect(supplierPickEmpty(draft.p1)).toBe(false);
+    expect(supplierGaps(map, draft, "b2")).toBeNull(); // no supplier printer there
+  });
+
+  it("goes back to all tables when the printer moves branch, and keeps picks while polling", () => {
+    const picked = row({ id: "p1", supplier: true, supplier_tables: ["t1"], supplier_takeaway: false });
+    const map = printerMap([picked], { tables, branches: [MAIN, { id: "b2", name: "Beach", is_default: false }] });
+    const moved = setPrinterBranch(map.printers, printerMapDraft(map.printers), "p1", "b2", map.sections);
+    expect([moved.draft.p1.supplier_tables, moved.draft.p1.supplier_takeaway]).toEqual([null, true]);
+    const polled = mergePrinterMapStatus(map, printerMap([row({ id: "p1", supplier: true })], { tables }));
+    expect([polled.printers[0].supplier_tables, polled.printers[0].supplier_takeaway]).toEqual([["t1"], false]);
   });
 });

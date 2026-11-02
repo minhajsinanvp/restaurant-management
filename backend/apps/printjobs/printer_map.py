@@ -39,6 +39,7 @@ from apps.printjobs.services import (
     print_job_timeout_seconds,
     reported_paper_mm,
 )
+from apps.tables.models import Table
 
 BILLS = "bills"
 KOT = "kot"
@@ -124,11 +125,19 @@ class _Shop:
         self.branch_by_code = {b.code: b for b in self.branches}
         default = _default_branch(tenant)
         self.default_branch_id = default.id if default else None
-        self.stations = list(PrintStation.objects.for_tenant(tenant).order_by("sort_order", "name"))
+        self.stations = list(
+            PrintStation.objects.for_tenant(tenant)
+            .prefetch_related("supplier_tables")
+            .order_by("sort_order", "name")
+        )
         self.station_by_id = {s.id: s for s in self.stations}
         self.settings = {
             row.branch_id: row for row in BranchPrintSettings.objects.for_tenant(tenant)
         }
+        # § Supplier printer → Tables: every table (a picked one may be inactive since); a
+        # table with no branch counts as the default branch's.
+        self.tables = list(Table.objects.for_tenant(tenant).order_by("sort_order", "code"))
+        self.table_by_id = {t.id: t for t in self.tables}
         agents = list(PrintAgent.objects.for_tenant(tenant).prefetch_related("stations"))
         self._effective: dict = {}
         now = timezone.now()
@@ -142,6 +151,25 @@ class _Shop:
                 a.agent_id,
             ),
         )
+
+    def table_branch_id(self, table: Table):
+        return table.branch_id or self.default_branch_id
+
+    def supplier_station(self, row: _Row) -> PrintStation | None:
+        """The printer's own supplier station in its branch (§ Supplier printer)."""
+        return next(
+            (s for s in self.effective(row.agent) if s.is_supplier and s.branch_id == row.branch_id),
+            None,
+        )
+
+    def supplier_picks(self, row: _Row) -> tuple[list[str] | None, bool]:
+        """``(supplier_tables, supplier_takeaway)`` for the map: None = all tables."""
+        station = self.supplier_station(row) if SUPPLIER in row.roles else None
+        if station is None or station.supplier_all_tables:
+            return None, True if station is None else station.supplier_takeaway
+        picked = {t.pk for t in station.supplier_tables.all()}
+        ids = [str(t.id) for t in self.tables if t.id in picked]
+        return ids, station.supplier_takeaway
 
     def sections(self, branch_id) -> list[PrintStation]:
         return [s for s in self.stations if s.branch_id == branch_id and _is_section(s)]
@@ -237,7 +265,12 @@ class _Shop:
             if station is not None:
                 out.append(f"section:{station.code}")
         if SUPPLIER in row.roles:
-            out.append("supplier")
+            picked, takeaway = self.supplier_picks(row)
+            if picked is None:
+                out.append("supplier")
+            else:
+                codes = [self.table_by_id[uuid.UUID(t)].code for t in picked]
+                out.append("supplier:" + ",".join(codes + (["takeaway"] if takeaway else [])))
         if row.agent.paper_mm:
             out.append(f"paper:{row.agent.paper_mm}")
         return out
@@ -254,6 +287,7 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
     for row in shop.derive():
         drawer_on, pin = shop.drawer(row.branch_id)
         bills = BILLS in row.roles
+        supplier_tables, supplier_takeaway = shop.supplier_picks(row)
         printers.append(
             {
                 **PrinterMapAgentSerializer(row.agent).data,
@@ -265,6 +299,8 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
                 "drawer_pin": pin,
                 "section_ids": shop.section_order(row.roles),
                 "supplier": SUPPLIER in row.roles,
+                "supplier_tables": supplier_tables,
+                "supplier_takeaway": supplier_takeaway,
                 "supports_routing": supports_routing(row.agent),
                 # § Paper width: superadmin's choice, what the app says it uses, ≥ 0.8.0.
                 "paper_mm": clean_paper_mm(row.agent.paper_mm),
@@ -301,6 +337,16 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
             for s in shop.stations
             if _is_section(s)
         ],
+        # § Supplier printer → Tables: what a supplier printer can pick.
+        "tables": [
+            {
+                "id": str(t.id),
+                "branch_id": str(shop.table_branch_id(t)) if shop.table_branch_id(t) else None,
+                "name": t.display_name,
+            }
+            for t in shop.tables
+            if t.is_active
+        ],
         "printers": printers,
     }
 
@@ -333,6 +379,10 @@ class _Want:
     paper_mm: int | None = None
     # § Supplier printer: a copy of every KOT of its branch (not exclusive).
     supplier: bool = False
+    # § Supplier printer → Tables: absent = unchanged; None = all tables.
+    set_supplier_tables: bool = False
+    supplier_tables: list[Table] | None = None
+    supplier_takeaway: bool | None = None
 
 
 def _clean_timeout(value: Any) -> int:
@@ -440,12 +490,13 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
         paper = item.get("paper_mm")
         if set_paper and paper is not None and clean_paper_mm(paper) is None:
             raise PrintConfigError("Paper must be 58 or 80 mm", field=f("paper_mm"))
-        wants.append(
-            _Want(
-                i, agent, branch_id, ticks["bills"], ticks["kot"], ticks["cash_drawer"], pin,
-                sections, set_paper, paper, ticks[SUPPLIER],
-            )
+        want = _Want(
+            i, agent, branch_id, ticks["bills"], ticks["kot"], ticks["cash_drawer"], pin,
+            sections, set_paper, paper, ticks[SUPPLIER],
         )
+        if want.supplier:
+            _validate_supplier_tables(shop, item, want, f)
+        wants.append(want)
 
     # One printer per tick per branch.
     holders: dict[tuple, list[_Want]] = {}
@@ -471,6 +522,45 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
             field=f"printers[{held[1].index}].{key}",
         )
     return wants
+
+
+def _validate_supplier_tables(shop: _Shop, item: dict, want: _Want, f) -> None:
+    """``supplier_tables`` / ``supplier_takeaway`` of a supplier printer (§ Supplier printer →
+    Tables). Missing = unchanged."""
+    takeaway = item.get("supplier_takeaway")
+    if "supplier_takeaway" in item:
+        if not isinstance(takeaway, bool):
+            raise PrintConfigError(
+                "supplier_takeaway must be true or false.", field=f("supplier_takeaway")
+            )
+        want.supplier_takeaway = takeaway
+    if "supplier_tables" not in item:
+        return
+    raw = item.get("supplier_tables")
+    want.set_supplier_tables = True
+    if raw is None:
+        return
+    if not isinstance(raw, list):
+        raise PrintConfigError(
+            "supplier_tables must be a list or null.", field=f("supplier_tables")
+        )
+    tables: list[Table] = []
+    for value in raw:
+        pk = _uuid_str(value)
+        table = shop.table_by_id.get(uuid.UUID(pk)) if pk else None
+        if table is None or shop.table_branch_id(table) != want.branch_id:
+            branch = shop.branch_by_id.get(want.branch_id)
+            raise PrintConfigError(
+                f"Not a table of {branch.name if branch else 'this branch'}.",
+                field=f("supplier_tables"),
+            )
+        if table not in tables:
+            tables.append(table)
+    if not tables and takeaway is False:
+        raise PrintConfigError(
+            "Pick at least one table or Takeaway & counter.", field=f("supplier_tables")
+        )
+    want.supplier_tables = tables
 
 
 def _free_code(tenant: Tenant, base: str, *, taken: set[str] | None = None) -> str:
@@ -552,6 +642,29 @@ def _supplier_stations(tenant: Tenant, wants: list[_Want]) -> tuple[dict, list[s
         mine[want.agent.pk] = station
         created.append(station.code)
     return mine, created
+
+
+def _apply_supplier_tables(station: PrintStation, want: _Want) -> None:
+    """Save a supplier printer's table picks (§ Supplier printer → Tables)."""
+    fields = []
+    if want.set_supplier_tables:
+        all_tables = want.supplier_tables is None
+        if station.supplier_all_tables != all_tables:
+            station.supplier_all_tables = all_tables
+            fields.append("supplier_all_tables")
+        station.supplier_tables.set(want.supplier_tables or [])
+    if want.supplier_takeaway is not None and station.supplier_takeaway != want.supplier_takeaway:
+        station.supplier_takeaway = want.supplier_takeaway
+        fields.append("supplier_takeaway")
+    if not station.supplier_all_tables and not station.supplier_takeaway and not (
+        station.supplier_tables.exists()
+    ):
+        raise PrintConfigError(
+            "Pick at least one table or Takeaway & counter.",
+            field=f"printers[{want.index}].supplier_tables",
+        )
+    if fields:
+        station.save(update_fields=[*fields, "updated_at"])
 
 
 def _drop_unused_suppliers(tenant: Tenant, keep: list[PrintStation]) -> list[str]:
@@ -641,6 +754,9 @@ def save_printer_map(
                 created.append(kitchen[branch.id].code)
         supplier_for, new_suppliers = _supplier_stations(tenant, wants)
         created += new_suppliers
+        for want in wants:
+            if want.supplier:
+                _apply_supplier_tables(supplier_for[want.agent.pk], want)
 
         # Categories / items pointing at a Bills or Kitchen code (a split combined station,
         # a receipt station, a new on-demand code) go back to "": the map shows them as KOT,

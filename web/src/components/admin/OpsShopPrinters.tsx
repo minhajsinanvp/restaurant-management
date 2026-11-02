@@ -40,6 +40,13 @@ import {
   setPrinterDrawerPin,
   setPrinterPaper,
   setPrinterTick,
+  setSupplierAllTables,
+  setSupplierTable,
+  setSupplierTakeaway,
+  SUPPLIER_TAKEAWAY_LABEL,
+  branchTables,
+  supplierGaps,
+  supplierPickEmpty,
   type PaperMm,
   type PrintAgent,
   type PrintCopies,
@@ -203,6 +210,12 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setSavedNote(null);
   }
 
+  function changeSupplier(next: PrinterMapDraft) {
+    setDraft(next);
+    setSavedNote(null);
+    setSaveError(null);
+  }
+
   function changePaper(row: PrinterMapRow, paper: PaperMm | null) {
     if (!map) return;
     setDraft(setPrinterPaper(map.printers, draft, row.id, paper));
@@ -221,6 +234,11 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     if (!map || saving) return;
     if (timeoutValue == null) {
       setSaveError(`Slip timeout must be a whole number from ${PRINT_TIMEOUT_MIN} to ${PRINT_TIMEOUT_MAX}.`);
+      return;
+    }
+    const emptyPick = map.printers.find((r) => supplierPickEmpty(draftTicks(draft, r)));
+    if (emptyPick) {
+      setSaveError(`${printerDisplayName(emptyPick)}: pick at least one table or ${SUPPLIER_TAKEAWAY_LABEL}.`);
       return;
     }
     setSaving(true);
@@ -363,12 +381,33 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
                       onPin={(pin) => changePin(row, pin)}
                       onPaper={(paper) => changePaper(row, paper)}
                       onBranch={(branchId) => changeBranch(row, branchId)}
+                      onSupplierAll={(all) =>
+                        changeSupplier(setSupplierAllTables(map.printers, draft, row.id, all))
+                      }
+                      onSupplierTable={(tableId, on) =>
+                        changeSupplier(setSupplierTable(map.printers, draft, row.id, tableId, on))
+                      }
+                      onSupplierTakeaway={(on) =>
+                        changeSupplier(setSupplierTakeaway(map.printers, draft, row.id, on))
+                      }
                       onDelete={() => void remove(row)}
                     />
                   ))}
                 </ul>
               </div>
             ))}
+            {map.branches.map((branch) => {
+              const gap = supplierGaps(map, draft, branch.id);
+              if (!gap) return null;
+              const left = [...gap.tables, ...(gap.takeaway ? [SUPPLIER_TAKEAWAY_LABEL] : [])];
+              const shown = left.length > 12 ? [...left.slice(0, 12), `${left.length - 12} more`] : left;
+              return (
+                <p key={branch.id} className="admin-agent-warning" role="note">
+                  <AdminIcon name="warning" /> No supplier slip{multiBranch ? ` in ${branch.name}` : ""} for{" "}
+                  {shown.join(", ")}. Tick them on a supplier printer, or set one to All tables.
+                </p>
+              );
+            })}
           </div>
         )}
         {map ? (
@@ -480,6 +519,9 @@ type CardProps = {
   onPin: (pin: 0 | 1) => void;
   onPaper: (paper: PaperMm | null) => void;
   onBranch: (branchId: string) => void;
+  onSupplierAll: (all: boolean) => void;
+  onSupplierTable: (tableId: string, on: boolean) => void;
+  onSupplierTakeaway: (on: boolean) => void;
   onDelete: () => void;
 };
 
@@ -495,6 +537,9 @@ function PrinterCard({
   onPin,
   onPaper,
   onBranch,
+  onSupplierAll,
+  onSupplierTable,
+  onSupplierTakeaway,
   onDelete,
 }: CardProps) {
   const id = `pm-${row.id}`;
@@ -680,6 +725,51 @@ function PrinterCard({
           <p className="printer-map-tick-note printer-map-moved" aria-hidden="true">
             {moved.join(" · ")}
           </p>
+        ) : null}
+        {ticks.supplier ? (
+          <div className="printer-map-supplier">
+            <div className="printer-map-subfield">
+              <label htmlFor={`${id}-supplier-tables`}>Supplier tables</label>
+              <select
+                id={`${id}-supplier-tables`}
+                value={ticks.supplier_tables === null ? "all" : "pick"}
+                disabled={locked}
+                onChange={(e) => onSupplierAll(e.target.value === "all")}
+              >
+                <option value="all">All tables</option>
+                <option value="pick">Pick tables</option>
+              </select>
+            </div>
+            {ticks.supplier_tables !== null ? (
+              <div className="printer-map-chip-row" role="group" aria-label={`Supplier tables on ${name}`}>
+                {branchTables(map.tables ?? [], ticks.branch_id).map((t) => (
+                  <PrinterTickBox
+                    variant="chip"
+                    key={t.id}
+                    id={`${id}-supplier-${t.id}`}
+                    title={t.name}
+                    checked={(ticks.supplier_tables ?? []).includes(t.id)}
+                    disabled={locked}
+                    onChange={(on) => onSupplierTable(t.id, on)}
+                  />
+                ))}
+                <PrinterTickBox
+                  variant="chip"
+                  id={`${id}-supplier-takeaway`}
+                  title={SUPPLIER_TAKEAWAY_LABEL}
+                  hint="Orders with no table: takeaway, token and Counter bills."
+                  checked={ticks.supplier_takeaway}
+                  disabled={locked}
+                  onChange={onSupplierTakeaway}
+                />
+              </div>
+            ) : null}
+            {supplierPickEmpty(ticks) ? (
+              <p className="printer-map-tick-note" role="alert">
+                Pick at least one table or {SUPPLIER_TAKEAWAY_LABEL}.
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {ticks.bills && ticks.cash_drawer ? (
           <div className="printer-map-subfield">

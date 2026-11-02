@@ -4,10 +4,13 @@ from __future__ import annotations
 from decimal import Decimal
 
 from apps.audit.models import AuditLog
+from apps.core.models import Branch
 from apps.orders.services import add_order_line, create_order, send_to_kitchen, void_order_line
+from apps.orders.table_moves import move_order_table
 from apps.printjobs.models import PrintJob, PrintStation
 from apps.printjobs.services import agent_prints_labels, enqueue_kot_move_jobs
 from apps.printjobs.tests.test_printer_map import MapFixture
+from apps.tables.services import create_table
 
 
 class SupplierPrinterTests(MapFixture):
@@ -198,3 +201,102 @@ class SupplierPrinterTests(MapFixture):
         res = self.put_map({"printers": [self.tick(self.pass_pc, supplier="yes")]}, expect=400)
         self.assertIn("printers[0].supplier", res.data["error"]["details"])
         self.assertFalse(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).exists())
+
+
+class SupplierTablesTests(MapFixture):
+    """§ Supplier printer → Tables: all tables, or picked tables + Takeaway & counter."""
+
+    def setUp(self):
+        super().setUp()
+        self.pass_pc = self.make_agent("plain-pc", age=3)  # on the map, never a supplier
+        self.pass1 = self.make_agent("pass-1", age=1)
+        self.pass2 = self.make_agent("pass-2", age=2)
+        self.t1 = create_table(tenant=self.tenant, code="P1", branch=self.branch, sort_order=1)
+        self.t2 = create_table(tenant=self.tenant, code="P2", branch=self.branch, sort_order=2)
+
+    def picks(self, p1=None, p2=None, **extra):
+        rows = []
+        for agent, pick in ((self.pass1, p1), (self.pass2, p2)):
+            row = self.tick(agent, supplier=True)
+            if pick is not None:
+                row.update(pick)
+            rows.append(row)
+        return {"printers": rows, **extra}
+
+    def supplier_slips(self, table=None):
+        order = create_order(tenant=self.tenant, table=table, table_label="" if table else "Takeaway")
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        return sorted(
+            j.station.agents.get().agent_id
+            for j in PrintJob.objects.for_tenant(self.tenant).filter(order=order).select_related("station")
+            if j.station and j.station.is_supplier
+        )
+
+    def test_picked_tables_and_takeaway(self):
+        data = self.put_map(self.picks(
+            {"supplier_tables": [str(self.t1.id)], "supplier_takeaway": False},
+            {"supplier_tables": [str(self.t2.id)], "supplier_takeaway": True},
+        )).data["data"]
+        tables = {t["name"]: t["branch_id"] for t in data["tables"]}
+        self.assertEqual((tables["P1"], tables["P2"]), (str(self.branch.id), str(self.branch.id)))
+        r1, r2 = self.row(data, self.pass1), self.row(data, self.pass2)
+        self.assertEqual((r1["supplier_tables"], r1["supplier_takeaway"]), ([str(self.t1.id)], False))
+        self.assertEqual((r2["supplier_tables"], r2["supplier_takeaway"]), ([str(self.t2.id)], True))
+        self.assertEqual(self.supplier_slips(self.t1), ["pass-1"])
+        self.assertEqual(self.supplier_slips(self.t2), ["pass-2"])
+        self.assertEqual(self.supplier_slips(None), ["pass-2"])  # takeaway / token / Counter
+        audit = AuditLog.objects.filter(tenant=self.tenant, action="print.map.update").latest("created_at")
+        self.assertEqual(audit.payload["after"]["pass-1"], ["supplier:P1"])
+        self.assertEqual(audit.payload["after"]["pass-2"], ["supplier:P2,takeaway"])
+
+    def test_missing_keeps_picks_and_null_means_all(self):
+        self.put_map(self.picks({"supplier_tables": [str(self.t1.id)], "supplier_takeaway": False}))
+        data = self.put_map(self.picks()).data["data"]  # no keys: unchanged
+        self.assertEqual(self.row(data, self.pass1)["supplier_tables"], [str(self.t1.id)])
+        self.assertFalse(self.row(data, self.pass1)["supplier_takeaway"])
+        # A new supplier printer starts on all tables + takeaway.
+        self.assertEqual(
+            (self.row(data, self.pass2)["supplier_tables"], self.row(data, self.pass2)["supplier_takeaway"]),
+            (None, True),
+        )
+        self.assertEqual(self.supplier_slips(self.t2), ["pass-2"])
+        data = self.put_map(self.picks({"supplier_tables": None})).data["data"]
+        self.assertIsNone(self.row(data, self.pass1)["supplier_tables"])
+        self.assertEqual(self.supplier_slips(self.t2), ["pass-1", "pass-2"])
+        # Not a supplier: neutral values.
+        plain = self.row(data, self.pass_pc)
+        self.assertEqual((plain["supplier"], plain["supplier_tables"], plain["supplier_takeaway"]), (False, None, True))
+
+    def test_move_reaches_old_and_new_side(self):
+        self.put_map(self.picks(
+            {"supplier_tables": [str(self.t1.id)], "supplier_takeaway": False},
+            {"supplier_tables": [str(self.t2.id)], "supplier_takeaway": False},
+        ))
+        order = create_order(tenant=self.tenant, table=self.t1)
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        move_order_table(tenant=self.tenant, order=order, table=self.t2)
+        moves = PrintJob.objects.for_tenant(self.tenant).filter(kind=PrintJob.Kind.KOT_MOVE).select_related("station")
+        self.assertEqual(
+            sorted(j.station.agents.get().agent_id for j in moves if j.station.is_supplier),
+            ["pass-1", "pass-2"],
+        )
+
+    def test_table_validation(self):
+        other = Branch.objects.create(tenant=self.tenant, code="beach", name="Beach")
+        far = create_table(tenant=self.tenant, code="B1", branch=other)
+        for pick, field in (
+            ({"supplier_tables": [str(far.id)]}, "printers[0].supplier_tables"),
+            ({"supplier_tables": "P1"}, "printers[0].supplier_tables"),
+            ({"supplier_tables": [], "supplier_takeaway": False}, "printers[0].supplier_tables"),
+            ({"supplier_takeaway": "no"}, "printers[0].supplier_takeaway"),
+        ):
+            res = self.put_map(self.picks(pick), expect=400)
+            self.assertIn(field, res.data["error"]["details"], pick)
+        self.assertFalse(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).exists())
+        # Takeaway only is fine.
+        data = self.put_map(self.picks({"supplier_tables": [], "supplier_takeaway": True})).data["data"]
+        self.assertEqual(self.row(data, self.pass1)["supplier_tables"], [])
+        self.assertEqual(self.supplier_slips(self.t1), ["pass-2"])
+        self.assertEqual(self.supplier_slips(None), ["pass-1", "pass-2"])
