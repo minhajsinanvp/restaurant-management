@@ -138,6 +138,7 @@ never gets `copies` (one slip).
   `kot_type` auto is per station (`addon` only when that station already got a non-cancel
   KOT, or holds earlier fired lines of this order). With no stations it is per order, as before.
 - Extra keys: `station_code`, `station_name` (`""` when the shop has no stations).
+- Supplier printer copy (§ Supplier printer): every line of the send on one slip, `supplier: true`.
 - Not yet: reduced quantity on a fired line (partial void) does not print a cancel KOT.
 
 ### KOT_MOVE payload (table-moves.md)
@@ -211,6 +212,7 @@ PrintStation {
   name: string                # "Kitchen", "Bar", "Desserts", "Counter"
   is_default_kitchen: bool    # KOT lines with no station land here (one per branch)
   is_receipt: bool            # bills, credit notes, Z reports, drawer kicks (one per branch)
+  is_supplier: bool           # copy of every KOT of the branch (§ Supplier printer); several per branch
   sort_order: int
   agent_ids: UUID[]           # agents assigned to it
 }
@@ -377,10 +379,52 @@ read-only (printer list + live dot + what each prints) plus failed-slip retry.
 | **Bills** | branch receipt station (`is_receipt`) | bill, credit note, Z report |
 | **Cash drawer** (only with Bills) | same receipt station | drawer kick (`BranchPrintSettings.cash_drawer_enabled` + `drawer_pin`) |
 | **KOT** | branch default kitchen (`is_default_kitchen`) | KOT / KOT_MOVE lines not in a KOT section |
-| **KOT: <section>** | a station that is neither receipt nor default kitchen | KOT / KOT_MOVE lines of its categories |
+| **KOT: <section>** | a station that is neither receipt, default kitchen nor supplier | KOT / KOT_MOVE lines of its categories |
+| **Supplier** (2026-11-02) | its own supplier station (`is_supplier`) | a copy of every KOT / KOT_MOVE of the branch, all items on one slip (§ Supplier printer) |
 
 Each tick goes to **one printer per branch** (Bills, KOT and each section are exclusive; the UI
-moves a tick when it is set on another printer). Nothing ticked = the printer prints nothing.
+moves a tick when it is set on another printer). **Supplier** is the exception: any number of
+printers of a branch may have it. Nothing ticked = the printer prints nothing.
+
+### Supplier printer (2026-11-02)
+
+Many restaurants have a supplier (pass) counter that sets each tray from every counter's items.
+Its printer gets a copy of **every** KOT of its branch, on top of the kitchen / section slips.
+
+```
+PrintStation.is_supplier: bool = false   # one station per supplier printer; several per branch
+```
+
+- **Tick:** `supplier` on the printer card (GET row `supplier: bool`; PUT row `supplier?: bool`,
+  missing = false). Not exclusive. Saving gives each supplier printer its own station in its
+  branch (`Supplier`, `Supplier 2` … per branch; codes `supplier`, `supplier-2` … free in every
+  branch) and keeps it while the printer keeps the tick in that branch. Unticking it, moving the
+  printer to another branch or leaving it off the PUT deletes that station and **cancels its
+  pending slips**. A supplier station is never a KOT section (`kot-sections` 404, never in
+  `sections`), never a target of menu `print_station` codes (categories / items with its code
+  are cleared on save, like Bills / Kitchen codes) and never part of a catch-all printer's map.
+- **What prints** (same enqueue call, after the station slips):
+  - KOT new / add-on / cancel → one `kot` job per supplier station of the order's branch that
+    has a printer (`station_has_printer`), with **all** lines of the send in send order, also
+    lines whose own station prints nothing (a kitchen on the KDS still shows on the tray slip).
+  - KOT_MOVE → one `kot_move` job per such supplier station with every moved line still to
+    deliver.
+- **Payload** = the KOT / KOT_MOVE payload + `supplier: true`; `station_code` = the supplier
+  station's code; `station_name` (every agent prints it big at the top):
+  - `"Supplier"`: the order's first slip (`new`), cancel slips (`*** CANCEL KOT ***` banner) and
+    move slips;
+  - `"Supplier - new items"`: add-on (`kot_type: "addon"`, `** ADD-ON **` banner), only the items
+    of this send.
+- `kot_seq` counts per (order, supplier station). `kot_type` auto: `addon` when the order has
+  other fired lines or this supplier station already got a non-cancel KOT for it, else `new`.
+- Plain KOT layout (no group headings), so **no print app update**. Copies follow
+  `print_copies.kot`.
+- POS KOT strip and Admin slips name it by its station: `KOT 1 · Supplier`, `ADD-ON KOT 2 ·
+  Supplier 2`. Agent "prints" labels (heartbeat, Admin → Printer): `Supplier`.
+- `print_kot_on_send` = any printer has KOT, a section **or Supplier**. Audit tick `"supplier"`.
+- Next (not built yet): pick tables / Takeaway per supplier printer; shop choices "full order
+  again" for add-ons and "full order, item crossed" for cancels; single menu items in KOT
+  sections.
 
 ### Model additions
 
@@ -477,6 +521,7 @@ PrinterMapRow {
                            # several), else branch_code match, else default branch
   mode: "set" | "default" | "nothing"   # set = has stations; default = catch-all (never set up); nothing = prints_nothing
   bills: bool, kot: bool, cash_drawer: bool, drawer_pin: 0 | 1, section_ids: UUID[]
+  supplier: bool           # § Supplier printer (2026-11-02): has its own supplier station
   supports_routing: bool   # agent_version ≥ 0.4.0 (or it polled with its agent_id); older apps
                            # print everything regardless of ticks
   paper_mm: 58 | 80 | null          # § Paper width (2026-10-24): superadmin's; null = app config
@@ -501,7 +546,7 @@ PrinterMapRow {
 
 ```
 {
-  printers: [{ id, branch_id?, bills, kot, cash_drawer, drawer_pin?, section_ids?,
+  printers: [{ id, branch_id?, bills, kot, cash_drawer, drawer_pin?, section_ids?, supplier?,
               paper_mm?: 58 | 80 | null }],   # § Paper width: missing = unchanged
   print_job_timeout_seconds?: int        # clamped 5–600
   receipt_paper_mm?: 58 | 80             # § Paper width: missing = unchanged
@@ -535,14 +580,16 @@ Applied in one transaction, per branch of the shop:
    kitchen station (and of no section in any branch) is cleared to `""` too: the map shows such a
    category as plain KOT, so that is where it prints after the save (e.g. a category pointed at a
    receipt-only `counter` station). Audit payload `cleared_codes`.
-3. **Assign:** each listed printer's stations = its ticks; `prints_nothing = not ticks`.
+3. **Assign:** each listed printer's stations = its ticks; `prints_nothing = not ticks`. A
+   Supplier tick keeps (or creates) the printer's own supplier station in its branch; supplier
+   stations no printer keeps are deleted and their pending slips cancelled (§ Supplier printer).
 4. **Branch settings** (row created if missing): `routing_managed = true`;
    `cash_drawer_enabled` = the branch's Bills printer has `cash_drawer`; `drawer_pin` from that
    printer when sent.
 5. **Shop switches:** `print_bill_on_close` = any printer has Bills; `print_kot_on_send` = any
-   printer has KOT or a section (keeps the POS print pill / KOT strip right).
+   printer has KOT, a section or Supplier (keeps the POS print pill / KOT strip right).
 6. Audited `print.map.update` `{ before, after }` (per printer `agent_id → ["bills", "kot",
-   "cash_drawer", "section:<code>", "paper:<mm>"]`; paper only when set) on the shop, actor =
+   "cash_drawer", "section:<code>", "supplier", "paper:<mm>"]`; paper only when set) on the shop, actor =
    the superadmin; also
    `print_bill_on_close`, `print_kot_on_send`, `print_job_timeout_seconds` and, when they happened,
    `split` / `created` (station codes) and `cleared_codes`.
@@ -595,7 +642,7 @@ nothing else → 400 "No fields to update").
   OS (Mac / Windows), version. **Prints** ticks are chips (still checkboxes for keyboards and
   screen readers; the hint is the chip's description and tooltip): Bills (also credit notes and
   Z report) · Cash drawer (needs Bills; kick pin under the chips) · KOT · one chip per KOT section
-  of its branch. "Moved from Counter printer" (the other printer's name) under the chips when a
+  of its branch · Supplier (every KOT, 2026-11-02; never moves off another printer). "Moved from Counter printer" (the other printer's name) under the chips when a
   tick moves. Branch picker only when the shop has more than one branch. `mode: "default"` cards
   say "Not set up yet: …". Apps below 0.4.0: ticks disabled + update warning. Delete on offline
   cards. One **Save** for the whole map. Below: KOT sections, slip timeout, Copies per print, **Bill

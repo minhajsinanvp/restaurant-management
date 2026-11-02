@@ -63,6 +63,7 @@ const row = (over: Partial<PrinterMapRow>): PrinterMapRow => ({
   cash_drawer: false,
   drawer_pin: 0,
   section_ids: [],
+  supplier: false,
   supports_routing: true,
   // agent_version 0.7.0 above: no superadmin paper yet (§ Paper width needs 0.8.0).
   paper_mm: null,
@@ -116,6 +117,12 @@ describe("agentPrintsLabels", () => {
     expect(agentPrintsLabels(agent({ routing: "none" }))).toEqual([]);
     expect(agentPrintsLabels(agent({ prints_nothing: true, stations: [receipt] }))).toEqual([]);
     expect(agentPrintsText(agent({ routing: "none" }))).toBe("Nothing");
+  });
+
+  it("names the supplier printer last", () => {
+    const supplier = { id: "s", code: "supplier", name: "Supplier", branch_id: "main", is_receipt: false, is_default_kitchen: false, is_supplier: true };
+    expect(agentPrintsLabels(agent({ stations: [supplier] }))).toEqual(["Supplier"]);
+    expect(agentPrintsText(agent({ stations: [supplier, kitchen] }))).toBe("KOT, Supplier");
   });
 
   it("says everything for a printer never set up", () => {
@@ -231,8 +238,8 @@ describe("printerMapDirty / printerMapPutBody", () => {
     const map = printerMap([counter, kitchen]);
     expect(printerMapPutBody(map, printerMapDraft(map.printers), 20)).toEqual({
       printers: [
-        { id: "p1", branch_id: "main", bills: true, kot: false, cash_drawer: true, drawer_pin: 1, section_ids: [], paper_mm: null },
-        { id: "p2", branch_id: "main", bills: false, kot: true, cash_drawer: false, drawer_pin: 0, section_ids: [], paper_mm: null },
+        { id: "p1", branch_id: "main", bills: true, kot: false, cash_drawer: true, drawer_pin: 1, section_ids: [], supplier: false, paper_mm: null },
+        { id: "p2", branch_id: "main", bills: false, kot: true, cash_drawer: false, drawer_pin: 0, section_ids: [], supplier: false, paper_mm: null },
       ],
       print_job_timeout_seconds: 20,
     });
@@ -253,6 +260,7 @@ describe("printerMapDirty / printerMapPutBody", () => {
         cash_drawer: false,
         drawer_pin: 0 as const,
         section_ids: [],
+        supplier: false,
         paper_mm: null,
       },
     };
@@ -340,5 +348,55 @@ describe("paper width (§ Paper width)", () => {
   it("ignores junk from the server", () => {
     const junk = row({ id: "p1", paper_mm: 72 as unknown as 58 });
     expect(printerMapDraft([junk]).p1.paper_mm).toBeNull();
+  });
+});
+
+describe("Supplier tick (§ Supplier printer)", () => {
+  const counter = row({ id: "p1", agent_id: "counter-pc", bills: true, kot: true });
+  const pass1 = row({ id: "p2", agent_id: "pass-pc" });
+  const pass2 = row({ id: "p3", agent_id: "pass-2" });
+
+  it("stays on every printer that ticks it: nothing moves", () => {
+    const map = printerMap([counter, pass1, pass2]);
+    let draft = printerMapDraft(map.printers);
+    const first = setPrinterTick(map.printers, draft, "p2", "supplier", true);
+    draft = first.draft;
+    const second = setPrinterTick(map.printers, draft, "p3", "supplier", true);
+    expect(first.movedFrom).toEqual([]);
+    expect(second.movedFrom).toEqual([]);
+    expect(isTicked(second.draft.p2, "supplier")).toBe(true);
+    expect(isTicked(second.draft.p3, "supplier")).toBe(true);
+    // Ticking KOT on a supplier printer still takes KOT off the counter.
+    const kot = setPrinterTick(map.printers, second.draft, "p2", "kot", true);
+    expect(kot.draft.p1.kot).toBe(false);
+    expect(kot.draft.p2.supplier).toBe(true);
+  });
+
+  it("is dirty when changed and sent in the PUT body", () => {
+    const map = printerMap([counter, pass1]);
+    const draft = setPrinterTick(map.printers, printerMapDraft(map.printers), "p2", "supplier", true).draft;
+    expect(printerMapDirty(map, draft)).toBe(true);
+    const body = printerMapPutBody(map, draft);
+    expect(body.printers.map((p) => [p.id, p.supplier])).toEqual([
+      ["p1", false],
+      ["p2", true],
+    ]);
+  });
+
+  it("moves with the printer to another branch and survives a status poll", () => {
+    const map = printerMap([row({ id: "p2", supplier: true })], {
+      branches: [MAIN, { id: "b2", name: "Beach", is_default: false }],
+    });
+    const moved = setPrinterBranch(map.printers, printerMapDraft(map.printers), "p2", "b2", map.sections);
+    expect(moved.draft.p2.supplier).toBe(true);
+    const polled = mergePrinterMapStatus(map, printerMap([row({ id: "p2", supplier: false })]));
+    expect(polled.printers[0].supplier).toBe(true);
+  });
+
+  it("an older server with no supplier field reads as off", () => {
+    const old = { ...row({ id: "p9" }) } as Partial<PrinterMapRow>;
+    delete old.supplier;
+    const draft = printerMapDraft([old as PrinterMapRow]);
+    expect(draft.p9.supplier).toBe(false);
   });
 });

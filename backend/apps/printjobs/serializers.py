@@ -93,7 +93,7 @@ class _StationRefSerializer(serializers.ModelSerializer):
     class Meta:
         model = PrintStation
         # Role flags let Admin → Printer say "Prints: Bills, KOT, KOT: Bar" (§ Printer map).
-        fields = ("id", "code", "name", "branch_id", "is_receipt", "is_default_kitchen")
+        fields = ("id", "code", "name", "branch_id", "is_receipt", "is_default_kitchen", "is_supplier")
         read_only_fields = fields
 
 
@@ -176,6 +176,7 @@ class PrintStationSerializer(serializers.ModelSerializer):
             "name",
             "is_default_kitchen",
             "is_receipt",
+            "is_supplier",
             "sort_order",
             "agent_ids",
             "created_at",

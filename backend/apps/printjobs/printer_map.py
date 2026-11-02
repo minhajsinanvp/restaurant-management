@@ -5,6 +5,8 @@ Stations stay internal plumbing. Per branch:
 * **Bills** (+ cash drawer) = the branch receipt station (``is_receipt``)
 * **KOT** = the branch default kitchen (``is_default_kitchen``)
 * **KOT: <section>** = any other station (a *KOT section*; categories point at its code)
+* **Supplier** = the printer's own supplier station (``is_supplier``): a copy of every KOT of
+  the branch. Not exclusive: several printers of a branch may have it (§ Supplier printer).
 
 ``printer_map`` reads today's routing as ticks, ``save_printer_map`` writes a whole map back
 (one printer per tick per branch) and switches the shop to *managed routing*: jobs nobody is
@@ -17,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -24,7 +27,7 @@ from apps.audit.services import record_audit
 from apps.catalog.selectors import list_categories
 from apps.catalog.services import clear_print_station_codes, set_print_station_categories
 from apps.core.models import Branch, Tenant
-from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintStation
+from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
 from apps.printjobs.serializers import PrinterMapAgentSerializer
 from apps.printjobs.services import (
     DEFAULT_PAPER_MM,
@@ -39,6 +42,7 @@ from apps.printjobs.services import (
 
 BILLS = "bills"
 KOT = "kot"
+SUPPLIER = "supplier"
 # Agents below this ignore station routing (they poll without an agent_id).
 MIN_ROUTING_VERSION = (0, 4, 0)
 # Agents below this ignore the superadmin paper (print-jobs.md § Paper width).
@@ -49,11 +53,14 @@ CODE_MAX = 32
 
 
 def _is_section(station: PrintStation) -> bool:
-    return not station.is_receipt and not station.is_default_kitchen
+    return not station.is_receipt and not station.is_default_kitchen and not station.is_supplier
 
 
 def _station_roles(station: PrintStation) -> list[str]:
-    """Map roles a station stands for: bills / kot (both for a combined station) / its id."""
+    """Map roles a station stands for: bills / kot (both for a combined station) / supplier /
+    its id."""
+    if station.is_supplier:
+        return [SUPPLIER]
     roles = []
     if station.is_receipt:
         roles.append(BILLS)
@@ -193,7 +200,11 @@ class _Shop:
                 if station.branch_id != row.branch_id:
                     continue
                 for role in _station_roles(station):
-                    if (row.branch_id, role) not in taken:
+                    if role == SUPPLIER:
+                        # Not exclusive: every supplier printer keeps its own station.
+                        if role not in row.roles:
+                            row.roles.append(role)
+                    elif (row.branch_id, role) not in taken:
                         taken.add((row.branch_id, role))
                         row.roles.append(role)
         for row in rows:
@@ -207,11 +218,13 @@ class _Shop:
 
     def section_order(self, roles: list[str]) -> list[str]:
         order = {str(s.id): i for i, s in enumerate(self.stations)}
-        return sorted((r for r in roles if r not in (BILLS, KOT)), key=lambda r: order.get(r, 0))
+        return sorted(
+            (r for r in roles if r not in (BILLS, KOT, SUPPLIER)), key=lambda r: order.get(r, 0)
+        )
 
     def ticks(self, row: _Row) -> list[str]:
-        """Audit form: ["bills", "cash_drawer", "kot", "section:<code>", "paper:<mm>"]
-        (paper only when superadmin set it)."""
+        """Audit form: ["bills", "cash_drawer", "kot", "section:<code>", "supplier",
+        "paper:<mm>"] (paper only when superadmin set it)."""
         out = []
         if BILLS in row.roles:
             out.append("bills")
@@ -223,6 +236,8 @@ class _Shop:
             station = self.station_by_id.get(uuid.UUID(sid))
             if station is not None:
                 out.append(f"section:{station.code}")
+        if SUPPLIER in row.roles:
+            out.append("supplier")
         if row.agent.paper_mm:
             out.append(f"paper:{row.agent.paper_mm}")
         return out
@@ -249,6 +264,7 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
                 "cash_drawer": bills and drawer_on,
                 "drawer_pin": pin,
                 "section_ids": shop.section_order(row.roles),
+                "supplier": SUPPLIER in row.roles,
                 "supports_routing": supports_routing(row.agent),
                 # § Paper width: superadmin's choice, what the app says it uses, ≥ 0.8.0.
                 "paper_mm": clean_paper_mm(row.agent.paper_mm),
@@ -315,6 +331,8 @@ class _Want:
     # § Paper width: absent from the row = unchanged; else 58 | 80 | None (the app's config).
     set_paper: bool = False
     paper_mm: int | None = None
+    # § Supplier printer: a copy of every KOT of its branch (not exclusive).
+    supplier: bool = False
 
 
 def _clean_timeout(value: Any) -> int:
@@ -391,7 +409,7 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
                 raise PrintConfigError("Branch not found.", field=f("branch_id"))
             branch_id = branch.id
         ticks: dict[str, bool] = {}
-        for key in ("bills", "kot", "cash_drawer"):
+        for key in ("bills", "kot", "cash_drawer", SUPPLIER):
             value = item.get(key, False)
             if not isinstance(value, bool):
                 raise PrintConfigError(f"{key} must be true or false.", field=f(key))
@@ -425,7 +443,7 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
         wants.append(
             _Want(
                 i, agent, branch_id, ticks["bills"], ticks["kot"], ticks["cash_drawer"], pin,
-                sections, set_paper, paper,
+                sections, set_paper, paper, ticks[SUPPLIER],
             )
         )
 
@@ -490,6 +508,69 @@ def _split_combined(tenant: Tenant) -> list[str]:
         kitchen.agents.set(list(station.agents.all()))
         split.append(station.code)
     return split
+
+
+def _supplier_name(taken: set[str]) -> str:
+    """Station name: Supplier, else Supplier 2, Supplier 3 … per branch (the POS KOT strip
+    shows it)."""
+    name, n = "Supplier", 2
+    while name in taken:
+        name = f"Supplier {n}"
+        n += 1
+    return name
+
+
+def _supplier_stations(tenant: Tenant, wants: list[_Want]) -> tuple[dict, list[str]]:
+    """Step 2b (§ Supplier printer): each printer with Supplier keeps its own supplier station
+    in its branch, else gets a new one. Returns ``{agent pk: station}`` and the new codes."""
+    existing = list(
+        PrintStation.objects.for_tenant(tenant)
+        .filter(is_supplier=True)
+        .prefetch_related("agents")
+        .order_by("sort_order", "name", "created_at")
+    )
+    mine: dict = {}
+    for want in wants:
+        if not want.supplier:
+            continue
+        kept = {s.pk for s in mine.values()}
+        for station in existing:
+            if station.pk in kept or station.branch_id != want.branch_id:
+                continue
+            if any(a.pk == want.agent.pk for a in station.agents.all()):
+                mine[want.agent.pk] = station
+                break
+    created = []
+    for want in wants:
+        if not want.supplier or want.agent.pk in mine:
+            continue
+        names = {s.name for s in mine.values() if s.branch_id == want.branch_id}
+        station = PrintStation.objects.create(
+            tenant=tenant, branch_id=want.branch_id, code=_free_code(tenant, "supplier"),
+            name=_supplier_name(names), is_supplier=True,
+        )
+        mine[want.agent.pk] = station
+        created.append(station.code)
+    return mine, created
+
+
+def _drop_unused_suppliers(tenant: Tenant, keep: list[PrintStation]) -> list[str]:
+    """Supplier stations no printer keeps: their waiting slips are cancelled (nobody would
+    print them) and the stations deleted. Returns their codes."""
+    gone = PrintStation.objects.for_tenant(tenant).filter(is_supplier=True).exclude(
+        pk__in=[s.pk for s in keep]
+    )
+    codes = sorted(gone.values_list("code", flat=True))
+    if codes:
+        PrintJob.objects.for_tenant(tenant).filter(
+            station__in=gone, status=PrintJob.Status.PENDING
+        ).update(
+            status=PrintJob.Status.CANCELLED,
+            error_message="Supplier printer removed.",
+            updated_at=timezone.now(),
+        )
+        gone.delete()
+    return codes
 
 
 def _role_station(tenant: Tenant, branch_id, flag: str) -> PrintStation | None:
@@ -558,6 +639,8 @@ def save_printer_map(
                     name="Kitchen", is_default_kitchen=True,
                 )
                 created.append(kitchen[branch.id].code)
+        supplier_for, new_suppliers = _supplier_stations(tenant, wants)
+        created += new_suppliers
 
         # Categories / items pointing at a Bills or Kitchen code (a split combined station,
         # a receipt station, a new on-demand code) go back to "": the map shows them as KOT,
@@ -579,6 +662,8 @@ def save_printer_map(
                 if want.kot:
                     targets.append(kitchen[want.branch_id])
                 targets += want.sections
+                if want.supplier:
+                    targets.append(supplier_for[agent.pk])
             agent.stations.set(targets)
             changed = []
             nothing = not targets
@@ -592,6 +677,7 @@ def save_printer_map(
                 changed.append("paper_mm")
             if changed:
                 agent.save(update_fields=[*changed, "updated_at"])
+        removed = _drop_unused_suppliers(tenant, list(supplier_for.values()))
 
         # Step 4: branch settings (row created if missing).
         for branch in shop.branches:
@@ -607,7 +693,7 @@ def save_printer_map(
 
         # Step 5: shop switches follow the ticks (POS print pill / KOT strip stay right).
         tenant.print_bill_on_close = any(w.bills for w in wants)
-        tenant.print_kot_on_send = any(w.kot or w.sections for w in wants)
+        tenant.print_kot_on_send = any(w.kot or w.sections or w.supplier for w in wants)
         fields = ["print_bill_on_close", "print_kot_on_send"]
         if timeout is not None:
             tenant.print_job_timeout_seconds = timeout
@@ -633,6 +719,8 @@ def save_printer_map(
             payload["split"] = split
         if created:
             payload["created"] = created
+        if removed:
+            payload["removed"] = removed
         if cleared["categories"] or cleared["items"]:
             payload["cleared_codes"] = cleared_codes
         record_audit(
@@ -654,7 +742,7 @@ def get_section(tenant: Tenant, section_id) -> PrintStation | None:
     """A KOT section of the shop (neither receipt nor default kitchen), else None (404)."""
     return (
         PrintStation.objects.for_tenant(tenant)
-        .filter(pk=section_id, is_receipt=False, is_default_kitchen=False)
+        .filter(pk=section_id, is_receipt=False, is_default_kitchen=False, is_supplier=False)
         .first()
     )
 
@@ -683,7 +771,8 @@ def _clean_section_name(tenant: Tenant, raw: Any, branch_id, *, exclude_pk=None)
             f"Section name must be 1–{SECTION_NAME_MAX} characters.", field="name"
         )
     clash = PrintStation.objects.for_tenant(tenant).filter(
-        branch_id=branch_id, is_receipt=False, is_default_kitchen=False, name__iexact=name
+        branch_id=branch_id, is_receipt=False, is_default_kitchen=False, is_supplier=False,
+        name__iexact=name,
     )
     if exclude_pk is not None:
         clash = clash.exclude(pk=exclude_pk)
@@ -716,13 +805,14 @@ def _set_categories(tenant: Tenant, code: str, ids: list[str]) -> None:
 
 
 def _section_code(tenant: Tenant, branch_id, name: str) -> str:
-    """Slug of the name, unique in the branch and never the code of a Bills / Kitchen station
-    in any branch (codes are shared by every branch's menu routing)."""
+    """Slug of the name, unique in the branch and never the code of a Bills / Kitchen /
+    Supplier station in any branch (codes are shared by every branch's menu routing)."""
     stations = PrintStation.objects.for_tenant(tenant)
     taken = set(stations.filter(branch_id=branch_id).values_list("code", flat=True))
     taken |= set(
-        stations.filter(is_receipt=True).values_list("code", flat=True)
-    ) | set(stations.filter(is_default_kitchen=True).values_list("code", flat=True))
+        stations.filter(Q(is_receipt=True) | Q(is_default_kitchen=True) | Q(is_supplier=True))
+        .values_list("code", flat=True)
+    )
     return _free_code(tenant, slugify(name)[:CODE_MAX] or "section", taken=taken)
 
 
@@ -831,7 +921,7 @@ def delete_kot_section(
                 agent.prints_nothing = True
                 agent.save(update_fields=["prints_nothing", "updated_at"])
     still_used = PrintStation.objects.for_tenant(tenant).filter(
-        code=code, is_receipt=False, is_default_kitchen=False
+        code=code, is_receipt=False, is_default_kitchen=False, is_supplier=False
     ).exists()
     if not still_used:
         clear_print_station_codes(tenant=tenant, codes=[code])

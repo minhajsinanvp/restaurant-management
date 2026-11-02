@@ -372,7 +372,8 @@ class PrinterMapPutTests(MapFixture):
         self.assertEqual(
             rows["counter-pc"]["stations"],
             [{"id": str(self.counter.id), "code": "counter", "name": "Counter",
-              "branch_id": str(self.branch.id), "is_receipt": True, "is_default_kitchen": False}],
+              "branch_id": str(self.branch.id), "is_receipt": True, "is_default_kitchen": False,
+          "is_supplier": False}],
         )
         self.tenant.refresh_from_db()
         self.assertTrue(self.tenant.print_bill_on_close)

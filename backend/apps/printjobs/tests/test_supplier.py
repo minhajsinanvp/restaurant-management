@@ -1,0 +1,200 @@
+"""Supplier (pass) printer: a copy of every KOT of the branch (print-jobs.md § Supplier printer)."""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from apps.audit.models import AuditLog
+from apps.orders.services import add_order_line, create_order, send_to_kitchen, void_order_line
+from apps.printjobs.models import PrintJob, PrintStation
+from apps.printjobs.services import agent_prints_labels, enqueue_kot_move_jobs
+from apps.printjobs.tests.test_printer_map import MapFixture
+
+
+class SupplierPrinterTests(MapFixture):
+    def setUp(self):
+        super().setUp()
+        self.kitchen_pc = self.make_agent("kitchen-pc", age=1)
+        self.bar_pc = self.make_agent("bar-pc", age=2)
+        self.pass_pc = self.make_agent("pass-pc", age=3)
+        res = self.ops.post(
+            f"{self.base}/kot-sections/",
+            {"name": "Bar", "category_ids": [str(self.drinks.id)]},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        self.bar = PrintStation.objects.get(tenant=self.tenant, code="bar")
+
+    def full_map(self, **extra):
+        return {
+            "printers": [
+                self.tick(self.kitchen_pc, bills=True, kot=True),
+                self.tick(self.bar_pc, sections=[self.bar]),
+                self.tick(self.pass_pc, supplier=True),
+                *extra.get("more", []),
+            ]
+        }
+
+    def kots(self, order):
+        return list(
+            PrintJob.objects.for_tenant(self.tenant)
+            .filter(order=order, kind=PrintJob.Kind.KOT)
+            .select_related("station")
+            .order_by("created_at", "id")
+        )
+
+    def supplier_jobs(self, order):
+        return [j for j in self.kots(order) if j.station and j.station.is_supplier]
+
+    @staticmethod
+    def names(job):
+        return [ln["name"] for ln in job.payload["lines"]]
+
+    def test_tick_round_trip_station_and_audit(self):
+        data = self.put_map(self.full_map()).data["data"]
+        self.assertTrue(self.row(data, self.pass_pc)["supplier"])
+        self.assertFalse(self.row(data, self.kitchen_pc)["supplier"])
+        self.assertEqual(self.row(data, self.pass_pc)["mode"], "set")
+        self.assertEqual(self.row(data, self.pass_pc)["section_ids"], [])
+        station = PrintStation.objects.get(tenant=self.tenant, is_supplier=True)
+        self.assertEqual((station.code, station.name), ("supplier", "Supplier"))
+        self.assertEqual(list(self.pass_pc.stations.all()), [station])
+        # Not a KOT section.
+        self.assertEqual([s["code"] for s in data["sections"]], ["bar"])
+        res = self.ops.patch(f"{self.base}/kot-sections/{station.id}/", {"name": "X"}, format="json")
+        self.assertEqual(res.status_code, 404)
+        audit = AuditLog.objects.filter(tenant=self.tenant, action="print.map.update").latest("created_at")
+        self.assertEqual(audit.payload["after"]["pass-pc"], ["supplier"])
+        self.assertIn("supplier", audit.payload["created"])
+        # GET → PUT unchanged keeps the same station.
+        again = self.get_map()
+        body = {"printers": [
+            {k: p[k] for k in ("id", "branch_id", "bills", "kot", "cash_drawer", "section_ids", "supplier")}
+            for p in again["printers"]
+        ]}
+        self.put_map(body)
+        self.assertEqual(list(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True)), [station])
+        self.assertEqual(agent_prints_labels(self.pass_pc), ["Supplier"])
+
+    def test_every_line_on_one_slip_then_new_items_only(self):
+        self.put_map(self.full_map())
+        order = create_order(tenant=self.tenant, table_label="T5")
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("2"))
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.soda, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        jobs = self.kots(order)
+        self.assertEqual(len(jobs), 3)
+        kitchen = next(j for j in jobs if j.station.is_default_kitchen)
+        bar = next(j for j in jobs if j.station == self.bar)
+        (supplier,) = self.supplier_jobs(order)
+        self.assertEqual(self.names(kitchen), ["Chicken Biryani"])
+        self.assertEqual(self.names(bar), ["Lime Soda"])
+        self.assertTrue(supplier.station.is_supplier)
+        self.assertEqual(self.names(supplier), ["Chicken Biryani", "Lime Soda"])
+        p = supplier.payload
+        self.assertEqual(
+            (p["station_name"], p["station_code"], p["kot_type"], p["kot_seq"], p["supplier"]),
+            ("Supplier", "supplier", "new", 1, True),
+        )
+        self.assertEqual(p["table_label"], "T5")
+        self.assertEqual([ln["quantity"] for ln in p["lines"]], ["2", "1"])
+        # Add-on: only the new item, "Supplier - new items" + ADD-ON.
+        add_order_line(tenant=self.tenant, order=order, menu_item=self.soda, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        addon = self.supplier_jobs(order)[-1]
+        self.assertEqual(self.names(addon), ["Lime Soda"])
+        self.assertEqual(
+            (addon.payload["station_name"], addon.payload["kot_type"], addon.payload["kot_seq"]),
+            ("Supplier - new items", "addon", 2),
+        )
+        # The supplier printer claims only its own slips.
+        polled = self.poll("pass-pc")
+        self.assertEqual(len(polled), 2)
+        self.assertTrue(all(j["payload"]["supplier"] for j in polled))
+        self.assertTrue(all(not j["payload"].get("supplier") for j in self.poll("kitchen-pc")))
+
+    def test_supplier_alone_still_gets_lines_nobody_else_prints(self):
+        """Kitchen on the KDS, only a supplier printer: every line on its slip."""
+        self.put_map({"printers": [self.tick(self.pass_pc, supplier=True)]})
+        self.tenant.refresh_from_db()
+        self.assertTrue(self.tenant.print_kot_on_send)
+        jobs = self.send(self.biryani, self.soda)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(self.names(jobs[0]), ["Chicken Biryani", "Lime Soda"])
+
+    def test_cancel_slip(self):
+        self.put_map(self.full_map())
+        order = create_order(tenant=self.tenant, table_label="T2")
+        line = add_order_line(tenant=self.tenant, order=order, menu_item=self.soda, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        line.refresh_from_db()
+        void_order_line(tenant=self.tenant, line=line, reason="Guest changed mind")
+        cancel = self.supplier_jobs(order)[-1]
+        self.assertEqual(
+            (cancel.payload["station_name"], cancel.payload["kot_type"], cancel.payload["kot_seq"]),
+            ("Supplier", "cancel", 2),
+        )
+        self.assertEqual(cancel.payload["reason"], "Guest changed mind")
+        self.assertTrue(cancel.payload["lines"][0]["cancelled"])
+
+    def test_table_move_slip(self):
+        self.put_map(self.full_map())
+        order = create_order(tenant=self.tenant, table_label="T1")
+        for item in (self.biryani, self.soda):
+            add_order_line(tenant=self.tenant, order=order, menu_item=item, quantity=Decimal("1"))
+        send_to_kitchen(tenant=self.tenant, order=order)
+        jobs = enqueue_kot_move_jobs(
+            tenant=self.tenant, order=order, lines=list(order.lines.all()),
+            from_table="T1", to_table="T5",
+        )
+        self.assertEqual(len(jobs), 3)
+        move = jobs[-1]
+        self.assertEqual(move.kind, PrintJob.Kind.KOT_MOVE)
+        self.assertTrue(move.station.is_supplier)
+        self.assertEqual(sorted(self.names(move)), ["Chicken Biryani", "Lime Soda"])
+        self.assertEqual((move.payload["station_name"], move.payload["supplier"]), ("Supplier", True))
+
+    def test_two_supplier_printers_each_get_a_slip(self):
+        second = self.make_agent("pass-2", age=4)
+        self.put_map(self.full_map(more=[self.tick(second, supplier=True)]))
+        stations = list(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).order_by("name"))
+        self.assertEqual([(s.code, s.name) for s in stations], [("supplier", "Supplier"), ("supplier-2", "Supplier 2")])
+        jobs = self.send(self.biryani)
+        self.assertEqual(len([j for j in jobs if j.station.is_supplier]), 2)
+        self.assertEqual(len(self.poll("pass-pc")), 1)
+        self.assertEqual(len(self.poll("pass-2")), 1)
+
+    def test_untick_removes_station_and_cancels_waiting_slips(self):
+        self.put_map(self.full_map())
+        jobs = self.send(self.biryani)
+        waiting = next(j for j in jobs if j.station.is_supplier)
+        self.put_map({"printers": [
+            self.tick(self.kitchen_pc, bills=True, kot=True),
+            self.tick(self.bar_pc, sections=[self.bar]),
+            self.tick(self.pass_pc, kot=False),
+        ]})
+        self.assertFalse(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).exists())
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.status, PrintJob.Status.CANCELLED)
+        self.pass_pc.refresh_from_db()
+        self.assertTrue(self.pass_pc.prints_nothing)
+        audit = AuditLog.objects.filter(tenant=self.tenant, action="print.map.update").latest("created_at")
+        self.assertEqual(audit.payload["removed"], ["supplier"])
+        # Next send: no supplier slip.
+        self.assertFalse(any(j.station.is_supplier for j in self.send(self.biryani)))
+
+    def test_menu_codes_never_point_at_a_supplier(self):
+        self.put_map(self.full_map())
+        self.drinks.print_station = "supplier"
+        self.drinks.save(update_fields=["print_station"])
+        self.put_map(self.full_map())  # save clears it: shows (and prints) as plain KOT
+        self.drinks.refresh_from_db()
+        self.assertEqual(self.drinks.print_station, "")
+        # A section named like it never takes the code.
+        res = self.ops.post(f"{self.base}/kot-sections/", {"name": "Supplier"}, format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(res.data["data"]["code"], "supplier-2")
+
+    def test_supplier_must_be_true_or_false(self):
+        res = self.put_map({"printers": [self.tick(self.pass_pc, supplier="yes")]}, expect=400)
+        self.assertIn("printers[0].supplier", res.data["error"]["details"])
+        self.assertFalse(PrintStation.objects.filter(tenant=self.tenant, is_supplier=True).exists())

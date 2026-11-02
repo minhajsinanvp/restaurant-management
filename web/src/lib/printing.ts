@@ -32,6 +32,8 @@ export type PrintStation = {
   name: string;
   is_default_kitchen: boolean;
   is_receipt: boolean;
+  /** Supplier printer's own station: a copy of every KOT (§ Supplier printer, 2026-11-02). */
+  is_supplier?: boolean;
   sort_order: number;
   agent_ids: string[];
 };
@@ -41,7 +43,7 @@ export type PrintStation = {
  * map) say which tick it stands for — optional until every server sends them.
  */
 export type PrintStationRef = Pick<PrintStation, "id" | "code" | "name" | "branch_id"> &
-  Partial<Pick<PrintStation, "is_receipt" | "is_default_kitchen">>;
+  Partial<Pick<PrintStation, "is_receipt" | "is_default_kitchen" | "is_supplier">>;
 
 /**
  * `stations` = has stations (ticked in the printer map or declared by the app);
@@ -467,7 +469,7 @@ export const PRINTS_EVERYTHING_LABEL = "Everything (not set up yet)";
 
 /**
  * What a printer prints, in plain words for Admin → Printer:
- * `["Bills", "Cash drawer", "KOT", "KOT: Juice counter"]`. `[]` = nothing (superadmin ticked
+ * `["Bills", "Cash drawer", "KOT", "KOT: Juice counter", "Supplier"]`. `[]` = nothing (superadmin ticked
  * nothing, routing `none`); `[PRINTS_EVERYTHING_LABEL]` for a printer never set up (routing
  * `all`). "Cash drawer" needs the bills station's branch to have the drawer on.
  */
@@ -481,8 +483,13 @@ export function agentPrintsLabels(
   let bills = false;
   let drawer = false;
   let kot = false;
+  let supplier = false;
   const sections: string[] = [];
   for (const s of agent.stations || []) {
+    if (s.is_supplier) {
+      supplier = true;
+      continue;
+    }
     if (s.is_receipt) {
       bills = true;
       if (drawerOn.has(s.branch_id)) drawer = true;
@@ -498,6 +505,7 @@ export function agentPrintsLabels(
     ...(drawer ? ["Cash drawer"] : []),
     ...(kot ? ["KOT"] : []),
     ...sections,
+    ...(supplier ? ["Supplier"] : []),
   ];
 }
 
@@ -654,6 +662,8 @@ export type PrinterMapRow = Pick<
   cash_drawer: boolean;
   drawer_pin: 0 | 1;
   section_ids: string[];
+  /** Supplier printer: a copy of every KOT of its branch; several printers may have it. */
+  supplier: boolean;
   /** agent ≥ 0.4.0; older apps print everything whatever is ticked. */
   supports_routing: boolean;
   /** Paper superadmin set; null = the print app's own setting (§ Paper width). */
@@ -679,14 +689,15 @@ export type PrinterMap = {
 /** The editable part of a printer card. */
 export type PrinterTicks = Pick<
   PrinterMapRow,
-  "branch_id" | "bills" | "kot" | "cash_drawer" | "drawer_pin" | "section_ids" | "paper_mm"
+  "branch_id" | "bills" | "kot" | "cash_drawer" | "drawer_pin" | "section_ids" | "supplier" | "paper_mm"
 >;
 
 /** Superadmin's unsaved ticks, by printer (`PrinterMapRow.id`). */
 export type PrinterMapDraft = Record<string, PrinterTicks>;
 
-/** One tick on a printer card. Bills, KOT and each section are one-printer-per-branch. */
-export type PrinterTickKey = "bills" | "cash_drawer" | "kot" | `section:${string}`;
+/** One tick on a printer card. Bills, KOT and each section are one-printer-per-branch;
+ * Supplier is not (any number of supplier printers). */
+export type PrinterTickKey = "bills" | "cash_drawer" | "kot" | "supplier" | `section:${string}`;
 
 export type PrinterMapPutRow = {
   id: string;
@@ -696,6 +707,7 @@ export type PrinterMapPutRow = {
   cash_drawer: boolean;
   drawer_pin?: 0 | 1;
   section_ids?: string[];
+  supplier?: boolean;
   /** Missing = unchanged; null = the app's own setting. Any app version (older apps keep their
    * config until updated, but bills printed from the browser use it). */
   paper_mm?: PaperMm | null;
@@ -735,6 +747,8 @@ export function printerTicks(row: PrinterTicks): PrinterTicks {
     cash_drawer: row.bills && row.cash_drawer,
     drawer_pin: row.drawer_pin === 1 ? 1 : 0,
     section_ids: [...(row.section_ids || [])],
+    // An older server sends no `supplier`.
+    supplier: row.supplier === true,
     paper_mm: cleanPaperMm(row.paper_mm),
   };
 }
@@ -752,6 +766,7 @@ export function isTicked(ticks: PrinterTicks, key: PrinterTickKey): boolean {
   if (key === "bills") return ticks.bills;
   if (key === "kot") return ticks.kot;
   if (key === "cash_drawer") return ticks.bills && ticks.cash_drawer;
+  if (key === "supplier") return ticks.supplier;
   return ticks.section_ids.includes(key.slice("section:".length));
 }
 
@@ -764,6 +779,8 @@ function withTick(ticks: PrinterTicks, key: PrinterTickKey, on: boolean): Printe
     next.kot = on;
   } else if (key === "cash_drawer") {
     next.cash_drawer = on && next.bills;
+  } else if (key === "supplier") {
+    next.supplier = on;
   } else {
     const id = key.slice("section:".length);
     next.section_ids = on
@@ -821,8 +838,8 @@ export type PrinterMapChange = {
 /**
  * Tick / untick one box on a printer card. Bills, KOT and each KOT section print on one
  * printer per branch, so ticking one here unticks it on the branch's other printers (named
- * in `movedFrom`). Unticking Bills also unticks Cash drawer; Cash drawer cannot be ticked
- * without Bills.
+ * in `movedFrom`). Supplier never moves: every supplier printer gets its own copy. Unticking
+ * Bills also unticks Cash drawer; Cash drawer cannot be ticked without Bills.
  */
 export function setPrinterTick(
   rows: readonly PrinterMapRow[],
@@ -835,7 +852,8 @@ export function setPrinterTick(
   if (!row) return { draft, movedFrom: [] };
   const next: PrinterMapDraft = { ...draft };
   next[printerId] = withTick(draftTicks(draft, row), key, on);
-  const movedFrom = on && key !== "cash_drawer" ? claim(rows, next, printerId, [key]) : [];
+  const movedFrom =
+    on && key !== "cash_drawer" && key !== "supplier" ? claim(rows, next, printerId, [key]) : [];
   return { draft: next, movedFrom };
 }
 
@@ -908,6 +926,7 @@ function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
     a.bills === b.bills &&
     a.kot === b.kot &&
     a.cash_drawer === b.cash_drawer &&
+    a.supplier === b.supplier &&
     // The pin only matters while the drawer is ticked.
     (!a.cash_drawer || a.drawer_pin === b.drawer_pin) &&
     a.section_ids.length === b.section_ids.length &&
@@ -947,6 +966,7 @@ export function printerMapPutBody(
       cash_drawer: t.cash_drawer,
       drawer_pin: t.drawer_pin,
       section_ids: t.section_ids,
+      supplier: t.supplier,
       paper_mm: t.paper_mm ?? null,
     };
   });
@@ -979,6 +999,7 @@ export function mergePrinterMapStatus(prev: PrinterMap, next: PrinterMap): Print
         cash_drawer: was.cash_drawer,
         drawer_pin: was.drawer_pin,
         section_ids: was.section_ids,
+        supplier: was.supplier,
         paper_mm: was.paper_mm,
       };
     });

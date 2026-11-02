@@ -286,9 +286,11 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
           <p className="muted">
             Tick what each printer prints: <strong>Bills</strong> (also credit notes and the
             day-close Z report), <strong>Cash drawer</strong> (with Bills),{" "}
-            <strong>KOT</strong> (kitchen tickets) and each <strong>KOT section</strong>. Each goes
-            to one printer{multiBranch ? " per branch" : ""}: ticking it here takes it off the
-            other printer. Printers are grouped by the computer they are on. The shop owner and
+            <strong>KOT</strong> (kitchen tickets), each <strong>KOT section</strong> and{" "}
+            <strong>Supplier</strong> (every KOT on one slip, for the counter that sets the trays).
+            Each goes to one printer{multiBranch ? " per branch" : ""}: ticking it here takes it off
+            the other printer. Supplier is the exception: tick it on as many printers as you need.
+            Printers are grouped by the computer they are on. The shop owner and
             the print app see this but cannot change it. Live status refreshes every 15 s.
           </p>
         </div>
@@ -503,7 +505,10 @@ function PrinterCard({
   const locked = disabled || !row.supports_routing;
   const sectionIds = new Set(sections.map((s) => s.id));
   const printsNothing =
-    !ticks.bills && !ticks.kot && !ticks.section_ids.some((s) => sectionIds.has(s));
+    !ticks.bills &&
+    !ticks.kot &&
+    !ticks.supplier &&
+    !ticks.section_ids.some((s) => sectionIds.has(s));
   const name = printerDisplayName(row);
   const printerName = typeof row.meta?.printer_name === "string" ? row.meta.printer_name.trim() : "";
   const connection = [
@@ -660,6 +665,15 @@ function PrinterCard({
               />
             );
           })}
+          <PrinterTickBox
+            variant="chip"
+            id={`${id}-supplier`}
+            title="Supplier"
+            hint="A copy of every KOT with all its items on one slip, so the supplier counter can set each tray. Also add-ons, cancellations and table moves. More than one printer can have it."
+            checked={ticks.supplier}
+            disabled={locked}
+            onChange={(on) => onTick("supplier", on, "Supplier")}
+          />
         </div>
         {moved.length ? (
           // Screen readers hear these as each chip's description; this line is for the eye.

@@ -24,6 +24,9 @@ class PrintStation(TenantAwareModel):
     name = models.CharField(max_length=64)
     is_default_kitchen = models.BooleanField(default=False)
     is_receipt = models.BooleanField(default=False)
+    # Supplier (pass) printer: a copy of every KOT of the branch on one slip. One station per
+    # supplier printer, several per branch (print-jobs.md § Supplier printer).
+    is_supplier = models.BooleanField(default=False)
     sort_order = models.PositiveIntegerField(default=0)
 
     class Meta:

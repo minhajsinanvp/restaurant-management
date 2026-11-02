@@ -253,6 +253,19 @@ def station_has_printer(station: PrintStation | None) -> bool:
     return station.agents.filter(prints_nothing=False).exists()
 
 
+def supplier_stations(tenant: Tenant, branch_id) -> list[PrintStation]:
+    """Supplier stations of the branch that have a printer (print-jobs.md § Supplier printer):
+    each gets a copy of every KOT / KOT_MOVE of the branch."""
+    if not branch_id:
+        return []
+    return list(
+        PrintStation.objects.for_tenant(tenant)
+        .filter(branch_id=branch_id, is_supplier=True, agents__prints_nothing=False)
+        .distinct()
+        .order_by("sort_order", "name")
+    )
+
+
 def managed_skip(tenant: Tenant, branch_id, station: PrintStation | None) -> bool:
     """Managed routing: a slip whose station is null or has no printer is not created, so it
     never piles up as failed (print-jobs.md § Printer map). Unmanaged branches → False."""
@@ -338,9 +351,12 @@ def _printable_groups(tenant: Tenant, order: Order, groups: list) -> list:
 
 
 class _KotRouter:
-    """item.print_station → category.print_station → default kitchen → None (per branch)."""
+    """item.print_station → category.print_station → default kitchen → None (per branch).
+    Supplier stations are never a target: they get a copy of every line instead
+    (``enqueue_kot_jobs``, print-jobs.md § Supplier printer)."""
 
     def __init__(self, stations: list[PrintStation]):
+        stations = [s for s in stations if not s.is_supplier]
         self.by_code = {s.code: s for s in stations}
         self.default_kitchen = next((s for s in stations if s.is_default_kitchen), None)
         self.active = bool(stations)
@@ -479,6 +495,32 @@ def _kot_note(line: OrderLine) -> str:
     return (getattr(line, "kitchen_note", "") or "")[:KITCHEN_NOTE_MAX]
 
 
+#: ``station_name`` of supplier slips (printed big at the top, print-jobs.md § Supplier printer).
+SUPPLIER_NAME = "Supplier"
+SUPPLIER_ADDON_NAME = "Supplier - new items"
+
+
+def _move_line(line: OrderLine) -> dict:
+    """One line of a KOT / KOT_MOVE payload."""
+    return {
+        "name": line.name_snapshot,
+        "quantity": _qty(line.quantity),
+        "seat": getattr(line, "seat", "") or "",
+        # ≤ 80 (kitchen-notes.md); agents < 0.5.0 print the first 40.
+        "kitchen_note": _kot_note(line),
+        # Option names (≤12 × 40 chars); agent ≥ 0.5.0 prints "  + Name".
+        "modifiers": modifier_names(
+            getattr(line, "modifiers", None),
+            max_items=KOT_MAX_MODIFIERS,
+            max_len=KOT_MODIFIER_MAX_LEN,
+        ),
+    }
+
+
+def _kot_line(line: OrderLine, *, cancelled: bool) -> dict:
+    return {**_move_line(line), "cancelled": cancelled}
+
+
 def token_payload(order: Order | None) -> dict:
     """``token_number`` / ``token_label`` for KOT-family, move and bill payloads
     (takeaway-tokens.md): set only while the order is takeaway (no table); an order shifted
@@ -502,17 +544,20 @@ def enqueue_kot_jobs(
     non-cancel KOT for this order or holds earlier fired lines of it, else ``new``.
     ``cancel`` prints voided fired lines struck with a negative qty. A shop without
     stations gets exactly one unrouted job (the pre-station behaviour). Managed routing
-    drops the groups of stations no printer is set for. Nothing while Printers is off.
+    drops the groups of stations no printer is set for. Then each supplier printer of the
+    branch gets one slip with every line (§ Supplier printer). Nothing while Printers is off.
     """
     if not printers_on(tenant) or not getattr(tenant, "print_kot_on_send", True):
         return []
     if not lines:
         return []
     groups = _printable_groups(tenant, order, route_kot_lines(tenant, order, lines))
-    if not groups:
+    suppliers = supplier_stations(tenant, _branch_id(tenant, order=order))
+    if not groups and not suppliers:
         return []
     prior = PrintJob.objects.for_tenant(tenant).filter(order=order, kind=PrintJob.Kind.KOT)
     fired_keys: set | None = None
+    other_fired: list[OrderLine] = []
     if kot_type is None:
         ids = [line.id for line in lines]
         other_fired = list(order.lines.exclude(id__in=ids).filter(status__in=_FIRED))
@@ -528,6 +573,14 @@ def enqueue_kot_jobs(
 
     cancelled = kot_type == KOT_CANCEL
     now = timezone.now()
+    base = {
+        "order_number": order.number,
+        "table_label": order.table_label or "Takeaway",
+        **token_payload(order),
+        "sent_at": now,
+        "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
+        "reason": (reason or "")[:120] if cancelled else "",
+    }
     jobs: list[PrintJob] = []
     for station, group in groups:
         key = station.id if station else None
@@ -542,34 +595,42 @@ def enqueue_kot_jobs(
             )
             this_type = KOT_ADDON if fired_before else KOT_NEW
         payload = {
-            "order_number": order.number,
-            "table_label": order.table_label or "Takeaway",
-            **token_payload(order),
+            **base,
             "kot_type": this_type,
             "is_addon": this_type == KOT_ADDON,
             "kot_seq": station_prior.count() + 1,
-            "sent_at": now,
-            "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
-            "reason": (reason or "")[:120] if cancelled else "",
             "station_code": station.code if station else "",
             "station_name": station.name if station else "",
-            "lines": [
-                {
-                    "name": line.name_snapshot,
-                    "quantity": _qty(line.quantity),
-                    "seat": getattr(line, "seat", "") or "",
-                    # ≤ 80 (kitchen-notes.md); agents < 0.5.0 print the first 40.
-                    "kitchen_note": _kot_note(line),
-                    # Option names (≤12 × 40 chars); agent ≥ 0.5.0 prints "  + Name".
-                    "modifiers": modifier_names(
-                        getattr(line, "modifiers", None),
-                        max_items=KOT_MAX_MODIFIERS,
-                        max_len=KOT_MODIFIER_MAX_LEN,
-                    ),
-                    "cancelled": cancelled,
-                }
-                for line in group
-            ],
+            "lines": [_kot_line(line, cancelled=cancelled) for line in group],
+        }
+        jobs.append(
+            enqueue_print_job(
+                tenant=tenant,
+                kind=PrintJob.Kind.KOT,
+                payload=payload,
+                order=order,
+                station=station,
+            )
+        )
+    # Supplier printers: every line of this send on one slip each (§ Supplier printer).
+    for station in suppliers:
+        station_prior = prior.filter(station=station)
+        this_type = kot_type
+        if this_type is None:
+            fired_before = bool(other_fired) or any(
+                (job.payload or {}).get("kot_type") != KOT_CANCEL
+                for job in station_prior.only("payload")
+            )
+            this_type = KOT_ADDON if fired_before else KOT_NEW
+        payload = {
+            **base,
+            "kot_type": this_type,
+            "is_addon": this_type == KOT_ADDON,
+            "kot_seq": station_prior.count() + 1,
+            "station_code": station.code,
+            "station_name": SUPPLIER_ADDON_NAME if this_type == KOT_ADDON else SUPPLIER_NAME,
+            "supplier": True,
+            "lines": [_kot_line(line, cancelled=cancelled) for line in lines],
         }
         jobs.append(
             enqueue_print_job(
@@ -647,8 +708,14 @@ def enqueue_kot_move_jobs(
         return []
     now = timezone.now()
     number = order_number or order.number
+    groups = _printable_groups(tenant, order, route_kot_lines(tenant, order, lines))
+    # Supplier printers get every moved line on one slip (§ Supplier printer).
+    groups += [
+        (station, lines, True)
+        for station in supplier_stations(tenant, _branch_id(tenant, order=order))
+    ]
     jobs: list[PrintJob] = []
-    for station, group in _printable_groups(tenant, order, route_kot_lines(tenant, order, lines)):
+    for station, group, *supplier in groups:
         payload = {
             "order_number": number,
             "from_table": from_table,
@@ -659,21 +726,11 @@ def enqueue_kot_move_jobs(
             "sent_at_local": _local_time(tenant, now, "%I:%M %p"),
             "station_code": station.code if station else "",
             "station_name": station.name if station else "",
-            "lines": [
-                {
-                    "name": line.name_snapshot,
-                    "quantity": _qty(line.quantity),
-                    "seat": getattr(line, "seat", "") or "",
-                    "kitchen_note": _kot_note(line),
-                    "modifiers": modifier_names(
-                        getattr(line, "modifiers", None),
-                        max_items=KOT_MAX_MODIFIERS,
-                        max_len=KOT_MODIFIER_MAX_LEN,
-                    ),
-                }
-                for line in group
-            ],
+            "lines": [_move_line(line) for line in group],
         }
+        if supplier:
+            payload["station_name"] = SUPPLIER_NAME
+            payload["supplier"] = True
         if to_order_number and to_order_number != number:
             payload["to_order_number"] = to_order_number
         jobs.append(
@@ -1265,9 +1322,12 @@ def agent_prints_labels(agent: PrintAgent) -> list[str]:
             tenant_id=agent.tenant_id, cash_drawer_enabled=True
         ).values_list("branch_id", flat=True)
     )
-    bills = drawer = kot = False
+    bills = drawer = kot = supplier = False
     sections: list[str] = []
     for station in stations:
+        if station.is_supplier:
+            supplier = True
+            continue
         if station.is_receipt:
             bills = True
             drawer = drawer or station.branch_id in drawer_branches
@@ -1282,6 +1342,7 @@ def agent_prints_labels(agent: PrintAgent) -> list[str]:
         *(["Cash drawer"] if drawer else []),
         *(["KOT"] if kot else []),
         *sections,
+        *(["Supplier"] if supplier else []),
     ]
 
 
