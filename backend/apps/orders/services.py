@@ -43,17 +43,10 @@ def assert_item_orderable(menu_item: MenuItem) -> None:
 
 
 def _next_order_number(tenant: Tenant) -> str:
-    agg = Order.objects.for_tenant(tenant).aggregate(n=Max("number"))
-    last = agg["n"]
-    seq = 1
-    if last and last.startswith("ORD-"):
-        try:
-            seq = int(last.split("-", 1)[1]) + 1
-        except ValueError:
-            seq = Order.objects.for_tenant(tenant).count() + 1
-    else:
-        seq = Order.objects.for_tenant(tenant).count() + 1
-    return f"ORD-{seq:04d}"
+    """ORD-0001, … ORD-9999, ORD-10000: per-shop counter (running-numbers.md)."""
+    from apps.core.running_numbers import next_running_number
+
+    return next_running_number(tenant, "ORD", Order)
 
 
 def _refresh_order_status_from_lines(order: Order) -> Order:

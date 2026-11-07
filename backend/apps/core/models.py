@@ -661,3 +661,24 @@ class DemoActivity(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.tenant_id}:demo@{self.created_at:%Y-%m-%d}"
+
+
+class RunningNumber(TenantAwareModel):
+    """Per-shop counter for non-fiscal document numbers: ORD-, PO-, RCV-, XFR- (running-numbers.md).
+
+    Replaces the old "text maximum + 1" (``Max("number")`` sorts "ORD-9999" above "ORD-10000",
+    so order 10,001 repeated ORD-10000 and failed on the unique key). ``last_value`` = the last
+    number handed out. Read only with ``select_for_update`` (``core.running_numbers``); a new
+    row is seeded from the highest number already used. Gaps are fine (not a GST series).
+    """
+
+    key = models.CharField(max_length=8)
+    last_value = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "key"], name="core_runningnumber_tenant_key_uniq"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tenant_id}:{self.key}→{self.last_value}"

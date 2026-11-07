@@ -34,7 +34,12 @@ BLOCK_MESSAGES = {
 # (group key, label, models): what a reset deletes, in the order the panel lists it.
 WIPED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("bills", "Bills", ("billing.Invoice", "billing.InvoiceLine", "billing.Payment")),
-    ("orders", "Orders", ("orders.Order", "orders.OrderLine", "orders.OrderTable", "orders.TokenSequence")),
+    (
+        "orders",
+        "Orders",
+        # core.RunningNumber: ORD- / PO- / RCV- / XFR- counters restart at 1 (running-numbers.md)
+        ("orders.Order", "orders.OrderLine", "orders.OrderTable", "orders.TokenSequence", "core.RunningNumber"),
+    ),
     ("credit_notes", "Credit notes", ("fiscal.CreditNote", "fiscal.CreditNoteLine")),
     ("cash_desk", "Cash desk", ("cashdesk.CashSession", "cashdesk.CashMovement", "cashdesk.ZReport")),
     (

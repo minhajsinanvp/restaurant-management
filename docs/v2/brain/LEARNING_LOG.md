@@ -2179,3 +2179,7 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 - [CODE_FACT] Stored on `BranchPrintSettings` (printjobs.0012), the same value on every branch, so no `core` migration (other worktrees add `core` migrations; two parallel `core.00NN` would clash on staging). The map reads the default branch's row.
 - [CODE_FACT] Full-order slips use `kot_type: "new"` so no ADD-ON / CANCEL banner contradicts the `SUPPLIER - FULL ORDER` header; crossed rows reuse the agent's per-row `cancelled` (X + negative qty + `** CANCELLED **`, agents ≥ 0.3.0). A part removal (quick-remove copy with the removed qty) shows the line's new qty and the crossed part right after it. A cancel that leaves nothing (whole order) prints the small cancel slip.
 - [WORKAROUND] The agent counted crossed rows in Total Qty; `render.build_kot` now skips them on non-cancel KOTs (next print app build; 1.2.5 still prints the higher total on full-order cancel slips).
+
+## 2026-11-07 — Running numbers past 9999 (slice 1, money safety)
+- [CODE_FACT] Order / PO / receive / transfer numbers used `Max("number")` on text; "ORD-9999" > "ORD-10000" as text, so order 10,001 tried ORD-10000 again → unique-key 500 for that shop.
+- [DECISION] New `core.RunningNumber` (tenant, key, last_value) + `core/running_numbers.py`, seeded numerically from existing rows, skips taken numbers; reset for go-live deletes the rows. Contract: docs/v2/types/running-numbers.md.

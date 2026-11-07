@@ -32,19 +32,10 @@ def stock_tracking_on(tenant: Tenant) -> bool:
 
 
 def _next_receive_number(tenant: Tenant) -> str:
-    from django.db.models import Max
+    """RCV-0001 … RCV-10000: per-shop counter (running-numbers.md)."""
+    from apps.core.running_numbers import next_running_number
 
-    agg = StockReceive.objects.for_tenant(tenant).aggregate(n=Max("number"))
-    last = agg["n"]
-    seq = 1
-    if last and last.startswith("RCV-"):
-        try:
-            seq = int(last.split("-", 1)[1]) + 1
-        except ValueError:
-            seq = StockReceive.objects.for_tenant(tenant).count() + 1
-    else:
-        seq = StockReceive.objects.for_tenant(tenant).count() + 1
-    return f"RCV-{seq:04d}"
+    return next_running_number(tenant, "RCV", StockReceive)
 
 
 @transaction.atomic
@@ -121,19 +112,10 @@ def update_supplier(supplier: Supplier, **fields) -> Supplier:
 
 
 def _next_po_number(tenant: Tenant) -> str:
-    from django.db.models import Max
+    """PO-0001 … PO-10000: per-shop counter (running-numbers.md)."""
+    from apps.core.running_numbers import next_running_number
 
-    agg = PurchaseOrder.objects.for_tenant(tenant).aggregate(n=Max("number"))
-    last = agg["n"]
-    seq = 1
-    if last and last.startswith("PO-"):
-        try:
-            seq = int(last.split("-", 1)[1]) + 1
-        except ValueError:
-            seq = PurchaseOrder.objects.for_tenant(tenant).count() + 1
-    else:
-        seq = PurchaseOrder.objects.for_tenant(tenant).count() + 1
-    return f"PO-{seq:04d}"
+    return next_running_number(tenant, "PO", PurchaseOrder)
 
 
 def _refresh_po_status(po: PurchaseOrder) -> PurchaseOrder:
@@ -419,19 +401,10 @@ def create_stock_receive(
 
 
 def _next_transfer_number(tenant: Tenant) -> str:
-    from django.db.models import Max
+    """XFR-0001 … XFR-10000: per-shop counter (running-numbers.md)."""
+    from apps.core.running_numbers import next_running_number
 
-    agg = StockTransfer.objects.for_tenant(tenant).aggregate(n=Max("number"))
-    last = agg["n"]
-    seq = 1
-    if last and last.startswith("XFR-"):
-        try:
-            seq = int(last.split("-", 1)[1]) + 1
-        except ValueError:
-            seq = StockTransfer.objects.for_tenant(tenant).count() + 1
-    else:
-        seq = StockTransfer.objects.for_tenant(tenant).count() + 1
-    return f"XFR-{seq:04d}"
+    return next_running_number(tenant, "XFR", StockTransfer)
 
 
 def _ensure_dest_stock_item(
