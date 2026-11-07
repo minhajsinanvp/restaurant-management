@@ -77,7 +77,7 @@ OrderLine {
   - Query: `status`, `no_table=1`, `active=1` (exclude billed/cancelled/merged), `taken_by=<uuid>|me|none` (staff-sales.md)
   - `POST` records the signed-in user as `taken_by`; a table move onto a free table copies the source's `taken_by` (staff-sales.md)
 - `GET /api/v1/orders/<id>/`
-- `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1; modifiers validated per `modifiers.md`)
+- `POST /api/v1/orders/<id>/lines/` — `{ menu_item_id, variant_id?, quantity?, seat?, kitchen_note?, modifier_option_ids? }` (`quantity` default 1, must be > 0 and ≤ 999, else 400 "Quantity must be more than 0." / "Quantity can be at most 999." (slice 1, TKT 5 / BIL 3); modifiers validated per `modifiers.md`)
 - `POST /api/v1/orders/<id>/send-kitchen/` — fire pending lines (open or already in kitchen/ready/served)
 - `POST /api/v1/orders/<id>/parcel/` — `{ is_parcel }` (see `packing-charge.md`)
 - `POST /api/v1/orders/<id>/served/`, `POST /api/v1/orders/<id>/ring/` `{ snooze_minutes } | { done: true }`, `GET /api/v1/orders/rings/` — waiter rings: Served / parcel Given, snooze / Done, my due rings (see `waiter-rings.md`)
@@ -97,3 +97,9 @@ OrderLine {
 ## Out of this slice
 
 - KOT print routing, course firing, manager PIN for void
+
+
+## Money safety rules (slice 1, 2026-11-07)
+- **One open ticket per table (Q6):** `POST /orders/` with a `table_id` whose table already has an active order (primary or merged) → 400 `order_error` "T4 already has an open ticket (ORD-0123). Open that ticket." The table row is locked, so two taps at once can't both open one. A `client_uuid` replay still returns the same order.
+- `table_label` ≤ 64 characters (400, was a 500).
+- Order numbers come from a per-shop counter (running-numbers.md): no break after ORD-9999, no repeat when the newest empty order is dropped.

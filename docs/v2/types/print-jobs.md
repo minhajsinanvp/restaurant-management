@@ -849,3 +849,7 @@ cafe agent before relying on them. Station routing needs agent 0.4.0 on station 
 ## Agent
 
 See `docs/v2/types/print-agent.md` + `print-agent/core/` (shared agent) and `print-agent/macos/` (Mac app).
+
+
+## Printed is final (slice 1, CAT 8, 2026-11-07)
+`POST /print-jobs/<id>/ack/`: once a job is `printed`, a later `printing` / `failed` / `cancelled` ack is ignored (200, job unchanged). A repeated `printed` is fine. So a late or out-of-order ack can't turn a printed slip back to "not printed" (which led to Retry and a double KOT). Still open: only the claiming app may ack (needs a check of every client that acks first).

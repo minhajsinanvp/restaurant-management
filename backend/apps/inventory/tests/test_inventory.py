@@ -142,6 +142,24 @@ class InventoryTests(TestCase):
         self.chicken.refresh_from_db()
         self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
 
+    def test_sale_deduct_can_go_below_zero_but_waste_cannot(self):
+        """Q4: a paid bill always closes; the wrong count shows as minus stock."""
+        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
+        link_recipe_component(
+            tenant=self.tenant, menu_item=biryani, stock_item=self.chicken,
+            qty_per_sale=Decimal("0.250"),
+        )
+        self.chicken.qty_on_hand = Decimal("0.250")
+        self.chicken.save(update_fields=["qty_on_hand"])
+        deduct_for_menu_sale(tenant=self.tenant, menu_item=biryani, quantity=Decimal("3"))
+        self.chicken.refresh_from_db()
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("-0.500"))
+        with self.assertRaises(ValueError):
+            apply_stock_movement(
+                tenant=self.tenant, stock_item=self.chicken,
+                kind=StockMovement.Kind.WASTE, qty_delta=Decimal("-1"),
+            )
+
     def test_blocks_oversell_second_customer(self):
         from apps.orders.services import add_order_line, create_order
 

@@ -150,3 +150,7 @@ reservations both use the line's size share (`qty_per_sale × recipe_share × qt
 
 `assert_menu_qty_available` runs on add order line / send kitchen / add invoice line.
 Menu items with **no recipe** are not stock-gated.
+
+
+## Paid bill always closes (slice 1, Q4, 2026-11-07)
+The sale deduction on bill close may take stock **below 0** (`apply_stock_movement(..., allow_negative=True)` from `deduct_for_menu_sale` only); the item then shows on the low-stock list. Waste, adjust, transfer and receive still refuse to go below 0 ("Insufficient stock"). The add-to-order check (`assert_menu_qty_available`) is unchanged: it still stops adding a dish when stock is short.

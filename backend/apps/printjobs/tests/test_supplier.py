@@ -305,6 +305,13 @@ class SupplierTablesTests(MapFixture):
         return {"printers": rows, **extra}
 
     def supplier_slips(self, table=None):
+        if table is not None:
+            # One open ticket per table (Q6): close the earlier test ticket on this table first.
+            from apps.orders.models import Order
+
+            Order.objects.for_tenant(self.tenant).filter(table=table).exclude(
+                status=Order.Status.CANCELLED
+            ).update(status=Order.Status.CANCELLED)
         order = create_order(tenant=self.tenant, table=table, table_label="" if table else "Takeaway")
         add_order_line(tenant=self.tenant, order=order, menu_item=self.biryani, quantity=Decimal("1"))
         send_to_kitchen(tenant=self.tenant, order=order)

@@ -147,6 +147,16 @@ def create_order(
         require_module(tenant, TABLES)  # 403 feature_disabled (plan-modules.md)
         if table.status == Table.Status.BLOCKED:
             raise ValueError("Table is blocked")
+        # Q6: one open ticket per table. Lock the table row so two taps at the same moment
+        # can't both open one; the second gets this message (was: a hidden second bill).
+        from apps.tables.services import current_order_for_table
+
+        Table.objects.select_for_update().only("id").get(pk=table.pk)
+        busy = current_order_for_table(tenant, table)
+        if busy is not None:
+            raise ValueError(
+                f"{table.code} already has an open ticket ({busy.number}). Open that ticket."
+            )
         occupy_table(tenant=tenant, table=table)
         table_label = table.code
     elif not (table_label or "").strip():

@@ -185,6 +185,22 @@ class PrintJobHookTests(TestCase):
             "Timed out after 5s waiting for printer (printer offline: Bluetooth link down)",
         )
 
+    def test_printed_is_final_for_late_acks(self):
+        """CAT 8: a late "printing" / "failed" after "printed" keeps the slip Printed."""
+        from apps.printjobs.services import ack_print_job
+
+        job = PrintJob.objects.create(
+            tenant=self.tenant, kind=PrintJob.Kind.KOT, status=PrintJob.Status.PRINTING, payload={}
+        )
+        ack_print_job(tenant=self.tenant, job=job, status=PrintJob.Status.PRINTED)
+        for late in (PrintJob.Status.PRINTING, PrintJob.Status.FAILED, PrintJob.Status.CANCELLED):
+            ack_print_job(tenant=self.tenant, job=job, status=late, error_message="late")
+            job.refresh_from_db()
+            self.assertEqual(job.status, PrintJob.Status.PRINTED)
+        ack_print_job(tenant=self.tenant, job=job, status=PrintJob.Status.PRINTED)  # resend ok
+        job.refresh_from_db()
+        self.assertEqual(job.status, PrintJob.Status.PRINTED)
+
     def test_print_agent_token_survives_password_change(self):
         before = self.tenant.print_agent_token
         self.assertTrue(before)

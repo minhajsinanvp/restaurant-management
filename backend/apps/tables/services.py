@@ -75,14 +75,18 @@ def update_table(*, tenant: Tenant, table: Table, fields: dict) -> Table:
         code = (fields["code"] or "").strip()
         if not code:
             raise ValueError("Table code required")
+        # The unique key covers removed tables too, so check them (was a 500 on rename).
         clash = (
             Table.objects.for_tenant(tenant)
-            .filter(branch=table.branch, code=code, is_active=True)
+            .filter(branch=table.branch, code=code)
             .exclude(pk=table.pk)
-            .exists()
+            .only("is_active")
+            .first()
         )
-        if clash:
-            raise ValueError("Table code already exists")
+        if clash is not None:
+            if clash.is_active:
+                raise ValueError("Table code already exists")
+            raise ValueError("A removed table still uses that code. Pick another code.")
         table.code = code
         update_fields.append("code")
     if "name" in fields:
@@ -252,9 +256,11 @@ def assert_table_openable_for_walk_in(*, tenant: Tenant, table: Table) -> None:
     if hold is None:
         return
     _from, until = reservation_hold_bounds(hold.starts_at)
+    from apps.biometric.services import shop_tz  # shop time, not the server's zone
+
     raise ValueError(
         f"Table reserved for {hold.guest_name} "
-        f"(hold until {until.astimezone().strftime('%H:%M')}). "
+        f"(hold until {until.astimezone(shop_tz(tenant)).strftime('%H:%M')}). "
         f"Mark Seated in Reservations first, or wait past {HOLD_AFTER_MINUTES} min grace."
     )
 

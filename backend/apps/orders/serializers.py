@@ -137,7 +137,11 @@ class KdsOrderSerializer(OrderSerializer):
 
 class OrderCreateSerializer(serializers.Serializer):
     table_id = serializers.UUIDField(required=False, allow_null=True)
-    table_label = serializers.CharField(required=False, allow_blank=True, default="")
+    # Column is 64; without the limit a longer label was a 500 (money safety, slice 1).
+    table_label = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=64,
+        error_messages={"max_length": "Label can be at most 64 characters."},
+    )
     notes = serializers.CharField(required=False, allow_blank=True, default="")
     client_uuid = serializers.UUIDField(required=False, allow_null=True)
 
@@ -145,7 +149,18 @@ class OrderCreateSerializer(serializers.Serializer):
 class OrderLineCreateSerializer(serializers.Serializer):
     menu_item_id = serializers.UUIDField()
     variant_id = serializers.UUIDField(required=False, allow_null=True)
-    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, default=1)
+    # qty > 0 (TKT 5 / BIL 3): a 0 or minus line used to be accepted and lowered the bill.
+    quantity = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        default=1,
+        min_value=Decimal("0.001"),
+        max_value=Decimal("999"),
+        error_messages={
+            "min_value": "Quantity must be more than 0.",
+            "max_value": "Quantity can be at most 999.",
+        },
+    )
     # Normalised (trim + collapse spaces) and cut at 80 in add_order_line (kitchen-notes.md);
     # 255 (the column) only bounds the raw input.
     kitchen_note = serializers.CharField(

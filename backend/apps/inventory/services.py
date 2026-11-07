@@ -606,12 +606,16 @@ def apply_stock_movement(
     request_id: str = "",
     waste_category: str = "",
     unit_cost: Decimal | None = None,
+    allow_negative: bool = False,
 ) -> StockMovement:
+    """``allow_negative``: only the sale deduction on bill close (Q4: a paid bill always
+    closes; a wrong count shows as minus stock and on the low-stock list). Waste, adjust,
+    transfer and receive keep refusing to go below 0."""
     if stock_item.tenant_id != tenant.id:
         raise ValueError("Stock item belongs to another tenant")
     item = StockItem.objects.select_for_update().get(pk=stock_item.pk)
     new_qty = item.qty_on_hand + qty_delta
-    if new_qty < 0:
+    if new_qty < 0 and not allow_negative:
         raise ValueError("Insufficient stock")
     item.qty_on_hand = new_qty
     update_fields = ["qty_on_hand", "updated_at"]
@@ -953,6 +957,7 @@ def deduct_for_menu_sale(
                 qty_delta=delta,
                 reason=f"sale:{_sale_label(menu_item, variant, quantity)}"[:255],
                 request_id=request_id,
+                allow_negative=True,  # Q4: money is taken; never block the close on stock
             )
         )
     return movements

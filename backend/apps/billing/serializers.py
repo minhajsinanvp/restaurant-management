@@ -349,7 +349,18 @@ class InvoiceCreateSerializer(serializers.Serializer):
 class InvoiceLineCreateSerializer(serializers.Serializer):
     menu_item_id = serializers.UUIDField()
     variant_id = serializers.UUIDField(required=False, allow_null=True)
-    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, default=1)
+    # qty > 0 (BIL 3): a 0 or minus line used to be accepted and lowered the bill.
+    quantity = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        default=1,
+        min_value=Decimal("0.001"),
+        max_value=Decimal("999"),
+        error_messages={
+            "min_value": "Quantity must be more than 0.",
+            "max_value": "Quantity can be at most 999.",
+        },
+    )
     tax_rate = serializers.DecimalField(
         max_digits=5, decimal_places=2, required=False, allow_null=True
     )

@@ -28,14 +28,14 @@ class TableSerializer(serializers.ModelSerializer):
 
 class TableCreateSerializer(serializers.Serializer):
     code = serializers.SlugField(max_length=32)
-    name = serializers.CharField(required=False, allow_blank=True, default="")
+    name = serializers.CharField(required=False, allow_blank=True, default="", max_length=128)
     capacity = serializers.IntegerField(required=False, default=4, min_value=1)
     sort_order = serializers.IntegerField(required=False, default=0)
 
 
 class TableUpdateSerializer(serializers.Serializer):
     code = serializers.SlugField(max_length=32, required=False)
-    name = serializers.CharField(required=False, allow_blank=True)
+    name = serializers.CharField(required=False, allow_blank=True, max_length=128)
     capacity = serializers.IntegerField(required=False, min_value=1)
     sort_order = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)

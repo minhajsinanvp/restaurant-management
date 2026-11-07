@@ -1071,6 +1071,12 @@ def ack_print_job(
         PrintJob.Status.PRINTING,
     ):
         raise ValueError("Invalid ack status")
+    if job.status == PrintJob.Status.PRINTED and status != PrintJob.Status.PRINTED:
+        # Printed is final (CAT 8): a late or repeated "printing" / "failed" / "cancelled"
+        # arriving after "printed" must not turn a printed slip back into "not printed"
+        # (that is what made people tap Retry and print the KOT twice). No-op, not an error,
+        # so the print app does not keep resending it.
+        return job
     newly_printed = status == PrintJob.Status.PRINTED and job.status != PrintJob.Status.PRINTED
     job.status = status
     if error_message:

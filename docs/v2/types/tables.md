@@ -72,3 +72,9 @@ See `docs/v2/types/reservations.md` for UI + rules.
 ## Out of this slice
 
 - Visual floor editor, split/unjoin tables, waitlist UI (shift + merge: `table-moves.md`)
+
+
+## Slice 1 fixes (2026-11-07)
+- Renaming a table to a code a **removed** table still has → 400 "A removed table still uses that code. Pick another code." (was a 500).
+- Table `name` ≤ 128 characters (400, was a 500).
+- The "reserved … hold until HH:MM" message shows **shop time** (was the server's zone).
