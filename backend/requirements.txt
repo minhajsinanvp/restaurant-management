@@ -12,6 +12,10 @@ Pillow>=11.0
 # Cook times sheet (.xlsx download / upload) — docs/v2/types/service-speed.md § 2
 openpyxl>=3.1.5,<4
 redis>=5.2
-celery>=5.5
+# celery / kombu 5.7.0 (Nov 2026) import `packaging` without installing it: the worker crashed on
+# start after a fresh build (2026-11-07). Stay on the 5.6 line that ran fine, and install packaging.
+celery>=5.5,<5.7
+kombu>=5.5,<5.7
+packaging>=24
 # Error reporting; only initialised when SENTRY_DSN is set (config/sentry.py, lazy import)
 sentry-sdk>=2.20,<3
