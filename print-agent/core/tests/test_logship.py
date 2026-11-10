@@ -206,6 +206,13 @@ class LogTextTests(TempDir):
         first = body.splitlines()[0]
         self.assertRegex(first, r"^(old|new) \d+$")
 
+    def test_windows_line_endings_become_plain(self):
+        printer = self.logs / "printer-counter.log"
+        printer.write_bytes(b"one\r\ntwo\r\n")
+        text = logship.build_log_text(printer, self.logs / "print-agent.log")
+        self.assertIn("printer-counter.log =====\none\ntwo\n", text)
+        self.assertNotIn("\r", text)
+
     def test_short_logs_kept_whole_and_old_file_first(self):
         printer = self.logs / "printer-counter.log"
         (self.logs / "printer-counter.log.1").write_text("a\nb\n")

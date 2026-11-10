@@ -108,7 +108,9 @@ def _tail_bytes(path: Path, max_bytes: int) -> bytes:
     if cut:  # drop the partial first line
         nl = data.find(b"\n")
         data = data[nl + 1:] if nl >= 0 else b""
-    return data
+    # Windows writes "\r\n" (text-mode stdout); upload plain "\n" lines so the log reads the
+    # same from every computer (found by the Windows CI run, 2026-11-10).
+    return data.replace(b"\r\n", b"\n")
 
 
 def _tail_of(paths: list[Path], max_bytes: int) -> bytes:
