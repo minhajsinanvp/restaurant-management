@@ -60,7 +60,13 @@ class OpsPrintersTests(TestCase):
         PrintAgent.objects.filter(tenant=self.other).delete()
         res = self.client.get("/api/v1/ops/tenants/", **self.ops_auth)
         summary = {r["slug"]: r for r in res.data["data"]}["opsprint2"]["print_agents_summary"]
-        self.assertEqual(summary, {"total": 0, "online": 0, "printer_issues": 0, "last_seen": None})
+        self.assertEqual(
+            summary,
+            {
+                "total": 0, "online": 0, "printer_issues": 0, "last_seen": None,
+                "trouble": None, "setup_todo": None,
+            },
+        )
 
     def test_print_agents_lists_only_that_shop(self):
         res = self.client.get(f"/api/v1/ops/tenants/{self.tenant.id}/print-agents/", **self.ops_auth)

@@ -288,7 +288,9 @@ printers:
 printer: `sync(raw)` starts new printers, stops removed / paused ones and restarts **only** the
 printers whose settings changed (a new token or server restarts all). A stuck printer (a
 Bluetooth open that hangs) blocks and restarts only itself. Per printer:
-`<support>/status/<id>.json` and `<logs>/printer-<id>.log`.
+`<support>/status/<id>.json` and `<logs>/printer-<id>.log` (rotated at each child start over
+5 MB, one `.1` kept, and `<logs>/restarted-<id>.json` after a freeze / crash since 1.2.6:
+§ Freeze-proof USB + log upload).
 
 Heartbeat `meta` adds `printer_id` and `computer` (host name), so Superadmin can group printers
 by computer. `status.json` adds `printer_id` and `name`.
@@ -452,6 +454,7 @@ Actions (`.github/workflows/print-app-windows.yml`: shared tests on Windows → 
 | Files | `%LOCALAPPDATA%\MeelMate Print\` `config.yaml`, `status\<id>.json`, `logs\print-agent.log` + `printer-<id>.log` (`MEELMATE_PRINT_HOME` for tests) | `win_support.py` |
 | Start with Windows | `HKCU\…\Run\MeelMate Print` = `"<exe>"`, set once after Connect, toggled in the tray, removed by the uninstaller | `win_support.py`, `installer.iss` |
 | One copy | named mutex `Local\MeelMatePrint`; a second start says "already running" | `win_support.py` |
+| No sleep (1.2.6) | `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)` from the main thread while the app runs (the screen may still turn off) | `win_support.keep_awake`, `win_app.py` |
 | Old build | the ≤ 0.9 command-line build's Task Scheduler job `MeelMatePrint` is deleted on start | `win_support.py` |
 
 Transports (the config is the same as on the Mac, so a printer entry means the same printer):
@@ -459,7 +462,9 @@ Transports (the config is the same as on the Mac, so a printer entry means the s
 - **USB** (`transport: usb`, `usb: {vendor_id, product_id}`) → `win_usbprint_transport`: Windows'
   own printer-class driver (usbprint.sys), no Zadig / WinUSB; SetupAPI lists
   `GUID_DEVINTERFACE_USBPRINT` paths (`vid_XXXX&pid_YYYY`), write = CreateFile + WriteFile in 4 KB
-  chunks. Add printer names it from the IEEE 1284 id (`MFG` + `MDL`, `CMD: ESC/POS`).
+  chunks, **each within `usb.write_timeout` (10 s) since 1.2.6** (overlapped I/O, cancelled on
+  timeout: § Freeze-proof USB + log upload). Probe = device listed + LPT status byte (warning
+  only). Add printer names it from the IEEE 1284 id (`MFG` + `MDL`, `CMD: ESC/POS`).
 - **Bluetooth** (`transport: bluetooth`, `bluetooth: {method: com, address}`) →
   `win_bluetooth_transport`: the paired printer's outgoing COM port, found by **address** at each
   open (pyserial `list_ports`, hwid `…&6632D885FB52_…`; incoming `000000000000` ports skipped);
@@ -604,12 +609,21 @@ again says it is already running.
   api_ok: bool, api_error: string, shop: { name, slug } | null,       # from the heartbeat response
   printer_status: "online" | "offline" | "unknown", printer_name: string,
   printer_error: string, printer_checked_at: ISO | null,
+  printer_warning: string,                                             # 1.2.6: "Paper out?" while online, "" = none
+  paper_sensor: "near_end" | "ok" | "out" | "no_answer",              # 1.2.6: DLE EOT 4
+  paper: PaperState | null, capabilities: {…} | null,                 # 1.2.6: heartbeat response / printer check
+  check: { nonce, step, ok, error, at, sensors?, self_check? } | null, # 1.2.6: last printer check step
+  backup_route, route_ok: { main, backup }, self_check: { at, ok, problems } | null,   # 1.2.7
+  kot_buzzer: bool, reprint_last_enabled: bool, last_bill: { job_id, label, at } | null,
+  last_reprint: { at, ok, error } | null, setup: Setup | null,          # 1.2.7
   last_job: { id, kind, label: "KOT 3 · Kitchen", status: "printed" | "failed", at: ISO, error } | null,
   paper_mm: 58 | 80, cols: int, paper_from: "superadmin" | "config"   # 0.8.0: what jobs print on now
 }
 ```
 
 The app treats a status file older than 90 s (`STALE_STATUS_SECONDS`) as a hung agent and restarts it.
+Since 1.2.6 a child that does not exit within 2 s of the kill is set aside and a new one starts
+anyway (§ Freeze-proof USB + log upload).
 
 ### Printer check (`printer_status`, all transports)
 
@@ -791,3 +805,256 @@ Lab: `cd print-agent/core && python -m meelmate_print`. Production: cafe `.app` 
 - ~~One agent driving several physical printers~~ (0.10.0: one app, one agent child per printer — § Several printers)
 - BLE-only printers without SPP `/dev/cu.*` (macOS)
 - Windows RFCOMM / signed installers + CI release artifacts
+
+## Freeze-proof USB + log upload (agent 1.2.6, 2026-11-10)
+
+**Shipped as part of 1.2.7** (one build tested 2026-11-10 night: `AGENT_VERSION = "1.2.7"`;
+§ 1.2.7 extras below). "1.2.6" in this section names the work, not a separate release.
+
+Why: mazak (Windows counter, direct USB 4b43:3830, app 1.2.5) lost 28 bills in 8 min on 9 Nov
+("Timed out after 5s waiting for printer (print app offline)"); only a PC restart fixed it.
+Causes: (A) `win_usbprint_transport` called `WriteFile` synchronously, so a printer that stopped
+taking data (paper out, cover open, half-dead USB) blocked it for ever, and check / poll / print
+share one loop, so the agent went silent; (B) the supervisor's `kill(); wait(timeout=2)` raised
+`TimeoutExpired` for a process stuck in a kernel USB call, the worker swallowed it, `proc` kept
+pointing at the stuck child and no new child was ever started; (C) the probe only checked that
+the device is listed; (D) `printer-<id>.log` never rotated. Server side: print-jobs.md § Print
+app log + printer trouble.
+
+### USB write with a time limit (Windows, `win_usbprint_transport`)
+
+- `CreateFileW(..., FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED)`. Each `WriteFile` (4 KB chunk)
+  and `DeviceIoControl` gets an `OVERLAPPED` + manual-reset event and `WaitForSingleObject(event,
+  timeout)`. Timeout → `CancelIoEx` → wait ≤ 2 s for the cancel (`GetOverlappedResult(wait)`), then
+  `UsbPrintTimeout` (a `UsbPrintError`): **"Printer not responding for 10 s. Check paper and cover,
+  then reprint."** If the I/O finished just before the cancel it counts as written. A driver that
+  ignores the cancel for 2 s: the buffers are kept alive (`_Win32.stuck`), never freed, and we
+  still raise. The printer handle is closed in `finally`.
+- Config: `usb.write_timeout` (seconds **per chunk**, default **10**, clamped 1–120; per printer
+  like the rest of `usb:`). Status IOCTLs use 3 s (`IOCTL_TIMEOUT`).
+- No retry: the rest of the job is never sent, the job is acked `failed` with that message, the
+  printer goes `offline` until the next check (2 s), and the cashier reprints. Data cancelled
+  once is never resent (a cut-off slip may have printed part).
+
+### Paper / cover status (warning only)
+
+`probe()` opens the device and asks `IOCTL_USBPRINT_GET_LPT_STATUS` (`0x220030`, one byte, LPT
+bits `0x20` paper empty, `0x10` selected, `0x08` not-error). `0x20` → `"Paper out?"`; selected but
+error bit clear → `"Printer reports an error (cover open?)"`; `0x00` (not implemented) or a
+failing / hanging IOCTL → nothing. The printer **stays `online`** (cheap printers report these
+bits wrong, and an offline printer fails jobs at once: § Offline printer); the write time limit
+is the real guard. The agent sends it as heartbeat `meta.printer_warning` (new key, "" = none;
+`printer_status` / `printer_error` unchanged) and `status.json` `printer_warning`. Other
+transports have no `warning` (always "").
+
+### Supervisor that can't get stuck (`app_support.AgentSupervisor`)
+
+- Freeze (status not rewritten for 90 s): `kill()` → `wait(2 s)` (`KILL_WAIT_SECONDS`). Still
+  alive → logged, kept in `zombies` (polled and reaped later), and the restart is scheduled
+  anyway. `poll()` and `stop()` never raise (`stop`: terminate → wait → kill → 2 s → set aside).
+- Markers, `<logs>/restarted-<printer id>.json` = `{reason, at, detail}`:
+  `restarted_after_freeze` after a freeze kill; `crash` when a child exits by itself with a
+  non-zero code (not when we stop / restart it; at most one per printer per 10 min, never over a
+  marker still waiting).
+- Each child start rotates `printer-<id>.log` over 5 MB to `.log.1` (one old file kept; a log
+  still held by a set-aside process can't be renamed on Windows, tried again next start) and
+  passes the log path in env `MEELMATE_PRINT_LOG_FILE` (or `--log-file`).
+
+### Log upload (`logship.py`, `Agent.ship_logs`, `PrintApi.upload_log`)
+
+- When: heartbeat response `send_log: true` → once, reason `requested` (a `true` within 60 s of
+  our own upload is ignored: the server clears it on upload); at child start a restart marker for
+  this printer → upload with its reason, then delete the marker. Marker first, then the ask.
+- `POST print-jobs/agent/log/` `{agent_id, reason, text, agent_version}`, timeout (5, 15), on its
+  own thread with its own request (the poll loop never waits for it).
+- Text: a header line (version, printer, agent, computer, OS, reason, time), then
+  `===== printer log: printer-<id>.log.1 + printer-<id>.log =====` and
+  `===== app log: print-agent.log =====`, newest lines kept, whole lines only, **≤ 250 KB** in
+  all (app log ≤ 64 KB / a quarter when the printer log is long). Secrets stripped first: the
+  config token, `PrintAgent <x>`, `Authorization: …`, `token: …` / `"token": "…"` values.
+- Failure (network, 4xx / 5xx / 429, anything): one log line, never raises, never touches
+  printing; next try ≥ 60 s later (`LOG_RETRY_SECONDS`); a marker is given up (deleted) after
+  3 failed tries (`MARKER_TRIES`); an ask keeps being retried while the server still sends it.
+  No log file (agent run by hand) → no upload.
+
+### Windows: no sleep
+
+`win_support.keep_awake()` → `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` from
+the app's main thread (lasts as long as that thread). No-op off Windows. Lid close / Start →
+Sleep / power button still sleep; USB selective suspend is a power-plan setting, not changed.
+
+### Tests
+
+`tests/test_windows.py` (`UsbTimeLimitTests`: fake kernel32 whose write never completes → raises
+within the limit, `CancelIoEx` called, written once; LPT bits; probe warning; `usb.write_timeout`;
+`keep_awake`), `tests/test_logship.py` (supervisor kill that times out → new child, no exception,
+marker; stop on a stuck child; crash marker; log rotation + env; log text tail / cap / secrets;
+`send_log` → one upload; marker → upload + delete; failed uploads retry ≥ 60 s apart, give up
+after 3, printing goes on; `printer_warning` in meta).
+`tests/test_paper_low.py` (slip mm, DLE EOT bytes, USB / network status reads with time limits,
+sensor errors never break printing, `paper_used_mm` on the ack, heartbeat `paper` → tray words +
+amber, New roll call, check steps through the agent, capabilities from answers).
+
+### Paper low + printer check (1.2.6, 2026-11-10)
+
+Server side: print-jobs.md § Paper low + printer check (counter, PaperState, New roll, UI).
+
+**Paper used per slip** (`render.doc_paper_mm` / `job_paper_mm`): the printed ack sends
+`paper_used_mm` (`PrintApi.ack(..., paper_used_mm=)`, only when > 0; drawer kicks send none; an
+older server ignores it). Measured from the rendered `Doc`, at 203 dpi (8 dots/mm):
+
+| Op | Dots |
+|---|---|
+| normal line (`text` / `segs`) | current line spacing: 30 (ESC 2 default, 3.75 mm) or `ESC 3 n` = n |
+| double-height line (`tall` / `big`) | 60 (2 default lines, 7.5 mm) |
+| `feed` n (blank lines, the `CUT_FEED` before each cut) | n × spacing |
+| "extra paper before the cut" | `feed_before_cut` × spacing per cut |
+| native QR | (17 + 4 × version) × module, + one line; version = smallest that fits the data (byte mode, level M) |
+| raster image | none printed today (a logo would add its height) |
+
+`mm = round(dots × 25.4 / 203)`. Real GST bill on 58 mm ≈ 214 mm, KOT ≈ 41 mm. Copies are in the
+Doc, so counted. Printer margins / line-spacing differences make it an estimate (±10 %).
+
+**Paper sensor** (`printer_check.py`): `DLE EOT 4` (`10 04 04`), one answer byte; a real answer has
+`byte & 0x93 == 0x12`. `0x60` bits → `out`, `0x0C` → `near_end`, else `ok`; nothing / not a status
+byte → `no_answer`. Asked at every printer check while the printer is online (15 s) and after
+each **printed** job only when the last ask was answered (a one-way printer costs nothing per job),
+always **after** the ack. Wait 1 s (`SENSOR_TIMEOUT`); any error = `no_answer`; never fails or
+delays a job, never makes the printer offline. Heartbeat `meta.paper_sensor`, `status.json`
+`paper_sensor`. Warning text: `out` → "Paper out", `near_end` → "Paper low" in
+`meta.printer_warning`; when the printer answers DLE EOT, its paper reading replaces the USB LPT
+"Paper out?" (the LPT cover warning still shows).
+
+Transports that can read (`query_status(command, timeout) -> bytes | None`):
+- **Windows USB** (`win_usbprint_transport`): open → drain read (50 ms) → write → overlapped
+  `ReadFile` (same `_overlapped` helper: timeout → `CancelIoEx`) → close.
+- **WiFi / Ethernet** (`network_transport`): its own short TCP connection to :9100 (connect ≤ 3 s),
+  send, `recv` within 1 s.
+- Not (→ `no_answer`, counter only): Mac / Windows Bluetooth (opening the COM / RFCOMM link just to
+  ask would slow every check), Mac USB (pyusb), Mac / Windows system printers, pretend printers.
+
+**Heartbeat response `paper`** (PaperState | null) → `status.json` `paper` → Printers window card
+(`paper_alert {level, text}`: "Paper low · about 4 bills left", "Paper low · change the roll soon",
+"Paper out"; `printer_check.paper_text`) and the tray / menu bar (`menu_summary`: that printer's
+dot and the icon turn amber, a top line "Counter printer: Paper low · about 4 bills left", the
+printer's submenu shows it). A missing key (old server) leaves the last value.
+
+**New roll fitted**: tray (Windows: Yes/No box; Mac: alert) and the card's link → `PrintersApi.new_roll(id)`
+→ `app_support.new_roll` → `POST print-jobs/agent/new-roll/ {agent_id}` (the printer's own
+agent_id, agent token). The agent has `PrintApi.new_roll` too. The next heartbeat (≤ 10 s) brings
+the fresh `paper`.
+
+**Printer check** (Printers window → **Check printer** on each card, and offered right after Add
+printer). Steps run **inside the running agent, between jobs** (like the test page): the window
+writes `<status>/<id>.check` = `{step, nonce}` (`PrintersApi.check_step`), the agent runs it in
+`tick()` and writes `status.json` `check` = `{nonce, step, ok, error, at, sensors?}`; the window
+polls `check_status(id, nonce)` (0.7 s, up to ~30 s; "starting" is retried for ~15 s). A paused
+printer is refused ("Resume the printer first").
+1. **Sensors** — DLE EOT 1 / 2 / 4, no paper; plain words ("paper OK, cover closed" / "does not
+   answer status questions"); optional tick "has a paper-low sensor".
+2. **Test slip** — `render.build_check_slip`: a 58 mm ruler (32 chars) and an 80 mm ruler (48
+   chars), always a full cut → "Did the paper cut?" (Yes / No / No cutter), "Which ruler is the
+   full paper width, on one line?" (58 / 80).
+3. **Cash drawer** (optional) — pulse pins 2 and 5 → "Yes, it opened" / "No drawer".
+4. **Beep test** (optional, 1.2.7) — `ESC B 3 2` → "Did it beep?" Yes / No / No buzzer →
+   `capabilities.buzzer` yes / no / unknown.
+5. **Connections** — this printer's connection + USB and WiFi search results (`discovery.py` via
+   the helper) to tick the ones that are the same printer; Superadmin picks the WiFi backup route
+   from these (§ 1.2.7 extras).
+
+Every step has Skip (→ unknown). **Save check** → `PrintersApi.save_check` →
+`printer_check.assemble_capabilities` → `<status>/<id>.capabilities.json` (no config change, no
+restart); the agent re-reads it when it changes and sends heartbeat `meta.capabilities`
+(print-jobs.md shape). `paper_sensor` there is upgraded to `near_end` once the agent has seen a
+near-end answer. If the ruler answer differs from the printer's paper (and Superadmin did not set
+it), or the answer is "No cutter", the printer's settings are updated too (that restarts it).
+
+Known gap: the Mac Bluetooth `rfcomm` write (`writeSync`) has no time limit either; a stuck
+channel freezes that child until the supervisor kills it (90 s; on macOS the kill works).
+
+## 1.2.7 extras (agent 1.2.7, 2026-11-10)
+
+Server side: print-jobs.md § Printer setup checklist + 1.2.7 extras. One build, `AGENT_VERSION =
+"1.2.7"`, holding § Freeze-proof USB + log upload and § Paper low + printer check too. Every switch
+comes from the heartbeat response; a missing key (older server) changes nothing, and the
+defaults are: no backup route, no self-check, no buzzer, reprint on.
+
+### 1. USB → WiFi backup route
+
+- Heartbeat response `backup_route: {transport: "network", host, port} | null`. The agent makes a
+  `NetworkTransport(host, port, timeout=3)` (3 s connect). A route equal to the main network route
+  is ignored.
+- Transports now say **nothing sent**: the exception carries `nothing_sent = True` (agent
+  `nothing_sent(exc)`) when no byte reached the printer:
+  - Windows USB: printer not found / can't open; the **first** 4 KB chunk failing at once, or timing
+    out with `OVERLAPPED.InternalHigh == 0` after the cancel. A timeout whose cancel did not land
+    (bytes unknown), or any failure after a chunk went through = **part sent**.
+  - Network: connect failed (`sendall` failing after connect = part sent).
+  - Any transport: `open()` failing (agent `_ensure_open`).
+- `Agent._send`: main route; on a nothing-sent failure with a backup route → the same bytes on the
+  backup; part sent → no retry anywhere (job fails as before, no double half bills). A job while
+  the main printer is **offline** goes straight to the backup (instead of failing at once).
+- Ack `printed` += `route: "main" | "backup"`. Heartbeat `meta.route_ok: {main: bool, backup:
+  bool | null}` (backup reachability: a 3 s connect every 60 s, `BACKUP_CHECK_SECONDS`, and after
+  each use). After a backup print the main printer stays `offline` until its next check.
+
+### 2. Morning self-check
+
+When the heartbeat says `self_check_enabled: true`: the first loop pass at or after **05:00 PC local
+time** each day (the PC clock is taken as shop time; at app start if later). Runs the printer
+check (probe + DLE EOT 4), DLE EOT 2 for the cover (or the LPT cover warning), and the backup
+route connect; no paper. `meta.self_check = {at, ok, problems}` with plain words: "Printer not
+found" / "Printer not reachable", "Paper out" / "Paper low", "Cover open", "WiFi backup not
+reachable". Also on demand: check step `selfcheck` (setup checklist "Do it").
+App: a failed self-check turns the printer amber in the tray / menu bar with a line "Counter
+printer: Printer check: 1 problem · Paper low"; **Windows** also shows a notification once per
+self-check (`WinApp.notify_self_checks`); the **Mac** app only shows the menu line (its alerts are
+modal; no pop-up at 5 am).
+
+### 3. KOT buzzer
+
+`kot_buzzer: true` → `ESC B 3 2` (beep 3 × 100 ms) after every KOT / KOT_MOVE slip
+(`render.decorate`, `Doc.beep`); no paper. Printer check step 4 "Beep test".
+
+### 4. Shop logo on bills (`logo.py`)
+
+BILL payload `logo: {url, width_px} | null`. `LogoCache.raster(logo, paper_mm)`:
+- first sight of a URL starts a download on its own thread (requests, 10 s, ≤ 1 MB, http/https
+  only) into `<support>/logo-cache/<sha1(url)>.img`; that bill prints **without** the logo; a
+  failed URL is tried again after 10 min;
+- cached → Pillow: flatten transparency on white, grey, scale to `width_px` (≤ 384 dots on 58 mm,
+  576 on 80 mm), height ≤ 240 dots (30 mm), threshold at 50 % → 1-bit raster (1 = black);
+- printed first on the bill, centred, `GS v 0` (`Doc.raster`), its height added to
+  `paper_used_mm`. Any failure (no Pillow, bad image) → no logo, never a failed bill.
+- Pillow: in `windows/requirements.txt` already (tray icon), so the Windows exe has it; added to
+  `core/requirements.txt` for the Mac build (an old Mac build without it prints no logo).
+
+### 5. Reprint last bill
+
+Every printed BILL job is kept (`self.last_bill` + `<status>/<id>.lastbill.json`, loaded at
+start). Tray (Windows / Mac printer submenu) and Printers window card **Reprint last bill** (shown
+when `reprint_last_enabled` and a bill exists and the agent runs) → `PrintersApi.reprint_last` →
+`<status>/<id>.reprint` → the agent prints it between jobs (like the test page) with a big
+**REPRINT** line on top (and the logo), main route then backup by the same rule, then
+`POST print-jobs/agent/reprint-event/ {agent_id, job_id}` (`PrintApi.reprint_event`; failure only
+logged). Result in `status.json` `last_reprint`.
+
+### 6. Setup checklist
+
+Heartbeat response `setup` (Setup, print-jobs.md) → `status.json` `setup` → each Printers window
+card: "✓ All set" or "Setup 6 of 9 · 2 to do" + Show → steps (Done / To do + hint / Not on this
+printer). **Do it** on To do steps: `sensors` → check step 1, `paper_width` / `cutter` → step 2,
+`drawer` → 3, `buzzer` → 4, `backup_route` → 5 (connections) + "ask MeelMate support to turn on
+the WiFi backup route", `self_check` → runs the self-check now, `connected` → Connect; Superadmin-
+only ones (`prints`, `paper_low`, `backup_printer`, `logo`, `log_upload`) say "Ask MeelMate support
+to …".
+
+### Tests
+
+`tests/test_extras.py`: nothing-sent vs part-sent (USB not found, first-chunk 0-byte timeout,
+second-chunk timeout, unknown transfer, network connect); backup only when nothing sent, offline
+main → backup, backup down, `route` on the ack, `route_ok`, backup probe once a minute, backup =
+main ignored; self-check after 05:00 once a day, problems words, off / older server; buzzer bytes +
+step + capability; logo raster sizes, cache download once / retry after 10 min / bill without logo,
+raster on top + mm; reprint with banner + event, survives restart, off, event failure; app cards,
+tray self-check line + amber, reprint queue, beep / selfcheck steps; setup to status.

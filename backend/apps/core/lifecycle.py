@@ -44,6 +44,12 @@ READ_ONLY_ALLOWED_WRITES: frozenset[str] = frozenset(
         "billing-credit-note-reprint",
         "print-jobs-ack",
         "print-agent-heartbeat",
+        # 1.2.7: support needs the log most when a shop is stuck; paper rolls and reprints are
+        # hardware / already-billed actions, never new sales.
+        "print-agent-log",
+        "print-agent-reprint-event",
+        "print-agent-new-roll",
+        "print-agent-self-new-roll",
         "print-jobs-retry",
         "print-jobs-retry-bulk",
         "print-drawer-open",

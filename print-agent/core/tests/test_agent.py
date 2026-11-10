@@ -73,8 +73,10 @@ class FakeApi:
         jobs, self.jobs = self.jobs, []
         return jobs
 
-    def ack(self, job_id, *, status, error_message="", device_label=""):
+    def ack(self, job_id, *, status, error_message="", device_label="", **extra):
         self.acks.append((job_id, status, error_message))
+        self.ack_extra = getattr(self, "ack_extra", [])
+        self.ack_extra.append(extra)
         return {}
 
 
@@ -131,7 +133,7 @@ class StartTests(unittest.TestCase):
         agent.start()
         hb = agent.api.heartbeats[-1]
         self.assertEqual(hb["printer_status"], "online")
-        self.assertEqual(hb["agent_version"], "1.2.5")
+        self.assertEqual(hb["agent_version"], "1.2.7")
         self.assertEqual(hb["meta"]["paper_mm"], 58)  # config paper until Superadmin says otherwise
         self.assertEqual(hb["meta"]["printer_name"], "BlueTooth Printer")
         self.assertEqual(hb["meta"]["printer_error"], "")

@@ -853,3 +853,315 @@ See `docs/v2/types/print-agent.md` + `print-agent/core/` (shared agent) and `pri
 
 ## Printed is final (slice 1, CAT 8, 2026-11-07)
 `POST /print-jobs/<id>/ack/`: once a job is `printed`, a later `printing` / `failed` / `cancelled` ack is ignored (200, job unchanged). A repeated `printed` is fine. So a late or out-of-order ack can't turn a printed slip back to "not printed" (which led to Retry and a double KOT). Still open: only the claiming app may ack (needs a check of every client that acks first).
+
+## Print app log + printer trouble (agent 1.2.6, 2026-11-10)
+
+Why: Mazak (9 Nov 15:14–15:22) lost 28 bills to a frozen Windows USB print app and we only heard
+from the client. The print app's log lived only on the shop PC. Now superadmin can pull it, the
+app sends it by itself after a freeze, and Superadmin shows printer trouble without a phone call.
+
+### Model
+
+```
+PrintAgent += log_requested_at: datetime | null   # superadmin asked; cleared by the next upload
+
+PrintAgentLog (TenantAwareModel) {
+  id: UUID
+  agent: FK PrintAgent (CASCADE)
+  reason: "requested" | "restarted_after_freeze" | "crash"
+  text: string            # ≤ 262144 chars (256 KiB); server truncates from the START (keeps the end)
+  agent_version: string
+  computer: string        # meta.computer at upload
+  created_at
+}
+```
+Keep the newest **10** per agent and nothing older than **30 days** (pruned on every upload).
+Secrets: the app strips them before upload; the server also masks `PrintAgent <token>`,
+`token: …` / `"token": "…"` values and `Authorization:` headers before saving.
+
+### Agent (`Authorization: PrintAgent <token>`)
+
+- Heartbeat response += `send_log: bool` — true while `log_requested_at` is set.
+- `POST /api/v1/print-jobs/agent/log/` — `{ agent_id, reason, text, agent_version? }`.
+  `reason` not in the list → `requested`. Unknown `agent_id` → 404. Body text > 256 KiB is cut
+  (keep the end). Saves a `PrintAgentLog`, clears `log_requested_at` when `reason == "requested"`,
+  returns `{ id, created_at }` (201). Rate limit: 6 uploads / agent / 10 min → 429.
+  Shop staff tokens → 403 (agent only, like ack).
+
+### Superadmin (`IsPlatformSuperuser`, platform tenant → 400, another shop's agent → 404)
+
+- `POST /api/v1/ops/tenants/<id>/print-agents/<agent_pk>/log-request/` → sets `log_requested_at=now`,
+  audited `print.agent.log_request { agent_id }`, returns the agent row (`log_requested_at` set).
+  Works while offline too (the app sends it when it next starts).
+- `GET /api/v1/ops/tenants/<id>/print-agents/<agent_pk>/logs/` → newest first
+  `[{ id, reason, created_at, agent_version, computer, size }]` (no text).
+- `GET /api/v1/ops/tenants/<id>/print-agents/<agent_pk>/logs/<log_id>/` → `{ …, text }`.
+  Reading is audited `print.agent.log_read { agent_id, log_id }`.
+- Ops agent rows (`GET /ops/tenants/<id>/print-agents/`) += `log_requested_at`,
+  `last_log: { id, reason, created_at } | null`, `failed_30m: int` (this agent's failed jobs,
+  `claimed_by == agent_id`, created in the last 30 min).
+
+### Printer trouble (Superadmin)
+
+`print_agents_summary` (on `GET /ops/tenants/`) += 
+`trouble: null | { kind, failed_30m, last_error, since }`:
+- `failed_30m` = the shop's print jobs with status `failed` created in the last 30 min
+  (any kind except `drawer_kick`), `last_error` = the newest one's `error_message` (≤ 200),
+  `since` = the oldest of them.
+- `kind`: `"app_silent"` when the newest failure says the print app was offline (error starts
+  `Timed out` and `claimed_by` is empty), else `"printer_failing"`. `trouble` is set when
+  `failed_30m >= 3`, or when any agent had `restarted_after_freeze`/`crash` log in the last 24 h
+  (`kind: "app_restarted"`, `failed_30m` may be 0).
+
+UI: Superadmin shop list / Printer card: red line "⚠ 28 bills not printed in 30 min · print app
+not answering" (or "· printer: <last_error>", or "Print app restarted after a freeze today").
+Superadmin → shop → Printers: same red banner on top; each printer card gets **Get log**
+(→ log-request; button shows "Asked · waiting for the app…" while `log_requested_at` is set and
+polls the agents list every 5 s for up to 2 min) and a **Logs** list (time · reason · size ·
+View / Download .txt). View opens the text in a monospaced panel, end of the log first.
+
+## Paper low + printer check (agent 1.2.6, 2026-11-10)
+
+Why: the user wants a warning **before** the roll runs out (default 5 bills left), per printer,
+with an on/off switch, and a check at connect that finds what the printer can do. Mazak's printer
+is a POSiFLOW KP307 (USB + WiFi). Later (1.2.7, not here): USB→WiFi backup, live paper/cover on
+POS, morning self-check, second-printer backup, paper-use report, KOT buzzer, logo, tray reprint.
+
+### How paper left is known (two sources, whichever warns first)
+
+1. **Sensor** — the app asks the printer `DLE EOT 4` (0x10 0x04 0x04, ESC/POS "paper roll
+   sensor status") and reads one reply byte: `0x0C` bits = **near end**, `0x60` bits = **paper
+   out**. Only printers that answer (bidirectional USB / LAN / BT serial) and have the sensor.
+   Asked at every printer check (15 s idle) and after each job; 1 s reply limit; no answer = no sensor reading.
+2. **Counter** — the app measures each printed slip (`paper_used_mm`, from the rendered lines,
+   feeds and images) and sends it with the `printed` ack. The **server** adds it up since the
+   last "New roll" and compares with the roll length.
+
+### Model
+
+```
+PrintAgent +=
+  paper_low_enabled: bool = true
+  roll_length_m: decimal | null      # null = default by paper width: 80 mm → 50 m, 58 mm → 25 m
+  paper_low_bills: int = 5           # warn when this many bills or fewer are left (1–50)
+  roll_started_at: datetime | null   # last "New roll fitted" (null = since the app was added)
+  roll_used_mm: int = 0              # sum of printed slips since roll_started_at
+  avg_bill_mm: int | null            # rolling average of the last 20 BILL slips (null until 3)
+```
+
+### Agent
+
+- Ack `printed` body += `paper_used_mm: int` (optional; old apps send nothing → counter not fed).
+- Heartbeat body `meta` += `paper_sensor: "near_end" | "ok" | "out" | "no_answer"` and
+  `capabilities` (from the printer check, below).
+- Heartbeat response += `paper: PaperState | null` (null when `paper_low_enabled` is false) so the
+  app can turn its tray icon amber with "Paper low · about 4 bills left".
+
+```
+PaperState {
+  enabled: bool
+  low: bool                       # sensor near_end/out, OR counter bills_left <= paper_low_bills
+  source: "sensor" | "counter" | null   # which one said low (sensor wins)
+  bills_left: int | null          # counter: (roll − used) / avg_bill_mm, floor ≥ 0; null if unknown
+  used_pct: int | null            # counter: used / roll, 0–100
+  roll_length_m: number           # effective (default applied)
+  roll_started_at: datetime | null
+  sensor: "near_end" | "ok" | "out" | "no_answer" | null
+}
+```
+
+**Auto new roll:** when the sensor goes `out` → `ok`/`near_end`, the server resets the counter
+(`roll_started_at = now`, `roll_used_mm = 0`), audited `print.agent.new_roll { source: "sensor" }`.
+
+### Shop staff (floor roles)
+
+- `GET /print-jobs/agents/` rows += `paper: PaperState | null`.
+- `POST /api/v1/print-jobs/agents/<id>/new-roll/` → counter reset, audited
+  `print.agent.new_roll { source: "staff" }`, returns the row. Allowed for floor roles (not
+  `managed_by_support`: changing paper is daily work).
+
+### Superadmin
+
+- Printer map row (GET) += `paper_low_enabled, roll_length_m, paper_low_bills, paper: PaperState | null,
+  capabilities: Capabilities | null`; PUT row accepts `paper_low_enabled?, roll_length_m?
+  (5–300 or null), paper_low_bills? (1–50)` (missing = unchanged), audited in `print.map.update`.
+- `POST /api/v1/ops/tenants/<id>/print-agents/<agent_pk>/new-roll/` — same as staff.
+
+### Printer check (`capabilities`, run at Add printer / Connect and from "Check printer")
+
+```
+Capabilities {
+  checked_at: datetime
+  answers_status: bool            # replied to DLE EOT at all
+  paper_sensor: "near_end" | "out_only" | "none" | "unknown"
+                                  # near_end = reported a near-end bit at least once, or the
+                                  # person ticked "has a paper-low sensor"; out_only = answers
+                                  # but never showed near-end yet; none = no answer
+  cover_sensor: bool | null       # DLE EOT 2 bit 0x04 seen working
+  cutter: "yes" | "no" | "unknown"     # from the person's answer on the test slip
+  drawer: "yes" | "no" | "unknown"     # optional step, skipped when the shop has no drawer
+  paper_mm: 58 | 80 | null        # from the ruler slip answer
+  connections: [{ transport: "usb" | "network" | "bluetooth" | "windows" | "cups", label, address }]
+                                  # every way the app found this printer (backup route = 1.2.7)
+}
+```
+Steps in the print app's Printers window ("Check printer"): 1 sensors (automatic, no paper used);
+2 a short test slip with a 58/80 ruler + cut → "Did the paper cut?" (Yes / No / No cutter) and
+"Which ruler fits?" (58 / 80); 3 optional "Open the cash drawer" (Yes it opened / No drawer);
+4 connections found. Each answer is optional; skipped = `unknown`.
+
+### UI
+
+- **POS (Counter + ticket, `PrinterStatusPill`):** when a bill printer has `paper.low`: amber
+  line "Paper low · about 4 bills left" (sensor: "Paper low · change the roll soon"; out: red
+  "Paper out") with **New roll fitted** (confirm "Fitted a new paper roll?").
+- **Print app tray:** amber icon + same text in the menu; menu item **New roll fitted** (calls
+  the agent new-roll endpoint with the agent token: `POST /print-jobs/agent/new-roll/ {agent_id}`).
+- **Superadmin → shop → Printers card:** "Paper" block: switch **Paper low warning** (on/off),
+  **Roll length** (m, placeholder = default), **Warn at** (bills, default 5), live line
+  ("Roll 62% used · about 40 bills left · new roll 9 Nov 10:12" or "Sensor: paper low"),
+  **New roll fitted** button; a **Printer check** block listing capabilities in plain words
+  ("Paper-low sensor: yes / no / not checked", "Cutter: yes", "Cash drawer: none",
+  "Paper: 80 mm", "Found on: USB, WiFi 192.168.1.50").
+
+## Printer setup checklist + 1.2.7 extras (agent 1.2.7, 2026-11-10)
+
+The user tests everything tonight as **one build, 1.2.7** (`AGENT_VERSION = "1.2.7"`), which holds
+the 1.2.6 sections above plus this one. Every feature here is **optional per printer** (switch in
+Superadmin); a printer that lacks the hardware marks it "Not on this printer" and that counts as done.
+
+### Per-printer switches (PrintAgent fields, printer map GET/PUT row, audited `print.map.update`)
+
+```
+backup_route_enabled: bool = false      # 1. USB → WiFi same printer
+backup_route: { transport: "network", host, port } | null   # picked from capabilities.connections
+backup_printer_id: UUID | null          # 4. another PrintAgent of the same shop (≠ self)
+self_check_enabled: bool = true         # 3. morning self-check
+kot_buzzer: bool = false                # 6. beep after each KOT / KOT_MOVE slip
+reprint_last_enabled: bool = true       # 8. tray "Reprint last bill"
+```
+Shop-level (Tenant, superadmin, `PATCH /ops/tenants/<id>/pos-screen/` style endpoint
+`/ops/tenants/<id>/bill-logo/`): `bill_logo` (PNG/JPEG ≤ 300 KB, stored like other uploads),
+`bill_logo_enabled: bool = false`.
+
+### 1. USB → WiFi backup (agent)
+Heartbeat response += `backup_route` (null when off). When the main route fails **before any
+byte was accepted** (USB not found, can't open, 0 bytes written), the agent sends the same slip
+over the backup network route (3 s connect). If the main route failed **part-way** (timeout after
+some bytes), it does **not** retry anywhere (no double half-bills): job fails as today. Ack
+`printed` body += `route: "main" | "backup"`; the server stores it in `PrintJob.device_label`
+suffix " (WiFi backup)". Heartbeat `meta.route_ok: { main: bool, backup: bool | null }`.
+
+### 2. Live paper / cover on POS
+Staff + ops agent rows += `printer_warning: string` (heartbeat `meta.printer_warning`, ≤ 120).
+POS pill: amber "Cover open" / "Paper out" from it (paper state rules above still apply).
+
+### 3. Morning self-check (agent)
+First printer check after 05:00 shop-local each day (or at app start if later), when enabled:
+sensors + main route + backup route, **no paper used**. Heartbeat `meta.self_check:
+{ at, ok: bool, problems: string[] }` (plain words: "Paper low", "Cover open", "WiFi backup not
+reachable", "Printer not found"). Tray: notification "Printer check: 1 problem" when not ok.
+Server exposes `self_check` on staff/ops agent rows; POS pill shows a problem as amber like a warning.
+
+### 4. Backup printer (server)
+When a `bill` / `credit_note` job ends `failed` (agent ack failed, or auto-expired with no
+claim) and its printer has `backup_printer_id` whose agent `is_online`, the server queues **one**
+copy job routed to the backup agent (new field `PrintJob.backup_of: FK self | null`, never chained:
+a copy never makes another copy) with payload `backup_note: "COPY – main printer failed"` printed
+as the first line. Audited `print.job.backup { job_id, from_agent, to_agent }`. The cashier's
+"not printed" stamp becomes "Printed on <backup name>" when the copy prints (POS print status
+reads the latest copy).
+
+### 5. Paper use report
+`GET /print-jobs/paper-use/?days=7` (owner/manager) and `GET /ops/tenants/<id>/paper-use/?days=7`:
+`[{ agent_id, name, days: [{ date, slips, bills, metres }], rolls_used: number }]` from printed
+jobs' `paper_used_mm` (new field `PrintJob.paper_used_mm: int | null`, saved on ack; the roll
+counter also uses it). Admin → Printer + Superadmin → Printers: small table "Paper used, last 7 days".
+
+### 6. KOT buzzer (agent)
+`kot_buzzer` → after KOT / KOT_MOVE slips append `ESC B 3 2` (beep 3 times). The printer check
+gains an optional step "Beep test: did it beep?" (Yes / No / No buzzer) → `capabilities.buzzer`.
+
+### 7. Shop logo on bill
+BILL payload += `logo: { url, width_px } | null` (null when off or no logo). The agent downloads
+once (cached by URL), converts to 1-bit raster ≤ paper dots (384 for 58 mm, 576 for 80 mm),
+prints centred above the shop name (`GS v 0`), adds its height to `paper_used_mm`. Download
+failure → bill prints without logo, never fails.
+
+### 8. Reprint last bill from the tray (agent)
+The agent keeps the last printed BILL job's payload (memory + status dir). Tray / Printers window
+"Reprint last bill" prints it with a big **REPRINT** line on top, then
+`POST /print-jobs/agent/reprint-event/ { agent_id, job_id }` → audited `print.agent.reprint_last`
+(so owners see every tray reprint in Activity). Off → menu item hidden.
+
+### Setup checklist (server computes, everyone shows)
+
+Staff + ops agent rows, map rows and the heartbeat response += `setup`:
+```
+Setup {
+  all_set: bool               # every step done or na (later never blocks)
+  done: int, total: int       # total counts done + todo + na steps (not later)
+  steps: [{ key, label, state: "done" | "todo" | "na", hint: string }]
+}
+```
+Steps (key → done when … / na when …):
+- `connected` → app seen in the last 24 h.
+- `prints` → mode `set` or `nothing` (todo while `default` "not set up yet").
+- `paper_width` → `paper_mm` set by superadmin or `capabilities.paper_mm`.
+- `sensors` → `capabilities.checked_at` set.
+- `cutter` → capabilities.cutter yes / na when "no".
+- `drawer` → only when it prints Bills; done when cash_drawer on and capabilities.drawer yes; na when drawer "no" or the branch drawer is off.
+- `paper_low` → enabled with (sensor near_end or roll length known/default) or switched off on purpose (na).
+- `backup_route` → na when no network connection found; done when enabled with a route; todo when a WiFi route exists but is off (hint "This printer also has WiFi: turn on backup").
+- `backup_printer` → na when the shop has one printer; done when set; todo otherwise (hint).
+- `buzzer` → only for KOT printers; done when capabilities.buzzer known (yes/no), na for bill-only.
+- `logo` → na when shop logo off; done when on and the printer printed a bill since.
+- `log_upload` → a PrintAgentLog exists from this agent (hint "Press Get log once to test").
+- `self_check` → last self_check today ok (todo with its problems as hint) / na when switched off.
+
+UI: **Superadmin** card top: "All set" (green) or "Setup 6 of 9 · 1 to do" + bar; list of steps
+(green Done / amber To do + hint / grey Not on this printer); shop list chip "Printers: all set" /
+"2 to do". **Print app window**: same list per printer, To do steps have a **Do it** button that
+opens the matching check step / setting. **Admin → Printer**: read-only list.
+
+### Server details (backend, 2026-11-10)
+
+Filled in where the sections above left a choice; the print app and web follow these.
+
+- **Backup copy routing:** `PrintJob.for_agent` (agent_id, "" = normal station routing). A copy
+  has `station: null`, `for_agent: <backup agent_id>`, `backup_of: <original id>`; only that
+  app claims it (also when it is set to print nothing). Job rows (`GET /print-jobs/`, ack
+  answer) += `paper_used_mm`, `backup_of: id | null`, `backup_job: { id, status, agent_name } |
+  null` (the copy of this bill / credit note; `agent_name` = the backup's device label or
+  agent_id). The failed job's printer: the app that claimed it, else (auto-expired, never
+  claimed) the printer whose stations take the job's station, else a catch-all printer.
+- **Setup:** `done` counts done **and** na steps (`done + to-do = total`, so "Setup 8 of 9 ·
+  1 to do"). `drawer` is left out for a printer that prints no bills; `buzzer` is done for
+  `capabilities.buzzer` `yes` / `no` / `none`, na when it prints no KOT; `logo` is also na on a
+  printer that prints no bills; `paper_low` is done when on and the sensor said near-end, a roll
+  length is set or the paper width is known; `self_check` with no check today → to do "Waiting
+  for today's printer check."; a catch-all printer counts as printing bills and KOT.
+- **Map PUT switches:** `backup_route` must be one of `capabilities.connections` network
+  entries (address `host[:port]`, port default 9100) or the saved route; `backup_route_enabled:
+  true` needs a route; `backup_printer_id` another printer of the shop. Audit
+  `print.map.update` += `printer_settings: { agent_id: { field: [before, after] } }`.
+- **New roll answers:** staff → the staff agent row; ops → the ops agent row; agent
+  `POST /print-jobs/agent/new-roll/` → `{ agent_id, paper }` (404 unknown agent, 403 staff).
+  Audit `source`: `staff` | `superadmin` | `agent` | `sensor`.
+- **Reprint event:** 201 `{ recorded: true }`; 404 when the job is not a BILL of this shop or the
+  agent is unknown; 400 bad `job_id`; 403 staff token. Audit payload `{ agent_id, job_id,
+  invoice_id, order_id }`.
+- **Paper use:** `?days=` 1–31 (default 7, else 400); every day in the range is listed (zeros
+  included), shop-local dates; `metres` 2 decimals; `rolls_used` = metres / effective roll length.
+- **Bill logo:** `GET|POST|PATCH|DELETE /ops/tenants/<id>/bill-logo/` → `{ bill_logo_url |
+  null, bill_logo_enabled, width_px | null }` (absolute URL under `/media/`, served without
+  auth). POST multipart file field `logo` (`image` also accepted; PNG / JPEG ≤ 300 KB; a
+  new file name per upload); PATCH `{ bill_logo_enabled }` (true without a logo → 400); DELETE
+  removes it and turns it off. Audited `print.bill_logo.update`. The BILL payload stores a
+  relative `logo.url`; the agent poll answer makes it absolute.
+- **Shop list:** `print_agents_summary.setup_todo: int | null` = to-do steps across the shop's
+  printers (0 = all set, null = no printer); computed for the whole list in a fixed number of
+  queries.
+- **Same transaction:** the backup copy is queued in the transaction that marks the original
+  `failed` (failed ack and auto-expire), so a job row never reads failed without `backup_job`
+  when a copy was due.

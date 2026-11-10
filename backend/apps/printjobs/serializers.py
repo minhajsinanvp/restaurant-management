@@ -13,8 +13,13 @@ from apps.printjobs.services import (
 
 
 class PrintJobSerializer(serializers.ModelSerializer):
+    """``backup_job`` (§ 4. Backup printer): the copy queued on the backup printer, from
+    ``context["backup_jobs"]`` (``printer_health.backup_job_refs``) — null when none or
+    not looked up. ``payload.logo.url`` is made absolute when the request is in context."""
+
     station_code = serializers.SerializerMethodField()
     station_name = serializers.SerializerMethodField()
+    backup_job = serializers.SerializerMethodField()
 
     class Meta:
         model = PrintJob
@@ -35,10 +40,25 @@ class PrintJobSerializer(serializers.ModelSerializer):
             "station_name",
             "claimed_at",
             "claimed_by",
+            "paper_used_mm",
+            "backup_of",
+            "backup_job",
             "created_at",
             "updated_at",
         )
         read_only_fields = fields
+
+    def get_backup_job(self, obj: PrintJob):
+        return (self.context.get("backup_jobs") or {}).get(obj.id)
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        request = self.context.get("request")
+        payload = data.get("payload")
+        logo = payload.get("logo") if isinstance(payload, dict) else None
+        if request is not None and isinstance(logo, dict) and str(logo.get("url") or "").startswith("/"):
+            data["payload"] = {**payload, "logo": {**logo, "url": request.build_absolute_uri(logo["url"])}}
+        return data
 
     def get_station_code(self, obj: PrintJob) -> str:
         return obj.station.code if obj.station_id and obj.station else ""
@@ -58,6 +78,11 @@ class PrintJobAckSerializer(serializers.Serializer):
     )
     error_message = serializers.CharField(required=False, allow_blank=True, default="")
     device_label = serializers.CharField(required=False, allow_blank=True, default="")
+    # Agent 1.2.6: the slip's length (feeds the roll counter); 1.2.7: which route printed it.
+    paper_used_mm = serializers.IntegerField(
+        required=False, allow_null=True, min_value=0, max_value=100_000
+    )
+    route = serializers.ChoiceField(choices=["main", "backup"], required=False, allow_null=True)
 
 
 class _PrinterStatusField(serializers.Field):
@@ -85,6 +110,20 @@ class PrintAgentHeartbeatSerializer(serializers.Serializer):
         max_length=20,
     )
     branch = serializers.CharField(required=False, allow_blank=True, max_length=64)
+
+
+class PrintAgentLogUploadSerializer(serializers.Serializer):
+    """``POST agent/log/`` (print-jobs.md § Print app log). ``reason`` outside the list →
+    ``requested``; long text is cut by the service (keeps the end), never rejected."""
+
+    agent_id = serializers.CharField(max_length=64)
+    reason = serializers.CharField(required=False, allow_blank=True, allow_null=True, default="")
+    text = serializers.CharField(
+        required=False, allow_blank=True, default="", trim_whitespace=False
+    )
+    agent_version = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default="", max_length=64
+    )
 
 
 class _StationRefSerializer(serializers.ModelSerializer):

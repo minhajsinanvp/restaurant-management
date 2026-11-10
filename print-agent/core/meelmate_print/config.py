@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "1.2.5"
+AGENT_VERSION = "1.2.7"
 MAIN_PRINTER = "main"  # the printer of a single-printer config (every file before 0.10.0)
 
 
@@ -17,6 +17,9 @@ class UsbConfig:
     vendor_id: int
     product_id: int
     libusb_path: str = ""
+    # 1.2.6, Windows direct USB: give up a write (per 4 KB chunk) / status call after this many
+    # seconds instead of waiting for ever on a stuck printer (print-agent.md § Freeze-proof USB).
+    write_timeout: float = 10.0
 
 
 @dataclass
@@ -221,6 +224,17 @@ def _printer_check_seconds(value: Any) -> float:
     return max(seconds, 0.0)
 
 
+def _write_timeout(value: Any) -> float:
+    """``usb.write_timeout`` (1.2.6): seconds, default 10, kept between 1 and 120."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return 10.0
+    if seconds <= 0:
+        return 10.0
+    return min(max(seconds, 1.0), 120.0)
+
+
 def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
     usb_raw = raw.get("usb") or {}
     bt_raw = raw.get("bluetooth") or {}
@@ -241,6 +255,7 @@ def config_from_raw(raw: dict[str, Any]) -> AgentConfig:
             vendor_id=_as_int(usb_raw.get("vendor_id", 0x0456)),
             product_id=_as_int(usb_raw.get("product_id", 0x0808)),
             libusb_path=str(usb_raw.get("libusb_path") or "").strip(),
+            write_timeout=_write_timeout(usb_raw.get("write_timeout")),
         ),
         bluetooth=BluetoothConfig(
             port=str(bt_raw.get("port") or "/dev/cu.BlueToothPrinter").strip(),

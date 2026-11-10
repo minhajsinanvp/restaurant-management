@@ -122,6 +122,7 @@ class WinApp:
         self.pending_tests: dict[str, tuple] = {}
         self.notified: dict[str, float] = {}
         self.last_tones: dict[str, str] = {}
+        self.notified_checks: dict[str, str] = {}
         self.started = time.monotonic()
 
     # --- helpers --------------------------------------------------------------------------
@@ -193,6 +194,7 @@ class WinApp:
         self.summary = summary
         self.check_tests()
         self.notify_changes()
+        self.notify_self_checks()
 
     def notify(self, title: str, text: str) -> None:
         if self.icon is not None:
@@ -252,6 +254,8 @@ class WinApp:
         for p in printers:
             pid = p["id"]
             sub = [item(p["status"], _noop, enabled=False)]
+            if p.get("paper"):  # 1.2.6: "Paper low · about 4 bills left" / "Paper out"
+                sub.append(item(f"⚠  {p['paper']}", _noop, enabled=False))
             if p.get("detail"):
                 sub.append(item(p["detail"], _noop, enabled=False))
             if p.get("last"):
@@ -261,11 +265,17 @@ class WinApp:
                 menu.SEPARATOR,
                 item("Printing test page…" if busy else "Print test page", _cb(self.test_page, pid),
                      enabled=not busy),
+                item("New roll fitted", _cb(self.new_roll, pid)),
+                *([item("Reprint last bill", _cb(self.reprint_last, pid))] if p.get("can_reprint") else []),
                 item("Pause" if p["enabled"] else "Resume",
                      _cb(self.pause if p["enabled"] else self.resume, pid)),
                 item("Printer settings…", _cb(self.open_window, "")),
             ]
             items.append(item(f"{TONE_MARK.get(p['tone'], '○')}  {p['title']}", menu(*sub)))
+        if s.get("self_check_warning"):
+            items.append(item(f"⚠  {s['self_check_warning']}", _cb(self.open_window, "")))
+        if s.get("paper_warning"):
+            items.append(item(f"⚠  {s['paper_warning']}", _cb(self.open_window, "")))
         if s.get("warning"):
             items.append(item(f"⚠  {s['warning']}", _cb(self.open_window, "")))
         can_login = ws.is_frozen() and ws.test_home() is None
@@ -301,6 +311,32 @@ class WinApp:
             self.pending_tests[printer_id] = (before, time.monotonic() + TEST_WAIT_SECONDS)
         else:
             self.notify("Test page sent", "Check the paper: it should say MEELMATE … TEST OK.")
+
+    def reprint_last(self, printer_id: str) -> None:
+        res = self.api.call("reprint_last", {"id": printer_id})
+        if not res.get("ok"):
+            self.notify("Could not reprint", res.get("error") or "Try again.")
+        else:
+            self.notify("Reprinting the last bill", "It prints with REPRINT on top.")
+
+    def notify_self_checks(self) -> None:
+        """1.2.7: a Windows notification when a morning self-check finds a problem (once each)."""
+        for p in (self.summary or {}).get("printers") or []:
+            at = p.get("self_check_at")
+            if not at or self.notified_checks.get(p["id"]) == at:
+                continue
+            self.notified_checks[p["id"]] = at
+            self.notify(p["title"].split(" — ")[0], p["self_check"])
+
+    def new_roll(self, printer_id: str) -> None:
+        name = self.card(printer_id).get("name") or "the printer"
+        if message_box(f"Fitted a new paper roll in {name}?", flags=MB_YESNO | MB_ICONQUESTION) != IDYES:
+            return
+        res = self.api.call("new_roll", {"id": printer_id})
+        if res.get("ok"):
+            self.notify("New roll noted", f"{name}: the paper count starts again.")
+        else:
+            self.notify("Could not save the new roll", res.get("error") or "Try again.")
 
     def pause(self, printer_id: str) -> None:
         card = self.card(printer_id)
@@ -373,6 +409,9 @@ class WinApp:
         self.window.events.closing += self.on_closing
         threading.Thread(target=self.start_tray, daemon=True).start()
         threading.Thread(target=self.worker, daemon=True).start()
+        # 1.2.6: no sleep while the app runs (a sleeping counter PC prints nothing). Main
+        # thread: the request lasts as long as the thread that made it.
+        _log("keep awake: on" if ws.keep_awake() else "keep awake: not available")
         webview.start()  # returns when the window is destroyed (Quit)
         self.stopping.set()
         self.fleet.stop_all()

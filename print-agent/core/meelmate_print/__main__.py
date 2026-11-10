@@ -24,6 +24,7 @@ from meelmate_print.config import (
     printer_name,
     read_raw,
 )
+from meelmate_print.logship import LOG_FILE_ENV
 from meelmate_print.network_transport import NetworkTransport
 from meelmate_print.render import Doc, build_test_page, paper_cols, to_escpos
 from meelmate_print.usb_transport import DryRunTransport, UsbTransport
@@ -117,7 +118,7 @@ def build_windows_transport(cfg: AgentConfig):
     if cfg.transport == "usb" and sys.platform == "win32":
         from meelmate_print.win_usbprint_transport import UsbPrintTransport
 
-        return UsbPrintTransport(cfg.usb.vendor_id, cfg.usb.product_id)
+        return UsbPrintTransport(cfg.usb.vendor_id, cfg.usb.product_id, write_timeout=cfg.usb.write_timeout)
     if cfg.transport in ("bluetooth", "bt", "serial") and sys.platform == "win32":
         from meelmate_print.win_bluetooth_transport import WinBluetoothError, WinBluetoothTransport
 
@@ -217,6 +218,7 @@ def run_loop(
     status_file: str | None = None,
     app: str = "cli",
     printer_id: str | None = None,
+    log_file: str | None = None,
 ) -> None:
     cfg = apply_transport_override(
         with_libusb(read_config(config_path, printer_id)), transport_override
@@ -245,7 +247,9 @@ def run_loop(
     def should_stop() -> bool:
         return stopping["flag"] or (parent is not None and os.getppid() != parent)
 
-    agent = Agent(cfg, transport, status_file=status_file, app=app)
+    # 1.2.6: the app's supervisor names this printer's log file (log upload, restart marker).
+    log_file = log_file or os.environ.get(LOG_FILE_ENV) or None
+    agent = Agent(cfg, transport, status_file=status_file, app=app, log_file=log_file)
     try:
         agent.run(should_stop=should_stop)
     except KeyboardInterrupt:
@@ -329,6 +333,12 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Write agent status JSON here every loop (the Mac app reads it). With "
         "--test-page / --preview: read the Superadmin paper the agent last used from it",
+    )
+    parser.add_argument(
+        "--log-file",
+        default=None,
+        help="This printer's log file, for log upload to Superadmin (the app sets it via "
+        "MEELMATE_PRINT_LOG_FILE)",
     )
     parser.add_argument(
         "--app-name",
@@ -500,6 +510,7 @@ def main(argv: list[str] | None = None) -> None:
         status_file=args.status_file,
         app=args.app_name,
         printer_id=args.printer,
+        log_file=args.log_file,
     )
 
 

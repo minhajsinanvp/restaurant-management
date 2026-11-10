@@ -41,6 +41,8 @@ CUT_FEED = 3
 # Per printer (0.10.x): full cut (default), partial cut, or no cutter (tear by hand).
 CUT_MODES = ("full", "partial", "none")
 ESC_DRAWER = b"\x1b\x70"  # ESC p m t1 t2 — pulse the cash drawer kick-out connector
+ESC_BEEP = b"\x1b\x42"  # ESC B n t — buzzer n times, t x 50 ms (1.2.7 KOT buzzer)
+GS_RASTER = b"\x1d\x76\x30\x00"  # GS v 0 m=0 — 1-bit raster image (1.2.7 logo)
 
 _TRANSLIT = {
     "—": "-", "–": "-", "‒": "-", "‐": "-", "−": "-",
@@ -378,6 +380,14 @@ class Doc:
         """Cash drawer pulse (no paper)."""
         self.ops.append(("drawer", pin, on_ms, off_ms))
 
+    def raster(self, width_bytes: int, height: int, data: bytes) -> None:
+        """1-bit raster image (1.2.7 logo), centred. ``data`` = height rows of width_bytes."""
+        self.ops.append(("raster", int(width_bytes), int(height), bytes(data)))
+
+    def beep(self, times: int = 3, length: int = 2) -> None:
+        """Buzzer (1.2.7 KOT buzzer): ESC B n t. No paper."""
+        self.ops.append(("beep", max(1, min(int(times), 9)), max(1, min(int(length), 9))))
+
     def note(self, value: Any) -> None:
         """Preview-only line (never sent to the printer)."""
         for line in _wrap(_txt(value), self.cols):
@@ -469,6 +479,12 @@ def to_escpos(doc: Doc, cut: str = "full", feed_before_cut: int = 0) -> bytes:
             out += extra_feed + cut_bytes
         elif kind == "drawer":
             out += escpos_drawer(op[1], op[2], op[3])
+        elif kind == "raster":
+            _, wb, h, data = op
+            out += (ESC_ALIGN["c"] + GS_RASTER + bytes([wb & 0xFF, wb >> 8, h & 0xFF, h >> 8])
+                    + data + ESC_ALIGN["l"])
+        elif kind == "beep":
+            out += ESC_BEEP + bytes([op[1], op[2]])
     return bytes(out)
 
 
@@ -505,6 +521,10 @@ def to_text(doc: Doc) -> str:
             lines.append(f"[OPEN DRAWER pin {pin} {op[2]}/{op[3]}ms]"[: doc.cols])
         elif kind == "note":
             lines.append(op[1])
+        elif kind == "raster":
+            lines.append("[LOGO]".center(doc.cols).rstrip())
+        elif kind == "beep":
+            lines.append(f"[BEEP x{op[1]}]"[: doc.cols])
     return "\n".join(lines) + "\n"
 
 
@@ -1586,6 +1606,22 @@ def build_job(
     return d
 
 
+def decorate(doc: Doc, kind: str, *, logo: Any = None, reprint: bool = False, buzzer: bool = False) -> Doc:
+    """1.2.7 extras around a built slip: the shop logo on top of a BILL (``logo`` = (width_bytes,
+    height, data) raster), a big REPRINT line on top (tray reprint), the KOT buzzer at the end."""
+    head: list[tuple] = []
+    if reprint:
+        head.append(("text", "REPRINT", "c", True, "big"))
+    if logo and kind == "bill":
+        wb, h, data = logo
+        head.append(("raster", int(wb), int(h), bytes(data)))
+    if head:
+        doc.ops[0:0] = head
+    if buzzer and kind in ("kot", "kot_move"):
+        doc.beep(3, 2)
+    return doc
+
+
 def render_job(
     job: dict[str, Any],
     cols: int = COLS_58,
@@ -1593,12 +1629,14 @@ def render_job(
     kot_layout: Any = None,
     cut: str = "full",
     feed_before_cut: int = 0,
+    *,
+    logo: Any = None,
+    reprint: bool = False,
+    buzzer: bool = False,
 ) -> bytes:
-    return to_escpos(
-        build_job(job, cols=cols, qr=qr, kot_layout=kot_layout),
-        cut=cut,
-        feed_before_cut=feed_before_cut,
-    )
+    doc = build_job(job, cols=cols, qr=qr, kot_layout=kot_layout)
+    decorate(doc, str(job.get("kind") or "").lower(), logo=logo, reprint=reprint, buzzer=buzzer)
+    return to_escpos(doc, cut=cut, feed_before_cut=feed_before_cut)
 
 
 def build_test_page(label: str, paper_mm: int, cols: int, name: str = "") -> Doc:
@@ -1643,3 +1681,83 @@ def render_credit_note(p: dict[str, Any], cols: int = COLS_58) -> bytes:
 
 def render_z_report(p: dict[str, Any], cols: int = COLS_58) -> bytes:
     return to_escpos(build_z_report(p, cols=cols))
+
+
+# --- paper used per slip (agent 1.2.6, print-agent.md § Paper low + printer check) -----------
+#
+# Thermal receipt printers are ~203 dpi (8 dots per mm). Assumptions (no printer reports it):
+# - a normal line feeds 30 dots (ESC 2 "default spacing" on 203-dpi ESC/POS printers = 3.75 mm);
+#   after ``ESC 3 n`` (Doc.spacing) it feeds n dots;
+# - a double-height line ("tall" / "big", 48-dot glyphs) feeds 2 default lines (60 dots, 7.5 mm);
+#   the renderer always switches back to default spacing before one;
+# - a feed / blank line / cut feed feeds the current spacing per line; extra "paper before the
+#   cut" lines too; the cut itself feeds nothing more;
+# - a native QR is (17 + 4 x version) modules x module dots, plus its line feed; the version is
+#   the smallest that holds the data in byte mode at error level M;
+# - no raster images are printed by this renderer (a logo would add its height in dots).
+DOTS_PER_MM = 203 / 25.4
+LINE_DOTS = 30
+TALL_LINE_DOTS = 2 * LINE_DOTS
+_QR_BYTES_M = (14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412, 450, 504, 560, 624, 666)
+
+
+def qr_dots(data: str, module: int = 5) -> int:
+    size = len((data or "").encode("ascii", errors="replace"))
+    version = next((i + 1 for i, cap in enumerate(_QR_BYTES_M) if size <= cap), len(_QR_BYTES_M))
+    module = max(1, min(int(module), 16))
+    return (17 + 4 * version) * module
+
+
+def doc_paper_mm(doc: Doc, feed_before_cut: int = 0) -> int:
+    """Paper one rendered slip uses, in whole mm (see the assumptions above)."""
+    extra = max(0, min(int(feed_before_cut or 0), 8))
+    spacing = LINE_DOTS
+    dots = 0
+    for op in doc.ops:
+        kind = op[0]
+        if kind == "text":
+            dots += TALL_LINE_DOTS if op[4] != "n" else spacing
+        elif kind == "segs":
+            dots += TALL_LINE_DOTS if op[3] != "n" else spacing
+        elif kind == "feed":
+            dots += spacing * int(op[1])
+        elif kind == "qr":
+            dots += qr_dots(op[1], op[2]) + spacing
+        elif kind == "spacing":
+            spacing = LINE_DOTS if op[1] is None else max(16, min(int(op[1]), 60))
+        elif kind == "cut":
+            dots += spacing * extra
+        elif kind == "raster":
+            dots += int(op[2])  # 1.2.7 logo: its height in dots
+    return int(round(dots / DOTS_PER_MM))
+
+
+def job_paper_mm(job: dict[str, Any], cols: int = COLS_58, qr: bool = True, kot_layout: Any = None,
+                 feed_before_cut: int = 0, *, logo: Any = None, reprint: bool = False) -> int:
+    """``paper_used_mm`` for the printed ack: 0 when the job can't be measured."""
+    try:
+        doc = build_job(job, cols=cols, qr=qr, kot_layout=kot_layout)
+        decorate(doc, str(job.get("kind") or "").lower(), logo=logo, reprint=reprint)
+        return doc_paper_mm(doc, feed_before_cut)
+    except Exception:
+        return 0
+
+
+def build_check_slip(name: str = "", feed_before_cut: int = 0) -> Doc:
+    """Printer check slip (1.2.6): a 58 mm and an 80 mm ruler (32 / 48 Font A characters =
+    the full print width of each paper), then a full cut. On 58 mm paper the 80 mm ruler breaks
+    onto a second line; on 80 mm paper it runs edge to edge."""
+    doc = Doc(COLS_80)
+    doc.text("MEELMATE PRINTER CHECK", align="c", bold=True)
+    if name:
+        doc.text(name, align="c")
+    doc.blank()
+    doc.line("58 mm ruler (one full line on 58 mm paper):")
+    doc.line("[58" + "=" * (COLS_58 - 6) + "58]")
+    doc.blank()
+    doc.line("80 mm ruler (one full line on 80 mm paper):")
+    doc.line("[80" + "=" * (COLS_80 - 6) + "80]")
+    doc.blank()
+    doc.line("Did the paper cut below this line?")
+    doc.cut(CUT_FEED)
+    return doc

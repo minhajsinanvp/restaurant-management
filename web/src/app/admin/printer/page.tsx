@@ -7,6 +7,8 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
+import { PaperUseReport } from "@/components/admin/PaperUseReport";
+import { PrinterSetupChecklist } from "@/components/admin/PrinterSetupChecklist";
 import { api, ApiError } from "@/lib/admin/api";
 import { liveModifierGroups, listModifierGroups } from "@/lib/admin/modifierGroups";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
@@ -25,6 +27,9 @@ import {
   printerDisplayName,
   printJobLabel,
 } from "@/lib/printing";
+import { paperLine } from "@/lib/printPaper";
+import { selfCheckText } from "@/lib/printSetup";
+import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 import { usePolling } from "@/lib/ui/usePolling";
 
 /**
@@ -51,6 +56,7 @@ function errorText(err: unknown, fallback: string): string {
 export default function PrinterPage() {
   const router = useRouter();
   const session = useAdminSession();
+  const { confirm, dialog } = useConfirmDialog();
   const signedIn = session.ready && !!session.token;
   const [agents, setAgents] = useState<PrintAgent[] | null>(null);
   const [failed, setFailed] = useState<PrintJobRow[] | null>(null);
@@ -152,10 +158,24 @@ export default function PrinterPage() {
     if (ok) setSelected({});
   }
 
+  async function newRoll(agent: PrintAgent) {
+    const ok = await confirm({
+      title: "Fitted a new paper roll?",
+      body: `${printerDisplayName(agent)} starts counting from a full roll.`,
+      confirmLabel: "New roll fitted",
+    });
+    if (!ok) return;
+    await run(
+      () => api(`/print-jobs/agents/${agent.id}/new-roll/`, { method: "POST", body: {} }),
+      "Could not save the new roll",
+    );
+  }
+
   const rows = tab === "failed" ? failedRows : printed;
 
   return (
     <>
+      {dialog}
       {error ? (
         <div className="error" role="alert">
           {error}
@@ -187,6 +207,8 @@ export default function PrinterPage() {
           <ul className="lines printer-list">
             {agents.map((a) => {
               const printerOk = agentPrinterOnline(a);
+              const paper = paperLine(a.paper);
+              const check = selfCheckText(a.self_check);
               return (
                 <li key={a.id} className="printer-list-row">
                   <div className="printer-list-head">
@@ -208,7 +230,46 @@ export default function PrinterPage() {
                       <AdminIcon name="warning" /> {agentPrinterStatusText(a)}
                     </span>
                   ) : null}
+                  <PrinterSetupChecklist id={`printer-${a.id}`} setup={a.setup} />
+                  {a.is_online && (a.printer_warning || "").trim() ? (
+                    <span className="admin-agent-printer-warn printer-map-meta">
+                      <AdminIcon name="warning" /> {a.printer_warning}
+                    </span>
+                  ) : null}
                   <span className="printer-map-meta">Prints: {agentPrintsText(a, branches)}</span>
+                  {check ? (
+                    <span
+                      className={
+                        check.tone === "warn" ? "admin-agent-printer-warn printer-map-meta" : "muted printer-map-meta"
+                      }
+                    >
+                      {check.tone === "warn" ? <AdminIcon name="warning" /> : null} Morning check: {check.text}
+                    </span>
+                  ) : null}
+                  {paper ? (
+                    <span className="printer-paper-live">
+                      <span
+                        className={
+                          paper.tone === "out"
+                            ? "ops-printer-trouble printer-map-meta"
+                            : paper.tone === "warn"
+                              ? "admin-agent-printer-warn printer-map-meta"
+                              : "muted printer-map-meta"
+                        }
+                      >
+                        {paper.tone !== "ok" ? <AdminIcon name="warning" /> : null} {paper.text}
+                      </span>
+                      <AdminAction
+                        type="button"
+                        className="btn btn-ghost"
+                        icon="refresh"
+                        showLabel
+                        label="New roll fitted"
+                        disabled={busy}
+                        onClick={() => void newRoll(a)}
+                      />
+                    </span>
+                  ) : null}
                   <span className="muted printer-map-meta">
                     Last seen {format12h(a.last_seen || a.last_poll_at)}
                   </span>
@@ -227,6 +288,8 @@ export default function PrinterPage() {
           Printer setup is managed by MeelMate support.
         </p>
       </section>
+
+      {agents && agents.length > 0 ? <PaperUseReport /> : null}
 
       <section className="panel" style={{ marginTop: "1rem" }} aria-labelledby="slips-head">
         <h2 id="slips-head" style={{ marginTop: 0 }}>

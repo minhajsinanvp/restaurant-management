@@ -99,7 +99,13 @@ def _login_payload(
     }
 
 
-def _shop_payload(tenant: Tenant) -> dict:
+_TROUBLE_UNSET = object()
+
+
+def _shop_payload(tenant: Tenant, trouble=_TROUBLE_UNSET, setup_todo=_TROUBLE_UNSET) -> dict:
+    """``trouble``: precomputed ``print_agents_summary.trouble`` (the shop list fetches it
+    for every shop at once — ``trouble_by_tenant``); else looked up for this shop."""
+    from apps.printjobs.agent_logs import trouble_by_tenant
     from apps.printjobs.services import agents_summary
     from apps.printjobs.tokens import ensure_print_agent_token
 
@@ -126,7 +132,18 @@ def _shop_payload(tenant: Tenant) -> dict:
     else:
         data["trial_days"] = None
     data["print_agent_token"] = ensure_print_agent_token(tenant)
-    data["print_agents_summary"] = agents_summary(tenant)
+    from apps.printjobs.printer_health import setup_todo_by_tenant
+
+    if trouble is _TROUBLE_UNSET:
+        trouble = trouble_by_tenant([tenant.id]).get(tenant.id)
+    if setup_todo is _TROUBLE_UNSET:
+        setup_todo = setup_todo_by_tenant([tenant]).get(tenant.id)
+    data["print_agents_summary"] = {
+        **agents_summary(tenant),
+        "trouble": trouble,
+        # To-do setup steps across the shop's printers; null = no printer (1.2.7 checklist).
+        "setup_todo": setup_todo,
+    }
     data["print_agent_confirmed"] = bool(tenant.print_agent_confirmed_at)
     data["print_agent_confirmed_at"] = (
         tenant.print_agent_confirmed_at.isoformat()
@@ -220,14 +237,19 @@ def ops_login(request):
 def ops_tenants(request):
     rid = getattr(request, "request_id", None)
     if request.method == "GET":
-        rows = (
+        from apps.printjobs.agent_logs import trouble_by_tenant
+        from apps.printjobs.printer_health import setup_todo_by_tenant
+
+        rows = list(
             Tenant.objects.exclude(slug__in=PLATFORM_SLUGS)
             .select_related("plan")
             .order_by("-created_at")
         )
+        trouble = trouble_by_tenant([t.id for t in rows])
+        setup_todo = setup_todo_by_tenant(rows)
         return Response(
             envelope(
-                data=[_shop_payload(t) for t in rows],
+                data=[_shop_payload(t, trouble.get(t.id), setup_todo.get(t.id)) for t in rows],
                 request_id=rid,
             )
         )
@@ -437,8 +459,8 @@ def ops_tenant_detail(request, tenant_id):
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_print_agents(request, tenant_id):
     """Superadmin: the shop's print apps (print-jobs.md § Ops). Routing: § Printer map."""
+    from apps.printjobs.agent_logs import ops_agent_rows
     from apps.printjobs.models import PrintAgent
-    from apps.printjobs.serializers import PrintAgentSerializer
 
     rid = getattr(request, "request_id", None)
     tenant, err = _get_cafe_tenant(tenant_id, rid)
@@ -449,9 +471,8 @@ def ops_tenant_print_agents(request, tenant_id):
         .prefetch_related("stations")
         .order_by("-last_seen", "agent_id")
     )
-    return Response(
-        envelope(data=PrintAgentSerializer(qs, many=True).data, request_id=rid)
-    )
+    # += log_requested_at, last_log, failed_30m (print-jobs.md § Print app log).
+    return Response(envelope(data=ops_agent_rows(tenant, qs), request_id=rid))
 
 
 @api_view(["GET", "PATCH"])
@@ -736,6 +757,219 @@ def ops_tenant_print_agent_detail(request, tenant_id, agent_pk):
         payload=snapshot,
     )
     return Response(envelope(data={"id": str(agent_pk), "deleted": True}, request_id=rid))
+
+
+def _ops_agent_or_404(tenant, agent_pk, rid):
+    from apps.printjobs.models import PrintAgent
+
+    agent = PrintAgent.objects.for_tenant(tenant).filter(pk=agent_pk).first()
+    if agent is None:
+        return None, Response(
+            error_envelope(code="not_found", message="Print agent not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return agent, None
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_agent_log_request(request, tenant_id, agent_pk):
+    """Superadmin: ask the print app for its log (print-jobs.md § Print app log). Sets
+    ``log_requested_at``; the app sees ``send_log: true`` on its next heartbeat. Audited
+    ``print.agent.log_request``. Returns the ops agent row."""
+    from apps.audit.services import record_audit
+    from apps.printjobs.agent_logs import ops_agent_rows, request_agent_log
+    from apps.printjobs.models import PrintAgent
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    agent, err = _ops_agent_or_404(tenant, agent_pk, rid)
+    if err:
+        return err
+    request_agent_log(tenant=tenant, agent=agent)
+    record_audit(
+        action="print.agent.log_request",
+        tenant=tenant,
+        actor=request.user,
+        object_type="PrintAgent",
+        object_id=str(agent.pk),
+        request_id=rid or "",
+        payload={"agent_id": agent.agent_id},
+    )
+    agent = PrintAgent.objects.for_tenant(tenant).prefetch_related("stations").get(pk=agent.pk)
+    return Response(envelope(data=ops_agent_rows(tenant, [agent])[0], request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_agent_logs(request, tenant_id, agent_pk):
+    """Superadmin: the print app's uploaded logs, newest first, without the text."""
+    from apps.printjobs.agent_logs import agent_log_rows
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    agent, err = _ops_agent_or_404(tenant, agent_pk, rid)
+    if err:
+        return err
+    return Response(envelope(data=agent_log_rows(tenant=tenant, agent=agent), request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_agent_log_detail(request, tenant_id, agent_pk, log_id):
+    """Superadmin: one uploaded log with its text. Audited ``print.agent.log_read``."""
+    from apps.audit.services import record_audit
+    from apps.printjobs.agent_logs import log_row
+    from apps.printjobs.models import PrintAgentLog
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    agent, err = _ops_agent_or_404(tenant, agent_pk, rid)
+    if err:
+        return err
+    log = PrintAgentLog.objects.for_tenant(tenant).filter(agent=agent, pk=log_id).first()
+    if log is None:
+        return Response(
+            error_envelope(code="not_found", message="Log not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    record_audit(
+        action="print.agent.log_read",
+        tenant=tenant,
+        actor=request.user,
+        object_type="PrintAgentLog",
+        object_id=str(log.pk),
+        request_id=rid or "",
+        payload={"agent_id": agent.agent_id, "log_id": str(log.pk)},
+    )
+    return Response(envelope(data={**log_row(log), "text": log.text}, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_print_agent_new_roll(request, tenant_id, agent_pk):
+    """Superadmin "New roll fitted" (print-jobs.md § Paper low): counter reset, audited
+    ``print.agent.new_roll { source: superadmin }``; returns the ops agent row."""
+    from apps.printjobs.agent_logs import ops_agent_rows
+    from apps.printjobs.models import PrintAgent
+    from apps.printjobs.printer_health import new_roll
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    agent, err = _ops_agent_or_404(tenant, agent_pk, rid)
+    if err:
+        return err
+    new_roll(tenant=tenant, agent=agent, source="superadmin", actor=request.user, request_id=rid or "")
+    agent = PrintAgent.objects.for_tenant(tenant).prefetch_related("stations").get(pk=agent.pk)
+    return Response(envelope(data=ops_agent_rows(tenant, [agent])[0], request_id=rid))
+
+
+@api_view(["GET"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_paper_use(request, tenant_id):
+    """Superadmin paper use per printer per day (print-jobs.md § 5), ``?days=1..31``."""
+    from apps.printjobs.printer_health import clean_days, paper_use
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+    try:
+        days = clean_days(request.query_params.get("days"))
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), details={"days": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=paper_use(tenant, days=days), request_id=rid))
+
+
+@api_view(["GET", "POST", "PATCH", "DELETE"])
+@permission_classes([IsPlatformSuperuser])
+def ops_tenant_bill_logo(request, tenant_id):
+    """Shop logo on print-app bills (print-jobs.md § 7). GET → ``{bill_logo_url,
+    bill_logo_enabled, width_px}``; POST multipart ``image`` (PNG / JPEG ≤ 300 KB) uploads or
+    replaces it (field ``logo``); PATCH ``{bill_logo_enabled}``; DELETE removes the logo (and turns it off).
+    Changes audited ``print.bill_logo.update``."""
+    import uuid as _uuid
+
+    from apps.audit.services import record_audit
+    from apps.catalog.uploads import ImageRejected, validate_catalog_image
+    from apps.printjobs.printer_health import BILL_LOGO_MAX_BYTES, bill_logo_settings
+
+    rid = getattr(request, "request_id", None)
+    tenant, err = _get_cafe_tenant(tenant_id, rid)
+    if err:
+        return err
+
+    def invalid(field, message):
+        return Response(
+            error_envelope(
+                code="validation_error", message=message, details={field: [message]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    def audit(change: dict):
+        record_audit(
+            action="print.bill_logo.update",
+            tenant=tenant,
+            actor=request.user,
+            object_type="tenant",
+            object_id=str(tenant.id),
+            request_id=rid or "",
+            payload=change,
+        )
+
+    if request.method == "POST":
+        # File field ``logo`` (web helper); ``image`` accepted too (catalog uploads' name).
+        upload = request.FILES.get("logo") or request.FILES.get("image")
+        if upload is not None and upload.size > BILL_LOGO_MAX_BYTES:
+            return invalid("logo", "Logo must be 300 KB or smaller.")
+        try:
+            ext = validate_catalog_image(upload)
+        except ImageRejected as exc:
+            return invalid("logo", str(exc).replace("(field 'image')", "(field 'logo')"))
+        if ext not in ("png", "jpg"):
+            return invalid("logo", "Logo must be a PNG or JPEG file.")
+        old = tenant.bill_logo.name if tenant.bill_logo else ""
+        tenant.bill_logo.save(f"{tenant.id}/{_uuid.uuid4().hex[:12]}.{ext}", upload, save=False)
+        tenant.save(update_fields=["bill_logo", "bill_logo_width_px"])
+        if old:
+            tenant.bill_logo.storage.delete(old)
+        audit({"logo": "uploaded", "width_px": tenant.bill_logo_width_px})
+    elif request.method == "PATCH":
+        body = request.data if isinstance(request.data, dict) else {}
+        value = body.get("bill_logo_enabled")
+        if not isinstance(value, bool):
+            return invalid("bill_logo_enabled", "bill_logo_enabled must be true or false")
+        if value and not tenant.bill_logo:
+            return invalid("bill_logo_enabled", "Upload a logo first.")
+        if tenant.bill_logo_enabled != value:
+            tenant.bill_logo_enabled = value
+            tenant.save(update_fields=["bill_logo_enabled"])
+            audit({"bill_logo_enabled": value})
+    elif request.method == "DELETE":
+        if tenant.bill_logo:
+            tenant.bill_logo.delete(save=False)
+            tenant.bill_logo = None
+            tenant.bill_logo_width_px = None
+            tenant.bill_logo_enabled = False
+            tenant.save(update_fields=["bill_logo", "bill_logo_width_px", "bill_logo_enabled"])
+            audit({"logo": "removed"})
+    return Response(envelope(data=bill_logo_settings(tenant, request), request_id=rid))
 
 
 def _truthy(raw) -> bool:

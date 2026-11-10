@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminAction, AdminActionLink } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
+import { OpsPrinterTrouble, OpsSetupChip } from "@/components/admin/OpsPrinterTrouble";
 import { api, ApiError } from "@/lib/admin/api";
 import { shopModulesLabel } from "@/lib/admin/planModules";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
@@ -99,6 +100,8 @@ export default function OpsShopsPage() {
                     <span className="admin-entity-card-meta" data-tone={term.tone}>
                       {term.text}
                     </span>
+                    <OpsPrinterTrouble summary={shop.print_agents_summary} />
+                    <OpsSetupChip summary={shop.print_agents_summary} />
                     <span className="admin-entity-card-meta">{host.url}</span>
                   </div>
                   <div className="admin-entity-card-actions">

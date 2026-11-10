@@ -39,9 +39,13 @@ class NetworkTransport:
     def write(self, data: bytes) -> int:
         payload = data if data.startswith(b"\x1b\x40") else (b"\x1b\x40" + data)
         try:
-            with socket.create_connection(
-                (self.host, self.port), timeout=self.timeout
-            ) as sock:
+            sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        except OSError as exc:
+            err = NetworkTransportError(f"Network printer {self.host}:{self.port} not reachable: {exc}")
+            err.nothing_sent = True  # 1.2.7: no connection, not a byte sent
+            raise err from exc
+        try:
+            with sock:
                 sock.sendall(payload)
         except OSError as exc:
             raise NetworkTransportError(
@@ -52,6 +56,20 @@ class NetworkTransport:
 
     def close(self) -> None:
         return
+
+    def query_status(self, command: bytes, timeout: float = 1.0) -> bytes | None:
+        """1.2.6: DLE EOT request + one answer byte on a short connection of its own (port
+        9100 is two-way). None = no answer within ``timeout``. Never raises."""
+        try:
+            with socket.create_connection(
+                (self.host, self.port), timeout=min(self.timeout, 3.0)
+            ) as sock:
+                sock.settimeout(timeout)
+                sock.sendall(command)
+                data = sock.recv(16)
+        except OSError:
+            return None
+        return data or None
 
     def probe(self) -> tuple[bool, str]:
         where = f"{self.host}:{self.port}"

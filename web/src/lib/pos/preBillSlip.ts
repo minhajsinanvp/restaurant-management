@@ -28,6 +28,8 @@ export type PreBillSlip = {
   state: PreBillSlipState;
   /** `error_message` of a failed slip ("" otherwise). */
   error: string;
+  /** The main printer failed and the copy went to this backup printer (§ 4. Backup printer). */
+  backupName?: string;
 };
 
 export function preBillJobsPath(orderId: string): string {
@@ -70,18 +72,34 @@ export type SlipStampTone = "printed" | "sending" | "failed";
  * (quick-bill.md § Pre-bill slip): grey PRINTING… (Please wait), red PRINTED (Not paid), amber
  * NOT PRINTED (the short reason).
  */
-export function preBillStamp(slip: Pick<PreBillSlip, "state" | "error">): {
+export function preBillStamp(slip: Pick<PreBillSlip, "state" | "error"> & Pick<Partial<PreBillSlip>, "backupName">): {
   title: string;
   sub: string;
   tone: SlipStampTone;
 } {
-  if (slip.state === "sending") return { title: "Printing…", sub: "Please wait", tone: "sending" };
+  if (slip.state === "sending") {
+    return { title: "Printing…", sub: slip.backupName ? `On ${slip.backupName}` : "Please wait", tone: "sending" };
+  }
   if (slip.state === "failed") return { title: "Not printed", sub: slipFailShort(slip.error), tone: "failed" };
+  if (slip.backupName) return { title: "Printed", sub: `on ${slip.backupName}`, tone: "printed" };
   return { title: "Printed", sub: "Not paid", tone: "printed" };
 }
 
-export function preBillSlip(job: Pick<PrintJobRow, "id" | "status" | "error_message"> | null): PreBillSlip | null {
+export function preBillSlip(
+  job: Pick<PrintJobRow, "id" | "status" | "error_message"> & Partial<Pick<PrintJobRow, "backup_job">> | null,
+): PreBillSlip | null {
   if (!job) return null;
+  // Main printer failed, the server sent a copy to the backup printer: follow the copy
+  // ("Printed on <backup>"; still "Printing…" while it is on its way). A failed copy keeps
+  // the main printer's reason.
+  const copy = job.status === "failed" ? job.backup_job : null;
+  if (copy && copy.status !== "failed") {
+    const backupName = copy.agent_name || "backup printer";
+    if (copy.status === "printed") return { jobId: job.id, state: "printed", error: "", backupName };
+    if (copy.status === "pending" || copy.status === "printing") {
+      return { jobId: job.id, state: "sending", error: "", backupName };
+    }
+  }
   const state: PreBillSlipState | null =
     job.status === "pending" || job.status === "printing"
       ? "sending"

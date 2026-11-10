@@ -119,6 +119,36 @@ urlpatterns = [
         name="ops-tenant-print-agent-detail",
     ),
     path(
+        "ops/tenants/<uuid:tenant_id>/print-agents/<uuid:agent_pk>/log-request/",
+        ops_views.ops_tenant_print_agent_log_request,
+        name="ops-tenant-print-agent-log-request",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/print-agents/<uuid:agent_pk>/logs/",
+        ops_views.ops_tenant_print_agent_logs,
+        name="ops-tenant-print-agent-logs",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/print-agents/<uuid:agent_pk>/logs/<uuid:log_id>/",
+        ops_views.ops_tenant_print_agent_log_detail,
+        name="ops-tenant-print-agent-log-detail",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/print-agents/<uuid:agent_pk>/new-roll/",
+        ops_views.ops_tenant_print_agent_new_roll,
+        name="ops-tenant-print-agent-new-roll",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/paper-use/",
+        ops_views.ops_tenant_paper_use,
+        name="ops-tenant-paper-use",
+    ),
+    path(
+        "ops/tenants/<uuid:tenant_id>/bill-logo/",
+        ops_views.ops_tenant_bill_logo,
+        name="ops-tenant-bill-logo",
+    ),
+    path(
         "ops/tenants/<uuid:tenant_id>/printer-map/",
         ops_views.ops_tenant_printer_map,
         name="ops-tenant-printer-map",

@@ -111,6 +111,7 @@ KEPT: frozenset[str] = frozenset(
         "printjobs.PrintStation",
         "printjobs.BranchPrintSettings",
         "printjobs.PrintAgent",
+        "printjobs.PrintAgentLog",  # support diagnostics (print-jobs.md § Print app log)
         # attendance setup
         "biometric.AttendanceSettings",
         "biometric.StaffBiometricConsent",
