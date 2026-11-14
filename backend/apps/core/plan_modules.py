@@ -227,6 +227,20 @@ MODULES: tuple[ModuleDef, ...] = (
         affects=("Admin › Audit log",),
         note="The log is still written, only hidden.",
     ),
+    # Expenses book (expenses.md, 2026-11-15): off for every shop until superadmin turns it on;
+    # only the Everything preset has it.
+    ModuleDef(
+        key="expenses.book",
+        label="Expenses",
+        area=AREA_BUSINESS,
+        depends_on=("billing.pos",),
+        affects=(
+            "Admin › Expenses (expense and salary vouchers, report, salary sheet)",
+            "POS expense entry",
+            "Expenses lines in Day close and the day report",
+        ),
+        note="Expense entries are kept, only hidden.",
+    ),
 )
 
 MODULE_BY_KEY: dict[str, ModuleDef] = {m.key: m for m in MODULES}

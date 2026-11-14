@@ -61,6 +61,7 @@ SHIFTS = "staff.shifts"
 BIOMETRIC = "hr.biometric"
 BRANCHES = "tenant.branches"
 AUDIT = "reports.audit"
+EXPENSES = "expenses.book"
 
 
 def require_module(tenant, *keys: str) -> None:
@@ -335,6 +336,19 @@ ROUTE_MODULES: dict[str, Spec] = {
     "branch-default": BRANCHES,
     # reports.audit
     "audit-logs": AUDIT,
+    # expenses.book (expenses.md)
+    "expenses-settings": EXPENSES,
+    "expenses-types": EXPENSES,
+    "expenses-type-detail": EXPENSES,
+    "expenses": EXPENSES,
+    "expense-detail": EXPENSES,
+    "expense-cancel": EXPENSES,
+    "expense-voucher": EXPENSES,
+    "expense-print": EXPENSES,
+    "expenses-paid-to": EXPENSES,
+    "expenses-report": EXPENSES,
+    "expenses-salary-sheet": EXPENSES,
+    "expenses-salary-detail": EXPENSES,
 }
 
 #: Endpoints deliberately left open, with the reason (plan-modules.md § Shared reads).
@@ -396,6 +410,7 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-tenant-printer-map": "ops",
     "ops-tenant-kot-sections": "ops",
     "ops-tenant-kot-section-detail": "ops",
+    "ops-tenant-expenses": "ops",
     "ops-print-agent-token": "ops",
     "ops-seed-shop": "ops",
     "ops-clear-demo": "ops",

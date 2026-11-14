@@ -209,6 +209,17 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Work hours (2026-10-27, migration 0004): `AttendanceSettings.work_start/work_end/late_grace_minutes/half_day_minutes` + `StaffWorkHours` (per-staff override); `settings/` PATCH and `PUT staff/<id>/hours/` (both or neither, not equal, both null deletes); staff rows carry `work_start/work_end`; audit `biometric.staff_hours`. Read only by the attendance report, never by punch processing
 - Never stores fingerprint / face templates (dropped; redacted from the 7-day `DeviceRequestLog`)
 
+## Expenses book (2026-11-15)
+
+- Types: `docs/v2/types/expenses.md` · app `apps/expenses/` · feature `expenses.book` (area Business, needs POS billing, only in the Everything preset, off for every existing shop)
+- Models: `ExpenseType` (shop's own list, Malayalam name, one `is_salary` type; defaults Chicken … Gas + Salary seeded once), `Expense` (V-0001 via `core.RunningNumber` key `V`, branch, type snapshot, amount + `currency_code`, cash / upi, paid to, note, salary staff + `salary_month`, active / cancelled with reason, `cash_session`, `client_uuid`), `StaffSalary` (monthly amount per staff), `ExpenseSettings` (`voucher_print` superadmin switch, `types_seeded`)
+- Caps `expenses.write` (owner, manager, cashier; waiter while `waiters_can_bill`), `expenses.manage` (owner, manager), `expenses.salary` (owner only). Without manage: request branch + today / yesterday, cancel own while its till is open. Salary hidden from everyone without the salary cap (lists, totals, report, day report, audit log)
+- API `/api/v1/expenses/` settings · types · list / create (idempotent by `client_uuid` and `Idempotency-Key`) · detail · cancel · voucher · print · paid-to · report (+ CSV) · salary-sheet; ops `GET|PATCH /ops/tenants/<id>/expenses/` (`expense_voucher_print`, audited `tenant.settings.update`)
+- Day close: cash entries link to the branch's open till (row locked); `cashdesk.services.expected_cash` subtracts `expenses_cash` (own line); X / Z carry `expenses` + `expense_rows`; the Z print job folds them into pay-outs for print apps ≤ 1.2.7 (`printjobs.services.z_paper_payload`)
+- Voucher slip: print job kind `expense_voucher`, created only when a bill-printer app reports ≥ 1.2.8 (`EXPENSE_VOUCHER_AGENT_VERSION`), else the create answer says `browser` and the web prints the `voucher` payload. Print app 1.2.8 renderer = follow-up
+- Report: totals by type / paid to / method / day, cancelled, Sales (`reporting.services.net_sales_for_range` = Reports' net sales) − Expenses = Left; day report `expenses` block while the switch is on
+- Audit `expense.create` · `expense.cancel` · `expense_type.create|update` · `staff.salary_set` (describe.py)
+
 ## Print jobs (queue only)
 
 - App: `apps.printjobs` — enqueue on bill close / kitchen send

@@ -13,7 +13,7 @@ from apps.audit.models import AuditLog
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
 from apps.core.permissions import tenant_permission
-from apps.core.roles import Cap
+from apps.core.roles import Cap, user_has
 
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
@@ -65,6 +65,11 @@ def audit_logs(request):
         base = selectors.in_days(
             AuditLog.objects.filter(tenant=tenant), selectors.tz_of(tenant), start, end
         )
+        if not user_has(request.user, Cap.EXPENSES_SALARY):
+            # Salary is owner only (expenses.md § Who may do what): no salary rows here either.
+            base = base.exclude(action="staff.salary_set").exclude(
+                action__in=("expense.create", "expense.cancel"), payload__is_salary=True
+            )
         actor = (q.get("actor") or "").strip()
         if actor:
             try:

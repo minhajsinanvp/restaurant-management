@@ -127,6 +127,7 @@ INSTALLED_APPS = [
     "apps.cashdesk",
     "apps.sync",
     "apps.biometric",
+    "apps.expenses",
 ]
 
 MIDDLEWARE = [

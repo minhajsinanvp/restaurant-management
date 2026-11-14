@@ -9,8 +9,10 @@ Override with ``settings.CASHDESK_DAY_CUTOFF_HOUR`` until a per-branch setting e
 
 Expected cash
 -------------
-opening float + cash payments (+ cash tips) + pay-ins − pay-outs − cash refunds,
-over the session window [opened_at, closed_at or now], for bills on the session branch.
+opening float + cash payments (+ cash tips) + pay-ins − pay-outs − cash refunds − cash
+expenses, over the session window [opened_at, closed_at or now], for bills on the session
+branch. Cash expenses = active cash entries of the Expenses book linked to this session
+(expenses.md § Day close effect).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from django.apps import apps as django_apps
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Max, Sum
@@ -136,6 +139,33 @@ def _movement_totals(session: CashSession) -> tuple[Decimal, Decimal]:
     return _money(rows.get("pay_in")), _money(rows.get("pay_out"))
 
 
+def _expenses_cash(session: CashSession) -> Decimal:
+    """Active cash expenses linked to this till (``apps.expenses``; zero without the app)."""
+    if not django_apps.is_installed("apps.expenses"):
+        return Decimal("0.00")
+    from apps.expenses.selectors import session_cash_total
+
+    return session_cash_total(session)
+
+
+def _session_expenses(session: CashSession, start: datetime, end: datetime) -> tuple[dict, list]:
+    if not django_apps.is_installed("apps.expenses"):
+        return {}, []
+    from apps.expenses.selectors import session_expenses
+
+    return session_expenses(session, start, end)
+
+
+def lock_open_session(tenant: Tenant, branch: Branch) -> CashSession | None:
+    """The branch's open till, row-locked (caller is inside a transaction), or None. Used by
+    the Expenses book so a cash entry and a till close never cross."""
+    return (
+        CashSession.objects.select_for_update()
+        .filter(tenant=tenant, branch=branch, status=CashSession.Status.OPEN)
+        .first()
+    )
+
+
 def expected_cash(session: CashSession, *, end: datetime | None = None) -> dict:
     end = end or session.closed_at or timezone.now()
     pays = selectors.payments_by_method(session.tenant, session.branch, session.opened_at, end)
@@ -144,7 +174,10 @@ def expected_cash(session: CashSession, *, end: datetime | None = None) -> dict:
     cash_sales = pays["cash"]["amount"]
     cash_tips = pays["cash"]["tips"]
     cash_refunds = refunds["cash"]["amount"]
-    expected = _money(session.opening_float + cash_sales + cash_tips + pay_in - pay_out - cash_refunds)
+    expenses_cash = _expenses_cash(session)
+    expected = _money(
+        session.opening_float + cash_sales + cash_tips + pay_in - pay_out - cash_refunds - expenses_cash
+    )
     return {
         "opening_float": str(_money(session.opening_float)),
         "cash_sales": str(cash_sales),
@@ -152,6 +185,7 @@ def expected_cash(session: CashSession, *, end: datetime | None = None) -> dict:
         "pay_ins": str(pay_in),
         "pay_outs": str(pay_out),
         "cash_refunds": str(cash_refunds),
+        "expenses_cash": str(expenses_cash),
         "expected_cash": str(expected),
     }
 
@@ -164,6 +198,7 @@ def build_report(session: CashSession, *, kind: str, end: datetime | None = None
     pays = selectors.payments_by_method(tenant, branch, start, end)
     refunds = selectors.refunds_by_method(tenant, branch, start, end)
     bills = selectors.open_bills(tenant, branch)
+    expenses, expense_rows = _session_expenses(session, start, end)
     movements = [
         {
             "kind": m.kind,
@@ -200,6 +235,8 @@ def build_report(session: CashSession, *, kind: str, end: datetime | None = None
         "voids": selectors.voids_summary(tenant, branch, start, end),
         "cash": expected_cash(session, end=end),
         "cash_movements": movements,
+        # expenses.md § Day close effect (absent without apps.expenses)
+        **({"expenses": expenses, "expense_rows": expense_rows} if expenses else {}),
         "open_bills_count": len(bills),
         "open_bills": bills,
         "open_orders_count": selectors.open_orders_count(tenant, branch),

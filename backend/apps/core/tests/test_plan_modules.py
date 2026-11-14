@@ -51,8 +51,8 @@ def make_shop(slug: str, preset: str = "everything", seed_demo: bool = False) ->
 
 
 class CatalogTests(TestCase):
-    def test_twenty_switches_in_five_areas(self):
-        self.assertEqual(len(ALL_MODULE_KEYS), 20)
+    def test_twenty_one_switches_in_five_areas(self):
+        self.assertEqual(len(ALL_MODULE_KEYS), 21)
         self.assertEqual(
             {m.area for m in MODULE_BY_KEY.values()},
             {"core", "restaurant", "stock", "team", "business"},
@@ -107,6 +107,7 @@ class CascadeTests(TestCase):
                 "inventory.purchasing",
                 "inventory.waste",
                 "inventory.transfers",
+                "expenses.book",
             },
         )
 
@@ -334,7 +335,7 @@ class OpsModulesEndpointTests(OpsBase):
         res = self.client.get("/api/v1/ops/modules/", **self.auth)
         self.assertEqual(res.status_code, 200)
         data = res.data["data"]
-        self.assertEqual(len(data["catalog"]), 20)
+        self.assertEqual(len(data["catalog"]), 21)
         self.assertEqual([a["key"] for a in data["areas"]], ["core", "restaurant", "stock", "team", "business"])
         self.assertEqual(data["areas"][0]["label"], "Core: basic shop")
         self.assertEqual(set(data["presets"]), {"basic", "counter", "restaurant", "everything"})
@@ -703,7 +704,10 @@ class MigrationPart1Tests(TestCase):
         self.assertEqual(tenant.plan.code, "shop_planless")
         on = {k for k, v in self.rows(tenant.plan).items() if v}
         self.assertEqual(on, set(self.migration.PLANLESS_ON))
-        self.assertEqual(set(self.rows(tenant.plan)), set(ALL_MODULE_KEYS))
+        # The migration's frozen copy of the catalog (2026-10-29: 20 keys); switches added later
+        # (expenses.book) get no row and stay off.
+        self.assertEqual(set(self.rows(tenant.plan)), set(self.migration.ALL_KEYS))
+        self.assertEqual(set(ALL_MODULE_KEYS) - set(self.migration.ALL_KEYS), {"expenses.book"})
         self.assertEqual(resolve_features(on), on)  # a valid set
         # Holds both Counter and Restaurant (11 each): the tie goes to Counter.
         self.assertEqual(describe_preset(on)["label"], "Restaurant + 3 extras")

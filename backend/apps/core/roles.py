@@ -60,6 +60,13 @@ class Cap:
     # Issue a credit note / refund (also needs Approval.REFUND unless owner/manager).
     REFUND = "billing.refund"
 
+    # Expenses book (expenses.md). Write = book / list / cancel own (waiter only while
+    # ``waiters_can_bill``); manage = types, everyone's entries, report; salary = salary
+    # entries + salary sheet (owner only, approved 2026-11-15).
+    EXPENSES_WRITE = "expenses.write"
+    EXPENSES_MANAGE = "expenses.manage"
+    EXPENSES_SALARY = "expenses.salary"
+
 
 ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.MEMBER: ALL_ROLES,
@@ -90,6 +97,10 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.BILLING_WRITE: FLOOR,
     Cap.BILL_HISTORY: MANAGERS | {R.CASHIER},
     Cap.REFUND: MANAGERS | {R.CASHIER},
+    # Waiter additionally gated by Tenant.waiters_can_bill (apps.expenses.permissions).
+    Cap.EXPENSES_WRITE: FLOOR,
+    Cap.EXPENSES_MANAGE: MANAGERS,
+    Cap.EXPENSES_SALARY: frozenset({R.OWNER}),
 }
 
 

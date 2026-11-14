@@ -15,7 +15,7 @@ from apps.reporting.staff_sales import (
     serialize_staff_report,
 )
 from apps.core.permissions import tenant_permission
-from apps.core.roles import Cap
+from apps.core.roles import Cap, user_has
 from apps.core.staff_attribution import acting_staff
 
 
@@ -173,7 +173,11 @@ def day_report(request):
     if err:
         return err
     try:
-        data = build_day_report(tenant=tenant, **params)
+        data = build_day_report(
+            tenant=tenant,
+            include_salary_expenses=user_has(request.user, Cap.EXPENSES_SALARY),
+            **params,
+        )
     except ValueError as exc:
         return _validation_error(str(exc), rid)
 

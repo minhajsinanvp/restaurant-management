@@ -212,6 +212,27 @@ def resolve_report_branch(
 SHIFTS_MODULE = "staff.shifts"
 TABLES_MODULE = "tables.floor"
 STOCK_MODULE = "inventory.stock"
+EXPENSES_MODULE = "expenses.book"
+
+
+def net_sales_for_range(
+    tenant: Tenant, start: datetime, end: datetime, branch: Branch | None
+) -> dict:
+    """The day report's sales figures for a window: ``sales_total`` (closed bills),
+    ``credit_notes_total``, ``net_sales_total`` = the two netted, ``closed_invoices``. The
+    Expenses report's "Sales" uses this, so it always equals Reports (expenses.md)."""
+    from apps.fiscal.selectors import credit_note_summary
+
+    agg = _closed_invoices(tenant, start, end, branch).aggregate(
+        n=Count("id"), sales=Coalesce(Sum("total"), Decimal("0"))
+    )
+    cn = credit_note_summary(tenant=tenant, start=start, end=end, branch=branch)
+    return {
+        "closed_invoices": agg["n"] or 0,
+        "sales_total": agg["sales"],
+        "credit_notes_total": cn["total"],
+        "net_sales_total": agg["sales"] - cn["total"],
+    }
 
 
 def _shift_keys(tenant: Tenant, start: datetime, end: datetime, branch: Branch | None) -> dict:
@@ -247,6 +268,7 @@ def build_day_report(
     date_from: date | None = None,
     date_to: date | None = None,
     branch: Branch | None = None,
+    include_salary_expenses: bool = False,
 ) -> dict:
     tz_name = tenant.timezone or "Asia/Kolkata"
     start_day, end_day = resolve_report_period(
@@ -342,6 +364,15 @@ def build_day_report(
         low = low_stock_summary(tenant, branch=branch)
         module_keys["low_stock_count"] = low["count"]
         module_keys["low_stock_sample"] = list(low["sample_names"])
+
+    # Expenses book (expenses.md § Day report): only while the switch is on; salary only for
+    # a viewer allowed to see it.
+    if tenant.has_feature(EXPENSES_MODULE):
+        from apps.expenses.selectors import period_summary
+
+        module_keys["expenses"] = period_summary(
+            tenant, start, end, branch, include_salary=include_salary_expenses
+        )
 
     # Credit notes / refunds issued in the period are netted off sales (credit-notes.md).
     from apps.fiscal.selectors import credit_note_summary

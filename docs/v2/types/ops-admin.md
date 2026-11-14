@@ -201,7 +201,7 @@ POST /api/v1/ops/tenants/<id>/reset/  { confirm_slug, remove_staff?: bool = fals
   → 200 { reset: { groups: ResetGroup[], staff_removed: int, stock_items_zeroed: int, tables_freed: int } }
 
 ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows that went
-                                    # keys: bills, orders, credit_notes, cash_desk, stock_activity,
+                                    # keys: bills, orders, credit_notes, cash_desk, expenses, stock_activity,
                                     #       reservations, attendance, print_jobs, sync, audit_log
 ```
 
@@ -213,6 +213,7 @@ ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows th
 | Orders | `Order`, `OrderLine`, `OrderTable`, `TokenSequence` (token numbers restart at 1) |
 | Credit notes | `CreditNote`, `CreditNoteLine` |
 | Cash desk | `CashSession`, `CashMovement`, `ZReport` |
+| Expenses (since 2026-11-15) | `Expense` (vouchers restart at V-0001 with the running numbers) — expenses.md |
 | Stock activity | `StockMovement`, `PurchaseOrder(Line)`, `StockReceive(Line)`, `StockTransfer(Line)`; every stock item's quantity → 0 |
 | Reservations | `Reservation` |
 | Promoted dish history (since 2026-10-31) | `MenuItemPromotion` (a dish promoted now stops being promoted) — promote-item.md |
@@ -223,7 +224,7 @@ ResetGroup  { key, label, count }   # GET: rows that would go now; POST: rows th
 
 Restarted: bill and credit note numbers (every `DocumentSequence.next_value` → 1; the rows, and so a branch's own series letters, stay).
 
-Kept: shop and its settings, branches, owner login(s), menu (categories, items, sizes, add-ons, kitchen notes, recipe links), GST rates, tables (status → `free`, blocked stays blocked), stock items and suppliers, printer stations, print settings and the print app (same token, nothing to reinstall), attendance devices and settings, staff consent and work hours, Clear data history, the audit rows of earlier resets.
+Kept: shop and its settings, branches, owner login(s), menu (categories, items, sizes, add-ons, kitchen notes, recipe links), GST rates, tables (status → `free`, blocked stays blocked), stock items and suppliers, printer stations, print settings and the print app (same token, nothing to reinstall), attendance devices and settings, staff consent and work hours, expense types, the voucher print switch and monthly salaries, Clear data history, the audit rows of earlier resets.
 
 Every shop-owned model must be listed as wiped or kept in `apps/core/shop_reset.py`; a test fails for a new model that is in neither list.
 

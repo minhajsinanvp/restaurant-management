@@ -100,8 +100,20 @@ DayReport {
     quantity: Decimal          #   then most sold, then name; at most 500 rows (no extra query:
     revenue: Decimal           #   the same grouped query as top_items)
   }>
+
+  # 2026-11-15 (expenses.md § Day report) — only while `expenses.book` is on (key absent otherwise)
+  expenses?: {
+    count: int                 # active expense entries saved in range (created_at), same branch scope
+    total: Decimal
+    by_method: { cash: Decimal, upi: Decimal }
+    includes_salary: bool      # salary entries only for a viewer with expenses.salary (owner)
+  }
 }
 ```
+
+`reporting.services.net_sales_for_range(tenant, start, end, branch)` returns the same
+`sales_total` / `credit_notes_total` / `net_sales_total` / `closed_invoices` for any window; the
+Expenses report's "Sales" uses it so both screens always show the same net sales.
 
 A fixed number of queries whatever the bill or item count (by_hour is one `GROUP BY` on the
 hour of `closed_at AT TIME ZONE <shop tz>`). `top_items` and `top_items_by_revenue` come from

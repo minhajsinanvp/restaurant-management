@@ -101,6 +101,10 @@ class PrintJob(TenantAwareModel):
         # only claimed by an agent that lists it in ``kinds=`` (older agents would print an
         # unknown KOT type as a NEW KOT and the kitchen would cook it again).
         KOT_MOVE = "kot_move", "KOT table move"
+        # Expense / salary voucher slip (expenses.md § Voucher slip). Agents >= 1.2.8 only:
+        # never in LEGACY_AGENT_KINDS, claimed only by an agent that lists it in ``kinds=``,
+        # and not even queued unless a bill printer's app reports >= 1.2.8.
+        EXPENSE_VOUCHER = "expense_voucher", "Expense voucher"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

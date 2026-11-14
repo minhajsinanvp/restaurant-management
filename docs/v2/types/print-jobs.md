@@ -7,7 +7,8 @@ Feature key: `hardware.print` (agent/device APIs). Enqueue from billing/orders e
 ## PrintJob
 
 ```
-PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick" | "kot_move"  # kot_move: table-moves.md, agents ≥ 0.5.0 only
+PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick" | "kot_move" | "expense_voucher"
+# kot_move: table-moves.md, agents ≥ 0.5.0 only; expense_voucher: expenses.md, agents ≥ 1.2.8 only
 PrintJobStatus = "pending" | "printing" | "printed" | "failed" | "cancelled"
 
 PrintJob {
@@ -201,6 +202,31 @@ agent lists it in `kinds=`.
 The immutable `ZReport.snapshot` (day-close.md) plus
 `local_times { opened_at, period_end, closed_at, generated_at }` (tenant TZ, printer-ready).
 Enqueued by `POST cashdesk/sessions/current/close/`. Gated by `Tenant.print_bill_on_close`.
+
+**Expenses on paper (2026-11-15):** print apps ≤ 1.2.7 know no expenses line, so the job payload
+(`printjobs.services.z_paper_payload`, never the stored snapshot) folds cash expenses into the
+pay-out lines they print: `cash.pay_outs` = pay-outs + `cash.expenses_cash`, one extra
+`cash_movements` row `{kind: "pay_out", amount, reason: "Expense V-0007 Chicken", by, at}` per cash
+expense, and `cash.pay_outs_include_expenses: true`. Opening + sales + tips + pay-ins − pay-outs −
+refunds = expected on every print app version.
+
+### EXPENSE_VOUCHER payload (expenses.md § Voucher slip, 2026-11-15)
+
+The voucher object of expenses.md (`doc: "expense_voucher"`, `title`, `shop_name`, `address`,
+`number`, `date_local`, `type`, `staff_name`, `salary_month`, `paid_to`, `note`, `method`,
+`amount`, `currency_code`, `given_by`, `cancelled`, `cancel_reason`, `is_copy`, `rows[]`,
+`footer[]`). Routed like a bill (the branch's Bills station), one copy (not in `COPY_KINDS`),
+`client_uuid` = uuid5 of the entry so a save prints once.
+
+- **Never in `LEGACY_AGENT_KINDS`**: only an app that lists `expense_voucher` in `kinds=` claims it.
+- **Version gate** `EXPENSE_VOUCHER_AGENT_VERSION = (1, 2, 8)`
+  (`printjobs.services.expense_voucher_route`): the job is created only when Printers is on and at
+  least one print app that would take the branch's bills (`bill_printer_agents`: the apps serving
+  the Bills station, else, unmanaged, the catch-all apps) reports `agent_version ≥ 1.2.8`.
+  Otherwise no job, and the web prints the voucher in the browser (`reason` `printers_off` |
+  `no_bill_printer` | `print_app_too_old`).
+- **Print app follow-up (1.2.8, not built):** `render.build_expense_voucher` in `BUILDERS` (layout in
+  expenses.md) and `"expense_voucher"` in `config.job_kinds()`.
 
 ## PrintStation (kitchen / bar / receipt routing)
 

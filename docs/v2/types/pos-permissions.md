@@ -73,6 +73,10 @@ Roles: `owner`, `manager`, `cashier`, `waiter`, `kitchen`, `staff`.
 | billing.refund | ✓ | ✓ | ✓ | | | | issue a credit note / refund (+ `Approval.REFUND` for cashier) |
 | billing.write | ✓ | ✓ | ✓ | ✓* | | | invoice create, add line, payments, pricing (discount / service charge), close, discard (PIN when printed — audited), reprint (+ `Approval.REPRINT`), `orders/<id>/bill/` |
 
+| expenses.write | ✓ | ✓ | ✓ | ✓* | | | book / list / cancel own expenses (expenses.md) |
+| expenses.manage | ✓ | ✓ | | | | | expense types, everyone's entries, expenses report + CSV |
+| expenses.salary | ✓ | | | | | | salary vouchers, salary sheet, salary in totals (owner only) |
+
 \* waiter only while `Tenant.waiters_can_bill` is true (below).
 
 Kitchen = KDS read + bump + menu/floor reads only. `staff` = reads + own shifts only.

@@ -283,6 +283,12 @@ def _audit(t: Tenant) -> QuerySet:
     return AuditLog.objects.filter(tenant=t)
 
 
+def _expenses(t: Tenant) -> QuerySet:
+    from apps.expenses.models import Expense
+
+    return Expense.objects.for_tenant(t)
+
+
 #: key → (one, many, rows) — the data a switch hides but keeps.
 _COUNTS: tuple[tuple[str, str, str, Callable[[Tenant], QuerySet]], ...] = (
     ("catalog.menu", "menu item", "menu items", _menu_items),
@@ -302,6 +308,7 @@ _COUNTS: tuple[tuple[str, str, str, Callable[[Tenant], QuerySet]], ...] = (
     ("hr.biometric", "attendance machine", "attendance machines", _devices),
     ("tenant.branches", "extra branch", "extra branches", _branches),
     ("reports.audit", "audit entry", "audit entries", _audit),
+    ("expenses.book", "expense entry", "expense entries", _expenses),
 )
 
 

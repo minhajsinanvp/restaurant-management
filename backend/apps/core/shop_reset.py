@@ -42,6 +42,8 @@ WIPED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
     ("credit_notes", "Credit notes", ("fiscal.CreditNote", "fiscal.CreditNoteLine")),
     ("cash_desk", "Cash desk", ("cashdesk.CashSession", "cashdesk.CashMovement", "cashdesk.ZReport")),
+    # Expense / salary vouchers (expenses.md); the V- counter goes with core.RunningNumber.
+    ("expenses", "Expenses", ("expenses.Expense",)),
     (
         "stock_activity",
         "Stock activity",
@@ -116,6 +118,10 @@ KEPT: frozenset[str] = frozenset(
         "biometric.AttendanceSettings",
         "biometric.StaffBiometricConsent",
         "biometric.StaffWorkHours",
+        # expenses setup (expenses.md): the shop's types, voucher switch, monthly salaries
+        "expenses.ExpenseType",
+        "expenses.ExpenseSettings",
+        "expenses.StaffSalary",
     }
 )
 

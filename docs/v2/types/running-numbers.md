@@ -11,6 +11,7 @@ Non-fiscal document numbers per shop:
 | PO  | Purchase order | PO-0001 |
 | RCV | Stock receive | RCV-0001 |
 | XFR | Stock transfer | XFR-0001 |
+| V | Expense / salary voucher (`expenses.Expense.number`, expenses.md) | V-0001 |
 
 Bill / credit-note numbers are **not** these; they stay in `fiscal.DocumentSequence` (invoice-numbering.md).
 

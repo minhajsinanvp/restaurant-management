@@ -56,6 +56,8 @@ HIDDEN_BY_DEFAULT: tuple[str, ...] = (ORDERS,)
 #: ``kind_of`` always agree.
 FAMILY_KINDS: tuple[tuple[str, str], ...] = (
     ("cashdesk.", CASH_DAY),
+    ("expense.", CASH_DAY),
+    ("expense_type.", SETTINGS),
     ("credit_note.", MONEY_IN),
     ("catalog.", MENU),
     ("inventory.", MENU),
@@ -197,6 +199,7 @@ FIELD_WORDS: dict[str, str] = {
     "bill_waiter_name": "waiter name on bills",
     "pos_top_sellers": "top sellers on POS",
     "staff_app_attendance": "attendance in staff app",
+    "expense_voucher_print": "expense voucher printing",
     "ring_food_on": "food served? ring",
     "ring_food_minutes": "food served? ring (minutes)",
     "ring_table_on": "ask for more / close bill ring",
@@ -252,6 +255,7 @@ BOOL_FIELDS = frozenset({
     "pos_top_sellers", "print_bill_on_close", "print_kot_on_send", "split_halves",
     "staff_app_attendance",
     "ring_food_on", "ring_table_on", "ring_parcel_on",
+    "expense_voucher_print",
 })
 VALUE_WORDS = {
     "classic": "Classic",
@@ -509,7 +513,7 @@ class Lookups:
             for key in ("order_id", "to_order_id"):
                 if p.get(key):
                     order_ids.add(str(p[key]))
-            for key in ("approved_by", "requested_by", "user_id"):
+            for key in ("approved_by", "requested_by", "user_id", "staff_id"):
                 if p.get(key):
                     user_ids.add(str(p[key]))
         inv_ids = {i for i in inv_ids if _is_uuid(i)}
@@ -1153,6 +1157,78 @@ def _day_open(c: Ctx) -> Out:
                details=[d for d in details if d])
 
 
+def _expense_what(c: Ctx) -> str:
+    kind = str(c.p.get("type") or "an expense")
+    return kind
+
+
+@_reg("expense.create", CASH_DAY, "Expense paid")
+def _expense_create(c: Ctx) -> Out:
+    """expenses.md: one expense / salary voucher booked."""
+    p = c.p
+    amt = _dec(p.get("amount"))
+    number = str(p.get("number") or "")
+    method = str(p.get("method") or "").upper()
+    paid_to = str(p.get("paid_to") or "")
+    if p.get("is_salary"):
+        who = c.name(p.get("staff_id")) or "a staff member"
+        text = f"paid salary {m(amt)} to {who}"
+    else:
+        text = f"paid {m(amt)} for {_expense_what(c)}" + (f" to {paid_to}" if paid_to else "")
+    note = " · ".join(x for x in (number, method) if x)
+    details = [
+        _detail("Voucher", number),
+        _detail("Type", p.get("type")),
+        _detail("Paid by", method),
+        _detail("Paid to", paid_to),
+        _detail("Salary month", p.get("salary_month")),
+        _detail("Day close", "taken from the till" if p.get("in_till") else ""),
+    ]
+    return Out(text=text, note=note, money=money(-amt) if amt is not None else None,
+               details=[d for d in details if d])
+
+
+@_reg("expense.cancel", CASH_DAY, "Expense cancelled")
+def _expense_cancel(c: Ctx) -> Out:
+    p = c.p
+    amt = _dec(p.get("amount"))
+    number = str(p.get("number") or "")
+    reason = str(p.get("reason") or "")
+    what = "salary" if p.get("is_salary") else _expense_what(c)
+    text = f"cancelled expense {number} ({m(amt)}, {what})".replace(" ()", "")
+    details = [_detail("Voucher", number), _detail("Type", p.get("type")),
+               _detail("Paid by", str(p.get("method") or "").upper()), _detail("Reason", reason),
+               _detail("Day close", "cash back in the till" if p.get("till_status") == "open" else "")]
+    return Out(text=text, note=reason, money=money(amt) if amt is not None else None,
+               details=[d for d in details if d])
+
+
+@_reg("expense_type.create", SETTINGS, "Expense type")
+def _expense_type_create(c: Ctx) -> Out:
+    name = str(c.p.get("name") or "a type")
+    ml = str(c.p.get("name_ml") or "")
+    return Out(text=f"added expense type {name}" + (f" ({ml})" if ml else ""))
+
+
+@_reg("expense_type.update", SETTINGS, "Expense type")
+def _expense_type_update(c: Ctx) -> Out:
+    keys, before, after = _changes(c.p)
+    name = str(before.get("name") or c.p.get("name") or "an expense type")
+    if keys == ["is_active"]:
+        return Out(text=f"{'showed' if after.get('is_active') else 'hid'} expense type {name}")
+    shown = []
+    for k in keys:
+        if k == "name":
+            shown.append(f"name {before.get(k)} → {after.get(k)}")
+        elif k == "name_ml":
+            shown.append(f"second name → {after.get(k) or 'none'}")
+        elif k == "is_active":
+            shown.append("shown" if after.get(k) else "hidden")
+        elif k == "sort_order":
+            shown.append("order changed")
+    return Out(text=f"changed expense type {name}" + (f": {', '.join(shown)}" if shown else ""))
+
+
 @_reg("cashdesk.session.close", CASH_DAY, "Day closed")
 def _day_close(c: Ctx) -> Out:
     p = c.p
@@ -1429,6 +1505,20 @@ def _recipe_delete(c: Ctx) -> Out:
 
 def _staff_name(c: Ctx) -> str:
     return cap(str(c.p.get("login_name") or "")) or c.name(c.row.object_id) or "a staff member"
+
+
+@_reg("staff.salary_set", STAFF, "Salary set")
+def _salary_set(c: Ctx) -> Out:
+    """expenses.md: the owner sets a staff member's monthly salary (salary sheet)."""
+    who = cap(str(c.p.get("staff_name") or "")) or c.name(c.p.get("staff_id")) or "a staff member"
+    before, after = c.p.get("before"), c.p.get("after")
+    if after is None:
+        text = f"cleared {who}'s monthly salary"
+    else:
+        text = f"set {who}'s monthly salary to {m(after)}"
+    details = [_detail("Before", m(before) if before is not None else "not set"),
+               _detail("After", m(after) if after is not None else "not set")]
+    return Out(text=text, details=[d for d in details if d])
 
 
 @_reg("staff.create", STAFF, "Staff added")

@@ -3,7 +3,7 @@
 Ops-controlled feature keys per shop via `Plan` / `PlanFeature`. Never hardcode `if tenant.plan == 'enterprise'`.
 
 **Redesigned 2026-10-29.** Every shop Admin sidebar menu and every POS / KDS tab now has exactly
-one switch. Twenty switches are grouped in five areas. A **core** set (the Basic preset) runs a
+one switch. Twenty switches are grouped in five areas (21 since 2026-11-15: `expenses.book`). A **core** set (the Basic preset) runs a
 basic shop; turning a core switch off is allowed but needs an explicit confirm. Switches are now
 **enforced by the server** (403 `feature_disabled`), not only hidden in the UI.
 
@@ -34,6 +34,7 @@ Source of truth in code: `backend/apps/core/plan_modules.py`. The web reads the 
 | `team` | `hr.biometric` | Attendance machine | `core.staff` | |
 | `business` | `tenant.branches` | Branches | — | |
 | `business` | `reports.audit` | Audit log | — | |
+| `business` | `expenses.book` | Expenses | `billing.pos` | |
 
 New keys on 2026-10-29: `catalog.menu`, `core.staff`, `reports.sales`, `inventory.purchasing`,
 `inventory.waste`, `inventory.transfers`. Removed catalog fields: `required_in_small`, `group`
@@ -57,7 +58,11 @@ another module are listed under *What each switch covers*.
 | `basic` (default for new shops) | Basic | the 7 core switches |
 | `counter` | Counter shop | Basic + `hardware.print`, `billing.day_close`, `staff.shifts`, `reports.audit` |
 | `restaurant` | Restaurant | Basic + `tables.floor`, `orders.kds`, `hardware.print`, `billing.day_close` |
-| `everything` | Everything | all 20 |
+| `everything` | Everything | all 21 |
+
+`expenses.book` (2026-11-15, expenses.md) is only in Everything. No migration adds it: a shop has
+it only after superadmin turns it on, so every existing shop keeps it off (a shop whose set was
+exactly Everything now reads "Everything except Expenses").
 
 Old codes are still accepted on input: `small` → `restaurant`, `big` → `everything`.
 
@@ -104,6 +109,7 @@ These are the `affects` lines shown in the popup.
 | `hr.biometric` | Admin › Attendance | `/biometric/*` 403; device push refused |
 | `tenant.branches` | Admin › Branches; POS branch picker; Reports branch selector | branch create / edit / set default 403 (`GET` stays open); only one active branch |
 | `reports.audit` | Admin › Audit log | `/audit/logs/` 403 (the log is still written) |
+| `expenses.book` | Admin › Expenses; POS expense entry; Expenses lines in Day close and the day report | `/expenses/*` 403; day report leaves out `expenses`; entries already linked to a till still lower its expected cash (expenses.md) |
 
 **Shared reads that stay open** even when their module is off, because always-on screens or core
 screens use them:
@@ -165,6 +171,7 @@ membership and the role check, so a wrong role still gets `role_forbidden`.
 | `hr.biometric` | `/biometric/*` (device push on `/iclock/` refused in the service) |
 | `tenant.branches` | `POST /branches/`, `PATCH /branches/<id>/`, `POST /branches/<id>/default/` |
 | `reports.audit` | `/audit/logs/` |
+| `expenses.book` | `/expenses/*` (settings, types, list / create, detail, cancel, voucher, print, paid-to, report, salary-sheet); the ops switch `/ops/tenants/<id>/expenses/` stays open |
 
 **Behaviour when off** (no endpoint involved):
 
@@ -206,6 +213,7 @@ including keys turned off by the cascade.
 - `catalog.menu` off: "Menu items are kept, only hidden."
 - `orders.kds` off: "KOT still prints if Printers is on."
 - `settings.shop_profile` off: "The owner can't change GSTIN, bill header, tokens, parcel charge, UPI QR or bill footer."
+- `expenses.book` off: "Expense entries are kept, only hidden." (count line "N expense entries")
 
 **Data is never deleted** by a switch. Turning it back on brings the data back. Clear data
 (`shop-data-clear`) is a separate tool.

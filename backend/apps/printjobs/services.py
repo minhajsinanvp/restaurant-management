@@ -898,9 +898,127 @@ def enqueue_z_report_if_enabled(*, tenant: Tenant, z_report) -> PrintJob | None:
     return enqueue_print_job(
         tenant=tenant,
         kind=PrintJob.Kind.Z_REPORT,
-        payload=payload,
+        payload=z_paper_payload(payload),
         station=station,
     )
+
+
+def z_paper_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """The Z slip as print apps up to 1.2.7 can print it (expenses.md § Day close effect).
+
+    Those apps know nothing of expenses: cash expenses are folded into the pay-out lines they
+    already print (``cash.pay_outs`` + one ``cash_movements`` pay-out row per cash expense),
+    so the paper adds up on every version. The stored snapshot is never changed."""
+    cash = payload.get("cash")
+    if not isinstance(cash, dict):
+        return payload
+    try:
+        expenses_cash = Decimal(str(cash.get("expenses_cash") or "0"))
+        pay_outs = Decimal(str(cash.get("pay_outs") or "0"))
+    except Exception:  # noqa: BLE001 - a malformed snapshot prints as it is
+        return payload
+    if expenses_cash <= 0:
+        return payload
+    rows = [
+        {
+            "kind": "pay_out",
+            "amount": row.get("amount"),
+            "reason": f"Expense {row.get('number', '')} {row.get('type', '')}".strip(),
+            "by": row.get("by", ""),
+            "at": row.get("at", ""),
+        }
+        for row in (payload.get("expense_rows") or [])
+        if isinstance(row, dict) and row.get("method") == "cash"
+    ]
+    return {
+        **payload,
+        "cash": {
+            **cash,
+            "pay_outs": str((pay_outs + expenses_cash).quantize(Decimal("0.01"))),
+            "pay_outs_include_expenses": True,
+        },
+        "cash_movements": [*(payload.get("cash_movements") or []), *rows],
+    }
+
+
+# --- expense voucher (expenses.md § Voucher slip) -----------------------------------
+
+#: First print app that renders ``expense_voucher`` (lists it in ``kinds=``).
+EXPENSE_VOUCHER_AGENT_VERSION = (1, 2, 8)
+VOUCHER_QUEUED = "queued"
+VOUCHER_BROWSER = "browser"
+VOUCHER_OFF = "off"
+VOUCHER_PRINTERS_OFF = "printers_off"
+VOUCHER_NO_PRINTER = "no_bill_printer"
+VOUCHER_APP_TOO_OLD = "print_app_too_old"
+
+
+def agent_version_tuple(value: str) -> tuple[int, int, int] | None:
+    """'1.2.8' / 'v1.2' / '1.2.8-beta' → (1, 2, 8); unparseable → None."""
+    parts: list[int] = []
+    for chunk in (value or "").strip().lstrip("vV").split(".")[:3]:
+        digits = ""
+        for ch in chunk:
+            if not ch.isdigit():
+                break
+            digits += ch
+        if not digits:
+            break
+        parts.append(int(digits))
+    if not parts:
+        return None
+    return tuple((parts + [0, 0, 0])[:3])  # type: ignore[return-value]
+
+
+def bill_printer_agents(tenant: Tenant, branch_id) -> list[PrintAgent]:
+    """The print apps that would take a job routed to the branch's Bills station (same rules
+    as ``agent_routing_q``): the apps serving that station, else (no station, or nobody serves
+    it, unmanaged) the catch-all apps with no station of their own."""
+    station = receipt_station(tenant, branch_id)
+    agents = list(
+        PrintAgent.objects.for_tenant(tenant).filter(prints_nothing=False).prefetch_related("stations")
+    )
+    if station is not None:
+        serving = [a for a in agents if any(s.id == station.id for s in effective_stations(a))]
+        if serving:
+            return serving
+    if branch_routing_managed(tenant, branch_id):
+        return []
+    return [a for a in agents if not effective_stations(a)]
+
+
+def expense_voucher_route(tenant: Tenant, branch_id) -> tuple[str, str | None]:
+    """``(status, reason)`` for a voucher slip on the branch's bill printer, switch aside:
+    ``queued`` / None when a print app ≥ 1.2.8 takes the branch's bills, else ``browser`` with
+    ``printers_off`` | ``no_bill_printer`` | ``print_app_too_old``."""
+    if not printers_on(tenant):
+        return VOUCHER_BROWSER, VOUCHER_PRINTERS_OFF
+    agents = bill_printer_agents(tenant, branch_id)
+    if not agents:
+        return VOUCHER_BROWSER, VOUCHER_NO_PRINTER
+    if not any(
+        (v := agent_version_tuple(a.agent_version)) is not None and v >= EXPENSE_VOUCHER_AGENT_VERSION
+        for a in agents
+    ):
+        return VOUCHER_BROWSER, VOUCHER_APP_TOO_OLD
+    return VOUCHER_QUEUED, None
+
+
+def enqueue_expense_voucher(
+    *, tenant: Tenant, branch_id, payload: dict[str, Any], client_uuid: UUID | None = None
+) -> tuple[PrintJob | None, str, str | None]:
+    """Queue the voucher slip when a print app can print it: ``(job, status, reason)``."""
+    status, reason = expense_voucher_route(tenant, branch_id)
+    if status != VOUCHER_QUEUED:
+        return None, status, reason
+    job = enqueue_print_job(
+        tenant=tenant,
+        kind=PrintJob.Kind.EXPENSE_VOUCHER,
+        payload=payload,
+        client_uuid=client_uuid,
+        station=receipt_station(tenant, branch_id),
+    )
+    return job, VOUCHER_QUEUED, None
 
 
 # --- cash drawer --------------------------------------------------------------

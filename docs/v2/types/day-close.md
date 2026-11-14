@@ -18,10 +18,15 @@ App: `backend/apps/cashdesk` · Base: `/api/v1/cashdesk/` · UI: POS **Day** (`/
 - Override with `settings.CASHDESK_DAY_CUTOFF_HOUR`. Replace with a per-branch setting later (needs a core field).
 
 ## Expected cash
-`opening_float + cash payments + cash tips + pay-ins − pay-outs − cash refunds`
+`opening_float + cash payments + cash tips + pay-ins − pay-outs − cash refunds − cash expenses`
 - Window: [`opened_at`, `closed_at` or now].
 - Covers payments on this branch's non-void bills.
 - Cash refunds = `fiscal.CreditNote` with `refund_method=cash` issued in the window on this branch (`issued_at`), counted only when `apps.fiscal` is installed (zero otherwise). `fiscal` is installed, so refunds do subtract; covered by `test_cash_refunds_subtract_from_expected_cash` (UPI/card refunds appear under `refunds` but don't touch expected cash).
+- Cash expenses (2026-11-15, expenses.md § Day close effect) = active **cash** entries of the
+  Expenses book linked to this session (`Expense.cash_session`, set when the entry is saved while
+  the till is open; the till row is locked so a save and a close never cross). Their own line
+  `cash.expenses_cash`, not pay-outs. A cancelled entry drops out at once. UPI entries never touch
+  expected cash. `apps.cashdesk.services.lock_open_session` is the hook the Expenses book uses.
 
 ## Endpoints
 Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_READ`. All use the request branch (`X-Branch-Id`, else the default branch).
@@ -59,8 +64,10 @@ Till endpoints need `Cap.BILLING_WRITE`. Report endpoints need `Cap.REPORTING_RE
   payments{cash|upi|card:{amount,tips,count}}, payments_total,
   refunds{cash|upi|card:{amount,count}}, refunds_total,
   voids{lines, quantity, value, cancelled_orders},
-  cash{opening_float, cash_sales, cash_tips, pay_ins, pay_outs, cash_refunds, expected_cash},
+  cash{opening_float, cash_sales, cash_tips, pay_ins, pay_outs, cash_refunds, expenses_cash, expected_cash},
   cash_movements[{kind,amount,reason,by,at}], open_bills_count, open_bills[], open_orders_count,
+  expenses{cash:{amount,count}, upi:{amount,count}, total, count},
+  expense_rows[{number,type,method,amount,paid_to,by,at}],
   close?{closed_at, closed_by, counted_cash, denominations, expected_cash, variance,
          variance_approved_by, force_closed, force_close_reason, force_approved_by, notes} }
 ```
@@ -72,6 +79,13 @@ Money values are strings with 2 decimals.
 - `packing` = Σ `packing_charge_amount` of the closed bills (packing-charge.md; already inside
   taxable / net sales). The agent prints a "Packing charge" row after "Service charge" only when
   it is > 0; older snapshots have no key.
+
+- `expenses_cash`, `expenses`, `expense_rows` (2026-11-15, expenses.md): cash = entries linked to
+  the session, UPI = the branch's UPI entries saved in the session window; active only; a salary
+  row shows type "Salary" without a name. Older snapshots have none of these keys. The **Z print
+  job** folds cash expenses into `cash.pay_outs` + `cash_movements` (`pay_outs_include_expenses:
+  true`) so print apps ≤ 1.2.7 print a slip that adds up (print-jobs.md § Z_REPORT payload).
+- Web: show "Expenses (cash)" as its own line under Pay-outs and list `expense_rows`.
 
 ## Audit actions
 `cashdesk.session.open` · `cashdesk.pay_in` · `cashdesk.pay_out` · `cashdesk.session.close`
