@@ -1,0 +1,80 @@
+# MeelMate Print for Windows: upgrade + "does not freeze" smoke test on a real Windows machine.
+# Builds the shop's current app (1.2.5, commit 3e058ae) and this branch's app, installs 1.2.5,
+# upgrades it silently, then prints / breaks the printer / kills the app against a pretend
+# MeelMate API and a pretend network printer (print-agent/windows/smoke/). Each check prints a
+# [PASS] / [FAIL] line; the run's Summary lists them. Manual only (never on push).
+# Not covered: a real USB printer (none on the runner).
+name: Windows print app smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_ref:
+        description: "Commit of the app the shop runs now (upgraded from)"
+        default: "3e058ae"
+        required: false
+
+concurrency:
+  group: print-app-windows-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Build the old app (what the shop runs now)
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP "old-app"
+          git worktree add --detach $old "${{ inputs.old_ref || '3e058ae' }}"
+          & "$old\print-agent\windows\build.ps1" -Ci
+          $setup = Get-ChildItem "$old\print-agent\windows\dist\MeelMate-Print-Setup-*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "old installer not built" }
+          "OLD_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
+          Write-Host "old installer: $($setup.FullName)"
+
+      - name: Build this branch's app (unit tests run here too)
+        shell: pwsh
+        run: |
+          ./print-agent/windows/build.ps1 -Ci
+          $setup = Get-ChildItem "print-agent\windows\dist\MeelMate-Print-Setup-*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "new installer not built" }
+          "NEW_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
+          Write-Host "new installer: $($setup.FullName)"
+
+      - name: Smoke test (install old, upgrade, print, stuck printer, kill, uninstall)
+        shell: pwsh
+        run: |
+          python -m pip install psutil --quiet
+          python print-agent/windows/smoke/smoke_test.py --old-setup "$env:OLD_SETUP" --new-setup "$env:NEW_SETUP" --out smoke-out
+          if ($LASTEXITCODE -ne 0) { throw "smoke test: some checks failed (see [FAIL] lines)" }
+
+      - name: Upload app logs + pretend printer output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: print-app-smoke-results
+          path: smoke-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload the tested installers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: print-app-smoke-installers
+          path: |
+            ${{ env.OLD_SETUP }}
+            ${{ env.NEW_SETUP }}
+          if-no-files-found: warn
+          retention-days: 7
