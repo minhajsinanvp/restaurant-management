@@ -1789,6 +1789,56 @@ def _agent_delete(c: Ctx) -> Out:
                                     _detail("Last seen", p.get("last_seen"))) if d])
 
 
+@_reg("print.agent.log_request", SETTINGS, "Print app log asked for")
+def _agent_log_request(c: Ctx) -> Out:
+    return Out(text=f"asked the print app {c.p.get('agent_id') or ''} for its log".replace("  ", " "))
+
+
+@_reg("print.agent.log_read", SETTINGS, "Print app log read")
+def _agent_log_read(c: Ctx) -> Out:
+    return Out(text=f"read the log of the print app {c.p.get('agent_id') or ''}".strip())
+
+
+_ROLL_SOURCE = {
+    "agent": "from the print app",
+    "staff": "from the POS",
+    "superadmin": "by MeelMate support",
+    "sensor": "(printer's paper sensor)",
+}
+
+
+@_reg("print.agent.new_roll", SETTINGS, "New paper roll")
+def _agent_new_roll(c: Ctx) -> Out:
+    src = _ROLL_SOURCE.get(str(c.p.get("source") or ""), "")
+    return Out(text=" ".join(x for x in ("marked a new paper roll on", c.p.get("agent_id") or "the printer", src) if x))
+
+
+@_reg("print.agent.reprint_last", SETTINGS, "Last slip printed again")
+def _agent_reprint_last(c: Ctx) -> Out:
+    return Out(text=f"printed the last slip again on {c.p.get('agent_id') or 'the printer'}")
+
+
+@_reg("print.job.backup", SETTINGS, "Sent to backup printer")
+def _job_backup(c: Ctx) -> Out:
+    p = c.p
+    return Out(text=f"sent a slip to the backup printer {p.get('to_agent') or ''}".strip(),
+               details=[d for d in (_detail("From", p.get("from_agent")),
+                                    _detail("To", p.get("to_agent"))) if d])
+
+
+@_reg("print.bill_logo.update", SETTINGS, "Bill logo")
+def _bill_logo(c: Ctx) -> Out:
+    p = c.p
+    if p.get("logo") == "uploaded":
+        return Out(text="uploaded a logo for the bill",
+                   details=[d for d in (_detail("Width (px)", p.get("width_px")),) if d])
+    if p.get("logo") == "removed":
+        return Out(text="removed the bill logo")
+    if "bill_logo_enabled" in p:
+        return Out(text="turned the bill logo on" if p.get("bill_logo_enabled") else "turned the bill logo off")
+    return Out(text="changed the bill logo")
+
+
 @_reg("print.copies.update", SETTINGS, "Print copies")
 def _copies(c: Ctx) -> Out:
     keys, before, after = _changes(c.p)
