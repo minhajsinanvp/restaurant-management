@@ -116,3 +116,48 @@ export function buildSalesStatement(
     itemsNote: itemsNote(report),
   };
 }
+
+/** Paper the statement is laid out for (reporting.md § Paper choice). */
+export type StatementPaper = "80mm" | "a4";
+
+export const STATEMENT_PAPER_KEY = "mm.admin.salesStatementPaper";
+
+type PaperStore = Pick<Storage, "getItem" | "setItem">;
+
+function browserStore(): PaperStore | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The paper last picked on this PC; 80 mm when none, unknown, or storage is blocked. */
+export function readStatementPaper(store: PaperStore | null = browserStore()): StatementPaper {
+  try {
+    return store?.getItem(STATEMENT_PAPER_KEY) === "a4" ? "a4" : "80mm";
+  } catch {
+    return "80mm";
+  }
+}
+
+/** Remember the pick on this PC; a blocked / full storage is ignored (the pick still applies). */
+export function saveStatementPaper(
+  paper: StatementPaper,
+  store: PaperStore | null = browserStore(),
+): void {
+  try {
+    store?.setItem(STATEMENT_PAPER_KEY, paper);
+  } catch {
+    /* private window / blocked site data: nothing to remember */
+  }
+}
+
+/** The page rule for the picked paper (rendered in a <style> while the preview is open). */
+export function statementPageCss(paper: StatementPaper): string {
+  return paper === "a4"
+    ? "@media print { @page { size: A4; margin: 14mm; " +
+        '@bottom-right { content: "Page " counter(page) " of " counter(pages); ' +
+        "font: 9pt system-ui, sans-serif; color: #555; } } }"
+    : "@media print { @page { size: auto; margin: 3mm; } }";
+}

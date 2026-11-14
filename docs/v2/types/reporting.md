@@ -432,6 +432,22 @@ Sheet (code: `lib/admin/salesStatement.ts` builds it, `components/admin/SalesSta
 - Money in the shop's `currency_code` (`formatCurrency`), never a fixed symbol.
 - Gate: the Reports page itself (`reports.sales`, owner / manager); no new endpoint.
 
+### Paper choice (2026-11-15, follow-up)
+
+The preview has two buttons, **80 mm bill printer** / **A4 paper** (`aria-pressed`); the screen
+preview shows the picked layout. The pick is remembered on that PC (`localStorage`
+`mm.admin.salesStatementPaper` = `"80mm"` | `"a4"`, read / written in try/catch; anything
+else or no storage = 80 mm). Same data and notes on both.
+- **80 mm**: unchanged (one 72 mm column, `@page` size auto, margin 3 mm).
+- **A4**: `@page` size A4, margin 14 mm; the sheet fills the page width. Bigger heading (shop
+  name, branch, SALES STATEMENT, the date or From – To, printed at). Sales and Money received
+  side by side (stacked when the screen is narrow). Items sold is a table Item · Qty · Amount
+  with right-aligned tabular numbers; its header repeats on every printed page and a row never
+  splits across pages. `item_sales` has no separate size (the size is part of the bill-line
+  name, e.g. "Alfaham (Quarter)"), so there is no Size column: the name prints as is. Ends with
+  "Printed from MeelMate"; page numbers in the page's bottom-right margin where the browser
+  supports CSS page margin boxes (Chrome / Edge 131+), else none.
+
 ## Out of this slice
 
 - Server-side CSV endpoint, daily breakdown series chart, waste COGS % of sales

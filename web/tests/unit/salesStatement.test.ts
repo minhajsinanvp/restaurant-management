@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { DayReport } from "@/lib/admin/dayReport";
-import { buildSalesStatement } from "@/lib/admin/salesStatement";
+import {
+  buildSalesStatement,
+  readStatementPaper,
+  saveStatementPaper,
+  STATEMENT_PAPER_KEY,
+  statementPageCss,
+} from "@/lib/admin/salesStatement";
 import { formatBusinessDate } from "@/lib/datetime";
 import { formatCurrency } from "@/lib/money";
 
@@ -138,5 +144,54 @@ describe("buildSalesStatement", () => {
     const s = buildSalesStatement(report({ item_sales: [], closed_invoices: 0 }));
     expect(s.items).toEqual([]);
     expect(s.itemsTopOnly).toBe(false);
+  });
+});
+
+describe("statement paper choice", () => {
+  function memStore(initial: Record<string, string> = {}) {
+    const data = { ...initial };
+    return {
+      data,
+      getItem: (k: string) => (k in data ? data[k] : null),
+      setItem: (k: string, v: string) => {
+        data[k] = v;
+      },
+    };
+  }
+
+  it("defaults to 80 mm with nothing stored, junk stored, or no storage", () => {
+    expect(readStatementPaper(memStore())).toBe("80mm");
+    expect(readStatementPaper(memStore({ [STATEMENT_PAPER_KEY]: "letter" }))).toBe("80mm");
+    expect(readStatementPaper(null)).toBe("80mm");
+  });
+
+  it("remembers A4 and reads it back", () => {
+    const store = memStore();
+    saveStatementPaper("a4", store);
+    expect(store.data[STATEMENT_PAPER_KEY]).toBe("a4");
+    expect(readStatementPaper(store)).toBe("a4");
+    saveStatementPaper("80mm", store);
+    expect(readStatementPaper(store)).toBe("80mm");
+  });
+
+  it("never throws when storage is blocked", () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    expect(readStatementPaper(blocked)).toBe("80mm");
+    expect(() => saveStatementPaper("a4", blocked)).not.toThrow();
+  });
+
+  it("page rule: A4 with margins and page numbers, 80 mm unchanged", () => {
+    const a4 = statementPageCss("a4");
+    expect(a4).toContain("size: A4");
+    expect(a4).toContain("margin: 14mm");
+    expect(a4).toContain("counter(page)");
+    expect(statementPageCss("80mm")).toBe("@media print { @page { size: auto; margin: 3mm; } }");
   });
 });

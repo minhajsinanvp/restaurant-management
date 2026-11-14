@@ -20,7 +20,12 @@ import {
   type DayReport,
 } from "@/lib/admin/dayReport";
 import { fetchPromotedReport, type PromotedReport } from "@/lib/admin/promotedReport";
-import { buildSalesStatement } from "@/lib/admin/salesStatement";
+import {
+  buildSalesStatement,
+  readStatementPaper,
+  saveStatementPaper,
+  type StatementPaper,
+} from "@/lib/admin/salesStatement";
 import {
   fetchStaffSales,
   staffReportMatches,
@@ -161,6 +166,12 @@ export default function ReportsPage() {
   const [promotedError, setPromotedError] = useState<string | null>(null);
   /** Print sales statement preview (reporting.md § Print sales statement); ISO time it was opened. */
   const [printAt, setPrintAt] = useState<string | null>(null);
+  /** 80 mm bill printer or A4 (§ Paper choice); last pick on this PC, read when the preview opens. */
+  const [paper, setPaper] = useState<StatementPaper>("80mm");
+  const pickPaper = (next: StatementPaper) => {
+    setPaper(next);
+    saveStatementPaper(next);
+  };
 
   const load = useCallback(
     async (from?: string, to?: string, branch: string = "all") => {
@@ -317,7 +328,10 @@ export default function ReportsPage() {
               type="button"
               className="btn btn-ghost"
               disabled={busy || !report}
-              onClick={() => setPrintAt(new Date().toISOString())}
+              onClick={() => {
+                setPaper(readStatementPaper());
+                setPrintAt(new Date().toISOString());
+              }}
               icon="print"
               label="Print"
               showLabel
@@ -353,10 +367,35 @@ export default function ReportsPage() {
               />
             </div>
           </div>
+          <div
+            className="ss-preview-actions"
+            role="group"
+            aria-label="Paper"
+            style={{ marginBottom: "0.5rem" }}
+          >
+            <button
+              type="button"
+              className={paper === "80mm" ? "btn btn-primary ss-paper-btn" : "btn btn-ghost ss-paper-btn"}
+              aria-pressed={paper === "80mm"}
+              onClick={() => pickPaper("80mm")}
+            >
+              80 mm bill printer
+            </button>
+            <button
+              type="button"
+              className={paper === "a4" ? "btn btn-primary ss-paper-btn" : "btn btn-ghost ss-paper-btn"}
+              aria-pressed={paper === "a4"}
+              onClick={() => pickPaper("a4")}
+            >
+              A4 paper
+            </button>
+          </div>
           <p className="muted" style={{ marginTop: 0 }}>
-            Prints on 80 mm bill paper or A4. Pick the printer in the print window.
+            {paper === "a4"
+              ? "Full A4 page. Pick the A4 printer in the print window."
+              : "Narrow column for 80 mm bill paper. Pick the bill printer in the print window."}
           </p>
-          <SalesStatementSheet statement={buildSalesStatement(report, printAt)} />
+          <SalesStatementSheet statement={buildSalesStatement(report, printAt)} paper={paper} />
         </section>
       ) : null}
 
