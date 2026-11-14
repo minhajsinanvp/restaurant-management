@@ -260,6 +260,8 @@ def build_day_report(
         sales=Coalesce(Sum("total"), Decimal("0")),
         tax=Coalesce(Sum("tax_amount"), Decimal("0")),
         sub=Coalesce(Sum("subtotal"), Decimal("0")),
+        disc=Coalesce(Sum("discount_amount"), Decimal("0")),
+        line_disc=Coalesce(Sum("line_discount_amount"), Decimal("0")),
     )
 
     payments = Payment.objects.for_tenant(tenant).filter(
@@ -306,9 +308,11 @@ def build_day_report(
         )
     ]
     top_items = sorted(sold_by_name, key=lambda r: (-r["quantity"], r["name"]))[:10]
-    top_items_by_revenue = sorted(
+    # Every row, most money first: the printed sales statement (reporting.md § Print).
+    item_sales = sorted(
         sold_by_name, key=lambda r: (-r["revenue"], -r["quantity"], r["name"])
-    )[:10]
+    )[:500]
+    top_items_by_revenue = item_sales[:10]
 
     # One void = one audit row (reporting.md § Voids): the Audit log's "Voids" shows the same.
     from apps.reporting.voids import voids_summary
@@ -387,4 +391,8 @@ def build_day_report(
         **_slow_items(tenant, start, end, branch),
         "compare": _compare_period(tenant, start_day, end_day, branch),
         "top_items_by_revenue": top_items_by_revenue,
+        # 2026-11-15 printed sales statement (reporting.md § Print sales statement).
+        "shop_name": tenant.name,
+        "discount_total": inv_agg["disc"] + inv_agg["line_disc"],
+        "item_sales": item_sales,
     }

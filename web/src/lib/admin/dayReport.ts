@@ -55,6 +55,12 @@ export type DayReport = {
   items_sold?: { quantity: string; revenue: string };
   /** Active menu items with 0 sold (slow_items lists at most 10 of them). */
   unsold_items_count?: number;
+  /** 2026-11-15 printed sales statement (reporting.md § Print); missing on an older API. */
+  shop_name?: string;
+  /** Bill discounts + item adjustments of the closed bills in range. */
+  discount_total?: string;
+  /** Every sold row (each size its own row), most money first, at most 500. */
+  item_sales?: ItemSales[];
 };
 
 export type ItemSales = { name: string; quantity: string; revenue: string };

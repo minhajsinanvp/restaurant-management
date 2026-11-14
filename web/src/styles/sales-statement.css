@@ -1,0 +1,363 @@
+/* Reports → Print: sales statement sheet (reporting.md § Print sales statement).
+   80 mm: one 72 mm column for bill paper. A4: a full-width page (§ Paper choice). */
+
+.ss-sheet {
+  width: 100%;
+  max-width: 72mm;
+  margin: 0 auto;
+  padding: 0.9rem 0.8rem;
+  background: #fff;
+  color: #111;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+.ss-sheet h3 {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.ss-sheet .ss-center {
+  text-align: center;
+}
+
+.ss-sheet .ss-title {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0.2rem 0 0.3rem;
+}
+
+.ss-sheet .ss-small {
+  font-size: 11px;
+}
+
+.ss-sheet .ss-sec {
+  margin-top: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed #777;
+}
+
+.ss-sheet .ss-sec-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.15rem;
+}
+
+.ss-sheet .ss-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ss-sheet .ss-row span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ss-sheet .ss-strong {
+  font-weight: 700;
+}
+
+.ss-sheet .ss-items {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: inherit;
+}
+
+.ss-sheet .ss-items th,
+.ss-sheet .ss-items td {
+  padding: 0.1rem 0;
+  vertical-align: top;
+  text-align: right;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.ss-sheet .ss-items th {
+  font-size: 11px;
+  border-bottom: 1px solid #999;
+}
+
+.ss-sheet .ss-items th:first-child,
+.ss-sheet .ss-items td:first-child {
+  text-align: left;
+  width: 52%;
+  overflow-wrap: anywhere;
+  padding-right: 0.3rem;
+}
+
+.ss-sheet .ss-items th:nth-child(2),
+.ss-sheet .ss-items td:nth-child(2) {
+  width: 14%;
+}
+
+.ss-sheet .ss-items td:last-child {
+  white-space: nowrap;
+}
+
+.ss-sheet .ss-end {
+  margin-top: 0.6rem;
+}
+
+.ss-preview-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ss-paper-btn {
+  min-height: 44px;
+}
+
+/* ---------- A4 paper (reporting.md § Paper choice) ---------- */
+
+.ss-a4 {
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 14mm;
+  background: #fff;
+  color: #111;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-a4 h4 {
+  margin: 0 0 0.35rem;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #333;
+}
+
+.ss-a4-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.7rem;
+  border-bottom: 2px solid #111;
+}
+
+.ss-a4-shop {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ss-a4-branch {
+  font-size: 14px;
+  color: #333;
+}
+
+.ss-a4-meta {
+  text-align: right;
+}
+
+.ss-a4-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.ss-a4-period {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ss-a4 .ss-small {
+  font-size: 11px;
+  color: #444;
+}
+
+/* Sales | Money received side by side; stacked when the preview is narrow. */
+.ss-a4-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem 2rem;
+  margin-top: 1rem;
+}
+
+.ss-a4-block {
+  break-inside: avoid;
+}
+
+.ss-a4 .ss-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.18rem 0;
+  border-bottom: 1px solid #e3e3e3;
+}
+
+.ss-a4 .ss-row span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ss-a4 .ss-strong {
+  font-weight: 700;
+  border-bottom-color: #999;
+}
+
+.ss-a4-items-sec {
+  margin-top: 1.2rem;
+}
+
+.ss-a4-items {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+}
+
+.ss-a4-items thead {
+  display: table-header-group;
+}
+
+.ss-a4-items tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.ss-a4-items th,
+.ss-a4-items td {
+  padding: 0.25rem 0.5rem;
+  text-align: right;
+  vertical-align: top;
+  border: 0;
+  border-bottom: 1px solid #e3e3e3;
+  background: none;
+  color: inherit;
+}
+
+.ss-a4-items th {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1.5px solid #111;
+}
+
+.ss-a4-items th:first-child,
+.ss-a4-items td:first-child {
+  text-align: left;
+  padding-left: 0;
+  overflow-wrap: anywhere;
+}
+
+.ss-a4-items th:last-child,
+.ss-a4-items td:last-child {
+  padding-right: 0;
+  white-space: nowrap;
+  width: 9rem;
+}
+
+.ss-a4-items th:nth-child(2),
+.ss-a4-items td:nth-child(2) {
+  width: 5rem;
+}
+
+.ss-a4-items-sec .ss-small {
+  margin-top: 0.35rem;
+}
+
+.ss-a4-foot {
+  margin-top: 1.2rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #ccc;
+  font-size: 10.5px;
+  color: #555;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .ss-a4 {
+    padding: 1rem 0.9rem;
+  }
+}
+
+/* Print: the @page rule for the picked paper is rendered by SalesStatementSheet. Scoped with
+   :has() so these rules only apply while the statement is on screen (global CSS stays loaded
+   after client-side navigation). */
+@media print {
+  /* 80 mm: one 72 mm column over a hidden app (unchanged). */
+  body:has(.ss-print-root:not(.ss-a4-root)) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.ss-print-root:not(.ss-a4-root)) .ss-print-root,
+  body:has(.ss-print-root:not(.ss-a4-root)) .ss-print-root * {
+    visibility: visible !important;
+  }
+
+  .ss-print-root:not(.ss-a4-root) {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 72mm;
+  }
+
+  .ss-print-root .ss-sheet {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    max-width: none;
+  }
+
+  /* A4: the app is taken out of the flow (display none), so the sheet paginates normally:
+     no blank pages from the hidden app, table header repeats, rows stay whole. */
+  body:has(.ss-a4-root) *:not(:has(.ss-a4-root)):not(.ss-a4-root):not(.ss-a4-root *) {
+    display: none !important;
+  }
+
+  body:has(.ss-a4-root),
+  body:has(.ss-a4-root) *:has(.ss-a4-root) {
+    display: block !important;
+    position: static !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  .ss-a4-root .ss-a4 {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    font-size: 10.5pt;
+  }
+
+  .ss-a4-root .ss-a4-blocks {
+    grid-template-columns: 1fr 1fr;
+  }
+}

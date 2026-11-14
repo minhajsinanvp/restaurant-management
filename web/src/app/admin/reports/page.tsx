@@ -8,6 +8,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ItemProfitPanel } from "@/components/admin/ItemProfitPanel";
 import { PromotedItemsPanel } from "@/components/admin/PromotedItemsPanel";
+import { SalesStatementSheet } from "@/components/admin/SalesStatement";
 import { ServiceSpeedPanel } from "@/components/admin/ServiceSpeedPanel";
 import { HourlySalesChart, ItemInsights, ReportCompare } from "@/components/admin/ReportInsights";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
@@ -19,6 +20,12 @@ import {
   type DayReport,
 } from "@/lib/admin/dayReport";
 import { fetchPromotedReport, type PromotedReport } from "@/lib/admin/promotedReport";
+import {
+  buildSalesStatement,
+  readStatementPaper,
+  saveStatementPaper,
+  type StatementPaper,
+} from "@/lib/admin/salesStatement";
 import {
   fetchStaffSales,
   staffReportMatches,
@@ -157,6 +164,14 @@ export default function ReportsPage() {
   /** Promoted items (promote-item.md § Report): hidden on an older API (403 / 404) or with none. */
   const [promotedReport, setPromotedReport] = useState<PromotedReport | null>(null);
   const [promotedError, setPromotedError] = useState<string | null>(null);
+  /** Print sales statement preview (reporting.md § Print sales statement); ISO time it was opened. */
+  const [printAt, setPrintAt] = useState<string | null>(null);
+  /** 80 mm bill printer or A4 (§ Paper choice); last pick on this PC, read when the preview opens. */
+  const [paper, setPaper] = useState<StatementPaper>("80mm");
+  const pickPaper = (next: StatementPaper) => {
+    setPaper(next);
+    saveStatementPaper(next);
+  };
 
   const load = useCallback(
     async (from?: string, to?: string, branch: string = "all") => {
@@ -309,10 +324,80 @@ export default function ReportsPage() {
               icon="download"
               label="Download CSV"
             />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || !report}
+              onClick={() => {
+                setPaper(readStatementPaper());
+                setPrintAt(new Date().toISOString());
+              }}
+              icon="print"
+              label="Print"
+              showLabel
+            />
           </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
       </section>
+
+      {report && printAt ? (
+        <section className="panel" aria-label="Sales statement preview">
+          <div
+            className="ss-preview-actions"
+            style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}
+          >
+            <h2 style={{ margin: 0 }}>Sales statement</h2>
+            <div className="ss-preview-actions">
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.print()}
+                icon="print"
+                label="Print now"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setPrintAt(null)}
+                icon="close"
+                label="Close"
+                showLabel
+              />
+            </div>
+          </div>
+          <div
+            className="ss-preview-actions"
+            role="group"
+            aria-label="Paper"
+            style={{ marginBottom: "0.5rem" }}
+          >
+            <button
+              type="button"
+              className={paper === "80mm" ? "btn btn-primary ss-paper-btn" : "btn btn-ghost ss-paper-btn"}
+              aria-pressed={paper === "80mm"}
+              onClick={() => pickPaper("80mm")}
+            >
+              80 mm bill printer
+            </button>
+            <button
+              type="button"
+              className={paper === "a4" ? "btn btn-primary ss-paper-btn" : "btn btn-ghost ss-paper-btn"}
+              aria-pressed={paper === "a4"}
+              onClick={() => pickPaper("a4")}
+            >
+              A4 paper
+            </button>
+          </div>
+          <p className="muted" style={{ marginTop: 0 }}>
+            {paper === "a4"
+              ? "Full A4 page. Pick the A4 printer in the print window."
+              : "Narrow column for 80 mm bill paper. Pick the bill printer in the print window."}
+          </p>
+          <SalesStatementSheet statement={buildSalesStatement(report, printAt)} paper={paper} />
+        </section>
+      ) : null}
 
       {/* Sales alone needs no tab bar (no Stock, no Tables, no Kitchen screen). */}
       {report && (stockOn || speedOn) ? (
