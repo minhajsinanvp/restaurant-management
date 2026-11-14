@@ -85,8 +85,9 @@ jobs:
       - name: Build this branch's app (unit tests run here too)
         shell: pwsh
         run: |
-          ./print-agent/windows/build.ps1 -Ci
-          $setup = Get-ChildItem "print-agent\windows\dist\MeelMate-Print-Setup-*.exe" | Select-Object -First 1
+          & "$env:GITHUB_WORKSPACE\print-agent\windows\build.ps1" -Ci
+          Set-Location $env:GITHUB_WORKSPACE
+          $setup = Get-ChildItem "$env:GITHUB_WORKSPACE\print-agent\windows\dist\MeelMate-Print-Setup-*.exe" | Select-Object -First 1
           if (-not $setup) { throw "new installer not built" }
           "NEW_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
           Write-Host "new installer: $($setup.FullName)"
@@ -94,6 +95,7 @@ jobs:
       - name: Smoke test (install old, upgrade, print, stuck printer, kill, uninstall)
         shell: pwsh
         run: |
+          Set-Location $env:GITHUB_WORKSPACE
           python -m pip install psutil --quiet
           python print-agent/windows/smoke/smoke_test.py --old-setup "$env:OLD_SETUP" --new-setup "$env:NEW_SETUP" --out smoke-out
           if ($LASTEXITCODE -ne 0) { throw "smoke test: some checks failed (see [FAIL] lines)" }
