@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 
 from django.db import models
+from django.db.models import Value
 from django.utils import timezone
 
 from apps.core.models import TenantAwareModel
@@ -152,7 +153,7 @@ class PrintJob(TenantAwareModel):
     backup_of = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="backup_copies"
     )
-    for_agent = models.CharField(max_length=64, blank=True, default="")
+    for_agent = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["queued_at"]
@@ -202,23 +203,23 @@ class PrintAgent(TenantAwareModel):
     # answers ``send_log: true`` while set; the next ``reason=requested`` upload clears it.
     log_requested_at = models.DateTimeField(null=True, blank=True)
     # Paper low (print-jobs.md § Paper low + printer check, agent 1.2.6).
-    paper_low_enabled = models.BooleanField(default=True)
+    paper_low_enabled = models.BooleanField(default=True, db_default=True)
     roll_length_m = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    paper_low_bills = models.PositiveSmallIntegerField(default=5)
+    paper_low_bills = models.PositiveSmallIntegerField(default=5, db_default=5)
     roll_started_at = models.DateTimeField(null=True, blank=True)
-    roll_used_mm = models.PositiveIntegerField(default=0)
+    roll_used_mm = models.PositiveIntegerField(default=0, db_default=0)
     avg_bill_mm = models.PositiveIntegerField(null=True, blank=True)
     # The last 20 BILL slip lengths behind ``avg_bill_mm``.
-    bill_mm_samples = models.JSONField(default=list, blank=True)
+    bill_mm_samples = models.JSONField(default=list, blank=True, db_default=Value([], output_field=models.JSONField()))
     # 1.2.7 per-printer switches (print-jobs.md § Printer setup checklist + 1.2.7 extras).
-    backup_route_enabled = models.BooleanField(default=False)
+    backup_route_enabled = models.BooleanField(default=False, db_default=False)
     backup_route = models.JSONField(null=True, blank=True)  # {transport: network, host, port}
     backup_printer = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="backup_for"
     )
-    self_check_enabled = models.BooleanField(default=True)
-    kot_buzzer = models.BooleanField(default=False)
-    reprint_last_enabled = models.BooleanField(default=True)
+    self_check_enabled = models.BooleanField(default=True, db_default=True)
+    kot_buzzer = models.BooleanField(default=False, db_default=False)
+    reprint_last_enabled = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         ordering = ["-last_seen", "agent_id"]

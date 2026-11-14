@@ -402,6 +402,27 @@ def run(args, smoke: Smoke, out: Path) -> None:
     check("Config still intact after all of it", TOKEN in config_end and f"agent_id: {AGENT_ID}" in config_end,
           "token and agent_id cashier-pc still in config.yaml" if TOKEN in config_end else "token / agent_id LOST")
 
+    # 7. revert plan: put 1.2.5 back over the running 1.2.7 (what we do at the shop if 1.2.7 misbehaves)
+    old_pids = [p.pid for p in app_procs()]
+    rc = install(Path(args.old_setup), out / "rollback-1.2.5.log")
+    gone = wait_for(lambda: not any(psutil.pid_exists(pid) for pid in old_pids), 20)
+    check("Rollback: 1.2.5 installs over the running 1.2.7", rc == 0 and EXE.exists() and bool(gone),
+          f"setup exit {rc}; 1.2.7 processes {old_pids} {'stopped' if gone else 'STILL RUNNING'}")
+    config_rb = CONFIG.read_text(encoding="utf-8") if CONFIG.exists() else ""
+    check("Rollback: token, agent id and printer kept", TOKEN in config_rb and f"agent_id: {AGENT_ID}" in config_rb,
+          "token and agent_id cashier-pc still in config.yaml" if TOKEN in config_rb else "token / agent_id LOST")
+    time.sleep(5)
+    t = time.time()
+    if not app_procs():
+        launch_like_logon()
+    hb = wait_for(lambda: smoke.heartbeat_since(t, version="1.2.5"), 120)
+    check("Rollback: 1.2.5 runs again and reaches MeelMate", bool(hb) and hb.get("agent_id") == AGENT_ID,
+          f"heartbeat version={hb.get('agent_version')} agent_id={hb.get('agent_id')} after {hb['at'] - t:.0f} s"
+          if hb else f"no 1.2.5 heartbeat in 120 s; processes {describe_procs()}")
+    if hb:
+        smoke.wait_online(t, 30)
+        smoke.print_bill("Rollback: 1.2.5 prints a bill again")
+
 
 def unit_tests(out: Path) -> None:
     proc = subprocess.run(
@@ -427,6 +448,7 @@ def uninstall(out: Path) -> None:
     if not unins:
         check("Uninstall", False, f"no uninstaller in {APP_DIR}")
         return
+    kill_all()  # like the user quitting the app from its icon first
     subprocess.run([str(unins[-1]), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                     f"/LOG={out / 'uninstall.log'}"], timeout=300, check=False)
     gone = wait_for(lambda: not EXE.exists(), 90)
