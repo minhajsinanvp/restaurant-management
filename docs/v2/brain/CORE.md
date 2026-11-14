@@ -219,6 +219,7 @@ JSON structured logs via python-json-logger. Correlation id on every line.
 - Voucher slip: print job kind `expense_voucher`, created only when a bill-printer app reports ≥ 1.2.8 (`EXPENSE_VOUCHER_AGENT_VERSION`), else the create answer says `browser` and the web prints the `voucher` payload. Print app 1.2.8 renderer = follow-up
 - Report: totals by type / paid to / method / day, cancelled, Sales (`reporting.services.net_sales_for_range` = Reports' net sales) − Expenses = Left; day report `expenses` block while the switch is on
 - Audit `expense.create` · `expense.cancel` · `expense_type.create|update` · `staff.salary_set` (describe.py)
+- Web: Admin › Expenses `/admin/expenses` (Book / Report / Salary sheet by `permissions`), POS › Expenses `/pos/expenses` (name menu + Day; offline outbox kind `expense.create`), browser voucher print (`VoucherSlip`, 80 mm), Day close "Expenses (cash)" line + rows (`DayReportView`), Reports Expenses card, Superadmin → shop → Printers "Print expense vouchers" (`lib/expenses.ts`, `components/expenses/`)
 
 ## Print jobs (queue only)
 

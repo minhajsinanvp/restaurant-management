@@ -1,0 +1,702 @@
+/* Expenses book (docs/v2/types/expenses.md): Admin › Expenses and POS › Expenses.
+   Layout and look follow the approved preview (Mazak meeting, "Expenses book"): form card on the
+   left, voucher slip / month summary on the right; type chips with the Malayalam name over the
+   English one; Cash / UPI segment; saffron "Save & print voucher". Works on both surfaces: the
+   colours fall back from the admin tokens (--teal …) to the POS ones (--mint …). */
+
+.exp {
+  --exp-accent: var(--teal, var(--mint, #0f5a3a));
+  --exp-accent-ink: #fff;
+  --exp-ink: var(--ink, #16231c);
+  --exp-muted: var(--muted, #5b6b62);
+  --exp-line: var(--line, #d6e0d9);
+  --exp-field: var(--paper, #f3f6f2);
+  --exp-card: var(--paper-card, #fff);
+  --exp-save: #e39b12;
+  --exp-save-ink: #1b1300;
+  --exp-red: #b42318;
+  --exp-red-soft: #fbe3e0;
+  --exp-ok-soft: #ddefe5;
+  --exp-ml: "Noto Sans Malayalam", "Malayalam Sangam MN", "Malayalam MN", "Kartika", system-ui, sans-serif;
+  --exp-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--exp-ink);
+}
+
+.exp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.exp-side {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .exp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.exp-card {
+  background: var(--exp-card);
+  border: 1px solid var(--exp-line);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+
+.exp-card > h2,
+.exp-card > h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.exp-card h3 .exp-note-inline {
+  font-weight: 400;
+  color: var(--exp-muted);
+  font-size: 0.8rem;
+}
+
+.exp-label {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--exp-muted);
+  margin: 12px 0 6px;
+  font-weight: 600;
+}
+
+.exp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exp-chip {
+  min-height: 48px;
+  min-width: 72px;
+  border: 1px solid var(--exp-line);
+  background: var(--exp-field);
+  color: var(--exp-ink);
+  border-radius: 8px;
+  padding: 6px 11px;
+  font: 500 15px/1.25 var(--exp-ml);
+  cursor: pointer;
+  text-align: left;
+}
+
+.exp-chip small {
+  display: block;
+  font: 500 11.5px/1.2 inherit;
+  font-family: inherit;
+  color: var(--exp-muted);
+}
+
+.exp-chip .exp-chip-en {
+  font-family: var(--font-body, system-ui, sans-serif);
+}
+
+.exp-chip[aria-pressed="true"] {
+  background: var(--exp-accent);
+  border-color: var(--exp-accent);
+  color: var(--exp-accent-ink);
+}
+
+.exp-chip[aria-pressed="true"] small {
+  color: var(--exp-accent-ink);
+  opacity: 0.9;
+}
+
+.exp-chip.is-add {
+  border-style: dashed;
+  color: var(--exp-muted);
+  background: transparent;
+}
+
+.exp-chip:focus-visible,
+.exp-seg button:focus-visible,
+.exp-save:focus-visible,
+.exp-input:focus-visible,
+.exp-link:focus-visible {
+  outline: 3px solid var(--exp-save);
+  outline-offset: 2px;
+}
+
+.exp-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.exp-row > .exp-grow {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.exp-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  box-sizing: border-box;
+  font: 500 16px var(--font-body, system-ui, sans-serif);
+  padding: 9px 10px;
+  border: 1px solid var(--exp-line);
+  border-radius: 8px;
+  background: var(--exp-field);
+  color: var(--exp-ink);
+}
+
+.exp-input.is-amount {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-input[aria-invalid="true"] {
+  border-color: var(--exp-red);
+}
+
+.exp-seg {
+  display: flex;
+  border: 1px solid var(--exp-line);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.exp-seg button {
+  min-height: 48px;
+  min-width: 72px;
+  border: 0;
+  background: var(--exp-field);
+  color: var(--exp-ink);
+  font: 600 15px var(--font-body, system-ui, sans-serif);
+  padding: 9px 16px;
+  cursor: pointer;
+}
+
+.exp-seg button + button {
+  border-left: 1px solid var(--exp-line);
+}
+
+.exp-seg button[aria-pressed="true"] {
+  background: var(--exp-ink);
+  color: var(--exp-card);
+}
+
+.exp-save {
+  margin-top: 14px;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--exp-save);
+  color: var(--exp-save-ink);
+  font: 700 16px var(--font-body, system-ui, sans-serif);
+  padding: 12px;
+  cursor: pointer;
+}
+
+.exp-save:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.exp-msg {
+  font-size: 13.5px;
+  min-height: 18px;
+  margin-top: 8px;
+}
+
+.exp-msg.is-error {
+  color: var(--exp-red);
+}
+
+.exp-msg.is-ok {
+  color: var(--exp-accent);
+}
+
+.exp-hint {
+  font-size: 12.5px;
+  color: var(--exp-muted);
+  margin: 6px 0 0;
+}
+
+.exp-hint.is-warn {
+  color: #8a5a00;
+}
+
+/* Today's list */
+.exp-list {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.exp-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exp-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--exp-line);
+  align-items: start;
+}
+
+.exp-item-title {
+  overflow-wrap: anywhere;
+}
+
+.exp-item-title .exp-ml {
+  font-family: var(--exp-ml);
+  color: var(--exp-muted);
+  font-size: 12.5px;
+  margin-left: 4px;
+}
+
+.exp-item-meta {
+  color: var(--exp-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.exp-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-self: center;
+}
+
+@media (max-width: 520px) {
+  .exp-item-meta {
+    grid-column: 1 / -1;
+  }
+
+  .exp-item-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+.exp-item.is-cancelled .exp-item-title,
+.exp-item.is-cancelled .exp-amt {
+  text-decoration: line-through;
+  color: var(--exp-muted);
+}
+
+.exp-cancelled-note {
+  color: var(--exp-red);
+  font-weight: 700;
+}
+
+.exp-amt {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.exp-link {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--exp-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--exp-ink);
+  font: 600 13.5px var(--font-body, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.exp-link.is-danger {
+  color: var(--exp-red);
+  border-color: color-mix(in srgb, var(--exp-red) 40%, transparent);
+}
+
+.exp-link:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.exp-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--exp-muted);
+  margin: 8px 0 0;
+}
+
+.exp-totals b {
+  color: var(--exp-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Voucher slip (80 mm look): on screen and as the browser print */
+.exp-slip {
+  background: #fffef8;
+  color: #1b1b1b;
+  font: 12.5px/1.5 var(--exp-mono);
+  border-radius: 4px;
+  padding: 14px 12px;
+  max-width: 72mm;
+  margin: 0 auto;
+  box-shadow:
+    0 1px 0 var(--exp-line),
+    0 6px 18px rgb(0 0 0 / 8%);
+  box-sizing: border-box;
+}
+
+.exp-slip .c {
+  text-align: center;
+}
+
+.exp-slip .b {
+  font-weight: 700;
+}
+
+.exp-slip hr {
+  border: 0;
+  border-top: 1px dashed #888;
+  margin: 6px 0;
+}
+
+.exp-slip .r {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.exp-slip .r span:last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.exp-slip .ml {
+  font-family: var(--exp-ml);
+  text-align: right;
+  font-size: 12px;
+}
+
+.exp-slip .big {
+  font-size: 16px;
+}
+
+.exp-slip .gap {
+  margin-top: 14px;
+}
+
+.exp-slip-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+/* Month summary / report */
+.exp-bars {
+  display: grid;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.exp-bar {
+  display: grid;
+  grid-template-columns: minmax(84px, 120px) minmax(0, 1fr) minmax(76px, auto);
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.exp-bar .exp-bar-name {
+  overflow-wrap: anywhere;
+}
+
+.exp-bar .exp-bar-name small {
+  display: block;
+  font-family: var(--exp-ml);
+  color: var(--exp-muted);
+  font-size: 11.5px;
+}
+
+.exp-bar .track {
+  height: 10px;
+  background: var(--exp-field);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.exp-bar .fill {
+  height: 100%;
+  background: var(--exp-accent);
+  border-radius: 5px;
+}
+
+.exp-bar .v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-sum {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.exp-sum > div {
+  background: var(--exp-field);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.exp-sum b {
+  display: block;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.exp-sum span {
+  font-size: 12px;
+  color: var(--exp-muted);
+}
+
+.exp-sum .is-negative b {
+  color: var(--exp-red);
+}
+
+.exp-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+.exp-stats > div {
+  background: var(--exp-field);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.exp-stats span {
+  display: block;
+  font-size: 12px;
+  color: var(--exp-muted);
+}
+
+.exp-stats b {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-note {
+  font-size: 12.5px;
+  color: var(--exp-muted);
+  margin: 10px 0 0;
+}
+
+.exp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.exp-toolbar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+/* Salary sheet */
+.exp-table-wrap {
+  overflow-x: auto;
+}
+
+.exp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.exp-table th,
+.exp-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--exp-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.exp-table th {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--exp-muted);
+  font-weight: 600;
+}
+
+.exp-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-table tfoot td {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+.exp-table .is-due {
+  color: #8a5a00;
+}
+
+.exp-table .is-over {
+  color: var(--exp-red);
+}
+
+.exp-table .is-clear {
+  color: var(--exp-accent);
+}
+
+.exp-table .exp-staff-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--exp-muted);
+}
+
+.exp-monthly {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.exp-monthly .exp-input {
+  width: 8.5rem;
+  min-height: 44px;
+  text-align: right;
+  font-size: 15px;
+}
+
+.exp-month-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exp-month-pick output {
+  min-width: 9.5rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+.exp-type-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.exp-type-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.exp-type-list .is-hidden {
+  color: var(--exp-muted);
+  text-decoration: line-through;
+}
+
+.exp-offline {
+  background: #fff4d6;
+  color: #5c4100;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  margin-bottom: 10px;
+}
+
+/* POS page frame */
+.exp-pos-main {
+  padding: 14px max(16px, env(safe-area-inset-left, 0px)) 32px max(16px, env(safe-area-inset-right, 0px));
+  max-width: 1280px;
+  margin: 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.exp-pos-main h1 {
+  margin: 0 0 10px;
+  font-size: 1.35rem;
+  color: var(--paper, #f3ecda);
+}
+
+.exp-pos-main h1 small {
+  margin-left: 8px;
+  font: 400 1rem var(--exp-ml);
+  color: var(--paper-dim, #e7dfc8);
+  opacity: 0.85;
+}
+
+@media print {
+  body:has(.exp-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.exp-print-root) .exp-print-root,
+  body:has(.exp-print-root) .exp-print-root * {
+    visibility: visible !important;
+  }
+
+  .exp-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 72mm;
+  }
+
+  .exp-print-root .exp-slip {
+    box-shadow: none;
+    border-radius: 0;
+    padding: 0;
+    max-width: none;
+    background: #fff;
+  }
+
+  .exp-print-root .exp-slip-actions {
+    display: none !important;
+  }
+}
+
+.exp .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

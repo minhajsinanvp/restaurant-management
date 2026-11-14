@@ -519,17 +519,48 @@ is_salary, staff_id, till_status}`; `staff.salary_set` `{staff_id, staff_name, b
 without `expenses.salary`, so a manager never sees them in Admin › Audit log (rows and counts).
 Superadmin Activity shows everything.
 
-## Web (frontend helper)
+## Web (built 2026-11-15)
 
-- Admin page `/admin/expenses` (gate `expenses.book` in `ADMIN_ROUTE_FEATURES`): book form (type
-  chips with Malayalam names, amount, Cash / UPI, paid to with suggestions, note, staff picker for
-  Salary), today's list with struck-through cancelled rows and Cancel (reason), report tab
-  (owner / manager), salary sheet tab (owner).
-- POS: an "Expense" entry (cashier) on the Day tab or the name menu, same form without report /
-  salary sheet — screens decide; use `permissions` from `GET settings/`.
-- Voucher: on create, `voucher_print.status == "browser"` → print `voucher` in the browser
-  (80 mm print CSS like the receipt page); `"queued"` → nothing to do; `"off"` → nothing.
-- Day close (POS Day + Admin Day close + Z detail): show `cash.expenses_cash` as its own line
-  "Expenses (cash)" under Pay-outs, and the `expense_rows` list.
-- Superadmin → shop: a switch "Print expense vouchers" calling the ops endpoint.
-- Plan module catalog comes from `GET /ops/modules/` (no web copy).
+Shared code: `web/src/lib/expenses.ts` (types, calls, pure helpers), `components/expenses/`
+(`ExpenseBook`, `VoucherSlip`, `ExpenseReportPanel`, `SalarySheetPanel`), `styles/expenses.css`.
+Every right comes from `permissions` of `GET settings/`, never the role name.
+
+- **Admin › Expenses** `/admin/expenses` (nav: Reports group; gate `expenses.book` in
+  `ADMIN_ROUTE_FEATURES`). Tabs **Book** (always) · **Report** (`manage`) · **Salary sheet**
+  (`salary`); one tab = no tab bar.
+  - Book = approved preview layout: left card "New expense" (type chips Malayalam over English,
+    `+ Add type` for `manage` opens add / hide types; Salary chip only with `salary`, then
+    **Staff name** (active staff from `GET salary-sheet/`, with their balance) and **For month**
+    (12 back … 1 ahead); amount; Cash / UPI; Paid to with `GET paid-to/?type=` suggestions; note;
+    **Save & print voucher** ("Save expense" while the shop's voucher switch is off)); under it
+    **Today** (`from=to=today`), cancelled rows struck through with "Cancelled: reason", Print and
+    Cancel… (reason sheet, 3–200 letters) per row, Cancel only when `can_cancel`. Right column:
+    the voucher slip (follows the form as a preview, then shows the saved / printed voucher),
+    "This month by type" bars + Sales / Expenses / Left and "By supplier this month" (`manage`,
+    from `GET report/` this month), Rules.
+  - Report: date presets as Reports (default This month), branch picker when Branches is on and
+    there is more than one branch, totals (paid out, entries, cash, UPI, cancelled count / money),
+    bars by type with Sales − Expenses = Left, by paid-to, **Download CSV** (`format=csv`).
+  - Salary sheet: month ‹ › (12 back … 1 ahead), Staff / Monthly / Paid / Balance, monthly amount
+    edited in the row (Enter saves, Esc cancels, empty = not set), totals row.
+- **POS › Expenses** `/pos/expenses` (gate `billing.pos` + `expenses.book` in
+  `featuresForPosPath`): the same Book without the month cards; today's list is the user's own
+  (`mine=1`). Reached from the name menu ("Expenses", roles that may bill) and POS › Day
+  ("Expenses…" next to Pay-in / pay-out). Saves go through the offline outbox
+  (`mutateOrQueue`, kind `expense.create`, `Idempotency-Key` = `client_uuid`): offline, the
+  entry waits on the device and is saved when back online (its voucher is then printed from the
+  list). Admin saves are online only.
+- **Voucher:** `voucher_print.status == "browser"` → the slip is drawn and `window.print()`
+  runs (80 mm `@page`, only `.exp-print-root` prints, as the sales statement); `queued` → a note
+  "Voucher sent to the bill printer."; `off` → nothing. Print on a row = `POST <id>/print/`, same
+  rule (prints COPY). The browser slip adds the Malayalam type under Type.
+- **Day close** (`DayReportView`, used by POS Day X / Z, Admin Day close): "- Expenses (cash)"
+  under Pay-outs when `cash.expenses_cash` is present, and an **Expenses** block listing
+  `expense_rows` (UPI rows marked UPI) with Cash (n), "UPI, not in drawer (n)" and the total.
+  Older reports without the keys look as before.
+- **Reports** (`/admin/reports`): an Expenses card (paid out, cash, UPI, Sales − Expenses = Left
+  from `net_sales_total`) when the day report has `expenses`.
+- **Superadmin → shop → Printers:** "Print expense vouchers" On / Off (Save vouchers), note that
+  print app 1.2.8+ prints on the bill printer and older apps print from the browser.
+- Plan module catalog comes from `GET /ops/modules/` (no web copy); the shop-side label is
+  `MODULE_LABELS["expenses.book"] = "Expenses"`.

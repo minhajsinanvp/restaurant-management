@@ -22,6 +22,7 @@ export const ROWS: [string, string, string, string[], boolean, string?][] = [
   ["team", "hr.biometric", "Attendance machine", ["core.staff"], false],
   ["business", "tenant.branches", "Branches", [], false],
   ["business", "reports.audit", "Audit log", [], false],
+  ["business", "expenses.book", "Expenses", ["billing.pos"], false],
 ];
 
 export const ALL = ROWS.map((r) => r[1]);

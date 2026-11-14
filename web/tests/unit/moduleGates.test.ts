@@ -73,6 +73,7 @@ describe("admin route map", () => {
     ["/admin/attendance", "hr.biometric"],
     ["/admin/branches", "tenant.branches"],
     ["/admin/audit", "reports.audit"],
+    ["/admin/expenses", "expenses.book"],
   ];
 
   it("maps every switched admin page (and its sub-pages) to its switch", () => {

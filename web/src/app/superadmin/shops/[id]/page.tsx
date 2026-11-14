@@ -8,6 +8,7 @@ import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ModuleImpactSheet } from "@/components/admin/ModuleImpactSheet";
 import { OpsCookTimes } from "@/components/admin/OpsCookTimes";
 import { OpsManagerPin } from "@/components/admin/OpsManagerPin";
+import { OpsExpenseVouchers } from "@/components/admin/OpsExpenseVouchers";
 import { OpsPosScreen } from "@/components/admin/OpsPosScreen";
 import { OpsShopClearData } from "@/components/admin/OpsShopClearData";
 import { OpsShopReset } from "@/components/admin/OpsShopReset";
@@ -1112,7 +1113,10 @@ export default function OpsShopDetailPage() {
           </section>
         </>
       ) : viewTab === "printers" ? (
-        <OpsShopPrinters shop={shop} busy={busy} onTurnOnPrinters={() => void turnOnPrinters()} />
+        <>
+          <OpsShopPrinters shop={shop} busy={busy} onTurnOnPrinters={() => void turnOnPrinters()} />
+          <OpsExpenseVouchers shopId={shop.id} />
+        </>
       ) : viewTab === "cook-times" ? (
         <OpsCookTimes shopId={shop.id} />
       ) : viewTab === "manager-pin" ? (

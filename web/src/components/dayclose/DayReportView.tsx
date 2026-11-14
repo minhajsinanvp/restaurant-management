@@ -4,6 +4,7 @@ import "@/styles/day-close.css";
 
 import { formatBusinessDate, formatDateTime } from "@/lib/datetime";
 import { money, type DayReport } from "@/lib/dayClose";
+import { tillExpenseLabel, tillExpensesCash } from "@/lib/expenses";
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
@@ -115,6 +116,10 @@ export function DayReportView({ report, duplicate = false }: { report: DayReport
         {Number(report.cash.cash_tips) > 0 ? <Row label="+ Cash tips" value={m(report.cash.cash_tips)} /> : null}
         <Row label="+ Pay-ins" value={m(report.cash.pay_ins)} />
         <Row label="- Pay-outs" value={m(report.cash.pay_outs)} />
+        {/* expenses.md § Day close effect: cash expenses are their own line (older reports have none). */}
+        {tillExpensesCash(report.cash) != null ? (
+          <Row label="- Expenses (cash)" value={m(tillExpensesCash(report.cash))} />
+        ) : null}
         <Row label="- Cash refunds" value={m(report.cash.cash_refunds)} />
         <Row
           label="Expected in drawer"
@@ -155,6 +160,24 @@ export function DayReportView({ report, duplicate = false }: { report: DayReport
               value={`${mv.kind === "pay_in" ? "" : "-"}${m(mv.amount)}`}
             />
           ))}
+        </div>
+      ) : null}
+
+      {report.expense_rows?.length ? (
+        <div className="dc-sec">
+          <div className="dc-sec-title">Expenses</div>
+          {report.expense_rows.map((row, i) => (
+            <Row key={`${row.number}-${i}`} label={tillExpenseLabel(row)} value={`-${m(row.amount)}`} />
+          ))}
+          {report.expenses ? (
+            <>
+              <Row label={`Cash (${report.expenses.cash.count})`} value={m(report.expenses.cash.amount)} />
+              {report.expenses.upi.count ? (
+                <Row label={`UPI, not in drawer (${report.expenses.upi.count})`} value={m(report.expenses.upi.amount)} />
+              ) : null}
+              <Row label="Expenses total" value={m(report.expenses.total)} strong />
+            </>
+          ) : null}
         </div>
       ) : null}
 

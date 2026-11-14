@@ -1,5 +1,6 @@
 /** Day close (till session, X/Z report) types + helpers — docs/v2/types/day-close.md. */
 
+import type { TillExpenseRow, TillExpenses } from "./expenses";
 import { formatCurrency } from "./money";
 
 export type CashMovement = {
@@ -93,8 +94,14 @@ export type DayReport = {
     pay_ins: string;
     pay_outs: string;
     cash_refunds: string;
+    /** Active cash expenses linked to this till (expenses.md § Day close effect); missing on older reports. */
+    expenses_cash?: string;
     expected_cash: string | null;
   };
+  /** Expenses of the till: cash (linked) + UPI in the window. Only when the API has expenses. */
+  expenses?: TillExpenses;
+  /** Active expense entries, oldest first (salary rows say "Salary", no staff name). */
+  expense_rows?: TillExpenseRow[];
   cash_hidden?: boolean;
   cash_movements: { kind: string; amount: string; reason: string; by: string; at: string }[];
   open_bills_count: number;

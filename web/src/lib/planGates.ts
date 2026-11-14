@@ -39,6 +39,7 @@ export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   // Business
   "/admin/branches": "tenant.branches",
   "/admin/audit": "reports.audit",
+  "/admin/expenses": "expenses.book",
 };
 
 /**
@@ -87,6 +88,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "hr.biometric": "Attendance machine",
   "tenant.branches": "Branches",
   "reports.audit": "Audit log",
+  "expenses.book": "Expenses",
 };
 
 export function moduleLabel(key: ModuleKey): string {
@@ -168,5 +170,7 @@ export function featuresForPosPath(pathname: string): ModuleKey[] {
   if (under("/pos/floor")) return [APP_MODULE.pos, POS_TAB_FEATURES.floor];
   if (under("/pos/bills") || under("/pos/credit-note")) return [APP_MODULE.pos, POS_TAB_FEATURES.bills];
   if (under("/pos/day")) return [APP_MODULE.pos, POS_TAB_FEATURES.day];
+  // Expenses book (expenses.md): its own page, reached from the name menu and POS › Day.
+  if (under("/pos/expenses")) return [APP_MODULE.pos, "expenses.book"];
   return [APP_MODULE.pos];
 }

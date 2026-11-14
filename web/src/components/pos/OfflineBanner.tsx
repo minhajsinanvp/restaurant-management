@@ -40,6 +40,8 @@ function kindLabel(kind: string) {
       return "Pay & close bill";
     case "billing.pricing":
       return "Bill discount";
+    case "expense.create":
+      return "Expense";
     default:
       return kind;
   }

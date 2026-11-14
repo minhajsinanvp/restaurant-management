@@ -2,6 +2,7 @@
 
 import "@/styles/day-close.css";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
@@ -318,7 +319,15 @@ export default function PosDayPage() {
             </section>
 
             <section className="panel">
-              <h2>Pay-in / pay-out</h2>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <h2 style={{ margin: 0 }}>Pay-in / pay-out</h2>
+                {/* Expenses book (expenses.md): chicken, gas, salary… with a voucher; cash lowers expected. */}
+                {shop.has("expenses.book") ? (
+                  <Link className="btn btn-secondary" href="/pos/expenses" style={{ minHeight: 48 }}>
+                    Expenses…
+                  </Link>
+                ) : null}
+              </div>
               <form onSubmit={addMovement}>
                 <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.5rem" }} role="group" aria-label="Type">
                   {(["pay_out", "pay_in"] as const).map((k) => (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
@@ -33,6 +34,7 @@ import {
   type StaffSalesReport,
 } from "@/lib/admin/staffSales";
 import type { RangePresetKey } from "@/lib/dateRange";
+import { subtractMoney } from "@/lib/expenses";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { useTenantFeatures } from "@/lib/admin/useTenantFeatures";
 
@@ -510,6 +512,38 @@ export default function ReportsPage() {
               ) : null}
             </section>
           </div>
+
+          {report.expenses ? (
+            <section className="panel" style={{ marginTop: "1rem" }} aria-labelledby="report-expenses-h">
+              <h2 id="report-expenses-h">Expenses</h2>
+              <div className="stat-grid">
+                <div>
+                  <div className="stat-label">Paid out ({report.expenses.count})</div>
+                  <div className="stat-value">{formatMoney(report.currency_code, report.expenses.total)}</div>
+                </div>
+                <div>
+                  <div className="stat-label">Cash</div>
+                  <div className="stat-value">{formatMoney(report.currency_code, report.expenses.by_method.cash)}</div>
+                </div>
+                <div>
+                  <div className="stat-label">UPI</div>
+                  <div className="stat-value">{formatMoney(report.currency_code, report.expenses.by_method.upi)}</div>
+                </div>
+                {report.net_sales_total != null ? (
+                  <div>
+                    <div className="stat-label">Sales − Expenses = Left</div>
+                    <div className="stat-value">
+                      {formatMoney(report.currency_code, subtractMoney(report.net_sales_total, report.expenses.total))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+              <p className="muted" style={{ marginTop: "0.85rem", marginBottom: 0 }}>
+                {report.expenses.includes_salary ? "Salary included. " : "Salary not included. "}
+                <Link href="/admin/expenses">Open the expenses book</Link>
+              </p>
+            </section>
+          ) : null}
 
           <div className="grid-2" style={{ marginTop: "1rem" }}>
             <section className="panel">

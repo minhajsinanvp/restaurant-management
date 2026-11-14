@@ -1,5 +1,6 @@
 /** Shared day-report types/helpers — docs/v2/types/reporting.md */
 
+import type { DayReportExpenses } from "@/lib/expenses";
 import { addMoney, formatCurrency } from "@/lib/money";
 
 export type DayReport = {
@@ -38,6 +39,8 @@ export type DayReport = {
   refunds_by_method?: { cash: string; upi: string; card: string; none: string };
   net_sales_total?: string;
   net_tax_total?: string;
+  /** Expenses book (expenses.md § Day report): only while the Expenses switch is on. */
+  expenses?: DayReportExpenses;
   /** 2026-10-24 "better reports" (reporting.md); missing on an older API. */
   avg_bill?: string;
   by_hour?: HourSales[];

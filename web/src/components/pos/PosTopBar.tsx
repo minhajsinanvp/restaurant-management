@@ -151,6 +151,7 @@ export function PosTopBar({
             name={staffLabel(session.user)}
             role={role}
             shifts={shop.has("staff.shifts")}
+            expenses={canBill && shop.has("expenses.book")}
             onNote={onNote ?? ((text) => setFlash({ text, tone: "note" }))}
             onError={onError ?? ((text) => setFlash({ text, tone: "error" }))}
           />

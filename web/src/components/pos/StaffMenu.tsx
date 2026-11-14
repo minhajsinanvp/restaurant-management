@@ -21,6 +21,7 @@ export function StaffMenu({
   name,
   role,
   shifts = true,
+  expenses = false,
   onNote,
   onError,
 }: {
@@ -28,6 +29,8 @@ export function StaffMenu({
   role: string | null;
   /** The Shifts switch (`staff.shifts`) is on: show Clock in / out. */
   shifts?: boolean;
+  /** The Expenses switch (`expenses.book`) is on and this role may bill: show Expenses (expenses.md § Web). */
+  expenses?: boolean;
   /** "Clocked in" / "Clocked out". */
   onNote: (message: string) => void;
   onError: (message: string) => void;
@@ -136,6 +139,12 @@ export function StaffMenu({
               <strong>{shiftBusy ? "Saving…" : onDuty ? "Clock out" : "Clock in"}</strong>
               <small>{onDuty ? "End your shift" : "Start your shift"}</small>
             </button>
+          ) : null}
+          {expenses ? (
+            <Link className="qr-more__item" href="/pos/expenses" onClick={() => setOpen(false)}>
+              <strong>Expenses</strong>
+              <small>Pay out chicken, gas… with a voucher</small>
+            </Link>
           ) : null}
           {canUseAdminSurface(role) ? (
             <button type="button" className="qr-more__item" onClick={openAdmin}>

@@ -58,7 +58,9 @@ export function isMoneyJob(kind: string): boolean {
     kind === "order.bill" ||
     // quick-bill.md: one job makes, pays and closes a counter sale / settles an unpaid bill.
     kind === "order.quick_sale" ||
-    kind === "billing.settle"
+    kind === "billing.settle" ||
+    // expenses.md: money paid out of the drawer.
+    kind === "expense.create"
   );
 }
 
