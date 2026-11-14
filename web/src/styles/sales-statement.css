@@ -1,0 +1,150 @@
+/* Reports → Print: sales statement sheet (reporting.md § Print sales statement).
+   One 72 mm column: prints the same on 80 mm thermal paper and on A4. */
+
+.ss-sheet {
+  width: 100%;
+  max-width: 72mm;
+  margin: 0 auto;
+  padding: 0.9rem 0.8rem;
+  background: #fff;
+  color: #111;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+.ss-sheet h3 {
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.ss-sheet .ss-center {
+  text-align: center;
+}
+
+.ss-sheet .ss-title {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0.2rem 0 0.3rem;
+}
+
+.ss-sheet .ss-small {
+  font-size: 11px;
+}
+
+.ss-sheet .ss-sec {
+  margin-top: 0.55rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed #777;
+}
+
+.ss-sheet .ss-sec-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.15rem;
+}
+
+.ss-sheet .ss-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ss-sheet .ss-row span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ss-sheet .ss-strong {
+  font-weight: 700;
+}
+
+.ss-sheet .ss-items {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: inherit;
+}
+
+.ss-sheet .ss-items th,
+.ss-sheet .ss-items td {
+  padding: 0.1rem 0;
+  vertical-align: top;
+  text-align: right;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.ss-sheet .ss-items th {
+  font-size: 11px;
+  border-bottom: 1px solid #999;
+}
+
+.ss-sheet .ss-items th:first-child,
+.ss-sheet .ss-items td:first-child {
+  text-align: left;
+  width: 52%;
+  overflow-wrap: anywhere;
+  padding-right: 0.3rem;
+}
+
+.ss-sheet .ss-items th:nth-child(2),
+.ss-sheet .ss-items td:nth-child(2) {
+  width: 14%;
+}
+
+.ss-sheet .ss-items td:last-child {
+  white-space: nowrap;
+}
+
+.ss-sheet .ss-end {
+  margin-top: 0.6rem;
+}
+
+.ss-preview-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Scoped with :has() so these rules only apply while the statement is on screen (global CSS
+   stays loaded after client-side navigation). */
+@media print {
+  @page {
+    size: auto;
+    margin: 3mm;
+  }
+
+  body:has(.ss-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.ss-print-root) .ss-print-root,
+  body:has(.ss-print-root) .ss-print-root * {
+    visibility: visible !important;
+  }
+
+  .ss-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 72mm;
+  }
+
+  .ss-print-root .ss-sheet {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    max-width: none;
+  }
+}

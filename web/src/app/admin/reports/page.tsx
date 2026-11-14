@@ -8,6 +8,7 @@ import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminTabs } from "@/components/admin/AdminTabs";
 import { ItemProfitPanel } from "@/components/admin/ItemProfitPanel";
 import { PromotedItemsPanel } from "@/components/admin/PromotedItemsPanel";
+import { SalesStatementSheet } from "@/components/admin/SalesStatement";
 import { ServiceSpeedPanel } from "@/components/admin/ServiceSpeedPanel";
 import { HourlySalesChart, ItemInsights, ReportCompare } from "@/components/admin/ReportInsights";
 import { StaffSalesPanel } from "@/components/admin/StaffSalesPanel";
@@ -19,6 +20,7 @@ import {
   type DayReport,
 } from "@/lib/admin/dayReport";
 import { fetchPromotedReport, type PromotedReport } from "@/lib/admin/promotedReport";
+import { buildSalesStatement } from "@/lib/admin/salesStatement";
 import {
   fetchStaffSales,
   staffReportMatches,
@@ -157,6 +159,8 @@ export default function ReportsPage() {
   /** Promoted items (promote-item.md § Report): hidden on an older API (403 / 404) or with none. */
   const [promotedReport, setPromotedReport] = useState<PromotedReport | null>(null);
   const [promotedError, setPromotedError] = useState<string | null>(null);
+  /** Print sales statement preview (reporting.md § Print sales statement); ISO time it was opened. */
+  const [printAt, setPrintAt] = useState<string | null>(null);
 
   const load = useCallback(
     async (from?: string, to?: string, branch: string = "all") => {
@@ -309,10 +313,52 @@ export default function ReportsPage() {
               icon="download"
               label="Download CSV"
             />
+            <AdminAction
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || !report}
+              onClick={() => setPrintAt(new Date().toISOString())}
+              icon="print"
+              label="Print"
+              showLabel
+            />
           </div>
         </div>
         {error ? <div className="error">{error}</div> : null}
       </section>
+
+      {report && printAt ? (
+        <section className="panel" aria-label="Sales statement preview">
+          <div
+            className="ss-preview-actions"
+            style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}
+          >
+            <h2 style={{ margin: 0 }}>Sales statement</h2>
+            <div className="ss-preview-actions">
+              <AdminAction
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.print()}
+                icon="print"
+                label="Print now"
+                showLabel
+              />
+              <AdminAction
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setPrintAt(null)}
+                icon="close"
+                label="Close"
+                showLabel
+              />
+            </div>
+          </div>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Prints on 80 mm bill paper or A4. Pick the printer in the print window.
+          </p>
+          <SalesStatementSheet statement={buildSalesStatement(report, printAt)} />
+        </section>
+      ) : null}
 
       {/* Sales alone needs no tab bar (no Stock, no Tables, no Kitchen screen). */}
       {report && (stockOn || speedOn) ? (

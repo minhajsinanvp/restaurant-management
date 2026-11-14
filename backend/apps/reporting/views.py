@@ -104,6 +104,16 @@ def _serialize_report(data: dict) -> dict:
         ],
         "items_sold": {k: str(v) for k, v in data["items_sold"].items()},
         "unsold_items_count": data["unsold_items_count"],
+        # reporting.md 2026-11-15: printed sales statement.
+        "discount_total": str(data["discount_total"]),
+        "item_sales": [
+            {
+                "name": row["name"],
+                "quantity": str(row["quantity"]),
+                "revenue": str(row["revenue"]),
+            }
+            for row in data["item_sales"]
+        ],
     }
 
 

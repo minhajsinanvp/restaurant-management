@@ -90,6 +90,16 @@ DayReport {
   }
   unsold_items_count: int      # ACTIVE menu items with 0 sold in range: the full count (slow_items
                                #   shows at most 10 of them)
+
+  # 2026-11-15 ("print sales statement") — additive, same branch scope
+  shop_name: string            # Tenant.name, for the printed statement header
+  discount_total: Decimal      # Σ discount_amount + line_discount_amount of the closed bills in
+                               #   range (bill discount + item adjustments incl. complimentary)
+  item_sales: Array<{          # EVERY closed-bill line row grouped like top_items (one row per
+    name: string               #   printed name, so each size is its own row), most money first,
+    quantity: Decimal          #   then most sold, then name; at most 500 rows (no extra query:
+    revenue: Decimal           #   the same grouped query as top_items)
+  }>
 }
 ```
 
@@ -397,8 +407,33 @@ Admin app `/reports`:
 - **Download CSV** — summary + top items  
   (`meelmate-report-FROM_TO.csv` or `meelmate-day-DATE.csv` when single day; branch code in filename when scoped)
 
+## Print sales statement (2026-11-15)
+
+Client ask (Mazak): "print a sales statement daily, weekly, monthly, and for a from–to range".
+Reports → **Print** (next to Download CSV, Sales tab data, any Dates range incl. one day or a
+custom from–to) opens a **Sales statement** preview on the page with **Print now** / **Close**.
+**Print now** = browser `window.print()` (no print-agent job kind: old print apps would not
+know one). Print hides the app; the sheet is one narrow column (72 mm, `@page` margin 3 mm,
+size auto) so it prints the same on 80 mm thermal paper and on A4.
+
+Sheet (code: `lib/admin/salesStatement.ts` builds it, `components/admin/SalesStatement.tsx` draws it):
+- Shop name (`shop_name`), branch when scoped, "SALES STATEMENT", From – To (one day: the
+  date alone), printed at (shop time zone, 12-hour).
+- Sales: Bills · Item sales (`subtotal`) · Discounts (`discount_total`, only when > 0) ·
+  GST (`tax_total`, only when > 0) · Bill total (`sales_total`) · Refunds
+  (`credit_notes_total`, only when any credit note) · **Net sales** (`net_sales_total`).
+- Money received: Cash · UPI · Card (always, 0 too) · Total (`payments_total`) · Tips (only
+  when > 0).
+- Items sold: every `item_sales` row (name with its size, qty, amount), most money first, long
+  names wrap; an older API without `item_sales` prints `top_items_by_revenue` with "Top 10
+  only". None: "No closed bills". Item amounts are bill-line totals (with GST, before
+  discounts, as `top_items`), so a line under the list says "Item amounts include GST" /
+  "… are before discounts" when the period has GST / discounts.
+- Money in the shop's `currency_code` (`formatCurrency`), never a fixed symbol.
+- Gate: the Reports page itself (`reports.sales`, owner / manager); no new endpoint.
+
 ## Out of this slice
 
-- Print day sheet, server-side CSV endpoint, daily breakdown series chart, waste COGS % of sales
+- Server-side CSV endpoint, daily breakdown series chart, waste COGS % of sales
 
 Low-stock alert contract: `docs/v2/types/low-stock-alerts.md`.
