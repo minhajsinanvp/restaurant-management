@@ -272,6 +272,15 @@ describe("printerMapDirty / printerMapPutBody", () => {
         supplier_tables: null,
         supplier_takeaway: true,
         paper_mm: null,
+        paper_low_enabled: true,
+        roll_length_text: "",
+        warn_bills_text: "5",
+        backup_route_enabled: false,
+        backup_route_key: "",
+        backup_printer_id: "",
+        self_check_enabled: true,
+        kot_buzzer: false,
+        reprint_last_enabled: true,
       },
     };
     const body = printerMapPutBody(map, draft);

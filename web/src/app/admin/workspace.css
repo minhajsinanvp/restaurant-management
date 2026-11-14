@@ -2659,6 +2659,81 @@
 /* Superadmin shop cards: trial / next payment line (ops-admin.md § Yearly plan). */
 .admin-entity-card-meta[data-tone="warn"] { color: #6e4a17; font-weight: 600; }
 .admin-entity-card-meta[data-tone="off"] { color: #a0523f; font-weight: 600; }
+/* Printer trouble (print-jobs.md § Print app log + printer trouble): red card line + banner. */
+.ops-printer-trouble { color: #8b1e0e; font-weight: 600; overflow-wrap: anywhere; }
+.ops-printer-trouble svg { width: 16px; height: 16px; vertical-align: -3px; }
+.ops-printer-trouble-banner { display: flex; align-items: flex-start; gap: .5rem; margin: .5rem 0 .75rem; padding: .7rem .85rem; border: 1px solid #e3a796; border-radius: 8px; background: #f8d7cb; color: #8b1e0e; font-size: .9rem; overflow-wrap: anywhere; }
+.ops-printer-trouble-banner svg { flex: 0 0 auto; width: 18px; height: 18px; margin-top: .1rem; }
+.ops-printer-trouble-since { font-weight: 400; }
+.ops-printer-trouble-hint { display: block; margin-top: .2rem; font-size: .82rem; }
+/* Printer card: Get log + Logs list + log viewer. */
+.printer-log { display: grid; gap: .4rem; margin-top: .5rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+.printer-log-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.printer-log-actions .btn { min-height: 44px; }
+.printer-log-wait { color: #6e4a17; font-size: .82rem; }
+.printer-log-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.printer-log-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; padding: .35rem .5rem; border-radius: 8px; background: #f4f7f1; font-size: .85rem; }
+.printer-log-row[data-reason="restarted_after_freeze"],
+.printer-log-row[data-reason="crash"] { background: #fbefd9; }
+.printer-log-row-text { min-width: 0; overflow-wrap: anywhere; }
+.printer-log-row-buttons { display: flex; gap: .35rem; }
+.printer-log-row-buttons .btn { min-height: 44px; }
+.printer-log-text { margin: 0; max-height: min(65vh, 40rem); overflow: auto; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; background: #1d211c; color: #e8eee5; font: .78rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.printer-log-text:focus-visible { outline: 2px solid #2f6b8a; outline-offset: 2px; }
+.printer-log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .6rem; font-size: .85rem; }
+/* Printer card: Paper (paper low warning) + Printer check (print-jobs.md § Paper low + printer check). */
+.printer-paper { display: grid; gap: .3rem; min-width: 0; margin: .5rem 0 0; padding: 0; border: 0; }
+.printer-paper > legend.printer-map-chip-legend { width: 100%; padding: .6rem 0 0; margin-bottom: .2rem; border-top: 1px solid var(--line); color: #5a6b5f; font-size: .8rem; font-weight: 500; }
+.printer-paper-fields { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.printer-paper-field { display: flex; flex-direction: column; gap: .25rem; margin: 0; flex: 1 1 9rem; max-width: 13rem; }
+.printer-paper-field input { min-height: 44px; width: 100%; }
+.printer-paper-live { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; }
+.printer-paper-live .btn { min-height: 44px; }
+/* Printer setup checklist (print-jobs.md § Printer setup checklist): card top. */
+.printer-setup { margin: .2rem 0 .1rem; }
+.printer-setup-details > summary { list-style: none; cursor: pointer; }
+.printer-setup-details > summary::-webkit-details-marker { display: none; }
+.printer-setup-head { display: grid; gap: .3rem; min-height: 44px; align-content: center; padding: .35rem .6rem; border-radius: 8px; background: #fbefd9; color: #6e4a17; }
+.printer-setup-head:focus-visible { outline: 2px solid #2f6b8a; outline-offset: 2px; }
+.printer-setup[data-all-set="true"] .printer-setup-head { background: #e8f1ea; color: #24502e; }
+.printer-setup-title { font-size: .88rem; font-weight: 600; }
+.printer-setup-bar { display: block; height: 4px; border-radius: 999px; background: rgba(110, 74, 23, .18); overflow: hidden; }
+.printer-setup[data-all-set="true"] .printer-setup-bar { background: rgba(36, 80, 46, .18); }
+.printer-setup-bar-fill { display: block; height: 100%; border-radius: inherit; background: currentColor; }
+.printer-setup-steps { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .2rem; font-size: .84rem; }
+.printer-setup-step { display: flex; align-items: flex-start; gap: .45rem; }
+.printer-setup-mark { flex: 0 0 1.2rem; height: 1.2rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 700; }
+.printer-setup-step[data-state="done"] .printer-setup-mark { background: #e8f1ea; color: #24502e; }
+.printer-setup-step[data-state="todo"] .printer-setup-mark { background: #fbefd9; color: #6e4a17; }
+.printer-setup-step[data-state="na"] { color: #5f6b62; }
+.printer-setup-step[data-state="na"] .printer-setup-mark { background: #eceee9; color: #5f6b62; }
+.printer-setup-step-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.printer-setup-state { color: #5a6b5f; }
+.printer-setup-step[data-state="todo"] .printer-setup-state { color: #6e4a17; font-weight: 600; }
+.printer-setup-hint { color: #6e4a17; font-size: .8rem; }
+/* Shop cards: "Printers: all set" / "Printers: 2 to do" */
+.ops-setup-chip[data-all-set="true"] { color: #24502e; font-weight: 600; }
+.ops-setup-chip[data-all-set="false"] { color: #6e4a17; font-weight: 600; }
+/* Printer card → Features (1.2.7) */
+.printer-features .printer-map-subfield { padding-left: 0; }
+.printer-features-backup { align-items: flex-start; flex-direction: column; gap: .25rem; }
+.printer-features-backup select { max-width: 100%; }
+/* Paper used, last 7 days (§ 5) */
+.paper-use-grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.paper-use-name { margin: 0 0 .3rem; font-weight: 600; overflow-wrap: anywhere; }
+.paper-use-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.paper-use-table th, .paper-use-table td { padding: .3rem .4rem; border-bottom: 1px solid var(--line); text-align: right; }
+.paper-use-table th:first-child { text-align: left; font-weight: 500; }
+.paper-use-table thead th { color: #5a6b5f; font-size: .78rem; font-weight: 500; }
+/* Logo on bills (§ 7) */
+.bill-logo { display: grid; gap: .75rem; }
+.bill-logo-preview { display: flex; align-items: center; justify-content: center; min-height: 6rem; max-width: 20rem; padding: .75rem; border: 1px dashed var(--line); border-radius: 8px; background: #fff; }
+.bill-logo-preview img { max-width: 100%; max-height: 8rem; object-fit: contain; filter: grayscale(1); }
+.bill-logo-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.bill-logo-actions .btn { min-height: 44px; }
+.printer-check { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.printer-check-title { margin: 0 0 .25rem; color: #5a6b5f; font-size: .8rem; font-weight: 500; }
+.printer-check-list { margin: 0; padding-left: 1.1rem; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
 .ops-yearly-facts { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0 0 .75rem; }
 .ops-yearly-facts dt { color: #7a8b7e; font-size: .78rem; }
 .ops-yearly-facts dd { margin: .1rem 0 0; font-size: .95rem; color: inherit; }

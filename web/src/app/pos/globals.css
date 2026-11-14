@@ -2840,6 +2840,45 @@ button {
   white-space: normal;
 }
 
+.printer-pill__detail > p {
+  margin: 0;
+}
+
+/* Paper low (print-jobs.md § Paper low + printer check): amber "Paper low · …", red "Paper out". */
+.printer-pill.is-paper-warn > summary {
+  color: #ffd98a;
+  background: rgba(184, 137, 42, 0.18);
+  border-color: rgba(184, 137, 42, 0.7);
+}
+
+.printer-pill.is-paper-out > summary {
+  color: #ffb4a2;
+  background: rgba(196, 75, 22, 0.2);
+  border-color: rgba(196, 75, 22, 0.7);
+}
+
+.printer-pill.is-paper-warn .printer-pill__dot,
+.printer-pill.is-paper-out .printer-pill__dot {
+  background: currentColor;
+}
+
+.printer-pill__detail > .printer-pill__paper {
+  margin-top: 0.4rem;
+  font-weight: 600;
+}
+
+.printer-pill__roll {
+  width: 100%;
+  min-height: var(--tap);
+  margin-top: 0.5rem;
+  justify-content: center;
+}
+
+.printer-pill__detail > .printer-pill__error {
+  margin-top: 0.4rem;
+  color: #a2321a;
+}
+
 /* Ticket: KOT print strip under the note / error area. aria-live lives on the wrapper. */
 .kot-status {
   margin: 0 0 1rem;

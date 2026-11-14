@@ -251,6 +251,8 @@ class AppController(NSObject):
             sub = NSMenu.alloc().init()
             sub.setAutoenablesItems_(False)
             sub.addItem_(self._item(p["status"], enabled=False))
+            if p.get("paper"):  # 1.2.6
+                sub.addItem_(self._item(f"⚠︎  {p['paper']}", enabled=False))
             if p["detail"]:
                 sub.addItem_(self._item(p["detail"], enabled=False))
             if p["last"]:
@@ -261,6 +263,9 @@ class AppController(NSObject):
                 "Printing test page…" if busy else "Print test page", "testPage:",
                 enabled=not busy, represented=p["id"],
             ))
+            sub.addItem_(self._item("New roll fitted", "newRoll:", represented=p["id"]))
+            if p.get("can_reprint"):  # 1.2.7
+                sub.addItem_(self._item("Reprint last bill", "reprintLast:", represented=p["id"]))
             sub.addItem_(self._item(
                 "Pause" if p["enabled"] else "Resume",
                 "pausePrinter:" if p["enabled"] else "resumePrinter:", represented=p["id"],
@@ -268,6 +273,10 @@ class AppController(NSObject):
             sub.addItem_(self._item("Printer settings…", "openPrinters:"))
             item.setSubmenu_(sub)
             menu.addItem_(item)
+        if s.get("self_check_warning"):  # 1.2.7 morning self-check (menu line, no pop-up)
+            menu.addItem_(self._item(f"⚠︎  {s['self_check_warning']}", "openPrinters:"))
+        if s.get("paper_warning"):
+            menu.addItem_(self._item(f"⚠︎  {s['paper_warning']}", "openPrinters:"))
         if s.get("warning"):
             menu.addItem_(self._item(f"⚠︎  {s['warning']}", "openPrinters:"))
         menu.addItem_(NSMenuItem.separatorItem())
@@ -375,6 +384,21 @@ class AppController(NSObject):
         res = self.api.call("pause", {"id": printer_id})
         if not res.get("ok"):
             self.alert("Could not pause", res.get("error") or "")
+
+    def reprintLast_(self, sender):
+        res = self.api.call("reprint_last", {"id": str(sender.representedObject())})
+        if not res.get("ok"):
+            self.alert("Could not reprint", res.get("error") or "")
+
+    def newRoll_(self, sender):
+        printer_id = str(sender.representedObject())
+        name = (self.card(printer_id) or {}).get("name") or "the printer"
+        if self.alert(f"Fitted a new paper roll in {name}?", "The paper count starts again.",
+                      ("New roll fitted", "Cancel")) != 0:
+            return
+        res = self.api.call("new_roll", {"id": printer_id})
+        if not res.get("ok"):
+            self.alert("Could not save the new roll", res.get("error") or "")
 
     def resumePrinter_(self, sender):
         res = self.api.call("resume", {"id": str(sender.representedObject())})

@@ -18,10 +18,20 @@ from apps.printjobs.models import PrintJob
 from apps.printjobs.serializers import (
     DrawerOpenSerializer,
     PrintAgentHeartbeatSerializer,
+    PrintAgentLogUploadSerializer,
     PrintAgentSerializer,
     PrintJobAckSerializer,
     PrintJobSerializer,
     PrintStationSerializer,
+)
+from apps.printjobs.printer_health import (
+    agent_rows,
+    backup_job_refs,
+    clean_days,
+    heartbeat_extras,
+    new_roll,
+    paper_state,
+    paper_use,
 )
 from apps.printjobs.services import (
     CashDrawerDisabled,
@@ -166,7 +176,10 @@ def print_job_list(request):
         jobs = claim_agent_jobs(tenant=tenant, agent=agent, kinds=kinds, limit=limit)
         poll_done(tenant=tenant, agent_id=poll_id, stamp=stamp, claimed=len(jobs))
         return Response(
-            envelope(data=PrintJobSerializer(jobs, many=True).data, request_id=rid)
+            envelope(
+                data=PrintJobSerializer(jobs, many=True, context={"request": request}).data,
+                request_id=rid,
+            )
         )
 
     # Staff / other filters — still expire so UI stays accurate.
@@ -206,9 +219,11 @@ def print_job_list(request):
     if order_id is not None:
         # Tenant-scoped above: another shop's order id simply matches nothing → [].
         qs = qs.filter(order_id=order_id)
-    qs = qs[:limit]
+    jobs = list(qs[:limit])
+    # § 4. Backup printer: each bill / credit note carries the copy sent to the backup.
+    context = {"request": request, "backup_jobs": backup_job_refs(tenant.id, jobs)}
     return Response(
-        envelope(data=PrintJobSerializer(qs, many=True).data, request_id=rid)
+        envelope(data=PrintJobSerializer(jobs, many=True, context=context).data, request_id=rid)
     )
 
 
@@ -241,13 +256,16 @@ def print_job_ack(request, job_id):
             status=ser.validated_data["status"],
             error_message=ser.validated_data.get("error_message") or "",
             device_label=ser.validated_data.get("device_label") or "",
+            paper_used_mm=ser.validated_data.get("paper_used_mm"),
+            route=ser.validated_data.get("route"),
         )
     except ValueError as exc:
         return Response(
             error_envelope(code="print_error", message=str(exc), request_id=rid),
             status=status.HTTP_400_BAD_REQUEST,
         )
-    return Response(envelope(data=PrintJobSerializer(job).data, request_id=rid))
+    context = {"backup_jobs": backup_job_refs(tenant.id, [job])}
+    return Response(envelope(data=PrintJobSerializer(job, context=context).data, request_id=rid))
 
 
 @api_view(["POST"])
@@ -292,8 +310,67 @@ def print_agent_heartbeat(request):
         "shop": {"name": tenant.name, "slug": tenant.slug},
         "paper_mm": clean_paper_mm(agent.paper_mm),
         "prints": agent_prints_labels(agent),
+        # 1.2.6 app uploads its log (POST agent/log/) while this is true — § Print app log.
+        "send_log": agent.log_requested_at is not None,
+        # 1.2.6 paper low + 1.2.7 switches and setup checklist (print-jobs.md).
+        **heartbeat_extras(tenant, agent),
     }
     return Response(envelope(data=body, request_id=rid))
+
+
+@api_view(["POST"])
+@authentication_classes(_AGENT_OR_STAFF)
+@permission_classes([IsTenantMemberOrPrintAgent])
+def print_agent_log_upload(request):
+    """The print app sends its log file (print-jobs.md § Print app log). Agent token only:
+    shop staff → 403. Unknown ``agent_id`` → 404; 6 uploads / agent / 10 min → 429."""
+    from apps.printjobs.agent_logs import AgentNotFound, LogRateLimited, save_agent_log
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid)
+    if auth_err:
+        return auth_err
+    if not getattr(request.user, "is_print_agent", False):
+        return Response(
+            error_envelope(
+                code="print_agent_required",
+                message="Print app token required",
+                request_id=rid,
+            ),
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    ser = PrintAgentLogUploadSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    data = ser.validated_data
+    try:
+        log = save_agent_log(
+            tenant=tenant,
+            agent_id=data["agent_id"],
+            reason=data.get("reason"),
+            text=data.get("text") or "",
+            agent_version=data.get("agent_version") or "",
+        )
+    except AgentNotFound:
+        return _not_found("Print agent not found", rid)
+    except LogRateLimited:
+        return Response(
+            error_envelope(
+                code="rate_limited",
+                message="Too many log uploads from this print app. Try again in 10 minutes.",
+                request_id=rid,
+            ),
+            status=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    return Response(
+        envelope(
+            data={"id": str(log.id), "created_at": log.created_at.isoformat()},
+            request_id=rid,
+        ),
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(["GET"])
@@ -315,9 +392,8 @@ def print_agent_list(request):
         .prefetch_related("stations")
         .order_by("-last_seen", "agent_id")
     )
-    return Response(
-        envelope(data=PrintAgentSerializer(qs, many=True).data, request_id=rid)
-    )
+    # += paper, capabilities, printer_warning, self_check, setup (print-jobs.md 1.2.6 / 1.2.7).
+    return Response(envelope(data=agent_rows(tenant, qs), request_id=rid))
 
 
 @api_view(["PATCH", "DELETE"])
@@ -570,3 +646,158 @@ def print_settings(request):
             request_id=rid,
         )
     )
+
+
+def _agent_only(request, rid):
+    """Agent-token endpoints: shop staff → 403 (like ``agent/log/``)."""
+    if not getattr(request.user, "is_print_agent", False):
+        return Response(
+            error_envelope(
+                code="print_agent_required", message="Print app token required", request_id=rid
+            ),
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
+def _agent_from_body(request, tenant, rid):
+    from apps.printjobs.models import PrintAgent
+
+    agent_id = slugify(str(request.data.get("agent_id") or ""))[:64]
+    if not agent_id:
+        return None, Response(
+            error_envelope(
+                code="validation_error",
+                message="agent_id required",
+                details={"agent_id": ["This field is required."]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    agent = PrintAgent.objects.for_tenant(tenant).filter(agent_id=agent_id).first()
+    if agent is None:
+        return None, _not_found("Print agent not found", rid)
+    return agent, None
+
+
+@api_view(["POST"])
+@authentication_classes(_STAFF_ONLY)
+@permission_classes([tenant_permission(write=Cap.PRINT_JOBS)])
+def print_agent_new_roll(request, agent_pk):
+    """Shop staff "New roll fitted" (print-jobs.md § Paper low): floor roles, not
+    ``managed_by_support``. Audited ``print.agent.new_roll { source: staff }``; returns the row."""
+    from apps.printjobs.models import PrintAgent
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_staff_user(request, rid)
+    if auth_err:
+        return auth_err
+    agent = PrintAgent.objects.for_tenant(tenant).filter(pk=agent_pk).first()
+    if agent is None:
+        return _not_found("Print agent not found", rid)
+    new_roll(tenant=tenant, agent=agent, source="staff", actor=request.user, request_id=rid or "")
+    agent = PrintAgent.objects.for_tenant(tenant).prefetch_related("stations").get(pk=agent.pk)
+    return Response(envelope(data=agent_rows(tenant, [agent])[0], request_id=rid))
+
+
+@api_view(["POST"])
+@authentication_classes(_AGENT_OR_STAFF)
+@permission_classes([IsTenantMemberOrPrintAgent])
+def print_agent_self_new_roll(request):
+    """Tray "New roll fitted": ``{agent_id}`` with the agent token → ``{agent_id, paper}``.
+    Audited ``print.agent.new_roll { source: agent }``."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid) or _agent_only(request, rid)
+    if auth_err:
+        return auth_err
+    agent, err = _agent_from_body(request, tenant, rid)
+    if err:
+        return err
+    new_roll(tenant=tenant, agent=agent, source="agent", request_id=rid or "")
+    return Response(
+        envelope(data={"agent_id": agent.agent_id, "paper": paper_state(agent)}, request_id=rid)
+    )
+
+
+@api_view(["POST"])
+@authentication_classes(_AGENT_OR_STAFF)
+@permission_classes([IsTenantMemberOrPrintAgent])
+def print_agent_reprint_event(request):
+    """Tray "Reprint last bill" happened (§ 8): ``{agent_id, job_id}`` → 201 ``{recorded: true}``,
+    audited ``print.agent.reprint_last``. The job must be a BILL of this shop (else 404)."""
+    from apps.audit.services import record_audit
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_auth(request, rid) or _agent_only(request, rid)
+    if auth_err:
+        return auth_err
+    agent, err = _agent_from_body(request, tenant, rid)
+    if err:
+        return err
+    try:
+        job_id = uuid.UUID(str(request.data.get("job_id") or ""))
+    except ValueError:
+        return Response(
+            error_envelope(
+                code="validation_error",
+                message="job_id must be a valid UUID",
+                details={"job_id": ["Must be a valid UUID."]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    job = (
+        PrintJob.objects.for_tenant(tenant)
+        .filter(pk=job_id, kind=PrintJob.Kind.BILL)
+        .first()
+    )
+    if job is None:
+        return _not_found("Bill print job not found", rid)
+    record_audit(
+        action="print.agent.reprint_last",
+        tenant=tenant,
+        object_type="PrintJob",
+        object_id=str(job.pk),
+        request_id=rid or "",
+        payload={
+            "agent_id": agent.agent_id,
+            "job_id": str(job.pk),
+            "invoice_id": str(job.invoice_id) if job.invoice_id else None,
+            "order_id": str(job.order_id) if job.order_id else None,
+        },
+    )
+    return Response(envelope(data={"recorded": True}, request_id=rid), status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+@authentication_classes(_STAFF_ONLY)
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ)])
+def print_paper_use(request):
+    """Paper used per printer per day (§ 5): owner / manager. ``?days=1..31`` (default 7)."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_staff_user(request, rid)
+    if auth_err:
+        return auth_err
+    try:
+        days = clean_days(request.query_params.get("days"))
+    except ValueError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), details={"days": [str(exc)]},
+                request_id=rid,
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return Response(envelope(data=paper_use(tenant, days=days), request_id=rid))

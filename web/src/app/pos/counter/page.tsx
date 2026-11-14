@@ -1985,7 +1985,9 @@ function slipStamp(snapshot: PrintedSnapshot, slip: PreBillSlip | null): SlipSta
   if (snapshot.printed === false) return { stamp: "Updated", stampSub: "Not paid", tone: "printed" };
   if (slip && slip.state !== "sending") return of(preBillStamp(slip));
   if (snapshot.jobId === null) return { stamp: "Not printed", stampSub: "Tap Reprint", tone: "failed" };
-  if (slip?.state === "sending" || snapshot.jobId) return of(preBillStamp({ state: "sending", error: "" }));
+  if (slip?.state === "sending" || snapshot.jobId) {
+    return of(preBillStamp(slip?.state === "sending" ? slip : { state: "sending", error: "" }));
+  }
   // A bill from Unpaid bills with no slip on record (no bill printer): printed only if the server says so.
   if (snapshot.wasPrinted === false) return { stamp: "Not printed", stampSub: "Tap Reprint", tone: "failed" };
   return of(preBillStamp({ state: "printed", error: "" }));

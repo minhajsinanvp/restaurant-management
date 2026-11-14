@@ -217,6 +217,32 @@ def remove_legacy_task(run: Callable[..., Any] = subprocess.run) -> bool:
     return True
 
 
+# --- keep the PC awake (1.2.6) ---------------------------------------------------------------
+
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+
+
+def keep_awake(kernel32: Any = None) -> bool:
+    """Ask Windows not to sleep while the app runs (the screen may still turn off). Holds for
+    the calling thread's life, so call it from the main thread. False when not Windows / failed."""
+    if kernel32 is None:
+        if sys.platform != "win32":
+            return False
+        try:
+            import ctypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.SetThreadExecutionState.restype = ctypes.c_uint32
+            kernel32.SetThreadExecutionState.argtypes = [ctypes.c_uint32]
+        except Exception:
+            return False
+    try:
+        return bool(kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED))
+    except Exception:
+        return False
+
+
 def rotate_log(path: Path, max_bytes: int = 5 * 1024 * 1024) -> None:
     try:
         if path.exists() and path.stat().st_size > max_bytes:

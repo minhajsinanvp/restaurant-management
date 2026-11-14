@@ -136,6 +136,7 @@ const ui = {
   testFrom: {},         // printer id -> last_test.at when a test page was asked for
   add: null,            // add / replace sheet state
   drafts: {},           // unsaved settings per printer id
+  check: {},            // 1.2.6 printer check per printer id: { step, sensors, answers, busy, error, conns, picked }
 };
 
 const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -237,6 +238,7 @@ function card(p) {
   if (open === "rename") panel = `<div class="panel"><label class="field"><span>Printer name</span>
       <input type="text" id="rn-${esc(p.id)}" value="${esc(p.name)}" maxlength="60"></label>
       <button class="primary" onclick="rename('${esc(p.id)}')">Save name</button> <button onclick="closePanel('${esc(p.id)}')">Cancel</button></div>`;
+  if (open === "check") panel = checkPanel(p);
   if (open === "remove") {
     const real = (p.prints || []).filter((x) => !x.startsWith("Everything"));
     const warn = real.length ? `<p class="tc-offline">${esc(p.name)} prints ${esc(real.join(", "))}. After you remove it those slips fail until MeelMate moves them to another printer.</p>` : "";
@@ -250,15 +252,170 @@ function card(p) {
     <div class="indent small muted">${esc(p.connection)} · ${esc(paper)}</div>
     ${p.status.detail && p.status.tone !== "paused" ? `<div class="indent small tc-${esc(p.status.tone)}">${esc(p.status.detail)}</div>` : ""}
     <div class="chips"><span class="small muted">Prints</span>${printsHtml(p)}</div>
+    ${paperLine(p)}${selfCheckLine(p)}${setupHtml(p)}
     <div class="indent small" style="margin-top:6px">${lastLine(p)}</div>
     <div class="actions">
       <button onclick="testPage('${esc(p.id)}')">Test page</button>
+      <button onclick="startCheck('${esc(p.id)}')">Check printer</button>
+      ${p.can_reprint ? `<button onclick="reprintLast('${esc(p.id)}')">Reprint last bill</button>` : ""}
       <button onclick="toggle('${esc(p.id)}','settings')">Settings</button>
       <button onclick="toggle('${esc(p.id)}','rename')">Rename</button>
       <button onclick="go('replace','${esc(p.id)}')">Replace</button>
       ${pause}
       <button class="danger" onclick="toggle('${esc(p.id)}','remove')">Remove</button>
     </div>${panel}</div>`;
+}
+
+// --- paper low + printer check (1.2.6) ---------------------------------------------------------------
+function paperLine(p) {
+  const a = p.paper_alert || {};
+  if (!a.text || !p.enabled) return "";
+  const cls = a.level === "out" ? "tc-error" : "tc-offline";
+  return `<div class="indent small ${cls}" style="margin-top:6px">⚠ ${esc(a.text)}
+    <button class="link small" onclick="newRoll('${esc(p.id)}')">New roll fitted</button></div>`;
+}
+async function newRoll(id) {
+  const p = ui.state.printers.find((x) => x.id === id);
+  if (!confirm(`Fitted a new paper roll in ${p.name}?`)) return;
+  await act("new_roll", { id }, "New roll noted. The paper count starts again.");
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function startCheck(id, afterAdd, step) {
+  ui.check[id] = { step: step || 1, sensors: null, answers: {}, busy: "", error: "", conns: null, picked: {}, afterAdd: !!afterAdd };
+  ui.open[id] = "check";
+  if (step === 5) loadConns(id); else draw();
+}
+// --- 1.2.7: setup checklist, reprint last bill, self-check -------------------------------------
+const SETUP_DO = {
+  sensors: { check: 1 }, paper_width: { check: 2 }, cutter: { check: 2 }, drawer: { check: 3 }, buzzer: { check: 4 },
+  backup_route: { check: 5, ask: "turn on the WiFi backup route for this printer" },
+  self_check: { run: "selfcheck" }, connected: { mode: "connect" },
+  prints: { ask: "set what this printer prints" }, paper_low: { ask: "turn on the paper-low warning" },
+  backup_printer: { ask: "pick a backup printer" }, logo: { ask: "turn on the bill logo, then print one bill" },
+  log_upload: { ask: "press Get log once for this printer" },
+};
+function setupHtml(p) {
+  const s = p.setup; if (!s || !Array.isArray(s.steps)) return "";
+  const todo = s.steps.filter((x) => x.state === "todo").length;
+  const head = s.all_set ? `<span class="tc-online">✓ All set</span>` : `<span class="tc-offline">Setup ${s.done} of ${s.total} · ${todo} to do</span>`;
+  if (ui.setupOpen !== p.id) return `<div class="indent small" style="margin-top:6px">${head} <button class="link small" onclick="ui.setupOpen='${esc(p.id)}';draw()">Show</button></div>`;
+  const rows = s.steps.map((x) => {
+    const word = x.state === "done" ? `<span class="tc-online">Done</span>` : x.state === "na" ? `<span class="muted">Not on this printer</span>` : `<span class="tc-offline">To do</span>`;
+    const doit = x.state === "todo" && SETUP_DO[x.key] ? ` <button class="link small" onclick="doSetup('${esc(p.id)}','${esc(x.key)}')">Do it</button>` : "";
+    return `<div>${word} · ${esc(x.label)}${x.state === "todo" && x.hint ? ` <span class="muted">— ${esc(x.hint)}</span>` : ""}${doit}</div>`;
+  }).join("");
+  return `<div class="panel small">${head} <button class="link small" onclick="ui.setupOpen=null;draw()">Hide</button>${rows}</div>`;
+}
+async function doSetup(id, key) {
+  const d = SETUP_DO[key] || {};
+  if (d.ask && !d.check) { toast(`Ask MeelMate support to ${d.ask}.`); return; }
+  if (d.mode) { go(d.mode); return; }
+  if (d.run) { startCheck(id); ui.check[id].busy = ""; const r = await runStep(id, d.run); toast(r && r.ok && r.self_check ? (r.self_check.ok ? "Printer check: all good" : "Printer check: " + r.self_check.problems.join(", ")) : "Printer check did not run"); delete ui.check[id]; closePanel(id); return; }
+  if (d.ask) toast(`After the check, ask MeelMate support to ${d.ask}.`);
+  startCheck(id, false, d.check);
+}
+function selfCheckLine(p) {
+  const sc = p.self_check;
+  if (!p.enabled || !sc || sc.ok !== false) return "";
+  return `<div class="indent small tc-offline" style="margin-top:6px">⚠ Printer check: ${esc((sc.problems || []).join(", "))}</div>`;
+}
+async function reprintLast(id) {
+  const p = ui.state.printers.find((x) => x.id === id);
+  if (!confirm(`Reprint the last bill (${p.last_bill ? p.last_bill.label : ""}) with REPRINT on top?`)) return;
+  await act("reprint_last", { id }, "Reprinting the last bill…");
+}
+// Ask the running agent for one step and wait for its answer (it runs between jobs).
+async function runStep(id, step) {
+  const c = ui.check[id]; c.busy = step === "sensors" ? "Asking the printer…" : step === "slip" ? "Printing the check slip…" : "Opening the drawer…"; c.error = ""; draw();
+  let res = null;
+  for (let i = 0; i < 10; i++) {
+    res = await api("check_step", { id, step });
+    if (res && res.ok) break;
+    if (!res || !/starting/i.test(res.error || "")) break;
+    await sleep(1500);
+  }
+  if (!res || !res.ok) { c.busy = ""; c.error = (res && res.error) || "The printer did not answer."; draw(); return null; }
+  const nonce = res.data.nonce;
+  for (let i = 0; i < 45; i++) {
+    await sleep(700);
+    const st = await api("check_status", { id, nonce });
+    if (st && st.ok && !st.data.pending) { c.busy = ""; if (!st.data.ok) c.error = st.data.error || "Failed"; draw(); return st.data; }
+  }
+  c.busy = ""; c.error = "The printer app did not answer. Is the printer printing a long job?"; draw(); return null;
+}
+async function checkSensors(id) {
+  const r = await runStep(id, "sensors");
+  if (r && r.ok) { ui.check[id].sensors = r.sensors || {}; draw(); }
+}
+function sensorWords(s) {
+  if (!s) return "";
+  const ok = (v) => typeof v === "number" && (v & 0x93) === 0x12;
+  if (!["1", "2", "4"].some((k) => ok(s[k]))) return "The printer does not answer status questions (one-way). Paper low comes from counting bills.";
+  const v4 = s["4"];
+  const paper = !ok(v4) ? "no paper sensor answer" : (v4 & 0x60) ? "says paper OUT" : (v4 & 0x0c) ? "says paper LOW (near end)" : "paper OK";
+  const cover = ok(s["2"]) ? ((s["2"] & 0x04) ? "cover OPEN" : "cover closed") : "no cover answer";
+  return `The printer answers: ${paper}, ${cover}.`;
+}
+function answer(id, key, value) { ui.check[id].answers[key] = value; draw(); }
+function seg(id, key, opts) {
+  const cur = ui.check[id].answers[key];
+  return `<div class="seg">${opts.map(([v, l]) => `<button class="${cur === v ? "on" : ""}" onclick='answer(${JSON.stringify(id)}, ${JSON.stringify(key)}, ${JSON.stringify(v)})'>${esc(l)}</button>`).join("")}</div>`;
+}
+async function loadConns(id) {
+  const c = ui.check[id]; c.busy = "Looking for this printer on USB and WiFi…"; draw();
+  const res = await api("check_connections", { id });
+  c.busy = "";
+  if (!res || !res.ok) c.error = (res && res.error) || "Search failed"; else c.conns = res.data;
+  draw();
+}
+function pickConn(id, i) { const c = ui.check[id]; c.picked[i] = !c.picked[i]; draw(); }
+async function saveCheck(id) {
+  const c = ui.check[id];
+  const conns = c.conns ? c.conns.found.filter((_, i) => c.picked[i]).map(({ transport, label, address }) => ({ transport, label, address })) : [];
+  const res = await act("save_check", { id, sensors: c.sensors, answers: c.answers, connections: conns }, "Printer check saved");
+  if (res) { delete ui.check[id]; closePanel(id); }
+}
+function checkPanel(p) {
+  const id = esc(p.id); const c = ui.check[p.id]; if (!c) return "";
+  const steps = ["Sensors", "Test slip", "Cash drawer", "Beep test", "Connections"]
+    .map((t, i) => `<span class="step ${c.step === i + 1 ? "on" : ""}">${i + 1}. ${t}</span>`).join("");
+  const next = (n) => `<button class="primary" ${c.busy ? "disabled" : ""} onclick="ui.check['${id}'].step=${n};${n === 5 ? `loadConns('${id}')` : "draw()"}">Next</button>`;
+  const skip = (n) => `<button class="link" ${c.busy ? "disabled" : ""} onclick="ui.check['${id}'].step=${n};${n === 5 ? `loadConns('${id}')` : "draw()"}">Skip</button>`;
+  let body = "";
+  if (c.step === 1) {
+    body = `<p>Ask the printer what it can tell us (paper low, paper out, cover). No paper is used.</p>
+      <button ${c.busy ? "disabled" : ""} onclick="checkSensors('${id}')">Ask the printer</button>
+      ${c.sensors ? `<p class="small">${esc(sensorWords(c.sensors))}</p>` : ""}
+      <label class="small"><input type="checkbox" ${c.answers.has_paper_low_sensor ? "checked" : ""} onchange="answer('${id}','has_paper_low_sensor',this.checked || undefined)"> The printer's box or manual says it has a paper-low (near end) sensor</label>
+      <div style="margin-top:10px">${next(2)} ${skip(2)}</div>`;
+  } else if (c.step === 2) {
+    body = `<p>Print a short slip with two rulers and a cut.</p>
+      <button ${c.busy ? "disabled" : ""} onclick="runStep('${id}','slip').then((r)=>{ if (r && r.ok) { ui.check['${id}'].slip = true; draw(); } })">Print check slip</button>
+      ${c.slip ? `<p><b>Did the paper cut?</b></p>${seg(p.id, "cut", [["yes", "Yes"], ["no", "No"], ["no_cutter", "No cutter"]])}
+        <p><b>Which ruler is the full paper width, on one line?</b></p>${seg(p.id, "paper_mm", [[58, "58 mm"], [80, "80 mm"]])}` : ""}
+      <div style="margin-top:10px">${next(3)} ${skip(3)}</div>`;
+  } else if (c.step === 3) {
+    body = `<p>Optional: does a cash drawer hang on this printer? Try to open it.</p>
+      <button ${c.busy ? "disabled" : ""} onclick="runStep('${id}','drawer').then((r)=>{ if (r && r.ok) { ui.check['${id}'].kicked = true; draw(); } })">Open cash drawer</button>
+      ${c.kicked ? `<p><b>Did the drawer open?</b></p>${seg(p.id, "drawer", [["yes", "Yes, it opened"], ["no_drawer", "No drawer"]])}` : ""}
+      <div style="margin-top:10px">${next(4)} ${skip(4)}</div>`;
+  } else if (c.step === 4) {
+    body = `<p>Optional: kitchen printers can beep after each KOT. Test the buzzer.</p>
+      <button ${c.busy ? "disabled" : ""} onclick="runStep('${id}','beep').then((r)=>{ if (r && r.ok) { ui.check['${id}'].beeped = true; draw(); } })">Beep test</button>
+      ${c.beeped ? `<p><b>Did it beep?</b></p>${seg(p.id, "buzzer", [["yes", "Yes"], ["no", "No"], ["no_buzzer", "No buzzer"]])}` : ""}
+      <div style="margin-top:10px">${next(5)} ${skip(5)}</div>`;
+  } else {
+    const cs = c.conns;
+    const list = !cs ? "" : `<p class="small">Connected by <b>${esc(cs.current ? cs.current.label + " " + cs.current.address : p.connection)}</b>.</p>
+      ${cs.found.length ? `<p class="small muted">Also found on this computer. Tick the ones that are this same printer (MeelMate support can then turn one on as the WiFi backup):</p>
+        ${cs.found.map((f, i) => `<label class="small" style="display:block"><input type="checkbox" ${c.picked[i] ? "checked" : ""} onchange="pickConn('${id}',${i})"> ${esc(f.label)} <span class="muted">${esc(f.detail)}</span></label>`).join("")}`
+        : `<p class="small muted">No other way to this printer found.</p>`}`;
+    body = `${list}<div style="margin-top:10px"><button class="primary" ${c.busy ? "disabled" : ""} onclick="saveCheck('${id}')">Save check</button></div>`;
+  }
+  const status = c.busy ? `<p class="small muted">${esc(c.busy)}</p>` : c.error ? `<div class="banner bad small">${esc(c.error)}</div>` : "";
+  return `<div class="panel">${c.afterAdd ? `<p class="small muted">Optional: check what ${esc(p.name)} can do. Every step can be skipped.</p>` : ""}
+    <div class="steps">${steps}</div>${body}${status}
+    <div style="margin-top:8px"><button class="link small" onclick="delete ui.check['${id}'];closePanel('${id}')">Close</button></div></div>`;
 }
 
 function settingsPanel(p) {
@@ -423,7 +580,7 @@ async function finish() {
   }
   const name = (document.getElementById("a-name") || {}).value || a.name;
   const data = await act("add", { choice: a.picked.choice, name, paper: a.paper }, `${name} added`);
-  if (data) go("list");
+  if (data) { go("list"); startCheck(data.id, true); }  // 1.2.6: offer the printer check
 }
 
 // --- demo mode (plain browser, no app) -------------------------------------------------------------
@@ -434,6 +591,13 @@ const DEMO = {
   printers: [
     { id: "counter", name: "Counter printer", enabled: true, transport: "usb", connection: "USB · 0456:0808", key: "usb:0456:0808",
       status: { tone: "online", label: "Online", detail: "" }, prints: ["Bills", "Cash drawer"], routing: "stations",
+      paper_alert: { level: "low", text: "Paper low · about 4 bills left" }, can_reprint: true, last_bill: { label: "Bill 2627-0042" },
+      self_check: { at: "2026-11-10T05:01:00+05:30", ok: false, problems: ["WiFi backup not reachable"] },
+      setup: { all_set: false, done: 6, total: 9, steps: [
+        { key: "connected", label: "App connected", state: "done", hint: "" },
+        { key: "sensors", label: "Printer check", state: "todo", hint: "Run Check printer once" },
+        { key: "backup_route", label: "WiFi backup", state: "todo", hint: "This printer also has WiFi: turn on backup" },
+        { key: "buzzer", label: "KOT buzzer", state: "na", hint: "" } ] },
       paper: { mm: 58, from: "config", config_mm: 58 }, print_qr: true, cut: "full", feed_before_cut: 0,
       last_job: { label: "Bill 2627-0042", status: "printed", time: "10:42 AM" }, last_test: null },
     { id: "kitchen", name: "Kitchen printer", enabled: true, transport: "network", connection: "WiFi / Ethernet · 192.168.1.60:9100", key: "net:192.168.1.60:9100",
@@ -463,6 +627,9 @@ function demo(method, params) {
   if (method === "state") return wait(20, ok(JSON.parse(JSON.stringify(DEMO))));
   if (method === "discover") return wait(700, ok(DEMO_FOUND[params.kind] || []));
   if (method === "test_new" || method === "test_page") return wait(900, ok({ sent: true }));
+  if (method === "check_step") return wait(100, ok({ queued: true, nonce: params.step }));
+  if (method === "check_status") return wait(300, ok({ pending: false, ok: true, step: params.nonce, sensors: { 1: 0x12, 2: 0x12, 4: 0x1e }, self_check: { ok: true, problems: [] } }));
+  if (method === "check_connections") return wait(800, ok({ current: { transport: "usb", label: "USB", address: "4b43:3830" }, found: [{ transport: "network", label: "Printer at 192.168.1.50", address: "192.168.1.50:9100", detail: "WiFi / Ethernet · 192.168.1.50:9100" }], errors: [] }));
   if (method === "parse_address") return wait(10, ok({ kind: "network", key: `net:${params.text}:9100`, label: `Printer at ${params.text}`, detail: `WiFi / Ethernet · ${params.text}:9100`, likely: true, choice: {} }));
   if (method === "add") { DEMO.printers.push({ ...DEMO.printers[1], id: "new", name: params.name, key: "x", prints: [], routing: "none", last_job: null, status: { tone: "online", label: "Online", detail: "" } }); return wait(200, ok({ id: "new" })); }
   return wait(200, ok({}));

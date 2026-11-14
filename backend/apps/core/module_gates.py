@@ -266,6 +266,8 @@ ROUTE_MODULES: dict[str, Spec] = {
     "print-settings": {"write": PRINTERS},  # GET is the POS print gate
     "print-agents-list": PRINTERS,
     "print-agent-detail": PRINTERS,
+    "print-agent-new-roll": PRINTERS,
+    "print-paper-use": PRINTERS,
     "print-stations-list": PRINTERS,
     "print-station-detail": PRINTERS,
     "print-drawer-open": PRINTERS,
@@ -358,6 +360,9 @@ OPEN_ROUTES: dict[str, str] = {
     # Print agent (agent token): with Printers off it simply gets no jobs.
     "print-jobs-ack": "print agent",
     "print-agent-heartbeat": "print agent (registers; a new app turns Printers on)",
+    "print-agent-log": "print agent (log upload for support)",
+    "print-agent-self-new-roll": "print agent (tray New roll fitted)",
+    "print-agent-reprint-event": "print agent (tray Reprint last bill, audited)",
     # Public pages.
     "public-shop-resolve": "public",
     "public-enquiry-create": "public",
@@ -382,6 +387,12 @@ OPEN_ROUTES: dict[str, str] = {
     "ops-tenant-cook-time-item": "ops",
     "ops-tenant-print-agents": "ops",
     "ops-tenant-print-agent-detail": "ops",
+    "ops-tenant-print-agent-log-request": "ops",
+    "ops-tenant-print-agent-logs": "ops",
+    "ops-tenant-print-agent-log-detail": "ops",
+    "ops-tenant-print-agent-new-roll": "ops",
+    "ops-tenant-paper-use": "ops",
+    "ops-tenant-bill-logo": "ops",
     "ops-tenant-printer-map": "ops",
     "ops-tenant-kot-sections": "ops",
     "ops-tenant-kot-section-detail": "ops",

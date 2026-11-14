@@ -58,6 +58,24 @@ export type OpsPrintAgentsSummary = {
   /** Running apps whose printer is offline or not checked yet. */
   printer_issues: number;
   last_seen: string | null;
+  /** Printing is going wrong (print-jobs.md § Print app log + printer trouble); null = fine. */
+  trouble?: OpsPrinterTrouble | null;
+  /**
+   * Setup steps still to do over all the shop's printers (§ Printer setup checklist). NOT in the
+   * contract yet: shown only if the server adds it; else the chip is on the Printers tab only.
+   */
+  setup_todo?: number | null;
+};
+
+export type OpsPrinterTrouble = {
+  /** app_silent: print app offline · printer_failing: app up, printer errors · app_restarted: froze / crashed in 24 h. */
+  kind: "app_silent" | "printer_failing" | "app_restarted";
+  /** Shop's failed print jobs in the last 30 min (drawer kicks left out). */
+  failed_30m: number;
+  /** Newest failure's error message (≤ 200 chars). */
+  last_error: string;
+  /** Oldest of those failures. */
+  since: string | null;
 };
 
 export type OpsPrinterLine = { text: string; tone: "ok" | "warn" | "off" };

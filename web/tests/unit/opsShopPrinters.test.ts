@@ -499,4 +499,233 @@ describe("OpsShopPrinters cards like the print app (2026-10-25)", () => {
     await flush();
     expect(kitchen.querySelector(".printer-map-moved")?.textContent).toBe("Bills: Moved from Counter printer");
   });
+  it("shows printer trouble, asks for a log, lists logs and views the text", async () => {
+    const agents = [
+      { id: "p1", agent_id: "counter-pc", log_requested_at: null, last_log: null, failed_30m: 28 },
+      { id: "p2", agent_id: "kitchen-pc", log_requested_at: null, last_log: null, failed_30m: 0 },
+    ];
+    const logRow = {
+      id: "l1",
+      reason: "restarted_after_freeze",
+      created_at: "2026-11-09T09:52:00Z",
+      agent_version: "1.2.6",
+      computer: "COUNTER",
+      size: 2048,
+    };
+    mockFetch((call) => {
+      if (call.url.endsWith("/printer-map/")) return json(200, { ok: true, data: printerMap() });
+      if (call.method === "POST" && call.url.endsWith("/print-agents/p1/log-request/")) {
+        return json(200, { ok: true, data: { ...agents[0], log_requested_at: new Date().toISOString() } });
+      }
+      if (call.url.endsWith("/ops/tenants/t1/print-agents/")) return json(200, { ok: true, data: agents });
+      if (call.url.endsWith("/print-agents/p1/logs/")) return json(200, { ok: true, data: [logRow] });
+      if (call.url.endsWith("/print-agents/p1/logs/l1/")) {
+        return json(200, { ok: true, data: { ...logRow, text: "line 1\nline 2 newest" } });
+      }
+      return null;
+    });
+    const troubled: OpsShop = {
+      ...shop,
+      timezone: "Asia/Kolkata",
+      print_agents_summary: {
+        total: 2,
+        online: 1,
+        printer_issues: 0,
+        last_seen: null,
+        trouble: { kind: "app_silent", failed_30m: 28, last_error: "Timed out", since: "2026-11-09T09:44:00Z" },
+      },
+    };
+    mounted = mount(OpsShopPrinters, { shop: troubled, busy: false, onTurnOnPrinters: vi.fn() });
+    await settle();
+
+    expect(document.querySelector(".ops-printer-trouble-banner")?.textContent).toContain(
+      "28 bills not printed in 30 min · print app not answering",
+    );
+    const counter = card("counter-pc");
+    expect(counter.textContent).toContain("28 failed in the last 30 min");
+
+    click(buttonByLabel("Get log"));
+    await settle();
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/ops/tenants/t1/print-agents/p1/log-request/"))).toBe(true);
+    const waiting = buttonByLabel("Asked · waiting for the app…");
+    expect(waiting.disabled).toBe(true);
+    expect(card("counter-pc").contains(waiting)).toBe(true);
+
+    click(buttonByLabel("Logs"));
+    await settle();
+    expect(card("counter-pc").querySelector(".printer-log-row")?.textContent).toContain(
+      "Restarted after a freeze · 2 KB",
+    );
+
+    click(buttonByLabel("View"));
+    await settle();
+    expect(document.querySelector(".printer-log-text")?.textContent).toBe("line 1\nline 2 newest");
+  });
+  it("shows Paper and Printer check, saves paper low fields with the map, notes a new roll", async () => {
+    let put: Call | null = null;
+    const paperMap = () =>
+      printerMap({
+        printers: [
+          printer({
+            id: "p1",
+            agent_id: "counter-pc",
+            bills: true,
+            paper_mm: 80,
+            supports_paper: true,
+            paper_low_enabled: true,
+            roll_length_m: null,
+            paper_low_bills: 5,
+            paper: {
+              enabled: true,
+              low: true,
+              source: "counter",
+              bills_left: 4,
+              used_pct: 96,
+              roll_length_m: 50,
+              roll_started_at: null,
+              sensor: "no_answer",
+            },
+            capabilities: null,
+          }),
+        ],
+      });
+    mockFetch((call) => {
+      if (call.method === "PUT") {
+        put = call;
+        return json(200, { ok: true, data: paperMap() });
+      }
+      if (call.method === "POST" && call.url.endsWith("/print-agents/p1/new-roll/")) return json(200, { ok: true, data: {} });
+      if (call.url.endsWith("/printer-map/")) return json(200, { ok: true, data: paperMap() });
+      return null;
+    });
+    mounted = mount(OpsShopPrinters, { shop, busy: false, onTurnOnPrinters: vi.fn() });
+    await settle();
+
+    const counter = card("counter-pc");
+    expect(counter.textContent).toContain("Paper low · roll 96% used · about 4 bills left");
+    expect(counter.textContent).toContain("Not checked yet · open MeelMate Print → Check printer");
+    const roll = counter.querySelector('input[id$="-roll"]') as HTMLInputElement;
+    expect(roll.placeholder).toBe("50");
+
+    const warn = counter.querySelector('input[id$="-warn"]') as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(warn, "8");
+      warn.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    click(buttonByLabel("Save"));
+    await settle();
+    expect(put).not.toBeNull();
+    expect((put as unknown as Call).body).toMatchObject({
+      printers: [{ id: "p1", paper_low_enabled: true, roll_length_m: null, paper_low_bills: 8 }],
+    });
+
+    click(buttonByLabel("New roll fitted"));
+    await flush();
+    const confirm = document.querySelector("[data-dialog-primary]") as HTMLButtonElement;
+    expect(document.body.textContent).toContain("Fitted a new paper roll?");
+    click(confirm);
+    await settle();
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/ops/tenants/t1/print-agents/p1/new-roll/"))).toBe(true);
+  });
+  it("shows the setup checklist, saves the 1.2.7 switches, paper use and the bill logo", async () => {
+    let put: Call | null = null;
+    const featured = () =>
+      printerMap({
+        sections: [],
+        printers: [
+          printer({
+            id: "p1",
+            agent_id: "counter-pc",
+            bills: true,
+            backup_route_enabled: false,
+            backup_route: null,
+            backup_printer_id: null,
+            self_check_enabled: true,
+            kot_buzzer: false,
+            reprint_last_enabled: true,
+            printer_warning: "Cover open",
+            self_check: { at: "2026-11-10T03:32:00Z", ok: false, problems: ["Paper low"] },
+            capabilities: {
+              checked_at: "2026-11-10T03:00:00Z",
+              answers_status: true,
+              paper_sensor: "near_end",
+              cover_sensor: true,
+              cutter: "yes",
+              drawer: "no",
+              paper_mm: 80,
+              connections: [
+                { transport: "usb", label: "USB", address: "" },
+                { transport: "network", label: "WiFi", address: "192.168.1.50" },
+              ],
+            },
+            setup: {
+              all_set: false,
+              done: 8,
+              total: 9,
+              steps: [
+                { key: "connected", label: "Print app connected", state: "done", hint: "" },
+                { key: "backup_route", label: "WiFi backup", state: "todo", hint: "This printer also has WiFi: turn on backup" },
+                { key: "drawer", label: "Cash drawer", state: "na", hint: "" },
+              ],
+            },
+          }),
+          printer({ id: "p2", agent_id: "kitchen-pc", kot: true, backup_route_enabled: false, setup: { all_set: true, done: 5, total: 5, steps: [] } }),
+        ],
+      });
+    mockFetch((call) => {
+      if (call.method === "PUT") {
+        put = call;
+        return json(200, { ok: true, data: featured() });
+      }
+      if (call.url.endsWith("/printer-map/")) return json(200, { ok: true, data: featured() });
+      if (call.url.includes("/ops/tenants/t1/paper-use/")) {
+        return json(200, {
+          ok: true,
+          data: [{ agent_id: "counter-pc", name: "Counter", rolls_used: 1.4, days: [{ date: "2026-11-09", slips: 120, bills: 100, metres: 9.6 }] }],
+        });
+      }
+      if (call.url.endsWith("/ops/tenants/t1/bill-logo/")) {
+        return json(200, { ok: true, data: { bill_logo_url: null, bill_logo_enabled: false } });
+      }
+      return null;
+    });
+    mounted = mount(OpsShopPrinters, { shop, busy: false, onTurnOnPrinters: vi.fn() });
+    await settle();
+
+    const counter = card("counter-pc");
+    expect(counter.querySelector(".printer-setup-title")?.textContent).toBe("Setup 8 of 9 · 1 to do");
+    expect(counter.querySelector('[data-state="todo"]')?.textContent).toContain("This printer also has WiFi: turn on backup");
+    expect(counter.querySelector('[data-state="na"]')?.textContent).toContain("Not on this printer");
+    expect(card("kitchen-pc").querySelector(".printer-setup-title")?.textContent).toContain("All set");
+    expect(document.body.textContent).toContain("Printers: 1 to do");
+    expect(counter.textContent).toContain("Cover open");
+    expect(counter.textContent).toContain("Paper low");
+    // Buzzer only on KOT printers.
+    expect(counter.querySelector('input[id$="-buzzer"]')).toBeNull();
+    expect(card("kitchen-pc").querySelector('input[id$="-buzzer"]')).not.toBeNull();
+    click(tickBox(counter, "WiFi backup"));
+    await flush();
+    const backup = counter.querySelector('select[id$="-backup-printer"]') as HTMLSelectElement;
+    choose(backup, "p2");
+    await flush();
+    click(buttonByLabel("Save"));
+    await settle();
+    expect((put as unknown as Call).body).toMatchObject({
+      printers: [
+        {
+          id: "p1",
+          backup_route_enabled: true,
+          backup_route: { transport: "network", host: "192.168.1.50", port: 9100 },
+          backup_printer_id: "p2",
+        },
+        { id: "p2" },
+      ],
+    });
+
+    expect(document.body.textContent).toContain("Paper used, last 7 days");
+    expect(document.body.textContent).toContain("≈ 1.4 rolls a week");
+    expect(document.body.textContent).toContain("9.6 m");
+    expect(document.body.textContent).toContain("No logo yet");
+  });
 });

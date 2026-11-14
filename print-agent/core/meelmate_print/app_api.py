@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import json
 import tempfile
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from meelmate_print.agent import test_request_path
+from meelmate_print.agent import capabilities_path, check_request_path, reprint_request_path, test_request_path
 from meelmate_print.app_support import (
     APP_NAME,
     DEFAULT_API_BASE,
@@ -23,6 +24,7 @@ from meelmate_print.app_support import (
     clean_agent_id,
     default_agent_id,
     has_token,
+    new_roll,
     parse_host_port,
     set_connection,
 )
@@ -43,6 +45,7 @@ from meelmate_print.config import (
     write_raw,
 )
 from meelmate_print.discovery import network_choice
+from meelmate_print.printer_check import assemble_capabilities, connection_of, paper_text
 
 PRINTS_EVERYTHING = "Everything (not set up yet)"
 SETTING_KEYS = ("paper", "print_qr", "cut", "feed_before_cut")
@@ -136,6 +139,7 @@ class PrintersApi:
         on_connected: Callable[[], None] = lambda: None,
         open_log: Callable[[], None] = lambda: None,
         check: Callable[..., dict] = check_connection,
+        roll: Callable[..., dict] = new_roll,
         platform: str = "mac",
         version: str = AGENT_VERSION,
         work_dir: Path | None = None,
@@ -147,6 +151,7 @@ class PrintersApi:
         self.on_connected = on_connected
         self.open_log_cb = open_log
         self.check = check
+        self.roll = roll
         self.platform = platform
         self.version = version
         self.work_dir = Path(work_dir) if work_dir else self.config_path.parent
@@ -156,6 +161,10 @@ class PrintersApi:
     METHODS = (
         "state", "connect", "discover", "test_new", "add", "rename", "settings", "pause",
         "resume", "remove", "replace", "test_page", "open_log", "parse_address", "hello",
+        # 1.2.6: paper low + printer check
+        "new_roll", "check_step", "check_status", "check_connections", "save_check",
+        # 1.2.7 extras
+        "reprint_last",
     )
 
     def call(self, method: str, params: dict | None = None) -> dict[str, Any]:
@@ -237,6 +246,21 @@ class PrintersApi:
                     "from": (status or {}).get("paper_from") or "config",
                     "config_mm": 80 if str(entry.get("paper")) == "80" else 58,
                 },
+                # 1.2.6: the server's PaperState → words, the sensor, the printer check.
+                "paper_alert": dict(zip(("level", "text"), paper_text((status or {}).get("paper")))),
+                "paper_sensor": (status or {}).get("paper_sensor") or "",
+                "capabilities": self._capabilities(pid),
+                # 1.2.7 extras (from the agent's status file)
+                "backup_route": (status or {}).get("backup_route"),
+                "route_ok": (status or {}).get("route_ok"),
+                "self_check": (status or {}).get("self_check"),
+                "kot_buzzer": bool((status or {}).get("kot_buzzer")),
+                "last_bill": (status or {}).get("last_bill"),
+                "last_reprint": (status or {}).get("last_reprint"),
+                "can_reprint": bool(status and status.get("reprint_last_enabled", True) is not False
+                                    and status.get("last_bill") and running),
+                "reprint_hidden": bool(status and status.get("reprint_last_enabled") is False),
+                "setup": (status or {}).get("setup"),
                 "print_qr": entry.get("print_qr", True) is not False,
                 "cut": str(entry.get("cut") or "full"),
                 "feed_before_cut": int(entry.get("feed_before_cut") or 0),
@@ -426,6 +450,122 @@ class PrintersApi:
         self.open_log_cb()
         return {}
 
+    # --- paper low + printer check (1.2.6) -----------------------------------------------------
+
+    def new_roll(self, id: str) -> dict:
+        """"New roll fitted": the server resets this printer's paper counter."""
+        raw = self._raw()
+        entry = self._entry(raw, id)
+        if not has_token(raw):
+            raise ApiError("Connect to MeelMate first.")
+        row = self.roll(
+            str(raw.get("api_base") or DEFAULT_API_BASE), str(raw.get("token") or ""),
+            printer_agent_id(raw, entry),
+        )
+        return {"id": id, "paper": row.get("paper") if isinstance(row, dict) else None}
+
+    def reprint_last(self, id: str) -> dict:
+        """1.2.7 "Reprint last bill": ask the running agent (between jobs, like the test page)."""
+        raw = self._raw()
+        self._entry(raw, id)
+        status = self._status(id) or {}
+        if status.get("reprint_last_enabled") is False:
+            raise ApiError("Reprint last bill is switched off for this printer.")
+        if not status.get("last_bill"):
+            raise ApiError("No bill printed on this printer yet.")
+        sup = self.fleet.supervisors.get(id)
+        if sup is None or not sup.running:
+            raise ApiError("The printer is starting. Try again in a few seconds.")
+        request = reprint_request_path(self.fleet.status_file(id))
+        request.parent.mkdir(parents=True, exist_ok=True)
+        request.write_text(datetime.now().isoformat(), encoding="utf-8")
+        return {"queued": True, "before": (status.get("last_reprint") or {}).get("at")}
+
+    def _capabilities(self, printer_id: str) -> dict | None:
+        try:
+            data = json.loads(capabilities_path(self.fleet.status_file(printer_id)).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def check_step(self, id: str, step: str) -> dict:
+        """Ask the running agent to run one check step (sensors | slip | drawer) between jobs,
+        like the test page: it holds the USB / Bluetooth link and never prints two at once."""
+        if step not in ("sensors", "slip", "drawer", "beep", "selfcheck"):
+            raise ApiError("Unknown check step.")
+        raw = self._raw()
+        entry = self._entry(raw, id)
+        sup = self.fleet.supervisors.get(id)
+        if entry.get("enabled", True) is False:
+            raise ApiError("Resume the printer first, then check it.")
+        if sup is None or not sup.running:
+            raise ApiError("The printer is starting. Try again in a few seconds.")
+        nonce = uuid.uuid4().hex[:12]
+        request = check_request_path(self.fleet.status_file(id))
+        request.parent.mkdir(parents=True, exist_ok=True)
+        tmp = request.with_name(request.name + ".tmp")
+        tmp.write_text(json.dumps({"step": step, "nonce": nonce}), encoding="utf-8")
+        tmp.replace(request)
+        return {"queued": True, "nonce": nonce}
+
+    def check_status(self, id: str, nonce: str) -> dict:
+        """The step's result once the agent wrote it to its status file, else pending."""
+        check = (self._status(id) or {}).get("check")
+        if isinstance(check, dict) and check.get("nonce") == nonce:
+            return {"pending": False, **check}
+        return {"pending": True}
+
+    def check_connections(self, id: str) -> dict:
+        """Step 4: this printer's own connection + every other printer this computer can see
+        (USB + WiFi / Ethernet search) for the person to tick the ones that are the same
+        printer. A backup route comes in 1.2.7."""
+        raw = self._raw()
+        entry = self._entry(raw, id)
+        current = connection_of(entry)
+        others: list[dict] = []
+        errors: list[str] = []
+        for kind in ("usb", "network"):
+            try:
+                found = self.discover(kind)
+            except (ApiError, ValueError) as exc:
+                errors.append(f"{kind}: {exc}")
+                continue
+            for item in found:
+                conn = connection_of(item.get("choice") or {})
+                if not conn or conn == current:
+                    continue
+                others.append({**conn, "label": str(item.get("label") or conn["label"])[:80],
+                               "detail": str(item.get("detail") or "")[:120]})
+        return {"current": current, "found": others, "errors": errors}
+
+    def save_check(self, id: str, sensors: dict | None = None, answers: dict | None = None,
+                   connections: list | None = None) -> dict:
+        """Save what the check found (``<id>.capabilities.json``; the agent sends it in the
+        next heartbeat, no restart). A ruler / cutter answer that differs from the printer's
+        settings also updates them (that restarts the printer)."""
+        raw = self._raw()
+        entry = self._entry(raw, id)
+        conns = [c for c in (connections or []) if isinstance(c, dict)]
+        current = connection_of(entry)
+        if current and current not in conns:
+            conns.insert(0, current)
+        caps = assemble_capabilities(sensors, answers, conns, previous=self._capabilities(id))
+        path = capabilities_path(self.fleet.status_file(id))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(caps, indent=1), encoding="utf-8")
+        tmp.replace(path)
+        changes: dict[str, Any] = {}
+        status = self._status(id) or {}
+        if caps["paper_mm"] and status.get("paper_from") != "superadmin":
+            if caps["paper_mm"] != (80 if str(entry.get("paper")) == "80" else 58):
+                changes["paper"] = caps["paper_mm"]
+        if caps["cutter"] == "no" and (answers or {}).get("cut") == "no_cutter" and entry.get("cut") != "none":
+            changes["cut"] = "none"
+        if changes:
+            self._save(update_printer(raw, id, changes))
+        return {"capabilities": caps, "changed": sorted(changes)}
+
     def hello(self, drawn: int = 0) -> dict:
         """The page says it has drawn (the app logs it: proof the window works)."""
         return {"drawn": int(drawn)}
@@ -461,9 +601,24 @@ def menu_summary(state: dict) -> dict[str, Any]:
         job = card.get("last_job")
         if job:
             last = f"Last: {job.get('label')} {'printed' if job.get('status') == 'printed' else 'not printed'} {job.get('time') or ''}".rstrip()
+        alert = card.get("paper_alert") or {}
+        paper = str(alert.get("text") or "") if card.get("enabled", True) else ""
+        sc0 = card.get("self_check") or {}
+        if (paper or (card.get("enabled", True) and sc0.get("ok") is False)) and tone == "online":
+            tone = "offline"  # 1.2.6: paper low / out → amber (1.2.7: or a failed self-check)
+            if card.get("enabled", True):
+                tones[-1] = tone
+        sc = card.get("self_check") if card.get("enabled", True) else None
+        problems = list(sc.get("problems") or []) if isinstance(sc, dict) and sc.get("ok") is False else []
         printers.append({
             "id": card["id"],
             "enabled": card.get("enabled", True),
+            "paper": paper,
+            # 1.2.7: tray "Reprint last bill" + last morning self-check problems
+            "can_reprint": bool(card.get("can_reprint")),
+            "self_check": (f"Printer check: {len(problems)} problem{'' if len(problems) == 1 else 's'} · "
+                           + ", ".join(problems)) if problems else "",
+            "self_check_at": (sc or {}).get("at") if problems else None,
             "tone": "paused" if not card.get("enabled", True) else tone,
             "title": f"{card['name']} — {prints_text(card)}",
             "status": f"{status.get('label') or ''} · {card.get('connection') or ''}",
@@ -487,11 +642,14 @@ def menu_summary(state: dict) -> dict[str, Any]:
         warning = "Several printers print everything — ask MeelMate to set them"
     elif warnings:
         warning = _short(warnings[0].get("text") or "")
+    paper_lines = [f"{p['title'].split(' — ')[0]}: {p['paper']}" for p in printers if p.get("paper")]
     names = "; ".join(f"{p['title']} ({p['status'].split(' · ')[0]})" for p in printers)
     return {
         "tone": tone,
         "connection": connection,
         "printers": printers,
         "warning": warning,
+        "paper_warning": paper_lines[0] if paper_lines else "",
+        "self_check_warning": next((f"{p['title'].split(' — ')[0]}: {p['self_check']}" for p in printers if p.get("self_check")), ""),
         "tooltip": f"{APP_NAME}: {connection}" + (f" — {names}" if names else ""),
     }

@@ -71,6 +71,7 @@ beforeEach(() => {
         return ok({ print_job_timeout_seconds: 15, print_bill_on_close: billOnClose, print_kot_on_send: kotOnSend, branches: [] });
       }
       if (url.endsWith("/print-jobs/agents/")) return ok(agents);
+      if (url.endsWith("/new-roll/")) return ok({});
       if (url.includes("/retry/")) {
         return retryStatus === 200
           ? ok(job({ status: "pending" }))
@@ -257,6 +258,52 @@ describe("PrinterStatusPill", () => {
     await advance(0);
     expect(mounted.container.innerHTML).toBe("");
     expect(calls.some((c) => c.url.endsWith("/print-jobs/agents/"))).toBe(false);
+  });
+
+  it("turns amber for paper low on a bill printer and notes a new roll", async () => {
+    const low = { enabled: true, low: true, source: "counter", bills_left: 4, used_pct: 96, roll_length_m: 50, roll_started_at: null, sensor: null };
+    agents = [
+      agent({ id: "k1", agent_id: "kitchen", routing: "stations", stations: [{ id: "s", code: "k", name: "Kitchen", branch_id: "b", is_receipt: false }], paper: { ...low, sensor: "out", source: "sensor" } }),
+      agent({ id: "a1", routing: "stations", stations: [{ id: "r", code: "r", name: "Bills", branch_id: "b", is_receipt: true }], paper: low }),
+    ];
+    mounted = mount(PrinterStatusPill, {});
+    await advance(0);
+    const pill = mounted.container.querySelector(".printer-pill.is-paper-warn");
+    expect(pill?.querySelector("summary")?.textContent).toBe("Paper low · about 4 bills left");
+
+    agents = [agent({ id: "a1", routing: "stations", stations: [{ id: "r", code: "r", name: "Bills", branch_id: "b", is_receipt: true }], paper: { ...low, sensor: "out", source: "sensor" } })];
+    await advance(15_000);
+    expect(mounted.container.querySelector(".printer-pill.is-paper-out summary")?.textContent).toBe("Paper out");
+
+    const roll = [...mounted.container.querySelectorAll("button")].find((b) => b.textContent === "New roll fitted")!;
+    await act(async () => {
+      roll.click();
+    });
+    expect(document.body.textContent).toContain("Fitted a new paper roll?");
+    const confirm = document.querySelector("[data-dialog-primary]") as HTMLButtonElement;
+    await act(async () => {
+      confirm.click();
+    });
+    await advance(0);
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/print-jobs/agents/a1/new-roll/"))).toBe(true);
+  });
+
+  it("shows the printer's own warning and a failed morning check", async () => {
+    agents = [agent({ printer_warning: "Cover open" })];
+    mounted = mount(PrinterStatusPill, {});
+    await advance(0);
+    expect(mounted.container.querySelector(".printer-pill.is-paper-warn summary")?.textContent).toBe("Cover open");
+
+    agents = [agent({ self_check: { at: new Date().toISOString(), ok: false, problems: ["WiFi backup not reachable"] } })];
+    await advance(15_000);
+    expect(mounted.container.querySelector(".printer-pill.is-paper-warn summary")?.textContent).toBe(
+      "Printer check: WiFi backup not reachable",
+    );
+    expect(mounted.container.querySelector("button")).toBeNull(); // New roll only for paper
+
+    agents = [agent({ printer_warning: "Cover open", printer_online: false, printer_status: "offline", printer_error: "USB unplugged" })];
+    await advance(15_000);
+    expect(mounted.container.querySelector(".printer-pill.is-offline summary")?.textContent).toContain("Printer offline");
   });
 
   it("is hidden when the shop has no agents or the module is off", async () => {

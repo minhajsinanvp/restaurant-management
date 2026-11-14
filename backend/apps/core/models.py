@@ -113,6 +113,13 @@ class Tenant(models.Model):
     # Attendance card + requests in the staff phone app (staff-shifts.md § Staff app attendance;
     # superadmin, default off, 2026-10-31): some shops want staff to see it, some don't.
     staff_app_attendance = models.BooleanField(default=False, db_default=False)
+    # Shop logo on print-app bills (print-jobs.md § 7. Shop logo on bill; superadmin,
+    # PNG/JPEG <= 300 KB, default off). A new upload gets a new file name (the app caches by URL).
+    bill_logo = models.ImageField(
+        upload_to="shop-logos/", null=True, blank=True, width_field="bill_logo_width_px"
+    )
+    bill_logo_width_px = models.PositiveIntegerField(null=True, blank=True)
+    bill_logo_enabled = models.BooleanField(default=False, db_default=False)
     # Waiter rings (waiter-rings.md § 1; superadmin, 2026-10-31): the order taker's app rings
     # "food served?" after the last send, "ask for more or close the bill" after Served, and
     # "check the parcel" on a takeaway. Each off by default; minutes 1–180.

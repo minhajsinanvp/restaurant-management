@@ -3,6 +3,23 @@
  * Pure types + label helpers (no API client) so POS, Admin and tests can share them.
  */
 
+import {
+  parseRollLength,
+  parseWarnBills,
+  PAPER_LOW_BILLS_DEFAULT,
+  rollLengthText,
+  type PaperState,
+  type PrinterCapabilities,
+} from "@/lib/printPaper";
+import {
+  routeFromKey,
+  routeKey,
+  type BackupJobRef,
+  type BackupRoute,
+  type PrinterSetup,
+  type SelfCheck,
+} from "@/lib/printSetup";
+
 export type PrintJobKind = "bill" | "kot" | "credit_note" | "z_report" | "drawer_kick" | "kot_move";
 
 export type PrintJobRow = {
@@ -19,6 +36,8 @@ export type PrintJobRow = {
   created_at: string;
   station: string | null;
   station_code: string;
+  /** The copy on the backup printer when this bill failed (§ 4. Backup printer); optional. */
+  backup_job?: BackupJobRef | null;
   station_name: string;
   claimed_at: string | null;
   claimed_by: string;
@@ -80,6 +99,14 @@ export type PrintAgent = {
   routing: PrintAgentRouting;
   /** Superadmin left every tick off (print-jobs.md § Printer map) — optional until every server sends it. */
   prints_nothing?: boolean;
+  /** Paper low (print-jobs.md § Paper low + printer check); null = warning off. Optional for older servers. */
+  paper?: PaperState | null;
+  /** "Cover open" / "Paper out" from the printer (§ 1.2.7 extras, 2); "" when fine. */
+  printer_warning?: string;
+  /** Last morning self-check (§ 3). */
+  self_check?: SelfCheck | null;
+  /** Setup checklist (§ Printer setup checklist). */
+  setup?: PrinterSetup | null;
 };
 
 export type BranchPrintSettings = {
@@ -693,6 +720,25 @@ export type PrinterMapRow = Pick<
   reported_paper_mm: PaperMm | null;
   /** agent ≥ 0.8.0; older apps keep their own paper setting. */
   supports_paper: boolean;
+  /** Paper low warning (§ Paper low + printer check) — optional until every server sends it. */
+  paper_low_enabled?: boolean;
+  /** Metres; null = default by paper (80 mm → 50, 58 mm → 25). A DecimalField may come as "50.00". */
+  roll_length_m?: number | string | null;
+  /** Warn when this many bills or fewer are left (1–50, default 5). */
+  paper_low_bills?: number;
+  paper?: PaperState | null;
+  /** What "Check printer" in the print app found; null = not checked yet. */
+  capabilities?: PrinterCapabilities | null;
+  /* 1.2.7 per-printer switches (§ Printer setup checklist + 1.2.7 extras) — optional for older servers. */
+  backup_route_enabled?: boolean;
+  backup_route?: BackupRoute | null;
+  backup_printer_id?: string | null;
+  self_check_enabled?: boolean;
+  kot_buzzer?: boolean;
+  reprint_last_enabled?: boolean;
+  printer_warning?: string;
+  self_check?: SelfCheck | null;
+  setup?: PrinterSetup | null;
 };
 
 export type PrinterMap = {
@@ -712,8 +758,29 @@ export type PrinterMap = {
   printers: PrinterMapRow[];
 };
 
+/** Paper low fields of a card as typed (validated on Save). */
+export type PaperLowDraft = {
+  paper_low_enabled: boolean;
+  /** Roll length in metres as typed; "" = default by paper. */
+  roll_length_text: string;
+  /** Warn at (bills) as typed. */
+  warn_bills_text: string;
+};
+
+/** 1.2.7 switches of a card (§ Printer setup checklist + 1.2.7 extras). */
+export type PrinterFeaturesDraft = {
+  backup_route_enabled: boolean;
+  /** "host:port" of the WiFi / LAN route; "" = none picked. */
+  backup_route_key: string;
+  /** Another printer of the shop; "" = none. */
+  backup_printer_id: string;
+  self_check_enabled: boolean;
+  kot_buzzer: boolean;
+  reprint_last_enabled: boolean;
+};
+
 /** The editable part of a printer card. */
-export type PrinterTicks = Pick<
+export type PrinterTicks = PaperLowDraft & PrinterFeaturesDraft & Pick<
   PrinterMapRow,
   | "branch_id"
   | "bills"
@@ -749,6 +816,19 @@ export type PrinterMapPutRow = {
   /** Missing = unchanged; null = the app's own setting. Any app version (older apps keep their
    * config until updated, but bills printed from the browser use it). */
   paper_mm?: PaperMm | null;
+  /** § Paper low + printer check: missing = unchanged. */
+  paper_low_enabled?: boolean;
+  /** 5–300 m, null = default by paper. */
+  roll_length_m?: number | null;
+  /** 1–50. */
+  paper_low_bills?: number;
+  /* 1.2.7 switches: missing = unchanged. */
+  backup_route_enabled?: boolean;
+  backup_route?: BackupRoute | null;
+  backup_printer_id?: string | null;
+  self_check_enabled?: boolean;
+  kot_buzzer?: boolean;
+  reprint_last_enabled?: boolean;
 };
 
 export type PrinterMapPut = {
@@ -778,7 +858,23 @@ export function sectionTickKey(sectionId: string): PrinterTickKey {
 }
 
 /** A card's ticks as the server sent them (Cash drawer only with Bills). */
-export function printerTicks(row: PrinterTicks): PrinterTicks {
+export function printerTicks(
+  row: Omit<PrinterTicks, keyof PaperLowDraft | keyof PrinterFeaturesDraft> &
+    Partial<
+      Pick<
+        PrinterMapRow,
+        | "paper_low_enabled"
+        | "roll_length_m"
+        | "paper_low_bills"
+        | "backup_route_enabled"
+        | "backup_route"
+        | "backup_printer_id"
+        | "self_check_enabled"
+        | "kot_buzzer"
+        | "reprint_last_enabled"
+      >
+    >,
+): PrinterTicks {
   return {
     // The server may send null when it cannot place the printer in a branch.
     branch_id: row.branch_id || "",
@@ -792,6 +888,16 @@ export function printerTicks(row: PrinterTicks): PrinterTicks {
     supplier_tables: Array.isArray(row.supplier_tables) ? [...row.supplier_tables] : null,
     supplier_takeaway: row.supplier_takeaway !== false,
     paper_mm: cleanPaperMm(row.paper_mm),
+    paper_low_enabled: row.paper_low_enabled !== false,
+    roll_length_text: rollLengthText(row.roll_length_m),
+    warn_bills_text: String(row.paper_low_bills ?? PAPER_LOW_BILLS_DEFAULT),
+    // Contract defaults when an older server sends nothing.
+    backup_route_enabled: row.backup_route_enabled === true,
+    backup_route_key: routeKey(row.backup_route),
+    backup_printer_id: row.backup_printer_id || "",
+    self_check_enabled: row.self_check_enabled !== false,
+    kot_buzzer: row.kot_buzzer === true,
+    reprint_last_enabled: row.reprint_last_enabled !== false,
   };
 }
 
@@ -994,8 +1100,61 @@ function sameTicks(a: PrinterTicks, b: PrinterTicks): boolean {
     (!a.cash_drawer || a.drawer_pin === b.drawer_pin) &&
     a.section_ids.length === b.section_ids.length &&
     a.section_ids.every((id, i) => id === b.section_ids[i]) &&
-    (a.paper_mm ?? null) === (b.paper_mm ?? null)
+    (a.paper_mm ?? null) === (b.paper_mm ?? null) &&
+    a.paper_low_enabled === b.paper_low_enabled &&
+    sameTyped(parseRollLength(a.roll_length_text), a.roll_length_text, parseRollLength(b.roll_length_text), b.roll_length_text) &&
+    sameTyped(parseWarnBills(a.warn_bills_text), a.warn_bills_text, parseWarnBills(b.warn_bills_text), b.warn_bills_text) &&
+    a.backup_route_enabled === b.backup_route_enabled &&
+    a.backup_route_key === b.backup_route_key &&
+    a.backup_printer_id === b.backup_printer_id &&
+    a.self_check_enabled === b.self_check_enabled &&
+    a.kot_buzzer === b.kot_buzzer &&
+    a.reprint_last_enabled === b.reprint_last_enabled
   );
+}
+
+/** Change a card's 1.2.7 switches. */
+export function setPrinterFeatures(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  change: Partial<PrinterFeaturesDraft>,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  return { ...draft, [printerId]: { ...draftTicks(draft, row), ...change } };
+}
+
+
+/** Two typed numbers are the same when both parse to the same value (or read the same when invalid). */
+function sameTyped<T>(a: T | "invalid", aText: string, b: T | "invalid", bText: string): boolean {
+  if (a === "invalid" || b === "invalid") return aText.trim() === bText.trim();
+  return a === b;
+}
+
+/** The first printer whose Roll length / Warn at can't be saved, with what is wrong. */
+export function paperLowDraftError(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+): { row: PrinterMapRow; field: "roll" | "warn" } | null {
+  for (const row of rows) {
+    const t = draftTicks(draft, row);
+    if (parseRollLength(t.roll_length_text) === "invalid") return { row, field: "roll" };
+    if (parseWarnBills(t.warn_bills_text) === "invalid") return { row, field: "warn" };
+  }
+  return null;
+}
+
+/** Change a card's paper low switch / fields. */
+export function setPrinterPaperLow(
+  rows: readonly PrinterMapRow[],
+  draft: PrinterMapDraft,
+  printerId: string,
+  change: Partial<PaperLowDraft>,
+): PrinterMapDraft {
+  const row = rows.find((r) => r.id === printerId);
+  if (!row) return draft;
+  return { ...draft, [printerId]: { ...draftTicks(draft, row), ...change } };
 }
 
 /** Any card's ticks differ from what the server sent. */
@@ -1010,6 +1169,38 @@ export function printerMapDirty(
         cleanTicks(printerTicks(row), map.sections, map.tables),
       ),
   );
+}
+
+/** Paper low fields for the PUT row; a field that doesn't parse is left out (= unchanged). */
+function paperLowPut(t: PaperLowDraft): Pick<PrinterMapPutRow, "paper_low_enabled" | "roll_length_m" | "paper_low_bills"> {
+  const roll = parseRollLength(t.roll_length_text);
+  const warn = parseWarnBills(t.warn_bills_text);
+  return {
+    paper_low_enabled: t.paper_low_enabled,
+    ...(roll === "invalid" ? {} : { roll_length_m: roll }),
+    ...(warn === "invalid" ? {} : { paper_low_bills: warn }),
+  };
+}
+
+/** 1.2.7 switches for the PUT row (never self as backup printer). */
+function featuresPut(t: PrinterFeaturesDraft, selfId: string): Pick<
+  PrinterMapPutRow,
+  | "backup_route_enabled"
+  | "backup_route"
+  | "backup_printer_id"
+  | "self_check_enabled"
+  | "kot_buzzer"
+  | "reprint_last_enabled"
+> {
+  const route = routeFromKey(t.backup_route_key);
+  return {
+    backup_route_enabled: t.backup_route_enabled && !!route,
+    backup_route: route,
+    backup_printer_id: t.backup_printer_id && t.backup_printer_id !== selfId ? t.backup_printer_id : null,
+    self_check_enabled: t.self_check_enabled,
+    kot_buzzer: t.kot_buzzer,
+    reprint_last_enabled: t.reprint_last_enabled,
+  };
 }
 
 /**
@@ -1036,6 +1227,9 @@ export function printerMapPutBody(
       supplier: t.supplier,
       ...(t.supplier ? { supplier_tables: t.supplier_tables, supplier_takeaway: t.supplier_takeaway } : {}),
       paper_mm: t.paper_mm ?? null,
+      // Only to a server that sends the paper low fields (§ Paper low + printer check).
+      ...(row.paper_low_enabled === undefined ? {} : paperLowPut(t)),
+      ...(row.backup_route_enabled === undefined ? {} : featuresPut(t, row.id)),
     };
   });
   return {
@@ -1072,6 +1266,15 @@ export function mergePrinterMapStatus(prev: PrinterMap, next: PrinterMap): Print
         supplier_tables: was.supplier_tables,
         supplier_takeaway: was.supplier_takeaway,
         paper_mm: was.paper_mm,
+        paper_low_enabled: was.paper_low_enabled,
+        roll_length_m: was.roll_length_m,
+        paper_low_bills: was.paper_low_bills,
+        backup_route_enabled: was.backup_route_enabled,
+        backup_route: was.backup_route,
+        backup_printer_id: was.backup_printer_id,
+        self_check_enabled: was.self_check_enabled,
+        kot_buzzer: was.kot_buzzer,
+        reprint_last_enabled: was.reprint_last_enabled,
       };
     });
   return { ...next, printers: [...kept, ...next.printers.filter((p) => !known.has(p.id))] };

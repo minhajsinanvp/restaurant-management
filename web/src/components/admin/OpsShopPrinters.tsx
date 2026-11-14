@@ -1,16 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
+import { OpsBillLogo } from "@/components/admin/OpsBillLogo";
 import { OpsBillLook } from "@/components/admin/OpsBillLook";
 import { OpsBillPrinting } from "@/components/admin/OpsBillPrinting";
 import { OpsKotSections } from "@/components/admin/OpsKotSections";
+import {
+  PrinterLogPanel,
+  PrintLogViewer,
+  useLogText,
+  usePrintAgentLogs,
+  type LogViewTarget,
+} from "@/components/admin/OpsPrinterLogs";
+import { OpsPrinterTrouble } from "@/components/admin/OpsPrinterTrouble";
+import { PaperUseReport } from "@/components/admin/PaperUseReport";
+import { PrinterSetupChecklist } from "@/components/admin/PrinterSetupChecklist";
 import { PrinterTickBox } from "@/components/admin/PrinterTickBox";
 import { api, ApiError } from "@/lib/admin/api";
-import { opsApi, type OpsShop } from "@/lib/admin/opsShops";
+import { downloadPrintLog, printLogFileName, type OpsAgentLogRow } from "@/lib/admin/opsPrintLogs";
+import { opsApi, type OpsPrintAgentsSummary, type OpsShop } from "@/lib/admin/opsShops";
+import {
+  capabilityLines,
+  defaultRollLengthM,
+  paperLine,
+  parseRollLength,
+  parseWarnBills,
+  PAPER_LOW_BILLS_MAX,
+  PAPER_LOW_BILLS_MIN,
+  ROLL_LENGTH_MAX,
+  ROLL_LENGTH_MIN,
+} from "@/lib/printPaper";
 import { formatDateTime } from "@/lib/datetime";
 import {
   COPY_KINDS,
@@ -26,6 +49,8 @@ import {
   draftTicks,
   isTicked,
   mergePrinterMapStatus,
+  paperLowDraftError,
+  setPrinterFeatures,
   paperFromAppLabel,
   parsePrintTimeout,
   printerMapDirty,
@@ -39,6 +64,7 @@ import {
   setPrinterBranch,
   setPrinterDrawerPin,
   setPrinterPaper,
+  setPrinterPaperLow,
   setPrinterTick,
   setSupplierAllTables,
   setSupplierTable,
@@ -48,6 +74,8 @@ import {
   supplierChoices,
   supplierGaps,
   supplierPickEmpty,
+  type PaperLowDraft,
+  type PrinterFeaturesDraft,
   type PaperMm,
   type PrintAgent,
   type PrintCopies,
@@ -63,6 +91,7 @@ import {
   type PrinterTicks,
 } from "@/lib/printing";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
+import { backupRouteOptions, selfCheckText, setupTodoCount, shopSetupChip } from "@/lib/printSetup";
 import { usePolling } from "@/lib/ui/usePolling";
 
 const MAP_POLL_MS = 15_000;
@@ -122,6 +151,16 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const mapUrl = `/ops/tenants/${shop.id}/printer-map/`;
+  const logs = usePrintAgentLogs(shop.id, setAnnounce);
+  const fetchLogText = useLogText(shop.id);
+  const [viewLog, setViewLog] = useState<LogViewTarget | null>(null);
+  /** Printer trouble for the banner, refreshed with the 15 s poll (the shop row is loaded once). */
+  const [summary, setSummary] = useState<OpsPrintAgentsSummary | undefined>(shop.print_agents_summary);
+  const [newRollBusy, setNewRollBusy] = useState<string | null>(null);
+  const shopRef = useMemo(
+    () => ({ id: shop.id, slug: shop.slug, timezone: shop.timezone }),
+    [shop.id, shop.slug, shop.timezone],
+  );
 
   const timeoutValue = parsePrintTimeout(timeoutDraft);
   const timeoutChanged = !!map && timeoutDraft.trim() !== String(map.print_job_timeout_seconds);
@@ -155,8 +194,21 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setMoveNotes({});
   }, []);
 
+  const loadAgents = logs.loadAgents;
+  const shopId = shop.id;
+  const loadSummary = useCallback(async () => {
+    try {
+      const rows = await api<OpsShop[]>("/ops/tenants/", opsApi);
+      const row = rows.find((r) => r.id === shopId);
+      if (row) setSummary(row.print_agents_summary);
+    } catch {
+      // Keep the last banner; the map shows its own load error.
+    }
+  }, [shopId]);
   const load = useCallback(async () => {
     const gen = generation.current;
+    void loadAgents();
+    void loadSummary();
     try {
       const next = await api<PrinterMap>(mapUrl, opsApi);
       if (gen !== generation.current) return;
@@ -165,7 +217,7 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     } catch (err) {
       if (gen === generation.current) setLoadError(errorText(err, "Could not load the printers"));
     }
-  }, [mapUrl, applyMap]);
+  }, [mapUrl, applyMap, loadAgents, loadSummary]);
 
   usePolling(load, { intervalMs: MAP_POLL_MS });
 
@@ -234,6 +286,44 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     setSaveError(null);
   }
 
+  function changeFeatures(row: PrinterMapRow, change: Partial<PrinterFeaturesDraft>) {
+    if (!map) return;
+    setDraft(setPrinterFeatures(map.printers, draft, row.id, change));
+    setSavedNote(null);
+    setSaveError(null);
+  }
+
+  function changePaperLow(row: PrinterMapRow, change: Partial<PaperLowDraft>) {
+    if (!map) return;
+    setDraft(setPrinterPaperLow(map.printers, draft, row.id, change));
+    setSavedNote(null);
+    setSaveError(null);
+  }
+
+  async function newRoll(row: PrinterMapRow) {
+    const ok = await confirm({
+      title: "Fitted a new paper roll?",
+      body: `${printerDisplayName(row)} starts counting paper again from a full roll.`,
+      confirmLabel: "New roll fitted",
+    });
+    if (!ok) return;
+    setNewRollBusy(row.id);
+    setCardError(null);
+    try {
+      await api(`/ops/tenants/${shop.id}/print-agents/${row.id}/new-roll/`, { method: "POST", ...opsApi });
+      setAnnounce(`New roll noted for ${printerDisplayName(row)}.`);
+      await reloadKeepingTicks();
+    } catch (err) {
+      setCardError(
+        err instanceof ApiError && err.requestId
+          ? `${err.message} (Ref: ${err.requestId})`
+          : errorText(err, "Could not note the new roll"),
+      );
+    } finally {
+      setNewRollBusy(null);
+    }
+  }
+
   function undo() {
     if (!map) return;
     applyMap(map, true);
@@ -250,6 +340,15 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     const emptyPick = map.printers.find((r) => supplierPickEmpty(draftTicks(draft, r)));
     if (emptyPick) {
       setSaveError(`${printerDisplayName(emptyPick)}: pick at least one table or ${SUPPLIER_TAKEAWAY_LABEL}.`);
+      return;
+    }
+    const paperBad = paperLowDraftError(map.printers, draft);
+    if (paperBad) {
+      setSaveError(
+        paperBad.field === "roll"
+          ? `${printerDisplayName(paperBad.row)}: Roll length must be ${ROLL_LENGTH_MIN} to ${ROLL_LENGTH_MAX} m, or empty for the default.`
+          : `${printerDisplayName(paperBad.row)}: Warn at must be a whole number from ${PAPER_LOW_BILLS_MIN} to ${PAPER_LOW_BILLS_MAX}.`,
+      );
       return;
     }
     setSaving(true);
@@ -298,6 +397,20 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
     }
   }
 
+  async function downloadLog(row: PrinterMapRow, log: OpsAgentLogRow): Promise<string | null> {
+    try {
+      const data = await fetchLogText(row.id, log.id);
+      downloadPrintLog(printLogFileName(shop.slug, row.agent_id, data.created_at, shop.timezone), data.text);
+      return null;
+    } catch (err) {
+      if (err instanceof ApiError) {
+        return err.requestId ? `${err.message} (Ref: ${err.requestId})` : err.message;
+      }
+      return "Could not download the log";
+    }
+  }
+
+  const setupChip = shopSetupChip(rows.map((r) => (r.setup ? setupTodoCount(r.setup) : null)));
   const locked = saving || busy;
   const canSave =
     !!map && !saving && (rows.length > 0 ? dirty || !map.managed : receiptPaperChanged);
@@ -323,6 +436,13 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
             the print app see this but cannot change it. Live status refreshes every 15 s.
           </p>
         </div>
+        <OpsPrinterTrouble variant="banner" summary={summary} timeZone={shop.timezone} />
+        {setupChip ? (
+          <p className="ops-setup-chip printer-map-meta" data-all-set={setupChip.allSet}>
+            {setupChip.allSet ? "✓ " : ""}
+            {setupChip.text}
+          </p>
+        ) : null}
         {loadError ? (
           <div className="error" role="alert">
             {loadError}
@@ -402,6 +522,26 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
                         changeSupplier(setSupplierTakeaway(map.printers, draft, row.id, on))
                       }
                       onDelete={() => void remove(row)}
+                      timeZone={shop.timezone}
+                      newRollBusy={newRollBusy === row.id}
+                      onPaperLow={(change) => changePaperLow(row, change)}
+                      onFeatures={(change) => changeFeatures(row, change)}
+                      onNewRoll={() => void newRoll(row)}
+                      logPanel={
+                        <PrinterLogPanel
+                          shop={shopRef}
+                          agentPk={row.id}
+                          agentId={row.agent_id}
+                          info={logs.agents[row.id]}
+                          askState={logs.askState(row.id)}
+                          asking={logs.asking === row.id}
+                          askError={logs.askError[row.id] || ""}
+                          version={logs.logsVersion[row.id] || 0}
+                          onAsk={() => void logs.askLog(row.id, row.agent_id)}
+                          onView={(log) => setViewLog({ agentPk: row.id, agentId: row.agent_id, log })}
+                          onDownload={(log) => downloadLog(row, log)}
+                        />
+                      }
                     />
                   ))}
                 </ul>
@@ -558,10 +698,18 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
           {savedNote || announce}
         </p>
       </section>
+      <PrintLogViewer
+        shop={shopRef}
+        target={viewLog}
+        fetchText={fetchLogText}
+        onClose={() => setViewLog(null)}
+      />
       {map ? <OpsKotSections shopId={shop.id} map={map} onChanged={reloadKeepingTicks} /> : null}
       <OpsPrintCopies shopId={shop.id} agents={rows} />
       <OpsBillPrinting shopId={shop.id} />
       <OpsBillLook shopId={shop.id} />
+      <OpsBillLogo shopId={shop.id} />
+      {rows.length > 0 ? <PaperUseReport shopId={shop.id} /> : null}
     </>
   );
 }
@@ -582,6 +730,13 @@ type CardProps = {
   onSupplierTable: (tableId: string, on: boolean) => void;
   onSupplierTakeaway: (on: boolean) => void;
   onDelete: () => void;
+  /** Get log + Logs list (print-jobs.md § Print app log). */
+  logPanel?: ReactNode;
+  timeZone?: string;
+  newRollBusy?: boolean;
+  onPaperLow?: (change: Partial<PaperLowDraft>) => void;
+  onNewRoll?: () => void;
+  onFeatures?: (change: Partial<PrinterFeaturesDraft>) => void;
 };
 
 function PrinterCard({
@@ -600,6 +755,12 @@ function PrinterCard({
   onSupplierTable,
   onSupplierTakeaway,
   onDelete,
+  logPanel,
+  timeZone,
+  newRollBusy = false,
+  onPaperLow,
+  onNewRoll,
+  onFeatures,
 }: CardProps) {
   const id = `pm-${row.id}`;
   const sections = map.sections.filter((s) => s.branch_id === ticks.branch_id);
@@ -667,7 +828,13 @@ function PrinterCard({
           )}
         </span>
       </div>
+      <PrinterSetupChecklist id={id} setup={row.setup} />
       {connection ? <span className="muted printer-map-meta">{connection}</span> : null}
+      {row.is_online && (row.printer_warning || "").trim() ? (
+        <span className="admin-agent-printer-warn printer-map-meta">
+          <AdminIcon name="warning" /> {row.printer_warning}
+        </span>
+      ) : null}
       {row.is_online && !printerOk ? (
         <span className="admin-agent-printer-warn printer-map-meta">
           <AdminIcon name="warning" /> {agentPrinterStatusText(row)}
@@ -865,6 +1032,32 @@ function PrinterCard({
           {paperHint}
         </span>
       </div>
+      {onPaperLow && row.paper_low_enabled !== undefined ? (
+        <PaperBlock
+          id={id}
+          name={name}
+          row={row}
+          ticks={ticks}
+          disabled={disabled}
+          timeZone={timeZone}
+          newRollBusy={newRollBusy}
+          onChange={onPaperLow}
+          onNewRoll={onNewRoll}
+        />
+      ) : null}
+      {row.capabilities !== undefined ? <PrinterCheckBlock id={id} row={row} timeZone={timeZone} /> : null}
+      {onFeatures && row.backup_route_enabled !== undefined ? (
+        <FeaturesBlock
+          id={id}
+          name={name}
+          row={row}
+          ticks={ticks}
+          others={map.printers.filter((p) => p.id !== row.id)}
+          disabled={disabled}
+          timeZone={timeZone}
+          onChange={onFeatures}
+        />
+      ) : null}
       {printsNothing ? (
         <p className="muted printer-map-meta">
           {row.mode === "nothing"
@@ -872,7 +1065,267 @@ function PrinterCard({
             : "Nothing ticked: after you save, this printer prints nothing."}
         </p>
       ) : null}
+      {logPanel}
     </li>
+  );
+}
+
+/** Printer card → Paper: paper low switch, roll length, warn at, live line, New roll fitted. */
+function PaperBlock({
+  id,
+  name,
+  row,
+  ticks,
+  disabled,
+  timeZone,
+  newRollBusy,
+  onChange,
+  onNewRoll,
+}: {
+  id: string;
+  name: string;
+  row: PrinterMapRow;
+  ticks: PrinterTicks;
+  disabled: boolean;
+  timeZone?: string;
+  newRollBusy: boolean;
+  onChange: (change: Partial<PaperLowDraft>) => void;
+  onNewRoll?: () => void;
+}) {
+  const paperMm = ticks.paper_mm ?? row.reported_paper_mm ?? row.capabilities?.paper_mm ?? null;
+  const rollBad = parseRollLength(ticks.roll_length_text) === "invalid";
+  const warnBad = parseWarnBills(ticks.warn_bills_text) === "invalid";
+  const live = paperLine(row.paper, timeZone);
+  const on = ticks.paper_low_enabled;
+  return (
+    <fieldset className="printer-paper">
+      <legend className="printer-map-chip-legend">
+        Paper<span className="printer-map-sr"> on {name}</span>
+      </legend>
+      <PrinterTickBox
+        id={`${id}-paper-low`}
+        title="Paper low warning"
+        hint="Warns on the POS and the print app before the roll runs out."
+        checked={on}
+        disabled={disabled}
+        onChange={(checked) => onChange({ paper_low_enabled: checked })}
+      />
+      <div className="printer-paper-fields">
+        <div className="field printer-paper-field">
+          <label htmlFor={`${id}-roll`}>Roll length (m)</label>
+          <input
+            id={`${id}-roll`}
+            type="text"
+            inputMode="decimal"
+            placeholder={String(defaultRollLengthM(paperMm))}
+            value={ticks.roll_length_text}
+            disabled={disabled || !on}
+            aria-invalid={rollBad}
+            aria-describedby={`${id}-roll-hint`}
+            onChange={(e) => onChange({ roll_length_text: e.target.value })}
+          />
+          <span id={`${id}-roll-hint`} className="muted printer-map-tick-hint">
+            {rollBad
+              ? `${ROLL_LENGTH_MIN} to ${ROLL_LENGTH_MAX} m, or empty.`
+              : `Empty = ${defaultRollLengthM(paperMm)} m for ${paperMm === 58 ? 58 : 80} mm paper.`}
+          </span>
+        </div>
+        <div className="field printer-paper-field">
+          <label htmlFor={`${id}-warn`}>Warn at (bills)</label>
+          <input
+            id={`${id}-warn`}
+            type="text"
+            inputMode="numeric"
+            placeholder="5"
+            value={ticks.warn_bills_text}
+            disabled={disabled || !on}
+            aria-invalid={warnBad}
+            aria-describedby={`${id}-warn-hint`}
+            onChange={(e) => onChange({ warn_bills_text: e.target.value })}
+          />
+          <span id={`${id}-warn-hint`} className="muted printer-map-tick-hint">
+            {warnBad
+              ? `A whole number from ${PAPER_LOW_BILLS_MIN} to ${PAPER_LOW_BILLS_MAX}.`
+              : "Warn when this many bills or fewer are left."}
+          </span>
+        </div>
+      </div>
+      <div className="printer-paper-live">
+        <span
+          className={
+            live?.tone === "out"
+              ? "ops-printer-trouble printer-map-meta"
+              : live?.tone === "warn"
+                ? "admin-agent-printer-warn printer-map-meta"
+                : "muted printer-map-meta"
+          }
+        >
+          {live && live.tone !== "ok" ? <AdminIcon name="warning" /> : null}{" "}
+          {live ? live.text : row.paper_low_enabled === false ? "Paper low warning is off." : "No paper count yet."}
+        </span>
+        {onNewRoll ? (
+          <AdminAction
+            type="button"
+            className="btn btn-ghost"
+            icon="refresh"
+            showLabel
+            label={newRollBusy ? "Saving…" : "New roll fitted"}
+            disabled={newRollBusy}
+            onClick={onNewRoll}
+          />
+        ) : null}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Printer card → Features (1.2.7): WiFi backup, backup printer, morning check, KOT buzzer, tray reprint. */
+function FeaturesBlock({
+  id,
+  name,
+  row,
+  ticks,
+  others,
+  disabled,
+  timeZone,
+  onChange,
+}: {
+  id: string;
+  name: string;
+  row: PrinterMapRow;
+  ticks: PrinterTicks;
+  others: PrinterMapRow[];
+  disabled: boolean;
+  timeZone?: string;
+  onChange: (change: Partial<PrinterFeaturesDraft>) => void;
+}) {
+  const routes = backupRouteOptions(row.capabilities?.connections, row.backup_route);
+  const noRoute = routes.length === 0;
+  const printsKot = ticks.kot || ticks.section_ids.length > 0 || ticks.supplier;
+  const check = selfCheckText(row.self_check, timeZone);
+  const backupGone = !!ticks.backup_printer_id && !others.some((p) => p.id === ticks.backup_printer_id);
+  return (
+    <fieldset className="printer-paper printer-features">
+      <legend className="printer-map-chip-legend">
+        Features<span className="printer-map-sr"> of {name}</span>
+      </legend>
+      <PrinterTickBox
+        id={`${id}-wifi-backup`}
+        title="WiFi backup"
+        hint={
+          noRoute
+            ? "No WiFi/LAN route found — run Check printer."
+            : "If USB fails before printing starts, the same slip goes over WiFi."
+        }
+        checked={ticks.backup_route_enabled && !noRoute}
+        disabled={disabled || noRoute}
+        onChange={(on) =>
+          onChange({
+            backup_route_enabled: on,
+            ...(on && !ticks.backup_route_key && routes[0] ? { backup_route_key: routes[0].key } : {}),
+          })
+        }
+      />
+      {ticks.backup_route_enabled && !noRoute ? (
+        <div className="printer-map-subfield">
+          <label htmlFor={`${id}-wifi-route`}>Route</label>
+          <select
+            id={`${id}-wifi-route`}
+            value={ticks.backup_route_key}
+            disabled={disabled}
+            onChange={(e) => onChange({ backup_route_key: e.target.value })}
+          >
+            {!ticks.backup_route_key ? <option value="">Pick a route</option> : null}
+            {routes.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      <div className="printer-map-subfield printer-features-backup">
+        <label htmlFor={`${id}-backup-printer`}>Backup printer</label>
+        <select
+          id={`${id}-backup-printer`}
+          value={ticks.backup_printer_id}
+          disabled={disabled || (others.length === 0 && !ticks.backup_printer_id)}
+          aria-describedby={`${id}-backup-printer-hint`}
+          onChange={(e) => onChange({ backup_printer_id: e.target.value })}
+        >
+          <option value="">None</option>
+          {others.map((p) => (
+            <option key={p.id} value={p.id}>
+              {printerDisplayName(p)}
+            </option>
+          ))}
+          {backupGone ? <option value={ticks.backup_printer_id}>Deleted printer</option> : null}
+        </select>
+        <span id={`${id}-backup-printer-hint`} className="muted printer-map-tick-hint">
+          {others.length === 0
+            ? "Only one printer in this shop."
+            : "When a bill fails here, one copy prints there (if its app is running)."}
+        </span>
+      </div>
+      <PrinterTickBox
+        id={`${id}-self-check`}
+        title="Morning self-check"
+        hint="Checks paper, cover and routes after 5 am each day. Uses no paper."
+        checked={ticks.self_check_enabled}
+        disabled={disabled}
+        onChange={(on) => onChange({ self_check_enabled: on })}
+      />
+      {check ? (
+        <span
+          className={
+            check.tone === "warn" ? "admin-agent-printer-warn printer-map-meta" : "muted printer-map-meta"
+          }
+        >
+          {check.tone === "warn" ? <AdminIcon name="warning" /> : null} Last check: {check.text}
+        </span>
+      ) : null}
+      {printsKot ? (
+        <PrinterTickBox
+          id={`${id}-buzzer`}
+          title="KOT buzzer"
+          hint="Beeps 3 times after each KOT, if the printer has a buzzer."
+          checked={ticks.kot_buzzer}
+          disabled={disabled}
+          onChange={(on) => onChange({ kot_buzzer: on })}
+        />
+      ) : null}
+      <PrinterTickBox
+        id={`${id}-reprint-last`}
+        title="Reprint last bill from tray"
+        hint="Print app menu: Reprint last bill (marked REPRINT, shown in Activity)."
+        checked={ticks.reprint_last_enabled}
+        disabled={disabled}
+        onChange={(on) => onChange({ reprint_last_enabled: on })}
+      />
+    </fieldset>
+  );
+}
+
+/** Printer card → Printer check: what "Check printer" in the print app found, in plain words. */
+function PrinterCheckBlock({ id, row, timeZone }: { id: string; row: PrinterMapRow; timeZone?: string }) {
+  const caps = row.capabilities;
+  return (
+    <div className="printer-check" role="group" aria-labelledby={`${id}-check`}>
+      <p id={`${id}-check`} className="printer-map-chip-legend printer-check-title">
+        Printer check
+        {caps?.checked_at ? (
+          <span className="muted">
+            {" "}
+            · {formatDateTime(caps.checked_at, "", timeZone ? { timeZone } : undefined)}
+          </span>
+        ) : null}
+      </p>
+      <ul className="printer-check-list">
+        {capabilityLines(caps).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

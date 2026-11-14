@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from meelmate_print.config import enabled_printers, has_printers_list, printer_signature
+from meelmate_print.logship import LOG_FILE_ENV, marker_path, read_marker, rotate_log, write_marker
 
 APP_NAME = "MeelMate Print"
 DEFAULT_API_BASE = "https://api.meelmate.in/api/v1"  # :8000 (old example) is closed
@@ -21,6 +22,8 @@ DEFAULT_API_BASE = "https://api.meelmate.in/api/v1"  # :8000 (old example) is cl
 BACKOFF_SECONDS = (2, 5, 10, 30)
 HEALTHY_RUN_SECONDS = 60  # a child that ran this long resets the backoff
 STALE_STATUS_SECONDS = 90  # status.json not rewritten for this long = hung agent
+KILL_WAIT_SECONDS = 2.0  # after kill(): wait this long, then give up on the process (1.2.6)
+CRASH_MARKER_EVERY = 600  # at most one "crash" log upload per printer per 10 min (1.2.6)
 
 
 # --- agent supervisor ------------------------------------------------------------------
@@ -41,7 +44,13 @@ def last_log_line(path: Path, max_bytes: int = 4096) -> str:
 
 class AgentSupervisor:
     """Runs ``--run`` as a child, restarts it with backoff when it exits, kills it when
-    status.json goes stale (hung Bluetooth call)."""
+    status.json goes stale (hung Bluetooth / USB call).
+
+    1.2.6 (print-agent.md § Freeze-proof USB + log upload): never gets stuck itself. A child
+    that does not die within ``KILL_WAIT_SECONDS`` of ``kill()`` (stuck in a kernel USB write)
+    is set aside in ``zombies`` (reaped later) and a new child starts anyway; ``stop()`` and
+    ``poll()`` never raise. After a freeze kill / a crash it writes ``restarted-<id>.json``
+    next to the log so the next child uploads the log. The child log rotates at each start."""
 
     def __init__(
         self,
@@ -53,20 +62,27 @@ class AgentSupervisor:
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
         cwd: str | None = None,
+        marker_file: Path | None = None,
+        log: Callable[[str], None] | None = None,
     ):
         self.command = command
         self.log_file = log_file
         self.status_file = status_file
+        self.marker_file = marker_file or marker_path(log_file)
         self.popen = popen
         self.clock = clock
         self.wall = wall
         self.cwd = cwd
+        self.log = log or (lambda msg: print(msg, flush=True))
         self.proc = None
         self.started_at = 0.0
         self.failures = 0
         self.restart_at: float | None = None
         self.enabled = False
         self.last_error = ""
+        # Killed children that had not exited yet (kept so they can be reaped).
+        self.zombies: list = []
+        self._last_crash_marker: float | None = None
 
     @property
     def running(self) -> bool:
@@ -83,28 +99,68 @@ class AgentSupervisor:
         if self.running:
             return
         self.log_file.parent.mkdir(parents=True, exist_ok=True)
+        rotate_log(self.log_file)  # 1.2.6: per-printer logs rotate too (5 MB, one .1 kept)
         log = open(self.log_file, "ab", buffering=0)
         try:
             self.proc = self.popen(
                 self.command(), stdout=log, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, cwd=self.cwd, env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
+                stdin=subprocess.DEVNULL, cwd=self.cwd,
+                env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
+                     LOG_FILE_ENV: str(self.log_file)},
             )
         finally:
             log.close()
         self.started_at = self.clock()
 
+    def _reap(self) -> None:
+        alive = []
+        for proc in self.zombies:
+            try:
+                if proc.poll() is None:
+                    alive.append(proc)
+                    continue
+            except Exception:
+                continue
+            self.log(f"agent pid {getattr(proc, 'pid', '?')} finally exited")
+        self.zombies = alive
+
+    def _wait(self, proc, timeout: float) -> bool:
+        try:
+            proc.wait(timeout=timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+        except Exception:
+            return proc.poll() is not None
+
+    def _kill(self, proc, why: str) -> None:
+        """kill() + a short wait. A process that still won't go (stuck in a kernel USB call)
+        is set aside, never waited on again here."""
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        if self._wait(proc, KILL_WAIT_SECONDS):
+            return
+        self.zombies.append(proc)
+        self.log(
+            f"agent pid {getattr(proc, 'pid', '?')} did not exit {KILL_WAIT_SECONDS:g} s after kill "
+            f"({why}); starting a new one anyway"
+        )
+
     def stop(self, timeout: float = 5.0) -> None:
+        """Never raises (1.2.6)."""
         self.enabled = False
         self.restart_at = None
         proc, self.proc = self.proc, None
-        if proc is None or proc.poll() is not None:
-            return
-        proc.terminate()
         try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=2)
+            if proc is None or proc.poll() is not None:
+                return
+            proc.terminate()
+            if not self._wait(proc, timeout):
+                self._kill(proc, "stop")
+        except Exception as exc:
+            self.log(f"stopping agent: {exc}")
 
     def restart(self) -> None:
         self.stop()
@@ -118,8 +174,21 @@ class AgentSupervisor:
         except OSError:
             return None
 
+    def _mark(self, reason: str, detail: str) -> None:
+        if reason == "crash":
+            if read_marker(self.marker_file) is not None:
+                return  # one already waits for the next child
+            now = self.clock()
+            if self._last_crash_marker is not None and now - self._last_crash_marker < CRASH_MARKER_EVERY:
+                return
+            self._last_crash_marker = now
+        if write_marker(self.marker_file, reason, detail=detail, wall=self.wall()):
+            self.log(f"{reason}: {self.marker_file.name} written ({detail})")
+
     def poll(self) -> None:
         """Call about once a second from the UI timer."""
+        if self.zombies:
+            self._reap()
         if not self.enabled:
             return
         now = self.clock()
@@ -131,11 +200,17 @@ class AgentSupervisor:
                     age is None or age > STALE_STATUS_SECONDS
                 ):
                     self.last_error = "Print agent stopped answering; restarted it."
-                    self.proc.kill()
-                    self.proc.wait(timeout=2)
+                    proc = self.proc
+                    self.log(f"agent pid {getattr(proc, 'pid', '?')} stopped answering "
+                             f"(status {'missing' if age is None else f'{age:.0f} s old'}); killing it")
+                    self._kill(proc, "frozen")
+                    self._mark("restarted_after_freeze",
+                               f"no status for {'?' if age is None else f'{age:.0f}'} s, ran {now - self.started_at:.0f} s")
                     self._schedule(now, ran=now - self.started_at)
                 return
             self.last_error = last_log_line(self.log_file) or f"exit code {code}"
+            if code != 0:
+                self._mark("crash", f"exit code {code} after {now - self.started_at:.0f} s")
             self._schedule(now, ran=now - self.started_at)
             return
         if self.restart_at is not None and now >= self.restart_at:
@@ -181,11 +256,16 @@ class Fleet:
     def log_file(self, printer_id: str) -> Path:
         return self.log_dir / f"printer-{printer_id}.log"
 
+    def marker_file(self, printer_id: str) -> Path:
+        """1.2.6: written after a freeze kill / crash; the next child uploads the log."""
+        return self.log_dir / f"restarted-{printer_id}.json"
+
     def _supervisor(self, printer_id: str) -> AgentSupervisor:
         return AgentSupervisor(
             lambda: self.command_for(printer_id),
             log_file=self.log_file(printer_id),
             status_file=self.status_file(printer_id),
+            marker_file=self.marker_file(printer_id),
             popen=self.popen,
             clock=self.clock,
             wall=self.wall,
@@ -351,3 +431,27 @@ def check_connection(
     return shop if isinstance(shop, dict) else {"name": "", "slug": ""}
 
 
+
+
+def new_roll(api_base: str, token: str, agent_id: str, *, post: Callable | None = None) -> dict:
+    """1.2.6 "New roll fitted" (tray / Printers window): ``POST print-jobs/agent/new-roll/``
+    with the agent token; the server resets this printer's paper counter. Returns the row."""
+    if post is None:
+        import requests
+
+        post = requests.post
+    url = f"{api_base.strip().rstrip('/')}/print-jobs/agent/new-roll/"
+    headers = {"Authorization": f"PrintAgent {token.strip()}", "Accept": "application/json"}
+    try:
+        res = post(url, json={"agent_id": agent_id}, headers=headers, timeout=(5, 10))
+    except Exception as exc:
+        raise ConnectError(f"Can't reach MeelMate: {exc}") from exc
+    try:
+        payload = res.json()
+    except Exception as exc:
+        raise ConnectError(f"The server answered HTTP {res.status_code}.") from exc
+    if res.status_code >= 400 or not payload.get("ok", False):
+        msg = ((payload.get("error") or {}).get("message")) or f"HTTP {res.status_code}"
+        raise ConnectError(f"MeelMate said: {msg}")
+    data = payload.get("data")
+    return data if isinstance(data, dict) else {}

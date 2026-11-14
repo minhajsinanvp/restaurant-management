@@ -172,6 +172,11 @@ def enqueue_print_job(
         )
         if existing:
             return existing
+    if kind == PrintJob.Kind.BILL:
+        # § 7. Shop logo on bill: {url, width_px} | null (null when off or no logo).
+        from apps.printjobs.printer_health import bill_logo_payload
+
+        payload = {**payload, "logo": bill_logo_payload(tenant)}
     return PrintJob.objects.create(
         tenant=tenant,
         kind=kind,
@@ -1061,9 +1066,35 @@ def ack_print_job(
     status: str,
     error_message: str = "",
     device_label: str = "",
+    paper_used_mm: int | None = None,
+    route: str | None = None,
 ) -> PrintJob:
+    """``paper_used_mm`` (agent 1.2.6) feeds the printer's roll counter on the first
+    ``printed`` ack; ``route: backup`` (1.2.7) adds " (WiFi backup)" to ``device_label``; a
+    first ``failed`` ack of a bill / credit note may queue a backup printer copy."""
+    from apps.printjobs.printer_health import (
+        feed_paper_counter,
+        queue_backup_copy,
+        with_route_suffix,
+    )
+
     if job.tenant_id != tenant.id:
         raise ValueError("Tenant mismatch")
+    # The backup copy is queued in the same transaction that marks the job failed, so the POS
+    # never reads "failed" without its ``backup_job`` when a copy is due.
+    with transaction.atomic():
+        return _ack_print_job(
+            tenant=tenant, job=job, status=status, error_message=error_message,
+            device_label=device_label, paper_used_mm=paper_used_mm, route=route,
+            feed_paper_counter=feed_paper_counter, queue_backup_copy=queue_backup_copy,
+            with_route_suffix=with_route_suffix,
+        )
+
+
+def _ack_print_job(
+    *, tenant, job, status, error_message, device_label, paper_used_mm, route,
+    feed_paper_counter, queue_backup_copy, with_route_suffix,
+) -> PrintJob:
     if status not in (
         PrintJob.Status.PRINTED,
         PrintJob.Status.FAILED,
@@ -1078,11 +1109,16 @@ def ack_print_job(
         # so the print app does not keep resending it.
         return job
     newly_printed = status == PrintJob.Status.PRINTED and job.status != PrintJob.Status.PRINTED
+    newly_failed = status == PrintJob.Status.FAILED and job.status != PrintJob.Status.FAILED
     job.status = status
     if error_message:
         job.error_message = error_message[:512]
     if device_label:
         job.device_label = device_label[:128]
+    if status == PrintJob.Status.PRINTED and route == "backup":
+        job.device_label = with_route_suffix(job.device_label, route)
+    if newly_printed and paper_used_mm:
+        job.paper_used_mm = int(paper_used_mm)
     if status == PrintJob.Status.PRINTED:
         job.printed_at = timezone.now()
     if status == PrintJob.Status.PRINTING and job.claimed_at is None:
@@ -1096,11 +1132,16 @@ def ack_print_job(
             "device_label",
             "printed_at",
             "claimed_at",
+            "paper_used_mm",
             "updated_at",
         ]
     )
     if newly_printed:
         mark_pre_bill_from_job(tenant=tenant, job=job)
+        if job.paper_used_mm:
+            feed_paper_counter(tenant=tenant, job=job, paper_used_mm=job.paper_used_mm)
+    if newly_failed:
+        queue_backup_copy(tenant=tenant, job=job)
     return job
 
 
@@ -1237,6 +1278,13 @@ def upsert_agent_heartbeat(
         defaults["declared_stations"] = _clean_codes(stations)
     if branch_code is not None:
         defaults["branch_code"] = slugify(branch_code)[:64]
+    # § Paper low: the sensor before this heartbeat (out → ok/near_end = auto new roll).
+    before_meta = (
+        PrintAgent.objects.filter(tenant=tenant, agent_id=agent_id)
+        .values_list("meta", flat=True)
+        .first()
+    )
+    before_sensor = before_meta.get("paper_sensor") if isinstance(before_meta, dict) else None
     agent, created = PrintAgent.objects.update_or_create(
         tenant=tenant,
         agent_id=agent_id,
@@ -1246,6 +1294,9 @@ def upsert_agent_heartbeat(
     )
     if created:
         printers_module_on_for_new_agent(tenant=tenant, agent_id=agent_id)
+    from apps.printjobs.printer_health import sensor_changed
+
+    sensor_changed(tenant=tenant, agent=agent, before=before_sensor)
     # Expire backlog while agent is alive so offline gaps don't dump later.
     expire_stale_print_jobs(tenant=tenant)
     return agent
@@ -1328,8 +1379,21 @@ def expire_stale_print_jobs(*, tenant: Tenant) -> int:
         Q(status=PrintJob.Status.PENDING, queued_at__lt=cutoff)
         | Q(status=PrintJob.Status.PRINTING, claimed_at__isnull=True, queued_at__lt=cutoff)
     )
+    with transaction.atomic():
+        # Failed + backup copy in one transaction (§ 4. Backup printer).
+        return _expire_stale(tenant=tenant, base=base, stale=stale, now=now, seconds=seconds, grace=grace)
+
+
+def _expire_stale(*, tenant, base, stale, now, seconds, grace) -> int:
     waiting = 0
+    backup_ids: list = []
     if stale.exists():
+        # § 4. Backup printer: bills / credit notes no app took get one copy on the backup.
+        backup_ids = list(
+            stale.filter(
+                kind__in=(PrintJob.Kind.BILL, PrintJob.Kind.CREDIT_NOTE), backup_of__isnull=True
+            ).values_list("id", flat=True)
+        )
         reason = timeout_reason(tenant, now=now)
         message = f"Timed out after {seconds}s waiting for printer"
         waiting = stale.update(
@@ -1345,6 +1409,11 @@ def expire_stale_print_jobs(*, tenant: Tenant) -> int:
         error_message=f"No reply from print agent {grace}s after it took the job"[:512],
         updated_at=now,
     )
+    if backup_ids:
+        from apps.printjobs.printer_health import queue_backup_copy
+
+        for job in base.filter(pk__in=backup_ids, status=PrintJob.Status.FAILED):
+            queue_backup_copy(tenant=tenant, job=job)
     return waiting + stuck
 
 
@@ -1465,15 +1534,17 @@ def _served_station_ids(tenant: Tenant, *, exclude_pk=None) -> set:
 def agent_routing_q(tenant: Tenant, agent: PrintAgent | None) -> Q:
     """Which jobs this agent may take (print-jobs.md § Routing (poll)). A ``prints_nothing``
     agent takes none."""
+    # A job with ``for_agent`` (backup printer copy, § 4) goes to that one app only.
+    own = Q(for_agent=agent.agent_id) if agent is not None else Q(pk__in=[])
     if agent is not None and agent.prints_nothing:
-        return Q(pk__in=[])
+        return own
     mine = {s.id for s in effective_stations(agent)} if agent is not None else set()
     if mine:
-        return Q(station_id__in=mine)
+        return (Q(station_id__in=mine) & Q(for_agent="")) | own
     served = _served_station_ids(tenant, exclude_pk=agent.pk if agent is not None else None)
     if not served:
-        return Q()
-    return Q(station__isnull=True) | ~Q(station_id__in=served)
+        return Q(for_agent="") | own
+    return ((Q(station__isnull=True) | ~Q(station_id__in=served)) & Q(for_agent="")) | own
 
 
 @transaction.atomic

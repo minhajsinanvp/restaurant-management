@@ -7,6 +7,7 @@ shop PC).
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,10 +36,18 @@ from meelmate_print.win_spooler_transport import (  # noqa: E402
     printer_state,
 )
 from meelmate_print.win_usbprint_transport import (  # noqa: E402
+    ERROR_IO_PENDING,
+    IOCTL_USBPRINT_GET_LPT_STATUS,
+    WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
     UsbPrintError,
+    UsbPrintTimeout,
     UsbPrintTransport,
+    _Win32,
     list_devices as usb_devices,
+    lpt_warning,
     parse_1284_id,
+    parse_lpt_status,
     path_ids,
 )
 
@@ -163,10 +172,12 @@ PATH = r"\\?\usb#vid_0456&pid_0808#5&1a2b3c&0&1#{28d78fad-5a12-11d1-ae5b-0000f80
 
 
 class FakeUsb:
-    def __init__(self, paths=(PATH,), device_id=b"\x00\x2aMFG:Xprinter;CMD:ESC/POS;MDL:XP-80C;"):
+    def __init__(self, paths=(PATH,), device_id=b"\x00\x2aMFG:Xprinter;CMD:ESC/POS;MDL:XP-80C;", lpt=None):
         self.paths = list(paths)
         self.id = device_id
+        self.lpt = lpt
         self.written: list[bytes] = []
+        self.timeouts: list[float] = []
         self.opened = self.closed = 0
 
     def device_paths(self):
@@ -176,15 +187,183 @@ class FakeUsb:
         self.opened += 1
         return "h"
 
-    def write(self, handle, data):
+    def write(self, handle, data, timeout=None):
         self.written.append(data)
+        self.timeouts.append(timeout)
         return len(data)
 
     def device_id(self, handle):
         return self.id
 
+    def lpt_status(self, handle, timeout=None):
+        if isinstance(self.lpt, Exception):
+            raise self.lpt
+        return self.lpt
+
     def close(self, handle):
         self.closed += 1
+
+
+class FakeKernel32:
+    """kernel32 for ``_Win32`` (1.2.6 overlapped I/O). ``hang=True``: WriteFile goes pending and
+    never completes until CancelIoEx; WaitForSingleObject really sleeps its timeout."""
+
+    def __init__(self, *, hang=False, status=None):
+        self.hang = hang
+        self.status = status  # LPT status byte, None = IOCTL fails
+        self.calls: list[str] = []
+        self.waits: list[int] = []
+        self.cancelled = False
+        self.last_error = 0
+        self.pending_bytes = 0
+        self.events = 0
+        self.closed: list = []
+
+    def CreateFileW(self, path, access, share, sa, disposition, flags, template):
+        self.calls.append("CreateFileW")
+        self.open_flags = flags
+        return 77
+
+    def CreateEventW(self, sa, manual, initial, name):
+        self.events += 1
+        return 1000 + self.events
+
+    def WriteFile(self, handle, buf, size, written, ov):
+        self.calls.append("WriteFile")
+        if self.hang:
+            self.last_error = ERROR_IO_PENDING
+            return 0
+        self.pending_bytes = size
+        return 1
+
+    def DeviceIoControl(self, handle, code, inbuf, insize, outbuf, outsize, got, ov):
+        self.calls.append(f"DeviceIoControl:{code:#x}")
+        if self.hang:
+            self.last_error = ERROR_IO_PENDING
+            return 0
+        if self.status is None or code != IOCTL_USBPRINT_GET_LPT_STATUS:
+            self.last_error = 1  # ERROR_INVALID_FUNCTION
+            return 0
+        outbuf[0] = bytes([self.status])
+        self.pending_bytes = 1
+        return 1
+
+    def WaitForSingleObject(self, event, ms):
+        self.waits.append(ms)
+        if self.hang and not self.cancelled:
+            time.sleep(ms / 1000)
+            return WAIT_TIMEOUT
+        return WAIT_OBJECT_0
+
+    def CancelIoEx(self, handle, ov):
+        self.calls.append("CancelIoEx")
+        self.cancelled = True
+        return 1
+
+    def GetOverlappedResult(self, handle, ov, done, wait):
+        if self.cancelled:
+            self.last_error = 995  # ERROR_OPERATION_ABORTED
+            return 0
+        done._obj.value = self.pending_bytes
+        return 1
+
+    def CloseHandle(self, handle):
+        self.closed.append(handle)
+        return 1
+
+
+def fake_win(kernel):
+    return _Win32(kernel32=kernel, setupapi=object(), get_last_error=lambda: kernel.last_error)
+
+
+class UsbTimeLimitTests(unittest.TestCase):
+    """1.2.6: a printer that stops taking data can't freeze the agent (mazak, 9 Nov)."""
+
+    def transport(self, kernel, timeout=0.05):
+        win = fake_win(kernel)
+        win.device_paths = lambda: [PATH]
+        return UsbPrintTransport(0x0456, 0x0808, win=win, write_timeout=timeout)
+
+    def test_stuck_write_is_cancelled_within_the_time_limit(self):
+        kernel = FakeKernel32(hang=True)
+        t = self.transport(kernel)
+        began = time.monotonic()
+        with self.assertRaises(UsbPrintTimeout) as caught:
+            t.write(b"x" * 10)
+        self.assertLess(time.monotonic() - began, 1.0)
+        self.assertIn("CancelIoEx", kernel.calls)
+        self.assertEqual(kernel.calls.count("WriteFile"), 1)  # never resent
+        self.assertEqual(kernel.waits[0], 50)
+        self.assertIn(77, kernel.closed)  # the printer handle is closed
+        self.assertTrue(str(caught.exception).startswith("Printer not responding for 0.05 s."))
+        self.assertIsInstance(caught.exception, UsbPrintError)  # agent: job failed, printer offline
+
+    def test_default_message(self):
+        self.assertEqual(
+            UsbPrintTimeout.__mro__[1], UsbPrintError,
+        )
+        from meelmate_print.win_usbprint_transport import timeout_message
+
+        self.assertEqual(timeout_message(10.0),
+                         "Printer not responding for 10 s. Check paper and cover, then reprint.")
+
+    def test_good_write_and_overlapped_open(self):
+        kernel = FakeKernel32()
+        t = self.transport(kernel)
+        self.assertEqual(t.write(b"0123456789"), 10)
+        self.assertNotIn("CancelIoEx", kernel.calls)
+        self.assertTrue(kernel.open_flags & 0x40000000)  # FILE_FLAG_OVERLAPPED
+
+    def test_probe_reads_lpt_status_as_a_warning_only(self):
+        t = self.transport(FakeKernel32(status=0x10 | 0x08 | 0x20))  # selected, no error, paper empty
+        self.assertEqual(t.probe(), (True, "USB 0456:0808"))  # still online
+        self.assertEqual(t.warning, "Paper out?")
+        t = self.transport(FakeKernel32(status=0x18))
+        self.assertEqual(t.probe()[0], True)
+        self.assertEqual(t.warning, "")
+        t = self.transport(FakeKernel32(status=None))  # IOCTL not supported: silent
+        self.assertEqual(t.probe(), (True, "USB 0456:0808"))
+        self.assertEqual(t.warning, "")
+        kernel = FakeKernel32(hang=True)
+        t = self.transport(kernel, timeout=0.02)  # status call hangs: cancelled, silent
+        self.assertTrue(t.probe()[0])
+        self.assertEqual(t.warning, "")
+        self.assertIn("CancelIoEx", kernel.calls)
+
+    def test_lpt_status_bits(self):
+        self.assertEqual(parse_lpt_status(0x38), {"paper_empty": True, "selected": True, "error": False})
+        self.assertEqual(parse_lpt_status(0x10), {"paper_empty": False, "selected": True, "error": True})
+        self.assertEqual(lpt_warning(0x38), "Paper out?")
+        self.assertEqual(lpt_warning(0x18), "")
+        self.assertEqual(lpt_warning(0x10), "Printer reports an error (cover open?)")
+        self.assertEqual(lpt_warning(0x00), "")  # all zero = not implemented
+        self.assertEqual(lpt_warning(None), "")
+
+    def test_probe_ignores_a_failing_status_call(self):
+        fake = FakeUsb(lpt=OSError("busy"))
+        t = UsbPrintTransport(0x0456, 0x0808, win=fake)
+        self.assertEqual(t.probe(), (True, "USB 0456:0808"))
+        self.assertEqual(t.warning, "")
+
+    def test_write_timeout_config(self):
+        self.assertEqual(c._write_timeout(None), 10.0)
+        self.assertEqual(c._write_timeout("15"), 15.0)
+        self.assertEqual(c._write_timeout(0), 10.0)
+        self.assertEqual(c._write_timeout(0.2), 1.0)
+        self.assertEqual(c._write_timeout(999), 120.0)
+        cfg = c.config_from_raw({"usb": {"vendor_id": "0x4b43", "product_id": "0x3830", "write_timeout": 6}})
+        self.assertEqual(cfg.usb.write_timeout, 6.0)
+        self.assertEqual(c.config_from_raw({}).usb.write_timeout, 10.0)
+
+
+class KeepAwakeTests(unittest.TestCase):
+    def test_keep_awake(self):
+        calls = []
+        k = SimpleNamespace(SetThreadExecutionState=lambda flags: calls.append(flags) or 0x80000000)
+        self.assertTrue(ws.keep_awake(k))
+        self.assertEqual(calls, [0x80000001])  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+        if sys.platform != "win32":
+            self.assertFalse(ws.keep_awake())  # Mac / Linux: nothing to do, no error
 
 
 class UsbPrintTests(unittest.TestCase):
@@ -200,8 +379,10 @@ class UsbPrintTests(unittest.TestCase):
         t = UsbPrintTransport(0x0456, 0x0808, chunk=4, win=fake)
         self.assertEqual(t.write(b"0123456789"), 10)
         self.assertEqual(fake.written, [b"0123", b"4567", b"89"])
+        self.assertEqual(fake.timeouts, [10.0, 10.0, 10.0])  # 1.2.6: each chunk has a time limit
         self.assertEqual((fake.opened, fake.closed), (1, 1))
         self.assertEqual(t.probe(), (True, "USB 0456:0808"))
+        self.assertEqual(t.warning, "")  # no LPT status: nothing to say
 
     def test_missing_printer(self):
         t = UsbPrintTransport(0x0416, 0x5011, win=FakeUsb())

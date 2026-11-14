@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
@@ -28,6 +29,14 @@ from apps.catalog.selectors import list_categories
 from apps.catalog.services import clear_print_station_codes, set_print_station_categories
 from apps.core.models import Branch, Tenant
 from apps.printjobs.models import BranchPrintSettings, PrintAgent, PrintJob, PrintStation
+from apps.printjobs.printer_health import (
+    PAPER_LOW_BILLS_MAX,
+    PAPER_LOW_BILLS_MIN,
+    AgentExtras,
+    clean_roll_length,
+    clean_route,
+    network_routes,
+)
 from apps.printjobs.serializers import PrinterMapAgentSerializer
 from apps.printjobs.services import (
     DEFAULT_PAPER_MM,
@@ -292,6 +301,7 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
     for cat in categories:
         by_code.setdefault(cat.print_station or "", []).append(str(cat.id))
     printers = []
+    extras = AgentExtras(tenant, shop.agents)
     for row in shop.derive():
         drawer_on, pin = shop.drawer(row.branch_id)
         bills = BILLS in row.roles
@@ -314,6 +324,9 @@ def _map_payload(shop: _Shop) -> dict[str, Any]:
                 "paper_mm": clean_paper_mm(row.agent.paper_mm),
                 "reported_paper_mm": reported_paper_mm(row.agent),
                 "supports_paper": supports_paper(row.agent),
+                # § Paper low + printer check / § Printer setup checklist + 1.2.7 extras.
+                **extras.switches(row.agent),
+                **extras.row(row.agent),
             }
         )
     supplier_addon, supplier_cancel = shop.supplier_choices()
@@ -394,6 +407,8 @@ class _Want:
     set_supplier_tables: bool = False
     supplier_tables: list[Table] | None = None
     supplier_takeaway: bool | None = None
+    # § Paper low / 1.2.7 switches: only the keys the row sends (missing = unchanged).
+    switches: dict = field(default_factory=dict)
 
 
 def _clean_timeout(value: Any) -> int:
@@ -518,6 +533,7 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
         )
         if want.supplier:
             _validate_supplier_tables(shop, item, want, f)
+        want.switches = _validate_switches(shop, agent, item, f)
         wants.append(want)
 
     # One printer per tick per branch.
@@ -544,6 +560,88 @@ def _validate(shop: _Shop, items: list) -> list[_Want]:
             field=f"printers[{held[1].index}].{key}",
         )
     return wants
+
+
+_BOOL_SWITCHES = (
+    "paper_low_enabled",
+    "backup_route_enabled",
+    "self_check_enabled",
+    "kot_buzzer",
+    "reprint_last_enabled",
+)
+
+
+def _validate_switches(shop: _Shop, agent: PrintAgent, item: dict, f) -> dict:
+    """Per-printer paper-low + 1.2.7 switches of a map row (print-jobs.md § Paper low,
+    § Printer setup checklist). Missing keys stay as they are."""
+    out: dict[str, Any] = {}
+    for key in _BOOL_SWITCHES:
+        if key in item:
+            if not isinstance(item[key], bool):
+                raise PrintConfigError(f"{key} must be true or false.", field=f(key))
+            out[key] = item[key]
+    if "roll_length_m" in item:
+        try:
+            out["roll_length_m"] = clean_roll_length(item["roll_length_m"])
+        except ValueError:
+            raise PrintConfigError(
+                "Roll length must be 5 to 300 metres (empty = default).", field=f("roll_length_m")
+            )
+    if "paper_low_bills" in item:
+        bills = item["paper_low_bills"]
+        if (
+            isinstance(bills, bool)
+            or not isinstance(bills, int)
+            or not PAPER_LOW_BILLS_MIN <= bills <= PAPER_LOW_BILLS_MAX
+        ):
+            raise PrintConfigError(
+                f"Warn at must be {PAPER_LOW_BILLS_MIN} to {PAPER_LOW_BILLS_MAX} bills.",
+                field=f("paper_low_bills"),
+            )
+        out["paper_low_bills"] = bills
+    if "backup_route" in item:
+        try:
+            route = clean_route(item["backup_route"])
+        except ValueError as exc:
+            raise PrintConfigError(str(exc), field=f("backup_route"))
+        saved = agent.backup_route if isinstance(agent.backup_route, dict) else None
+        if route is not None and route != saved and route not in network_routes(agent):
+            raise PrintConfigError(
+                "Pick a WiFi / network route the printer check found on this printer.",
+                field=f("backup_route"),
+            )
+        out["backup_route"] = route
+    enabled = out.get("backup_route_enabled", agent.backup_route_enabled)
+    route_after = out["backup_route"] if "backup_route" in out else agent.backup_route
+    if enabled and not route_after:
+        raise PrintConfigError(
+            "Pick the WiFi route before turning on WiFi backup.", field=f("backup_route")
+        )
+    if "backup_printer_id" in item:
+        raw = item["backup_printer_id"]
+        if raw in (None, ""):
+            out["backup_printer_id"] = None
+        else:
+            other = next((a for a in shop.agents if str(a.pk) == _uuid_str(raw)), None)
+            if other is None:
+                raise PrintConfigError(
+                    "Backup printer must be another printer of this shop.",
+                    field=f("backup_printer_id"),
+                )
+            if other.pk == agent.pk:
+                raise PrintConfigError(
+                    "A printer can't be its own backup.", field=f("backup_printer_id")
+                )
+            out["backup_printer_id"] = other.pk
+    return out
+
+
+def _switch_audit(value):
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
 
 
 def _validate_supplier_tables(shop: _Shop, item: dict, want: _Want, f) -> None:
@@ -796,6 +894,7 @@ def save_printer_map(
 
         # Step 3: assign. Unlisted printers print nothing.
         listed = {w.agent.pk: w for w in wants}
+        switch_changes: dict[str, dict] = {}
         for agent in shop.agents:
             want = listed.get(agent.pk)
             targets: list[PrintStation] = []
@@ -818,6 +917,14 @@ def save_printer_map(
             if want is not None and want.set_paper and agent.paper_mm != want.paper_mm:
                 agent.paper_mm = want.paper_mm
                 changed.append("paper_mm")
+            for key, value in (want.switches if want is not None else {}).items():
+                before_value = getattr(agent, key)
+                if before_value != value:
+                    switch_changes.setdefault(agent.agent_id, {})[key] = [
+                        _switch_audit(before_value), _switch_audit(value)
+                    ]
+                    setattr(agent, key, value)
+                    changed.append(key)
             if changed:
                 agent.save(update_fields=[*changed, "updated_at"])
         removed = _drop_unused_suppliers(tenant, list(supplier_for.values()))
@@ -882,6 +989,9 @@ def save_printer_map(
             payload["supplier_cancel"] = cancel_after
         if cleared["categories"] or cleared["items"]:
             payload["cleared_codes"] = cleared_codes
+        if switch_changes:
+            # {agent_id: {field: [before, after]}} — paper low + 1.2.7 switches.
+            payload["printer_settings"] = switch_changes
         record_audit(
             action="print.map.update",
             tenant=tenant,

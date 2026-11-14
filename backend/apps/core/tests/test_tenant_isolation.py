@@ -28,7 +28,10 @@ from apps.printjobs.tokens import ensure_print_agent_token
 
 METHODS = ("get", "post", "put", "patch", "delete")
 # The only endpoints the shop print agent may call.
-PRINT_AGENT_ENDPOINTS = {"print-jobs-list", "print-jobs-ack", "print-agent-heartbeat"}
+PRINT_AGENT_ENDPOINTS = {
+    "print-jobs-list", "print-jobs-ack", "print-agent-heartbeat", "print-agent-log",
+    "print-agent-self-new-roll", "print-agent-reprint-event",
+}
 DENIED = (401, 403)
 
 

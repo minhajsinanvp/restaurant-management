@@ -8,6 +8,7 @@ import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
+import { OpsPrinterTrouble, OpsSetupChip } from "@/components/admin/OpsPrinterTrouble";
 import { api, ApiError } from "@/lib/admin/api";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
 import { formatDateTime } from "@/lib/datetime";
@@ -165,6 +166,8 @@ export default function SuperadminPrinterPage() {
                       {printers.tone === "warn" ? <AdminIcon name="warning" /> : null}{" "}
                       {printers.text}
                     </span>
+                    <OpsPrinterTrouble summary={shop.print_agents_summary} />
+                    <OpsSetupChip summary={shop.print_agents_summary} />
                     {token ? (
                       <span
                         className="admin-entity-card-meta"

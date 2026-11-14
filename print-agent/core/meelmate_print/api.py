@@ -56,6 +56,8 @@ class PrintApi:
         status: str,
         error_message: str = "",
         device_label: str = "",
+        paper_used_mm: int | None = None,
+        route: str = "",
     ) -> dict[str, Any]:
         url = f"{self.cfg.api_base}/print-jobs/{job_id}/ack/"
         body: dict[str, Any] = {"status": status}
@@ -63,6 +65,11 @@ class PrintApi:
             body["error_message"] = error_message
         if device_label:
             body["device_label"] = device_label
+        # 1.2.6: paper this slip used (printed acks only); older servers ignore it.
+        if paper_used_mm:
+            body["paper_used_mm"] = int(paper_used_mm)
+        if route:  # 1.2.7: "main" | "backup" (WiFi backup route)
+            body["route"] = route
         try:
             res = self.session.post(url, json=body, timeout=(5, 15))
         except requests.RequestException as exc:
@@ -94,6 +101,38 @@ class PrintApi:
         }
         try:
             res = self.session.post(url, json=body, timeout=(5, 10))
+        except requests.RequestException as exc:
+            raise PrintApiError(f"network error: {exc}") from exc
+        return self._data(res)
+
+    def new_roll(self, agent_id: str) -> dict[str, Any]:
+        """1.2.6: "New roll fitted" from the print app: the server resets this printer's
+        paper counter (print-jobs.md § Paper low + printer check)."""
+        url = f"{self.cfg.api_base}/print-jobs/agent/new-roll/"
+        try:
+            res = self.session.post(url, json={"agent_id": agent_id}, timeout=(5, 10))
+        except requests.RequestException as exc:
+            raise PrintApiError(f"network error: {exc}") from exc
+        return self._data(res)
+
+    def reprint_event(self, *, agent_id: str, job_id: str) -> dict[str, Any]:
+        """1.2.7: "Reprint last bill" from the print app printed it: Activity line for owners."""
+        url = f"{self.cfg.api_base}/print-jobs/agent/reprint-event/"
+        try:
+            res = self.session.post(url, json={"agent_id": agent_id, "job_id": job_id}, timeout=(5, 10))
+        except requests.RequestException as exc:
+            raise PrintApiError(f"network error: {exc}") from exc
+        return self._data(res)
+
+    def upload_log(
+        self, *, agent_id: str, reason: str, text: str, agent_version: str = ""
+    ) -> dict[str, Any]:
+        """1.2.6: this printer's log for Superadmin (print-jobs.md § Print app log). Runs on
+        the upload thread, so it uses its own request, not the poll loop's session."""
+        url = f"{self.cfg.api_base}/print-jobs/agent/log/"
+        body = {"agent_id": agent_id, "reason": reason, "text": text, "agent_version": agent_version}
+        try:
+            res = requests.post(url, json=body, headers=dict(self.session.headers), timeout=(5, 15))
         except requests.RequestException as exc:
             raise PrintApiError(f"network error: {exc}") from exc
         return self._data(res)

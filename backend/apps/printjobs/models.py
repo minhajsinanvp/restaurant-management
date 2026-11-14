@@ -4,6 +4,7 @@ from __future__ import annotations
 import uuid
 
 from django.db import models
+from django.db.models import Value
 from django.utils import timezone
 
 from apps.core.models import TenantAwareModel
@@ -144,6 +145,15 @@ class PrintJob(TenantAwareModel):
     # Set when an agent poll claims the job (pending → printing).
     claimed_at = models.DateTimeField(null=True, blank=True)
     claimed_by = models.CharField(max_length=64, blank=True, default="")
+    # Paper the slip used, from the ``printed`` ack (print-jobs.md § Paper low, § Paper use).
+    paper_used_mm = models.PositiveIntegerField(null=True, blank=True)
+    # Backup printer copy (print-jobs.md § 4. Backup printer): the failed job it copies. A copy
+    # never makes another copy. ``for_agent`` routes a job to exactly one print app (its
+    # ``agent_id``); "" = normal station routing.
+    backup_of = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="backup_copies"
+    )
+    for_agent = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     class Meta:
         ordering = ["queued_at"]
@@ -189,6 +199,27 @@ class PrintAgent(TenantAwareModel):
     # Paper set by superadmin (print-jobs.md § Paper width): 58 | 80; null = the print app's
     # own ``paper:`` config. Sent back on every heartbeat; agents >= 0.8.0 use it.
     paper_mm = models.PositiveSmallIntegerField(null=True, blank=True, choices=PAPER_CHOICES)
+    # Superadmin asked for the print app's log (print-jobs.md § Print app log). The heartbeat
+    # answers ``send_log: true`` while set; the next ``reason=requested`` upload clears it.
+    log_requested_at = models.DateTimeField(null=True, blank=True)
+    # Paper low (print-jobs.md § Paper low + printer check, agent 1.2.6).
+    paper_low_enabled = models.BooleanField(default=True, db_default=True)
+    roll_length_m = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    paper_low_bills = models.PositiveSmallIntegerField(default=5, db_default=5)
+    roll_started_at = models.DateTimeField(null=True, blank=True)
+    roll_used_mm = models.PositiveIntegerField(default=0, db_default=0)
+    avg_bill_mm = models.PositiveIntegerField(null=True, blank=True)
+    # The last 20 BILL slip lengths behind ``avg_bill_mm``.
+    bill_mm_samples = models.JSONField(default=list, blank=True, db_default=Value([], output_field=models.JSONField()))
+    # 1.2.7 per-printer switches (print-jobs.md § Printer setup checklist + 1.2.7 extras).
+    backup_route_enabled = models.BooleanField(default=False, db_default=False)
+    backup_route = models.JSONField(null=True, blank=True)  # {transport: network, host, port}
+    backup_printer = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="backup_for"
+    )
+    self_check_enabled = models.BooleanField(default=True, db_default=True)
+    kot_buzzer = models.BooleanField(default=False, db_default=False)
+    reprint_last_enabled = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         ordering = ["-last_seen", "agent_id"]
@@ -208,3 +239,29 @@ class PrintAgent(TenantAwareModel):
 
     def __str__(self) -> str:
         return f"{self.agent_id}:{self.last_seen}"
+
+
+class PrintAgentLog(TenantAwareModel):
+    """The print app's own log file, uploaded on request or after a freeze / crash
+    (print-jobs.md § Print app log). Newest 10 per agent, nothing older than 30 days."""
+
+    class Reason(models.TextChoices):
+        REQUESTED = "requested", "Requested by support"
+        RESTARTED_AFTER_FREEZE = "restarted_after_freeze", "Restarted after a freeze"
+        CRASH = "crash", "Crash"
+
+    agent = models.ForeignKey(PrintAgent, on_delete=models.CASCADE, related_name="logs")
+    reason = models.CharField(max_length=32, choices=Reason.choices, default=Reason.REQUESTED)
+    text = models.TextField(blank=True, default="")
+    agent_version = models.CharField(max_length=32, blank=True, default="")
+    computer = models.CharField(max_length=128, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["tenant", "agent", "created_at"]),
+            models.Index(fields=["tenant", "reason", "created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.agent_id}:{self.reason}:{self.created_at}"
