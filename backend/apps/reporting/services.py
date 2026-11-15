@@ -6,8 +6,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, Sum
-from django.db.models.functions import Coalesce, ExtractHour
+from django.db.models import Count, DateTimeField, ExpressionWrapper, F, Sum
+from django.db.models.functions import Coalesce, ExtractHour, TruncDate
 from django.utils import timezone
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
@@ -78,6 +78,38 @@ def _sales_by_hour(closed, tz: ZoneInfo, order: list[int] | None = None) -> list
         }
         for hour in (order or range(24))
     ]
+
+
+def _sales_by_day(tenant: Tenant, closed, start_day: date, end_day: date) -> list[dict]:
+    """One row per business day of the range, oldest first, one GROUP BY query. A bill's business
+    day is the shop-timezone date of ``closed_at − day_end_hour`` (business-day.md), the same rule
+    as the range bounds, so the rows add up to the report's totals."""
+    shift = timedelta(hours=business_day.day_end_hour(tenant))
+    found = {
+        row["day"]: row
+        for row in closed.order_by()
+        .annotate(
+            day=TruncDate(
+                ExpressionWrapper(F("closed_at") - shift, output_field=DateTimeField()),
+                tzinfo=business_day.shop_tz(tenant),
+            )
+        )
+        .values("day")
+        .annotate(bills=Count("id"), sales=Coalesce(Sum("total"), Decimal("0")))
+    }
+    rows = []
+    day = start_day
+    while day <= end_day:
+        hit = found.get(day)
+        rows.append(
+            {
+                "date": day.isoformat(),
+                "bills": hit["bills"] if hit else 0,
+                "sales": _money(hit["sales"]) if hit else ZERO_MONEY,
+            }
+        )
+        day += timedelta(days=1)
+    return rows
 
 
 def _slow_items(
@@ -417,6 +449,8 @@ def build_day_report(
         # 2026-10-24 ("better reports") — additive keys (reporting.md).
         "avg_bill": _avg_bill(inv_agg["sales"], inv_agg["n"] or 0),
         "by_hour": _sales_by_hour(closed, ZoneInfo(tz_name), business_day.hour_order(tenant)),
+        # 2026-11-15: 7-day bars on the phone's Today tab (reporting.md, owner-app.md).
+        "by_day": _sales_by_day(tenant, closed, start_day, end_day),
         # slow_items + 2026-10-30 unsold_items_count, items_sold (reporting.md).
         **_slow_items(tenant, start, end, branch),
         "compare": _compare_period(tenant, start_day, end_day, branch),

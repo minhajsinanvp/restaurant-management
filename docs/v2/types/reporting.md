@@ -108,6 +108,13 @@ DayReport {
     by_method: { cash: Decimal, upi: Decimal }
     includes_salary: bool      # salary entries only for a viewer with expenses.salary (owner)
   }
+
+  # 2026-11-15 (phone Owner tabs, 7-day bars; owner-app.md) — additive, same branch scope
+  by_day: Array<{              # one row per BUSINESS day date_from..date_to (business-day.md: a bill
+    date: string,              #   at 00:30 counts on the day before), oldest first, empty days
+    bills: int,                #   bills 0 / sales "0.00". Σ bills = closed_invoices, Σ sales =
+    sales: Decimal             #   sales_total. One GROUP BY on the date of (closed_at − day_end_hour)
+  }>                           #   in the shop tz. Also inside the dashboard window (Reports off).
 }
 ```
 
