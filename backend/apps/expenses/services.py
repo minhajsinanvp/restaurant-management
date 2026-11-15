@@ -20,6 +20,7 @@ from django.db.models import Count, Max, Q, QuerySet, Sum
 from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
+from apps.core import business_day
 from apps.core.models import Branch, Tenant, User
 from apps.core.roles import Cap, user_has
 from apps.core.running_numbers import next_running_number
@@ -74,7 +75,8 @@ def shop_tz(tenant: Tenant) -> ZoneInfo:
 
 
 def shop_today(tenant: Tenant) -> date:
-    return timezone.now().astimezone(shop_tz(tenant)).date()
+    """Today's business day (business-day.md): at 00:30 it is still last night."""
+    return business_day.business_today(tenant)
 
 
 def local_text(tenant: Tenant, dt: datetime | None) -> str:
@@ -82,12 +84,12 @@ def local_text(tenant: Tenant, dt: datetime | None) -> str:
 
 
 def local_date(tenant: Tenant, dt: datetime) -> date:
-    return dt.astimezone(shop_tz(tenant)).date()
+    """The business day ``dt`` belongs to (a 00:30 gas payment counts for the night before)."""
+    return business_day.business_date_for(tenant, dt)
 
 
 def day_bounds(tenant: Tenant, start: date, end: date) -> tuple[datetime, datetime]:
-    tz = shop_tz(tenant)
-    return datetime.combine(start, time.min, tzinfo=tz), datetime.combine(end, time.max, tzinfo=tz)
+    return business_day.day_bounds(tenant, start, end)
 
 
 def money(value) -> Decimal:

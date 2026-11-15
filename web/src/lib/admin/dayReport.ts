@@ -188,20 +188,20 @@ export function hourLabel(hour: number): string {
 /**
  * The hours worth showing: from the first to the last hour with a bill (whole day when none),
  * widened to at least `minHours` with quiet hours on both sides (later first) so a short day
- * still reads as part of the day.
+ * still reads as part of the day. Works on the rows' order, not the clock: the server sends them
+ * in business-day order (5 am → 4 am, business-day.md), so 11 pm and 12:30 am sit side by side.
  */
 export function activeHours(rows: readonly HourSales[], minHours = 6): HourSales[] {
-  const used = rows.filter((r) => r.bills > 0).map((r) => r.hour);
+  const used = rows.map((r, i) => (r.bills > 0 ? i : -1)).filter((i) => i >= 0);
   if (used.length === 0) return [...rows];
   let lo = Math.min(...used);
   let hi = Math.max(...used);
-  const first = Math.min(...rows.map((r) => r.hour));
-  const last = Math.max(...rows.map((r) => r.hour));
-  while (hi - lo + 1 < minHours && (lo > first || hi < last)) {
+  const last = rows.length - 1;
+  while (hi - lo + 1 < minHours && (lo > 0 || hi < last)) {
     if (hi < last) hi += 1;
-    if (hi - lo + 1 < minHours && lo > first) lo -= 1;
+    if (hi - lo + 1 < minHours && lo > 0) lo -= 1;
   }
-  return rows.filter((r) => r.hour >= lo && r.hour <= hi);
+  return rows.slice(lo, hi + 1);
 }
 
 export function formatMoney(code: string, amount: string) {

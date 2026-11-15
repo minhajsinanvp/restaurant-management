@@ -3,9 +3,8 @@
 Business date
 -------------
 A session's ``business_date`` is fixed when it opens: the tenant-local date of
-``opened_at`` minus ``DAY_CUTOFF_HOUR`` hours. With the default 05:00 cutoff, a session
-opened at 01:30 on the 14th belongs to business day the 13th (late-night service).
-Override with ``settings.CASHDESK_DAY_CUTOFF_HOUR`` until a per-branch setting exists.
+``opened_at`` minus the shop's ``Tenant.day_end_hour`` (business-day.md, default 05:00): a
+session opened at 01:30 on the 14th belongs to business day the 13th (late-night service).
 
 Expected cash
 -------------
@@ -31,6 +30,7 @@ from apps.cashdesk import selectors
 from apps.cashdesk.models import CashMovement, CashSession, ZReport
 from apps.core.models import Branch, Tenant, User
 
+# Default only; the shop's own hour is ``Tenant.day_end_hour`` (apps.core.business_day).
 DAY_CUTOFF_HOUR: int = int(getattr(settings, "CASHDESK_DAY_CUTOFF_HOUR", 5))
 # |variance| above this needs Approval.CASH_VARIANCE (cashier) — owners/managers self-approve.
 VARIANCE_APPROVAL_THRESHOLD = Decimal(str(getattr(settings, "CASHDESK_VARIANCE_THRESHOLD", "100.00")))
@@ -52,9 +52,9 @@ def _money(value) -> Decimal:
 
 
 def business_date_for(tenant: Tenant, at: datetime | None = None):
-    tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
-    local = (at or timezone.now()).astimezone(tz)
-    return (local - timedelta(hours=DAY_CUTOFF_HOUR)).date()
+    from apps.core.business_day import business_date_for as _business_date_for
+
+    return _business_date_for(tenant, at)
 
 
 def current_session(tenant: Tenant, branch: Branch) -> CashSession | None:

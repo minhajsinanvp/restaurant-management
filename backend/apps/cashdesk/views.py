@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from apps.audit.services import audit_request
 from apps.cashdesk import services
 from apps.cashdesk.models import ZReport
+from apps.core.business_day import day_end_hour
 from apps.cashdesk.serializers import (
     CashMovementSerializer,
     CashSessionSerializer,
@@ -69,7 +70,7 @@ def current(request):
             data={
                 "session": _session_data(session) if session else None,
                 "business_date_today": services.business_date_for(tenant).isoformat(),
-                "day_cutoff_hour": services.DAY_CUTOFF_HOUR,
+                "day_cutoff_hour": day_end_hour(tenant),
                 "branch": {"id": str(branch.id), "code": branch.code, "name": branch.name},
             },
             request_id=rid,

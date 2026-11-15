@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
+import { BusinessDayPanel } from "@/components/admin/BusinessDayPanel";
 import { CounterTokensPanel } from "@/components/admin/CounterTokensPanel";
 import { PublicPagePanel } from "@/components/admin/PublicPagePanel";
 import { TaxPricingPanel } from "@/components/admin/TaxPricingPanel";
@@ -442,6 +443,15 @@ export default function ShopProfilePage() {
 
       {/* "Bill printing" moved to Admin → Printer on 2026-10-25, then to Superadmin → Printers (OpsBillPrinting) on 2026-10-29. */}
 
+      {/* Business day (business-day.md); hidden on an older API without the setting. */}
+      {settings && typeof settings.day_end_hour === "number" ? (
+        <BusinessDayPanel
+          settings={settings}
+          canEdit={canEdit}
+          save={(body) => api<ShopSettings>("/tenant/settings/", { method: "PATCH", body })}
+          onSaved={(saved) => setSettings((prev) => (prev ? { ...prev, ...saved } : prev))}
+        />
+      ) : null}
       {/* Takeaway token numbers (takeaway-tokens.md); hidden on an older API without the setting. */}
       {settings && typeof settings.tokens_enabled === "boolean" ? (
         <CounterTokensPanel

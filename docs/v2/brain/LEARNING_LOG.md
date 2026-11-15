@@ -2232,3 +2232,8 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 
 ## 2026-11-15 — Malayalam off the Expenses screens
 - [DECISION] Asked: Malayalam not needed in the expense box now; plan a separate "Malayalam version" module (shop On / Off) later. Web no longer draws `name_ml` / `type_ml` (type chips, today's list, Add type box — Malayalam input removed, report bars, browser voucher slip, Admin / POS page titles). API, models and seeded Malayalam names unchanged so the future module only has to show them again.
+
+## 2026-11-15 — Business day ends at 5 am everywhere
+- [CODE_FACT] Before: Day close used 05:00 (`CASHDESK_DAY_CUTOFF_HOUR`) but Reports (`reporting.services._day_bounds` time.min..time.max), Bills list, Top sellers, Expenses, printer roll use and Waste (server tz!) split at midnight. Mazak 1–14 Nov: 9 bills 00:00–01:06 (₹3,720) on the next day in Reports.
+- [DECISION] User: "day ends at 5 am". `Tenant.day_end_hour` (0..8, default/db_default 5, core.0042) + `apps/core/business_day.py`; all sales/expense views use it; printed bill, numbering/FY, GST registers, audit, attendance, reservations stay calendar. Owner sets it in Shop profile › Business day, superadmin in POS screen. Sales by hour rows in business-day order; web `activeHours` is row-order based. Old nights regroup on the fly (no data change); Z snapshots untouched.
+- [CODE_FACT] Web: `tenantLocale` caches `day_end_hour`; `businessTodayYmd/businessTodayDate`; `DateRangePicker getToday` on Reports, All orders, Expenses report only.

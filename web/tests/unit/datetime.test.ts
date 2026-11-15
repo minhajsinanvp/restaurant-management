@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { addDaysYmd, formatBusinessDate, formatDateTime, formatTime, todayYmd } from "@/lib/datetime";
+import {
+  addDaysYmd,
+  businessTodayDate,
+  businessTodayYmd,
+  formatBusinessDate,
+  formatDateTime,
+  formatTime,
+  todayYmd,
+} from "@/lib/datetime";
 import { rememberTenantLocale, resetTenantLocaleCache } from "@/lib/tenantLocale";
 
 const ISO = "2026-03-05T15:07:00Z"; // 3:07 PM UTC
@@ -119,5 +127,30 @@ describe("addDaysYmd", () => {
     expect(addDaysYmd("2026-03-01", -1)).toBe("2026-02-28");
     expect(addDaysYmd("2028-03-01", -1)).toBe("2028-02-29");
     expect(addDaysYmd("2026-12-31", 1)).toBe("2027-01-01");
+  });
+});
+
+
+describe("businessTodayYmd (business-day.md)", () => {
+  afterEach(() => resetTenantLocaleCache());
+  const at = (iso: string) => new Date(iso);
+
+  it("00:30 IST is still last night with a 5 am day end", () => {
+    // 2026-11-14 00:30 IST = 2026-11-13 19:00 UTC
+    expect(businessTodayYmd("Asia/Kolkata", at("2026-11-13T19:00:00Z"), 5)).toBe("2026-11-13");
+    expect(businessTodayYmd("Asia/Kolkata", at("2026-11-13T23:29:00Z"), 5)).toBe("2026-11-13"); // 04:59
+    expect(businessTodayYmd("Asia/Kolkata", at("2026-11-13T23:30:00Z"), 5)).toBe("2026-11-14"); // 05:00
+  });
+
+  it("a midnight shop uses the calendar date", () => {
+    expect(businessTodayYmd("Asia/Kolkata", at("2026-11-13T19:00:00Z"), 0)).toBe("2026-11-14");
+  });
+
+  it("reads the shop's hour from the cached tenant", () => {
+    rememberTenantLocale({ timezone: "Asia/Kolkata", currency_code: "INR", day_end_hour: 2 });
+    expect(businessTodayYmd(undefined, at("2026-11-13T20:00:00Z"))).toBe("2026-11-13"); // 01:30
+    expect(businessTodayYmd(undefined, at("2026-11-13T21:00:00Z"))).toBe("2026-11-14"); // 02:30
+    const d = businessTodayDate(at("2026-11-13T20:00:00Z"));
+    expect([d.getFullYear(), d.getMonth() + 1, d.getDate()]).toEqual([2026, 11, 13]);
   });
 });

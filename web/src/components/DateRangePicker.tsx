@@ -47,6 +47,7 @@ export function DateRangePicker({
   labelledBy,
   ariaLabel,
   disabled,
+  getToday,
 }: {
   value: DateRange;
   onChange: (range: DateRange) => void;
@@ -55,14 +56,17 @@ export function DateRangePicker({
   labelledBy?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  /** What "today" is (default the device's date). Sales pages pass `businessTodayDate`
+   *  (business-day.md): at 00:30 "Today" is still last night. */
+  getToday?: () => Date;
 }) {
   const pop = usePopover();
   const [draft, setDraft] = useState<DateRange>(value);
   const [hover, setHover] = useState<string | null>(null);
-  const [view, setView] = useState(() => monthStart(new Date()));
+  const [view, setView] = useState(() => monthStart(getToday ? getToday() : new Date()));
 
   // "Today" is read when the picker renders, so a counter left open past midnight moves on.
-  const today = new Date();
+  const today = getToday ? getToday() : new Date();
   const todayIso = isoDate(today);
   const active = matchPreset(value, today, presets);
 

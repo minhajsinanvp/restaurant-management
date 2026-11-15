@@ -63,7 +63,7 @@ DayReport {
 
   # 2026-10-24 ("better reports") — same branch scope as the rest; Decimals are strings in JSON
   avg_bill: Decimal            # sales_total / closed_invoices, 2 places half-up; "0.00" when none
-  by_hour: Array<{             # 24 rows, hour 0–23 of closed_at in the shop timezone
+  by_hour: Array<{             # 24 rows, clock hour of closed_at (shop tz), business-day order 5..23, 0..4 (business-day.md)
     hour: int, bills: int, sales: Decimal    # empty hour: 0, "0.00"
   }>
   slow_items: Array<{          # up to 10 ACTIVE menu items with the fewest sold in range (0 included),
@@ -259,7 +259,8 @@ to it (owner: "all orders happened in shop like order card ... default today ...
 useful insight"). Opened from Admin → **Orders** → **All orders** (`/admin/orders`), read-only.
 
 - Rights / module / `branch` as § Open orders list (`Cap.REPORTING_READ`, `billing.pos`).
-- Period: `date` / `from` / `to` as `day/` (business days, shop time zone; none = today). An
+- Period: `date` / `from` / `to` as `day/` (business days ending at the shop's `day_end_hour`,
+  business-day.md; none = today). An
   order belongs to the period by its `created_at`, so a bill paid after midnight stays on the
   day the order was taken (Reports count bills by `closed_at`: totals can differ at the edges).
 - Left out: `merged` orders (their items live on the order they joined) and orders that never

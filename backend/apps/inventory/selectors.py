@@ -118,10 +118,12 @@ def recipe_cost_components(tenant: Tenant, menu_item_ids) -> dict:
     return out
 
 
-def _day_bounds(day: date):
-    start = timezone.make_aware(datetime.combine(day, time.min))
-    end = timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min))
-    return start, end
+def _day_bounds(tenant: Tenant, day: date):
+    """Half-open window of one business day in the shop's time zone (business-day.md); was the
+    server's time zone at midnight."""
+    from apps.core.business_day import day_window
+
+    return day_window(tenant, day)
 
 
 def list_waste(
@@ -140,10 +142,10 @@ def list_waste(
         .order_by("-created_at")
     )
     if from_date:
-        start, _ = _day_bounds(from_date)
+        start, _ = _day_bounds(tenant, from_date)
         qs = qs.filter(created_at__gte=start)
     if to_date:
-        _, end = _day_bounds(to_date)
+        _, end = _day_bounds(tenant, to_date)
         qs = qs.filter(created_at__lt=end)
     if category:
         qs = qs.filter(waste_category=category)

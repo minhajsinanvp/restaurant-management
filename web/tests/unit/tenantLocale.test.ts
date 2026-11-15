@@ -5,6 +5,7 @@ import {
   rememberTenantLocale,
   resetTenantLocaleCache,
   tenantCurrency,
+  tenantDayEndHour,
   tenantTimeZone,
 } from "@/lib/tenantLocale";
 
@@ -48,5 +49,20 @@ describe("tenantLocale", () => {
     localStorage.setItem(KEY, "{not json");
     expect(tenantTimeZone()).toBe(deviceTimeZone());
     expect(tenantCurrency()).toBe("INR");
+  });
+});
+
+
+describe("tenantDayEndHour (business-day.md)", () => {
+  it("defaults to 5 and keeps a valid shop hour across reloads", () => {
+    expect(tenantDayEndHour()).toBe(5);
+    rememberTenantLocale({ timezone: "Asia/Kolkata", currency_code: "INR", day_end_hour: 3 });
+    resetTenantLocaleCache();
+    expect(tenantDayEndHour()).toBe(3);
+  });
+
+  it("ignores a bad hour", () => {
+    rememberTenantLocale({ timezone: "Asia/Kolkata", currency_code: "INR", day_end_hour: 12 });
+    expect(tenantDayEndHour()).toBe(5);
   });
 });

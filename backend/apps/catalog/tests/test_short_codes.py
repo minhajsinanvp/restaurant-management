@@ -302,7 +302,9 @@ class TopSellersTests(TestCase):
         MenuItem.objects.filter(pk=cls.gone.pk).update(is_active=False)
         old = cls._bill(cls.main, [(cls.old, None, "10")])
         tz = ZoneInfo(t.timezone or "Asia/Kolkata")
-        cls.today = timezone.now().astimezone(tz).date()
+        from apps.core.business_day import business_today
+
+        cls.today = business_today(t)  # business-day.md: the day ends at 05:00
         cls.tz = tz
         Invoice.objects.filter(pk=old.pk).update(
             closed_at=datetime.combine(cls.today - timedelta(days=40), time(12), tzinfo=tz)
@@ -355,14 +357,14 @@ class TopSellersTests(TestCase):
         rows = self._rows(self._get("?days=41"))
         self.assertEqual(rows[0], (str(self.old.id), Decimal("10")))
         self.assertNotIn(str(self.old.id), dict(self._rows(self._get("?days=40"))))
-        # Day 1 = today only; the first day of the window starts at midnight shop time.
+        # Day 1 = today only; the first day of the window starts at 05:00 shop time (business-day.md).
         Invoice.objects.filter(lines__menu_item=self.old).update(
-            closed_at=datetime.combine(self.today - timedelta(days=1), time.min, tzinfo=self.tz)
+            closed_at=datetime.combine(self.today - timedelta(days=1), time(5), tzinfo=self.tz)
         )
         self.assertNotIn(str(self.old.id), dict(self._rows(self._get("?days=1"))))
         self.assertIn(str(self.old.id), dict(self._rows(self._get("?days=2"))))
         Invoice.objects.filter(lines__menu_item=self.old).update(
-            closed_at=datetime.combine(self.today - timedelta(days=2), time.max, tzinfo=self.tz)
+            closed_at=datetime.combine(self.today - timedelta(days=1), time(4, 59, 59), tzinfo=self.tz)
         )
         self.assertNotIn(str(self.old.id), dict(self._rows(self._get("?days=2"))))
 

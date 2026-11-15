@@ -90,6 +90,8 @@ export type ShopSettings = ShopProfile & {
   tokens_enabled?: boolean;
   /** Restart the token count at 1 after this number (default 999; 0 = never; else 9..9999). */
   token_max?: number;
+  /** business-day.md: the business day ends at this hour (0-8, default 5). Missing on an older API. */
+  day_end_hour?: number;
   /**
    * Manager PIN (manager-approval.md § Shop setting): off = no action asks. Read-only here:
    * the superadmin sets it (Superadmin → shop → Manager PIN) since 2026-10-30.

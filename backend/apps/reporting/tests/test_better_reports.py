@@ -89,20 +89,22 @@ class BetterReportFixture(TestCase):
 
 class ByHourTests(BetterReportFixture):
     def test_hours_in_shop_timezone(self):
+        # business-day.md: DAY runs 05:00 .. next day 04:59; rows come 5 am → 4 am.
         tea = self.item("Tea", "15.00")
         late = self.bill((tea, "2"), closed_at=ist(DAY, 23, 30))  # 18:00 UTC same day
-        early = self.bill((tea, "1"), closed_at=ist(DAY, 0, 30))  # 19:00 UTC day before
+        early = self.bill((tea, "1"), closed_at=ist(DAY, 0, 30))  # the night before DAY
         lunch_a = self.bill((tea, "3"), closed_at=ist(DAY, 13, 15))
         lunch_b = self.bill((tea, "4"), closed_at=ist(DAY, 13, 59))
-        self.bill((tea, "5"), closed_at=ist(DAY + timedelta(days=1), 0, 10))  # next day
+        night = self.bill((tea, "5"), closed_at=ist(DAY + timedelta(days=1), 0, 10))  # still DAY
+        self.bill((tea, "6"), closed_at=ist(DAY + timedelta(days=1), 5, 0))  # next business day
 
         report = build_day_report(tenant=self.tenant, day=DAY)
         rows = report["by_hour"]
-        self.assertEqual([r["hour"] for r in rows], list(range(24)))
+        self.assertEqual([r["hour"] for r in rows], [*range(5, 24), *range(0, 5)])
         by = {r["hour"]: r for r in rows}
 
         self.assertEqual((by[23]["bills"], by[23]["sales"]), (1, late.total))
-        self.assertEqual((by[0]["bills"], by[0]["sales"]), (1, early.total))
+        self.assertEqual((by[0]["bills"], by[0]["sales"]), (1, night.total))
         self.assertEqual(by[13]["bills"], 2)
         self.assertEqual(by[13]["sales"], lunch_a.total + lunch_b.total)
         # UTC hours of those bills stay empty.
@@ -115,10 +117,13 @@ class ByHourTests(BetterReportFixture):
         self.assertEqual(sum(r["bills"] for r in rows), report["closed_invoices"])
         self.assertEqual(sum(r["sales"] for r in rows), report["sales_total"])
 
-        # The 23:30 IST bill is not on the next day's report (no UTC-day spill).
+        # 00:30 on DAY belongs to the night before; 05:00 the next morning starts a new day.
+        before = build_day_report(tenant=self.tenant, day=DAY - timedelta(days=1))
+        self.assertEqual(before["closed_invoices"], 1)
+        self.assertEqual({r["hour"]: r["sales"] for r in before["by_hour"]}[0], early.total)
         next_day = build_day_report(tenant=self.tenant, day=DAY + timedelta(days=1))
         self.assertEqual(next_day["closed_invoices"], 1)
-        self.assertEqual({r["hour"]: r["bills"] for r in next_day["by_hour"]}[0], 1)
+        self.assertEqual({r["hour"]: r["bills"] for r in next_day["by_hour"]}[5], 1)
 
     def test_empty_day_has_24_zero_rows(self):
         report = build_day_report(tenant=self.tenant, day=DAY)
@@ -132,9 +137,10 @@ class ByHourTests(BetterReportFixture):
         main = build_day_report(tenant=self.tenant, day=DAY, branch=self.main)
         east = build_day_report(tenant=self.tenant, day=DAY, branch=self.east)
         every = build_day_report(tenant=self.tenant, day=DAY)
-        self.assertEqual(main["by_hour"][9]["bills"], 1)
-        self.assertEqual(east["by_hour"][9]["bills"], 1)
-        self.assertEqual(every["by_hour"][9]["bills"], 2)
+        hour9 = lambda r: {h["hour"]: h for h in r["by_hour"]}[9]["bills"]  # noqa: E731
+        self.assertEqual(hour9(main), 1)
+        self.assertEqual(hour9(east), 1)
+        self.assertEqual(hour9(every), 2)
 
 
 class AvgBillTests(BetterReportFixture):
@@ -254,10 +260,10 @@ class CompareTests(BetterReportFixture):
         self.today = self.bill((self.tea, "1"), closed_at=ist(DAY, 12))
         self.minus1 = self.bill((self.tea, "2"), closed_at=ist(DAY - timedelta(days=1), 12))
         self.minus7 = self.bill((self.tea, "3"), closed_at=ist(DAY - timedelta(days=7), 12))
-        # First minute-ish of the 7-day compare window (18:45 UTC the day before).
-        self.minus13 = self.bill((self.tea, "4"), closed_at=ist(DAY - timedelta(days=13), 0, 15))
-        # Last minutes before that window: outside both.
-        self.bill((self.tea, "5"), closed_at=ist(DAY - timedelta(days=14), 23, 45))
+        # First minutes of the 7-day compare window (business day starts 05:00, business-day.md).
+        self.minus13 = self.bill((self.tea, "4"), closed_at=ist(DAY - timedelta(days=13), 5, 15))
+        # Last minutes before that window (04:45 = still the night of DAY-14): outside both.
+        self.bill((self.tea, "5"), closed_at=ist(DAY - timedelta(days=13), 4, 45))
         # Other branch, the day before: only in the all-shops compare.
         self.east_minus1 = self.bill(
             (self.tea, "6"), branch=self.east, closed_at=ist(DAY - timedelta(days=1), 18)
@@ -318,7 +324,7 @@ class FixedQueriesAndApiTests(BetterReportFixture):
                 (tea, "1"),
                 (extra, "2"),
                 branch=self.east if n % 2 else self.main,
-                closed_at=ist(DAY, 3 * n, 10),
+                closed_at=ist(DAY, 6 + 2 * n, 10),  # inside the 05:00 business day
             )
         self.bill((tea, "1"), closed_at=ist(DAY - timedelta(days=1), 12))  # compare row
 
@@ -340,7 +346,7 @@ class FixedQueriesAndApiTests(BetterReportFixture):
         for key in ("avg_bill", "by_hour", "slow_items", "compare"):
             self.assertIn(key, data)
         self.assertEqual(len(data["by_hour"]), 24)
-        self.assertEqual(data["by_hour"][9]["bills"], 1)
+        self.assertEqual({r["hour"]: r["bills"] for r in data["by_hour"]}[9], 1)
         self.assertEqual(
             set(data["compare"]),
             {"date_from", "date_to", "closed_invoices", "sales_total", "avg_bill"},

@@ -720,9 +720,17 @@ def paper_use(tenant: Tenant, *, days: int = PAPER_USE_DAYS_DEFAULT) -> list[dic
         tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
     except Exception:
         tz = ZoneInfo("Asia/Kolkata")
-    today = timezone.now().astimezone(tz).date()
+    from django.db.models import DateTimeField, ExpressionWrapper, F
+
+    from apps.core.business_day import business_today, day_end_hour, day_start
+
+    # Business days (business-day.md): a 00:30 slip counts for the night before.
+    today = business_today(tenant)
     first = today - timedelta(days=days - 1)
-    start = datetime.combine(first, time.min, tzinfo=tz)
+    start = day_start(tenant, first)
+    shifted = ExpressionWrapper(
+        F("printed_at") - timedelta(hours=day_end_hour(tenant)), output_field=DateTimeField()
+    )
     agents = list(PrintAgent.objects.for_tenant(tenant).order_by("agent_id"))
     rows = (
         PrintJob.objects.for_tenant(tenant)
@@ -731,7 +739,7 @@ def paper_use(tenant: Tenant, *, days: int = PAPER_USE_DAYS_DEFAULT) -> list[dic
             printed_at__gte=start,
             claimed_by__in=[a.agent_id for a in agents],
         )
-        .annotate(day=TruncDate("printed_at", tzinfo=tz))
+        .annotate(day=TruncDate(shifted, tzinfo=tz))
         .values("claimed_by", "day")
         .annotate(
             slips=Count("id"),

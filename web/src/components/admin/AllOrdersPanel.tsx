@@ -38,7 +38,7 @@ import {
   type OrderState,
 } from "@/lib/admin/ordersHistory";
 import type { DateRange, RangePresetKey } from "@/lib/dateRange";
-import { todayYmd } from "@/lib/datetime";
+import { businessTodayDate, businessTodayYmd } from "@/lib/datetime";
 import { NOT_RECORDED_LABEL } from "@/lib/staffRef";
 import { useOnline } from "@/lib/ui/useOnline";
 
@@ -61,7 +61,7 @@ const PILL_STATUS: Record<string, string | undefined> = {
 };
 
 function todayRange(): DateRange {
-  const t = todayYmd();
+  const t = businessTodayYmd(); // business-day.md: at 00:30 "today" is still last night
   return { from: t, to: t };
 }
 
@@ -188,6 +188,7 @@ export function AllOrdersPanel({ enabled, billLinks = true }: { enabled: boolean
             value={range}
             presets={ORDER_RANGES}
             labelledBy={datesId}
+            getToday={businessTodayDate}
             onChange={(r) => setRange(r.from ? { from: r.from, to: r.to || r.from } : todayRange())}
           />
         </div>

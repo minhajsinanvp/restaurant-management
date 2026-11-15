@@ -37,6 +37,7 @@ export type TenantMeFeatures = {
   slug?: string;
   timezone?: string;
   currency_code?: string;
+  day_end_hour?: number;
 };
 
 export type FetchTenantMe = () => Promise<TenantMeFeatures>;

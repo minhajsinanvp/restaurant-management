@@ -146,10 +146,10 @@ class TableTimeTests(SpeedFixture):
         takeaway = self.order(None, label="Takeaway")
         self.stamp(takeaway, sent=ist(DAY, 12))
         self.pay(takeaway, ist(DAY, 12, 30))
-        # Last bill the next day: not on DAY.
+        # Last bill the next business day (after 05:00, business-day.md): not on DAY.
         late = self.order(self.tables["T1"])
-        self.stamp(late, sent=ist(DAY, 23, 30))
-        self.pay(late, ist(DAY + timedelta(days=1), 0, 15))
+        self.stamp(late, sent=ist(DAY + timedelta(days=1), 4, 30))
+        self.pay(late, ist(DAY + timedelta(days=1), 5, 15))
         # The day before (compare): one 50 min visit.
         self.visit("T2", ist(PREV, 13), 50)
         # East branch.
@@ -201,15 +201,23 @@ class TableTimeTests(SpeedFixture):
         self.assertEqual(east["branch"]["code"], "east")
 
     def test_counted_on_the_day_of_the_last_bill(self):
+        # The last bill after midnight but before 05:00 is still DAY (business-day.md) ...
+        night = self.order(self.tables["T2"], self.biryani)
+        self.stamp(night, sent=ist(DAY, 23, 0))
+        self.pay(night, ist(DAY + timedelta(days=1), 0, 20))
+        table = self.report()["table"]
+        self.assertEqual((table["tables"], table["usual_minutes"]), (1, 80.0))
+        # ... a last bill after 05:00 the next morning moves the visit to that day.
         split = self.order(self.tables["T1"], self.biryani, self.porotta)
-        self.stamp(split, sent=ist(DAY, 23, 0))
+        self.stamp(split, sent=ist(DAY + timedelta(days=1), 4, 0))
         first_line = OrderLine.objects.filter(order=split).order_by("created_at", "id").first()
-        self.pay(split, ist(DAY, 23, 30), line_ids=[first_line.id])  # first bill on DAY
-        self.pay(split, ist(DAY + timedelta(days=1), 0, 20))  # last bill the next day
-        self.assertEqual(self.report()["table"]["tables"], 0)
+        self.pay(split, ist(DAY + timedelta(days=1), 4, 30), line_ids=[first_line.id])  # first bill on DAY
+        self.pay(split, ist(DAY + timedelta(days=1), 5, 20))  # last bill the next day
+        self.assertEqual(self.report()["table"]["tables"], 1)
         nxt = self.report(day=DAY + timedelta(days=1))["table"]
         self.assertEqual((nxt["tables"], nxt["usual_minutes"]), (1, 80.0))
-        self.assertEqual(nxt["by_hour"][23]["tables"], 1)  # hour of the start (DAY 23:00)
+        hours = {r["hour"]: r["tables"] for r in nxt["by_hour"]}
+        self.assertEqual(hours[4], 1)  # hour of the start (04:00)
 
     def test_empty(self):
         table = self.report()["table"]

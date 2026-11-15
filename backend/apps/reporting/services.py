@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem
+from apps.core import business_day
 from apps.core.branch_services import get_branch_for_tenant, scope_to_branch
 from apps.core.models import Branch, StaffShift, Tenant
 from apps.orders.selectors import active_orders_with_items
@@ -25,10 +26,8 @@ ZERO_QTY = Decimal("0.000")
 
 
 def _day_bounds(tenant: Tenant, day: date) -> tuple[datetime, datetime]:
-    tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
-    start = datetime.combine(day, time.min, tzinfo=tz)
-    end = datetime.combine(day, time.max, tzinfo=tz)
-    return start, end
+    """One business day (business-day.md): ``day`` 05:00 .. next day 04:59:59.999999."""
+    return business_day.day_bounds(tenant, day)
 
 
 def _range_bounds(
@@ -61,8 +60,9 @@ def _closed_invoices(tenant: Tenant, start: datetime, end: datetime, branch: Bra
     )
 
 
-def _sales_by_hour(closed, tz: ZoneInfo) -> list[dict]:
-    """24 rows (hour 0–23 of closed_at in the shop timezone), one GROUP BY query."""
+def _sales_by_hour(closed, tz: ZoneInfo, order: list[int] | None = None) -> list[dict]:
+    """24 rows (clock hour of closed_at in the shop timezone), one GROUP BY query, in business-day
+    order (05 .. 23, 00 .. 04 for a 05:00 day end; business-day.md)."""
     found = {
         row["hour"]: row
         for row in closed.order_by()
@@ -76,7 +76,7 @@ def _sales_by_hour(closed, tz: ZoneInfo) -> list[dict]:
             "bills": found[hour]["bills"] if hour in found else 0,
             "sales": _money(found[hour]["sales"]) if hour in found else ZERO_MONEY,
         }
-        for hour in range(24)
+        for hour in (order or range(24))
     ]
 
 
@@ -169,8 +169,7 @@ def resolve_report_period(
     date_to: date | None = None,
 ) -> tuple[date, date]:
     """Return inclusive (from, to) dates in tenant calendar."""
-    tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
-    today = timezone.now().astimezone(tz).date()
+    today = business_day.business_today(tenant)
 
     if date_from is not None or date_to is not None:
         start = date_from or date_to or today
@@ -417,7 +416,7 @@ def build_day_report(
         "net_tax_total": inv_agg["tax"] - cn["tax_total"],
         # 2026-10-24 ("better reports") — additive keys (reporting.md).
         "avg_bill": _avg_bill(inv_agg["sales"], inv_agg["n"] or 0),
-        "by_hour": _sales_by_hour(closed, ZoneInfo(tz_name)),
+        "by_hour": _sales_by_hour(closed, ZoneInfo(tz_name), business_day.hour_order(tenant)),
         # slow_items + 2026-10-30 unsold_items_count, items_sold (reporting.md).
         **_slow_items(tenant, start, end, branch),
         "compare": _compare_period(tenant, start_day, end_day, branch),

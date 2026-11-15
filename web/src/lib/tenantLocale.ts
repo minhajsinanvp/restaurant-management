@@ -6,7 +6,20 @@
  * shops, the last `/tenant/me/` response wins.
  */
 
-export type TenantLocale = { slug: string; timezone: string; currency_code: string };
+export type TenantLocale = {
+  slug: string;
+  timezone: string;
+  currency_code: string;
+  /** business-day.md: the shop's day ends at this hour (0-8); missing = 5. */
+  day_end_hour?: number;
+};
+
+/** Default business day end (business-day.md). */
+export const DEFAULT_DAY_END_HOUR = 5;
+
+function validHour(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 8 ? v : undefined;
+}
 
 const KEY = "meelmate.tenant_locale";
 const DEFAULT_CURRENCY = "INR";
@@ -31,7 +44,12 @@ function read(): TenantLocale | null {
     if (raw) {
       const v = JSON.parse(raw) as Partial<TenantLocale>;
       if (typeof v.timezone === "string" && typeof v.currency_code === "string") {
-        cached = { slug: v.slug ?? "", timezone: v.timezone, currency_code: v.currency_code };
+        cached = {
+          slug: v.slug ?? "",
+          timezone: v.timezone,
+          currency_code: v.currency_code,
+          day_end_hour: validHour(v.day_end_hour),
+        };
       }
     }
   } catch {
@@ -45,12 +63,14 @@ export function rememberTenantLocale(me: {
   slug?: string;
   timezone?: string;
   currency_code?: string;
+  day_end_hour?: number;
 }): void {
   if (!me.timezone || !me.currency_code || !isValidTimeZone(me.timezone)) return;
   cached = {
     slug: me.slug ?? "",
     timezone: me.timezone,
     currency_code: me.currency_code.toUpperCase(),
+    day_end_hour: validHour(me.day_end_hour),
   };
   if (typeof window === "undefined") return;
   try {
@@ -72,6 +92,11 @@ export function deviceTimeZone(): string {
 /** The shop's IANA timezone, else the device's. */
 export function tenantTimeZone(): string {
   return read()?.timezone || deviceTimeZone();
+}
+
+/** The hour the shop's business day ends (business-day.md), else 5. */
+export function tenantDayEndHour(): number {
+  return read()?.day_end_hour ?? DEFAULT_DAY_END_HOUR;
 }
 
 /** The shop's ISO 4217 currency code, else INR. */

@@ -452,6 +452,7 @@ SETTINGS_FIELD_MODULES: dict[str, str] = {
     "prices_include_tax": SHOP_PROFILE,
     "tokens_enabled": SHOP_PROFILE,
     "token_max": SHOP_PROFILE,
+    "day_end_hour": SHOP_PROFILE,  # business-day.md
     "public_page": SHOP_PROFILE,
     # Admin › Staff
     "waiters_can_bill": STAFF,

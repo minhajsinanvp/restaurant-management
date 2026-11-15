@@ -30,12 +30,12 @@ class OpsPosScreenTests(FiscalFixture, TestCase):
     def test_default_on(self):
         res = self.ops.get(self.url)
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"], {"pos_top_sellers": True, "staff_app_attendance": False})
+        self.assertEqual(res.data["data"], {"pos_top_sellers": True, "staff_app_attendance": False, "day_end_hour": 5})
 
     def test_switch_off_saves_audits_and_empties_top_sellers(self):
         res = self.ops.patch(self.url, {"pos_top_sellers": False}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"], {"pos_top_sellers": False, "staff_app_attendance": False})
+        self.assertEqual(res.data["data"], {"pos_top_sellers": False, "staff_app_attendance": False, "day_end_hour": 5})
         self.tenant.refresh_from_db()
         self.assertFalse(self.tenant.pos_top_sellers)
         log = AuditLog.objects.get(tenant=self.tenant, action="tenant.settings.update")
@@ -63,7 +63,7 @@ class OpsPosScreenTests(FiscalFixture, TestCase):
         """staff-shifts.md § Shop switch: off by default, on → saved and audited alone."""
         res = self.ops.patch(self.url, {"staff_app_attendance": True}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data["data"], {"pos_top_sellers": True, "staff_app_attendance": True})
+        self.assertEqual(res.data["data"], {"pos_top_sellers": True, "staff_app_attendance": True, "day_end_hour": 5})
         self.tenant.refresh_from_db()
         self.assertTrue(self.tenant.staff_app_attendance)
         log = AuditLog.objects.get(tenant=self.tenant, action="tenant.settings.update")

@@ -13,10 +13,12 @@ from apps.core.models import Tenant
 from apps.core.permissions import IsPlatformSuperuser
 
 SWITCHES = ("pos_top_sellers", "staff_app_attendance")
+# business-day.md: the hour the shop's business day ends (0-8), also on Admin › Shop profile.
+NUMBERS = ("day_end_hour",)
 
 
 def pos_screen_settings(tenant: Tenant) -> dict:
-    return {field: getattr(tenant, field) for field in SWITCHES}
+    return {field: getattr(tenant, field) for field in SWITCHES + NUMBERS}
 
 
 def _invalid(field: str, message: str, rid):
@@ -31,7 +33,8 @@ def _invalid(field: str, message: str, rid):
 @api_view(["GET", "PATCH"])
 @permission_classes([IsPlatformSuperuser])
 def ops_tenant_pos_screen(request, tenant_id):
-    """GET → ``{ pos_top_sellers, staff_app_attendance }``. PATCH any of them as a JSON boolean, else 400 naming the field (an
+    """GET → ``{ pos_top_sellers, staff_app_attendance, day_end_hour }``. PATCH the switches as
+    JSON booleans and ``day_end_hour`` as 0-8, else 400 naming the field (an
     empty body names ``pos_top_sellers``). Audited ``tenant.settings.update`` with before / after
     of what changed; nothing changed → no audit row."""
     from apps.audit.services import record_audit
@@ -43,11 +46,18 @@ def ops_tenant_pos_screen(request, tenant_id):
         return err
     if request.method == "PATCH":
         body = request.data if isinstance(request.data, dict) else {}
-        updates = {k: body[k] for k in SWITCHES if k in body}
+        updates = {k: body[k] for k in SWITCHES + NUMBERS if k in body}
         if not updates:
-            return _invalid(SWITCHES[0], f"Send one of: {', '.join(SWITCHES)}", rid)
+            return _invalid(SWITCHES[0], f"Send one of: {', '.join(SWITCHES + NUMBERS)}", rid)
         for field, value in updates.items():
-            if not isinstance(value, bool):
+            if field in NUMBERS:
+                from apps.core.views import _clean_day_end_hour
+
+                clean, message = _clean_day_end_hour(value)
+                if message:
+                    return _invalid(field, message, rid)
+                updates[field] = clean
+            elif not isinstance(value, bool):
                 return _invalid(field, f"{field} must be true or false", rid)
         changed = [k for k, v in updates.items() if getattr(tenant, k) != v]
         if changed:

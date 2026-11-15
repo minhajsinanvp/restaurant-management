@@ -57,6 +57,10 @@ class Tenant(models.Model):
         Plan, null=True, blank=True, on_delete=models.SET_NULL, related_name="tenants"
     )
     timezone = models.CharField(max_length=64, default="Asia/Kolkata")
+    # Business day (business-day.md, 2026-11-15): a day runs from this hour to the same hour next
+    # morning (0-8, shop time), so a 00:30 bill counts for the night before. Reports, Orders,
+    # Expenses, Dashboard and Day close all use it. db_default for rolling deploys.
+    day_end_hour = models.PositiveSmallIntegerField(default=5, db_default=5)
     currency_code = models.CharField(max_length=3, default="INR")
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     # Yearly paid plan (ops-admin.md § Yearly plan, 2026-10-31): the shop-local day it was

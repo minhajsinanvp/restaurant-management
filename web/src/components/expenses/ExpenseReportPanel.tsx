@@ -9,7 +9,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { expenseErrorText } from "@/components/expenses/ExpenseBook";
 import { apiDownload } from "@/lib/admin/api";
 import type { RangePresetKey } from "@/lib/dateRange";
-import { formatBusinessDate } from "@/lib/datetime";
+import { businessTodayDate, formatBusinessDate } from "@/lib/datetime";
 import { saveBlob } from "@/lib/download";
 import {
   EXPENSES_BASE,
@@ -195,6 +195,7 @@ export function ExpenseReportPanel({
                 presets={RANGES}
                 labelledBy="exp-dates"
                 disabled={loading}
+                getToday={businessTodayDate}
                 onChange={(r) => setRange({ from: r.from || today, to: r.to || r.from || today })}
               />
             </div>

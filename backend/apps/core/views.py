@@ -130,7 +130,7 @@ def tenant_settings(request):
                 code="validation_error",
                 message=(
                     "Send waiters_can_bill, packing_charge_enabled, prices_include_tax, "
-                    "tokens_enabled, token_max, public_page "
+                    "tokens_enabled, token_max, day_end_hour, public_page "
                     "and/or shop profile fields"
                 ),
                 request_id=rid,
@@ -271,10 +271,25 @@ def _clean_token_max(value) -> tuple[int | None, str]:
     return value, ""
 
 
+def _clean_day_end_hour(value) -> tuple[int | None, str]:
+    """``day_end_hour`` (business-day.md): the hour (0-8, shop time) the business day ends."""
+    from apps.core.business_day import MAX_DAY_END_HOUR
+
+    message = f"day_end_hour must be a whole hour from 0 (midnight) to {MAX_DAY_END_HOUR}"
+    if isinstance(value, bool):
+        return None, message
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value.strip())
+    if not isinstance(value, int) or not 0 <= value <= MAX_DAY_END_HOUR:
+        return None, message
+    return value, ""
+
+
 # Number / choice shop settings PATCHed on /tenant/settings/: key → cleaner returning
 # ``(value, error message)``. Audited with the flags.
 _SETTINGS_VALUES = {
     "token_max": _clean_token_max,
+    "day_end_hour": _clean_day_end_hour,
 }
 
 
@@ -300,6 +315,8 @@ def _settings_payload(tenant) -> dict:
         # takeaway-tokens.md: daily token on takeaway orders; restart after token_max (0 = never).
         "tokens_enabled": bool(tenant.tokens_enabled),
         "token_max": int(tenant.token_max),
+        # business-day.md: the business day ends at this hour (0-8, shop time; default 5).
+        "day_end_hour": int(tenant.day_end_hour),
         # manager-approval.md § Shop setting: the POS reads it to show the PIN box (read-only
         # here; the superadmin sets it).
         "manager_pin_required": bool(tenant.manager_pin_required),

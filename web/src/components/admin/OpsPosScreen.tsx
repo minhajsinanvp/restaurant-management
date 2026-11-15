@@ -5,9 +5,11 @@ import { useEffect, useState } from "react";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { api, ApiError } from "@/lib/admin/api";
 import { opsApi } from "@/lib/admin/opsShops";
+import { DAY_END_HOURS, dayEndLabel } from "@/lib/businessDay";
 
-type PosScreenState = { pos_top_sellers: boolean; staff_app_attendance: boolean };
-type SwitchKey = keyof PosScreenState;
+type PosScreenState = { pos_top_sellers: boolean; staff_app_attendance: boolean; day_end_hour: number };
+type SwitchKey = "pos_top_sellers" | "staff_app_attendance";
+
 
 type Choice = { value: boolean; label: string; help: string };
 
@@ -70,7 +72,12 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
       .then((data) => {
         if (cancelled) return;
         // An older server sends only pos_top_sellers: attendance reads as off.
-        const state = { pos_top_sellers: data.pos_top_sellers, staff_app_attendance: !!data.staff_app_attendance };
+        const state = {
+          pos_top_sellers: data.pos_top_sellers,
+          staff_app_attendance: !!data.staff_app_attendance,
+          // An older server has no business day setting: it used 5 am.
+          day_end_hour: typeof data.day_end_hour === "number" ? data.day_end_hour : 5,
+        };
         setSaved(state);
         setDraft(state);
       })
@@ -83,18 +90,24 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
   }, [url]);
 
   const changed = draft && saved ? SWITCHES.filter((s) => draft[s.key] !== saved[s.key]) : [];
+  const hourChanged = !!draft && !!saved && draft.day_end_hour !== saved.day_end_hour;
 
   async function save() {
-    if (!draft || changed.length === 0) return;
+    if (!draft || (changed.length === 0 && !hourChanged)) return;
     setSaving(true);
     setError(null);
     setNote(null);
     try {
-      const body = Object.fromEntries(changed.map((s) => [s.key, draft[s.key]]));
+      const body: Record<string, boolean | number> = Object.fromEntries(changed.map((s) => [s.key, draft[s.key]]));
+      if (hourChanged) body.day_end_hour = draft.day_end_hour;
       const data = await api<PosScreenState>(url, { method: "PATCH", ...opsApi, body });
       setSaved(data);
       setDraft(data);
-      setNote(`Saved. ${changed.map((s) => (data[s.key] ? s.on : s.off)).join(" ")}`);
+      const notes = changed.map((s) => (data[s.key] ? s.on : s.off));
+      if (hourChanged) {
+        notes.push(`Reports, Orders and Expenses now count a day until ${dayEndLabel(data.day_end_hour).replace(" (default)", "")}.`);
+      }
+      setNote(`Saved. ${notes.join(" ")}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save the POS screen settings");
     } finally {
@@ -112,10 +125,10 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
           icon="save"
           label={saving ? "Saving…" : "Save POS screen"}
           showLabel
-          disabled={saving || changed.length === 0}
+          disabled={saving || (changed.length === 0 && !hourChanged)}
           onClick={() => void save()}
         />
-        <p className="muted">What the shop’s billing screen and staff phone app show. The shop owner doesn’t see this.</p>
+        <p className="muted">What the shop’s billing screen and staff phone app show, and when its business day ends.</p>
       </div>
       {error ? <div className="error">{error}</div> : null}
       {draft === null ? (
@@ -156,6 +169,30 @@ export function OpsPosScreen({ shopId }: { shopId: string }) {
           </fieldset>
         ))
       )}
+      {draft !== null ? (
+        <div style={{ marginTop: "1.25rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+          <label className="muted" htmlFor={`ops-day-end-${shopId}`}>
+            Business day ends at
+          </label>
+          <select
+            id={`ops-day-end-${shopId}`}
+            value={draft.day_end_hour}
+            disabled={saving}
+            onChange={(e) => setDraft({ ...draft, day_end_hour: Number(e.target.value) })}
+            style={{ maxWidth: "16rem" }}
+          >
+            {DAY_END_HOURS.map((h) => (
+              <option key={h} value={h}>
+                {dayEndLabel(h)}
+              </option>
+            ))}
+          </select>
+          <span className="muted" style={{ fontSize: "0.85rem" }}>
+            A bill made after midnight but before this hour counts for the night before in Reports, Orders, Expenses
+            and Day close. The bill itself keeps its real date and time. The shop can also change it in Shop profile.
+          </span>
+        </div>
+      ) : null}
       {note ? (
         <p className="muted" role="status" style={{ marginTop: "0.75rem" }}>
           {note}

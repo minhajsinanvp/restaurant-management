@@ -162,11 +162,11 @@ def search_invoices(tenant: Tenant, params, *, request=None) -> tuple[list[Invoi
             raise ValueError(f"Unknown status: {', '.join(bad)}")
         qs = qs.filter(status__in=statuses)
 
-    try:
-        tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
-    except Exception:
-        tz = ZoneInfo("Asia/Kolkata")
-    for key, lookup, edge in (("from", "doc_at__gte", time.min), ("to", "doc_at__lte", time.max)):
+    from apps.core.business_day import day_bounds
+
+    # Business days (business-day.md): "from 13 Nov" starts 13 Nov 05:00, "to 13 Nov" ends
+    # 14 Nov 04:59:59, so a 00:30 bill is on the night it was made.
+    for key, lookup, edge in (("from", "doc_at__gte", 0), ("to", "doc_at__lte", 1)):
         raw = (params.get(key) or "").strip()
         if not raw:
             continue
@@ -174,7 +174,7 @@ def search_invoices(tenant: Tenant, params, *, request=None) -> tuple[list[Invoi
             day = date.fromisoformat(raw)
         except ValueError:
             raise ValueError(f"{key} must be YYYY-MM-DD")
-        qs = qs.filter(**{lookup: datetime.combine(day, edge, tzinfo=tz)})
+        qs = qs.filter(**{lookup: day_bounds(tenant, day)[edge]})
 
     q = (params.get("q") or "").strip()
     if q:
@@ -262,18 +262,16 @@ def top_sold_menu_items(tenant: Tenant, *, days: int, branch=None, limit: int = 
     """``[{menu_item_id, quantity}]`` best first: closed bills' lines of the last ``days``
     (shop timezone, today included) in ``branch`` (``None`` = whole shop), summed per menu
     item (all sizes), active items only. One query (quick-bill.md § Top sellers)."""
-    from datetime import datetime, time, timedelta
-    from zoneinfo import ZoneInfo
+    from datetime import timedelta
 
     from django.db.models import Sum
-    from django.utils import timezone
 
     from apps.billing.models import InvoiceLine
 
-    tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
-    today = timezone.now().astimezone(tz).date()
-    start = datetime.combine(today - timedelta(days=days - 1), time.min, tzinfo=tz)
-    end = datetime.combine(today, time.max, tzinfo=tz)
+    from apps.core.business_day import business_today, day_bounds
+
+    today = business_today(tenant)  # business days (business-day.md)
+    start, end = day_bounds(tenant, today - timedelta(days=days - 1), today)
     lines = InvoiceLine.objects.for_tenant(tenant).filter(
         invoice__status=Invoice.Status.CLOSED,
         invoice__closed_at__gte=start,

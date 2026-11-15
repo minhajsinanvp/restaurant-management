@@ -3,7 +3,7 @@
  * (`tenantLocale.ts`) unless the caller passes `timeZone`.
  */
 
-import { tenantTimeZone } from "@/lib/tenantLocale";
+import { tenantDayEndHour, tenantTimeZone } from "@/lib/tenantLocale";
 
 const TIME_12H: Intl.DateTimeFormatOptions = {
   hour: "numeric",
@@ -94,6 +94,25 @@ export function todayYmd(timeZone: string = tenantTimeZone(), now: Date = new Da
   } catch {
     return now.toISOString().slice(0, 10);
   }
+}
+
+/**
+ * Today's **business day** ("YYYY-MM-DD", business-day.md): the shop's date with its day ending at
+ * `dayEndHour` (default the shop's, 5 am), so at 00:30 it is still last night. Use it wherever the
+ * server groups by business day: Reports, Orders, Bills, Expenses, Dashboard.
+ */
+export function businessTodayYmd(
+  timeZone: string = tenantTimeZone(),
+  now: Date = new Date(),
+  dayEndHour: number = tenantDayEndHour(),
+): string {
+  return todayYmd(timeZone, new Date(now.getTime() - dayEndHour * 3_600_000));
+}
+
+/** The business day as a device-local Date at midnight (for the date pickers' "today"). */
+export function businessTodayDate(now: Date = new Date()): Date {
+  const [y, m, d] = businessTodayYmd(undefined, now).split("-").map(Number);
+  return new Date(y, m - 1, d);
 }
 
 /** Calendar-date arithmetic on "YYYY-MM-DD" with no timezone involved. */

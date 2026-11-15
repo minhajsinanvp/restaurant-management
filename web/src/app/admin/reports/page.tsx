@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { businessTodayDate } from "@/lib/datetime";
 import { useRouter } from "next/navigation";
 
 import { AdminAction } from "@/components/admin/AdminAction";
@@ -315,6 +316,7 @@ export default function ReportsPage() {
                 presets={REPORT_RANGES}
                 labelledBy="report-dates"
                 disabled={busy}
+                getToday={businessTodayDate}
                 onChange={(r) => applyRange(r.from, r.to)}
               />
             </div>

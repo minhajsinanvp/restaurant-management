@@ -49,6 +49,13 @@ describe("report comparisons", () => {
     expect(hours([0])).toEqual([0, 1, 2, 3, 4, 5]);
     expect(hours([9, 10, 11, 12, 13, 14, 15])).toHaveLength(7);
   });
+
+  it("follows the server's business-day order: 11 pm and 12:30 am sit side by side", () => {
+    // business-day.md: rows come 5 am → 4 am for a 5 am day end.
+    const order = Array.from({ length: 24 }, (_, i) => (5 + i) % 24);
+    const rows = order.map((h) => ({ hour: h, bills: [21, 23, 0].includes(h) ? 1 : 0, sales: "0" }));
+    expect(activeHours(rows).map((r) => r.hour)).toEqual([20, 21, 22, 23, 0, 1]);
+  });
 });
 
 describe("HourlySalesChart", () => {

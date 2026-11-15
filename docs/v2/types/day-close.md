@@ -12,10 +12,11 @@ App: `backend/apps/cashdesk` · Base: `/api/v1/cashdesk/` · UI: POS **Day** (`/
 - **ZReport**: one per session. Numbered per branch (1, 2, 3 …) and stores `snapshot` JSON. **Immutable**: `save()` on an existing row and `delete()` raise, so a reprint is always identical.
 
 ## Business date
-`business_date = local(opened_at) − DAY_CUTOFF_HOUR`.
+`business_date = local(opened_at) − Tenant.day_end_hour` (business-day.md, 2026-11-15).
 - Uses the tenant timezone.
-- Default cutoff 05:00: a session opened at 01:30 on the 14th counts for the 13th.
-- Override with `settings.CASHDESK_DAY_CUTOFF_HOUR`. Replace with a per-branch setting later (needs a core field).
+- Default 05:00: a session opened at 01:30 on the 14th counts for the 13th.
+- Per shop: Admin › Shop profile › Business day, or Superadmin › POS screen. Reports, Orders,
+  Bills and Expenses use the same day since 2026-11-15, so a night's Reports total matches its Day close.
 
 ## Expected cash
 `opening_float + cash payments + cash tips + pay-ins − pay-outs − cash refunds − cash expenses`

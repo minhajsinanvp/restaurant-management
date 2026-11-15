@@ -28,15 +28,16 @@ def _shop_tz(tenant: Tenant) -> ZoneInfo:
 
 
 def day_end_after(tenant: Tenant, at: datetime) -> datetime:
-    """The shop's next day end (``DAY_CUTOFF_HOUR``, 05:00) strictly after ``at``: 15:10 → 05:00
-    the next morning, 01:30 → 05:00 the same morning (day-close.md business day)."""
-    from apps.cashdesk.services import DAY_CUTOFF_HOUR
+    """The shop's next day end (``Tenant.day_end_hour``, default 05:00) strictly after ``at``:
+    15:10 → 05:00 the next morning, 01:30 → 05:00 the same morning (business-day.md)."""
+    from apps.core.business_day import day_end_hour
 
+    hour = day_end_hour(tenant)
     tz = _shop_tz(tenant)
     local = at.astimezone(tz)
-    end = datetime.combine(local.date(), time(DAY_CUTOFF_HOUR), tzinfo=tz)
+    end = datetime.combine(local.date(), time(hour), tzinfo=tz)
     if local >= end:
-        end = datetime.combine(local.date() + timedelta(days=1), time(DAY_CUTOFF_HOUR), tzinfo=tz)
+        end = datetime.combine(local.date() + timedelta(days=1), time(hour), tzinfo=tz)
     return end.astimezone(dt_timezone.utc)
 
 

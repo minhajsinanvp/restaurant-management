@@ -185,15 +185,15 @@ class _Builder:
     """Builds every demo row in memory (``rows``), then ``save`` writes them in FK order."""
 
     def __init__(self, tenant: Tenant, *, days: int, now: datetime, seed: int | None):
-        from apps.cashdesk.services import DAY_CUTOFF_HOUR
         from apps.core.branch_services import ensure_default_branch
+        from apps.core.business_day import day_end_hour
 
         self.tenant = tenant
         self.days = days
         self.now = now
         self.tz = ZoneInfo(tenant.timezone or "Asia/Kolkata")
         self.local_now = now.astimezone(self.tz)
-        self.cutoff = DAY_CUTOFF_HOUR
+        self.cutoff = day_end_hour(tenant)
         self.today = (self.local_now - timedelta(hours=self.cutoff)).date()
         self.rng = random.Random(seed if seed is not None else tenant.pk.int)
         self.branch = ensure_default_branch(tenant=tenant)

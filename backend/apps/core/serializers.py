@@ -30,6 +30,7 @@ class TenantSerializer(serializers.ModelSerializer):
             "plan",
             "plan_code",
             "timezone",
+            "day_end_hour",  # business-day.md (web: business "today", Sales by hour order)
             "currency_code",
             "print_bill_on_close",
             "paid_bill_print",  # quick-bill.md § Printing when a bill is paid
