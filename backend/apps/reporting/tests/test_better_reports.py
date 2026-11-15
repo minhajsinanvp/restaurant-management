@@ -87,6 +87,52 @@ class BetterReportFixture(TestCase):
         return inv
 
 
+class ByDayTests(BetterReportFixture):
+    """by_day (reporting.md, 2026-11-15): business days, 05:00 day end (business-day.md)."""
+
+    def test_one_row_per_business_day_with_empty_days(self):
+        tea = self.item("Tea", "15.00")
+        first = self.bill((tea, "2"), closed_at=ist(DAY, 5, 0))  # first minute of DAY
+        night = self.bill((tea, "3"), closed_at=ist(DAY + timedelta(days=1), 0, 30))  # still DAY
+        last = self.bill((tea, "1"), closed_at=ist(DAY + timedelta(days=3), 4, 59))  # DAY+2
+        self.bill((tea, "4"), closed_at=ist(DAY, 4, 59))  # the day before: outside
+        self.bill((tea, "9"), closed_at=ist(DAY + timedelta(days=3), 5, 0))  # DAY+3: outside
+
+        report = build_day_report(
+            tenant=self.tenant, date_from=DAY, date_to=DAY + timedelta(days=2)
+        )
+        rows = report["by_day"]
+        self.assertEqual(
+            [r["date"] for r in rows], ["2026-03-10", "2026-03-11", "2026-03-12"]
+        )
+        self.assertEqual((rows[0]["bills"], rows[0]["sales"]), (2, first.total + night.total))
+        self.assertEqual((rows[1]["bills"], str(rows[1]["sales"])), (0, "0.00"))
+        self.assertEqual((rows[2]["bills"], rows[2]["sales"]), (1, last.total))
+        self.assertEqual(sum(r["bills"] for r in rows), report["closed_invoices"])
+        self.assertEqual(sum(r["sales"] for r in rows), report["sales_total"])
+
+    def test_follows_the_shops_day_end_hour(self):
+        self.tenant.day_end_hour = 0
+        self.tenant.save(update_fields=["day_end_hour"])
+        tea = self.item("Tea", "15.00")
+        self.bill((tea, "1"), closed_at=ist(DAY + timedelta(days=1), 0, 30))
+        report = build_day_report(
+            tenant=self.tenant, date_from=DAY, date_to=DAY + timedelta(days=1)
+        )
+        self.assertEqual([r["bills"] for r in report["by_day"]], [0, 1])
+
+    def test_single_day_and_branch_scope(self):
+        tea = self.item("Tea", "15.00")
+        self.bill((tea, "1"), branch=self.main, closed_at=ist(DAY, 9))
+        self.bill((tea, "1"), branch=self.east, closed_at=ist(DAY, 10))
+        every = build_day_report(tenant=self.tenant, day=DAY)
+        east = build_day_report(tenant=self.tenant, day=DAY, branch=self.east)
+        self.assertEqual(
+            every["by_day"], [{"date": "2026-03-10", "bills": 2, "sales": D("30.00")}]
+        )
+        self.assertEqual(east["by_day"][0]["bills"], 1)
+
+
 class ByHourTests(BetterReportFixture):
     def test_hours_in_shop_timezone(self):
         # business-day.md: DAY runs 05:00 .. next day 04:59; rows come 5 am → 4 am.
