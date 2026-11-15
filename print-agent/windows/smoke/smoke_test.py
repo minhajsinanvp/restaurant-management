@@ -2,7 +2,7 @@
 machine (GitHub windows-latest), with a pretend MeelMate API and a pretend network printer
 (smoke_server.py). Run by .github/workflows/print-app-windows-smoke.yml:
 
-    python smoke_test.py --old-setup <1.2.5 setup.exe> --new-setup <1.2.7 setup.exe> --out <dir>
+    python smoke_test.py --old-setup <1.2.5 setup.exe> --new-setup <new setup.exe> --out <dir>
 
 Each check prints one ``[PASS]`` / ``[FAIL]`` line (``[INFO]`` = noted, not judged); exit code 1
 when any check failed. Real USB can't be tested here: the printer is the network kind (TCP 9100).
@@ -36,6 +36,8 @@ LOCAL = Path(os.environ["LOCALAPPDATA"])
 APP_DIR = LOCAL / "Programs" / APP_NAME
 EXE = APP_DIR / EXE_NAME
 SUPPORT = LOCAL / APP_NAME
+# The version being tested = this checkout's AGENT_VERSION (the new version, 1.2.8, ...).
+NEW = re.search(r'AGENT_VERSION = "([^"]+)"', (CORE / "meelmate_print" / "config.py").read_text()).group(1)
 CONFIG = SUPPORT / "config.yaml"
 STATUS = SUPPORT / "status" / "counter.json"
 AGENT_ID = "cashier-pc"
@@ -197,7 +199,7 @@ class Smoke:
 
     def queue(self, fixture: str = "bill_token", *, repeat_lines: int = 1, label: str = "") -> tuple[str, str]:
         job = self.world.add_job(fixture, repeat_lines=repeat_lines, label=label)
-        return job["id"], job["payload"].get("invoice_number") or ""
+        return job["id"], job["payload"].get("invoice_number") or job["payload"].get("number") or ""
 
     def job(self, job_id: str) -> dict:
         return self.world.snapshot()["jobs"][job_id]
@@ -214,8 +216,8 @@ class Smoke:
                 return slip
         return None
 
-    def print_bill(self, name: str, *, timeout: float = 30) -> bool:
-        job_id, number = self.queue(label=name)
+    def print_bill(self, name: str, *, timeout: float = 30, fixture: str = "bill_token") -> bool:
+        job_id, number = self.queue(fixture, label=name)
         status, took, job = self.wait_done(job_id, timeout)
         slip = wait_for(lambda: self.slip_for(number), 5)
         printed_ack = next((a for a in job["acks"] if a.get("status") == "printed"), None)
@@ -256,9 +258,9 @@ def run(args, smoke: Smoke, out: Path) -> None:
 
     # 2. upgrade over the running 1.2.5
     old_pids = [p.pid for p in app_procs()]
-    rc = install(Path(args.new_setup), out / "install-1.2.7.log")
+    rc = install(Path(args.new_setup), out / f"install-{NEW}.log")
     gone = wait_for(lambda: not any(psutil.pid_exists(pid) for pid in old_pids), 20)
-    check("Upgrade to 1.2.7 silently over the running 1.2.5", rc == 0 and EXE.exists() and bool(gone),
+    check(f"Upgrade to {NEW} silently over the running 1.2.5", rc == 0 and EXE.exists() and bool(gone),
           f"setup exit {rc}; old processes {old_pids} {'stopped' if gone else 'STILL RUNNING'}")
     time.sleep(8)
     running = app_procs()
@@ -273,23 +275,25 @@ def run(args, smoke: Smoke, out: Path) -> None:
     check("Start with Windows kept", rk is not None and rk.strip('"').lower() == str(EXE).lower(),
           f"HKCU Run 'MeelMate Print' = {rk}")
 
-    # 3. 1.2.7 starts the way it would at the next sign-in, if the box was unticked
+    # 3. the new version starts the way it would at the next sign-in, if the box was unticked
     t = time.time()
     if not running:
         launch_like_logon()
-    hb = wait_for(lambda: smoke.heartbeat_since(t, version="1.2.7"), 120)
-    check("1.2.7 runs and reaches MeelMate with the same agent id + token", bool(hb) and hb.get("agent_id") == AGENT_ID,
+    hb = wait_for(lambda: smoke.heartbeat_since(t, version=NEW), 120)
+    check(f"{NEW} runs and reaches MeelMate with the same agent id + token", bool(hb) and hb.get("agent_id") == AGENT_ID,
           f"heartbeat agent_id={hb.get('agent_id')} version={hb.get('agent_version')} transport={hb.get('transport')} "
           f"printer={hb.get('printer_status')} after {hb['at'] - t:.0f} s; processes {describe_procs()}"
-          if hb else f"no 1.2.7 heartbeat in 120 s; processes {describe_procs()}")
+          if hb else f"no {NEW} heartbeat in 120 s; processes {describe_procs()}")
     if not hb:
         return
     seen = smoke.world.snapshot()
     unknown = seen["unknown"]
-    check("1.2.7 only calls endpoints the server has", not unknown,
+    check(f"{NEW} only calls endpoints the server has", not unknown,
           f"calls {seen['requests_seen']}" + (f"; UNKNOWN {unknown}" if unknown else ""))
     smoke.wait_online(t, 30)
-    smoke.print_bill("1.2.7 prints a bill and acks it printed")
+    smoke.print_bill(f"{NEW} prints a bill and acks it printed")
+    if tuple(int(x) for x in NEW.split(".")) >= (1, 2, 8):  # expense vouchers (expenses.md § Voucher); the real server only sends them to 1.2.8+
+        smoke.print_bill(f"{NEW} prints an expense voucher", fixture="expense_voucher")
 
     # 4. printer switched off, then back
     smoke.printer.set_mode("off")
@@ -341,7 +345,7 @@ def run(args, smoke: Smoke, out: Path) -> None:
     check("Printer agent killed hard: the app starts a new one", bool(new) and time.time() - t <= 30,
           f"killed {pids}, new agent {new} after {time.time() - t:.1f} s (stated: 2-5 s backoff)" if new
           else f"killed {pids}, no new agent in 60 s; processes {describe_procs()}")
-    hb = wait_for(lambda: smoke.heartbeat_since(t, version="1.2.7"), 60)
+    hb = wait_for(lambda: smoke.heartbeat_since(t, version=NEW), 60)
     smoke.wait_online(t, 30)
     smoke.print_bill("After the kill: the next bill prints")
     log = wait_for(lambda: next((x for x in smoke.world.snapshot()["logs"] if x["reason"] == "crash" and x["at"] > t), None), 90)
@@ -392,7 +396,7 @@ def run(args, smoke: Smoke, out: Path) -> None:
          "outside watchdog for the app itself, only for its printer agents")
     t = time.time()
     launch_like_logon()
-    hb = wait_for(lambda: smoke.heartbeat_since(t, version="1.2.7"), 120)
+    hb = wait_for(lambda: smoke.heartbeat_since(t, version=NEW), 120)
     check("App started again (as at sign-in): back to MeelMate", bool(hb),
           f"heartbeat after {hb['at'] - t:.0f} s" if hb else f"no heartbeat in 120 s; processes {describe_procs()}")
     smoke.wait_online(t, 30)
@@ -402,12 +406,12 @@ def run(args, smoke: Smoke, out: Path) -> None:
     check("Config still intact after all of it", TOKEN in config_end and f"agent_id: {AGENT_ID}" in config_end,
           "token and agent_id cashier-pc still in config.yaml" if TOKEN in config_end else "token / agent_id LOST")
 
-    # 7. revert plan: put 1.2.5 back over the running 1.2.7 (what we do at the shop if 1.2.7 misbehaves)
+    # 7. revert plan: put 1.2.5 back over the running the new version (what we do at the shop if the new version misbehaves)
     old_pids = [p.pid for p in app_procs()]
     rc = install(Path(args.old_setup), out / "rollback-1.2.5.log")
     gone = wait_for(lambda: not any(psutil.pid_exists(pid) for pid in old_pids), 20)
-    check("Rollback: 1.2.5 installs over the running 1.2.7", rc == 0 and EXE.exists() and bool(gone),
-          f"setup exit {rc}; 1.2.7 processes {old_pids} {'stopped' if gone else 'STILL RUNNING'}")
+    check(f"Rollback: 1.2.5 installs over the running {NEW}", rc == 0 and EXE.exists() and bool(gone),
+          f"setup exit {rc}; {NEW} processes {old_pids} {'stopped' if gone else 'STILL RUNNING'}")
     config_rb = CONFIG.read_text(encoding="utf-8") if CONFIG.exists() else ""
     check("Rollback: token, agent id and printer kept", TOKEN in config_rb and f"agent_id: {AGENT_ID}" in config_rb,
           "token and agent_id cashier-pc still in config.yaml" if TOKEN in config_rb else "token / agent_id LOST")

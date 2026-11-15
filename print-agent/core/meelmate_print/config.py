@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-AGENT_VERSION = "1.2.7"
+AGENT_VERSION = "1.2.8"
 MAIN_PRINTER = "main"  # the printer of a single-printer config (every file before 0.10.0)
 
 
@@ -104,8 +104,9 @@ class AgentConfig:
 
     def job_kinds(self) -> list[str]:
         """Kinds this agent asks the server for (``kinds=`` on the poll). ``kot_move``
-        (0.5.0, table-moves.md) is only ever sent to agents that list it here."""
-        kinds = ["bill", "kot", "kot_move", "credit_note", "z_report"]
+        (0.5.0, table-moves.md) is only ever sent to agents that list it here; so is
+        ``expense_voucher`` (1.2.8, expenses.md)."""
+        kinds = ["bill", "kot", "kot_move", "credit_note", "z_report", "expense_voucher"]
         if self.cash_drawer:
             kinds.append("drawer_kick")
         return kinds

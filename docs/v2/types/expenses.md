@@ -495,7 +495,7 @@ rule, `rows` as label-left / value-right, rule, **AMOUNT** right (bold, double h
 "CANCELLED" + reason. Money printed with the shop currency (the print app's own money formatting,
 as on bills).
 
-**Print-app follow-up (not in this task):** MeelMate Print 1.2.8 adds `build_expense_voucher(p)`
+**Print app 1.2.8 (built 2026-11-15, print-agent.md § Expense vouchers):** MeelMate Print 1.2.8 adds `build_expense_voucher(p)`
 to `render.py` `BUILDERS` (layout above, 58 and 80 mm), and `"expense_voucher"` to
 `config.job_kinds()`. No other change; the server gate opens by itself when a print app reports
 1.2.8.

@@ -1507,6 +1507,52 @@ def build_kot_move(p: dict, cols: int = COLS_58, qr: bool = True, layout: dict |
     return d
 
 
+# --- expense voucher (1.2.8, expenses.md § Voucher) ---------------------------
+
+def build_expense_voucher(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    """Expense / salary voucher (1.2.8): shop name + address, title (COPY / CANCELLED under it),
+    the server's ``rows`` label-left / value-right, a big AMOUNT, then the ``footer`` lines with a
+    blank line before "Received". Every word comes from the server; nothing is computed."""
+    d = Doc(cols)
+    shop = _txt(p.get("shop_name"))
+    if shop:
+        d.text(shop, align="c", bold=True, size="tall")
+    if _txt(p.get("address")):
+        d.text(p.get("address"), align="c")
+    d.rule()
+    d.text(p.get("title") or "EXPENSE VOUCHER", align="c", bold=True, size="tall")
+    if p.get("is_copy"):
+        d.text("COPY", align="c", bold=True)
+    if p.get("cancelled"):
+        d.text("** CANCELLED **", align="c", bold=True)
+        if _txt(p.get("cancel_reason")):
+            d.text(f"Reason: {_txt(p.get('cancel_reason'))}", align="c")
+    d.rule()
+    rows = [r for r in (p.get("rows") or []) if isinstance(r, dict)]
+    if not rows:  # older / partial payloads: build the rows from the named fields
+        rows = [{"label": lbl, "value": p.get(key)} for lbl, key in (
+            ("Voucher", "number"), ("Date", "date_local"), ("Type", "type"), ("Staff", "staff_name"),
+            ("For", "salary_month"), ("Paid to", "paid_to"), ("Note", "note"), ("Paid by", "method"))]
+    for r in rows:
+        value = _txt(r.get("value"))
+        if value:
+            d.row(f"{_txt(r.get('label'))}:", value)
+    d.rule()
+    _grand_total(d, _money(p.get("amount")), label="AMOUNT")
+    d.rule()
+    footer = [_txt(f) for f in (p.get("footer") or []) if _txt(f)]
+    if not footer:
+        footer = [f"Given by: {_txt(p.get('given_by'))}" if _txt(p.get("given_by")) else "",
+                  "Received: ________________"]
+        footer = [f for f in footer if f]
+    for line in footer:
+        if line.lower().startswith("received"):
+            d.blank()
+        d.text(line)
+    d.cut()
+    return d
+
+
 # --- cash drawer ------------------------------------------------------------
 
 def build_drawer_kick(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
@@ -1563,6 +1609,7 @@ BUILDERS = {
     "credit_note": build_credit_note,
     "z_report": build_z_report,
     "drawer_kick": build_drawer_kick,
+    "expense_voucher": build_expense_voucher,
 }
 
 
@@ -1588,6 +1635,8 @@ def build_job(
             builder = build_kot_move
         elif payload.get("kind") in ("z", "x") and "sales" in payload:
             builder = build_z_report
+        elif payload.get("doc") == "expense_voucher":
+            builder = build_expense_voucher
     if builder is None:
         d = Doc(cols)
         d.text(f"Unknown job kind: {kind}")

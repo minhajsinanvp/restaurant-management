@@ -1,0 +1,59 @@
+{
+ "kind": "expense_voucher",
+ "payload": {
+  "doc": "expense_voucher",
+  "title": "SALARY VOUCHER",
+  "shop_name": "Mazak Arabic Restaurant",
+  "address": "Kalankavu",
+  "branch_name": "Main",
+  "number": "V-0008",
+  "date_local": "16-11-2026 11:20",
+  "type": "SALARY",
+  "type_ml": "",
+  "staff_name": "Anwar Sadath",
+  "salary_month": "Nov 2026",
+  "paid_to": "",
+  "note": "Advance for November",
+  "method": "UPI",
+  "amount": "5000.00",
+  "currency_code": "INR",
+  "given_by": "Owner",
+  "cancelled": false,
+  "cancel_reason": "",
+  "is_copy": true,
+  "rows": [
+   {
+    "label": "Voucher",
+    "value": "V-0008"
+   },
+   {
+    "label": "Date",
+    "value": "16-11-2026 11:25"
+   },
+   {
+    "label": "Type",
+    "value": "SALARY"
+   },
+   {
+    "label": "Staff",
+    "value": "Anwar Sadath"
+   },
+   {
+    "label": "For",
+    "value": "Nov 2026"
+   },
+   {
+    "label": "Note",
+    "value": "Advance for November"
+   },
+   {
+    "label": "Paid by",
+    "value": "UPI"
+   }
+  ],
+  "footer": [
+   "Given by: Owner",
+   "Received: ________________"
+  ]
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "kind": "expense_voucher",
+ "payload": {
+  "doc": "expense_voucher",
+  "title": "EXPENSE VOUCHER",
+  "shop_name": "Mazak Arabic Restaurant",
+  "address": "Kalankavu",
+  "branch_name": "Main",
+  "number": "V-0009",
+  "date_local": "16-11-2026 11:20",
+  "type": "CHICKEN",
+  "type_ml": "ചിക്കൻ",
+  "staff_name": "",
+  "salary_month": "",
+  "paid_to": "Rahim Chicken Centre",
+  "note": "",
+  "method": "CASH",
+  "amount": "1200.00",
+  "currency_code": "INR",
+  "given_by": "Cashier",
+  "cancelled": true,
+  "cancel_reason": "Typed 1200 instead of 120",
+  "is_copy": false,
+  "rows": [
+   {
+    "label": "Voucher",
+    "value": "V-0009"
+   },
+   {
+    "label": "Date",
+    "value": "16-11-2026 11:30"
+   },
+   {
+    "label": "Type",
+    "value": "GAS"
+   },
+   {
+    "label": "Paid by",
+    "value": "CASH"
+   }
+  ],
+  "footer": [
+   "Given by: Cashier",
+   "Received: ________________"
+  ]
+ }
+}

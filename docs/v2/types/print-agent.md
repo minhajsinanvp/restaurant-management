@@ -482,6 +482,22 @@ Transports (the config is the same as on the Mac, so a printer entry means the s
 Not yet: code signing (SmartScreen "More info → Run anyway"), BLE-only printers, a WebView2
 bootstrapper in the installer (Windows 10 / 11 already have the runtime).
 
+## Expense vouchers (agent 1.2.8, 2026-11-15)
+
+- New job kind `expense_voucher` (expenses.md § Voucher). 1.2.8 lists it in `kinds=` on every
+  poll (`config.job_kinds()`), so the server's gate (`EXPENSE_VOUCHER_AGENT_VERSION = 1.2.8`)
+  opens by itself once a print app that takes the branch's bills heartbeats 1.2.8.
+- `render.build_expense_voucher(p)`: shop name (tall, centred), address, rule, `title`
+  (EXPENSE VOUCHER / SALARY VOUCHER, tall), `COPY` when `is_copy`, `** CANCELLED **` + reason when
+  `cancelled`, rule, the server's `rows` label-left / value-right (empty values skipped), rule,
+  **AMOUNT** double size (same as BILL AMOUNT), rule, `footer` lines with a blank line before
+  "Received". No `rows` / `footer` → built from the named fields. Nothing is computed. One copy,
+  no logo, no buzzer. Malayalam (`type_ml`) is browser-only; other non-ASCII prints as `?`.
+- A kind the build does not know but with `payload.doc == "expense_voucher"` still prints as a
+  voucher. Tray / log label: "Expense voucher V-0007" / "Salary voucher V-0008".
+- Older apps (1.2.5 / 1.2.7) never ask for the kind, so nothing changes for them: the web prints
+  the voucher in the browser.
+
 ## Rendering (agent 0.5.0)
 
 `meelmate_print/render.py` builds a small op list (`Doc`) per job, then writes it as ESC/POS

@@ -79,6 +79,7 @@ ALL = [
     "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
     "bill_packing", "z_report_packing", "kot_token", "bill_token", "kot_move_token",
     "bill_compact_prebill", "bill_compact", "bill_compact_table_prebill", "bill_compact_table",
+    "expense_voucher", "expense_voucher_salary", "expense_voucher_cancelled",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -1099,7 +1100,7 @@ class AgentConfigTests(unittest.TestCase):
         params = PrintApi(cfg).poll_params(limit=5)
         self.assertEqual(params["agent_id"], "bar-pc")
         self.assertEqual(params["stations"], "kitchen,bar")
-        self.assertEqual(params["kinds"], "bill,kot,kot_move,credit_note,z_report")  # drawer off
+        self.assertEqual(params["kinds"], "bill,kot,kot_move,credit_note,z_report,expense_voucher")  # drawer off
         self.assertEqual(params["status"], "pending")
 
     def test_defaults_are_catch_all_with_drawer(self):
@@ -1109,6 +1110,8 @@ class AgentConfigTests(unittest.TestCase):
         self.assertIn("drawer_kick", cfg.job_kinds())
         # 0.5.0 asks for table move slips; the server sends them to no one else
         self.assertIn("kot_move", cfg.job_kinds())
+        # 1.2.8 asks for expense / salary vouchers (the server gate opens at 1.2.8)
+        self.assertIn("expense_voucher", cfg.job_kinds())
 
     def test_version(self):
         try:
@@ -1116,7 +1119,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "1.2.7")
+        self.assertEqual(AGENT_VERSION, "1.2.8")
 
 
 class CopiesTests(unittest.TestCase):
@@ -1382,3 +1385,51 @@ class BillRowsTests(unittest.TestCase):
         long_name = looked("bill_compact_table", waiter_name="Muhammed Abdul Rahman Kunjumon")
         for cols in (COLS_58, COLS_80):
             assert_fits(self, build_job(long_name, cols=cols))
+
+
+class ExpenseVoucherTests(unittest.TestCase):
+    """1.2.8: expense / salary voucher (expenses.md § Voucher)."""
+
+    def test_expense_voucher(self):
+        for cols in (COLS_58, COLS_80):
+            with self.subTest(cols=cols):
+                t = text(job("expense_voucher"), cols=cols)
+                flat = t.replace(" ", "")
+                self.assertIn("MazakArabicRestaurant", flat)
+                self.assertIn("EXPENSEVOUCHER", flat)
+                self.assertIn("V-0007", t)
+                self.assertIn("RahimChickenCentre", flat)
+                self.assertEqual(total_amount(t.splitlines(), "AMOUNT"), "1200.00")
+                self.assertIn("Received:", t)
+                self.assertNotIn("COPY", t)
+                self.assertNotIn("CANCELLED", t)
+                self.assertNotIn("Unknown job kind", t)
+
+    def test_salary_voucher_copy(self):
+        t = text(job("expense_voucher_salary"))
+        flat = t.replace(" ", "")
+        self.assertIn("SALARYVOUCHER", flat)
+        self.assertIn("COPY", t)
+        self.assertIn("AnwarSadath", flat)
+        self.assertIn("Nov2026", flat)
+        self.assertEqual(flat.count("AdvanceforNovember"), 1)  # note printed once
+        self.assertEqual(total_amount(t.splitlines(), "AMOUNT"), "5000.00")
+
+    def test_cancelled_voucher(self):
+        t = text(job("expense_voucher_cancelled"))
+        self.assertIn("CANCELLED", t)
+        self.assertIn("Typed1200insteadof120", t.replace(" ", "").replace("\n", ""))
+
+    def test_voucher_without_rows_uses_named_fields(self):
+        j = job("expense_voucher")
+        j["payload"].pop("rows")
+        j["payload"].pop("footer")
+        t = text(j)
+        self.assertIn("V-0007", t)
+        self.assertIn("Paid by:", t)
+        self.assertIn("Given by: Cashier", t)
+
+    def test_unknown_kind_name_with_voucher_payload(self):
+        j = job("expense_voucher")
+        j["kind"] = "voucher_v2"
+        self.assertIn("V-0007", text(j))

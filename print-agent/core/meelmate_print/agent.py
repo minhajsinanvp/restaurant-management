@@ -119,6 +119,9 @@ def job_label(job: dict) -> str:
         label = "Z report" + (f" #{p['number']}" if p.get("number") else "")
     elif kind == "drawer_kick":
         label = "Cash drawer"
+    elif kind == "expense_voucher":
+        label = ("Salary voucher" if "SALARY" in str(p.get("title") or "").upper() else "Expense voucher") + (
+            f" {p['number']}" if p.get("number") else "")
     else:
         label = kind or "Job"
     return f"{label} · {station}" if station and kind in ("kot", "kot_move") else label

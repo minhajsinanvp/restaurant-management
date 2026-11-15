@@ -70,6 +70,11 @@ class World:
         job_id = str(uuid.uuid4())
         payload = copy.deepcopy(data.get("payload") or {})
         number = f"SMOKE/{seq:04d}"
+        if data.get("kind") == "expense_voucher":  # 1.2.8+
+            payload["number"] = number
+            for row in payload.get("rows") or []:
+                if row.get("label") == "Voucher":
+                    row["value"] = number
         if data.get("kind") == "bill":
             payload["invoice_number"] = number
             if repeat_lines > 1 and isinstance(payload.get("lines"), list):
