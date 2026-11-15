@@ -2284,3 +2284,8 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 
 - [CODE_FACT] `test_promoted_items` built its times from the real clock. A promotion ends by itself at the shop's day end (05:00), so at 06:50 a run started "2 h ago" (04:50) lasted 10 minutes and the 05:50 sale counted 0 (`test_stopped_run_counts_only_until_it_stopped`, failed ~05:00–08:00 IST; other tests in the file had the same risk). The report was right; the test was not.
 - [WORKAROUND] `PromotedReportTests.setUp` moves `django.utils.timezone.now` to yesterday 14:00 shop time and lets it keep ticking (a frozen clock makes a sale "now" equal the report's "now", and an open run counts only `created_at < now`, so every count was 0). Proof: the same file with the clock at 06:50 fails exactly as before; at 14:00 all 6 pass.
+
+## 2026-11-15 — Expenses tab in the phone app's Owner tabs
+- [DECISION] (user, for Mazak) Expenses tab shows only while `expenses.book` is on, placed before More. All four parts: book + list + totals, manage types, salary vouchers (owner only), Sales − Expenses = Left. No server change (expenses.md endpoints).
+- [DECISION] (user picks "Correct button") The server never edits an entry (a voucher book: cancel with reason, then book again), so the phone's **Correct** asks a reason, cancels the voucher and opens a new one filled with the old values. "Edit" exists only for types (add / rename / hide).
+- [CODE_FACT] Dates come from `GET /expenses/settings/` `today` (the shop's business day for expenses), not the phone clock. meelmate-app `feature/owner-tabs`, jest 174 passed.
