@@ -160,18 +160,7 @@ def expenses_view(request):
         )
     audit_request(
         request, action="expense.create", object_type="Expense", object_id=str(expense.id),
-        payload={
-            "number": expense.number,
-            "type": expense.type_name,
-            "amount": str(expense.amount),
-            "method": expense.method,
-            "paid_to": expense.paid_to,
-            "is_salary": expense.is_salary,
-            "staff_id": str(expense.staff_id) if expense.staff_id else "",
-            "salary_month": services.month_text(expense.salary_month),
-            "branch": expense.branch.code,
-            "in_till": bool(expense.cash_session_id),
-        },
+        payload=services.create_audit_payload(expense),
     )
     printed = services.voucher_print(tenant, expense, switch_needed=True)
     return _ok(
@@ -316,7 +305,7 @@ def salary_detail_view(request, user_id):
     if before != after:
         audit_request(
             request, action="staff.salary_set", object_type="User", object_id=str(user.id),
-            payload={"staff_id": str(user.id), "staff_name": user.login_name,
+            payload={"staff_id": str(user.id), "staff_name": services.display_name(user),
                      "before": before, "after": after},
         )
     month = services.shop_today(tenant).replace(day=1)

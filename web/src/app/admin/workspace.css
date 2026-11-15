@@ -3091,3 +3091,7 @@
   .recipe-row { grid-template-columns: minmax(0, 1fr) 2.6rem 4.9rem 2.6rem; }
   .recipe-row > select { grid-column: 1 / -1; }
 }
+
+/* Admin › Staff: people with no login (staff.md § Staff with no login). */
+.admin-staff-pills { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.admin-staff-pill { display: inline-flex; align-items: center; padding: .3rem .55rem; border-radius: 5px; background: #e8edf6; color: #34507a; font-size: .71rem; font-weight: 600; white-space: nowrap; }

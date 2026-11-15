@@ -20,6 +20,7 @@ export const ROWS: [string, string, string, string[], boolean, string?][] = [
   ["stock", "inventory.transfers", "Transfers", ["inventory.stock", "tenant.branches"], false],
   ["team", "staff.shifts", "Shifts", ["core.staff"], false],
   ["team", "hr.biometric", "Attendance machine", ["core.staff"], false],
+  ["team", "hr.payroll", "Payroll", ["core.staff"], false],
   ["business", "tenant.branches", "Branches", [], false],
   ["business", "reports.audit", "Audit log", [], false],
   ["business", "expenses.book", "Expenses", ["billing.pos"], false],

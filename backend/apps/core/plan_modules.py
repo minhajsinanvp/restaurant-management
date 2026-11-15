@@ -213,6 +213,16 @@ MODULES: tuple[ModuleDef, ...] = (
         depends_on=("core.staff",),
         affects=("Admin › Attendance",),
     ),
+    # Payroll (payroll.md, 2026-11-15): off for every shop until superadmin turns it on;
+    # only the Everything preset has it (like expenses.book).
+    ModuleDef(
+        key="hr.payroll",
+        label="Payroll",
+        area=AREA_TEAM,
+        depends_on=("core.staff",),
+        affects=("Admin › Payroll",),
+        note="Pay rates, bonus / cut and locked months are kept, only hidden.",
+    ),
     # --- Business --------------------------------------------------------------------
     ModuleDef(
         key="tenant.branches",

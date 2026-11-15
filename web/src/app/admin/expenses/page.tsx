@@ -128,7 +128,9 @@ export default function AdminExpensesPage() {
           {current === "report" ? (
             <ExpenseReportPanel client={adminExpenseApi} today={settings.today} branches={branches} />
           ) : null}
-          {current === "salary" ? <SalarySheetPanel client={adminExpenseApi} today={settings.today} /> : null}
+          {current === "salary" ? (
+            <SalarySheetPanel client={adminExpenseApi} today={settings.today} payrollOn={shop.has("hr.payroll")} />
+          ) : null}
         </>
       ) : null}
     </>

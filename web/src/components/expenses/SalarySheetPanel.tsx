@@ -2,6 +2,7 @@
 
 import "@/styles/expenses.css";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { expenseErrorText } from "@/components/expenses/ExpenseBook";
@@ -27,7 +28,16 @@ import { formatCurrency } from "@/lib/money";
  * Balance for a month. The monthly amount is edited in the row (PUT, empty = not set); every
  * Salary voucher of the month adds to Paid (advances too).
  */
-export function SalarySheetPanel({ client, today }: { client: ExpenseApi; today: string }) {
+export function SalarySheetPanel({
+  client,
+  today,
+  payrollOn = false,
+}: {
+  client: ExpenseApi;
+  today: string;
+  /** Payroll module on: pay amounts are set there (payroll.md § Web). */
+  payrollOn?: boolean;
+}) {
   const thisMonth = monthOf(today);
   const [month, setMonth] = useState(thisMonth);
   const [sheet, setSheet] = useState<SalarySheet | null>(null);
@@ -117,6 +127,14 @@ export function SalarySheetPanel({ client, today }: { client: ExpenseApi; today:
             </button>
           </div>
         </div>
+        {payrollOn ? (
+          <p className="exp-hint" role="note">
+            Pay amounts are set in Payroll.{" "}
+            <Link href="/admin/payroll" className="exp-inline-link">
+              Open Payroll
+            </Link>
+          </p>
+        ) : null}
         {error ? (
           <div className="error" role="alert">
             {error}{" "}

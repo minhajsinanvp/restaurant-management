@@ -62,6 +62,7 @@ BIOMETRIC = "hr.biometric"
 BRANCHES = "tenant.branches"
 AUDIT = "reports.audit"
 EXPENSES = "expenses.book"
+PAYROLL = "hr.payroll"
 
 
 def require_module(tenant, *keys: str) -> None:
@@ -242,6 +243,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "staff-detail": STAFF,
     "staff-active": STAFF,
     "staff-password": STAFF,
+    "staff-sign-in": STAFF,
     "staff-devices": STAFF,
     "staff-device-detail": STAFF,
     # settings.tax — tax-profile writes (the list stays open for the menu tax picker).
@@ -350,6 +352,17 @@ ROUTE_MODULES: dict[str, Spec] = {
     "expenses-report": EXPENSES,
     "expenses-salary-sheet": EXPENSES,
     "expenses-salary-detail": EXPENSES,
+    # hr.payroll (payroll.md)
+    "payroll-staff": PAYROLL,
+    "payroll-rates": PAYROLL,
+    "payroll-rate-detail": PAYROLL,
+    "payroll-sheet": PAYROLL,
+    "payroll-adjustments": PAYROLL,
+    "payroll-adjustment-detail": PAYROLL,
+    "payroll-pay": PAYROLL,
+    "payroll-month-lock": PAYROLL,
+    "payroll-month-unlock": PAYROLL,
+    "payroll-payslip": PAYROLL,
 }
 
 #: Endpoints deliberately left open, with the reason (plan-modules.md § Shared reads).

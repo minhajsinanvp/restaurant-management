@@ -81,7 +81,8 @@ class Approval:
 
 
 def _managers(tenant: Tenant):
-    return User.objects.filter(tenant=tenant, is_active=True, role__in=MANAGERS).exclude(
+    # A person whose login was removed (staff.md § Staff with no login) can't approve.
+    return User.objects.filter(tenant=tenant, is_active=True, can_sign_in=True, role__in=MANAGERS).exclude(
         manager_pin=""
     )
 

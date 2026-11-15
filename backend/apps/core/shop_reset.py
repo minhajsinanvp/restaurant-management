@@ -44,6 +44,8 @@ WIPED_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("cash_desk", "Cash desk", ("cashdesk.CashSession", "cashdesk.CashMovement", "cashdesk.ZReport")),
     # Expense / salary vouchers (expenses.md); the V- counter goes with core.RunningNumber.
     ("expenses", "Expenses", ("expenses.Expense",)),
+    # Payroll bonus / cut and locked months (payroll.md); pay rates are setup and stay.
+    ("payroll", "Payroll bonus / cut and locks", ("payroll.PayAdjustment", "payroll.PayrollMonth")),
     (
         "stock_activity",
         "Stock activity",
@@ -122,6 +124,8 @@ KEPT: frozenset[str] = frozenset(
         "expenses.ExpenseType",
         "expenses.ExpenseSettings",
         "expenses.StaffSalary",
+        # payroll setup (payroll.md)
+        "payroll.PayRate",
     }
 )
 

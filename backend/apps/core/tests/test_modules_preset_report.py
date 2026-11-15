@@ -371,7 +371,7 @@ class ReportCommandTests(TestCase):
     def test_text_output_is_plain_labels(self):
         out = report()
         self.assertIn("c-a  |  c-a cafe", out)
-        self.assertIn("Proposed        Restaurant (11 of 21)", out)
+        self.assertIn("Proposed        Restaurant (11 of 22)", out)
         self.assertIn("Gains           Kitchen screen, Printers, Day close", out)
         self.assertIn("Recommended     keep as is (Counter shop)", out)
         self.assertIn("SUMMARY  2 shops", out)
@@ -464,8 +464,8 @@ class ApplyCommandTests(TestCase):
 
     def test_dry_run_is_default_and_writes_nothing(self):
         out = apply("--set", "a-shop=restaurant")
-        self.assertIn("Before   Basic + 1 extra (8 of 21)", out)
-        self.assertIn("After    Restaurant (11 of 21)", out)
+        self.assertIn("Before   Basic + 1 extra (8 of 22)", out)
+        self.assertIn("After    Restaurant (11 of 22)", out)
         self.assertIn("Turns on Kitchen screen, Printers, Day close", out)
         self.assertIn("Dry run: nothing saved. 1 of 1 shop would change.", out)
         self.assertEqual(self.keys(self.shop), BASIC | {"tables.floor"})

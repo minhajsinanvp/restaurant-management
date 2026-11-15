@@ -25,6 +25,7 @@ import {
   isKitchenRole,
   isManagerRole,
   KITCHEN_ONLY_KDS_MESSAGE,
+  withoutOwnerOnlyLinks,
 } from "@/lib/roles";
 import { AdminIcon, type AdminIconName } from "./AdminIcon";
 
@@ -76,6 +77,7 @@ const adminNavGroups: NavGroup[] = [
       { label: "Staff", href: "/admin/staff", icon: "team" },
       { label: "Shifts", href: "/admin/shifts", icon: "calendar" },
       { label: "Attendance", href: "/admin/attendance", icon: "fingerprint" },
+      { label: "Payroll", href: "/admin/payroll", icon: "wallet" },
     ],
   },
   {
@@ -148,6 +150,7 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/staff": "Manage your team, access, and account security.",
   "/admin/shifts": "See who’s on duty, today’s completed shifts, and the attendance report for salary.",
   "/admin/attendance": "Who came in each day, hours worked, late and half days — plus fingerprint devices and setup.",
+  "/admin/payroll": "Pay for each staff member — monthly, daily or hourly — the month's salary sheet, advances, bonus / cut and payslips.",
   "/admin/reports": "A closer look at sales, payments, and restaurant performance.",
   "/admin/bills": "Find any bill, reprint a duplicate, or issue a refund / credit note.",
   "/admin/shop-profile": "Legal name, GSTIN, FSSAI, address and UPI details printed on every bill, and parcel packing charges.",
@@ -255,8 +258,11 @@ export function AdminShell({
   );
 
   const featureList = tenantFeatures.features;
-  const shopNavGroups =
-    setupFinished === false ? adminNavGroups : withoutSetupLink(adminNavGroups);
+  // Payroll is the owner's alone (payroll.md § Module and rights).
+  const shopNavGroups = withoutOwnerOnlyLinks(
+    setupFinished === false ? adminNavGroups : withoutSetupLink(adminNavGroups),
+    adminSession.user?.role,
+  );
   // Switched-off pages leave the sidebar; with nothing known (first check failed, nothing on
   // this device) only the always-on pages show (plan-modules.md § UI gating).
   const navGroups = isOps

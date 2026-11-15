@@ -62,6 +62,7 @@ FAMILY_KINDS: tuple[tuple[str, str], ...] = (
     ("catalog.", MENU),
     ("inventory.", MENU),
     ("staff.", STAFF),
+    ("payroll.", STAFF),
     ("biometric.staff_", STAFF),
     ("biometric.device_", SETTINGS),
     ("tenant.", SETTINGS),
@@ -181,6 +182,9 @@ FIELD_WORDS: dict[str, str] = {
     # staff
     "login_name": "sign-in name",
     "role": "role",
+    "full_name": "name",
+    "phone": "phone",
+    "job_title": "job",
     "work_start": "start time",
     "work_end": "end time",
     "device_user_id": "device ID",
@@ -349,8 +353,11 @@ def items_phrase(lines, qty_key: str = "quantity", limit: int = 3) -> str:
 
 
 def display_name(user) -> str:
-    """``User`` has no full name: the sign-in name with a capital first letter ("shabeer" →
-    "Shabeer"), as on bills (``billing.receipt.bill_waiter_name``)."""
+    """The full name when set (staff.md § Staff with no login), else the sign-in name with a
+    capital first letter ("shabeer" → "Shabeer"), as on bills."""
+    full = (getattr(user, "full_name", "") or "").strip()
+    if full:
+        return full
     name = (getattr(user, "login_name", "") or getattr(user, "email", "") or "").strip()
     return cap(name)
 
@@ -1504,7 +1511,12 @@ def _recipe_delete(c: Ctx) -> Out:
 # --- staff -----------------------------------------------------------------------------------
 
 def _staff_name(c: Ctx) -> str:
-    return cap(str(c.p.get("login_name") or "")) or c.name(c.row.object_id) or "a staff member"
+    return (
+        str(c.p.get("full_name") or "").strip()
+        or cap(str(c.p.get("login_name") or ""))
+        or c.name(c.row.object_id)
+        or "a staff member"
+    )
 
 
 @_reg("staff.salary_set", STAFF, "Salary set")
@@ -1521,11 +1533,107 @@ def _salary_set(c: Ctx) -> Out:
     return Out(text=text, details=[d for d in details if d])
 
 
+# --- payroll (payroll.md) ---------------------------------------------------------------------
+
+_PAY_UNIT = {"monthly": "month", "daily": "day", "hourly": "hour"}
+
+
+def _payroll_who(c: Ctx) -> str:
+    return str(c.p.get("staff_name") or "").strip() or c.name(c.p.get("staff")) or "a staff member"
+
+
+def _month_words(raw) -> str:
+    try:
+        y, mth = str(raw).split("-")
+        return date(int(y), int(mth), 1).strftime("%b %Y")
+    except (TypeError, ValueError):
+        return str(raw or "")
+
+
+def _rate_words(p: dict) -> str:
+    unit = _PAY_UNIT.get(str(p.get("pay_type") or ""), "")
+    return f"{m(p.get('amount'))} / {unit}" if unit else m(p.get("amount"))
+
+
+@_reg("payroll.rate.set", STAFF, "Pay set")
+def _payroll_rate_set(c: Ctx) -> Out:
+    p = c.p
+    before = p.get("before") if isinstance(p.get("before"), dict) else None
+    details = [
+        _detail("Pay", _rate_words(p)),
+        _detail("From", p.get("effective_from")),
+        _detail("Before", _rate_words(before) if before else "not set"),
+    ]
+    return Out(text=f"set {_payroll_who(c)}'s pay to {_rate_words(p)} from {p.get('effective_from') or '?'}",
+               details=[d for d in details if d])
+
+
+@_reg("payroll.rate.delete", STAFF, "Pay removed")
+def _payroll_rate_delete(c: Ctx) -> Out:
+    p = c.p
+    return Out(text=f"removed {_payroll_who(c)}'s pay {_rate_words(p)} from {p.get('effective_from') or '?'}")
+
+
+@_reg("payroll.adjustment.add", STAFF, "Bonus / cut")
+def _payroll_adj_add(c: Ctx) -> Out:
+    p = c.p
+    amt = _dec(p.get("amount"))
+    word = "a cut of" if p.get("kind") == "deduction" else "a bonus of"
+    details = [_detail("Month", _month_words(p.get("month"))), _detail("Reason", p.get("note"))]
+    return Out(text=f"gave {_payroll_who(c)} {word} {m(amt)} for {_month_words(p.get('month'))}",
+               note=str(p.get("note") or ""), details=[d for d in details if d])
+
+
+@_reg("payroll.adjustment.delete", STAFF, "Bonus / cut removed")
+def _payroll_adj_delete(c: Ctx) -> Out:
+    p = c.p
+    word = "cut" if p.get("kind") == "deduction" else "bonus"
+    return Out(text=f"removed {_payroll_who(c)}'s {word} of {m(_dec(p.get('amount')))} "
+                    f"for {_month_words(p.get('month'))}",
+               note=str(p.get("note") or ""))
+
+
+@_reg("payroll.month.lock", STAFF, "Month locked")
+def _payroll_lock(c: Ctx) -> Out:
+    p = c.p
+    totals = p.get("totals") if isinstance(p.get("totals"), dict) else {}
+    details = [_detail("Earned", m(totals.get("earned")) if totals.get("earned") else ""),
+               _detail("Paid", m(totals.get("paid")) if totals.get("paid") else ""),
+               _detail("To pay", m(totals.get("to_pay")) if totals.get("to_pay") else "")]
+    return Out(text=f"locked the salary sheet for {_month_words(p.get('month'))}",
+               details=[d for d in details if d])
+
+
+@_reg("payroll.month.unlock", STAFF, "Month unlocked")
+def _payroll_unlock(c: Ctx) -> Out:
+    p = c.p
+    reason = str(p.get("reason") or "")
+    return Out(text=f"unlocked the salary sheet for {_month_words(p.get('month'))}", note=reason,
+               details=[d for d in (_detail("Reason", reason),) if d])
+
+
 @_reg("staff.create", STAFF, "Staff added")
 def _staff_create(c: Ctx) -> Out:
     role = str(c.p.get("role") or "")
+    job = str(c.p.get("job_title") or "")
+    if c.p.get("can_sign_in") is False:
+        # staff.md § Staff with no login
+        return Out(text=f"added {_staff_name(c)} (no login)" + (f" as {job}" if job else ""),
+                   details=[d for d in (_detail("Job", job), _detail("Login", "none")) if d])
     return Out(text=f"added {_staff_name(c)} as {role or 'staff'}",
-               details=[d for d in (_detail("Role", role),) if d])
+               details=[d for d in (_detail("Role", role), _detail("Job", job)) if d])
+
+
+@_reg("staff.sign_in.update", STAFF, "Login changed")
+def _staff_sign_in(c: Ctx) -> Out:
+    """staff.md § Staff with no login: give / remove a login."""
+    who = c.name(c.row.object_id) or _staff_name(c)
+    if c.p.get("can_sign_in"):
+        role = str(c.p.get("role") or "")
+        user = str(c.p.get("username") or "")
+        return Out(text=f"gave {who} a login" + (f" as {role}" if role else ""),
+                   details=[d for d in (_detail("Sign-in name", user), _detail("Role", role)) if d])
+    return Out(text=f"removed {who}'s login (signed out everywhere)")
 
 
 @_reg("staff.activate", STAFF, "Staff turned on")

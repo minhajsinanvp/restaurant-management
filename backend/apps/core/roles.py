@@ -67,6 +67,9 @@ class Cap:
     EXPENSES_MANAGE = "expenses.manage"
     EXPENSES_SALARY = "expenses.salary"
 
+    # Payroll (payroll.md): pay setup, salary sheet, bonus / cut, pay, lock — owner only.
+    PAYROLL_MANAGE = "payroll.manage"
+
 
 ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.MEMBER: ALL_ROLES,
@@ -101,6 +104,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.EXPENSES_WRITE: FLOOR,
     Cap.EXPENSES_MANAGE: MANAGERS,
     Cap.EXPENSES_SALARY: frozenset({R.OWNER}),
+    Cap.PAYROLL_MANAGE: frozenset({R.OWNER}),
 }
 
 

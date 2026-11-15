@@ -355,6 +355,10 @@ def _person(user: User | None) -> dict | None:
 
 
 def display_name(user: User | None) -> str:
+    """Full name (staff.md § Staff with no login), else the sign-in name with a capital."""
+    full = (getattr(user, "full_name", "") or "").strip()
+    if full:
+        return full
     name = (getattr(user, "login_name", "") or "").strip()
     return name[:1].upper() + name[1:] if name else ""
 
@@ -600,6 +604,22 @@ def create_expense(
             return again, False
         raise
     return expense, True
+
+
+def create_audit_payload(expense: Expense) -> dict:
+    """The ``expense.create`` audit payload (Expenses › add and Payroll › Pay write the same)."""
+    return {
+        "number": expense.number,
+        "type": expense.type_name,
+        "amount": str(expense.amount),
+        "method": expense.method,
+        "paid_to": expense.paid_to,
+        "is_salary": expense.is_salary,
+        "staff_id": str(expense.staff_id) if expense.staff_id else "",
+        "salary_month": month_text(expense.salary_month),
+        "branch": expense.branch.code,
+        "in_till": bool(expense.cash_session_id),
+    }
 
 
 def cancel_expense(*, tenant: Tenant, branch: Branch | None, viewer: Viewer, expense_id, reason) -> Expense:

@@ -68,7 +68,7 @@ describe("PlanModulesPanel", () => {
     ]);
     expect(root.querySelectorAll(".plan-area-row .plan-module-core")).toHaveLength(7);
     expect(root.textContent).toContain("needs Stock + Branches");
-    expect(root.textContent).toContain("11 of 21 on");
+    expect(root.textContent).toContain("11 of 22 on");
     expect(buttonNamed("Restaurant")?.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("Basic (new shop default)")).toBeTruthy();
     expect(sw("tables.floor").getAttribute("role")).toBe("switch");
@@ -166,7 +166,7 @@ describe("PlanModulesPanel", () => {
     render({ initial: CAT.presets.basic, seen });
     click(buttonNamed("Everything")!);
     expect(dialog()).toBeNull();
-    expect(seen.value).toHaveLength(21);
+    expect(seen.value).toHaveLength(22);
     mounted?.unmount();
 
     const seen2 = { value: null as string[] | null };

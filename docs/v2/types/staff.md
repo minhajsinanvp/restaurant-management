@@ -50,10 +50,49 @@ Login uses shop code + **username** + password. Email still works if set. Django
 - `POST /api/v1/staff/<id>/password/` — `{ password }`
 - `PATCH /api/v1/staff/<id>/` — `{ username?, role? }` → `StaffUser`
 
+## Staff with no login (2026-11-15, payroll.md step 1)
+
+Cooks, cleaners and helpers who never use the app. For **every shop** (part of `core.staff`,
+not the Payroll module).
+
+```
+StaffUser += {
+  full_name: string     # "" for older staff; 0..80
+  phone: string         # "" ; digits, spaces, +, - ; 0..20
+  job_title: string     # "" ; free text 0..40 (web offers Cook, Cleaner, Helper, Driver, Waiter)
+  can_sign_in: bool     # default true
+  display_name: string  # full_name or username
+}
+```
+
+- `User.full_name`, `phone`, `job_title` (CharField, default "", `db_default=""`) and
+  `can_sign_in` (BooleanField default True, `db_default=True`).
+- **Create without login**: `POST /api/v1/staff/ { can_sign_in: false, full_name, phone?,
+  job_title? }` (owner / manager). `full_name` required (2..80). No username / password / role:
+  role is `staff`, `login_name` is made from the name (`normalize_login_name`, `-2`, `-3`… when
+  taken), password unusable. Audit `staff.create` with `{ can_sign_in: false }`.
+- **Create with login** unchanged; it also accepts `full_name`, `phone`, `job_title`.
+- **Edit**: `PATCH /staff/<id>/` also takes `full_name`, `phone`, `job_title` (same who-can rules;
+  audit `staff.update` before / after). `username` / `role` on a no-login person → 400
+  `staff_error` "Give a login first".
+- **Give / remove login**: `POST /api/v1/staff/<id>/sign-in/`
+  - `{ can_sign_in: true, username, password, role }` → validated like create (password min 8,
+    role rules, unique username) → sign-in name, password and role set.
+  - `{ can_sign_in: false }` → password made unusable, every token revoked, role kept.
+    Not for self, an owner, or (by a manager) a manager.
+  - → `StaffUser`; audit `staff.sign_in.update { can_sign_in, username?, role? }`.
+- Sign-in (`/auth/login/`) and Set password refuse `can_sign_in=false` people (login: 401
+  `auth_failed` as for a wrong password; set password: 400 `staff_error` "Give a login first").
+- No-login staff appear in Admin › Staff, the attendance machine's staff picker, Attendance,
+  Expenses (salary staff) and Payroll; never in POS / KDS staff pickers that need a login.
+- Names shown on vouchers, salary sheets and payroll use `display_name`.
+
 ## UI
 
 Admin `/staff` — list + create form; each card: on/off · Edit (pencil → drawer with sign-in
-name + role) · Set password (password-box icon)
+name + role) · Set password (password-box icon). Add staff has a **Can sign in** switch: off shows
+only Name, Phone, Job. Cards show the name (full name, else sign-in name), job, and a **No login**
+pill; Edit also changes Name / Phone / Job; **Give login** / **Remove login** in the card menu.
 
 ## POS billing permission
 

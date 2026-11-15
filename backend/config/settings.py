@@ -128,6 +128,7 @@ INSTALLED_APPS = [
     "apps.sync",
     "apps.biometric",
     "apps.expenses",
+    "apps.payroll",
 ]
 
 MIDDLEWARE = [

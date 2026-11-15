@@ -84,7 +84,8 @@ def login(request):
         user = authenticate(
             request, username=f"{tenant.slug}__{ident}", password=password
         )
-    if user is None or not user.is_active or user.tenant_id != tenant.id:
+    # staff.md § Staff with no login: refused like a wrong password.
+    if user is None or not user.is_active or user.tenant_id != tenant.id or not user.can_sign_in:
         return Response(
             error_envelope(
                 code="auth_failed",

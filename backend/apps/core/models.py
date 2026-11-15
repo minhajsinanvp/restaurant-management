@@ -378,6 +378,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     biometric_ref = models.CharField(max_length=128, blank=True, default="")
     # Hashed 4–6 digit PIN (owner/manager) for on-floor approvals — see manager-approval.md
     manager_pin = models.CharField(max_length=128, blank=True, default="")
+    # Staff with no login (staff.md § Staff with no login, 2026-11-15): real name, phone and
+    # job for payroll / vouchers; ``can_sign_in=False`` = never signs in (cook, cleaner).
+    full_name = models.CharField(max_length=80, blank=True, default="", db_default="")
+    phone = models.CharField(max_length=20, blank=True, default="", db_default="")
+    job_title = models.CharField(max_length=40, blank=True, default="", db_default="")
+    can_sign_in = models.BooleanField(default=True, db_default=True)
     date_joined = models.DateTimeField(default=timezone.now)
 
     objects = UserManager()
@@ -407,6 +413,11 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         return f"{self.login_name}@{self.tenant.slug}"
+
+    @property
+    def display_name(self) -> str:
+        """Full name, else the sign-in name (staff.md § Staff with no login)."""
+        return (self.full_name or "").strip() or self.login_name
 
     def save(self, *args, **kwargs):
         # ``set_password`` stores the raw value in ``_password`` until save (hash upgrades

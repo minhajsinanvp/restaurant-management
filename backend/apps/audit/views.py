@@ -67,7 +67,7 @@ def audit_logs(request):
         )
         if not user_has(request.user, Cap.EXPENSES_SALARY):
             # Salary is owner only (expenses.md § Who may do what): no salary rows here either.
-            base = base.exclude(action="staff.salary_set").exclude(
+            base = base.exclude(action="staff.salary_set").exclude(action__startswith="payroll.").exclude(
                 action__in=("expense.create", "expense.cancel"), payload__is_salary=True
             )
         actor = (q.get("actor") or "").strip()

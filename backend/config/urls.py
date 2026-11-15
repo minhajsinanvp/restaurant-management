@@ -33,6 +33,7 @@ urlpatterns = [
     path("api/v1/cashdesk/", include("apps.cashdesk.urls")),
     path("api/v1/biometric/", include("apps.biometric.urls")),
     path("api/v1/expenses/", include("apps.expenses.urls")),
+    path("api/v1/payroll/", include("apps.payroll.urls")),
     # Attendance devices (eSSL / ZKTeco push) — fixed firmware paths, plain HTTP: biometric.md
     path("iclock/", include("apps.biometric.iclock_urls")),
 ]

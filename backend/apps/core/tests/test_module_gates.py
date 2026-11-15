@@ -196,6 +196,7 @@ REPRESENTATIVE = [
     ("tenant.branches", "POST", "/api/v1/branches/", {"code": "second", "name": "Second"}, {201}),
     ("reports.audit", "GET", "/api/v1/audit/logs/", None, {200}),
     ("expenses.book", "GET", "/api/v1/expenses/settings/", None, {200}),
+    ("hr.payroll", "GET", "/api/v1/payroll/staff/", None, {200}),
 ]
 
 

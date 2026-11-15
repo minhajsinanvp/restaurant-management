@@ -232,7 +232,7 @@ def _transfers(t: Tenant) -> QuerySet:
 
 def _staff(t: Tenant) -> QuerySet:
     return (
-        User.objects.filter(tenant=t, is_active=True)
+        User.objects.filter(tenant=t, is_active=True, can_sign_in=True)
         .exclude(role=User.Role.OWNER)
         .exclude(is_superuser=True)
     )
@@ -283,6 +283,12 @@ def _audit(t: Tenant) -> QuerySet:
     return AuditLog.objects.filter(tenant=t)
 
 
+def _pay_rates(t: Tenant) -> QuerySet:
+    from apps.payroll.models import PayRate
+
+    return PayRate.objects.for_tenant(t)
+
+
 def _expenses(t: Tenant) -> QuerySet:
     from apps.expenses.models import Expense
 
@@ -306,6 +312,7 @@ _COUNTS: tuple[tuple[str, str, str, Callable[[Tenant], QuerySet]], ...] = (
     ("inventory.transfers", "transfer", "transfers", _transfers),
     ("staff.shifts", "shift", "shifts", _shifts),
     ("hr.biometric", "attendance machine", "attendance machines", _devices),
+    ("hr.payroll", "pay rate", "pay rates", _pay_rates),
     ("tenant.branches", "extra branch", "extra branches", _branches),
     ("reports.audit", "audit entry", "audit entries", _audit),
     ("expenses.book", "expense entry", "expense entries", _expenses),

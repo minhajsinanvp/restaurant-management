@@ -700,3 +700,15 @@
   white-space: nowrap;
   border: 0;
 }
+
+.exp-inline-link {
+  color: var(--exp-accent);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.exp-inline-link:focus-visible {
+  outline: 2px solid var(--exp-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}

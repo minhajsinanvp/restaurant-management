@@ -1128,7 +1128,7 @@ def ops_shop_preview(request, tenant_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    qs = User.objects.filter(tenant=tenant, is_active=True)
+    qs = User.objects.filter(tenant=tenant, is_active=True, can_sign_in=True)
     user = None
     if role_raw:
         user = qs.filter(role=role_raw).order_by("date_joined").first()

@@ -51,6 +51,11 @@ const paths = {
     "M7 9V7.5A1.5 1.5 0 0 1 8.5 6H20a2 2 0 0 1 2 2v7.5",
     "M11 14.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
   ],
+  /** Wallet with a coin slot — Payroll */
+  wallet: [
+    "M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11v3",
+    "M16 12h5v4h-5a2 2 0 0 1 0-4Z",
+  ],
   /** Phone + scan marks — UPI / QR pay */
   upi: [
     "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16A1.5 1.5 0 0 1 16 21.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5Z",

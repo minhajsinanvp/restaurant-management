@@ -30,7 +30,8 @@ export type ModuleKey =
   | "hr.biometric"
   | "tenant.branches"
   | "reports.audit"
-  | "expenses.book";
+  | "expenses.book"
+  | "hr.payroll";
 
 /** Fallback when the catalog has not loaded yet (the contract default). */
 export const DEFAULT_TRIAL_DAYS = 14;

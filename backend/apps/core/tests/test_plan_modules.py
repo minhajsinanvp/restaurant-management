@@ -51,8 +51,8 @@ def make_shop(slug: str, preset: str = "everything", seed_demo: bool = False) ->
 
 
 class CatalogTests(TestCase):
-    def test_twenty_one_switches_in_five_areas(self):
-        self.assertEqual(len(ALL_MODULE_KEYS), 21)
+    def test_twenty_two_switches_in_five_areas(self):
+        self.assertEqual(len(ALL_MODULE_KEYS), 22)
         self.assertEqual(
             {m.area for m in MODULE_BY_KEY.values()},
             {"core", "restaurant", "stock", "team", "business"},
@@ -134,7 +134,7 @@ class CascadeTests(TestCase):
 
     def test_staff_off_takes_shifts_and_attendance(self):
         after = apply_toggle(EVERYTHING, "core.staff", False)
-        self.assertEqual(EVERYTHING - after, {"core.staff", "staff.shifts", "hr.biometric"})
+        self.assertEqual(EVERYTHING - after, {"core.staff", "staff.shifts", "hr.biometric", "hr.payroll"})
 
     def test_diff_features(self):
         diff = diff_features(PRESETS["restaurant"], PRESETS["counter"])
@@ -335,7 +335,7 @@ class OpsModulesEndpointTests(OpsBase):
         res = self.client.get("/api/v1/ops/modules/", **self.auth)
         self.assertEqual(res.status_code, 200)
         data = res.data["data"]
-        self.assertEqual(len(data["catalog"]), 21)
+        self.assertEqual(len(data["catalog"]), 22)
         self.assertEqual([a["key"] for a in data["areas"]], ["core", "restaurant", "stock", "team", "business"])
         self.assertEqual(data["areas"][0]["label"], "Core: basic shop")
         self.assertEqual(set(data["presets"]), {"basic", "counter", "restaurant", "everything"})
@@ -705,9 +705,9 @@ class MigrationPart1Tests(TestCase):
         on = {k for k, v in self.rows(tenant.plan).items() if v}
         self.assertEqual(on, set(self.migration.PLANLESS_ON))
         # The migration's frozen copy of the catalog (2026-10-29: 20 keys); switches added later
-        # (expenses.book) get no row and stay off.
+        # (expenses.book, hr.payroll) get no row and stay off.
         self.assertEqual(set(self.rows(tenant.plan)), set(self.migration.ALL_KEYS))
-        self.assertEqual(set(ALL_MODULE_KEYS) - set(self.migration.ALL_KEYS), {"expenses.book"})
+        self.assertEqual(set(ALL_MODULE_KEYS) - set(self.migration.ALL_KEYS), {"expenses.book", "hr.payroll"})
         self.assertEqual(resolve_features(on), on)  # a valid set
         # Holds both Counter and Restaurant (11 each): the tie goes to Counter.
         self.assertEqual(describe_preset(on)["label"], "Restaurant + 3 extras")

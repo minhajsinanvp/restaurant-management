@@ -50,6 +50,7 @@ class TenantSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="login_name", read_only=True)
     has_manager_pin = serializers.SerializerMethodField()
+    display_name = serializers.CharField(read_only=True)
 
     class Meta:
         model = User
@@ -63,8 +64,17 @@ class UserSerializer(serializers.ModelSerializer):
             "biometric_ref",
             "date_joined",
             "has_manager_pin",
+            # staff.md § Staff with no login
+            "full_name",
+            "phone",
+            "job_title",
+            "can_sign_in",
+            "display_name",
         )
-        read_only_fields = ("id", "date_joined", "biometric_ref")
+        read_only_fields = (
+            "id", "date_joined", "biometric_ref", "full_name", "phone", "job_title", "can_sign_in",
+            "display_name",
+        )
 
     def get_has_manager_pin(self, obj) -> bool:
         return bool(obj.manager_pin)
