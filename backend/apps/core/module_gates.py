@@ -235,6 +235,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     # reports.sales — Admin › Reports (the dashboard window of /reporting/day/ stays open).
     "reporting-day": _day_report,
     "reporting-staff": REPORTS,
+    "reporting-statement-print": REPORTS,  # Reports › Print › Print on bill printer
     "reporting-promoted": REPORTS,  # Reports › Sales › Promoted items (promote-item.md)
     "reporting-service-speed": REPORTS,
     "reporting-item-profit": (REPORTS, STOCK),  # Reports › Profit per item follows Stock

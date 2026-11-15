@@ -161,3 +161,63 @@ export function statementPageCss(paper: StatementPaper): string {
         "font: 9pt system-ui, sans-serif; color: #555; } } }"
     : "@media print { @page { size: auto; margin: 3mm; } }";
 }
+
+/* --- Print on bill printer (reporting.md § Print on bill printer, print app 1.3.0) --------- */
+
+export type StatementPrintBody = {
+  shop_name: string;
+  branch_name: string;
+  period_lines: string[];
+  printed_at: string;
+  sections: { heading: string; rows: { label: string; value: string; strong: boolean }[] }[];
+  items_heading: string;
+  items: { name: string; qty: string; amount: string }[];
+  items_note: string;
+  items_top_only: boolean;
+};
+
+export type StatementPrintResult = {
+  status: "queued" | "browser";
+  reason: null | "printers_off" | "no_bill_printer" | "print_app_too_old" | string;
+  job_id: string | null;
+  min_print_app?: string;
+};
+
+/** The same sheet the 80 mm preview shows, as `POST /reporting/statement/print/` wants it. */
+export function statementPrintBody(s: SalesStatement): StatementPrintBody {
+  const rows = (list: StatementRow[]) =>
+    list.map((r) => ({ label: r.label, value: r.value, strong: !!r.strong }));
+  return {
+    shop_name: s.shopName || "Sales statement",
+    branch_name: s.branchName,
+    period_lines: s.period.oneDay ? [s.period.from] : [`From ${s.period.from}`, `To ${s.period.to}`],
+    printed_at: s.printedAt,
+    sections: [
+      { heading: "Sales", rows: rows(s.sales) },
+      { heading: "Money received", rows: rows(s.money) },
+    ],
+    items_heading: "Items sold",
+    items: s.items.map((i) => ({ name: i.name, qty: i.qty, amount: i.amount })),
+    items_note: s.itemsNote,
+    items_top_only: s.itemsTopOnly,
+  };
+}
+
+/** One line for the screen after "Print on bill printer". */
+export function statementPrintMessage(r: StatementPrintResult): { tone: "ok" | "warn"; text: string } {
+  if (r.status === "queued") return { tone: "ok", text: "Sent to the bill printer." };
+  const need = r.min_print_app || "1.3.0";
+  switch (r.reason) {
+    case "print_app_too_old":
+      return {
+        tone: "warn",
+        text: `The bill printer's print app is older than ${need}. Update MeelMate Print, or use Print now and pick the printer in the print window.`,
+      };
+    case "no_bill_printer":
+      return { tone: "warn", text: "No print app is set up for bills here. Use Print now instead." };
+    case "printers_off":
+      return { tone: "warn", text: "Printers are switched off for this shop. Use Print now instead." };
+    default:
+      return { tone: "warn", text: "Could not send it to the bill printer. Use Print now instead." };
+  }
+}

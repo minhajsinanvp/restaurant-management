@@ -4,6 +4,7 @@ from apps.reporting import views
 
 urlpatterns = [
     path("day/", views.day_report, name="reporting-day"),
+    path("statement/print/", views.statement_print, name="reporting-statement-print"),
     path("item-profit/", views.item_profit_report, name="reporting-item-profit"),
     path("open-orders/", views.open_orders_report, name="reporting-open-orders"),
     path("orders/", views.orders_history_report, name="reporting-orders"),

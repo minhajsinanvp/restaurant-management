@@ -2261,3 +2261,7 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 ## 2026-11-15 — Pre-bill copies (Print bill gives 2 identical slips)
 - [CODE_FACT] Mazak had `print_copies.bill = 2` but "Print bill · pay later" printed 1: pre-bill payloads are `is_provisional` and `with_copies` never adds `copies` to them. And `copies` on a bill makes the print app add ORIGINAL FOR RECIPIENT / DUPLICATE FOR SUPPLIER lines (render.bill_copy_label), so copies could not give identical slips anyway.
 - [DECISION] New `print_copies.pre_bill` (1–3, superadmin, same endpoint / audit): `enqueue_pre_bill_if_enabled` queues that many separate identical PRE-BILL jobs (first one returned). No migration (JSON field), no print-app change; web COPY_KINDS row "Print bill (pay later)", excluded from the 0.7.0 agent warning. Paid-bill printing unchanged.
+
+## 2026-11-15 — Reports: Print on bill printer (print app 1.3.0)
+- [CODE_FACT] Reports › Print (80 mm) used `window.print()`, so the computer's print window opened; at Mazak the KP307 is driven by the print app over USB and isn't a Windows printer.
+- [DECISION] User picked the print-app path: web sends its built sheet to `POST /reporting/statement/print/` (cleaned, nothing computed), server queues kind `sales_statement` on the Bills station only for print app ≥ 1.3.0 (`bill_slip_route`), else `browser` + reason; print app 1.3.0 `build_sales_statement`. printjobs.0017 (kind choice). Tests: server statement 6 + gates, print app 384, web 1360.

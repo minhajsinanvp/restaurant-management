@@ -1569,6 +1569,59 @@ def build_expense_voucher(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
     return d
 
 
+# --- sales statement (1.3.0, reporting.md § Print on bill printer) -------------
+
+def build_sales_statement(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
+    """Reports › Print on bill printer (1.3.0): shop name, branch, SALES STATEMENT, the period
+    lines, printed at, each section (heading, label-left / value-right, strong rows bold), the
+    items sold (name wrapping, then qty and amount on the right), the note and the footer.
+    Every word comes from the server; nothing is computed."""
+    d = Doc(cols)
+    if _txt(p.get("shop_name")):
+        d.text(p.get("shop_name"), align="c", bold=True, size="tall")
+    if _txt(p.get("branch_name")):
+        d.text(p.get("branch_name"), align="c")
+    d.rule()
+    d.text(p.get("title") or "SALES STATEMENT", align="c", bold=True, size="tall")
+    for line in p.get("period_lines") or []:
+        if _txt(line):
+            d.text(line, align="c")
+    if _txt(p.get("printed_at")):
+        d.text(f"Printed {_txt(p.get('printed_at'))}", align="c")
+    for sec in p.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        d.rule()
+        if _txt(sec.get("heading")):
+            d.text(_txt(sec.get("heading")).upper(), bold=True)
+        for row in sec.get("rows") or []:
+            if isinstance(row, dict) and _txt(row.get("label")):
+                d.row(row.get("label"), row.get("value"), bold=bool(row.get("strong")))
+    items = [i for i in (p.get("items") or []) if isinstance(i, dict) and _txt(i.get("name"))]
+    d.rule()
+    d.text(_txt(p.get("items_heading") or "Items sold").upper(), bold=True)
+    if p.get("items_top_only"):
+        d.text("Top 10 only")
+    if not items:
+        d.text("No closed bills")
+    for item in items:
+        qty, amount = _txt(item.get("qty")), _txt(item.get("amount"))
+        right = f"{qty} x  {amount}" if qty else amount
+        name = _txt(item.get("name"))
+        if len(name) + 1 + len(right) <= d.cols:
+            d.row(name, right)
+        else:  # long name: its own line(s), then qty and amount on the right (58 mm stays readable)
+            d.text(name)
+            d.line(right.rjust(d.cols))
+    if _txt(p.get("items_note")):
+        d.text(p.get("items_note"))
+    d.rule()
+    if _txt(p.get("footer")):
+        d.text(p.get("footer"), align="c")
+    d.cut()
+    return d
+
+
 # --- cash drawer ------------------------------------------------------------
 
 def build_drawer_kick(p: dict, cols: int = COLS_58, qr: bool = True) -> Doc:
@@ -1626,6 +1679,7 @@ BUILDERS = {
     "z_report": build_z_report,
     "drawer_kick": build_drawer_kick,
     "expense_voucher": build_expense_voucher,
+    "sales_statement": build_sales_statement,
 }
 
 
@@ -1653,6 +1707,8 @@ def build_job(
             builder = build_z_report
         elif payload.get("doc") == "expense_voucher":
             builder = build_expense_voucher
+        elif payload.get("doc") == "sales_statement":
+            builder = build_sales_statement
     if builder is None:
         d = Doc(cols)
         d.text(f"Unknown job kind: {kind}")

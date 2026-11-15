@@ -79,7 +79,7 @@ ALL = [
     "bill_line_discounts", "bill_no_charge", "z_report_discounts", "kot_notes",
     "bill_packing", "z_report_packing", "kot_token", "bill_token", "kot_move_token",
     "bill_compact_prebill", "bill_compact", "bill_compact_table_prebill", "bill_compact_table",
-    "expense_voucher", "expense_voucher_salary", "expense_voucher_cancelled",
+    "expense_voucher", "expense_voucher_salary", "expense_voucher_cancelled", "sales_statement",
 ]
 DRAWER = ["drawer_cash", "drawer_no_sale"]
 
@@ -1123,7 +1123,7 @@ class AgentConfigTests(unittest.TestCase):
         params = PrintApi(cfg).poll_params(limit=5)
         self.assertEqual(params["agent_id"], "bar-pc")
         self.assertEqual(params["stations"], "kitchen,bar")
-        self.assertEqual(params["kinds"], "bill,kot,kot_move,credit_note,z_report,expense_voucher")  # drawer off
+        self.assertEqual(params["kinds"], "bill,kot,kot_move,credit_note,z_report,expense_voucher,sales_statement")  # drawer off
         self.assertEqual(params["status"], "pending")
 
     def test_defaults_are_catch_all_with_drawer(self):
@@ -1142,7 +1142,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "1.2.9")
+        self.assertEqual(AGENT_VERSION, "1.3.0")
 
 
 class CopiesTests(unittest.TestCase):
@@ -1456,3 +1456,28 @@ class ExpenseVoucherTests(unittest.TestCase):
         j = job("expense_voucher")
         j["kind"] = "voucher_v2"
         self.assertIn("V-0007", text(j))
+
+
+class SalesStatementTests(unittest.TestCase):
+    """1.3.0: Reports › Print on bill printer (reporting.md)."""
+
+    def test_statement_on_58_and_80(self):
+        for cols in (COLS_58, COLS_80):
+            with self.subTest(cols=cols):
+                t = text(job("sales_statement"), cols=cols)
+                flat = t.replace(" ", "").replace("\n", "")
+                for want in ("MazakArabicRestaurant", "SALESSTATEMENT", "FromSun,1Nov2026", "SALES",
+                             "MONEYRECEIVED", "ITEMSSOLD", "Rs.1,84,560.00", "120x", "Rs.24,000.00",
+                             "Itemamountsarebeforediscounts", "PrintedfromMeelMate"):
+                    self.assertIn(want, flat)
+                self.assertNotIn("Unknown job kind", t)
+
+    def test_no_items(self):
+        j = job("sales_statement")
+        j["payload"]["items"] = []
+        self.assertIn("No closed bills", text(j))
+
+    def test_kind_from_doc_when_kind_unknown(self):
+        j = job("sales_statement")
+        j["kind"] = "statement_v2"
+        self.assertIn("SALES", text(j))

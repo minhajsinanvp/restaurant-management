@@ -364,3 +364,46 @@ def service_speed_report(request):
     except ValueError as exc:
         return _validation_error(str(exc), rid)
     return Response(envelope(data=serialize_service_speed_report(data), request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(read=Cap.REPORTING_READ, write=Cap.REPORTING_READ)])
+def statement_print(request):
+    """Reports › Print › Print on bill printer (reporting.md § Print on bill printer): queue the
+    web's sales statement sheet on the request branch's bill printer (print app >= 1.3.0)."""
+    from apps.core.branch_services import ensure_default_branch
+    from apps.printjobs import services as print_services
+    from apps.reporting.statement_print import StatementError, clean_statement
+
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _auth_required(request, rid)
+    if auth_err:
+        return auth_err
+    try:
+        payload = clean_statement(request.data)
+    except StatementError as exc:
+        return Response(
+            error_envelope(
+                code="validation_error", message=str(exc), details={exc.field: str(exc)}, request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    branch = getattr(request, "branch", None) or ensure_default_branch(tenant=tenant)
+    job, state, reason = print_services.enqueue_sales_statement(
+        tenant=tenant, branch_id=branch.id if branch else None, payload=payload
+    )
+    return Response(
+        envelope(
+            data={
+                "status": state,
+                "reason": reason,
+                "job_id": str(job.id) if job else None,
+                "min_print_app": ".".join(map(str, print_services.SALES_STATEMENT_AGENT_VERSION)),
+            },
+            request_id=rid,
+        ),
+        status=status.HTTP_201_CREATED if job else status.HTTP_200_OK,
+    )

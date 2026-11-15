@@ -1,0 +1,82 @@
+{
+ "kind": "sales_statement",
+ "payload": {
+  "doc": "sales_statement",
+  "title": "SALES STATEMENT",
+  "shop_name": "Mazak Arabic Restaurant",
+  "branch_name": "",
+  "period_lines": [
+   "From Sun, 1 Nov 2026",
+   "To Sat, 14 Nov 2026"
+  ],
+  "printed_at": "15 Nov 2026, 4:20 pm",
+  "sections": [
+   {
+    "heading": "Sales",
+    "rows": [
+     {
+      "label": "Bills",
+      "value": "412",
+      "strong": false
+     },
+     {
+      "label": "Item sales",
+      "value": "₹1,86,040.00",
+      "strong": false
+     },
+     {
+      "label": "Discounts",
+      "value": "- ₹1,480.00",
+      "strong": false
+     },
+     {
+      "label": "Net sales",
+      "value": "₹1,84,560.00",
+      "strong": true
+     }
+    ]
+   },
+   {
+    "heading": "Money received",
+    "rows": [
+     {
+      "label": "Cash",
+      "value": "₹1,20,000.00",
+      "strong": false
+     },
+     {
+      "label": "UPI",
+      "value": "₹64,560.00",
+      "strong": false
+     },
+     {
+      "label": "Card",
+      "value": "₹0.00",
+      "strong": false
+     },
+     {
+      "label": "Total",
+      "value": "₹1,84,560.00",
+      "strong": true
+     }
+    ]
+   }
+  ],
+  "items_heading": "Items sold",
+  "items": [
+   {
+    "name": "Alfaham Full Mandhi with extra rice and salad (Family)",
+    "qty": "120",
+    "amount": "₹24,000.00"
+   },
+   {
+    "name": "Shawarma",
+    "qty": "3.5",
+    "amount": "₹350.00"
+   }
+  ],
+  "items_note": "Item amounts are before discounts",
+  "items_top_only": false,
+  "footer": "Printed from MeelMate"
+ }
+}

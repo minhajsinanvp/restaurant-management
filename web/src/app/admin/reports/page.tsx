@@ -26,7 +26,10 @@ import {
   buildSalesStatement,
   readStatementPaper,
   saveStatementPaper,
+  statementPrintBody,
+  statementPrintMessage,
   type StatementPaper,
+  type StatementPrintResult,
 } from "@/lib/admin/salesStatement";
 import {
   fetchStaffSales,
@@ -174,7 +177,30 @@ export default function ReportsPage() {
   const pickPaper = (next: StatementPaper) => {
     setPaper(next);
     saveStatementPaper(next);
+    setBillPrintNote(null);
   };
+  /** Print on bill printer (§ Print on bill printer, print app 1.3.0). */
+  const [billPrintBusy, setBillPrintBusy] = useState(false);
+  const [billPrintNote, setBillPrintNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+  async function printOnBillPrinter() {
+    if (!report || !printAt || billPrintBusy) return;
+    setBillPrintBusy(true);
+    setBillPrintNote(null);
+    try {
+      const result = await api<StatementPrintResult>("/reporting/statement/print/", {
+        method: "POST",
+        body: statementPrintBody(buildSalesStatement(report, printAt)),
+      });
+      setBillPrintNote(statementPrintMessage(result));
+    } catch (err) {
+      setBillPrintNote({
+        tone: "warn",
+        text: err instanceof ApiError ? err.message : "Could not reach MeelMate. Use Print now instead.",
+      });
+    } finally {
+      setBillPrintBusy(false);
+    }
+  }
 
   const load = useCallback(
     async (from?: string, to?: string, branch: string = "all") => {
@@ -335,6 +361,7 @@ export default function ReportsPage() {
               onClick={() => {
                 setPaper(readStatementPaper());
                 setPrintAt(new Date().toISOString());
+                setBillPrintNote(null);
               }}
               icon="print"
               label="Print"
@@ -353,9 +380,20 @@ export default function ReportsPage() {
           >
             <h2 style={{ margin: 0 }}>Sales statement</h2>
             <div className="ss-preview-actions">
+              {paper === "80mm" ? (
+                <AdminAction
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={billPrintBusy}
+                  onClick={() => void printOnBillPrinter()}
+                  icon="print"
+                  label={billPrintBusy ? "Sending…" : "Print on bill printer"}
+                  showLabel
+                />
+              ) : null}
               <AdminAction
                 type="button"
-                className="btn btn-primary"
+                className={paper === "80mm" ? "btn btn-ghost" : "btn btn-primary"}
                 onClick={() => window.print()}
                 icon="print"
                 label="Print now"
@@ -397,8 +435,17 @@ export default function ReportsPage() {
           <p className="muted" style={{ marginTop: 0 }}>
             {paper === "a4"
               ? "Full A4 page. Pick the A4 printer in the print window."
-              : "Narrow column for 80 mm bill paper. Pick the bill printer in the print window."}
+              : "Narrow column for 80 mm bill paper. Print on bill printer sends it straight to the bill printer (print app 1.3.0 or newer); Print now opens the print window."}
           </p>
+          {billPrintNote ? (
+            <p
+              className={billPrintNote.tone === "ok" ? "muted" : "error"}
+              role={billPrintNote.tone === "ok" ? "status" : "alert"}
+              style={{ marginTop: 0 }}
+            >
+              {billPrintNote.text}
+            </p>
+          ) : null}
           <SalesStatementSheet statement={buildSalesStatement(report, printAt)} paper={paper} />
         </section>
       ) : null}

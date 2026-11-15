@@ -18,6 +18,8 @@ from meelmate_print.render import build_job, paper_cols, to_escpos, to_text
 
 
 def guess_kind(payload: dict) -> str:
+    if payload.get("doc") == "sales_statement":
+        return "sales_statement"
     if payload.get("doc") == "expense_voucher":
         return "expense_voucher"
     if "pulse_on_ms" in payload or payload.get("reason") in ("cash_payment", "no_sale"):
@@ -73,7 +75,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--cols", type=int, default=None, help="Override columns")
     parser.add_argument(
         "--kind",
-        choices=["bill", "kot", "kot_move", "credit_note", "z_report", "drawer_kick", "expense_voucher"],
+        choices=["bill", "kot", "kot_move", "credit_note", "z_report", "drawer_kick", "expense_voucher", "sales_statement"],
         default=None,
     )
     parser.add_argument("--escpos", default=None, help="Also write raw ESC/POS bytes here")

@@ -452,6 +452,34 @@ Sheet (code: `lib/admin/salesStatement.ts` builds it, `components/admin/SalesSta
 - Money in the shop's `currency_code` (`formatCurrency`), never a fixed symbol.
 - Gate: the Reports page itself (`reports.sales`, owner / manager); no new endpoint.
 
+### Print on bill printer (2026-11-15, print app 1.3.0)
+
+Asked: at Mazak, 80 mm + Print now opened the computer's print window, and the KP307 (driven by
+the print app over USB) is not a Windows printer there. The 80 mm preview gets a second button,
+**Print on bill printer**, which sends the same sheet to the print app (no print window).
+
+- `POST /api/v1/reporting/statement/print/` (owner / manager, `Cap.REPORTING_READ`, module
+  `reports.sales`; request branch via `X-Branch-Id` / default picks the printer). Body = the sheet
+  the web already built:
+  ```
+  { shop_name, branch_name?, period_lines: string[1..3], printed_at,
+    sections: [{ heading, rows: [{ label, value, strong? }] }]   # 1..4 sections, ≤ 20 rows each
+    items: [{ name, qty, amount }]  (≤ 600), items_heading?, items_note?, items_top_only? }
+  ```
+  Every string ≤ 120 chars (names ≤ 160); anything else → 400 `validation_error` naming the
+  field. Nothing is computed or stored besides the job.
+- → `{ status: "queued" | "browser", reason: null | "printers_off" | "no_bill_printer" |
+  "print_app_too_old", job_id, min_print_app: "1.3.0" }`. Same route rules as the expense voucher
+  (Bills station of the branch, `bill_printer_agents`), gated to print app ≥ **1.3.0**
+  (`SALES_STATEMENT_AGENT_VERSION`). `browser` → the web says why and keeps **Print now**.
+- Job kind **`sales_statement`** (payload above + `doc: "sales_statement"`, `title:
+  "SALES STATEMENT"`), routed like a bill, never in `LEGACY_AGENT_KINDS`, one copy, no logo.
+- Print app 1.3.0 lists `sales_statement` in `kinds=` and prints: shop name, branch, SALES
+  STATEMENT, period lines, printed at, each section (heading, label-left / value-right, strong
+  rows bold), items (name wrapping, then qty and amount right), the note, "Printed from MeelMate".
+  ASCII only (₹ prints as "Rs."), like bills. A long item name gets its own line, qty and amount
+  right-aligned under it.
+
 ### Paper choice (2026-11-15, follow-up)
 
 The preview has two buttons, **80 mm bill printer** / **A4 paper** (`aria-pressed`); the screen

@@ -1039,6 +1039,44 @@ def enqueue_expense_voucher(
     return job, VOUCHER_QUEUED, None
 
 
+# --- sales statement on the bill printer (reporting.md § Print on bill printer) -------
+
+#: First print app that renders ``sales_statement`` (lists it in ``kinds=``).
+SALES_STATEMENT_AGENT_VERSION = (1, 3, 0)
+
+
+def bill_slip_route(tenant: Tenant, branch_id, min_version: tuple[int, int, int]) -> tuple[str, str | None]:
+    """``(status, reason)`` for a slip only newer print apps know, on the branch's bill printer:
+    ``queued`` / None, else ``browser`` with ``printers_off`` | ``no_bill_printer`` |
+    ``print_app_too_old``."""
+    if not printers_on(tenant):
+        return VOUCHER_BROWSER, VOUCHER_PRINTERS_OFF
+    agents = bill_printer_agents(tenant, branch_id)
+    if not agents:
+        return VOUCHER_BROWSER, VOUCHER_NO_PRINTER
+    if not any(
+        (v := agent_version_tuple(a.agent_version)) is not None and v >= min_version for a in agents
+    ):
+        return VOUCHER_BROWSER, VOUCHER_APP_TOO_OLD
+    return VOUCHER_QUEUED, None
+
+
+def enqueue_sales_statement(
+    *, tenant: Tenant, branch_id, payload: dict[str, Any]
+) -> tuple[PrintJob | None, str, str | None]:
+    """Queue the printed sales statement when a print app >= 1.3.0 takes the branch's bills."""
+    status, reason = bill_slip_route(tenant, branch_id, SALES_STATEMENT_AGENT_VERSION)
+    if status != VOUCHER_QUEUED:
+        return None, status, reason
+    job = enqueue_print_job(
+        tenant=tenant,
+        kind=PrintJob.Kind.SALES_STATEMENT,
+        payload=payload,
+        station=receipt_station(tenant, branch_id),
+    )
+    return job, VOUCHER_QUEUED, None
+
+
 # --- cash drawer --------------------------------------------------------------
 
 def branch_print_settings(tenant: Tenant, branch_id) -> BranchPrintSettings:

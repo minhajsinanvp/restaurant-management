@@ -105,6 +105,9 @@ class PrintJob(TenantAwareModel):
         # never in LEGACY_AGENT_KINDS, claimed only by an agent that lists it in ``kinds=``,
         # and not even queued unless a bill printer's app reports >= 1.2.8.
         EXPENSE_VOUCHER = "expense_voucher", "Expense voucher"
+        # Sales statement on the bill printer (reporting.md § Print on bill printer). Agents
+        # >= 1.3.0 only, same rules as the expense voucher.
+        SALES_STATEMENT = "sales_statement", "Sales statement"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"

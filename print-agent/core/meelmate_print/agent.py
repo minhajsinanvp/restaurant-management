@@ -119,6 +119,8 @@ def job_label(job: dict) -> str:
         label = "Z report" + (f" #{p['number']}" if p.get("number") else "")
     elif kind == "drawer_kick":
         label = "Cash drawer"
+    elif kind == "sales_statement":
+        label = "Sales statement"
     elif kind == "expense_voucher":
         label = ("Salary voucher" if "SALARY" in str(p.get("title") or "").upper() else "Expense voucher") + (
             f" {p['number']}" if p.get("number") else "")

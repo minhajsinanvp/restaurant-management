@@ -482,6 +482,17 @@ Transports (the config is the same as on the Mac, so a printer entry means the s
 Not yet: code signing (SmartScreen "More info → Run anyway"), BLE-only printers, a WebView2
 bootstrapper in the installer (Windows 10 / 11 already have the runtime).
 
+## Sales statement (agent 1.3.0, 2026-11-15)
+
+- New job kind `sales_statement` (reporting.md § Print on bill printer): Reports › Print › **Print
+  on bill printer**. 1.3.0 lists it in `kinds=`; the server only queues it when a bill printer's
+  app reports ≥ 1.3.0 (`SALES_STATEMENT_AGENT_VERSION`), else the web keeps browser Print now.
+- `render.build_sales_statement(p)`: shop, branch, SALES STATEMENT, period lines, "Printed …",
+  each section (heading upper-case, label / value rows, strong = bold), ITEMS SOLD (name + "qty x
+  amount" on one row when it fits, else the name alone then the right-aligned qty / amount), note,
+  footer. Fallback by `payload.doc`. Tray label "Sales statement". 1.3.0 also carries 1.2.9
+  (parcel name / phone).
+
 ## Expense vouchers (agent 1.2.8, 2026-11-15)
 
 - New job kind `expense_voucher` (expenses.md § Voucher). 1.2.8 lists it in `kinds=` on every

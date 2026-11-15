@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { DayReport } from "@/lib/admin/dayReport";
 import {
+  statementPrintBody,
+  statementPrintMessage,
   buildSalesStatement,
   readStatementPaper,
   saveStatementPaper,
@@ -193,5 +195,31 @@ describe("statement paper choice", () => {
     expect(a4).toContain("margin: 14mm");
     expect(a4).toContain("counter(page)");
     expect(statementPageCss("80mm")).toBe("@media print { @page { size: auto; margin: 3mm; } }");
+  });
+});
+
+
+describe("Print on bill printer (print app 1.3.0)", () => {
+  it("sends the same sheet: period lines, two sections, items, note", () => {
+    const one = statementPrintBody(buildSalesStatement(report(), "2026-11-15T10:50:00Z"));
+    expect(one.period_lines).toHaveLength(1);
+    expect(one.sections.map((x) => x.heading)).toEqual(["Sales", "Money received"]);
+    expect(one.sections[0].rows.some((r) => r.label === "Net sales" && r.strong)).toBe(true);
+    const range = statementPrintBody(
+      buildSalesStatement(report({ date_from: "2026-11-01", date_to: "2026-11-14" }), "2026-11-15T10:50:00Z"),
+    );
+    expect(range.period_lines[0].startsWith("From ")).toBe(true);
+    expect(range.period_lines[1].startsWith("To ")).toBe(true);
+  });
+
+  it("says what happened", () => {
+    expect(statementPrintMessage({ status: "queued", reason: null, job_id: "j" })).toEqual({
+      tone: "ok",
+      text: "Sent to the bill printer.",
+    });
+    const old = statementPrintMessage({ status: "browser", reason: "print_app_too_old", job_id: null, min_print_app: "1.3.0" });
+    expect(old.tone).toBe("warn");
+    expect(old.text).toContain("1.3.0");
+    expect(statementPrintMessage({ status: "browser", reason: "no_bill_printer", job_id: null }).text).toContain("Print now");
   });
 });
