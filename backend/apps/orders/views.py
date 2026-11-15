@@ -29,6 +29,7 @@ from apps.orders.serializers import (
     OrderCancelSerializer,
     OrderCreateSerializer,
     OrderLineCreateSerializer,
+    OrderContactSerializer,
     OrderParcelSerializer,
     BillPreviewSerializer,
     OrderSerializer,
@@ -893,6 +894,41 @@ def parcel(request, order_id):
         return conflict_response(exc, rid)
     except ValueError as exc:
         return _move_error(str(exc), rid)
+    order = selectors.get_order(tenant, order_id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def contact(request, order_id):
+    """Parcel contact (takeaway-tokens.md § Parcel contact): the customer's name + phone on an
+    open order or one whose bill is still open. Floor roles, like the Parcel chip; audited
+    ``order.contact.update`` (no values) in the service. Paid / cancelled / merged → 409
+    ``order_closed``."""
+    from apps.orders.contact import OrderClosed, set_order_contact
+
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, OrderContactSerializer, rid)
+    if err:
+        return err
+    try:
+        set_order_contact(
+            tenant=tenant,
+            order=order,
+            parcel_name=data.get("parcel_name") or "",
+            parcel_phone=data.get("parcel_phone") or "",
+            actor=request_actor(request),
+            request_id=rid or "",
+        )
+    except OrderClosed as exc:
+        return Response(
+            error_envelope(code="order_closed", message=str(exc), request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
     order = selectors.get_order(tenant, order_id)
     return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
 

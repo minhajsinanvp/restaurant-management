@@ -119,11 +119,15 @@ def create_order(
     taken_by: User | None = None,
     is_parcel: bool | None = None,
     is_quick_bill: bool = False,
+    parcel_name: str = "",
+    parcel_phone: str = "",
     audit: bool = False,
     actor: User | None = None,
     request_id: str = "",
 ) -> Order:
-    """``taken_by`` (staff-sales.md): who took the order. A ``client_uuid`` replay returns
+    """``parcel_name`` / ``parcel_phone`` (takeaway-tokens.md § Parcel contact): already
+    cleaned by the body serializer; saved on a new order only.
+    ``taken_by`` (staff-sales.md): who took the order. A ``client_uuid`` replay returns
     the existing order unchanged, so a replay never changes who is recorded.
     ``is_parcel`` (packing-charge.md): ``None`` = the default (takeaway is a parcel, dine-in
     is not); the counter quick sale passes the cashier's choice (quick-bill.md).
@@ -197,6 +201,8 @@ def create_order(
         token_business_date=token.business_date if token else None,
         taken_by=taken_by,
         is_quick_bill=bool(is_quick_bill),
+        parcel_name=parcel_name or "",
+        parcel_phone=parcel_phone or "",
     )
     if audit:
         from apps.audit.services import record_audit

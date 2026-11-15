@@ -17,6 +17,7 @@ import { BillEditFields } from "@/components/pos/BillEditFields";
 import { QuickReceipt } from "@/components/pos/QuickReceipt";
 import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { SplitPaySheet } from "@/components/pos/SplitPaySheet";
+import { ParcelContactFields, ParcelContactLine } from "@/components/pos/ParcelContact";
 import { UnpaidBillsMenu, unpaidBillTitle } from "@/components/pos/UnpaidBills";
 import { applyAvailability, isUnavailable, unavailableItemId } from "@/lib/menuAvailability";
 import {
@@ -74,6 +75,7 @@ import type { CatalogCategory, Invoice, KitchenNote, MenuItem, Order } from "@/l
 import { PROMOTED, usePromotedItems } from "@/lib/pos/promoted";
 import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
 import { useUnpaidBills } from "@/lib/pos/unpaidBills";
+import { NO_CONTACT, phoneError, type ParcelContact } from "@/lib/pos/parcelContact";
 import { usePosFeatures } from "@/lib/pos/usePosFeatures";
 import { usePosSession } from "@/lib/pos/usePosSession";
 import { isManagerRole } from "@/lib/roles";
@@ -146,6 +148,8 @@ type SplitTarget = "cart" | "printed" | "editing";
 type ParkedBill = {
   cart: QuickCartLine[];
   parcel: boolean;
+  /** Takeaway's customer name + phone (takeaway-tokens.md § Parcel contact). */
+  contact: ParcelContact;
   discount: QuickDiscount | null;
   approval: { key: string; token: string } | null;
   key: string | null;
@@ -227,6 +231,8 @@ export default function QuickBillPage() {
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<QuickCartLine[]>([]);
   const [parcel, setParcel] = useState(false);
+  /** Takeaway's customer name + phone (takeaway-tokens.md § Parcel contact); sent only with Takeaway. */
+  const [contact, setContact] = useState<ParcelContact>(NO_CONTACT);
   const [given, setGiven] = useState("");
   /** 409 total_changed: the server's total for this exact cart (cleared on any cart change). */
   const [serverTotal, setServerTotal] = useState<string | null>(null);
@@ -418,6 +424,12 @@ export default function QuickBillPage() {
     newAttempt();
   }
 
+  /** Name / phone are in the sale body too: a new attempt, like Eat here / Takeaway. */
+  function changeContact(next: ParcelContact) {
+    setContact(next);
+    newAttempt();
+  }
+
   function clearDiscount() {
     setDiscount(null);
     discountApproval.current = null;
@@ -545,6 +557,11 @@ export default function QuickBillPage() {
       setError("Your role can't take payments in this shop. Ask a cashier or manager.");
       return;
     }
+    const contactProblem = parcel ? phoneError(contact.phone) : null;
+    if (contactProblem) {
+      setError(contactProblem);
+      return;
+    }
     const key = currentSaleKey();
     const shownTotal = total;
     const change = action === "pay" && method === "cash" && !split ? changeDue(shownTotal, given) : null;
@@ -565,6 +582,7 @@ export default function QuickBillPage() {
       discount: saleDiscount,
       expectedTotal: shownTotal,
       parcel,
+      contact,
     });
     setBusy(true);
     setError(null);
@@ -612,6 +630,7 @@ export default function QuickBillPage() {
       setGiven("");
       setShowGiven(false);
       setParcel(false);
+      setContact(NO_CONTACT);
       if (action === "bill" && data) void refreshUnpaid();
       searchRef.current?.focus();
     } catch (err) {
@@ -856,6 +875,7 @@ export default function QuickBillPage() {
     setParked({
       cart,
       parcel,
+      contact,
       discount,
       approval: discountApproval.current,
       key: saleKey.current,
@@ -865,6 +885,7 @@ export default function QuickBillPage() {
     });
     setCart([]);
     setParcel(false);
+    setContact(NO_CONTACT);
     setDiscount(null);
     discountApproval.current = null;
     saleKey.current = null;
@@ -881,6 +902,7 @@ export default function QuickBillPage() {
     setParked(null);
     setCart(p.cart);
     setParcel(p.parcel);
+    setContact(p.contact);
     setDiscount(p.discount);
     discountApproval.current = p.approval;
     saleKey.current = p.key;
@@ -1511,8 +1533,16 @@ export default function QuickBillPage() {
                       Clear
                     </button>
                   ) : null}
+                  {/* Takeaway: who to call when it is ready (takeaway-tokens.md § Parcel contact). */}
+                  {parcel ? (
+                    <ParcelContactFields value={contact} disabled={busy} onChange={changeContact} compact />
+                  ) : null}
                 </div>
               )}
+
+              {printedBill && lastSale?.snapshot ? (
+                <ParcelContactLine contact={lastSale.opened ?? lastSale.order ?? {}} className="pc-line--panel" />
+              ) : null}
 
               {printedBill && lastSale?.snapshot ? (
                 <QuickReceipt
@@ -1881,6 +1911,7 @@ export default function QuickBillPage() {
             setClearAsk(false);
             changeCart([]);
             setGiven("");
+            setContact(NO_CONTACT);
           }}
           onCancel={() => setClearAsk(false)}
         >

@@ -1043,6 +1043,29 @@ class TokenTests(unittest.TestCase):
         j["payload"]["token_label"] = ""
         self.assertEqual(text(j).splitlines()[0][:6], "Kot No")
 
+    def test_parcel_contact_under_the_token(self):
+        # 1.2.9 — takeaway-tokens.md § Parcel contact: bold, centred, right under TOKEN.
+        for name in ("kot_token", "bill_token", "kot_move_token"):
+            for cols in (COLS_58, COLS_80):
+                with self.subTest(name=name, cols=cols):
+                    j = copy.deepcopy(job(name))
+                    j["payload"].update(parcel_name="Rahul", parcel_phone="+91 98470 12345")
+                    ops = self._texts(build_job(j, cols=cols))
+                    i = next(n for n, op in enumerate(ops) if op[1].startswith("TOKEN "))
+                    self.assertEqual(ops[i + 1][1:], ("Rahul - +91 98470 12345", "c", True, "n"))
+
+    def test_parcel_contact_without_a_token_and_odd_values(self):
+        j = copy.deepcopy(job("bill_gst"))
+        j["payload"].update(parcel_name="", parcel_phone="9847012345")
+        self.assertIn("9847012345", text(j))
+        j["payload"].update(parcel_name="\u0d30\u0d3e\u0d39\u0d41\u0d7d", parcel_phone="")
+        self.assertNotIn("???", text(j))  # Malayalam the printer can't show is left out
+        for name in ("kot_new", "bill_gst", "kot_move"):
+            with self.subTest(name=name):  # "" from the server prints like an older payload
+                j = copy.deepcopy(job(name))
+                j["payload"].update(parcel_name="", parcel_phone="")
+                self.assertEqual(text(j), text(job(name)))
+
     def test_odd_values_and_widths(self):
         def first_big(payload_update):
             j = copy.deepcopy(job("kot_token"))
@@ -1119,7 +1142,7 @@ class AgentConfigTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PyYAML not installed")
 
-        self.assertEqual(AGENT_VERSION, "1.2.8")
+        self.assertEqual(AGENT_VERSION, "1.2.9")
 
 
 class CopiesTests(unittest.TestCase):

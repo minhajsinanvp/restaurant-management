@@ -7,6 +7,7 @@ import { isPricedModifier, lineModifiers } from "@/lib/lineModifiers";
 import { formatCurrency } from "@/lib/money";
 import { receiptDiscountLabel } from "@/lib/pos/lineDiscounts";
 import { hasPacking, invoicePacking } from "@/lib/pos/packing";
+import { contactText } from "@/lib/pos/parcelContact";
 import { shownToken } from "@/lib/pos/tokens";
 import {
   BILL_AMOUNT_LABEL,
@@ -273,6 +274,7 @@ function ClassicBill({ receipt: r, paper }: { receipt: Receipt; paper: Paper }) 
           <span className="rcpt-token-label">Token</span> <span className="rcpt-token-num">{token}</span>
         </div>
       ) : null}
+      {contactText(r) ? <div className="rcpt-contact">{contactText(r)}</div> : null}
 
       <div className="rcpt-title">{r.document_title}</div>
       {r.is_no_charge ? <div className="rcpt-nc">COMPLIMENTARY — NO CHARGE</div> : null}

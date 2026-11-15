@@ -13,6 +13,7 @@ import { BillNoChargeButton, billHasPayments } from "@/components/pos/BillNoChar
 import { BillSummary } from "@/components/pos/BillSummary";
 import { BillToolSheet } from "@/components/pos/BillToolSheet";
 import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
+import { ParcelContactLine, ParcelContactSheet } from "@/components/pos/ParcelContact";
 import { CashGiven } from "@/components/pos/CashGiven";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
 import { KotPrintStatus } from "@/components/pos/KotPrintStatus";
@@ -187,6 +188,8 @@ export default function TicketPage() {
   const [helpOpen, setHelpOpen] = useState(false);
   /** Move / merge sheet (table-moves.md); online only. */
   const [moveOpen, setMoveOpen] = useState(false);
+  /** Parcel customer sheet (takeaway-tokens.md § Parcel contact). */
+  const [contactOpen, setContactOpen] = useState(false);
   /** Line whose Discount / NC sheet is open (line-discounts.md); online only. */
   const [discountLineId, setDiscountLineId] = useState<string | null>(null);
   /** Kitchen-note presets (kitchen-notes.md); null = older API / never fetched → no notes UI. */
@@ -2457,9 +2460,28 @@ export default function TicketPage() {
                   <p className="tb-head__sub" title={headSub}>
                     {headSub}
                   </p>
+                  {/* Parcel customer (takeaway-tokens.md § Parcel contact): a thin line, not a header
+                      button, so Token / Parcel / Move keep their room. */}
+                  {order && isTakeaway ? (
+                    <div className="tb-contact">
+                      <ParcelContactLine contact={order} />
+                      {orderTypeLabel !== "Eat here" && (isOrderActive(order.status) || invoiceOpen) ? (
+                        <button
+                          type="button"
+                          className="pc-edit"
+                          disabled={busy}
+                          onClick={() => setContactOpen(true)}
+                          title="Customer name and phone — prints under the token"
+                        >
+                          {order.parcel_name || order.parcel_phone ? "Edit" : "+ Customer name / phone"}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="tb-head__tools">
                   <TokenBadge order={order} />
+
                   {order && packingOn && isOrderActive(order.status) ? (
                     <ParcelToggle
                       order={order}
@@ -2911,6 +2933,18 @@ export default function TicketPage() {
           menuItem={menu.find((m) => m.id === noteLine.menu_item) ?? null}
           onClose={() => setNoteLineId(null)}
           onDone={onKitchenNoteDone}
+        />
+      ) : null}
+      {contactOpen && order ? (
+        <ParcelContactSheet
+          order={order}
+          onClose={() => setContactOpen(false)}
+          onSaved={(saved, message) => {
+            changeSeq.current += 1; // drop a background refresh that started before the save
+            setOrder((prev) => (prev ? { ...prev, parcel_name: saved.parcel_name, parcel_phone: saved.parcel_phone } : saved));
+            setContactOpen(false);
+            setNote(message);
+          }}
         />
       ) : null}
       {moveOpen && order && canMove ? (

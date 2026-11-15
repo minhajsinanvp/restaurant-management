@@ -593,10 +593,15 @@ def _full_order_rows(order: Order, lines: list[OrderLine], *, cancelled: bool) -
 def token_payload(order: Order | None) -> dict:
     """``token_number`` / ``token_label`` for KOT-family, move and bill payloads
     (takeaway-tokens.md): set only while the order is takeaway (no table); an order shifted
-    onto a table prints no token. Agent ≥ 0.5.0 prints ``TOKEN 23`` in double size."""
+    onto a table prints no token. Agent ≥ 0.5.0 prints ``TOKEN 23`` in double size.
+    ``parcel_name`` / ``parcel_phone`` (§ Parcel contact): the order's customer, whatever its
+    table ("" when none); print app 1.2.9 prints them under the token."""
+    from apps.orders.contact import contact_payload
+
+    contact = contact_payload(order)
     if order is None or not order.shows_token:
-        return {"token_number": None, "token_label": ""}
-    return {"token_number": int(order.token_number), "token_label": order.token_label}
+        return {"token_number": None, "token_label": "", **contact}
+    return {"token_number": int(order.token_number), "token_label": order.token_label, **contact}
 
 
 def enqueue_kot_jobs(

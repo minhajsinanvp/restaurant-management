@@ -190,6 +190,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "orders-drop-empty": POS,
     "orders-bill": POS,
     "orders-parcel": POS,
+    "orders-contact": POS,  # takeaway-tokens.md § Parcel contact
     "orders-rings": POS,  # waiter-rings.md
     "orders-served": POS,
     "orders-ring": POS,

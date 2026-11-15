@@ -208,6 +208,9 @@ class UnpaidBillSerializer(serializers.ModelSerializer):
     order_number = serializers.SerializerMethodField()
     label = serializers.SerializerMethodField()
     token_number = serializers.SerializerMethodField()
+    # takeaway-tokens.md § Parcel contact: from the bill's order ("" when none).
+    parcel_name = serializers.SerializerMethodField()
+    parcel_phone = serializers.SerializerMethodField()
     amount_paid = serializers.SerializerMethodField()
     amount_due = serializers.SerializerMethodField()
     taken_by = StaffRefSerializer(read_only=True, allow_null=True)
@@ -221,6 +224,8 @@ class UnpaidBillSerializer(serializers.ModelSerializer):
             "order_number",
             "label",
             "token_number",
+            "parcel_name",
+            "parcel_phone",
             "total",
             "amount_paid",
             "amount_due",
@@ -251,6 +256,14 @@ class UnpaidBillSerializer(serializers.ModelSerializer):
         # Same rule as the receipt: shown while the order is takeaway (takeaway-tokens.md).
         order = self._order(obj)
         return order.token_number if order is not None and order.shows_token else None
+
+    def get_parcel_name(self, obj: Invoice) -> str:
+        order = self._order(obj)
+        return order.parcel_name if order is not None else ""
+
+    def get_parcel_phone(self, obj: Invoice) -> str:
+        order = self._order(obj)
+        return order.parcel_phone if order is not None else ""
 
     def get_amount_paid(self, obj: Invoice) -> str:
         from apps.billing.services import invoice_amount_paid

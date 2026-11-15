@@ -2191,6 +2191,18 @@ def _parcel(c: Ctx) -> Out:
     return Out(text=text, details=details)
 
 
+@_reg("order.contact.update", ORDERS, "Parcel customer")
+def _contact_update(c: Ctx) -> Out:
+    # takeaway-tokens.md § Parcel contact: the payload never holds the name or phone.
+    p = c.p
+    where = c.order_phrase()
+    has_name, has_phone = bool(p.get("has_name")), bool(p.get("has_phone"))
+    if not (has_name or has_phone):
+        return Out(text=f"cleared the customer's name and phone on {where}", details=[])
+    parts = [w for w, on in (("name", has_name), ("phone", has_phone)) if on]
+    return Out(text=f"saved the customer's {' and '.join(parts)} on {where}", details=[])
+
+
 @_reg("order.drop_empty", ORDERS, "Empty order removed")
 def _drop_empty(c: Ctx) -> Out:
     p = c.p

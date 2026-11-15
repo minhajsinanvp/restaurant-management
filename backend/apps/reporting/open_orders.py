@@ -34,6 +34,8 @@ def open_orders_list(tenant: Tenant, branch: Branch | None) -> tuple[list[dict],
                 "table_label": order.table_label,
                 "token_label": order.token_label,
                 "is_parcel": order.is_parcel,
+                "parcel_name": order.parcel_name,  # takeaway-tokens.md § Parcel contact
+                "parcel_phone": order.parcel_phone,
                 "taken_by": StaffRefSerializer(order.taken_by).data if order.taken_by else None,
                 "created_at": order.created_at.isoformat(),
                 "items": [

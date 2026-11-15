@@ -26,6 +26,7 @@ import {
   type OpenOrder,
 } from "@/lib/pos/openOrders";
 import { isOpenOrderLate, openOrdersBack } from "@/lib/pos/openTickets";
+import { matchesContactSearch } from "@/lib/pos/parcelContact";
 import { loadPosHome, posHomePath, roleCanBill, type PosHome } from "@/lib/pos/quickBill";
 import { printOnBillPrinter } from "@/lib/pos/quickSale";
 import { usePosFeatures } from "@/lib/pos/usePosFeatures";
@@ -71,6 +72,7 @@ export default function OpenOrdersPage() {
   const [note, setNote] = useState<PageNote | null>(null);
   const [printMsg, setPrintMsg] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [search, setSearch] = useState("");
   const [prefs, setPrefs] = useState<ShopPrefs | null>(null);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   // The POS layout's gate already checked the POS app is on (plan-modules.md § UI gating).
@@ -246,6 +248,10 @@ export default function OpenOrdersPage() {
   const back = openOrdersBack(origin.from, home, hasTables);
   const count = orders?.length ?? 0;
   const lateCount = orders ? orders.filter((o) => isOpenOrderLate(o, now)).length : 0;
+  /** Name, phone digits, token or table (takeaway-tokens.md § Parcel contact). */
+  const shownOrders = orders
+    ? orders.filter((o) => matchesContactSearch(search, { ...o, label: o.table_label }))
+    : null;
   const noteInvoiceId = note?.invoiceId ?? null;
 
   return (
@@ -359,8 +365,26 @@ export default function OpenOrdersPage() {
             ) : null}
           </div>
         ) : (
+          <>
+          {orders.length > 1 ? (
+            <input
+              className="input pc-search open-orders__search"
+              type="search"
+              inputMode="search"
+              autoComplete="off"
+              placeholder="Search name, phone, token or table"
+              aria-label="Search open orders by name, phone, token or table"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          ) : null}
+          {shownOrders && shownOrders.length === 0 ? (
+            <p className="muted" role="status">
+              No open order matches “{search.trim()}”.
+            </p>
+          ) : null}
           <ul className="open-orders" aria-label={`Open orders (${count})`}>
-            {orders.map((o) => (
+            {(shownOrders ?? orders).map((o) => (
               <li key={o.id}>
                 <OpenOrderCard
                   order={o}
@@ -373,6 +397,7 @@ export default function OpenOrdersPage() {
               </li>
             ))}
           </ul>
+          </>
         )}
       </main>
 

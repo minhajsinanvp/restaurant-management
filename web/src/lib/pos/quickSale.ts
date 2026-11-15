@@ -30,6 +30,9 @@ export type UnpaidBill = {
   order_number: string;
   label: string;
   token_number: number | null;
+  /** Parcel contact of the bill's order ("" when none; missing on an older API). */
+  parcel_name?: string;
+  parcel_phone?: string;
   total: string;
   amount_paid: string;
   amount_due: string;

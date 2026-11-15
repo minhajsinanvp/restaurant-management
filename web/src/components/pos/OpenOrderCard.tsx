@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId } from "react";
 
+import { ParcelContactLine } from "@/components/pos/ParcelContact";
 import { billAge } from "@/lib/pos/billAge";
 import {
   openOrderItems,
@@ -77,6 +78,8 @@ export function OpenOrderCard({
             </span>
           ) : null}
         </div>
+        {/* Parcel customer (takeaway-tokens.md § Parcel contact): tap the number to call. */}
+        <ParcelContactLine contact={order} className="open-order__contact" />
         {items.length ? (
           <ul className="open-order__items">
             {items.map((item) => (

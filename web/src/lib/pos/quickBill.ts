@@ -10,6 +10,7 @@
 import { lineModifierNames } from "@/lib/lineModifiers";
 import { moneyUnits, unitsToMoney } from "@/lib/money";
 import { isRequiredGroup, itemModifierGroups } from "@/lib/pos/modifiers";
+import { contactBody, hasContact, type ParcelContact } from "@/lib/pos/parcelContact";
 import type { MenuItem } from "@/lib/pos/types";
 
 export type QuickPayMethod = "cash" | "upi" | "card";
@@ -371,6 +372,9 @@ export type QuickSaleBody = {
   is_parcel: boolean;
   /** "Takeaway" when parcel, else "Counter": the KOT, kitchen screen and Unpaid bills show it. */
   table_label: string;
+  /** Parcel contact (takeaway-tokens.md § Parcel contact): sent only on a takeaway that has one. */
+  parcel_name?: string;
+  parcel_phone?: string;
 };
 
 /** One part of a split pay as the API takes it (`amount` left out on the last part). */
@@ -443,6 +447,8 @@ export function buildQuickSaleBody(
     discount?: QuickDiscount | null;
     expectedTotal?: string;
     parcel?: boolean;
+    /** Takeaway only: who to call when it is ready. */
+    contact?: ParcelContact | null;
   },
 ): QuickSaleBody {
   const body: QuickSaleBody = {
@@ -474,6 +480,7 @@ export function buildQuickSaleBody(
     };
   }
   if (opts.expectedTotal && opts.action !== "hold") body.expected_total = opts.expectedTotal;
+  if (opts.parcel && opts.contact && hasContact(opts.contact)) Object.assign(body, contactBody(opts.contact));
   return body;
 }
 

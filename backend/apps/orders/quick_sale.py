@@ -150,6 +150,9 @@ def _create_order(request, *, tenant: Tenant, data: dict) -> Order:
             taken_by=acting_staff(request),  # staff-sales.md
             is_parcel=bool(data.get("is_parcel", False)),
             is_quick_bill=True,  # the order's origin (quick-bill.md)
+            # takeaway-tokens.md § Parcel contact (cleaned by QuickSaleSerializer).
+            parcel_name=data.get("parcel_name") or "",
+            parcel_phone=data.get("parcel_phone") or "",
             audit=True,  # order.create (audit.md § New actions)
             actor=request_actor(request),
             request_id=getattr(request, "request_id", "") or "",

@@ -17,6 +17,7 @@ Append-only record of money, stock, staff and settings actions. Model: `apps.aud
 | `order.cancel` | orders services | number, reason, lines[], approved_by |
 | `order.move_table` | orders/table_moves.py (table-moves.md) | number, from_table, to_table (labels), from_table_id, to_table_id |
 | `order.merge` | orders/table_moves.py | number, table_label (after), sources[{number, table_label, lines (count moved)}] |
+| `order.contact.update` | orders/contact.py `set_order_contact` (takeaway-tokens.md § Parcel contact) | number, has_name, has_phone (bool; the name / phone themselves are never logged); no row when nothing changed |
 | `order.parcel` | orders/services.py `set_order_parcel` / table shift (packing-charge.md) | number, before, after (bool), invoice_id (first open bill that followed, "" when none), invoice_ids (only with several open split bills), via (`move_table` when a takeaway was shifted onto a table); no row when nothing changed |
 | `order.move_lines` | orders/table_moves.py | from, to (order numbers), to_order_id, from_table, to_table, new_order, lines[{name, quantity, status}] |
 | `invoice.pricing` | billing/controls.py | changed, before/after (discount + service charge), approved_by |
@@ -99,7 +100,7 @@ in words; a test scans the backend for every `action="…"` literal and fails on
 | `staff` | Staff | `staff.*`, `manager_pin.set`, `manager_approval.issued`, `biometric.staff_*`, `auth.logout_all`, `auth.device.revoked` |
 | `settings` | Settings | `tenant.*`, `tax_profile.*`, `print.*`, `plan.modules.*`, `biometric.device_*`, `biometric.settings_update`, `ops.*` |
 | `sign_in` | Sign-ins | `auth.login`, `auth.logout`, `auth.handoff.redeemed` |
-| `orders` | Orders & KOT | `order.create`, `order.kot`, `order.move_table`, `order.merge`, `order.move_lines`, `order.parcel`, `order.drop_empty`, `order.line.recall` |
+| `orders` | Orders & KOT | `order.create`, `order.kot`, `order.move_table`, `order.merge`, `order.move_lines`, `order.parcel`, `order.contact.update`, `order.drop_empty`, `order.line.recall` |
 
 "All" (no kind) is every kind **except `orders`**, so order and KOT rows never bury voids and
 refunds; `kind=orders` lists them. An action missing from the registry takes its family's kind

@@ -194,6 +194,14 @@
   letter-spacing: 0.04em;
 }
 
+/* Parcel contact (takeaway-tokens.md § Parcel contact): who to call, under the token. */
+.rcpt-contact {
+  text-align: center;
+  font-weight: 700;
+  margin: 0.1rem 0 0.3rem;
+  overflow-wrap: anywhere;
+}
+
 .rcpt-58 .rcpt-token-label {
   font-size: 1.45em;
 }

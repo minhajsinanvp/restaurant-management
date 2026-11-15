@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from apps.billing.serializers import SplitPaymentPartSerializer, validate_split_parts
 from apps.core.serializers import StaffRefSerializer
+from apps.orders.contact import ParcelContactFields
 from apps.orders.models import Order, OrderLine
 
 
@@ -101,6 +102,8 @@ class OrderSerializer(serializers.ModelSerializer):
             "client_uuid",
             "notes",
             "is_parcel",  # packing-charge.md
+            "parcel_name",  # takeaway-tokens.md § Parcel contact
+            "parcel_phone",
             "taken_by",  # staff-sales.md
             "served_at",  # waiter-rings.md § 2
             "invoice",
@@ -135,7 +138,7 @@ class KdsOrderSerializer(OrderSerializer):
     lines = KdsOrderLineSerializer(many=True, read_only=True)
 
 
-class OrderCreateSerializer(serializers.Serializer):
+class OrderCreateSerializer(ParcelContactFields):
     table_id = serializers.UUIDField(required=False, allow_null=True)
     # Column is 64; without the limit a longer label was a 500 (money safety, slice 1).
     table_label = serializers.CharField(
@@ -238,7 +241,7 @@ class QuickSaleDiscountSerializer(serializers.Serializer):
         return attrs
 
 
-class QuickSaleSerializer(serializers.Serializer):
+class QuickSaleSerializer(ParcelContactFields):
     """``POST /orders/quick-sale/`` body (quick-bill.md § API, § Discount and split pay)."""
 
     client_uuid = serializers.UUIDField(required=False, allow_null=True)
@@ -403,6 +406,11 @@ class CheckoutSerializer(serializers.Serializer):
                 {"payment": ["Do not send a payment with action bill."]}
             )
         return attrs
+
+
+class OrderContactSerializer(ParcelContactFields):
+    """``POST /orders/<id>/contact/`` (takeaway-tokens.md § Parcel contact): both fields;
+    "" (or left out) clears one."""
 
 
 class OrderParcelSerializer(serializers.Serializer):

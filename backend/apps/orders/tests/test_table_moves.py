@@ -647,7 +647,8 @@ class KotMoveTests(_Floor):
                 set(job.payload),
                 {"order_number", "from_table", "to_table", "sent_at", "sent_at_local",
                  "station_code", "station_name", "lines",
-                 "token_number", "token_label"},  # takeaway-tokens.md (null / "" at a table)
+                 "token_number", "token_label",  # takeaway-tokens.md (null / "" at a table)
+         "parcel_name", "parcel_phone"},  # takeaway-tokens.md § Parcel contact
             )
             self.assertEqual(
                 set(job.payload["lines"][0]),

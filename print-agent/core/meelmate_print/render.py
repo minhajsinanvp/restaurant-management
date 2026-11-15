@@ -262,11 +262,27 @@ def _token_text(p: dict) -> str:
     return _txt(label).upper() if label else ""
 
 
+def _contact_text(p: dict) -> str:
+    """``Rahul - 98470 12345`` (1.2.9, takeaway-tokens.md § Parcel contact), else "".
+
+    The server sends ``parcel_name`` / ``parcel_phone`` ("" when none; older servers send no
+    key). A name the printer can't show (all non-ASCII → "?") is left out."""
+    name = _txt(p.get("parcel_name"))
+    if name and not name.replace("?", "").strip():
+        name = ""
+    phone = _txt(p.get("parcel_phone"))
+    return " - ".join(part for part in (name, phone) if part)
+
+
 def _token_block(d: "Doc", p: dict) -> None:
-    """Double-size, bold, centred ``TOKEN 23`` (staff call it out; the guest keeps it)."""
+    """Double-size, bold, centred ``TOKEN 23`` (staff call it out; the guest keeps it), then
+    the parcel customer's name and phone in bold (1.2.9) so staff can call them."""
     token = _token_text(p)
     if token:
         d.text(token, align="c", bold=True, size="big")
+    contact = _contact_text(p)
+    if contact:
+        d.text(contact, align="c", bold=True)
 
 
 def _line_discount_row(row: dict) -> tuple[str, str, str] | None:

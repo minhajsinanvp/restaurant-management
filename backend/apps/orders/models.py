@@ -70,6 +70,11 @@ class Order(TenantAwareModel):
     # (history), but ``token_label`` is then "". Null on dine-in / older orders.
     token_number = models.PositiveIntegerField(null=True, blank=True)
     token_business_date = models.DateField(null=True, blank=True)
+    # Parcel contact (takeaway-tokens.md § Parcel contact): who to call when the parcel is
+    # ready. Optional, any order; printed under the token on KOTs and the bill. Personal data:
+    # never in reports, exports or audit payloads. db_default: rolling deploy.
+    parcel_name = models.CharField(max_length=64, blank=True, default="", db_default="")
+    parcel_phone = models.CharField(max_length=20, blank=True, default="", db_default="")
     # Set with status ``merged``: the order that received this one's lines (table-moves.md).
     merged_into = models.ForeignKey(
         "self",

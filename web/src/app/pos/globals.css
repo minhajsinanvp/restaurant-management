@@ -6068,3 +6068,140 @@ a.qr-more__item {
     bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Parcel contact (takeaway-tokens.md § Parcel contact) ---------------------------------- */
+.quick-cart__head:has(.pc-fields) {
+  flex-wrap: wrap;
+}
+
+.pc-fields {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.pc-fields.is-compact {
+  flex-basis: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.4rem;
+}
+
+.pc-fields.is-compact .input {
+  min-height: 40px;
+  padding-block: 0.3rem;
+}
+
+.pc-field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.pc-field .input {
+  width: 100%;
+}
+
+.pc-field__label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.pc-fields__error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--chili-deep);
+  font-size: 0.85rem;
+}
+
+.pc-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.15rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.pc-line--panel {
+  display: flex;
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.pc-line__name {
+  overflow-wrap: anywhere;
+}
+
+.pc-line__tel {
+  color: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.pc-line__tel:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.pc-sheet form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.pc-search {
+  width: 100%;
+  min-height: 40px;
+}
+
+.unpaid-menu__search {
+  padding: 0.5rem 0.5rem 0.25rem;
+}
+
+.unpaid-bill-row {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.unpaid-bill-row .pc-line {
+  padding: 0 0.75rem 0.4rem;
+  font-size: 0.9rem;
+  /* The list hangs off the dark top bar: its light text colour would vanish on paper. */
+  color: var(--ink);
+}
+
+.open-orders__search {
+  max-width: 22rem;
+  margin: 0 0 0.75rem;
+}
+
+.tb-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+  margin-top: 0.15rem;
+  font-size: 0.92rem;
+}
+
+.pc-edit {
+  min-height: 32px;
+  padding: 0.15rem 0.35rem;
+  border: 0;
+  background: none;
+  color: var(--mint);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.pc-edit:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pc-edit:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}

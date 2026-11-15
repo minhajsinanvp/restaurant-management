@@ -20,6 +20,7 @@ urlpatterns = [
     path("<uuid:order_id>/merge/", views.merge, name="orders-merge"),
     path("<uuid:order_id>/move-lines/", views.move_lines, name="orders-move-lines"),
     path("<uuid:order_id>/parcel/", views.parcel, name="orders-parcel"),
+    path("<uuid:order_id>/contact/", views.contact, name="orders-contact"),
     path("<uuid:order_id>/served/", views.served, name="orders-served"),
     path("<uuid:order_id>/ring/", views.ring, name="orders-ring"),
     path("<uuid:order_id>/quick-add/", views.quick_add, name="orders-quick-add"),

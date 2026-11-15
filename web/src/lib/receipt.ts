@@ -78,6 +78,9 @@ export type Receipt = {
   token_number?: number | null;
   /** "Token 23", or "" when the bill shows no token. */
   token_label?: string;
+  /** Parcel contact (takeaway-tokens.md § Parcel contact): under the token; "" / missing when none. */
+  parcel_name?: string;
+  parcel_phone?: string;
   /**
    * The waiter who took the order, when the shop's `bill_waiter_name` switch is on and that staff
    * member has the Waiter role (receipt.md § Bill looks); "" or missing = no waiter line.

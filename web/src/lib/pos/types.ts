@@ -156,6 +156,9 @@ export type Order = {
    * with `POST /orders/<id>/parcel/`. Missing on an older API → use `isParcelOrder()`.
    */
   is_parcel?: boolean;
+  /** Parcel contact (takeaway-tokens.md § Parcel contact): "" when none; missing on an older API. */
+  parcel_name?: string;
+  parcel_phone?: string;
   /**
    * Daily takeaway token (takeaway-tokens.md): set on every takeaway when the shop uses tokens.
    * Kept (history) if the order moves onto a table. Missing on an older API → null.

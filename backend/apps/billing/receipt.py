@@ -18,6 +18,7 @@ from apps.catalog.modifier_services import modifier_display_rows
 from apps.core import gst
 from apps.core.models import Tenant, User
 from apps.core.tax_services import invoice_tax_display
+from apps.orders.contact import contact_payload
 from apps.orders.models import Order
 
 SERVICE_CHARGE_LABEL = "Service charge (voluntary)"
@@ -302,6 +303,8 @@ def build_receipt(*, tenant: Tenant, invoice: Invoice) -> dict:
         # takeaway-tokens.md: "TOKEN 23" under the header while the order is takeaway.
         "token_number": order.token_number if order is not None and order.shows_token else None,
         "token_label": order.token_label if order is not None else "",
+        # takeaway-tokens.md § Parcel contact: "Rahul · 98470 12345" under the token.
+        **contact_payload(order),
         "supplier": {
             "legal_name": supplier.get("legal_name") or tenant.name,
             "trade_name": supplier.get("trade_name") or tenant.name,

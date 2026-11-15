@@ -109,3 +109,40 @@ shown next to it, not instead of it.
 - Customer-facing "now serving" display / ready board, SMS or WhatsApp "your order is ready"
 - Separate token series per counter/terminal
 - Token on dine-in orders
+
+## Parcel contact (2026-11-15)
+
+Asked by a shop: parcel customers leave the counter and wait outside, and a token alone can't
+reach them. Staff type the customer's name and phone on a takeaway order so they can call when it
+is ready. All shops, no switch; both fields optional.
+
+```
+Order {
+  ...
+  parcel_name: string     # "" or up to 64 chars, spaces squeezed
+  parcel_phone: string    # "" or 5..15 digits, may keep a leading "+" and spaces / "-" between digit groups
+}
+UnpaidBill { ..., parcel_name: string, parcel_phone: string }        # from the bill's order
+POS open order (GET /orders/open/) and Admin open orders rows: same two keys.
+```
+
+- **Set:** `POST /orders/` and `POST /orders/quick-sale/` take optional `parcel_name`,
+  `parcel_phone` (saved on a NEW order only; a `client_uuid` replay changes nothing).
+  `POST /orders/<id>/contact/ { parcel_name, parcel_phone }` sets or clears both (send "" to
+  clear) on an order that is still open or whose bill is still open (pay later). A paid /
+  cancelled / merged order → 409 `order_closed`. Floor roles, same as the Parcel chip. Audited
+  `order.contact.update` with `has_name` / `has_phone` only (the phone is personal data, it is
+  never copied into the audit log).
+- **Bad phone** → 400 `validation_error`, `details.parcel_phone: ["Enter a phone number (5 to 15
+  digits)."]`. Name over 64 → `details.parcel_name`.
+- **Print:** `printjobs.services.token_payload` (KOT, ADD-ON, CANCEL, move slips) and the receipt
+  payload carry `parcel_name` / `parcel_phone` from the order, whatever its table (a takeaway moved
+  to a table keeps them). The print app prints one bold line `Rahul · 98470 12345` right under the
+  `TOKEN 23` block (or at the token's place when there is no token). Older print apps ignore the
+  keys. The web receipt does the same.
+- **Not in:** reports, CSV exports, order history search. The GST buyer box (`Invoice.buyer_*`)
+  stays separate.
+- **POS UI:** Counter shows a Name / Phone row under Eat here · Takeaway while Takeaway is on (a
+  parked new bill keeps it); the ticket's takeaway header has a "Customer" button that opens the
+  same two fields. Unpaid bills and Open orders show `Name · phone` with the phone as a `tel:` link
+  and a search box (name, phone digits or token).
