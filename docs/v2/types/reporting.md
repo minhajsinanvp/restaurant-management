@@ -486,7 +486,9 @@ The preview has two buttons, **80 mm bill printer** / **A4 paper** (`aria-presse
 preview shows the picked layout. The pick is remembered on that PC (`localStorage`
 `mm.admin.salesStatementPaper` = `"80mm"` | `"a4"`, read / written in try/catch; anything
 else or no storage = 80 mm). Same data and notes on both.
-- **80 mm**: unchanged (one 72 mm column, `@page` size auto, margin 3 mm).
+- **80 mm**: one 72 mm column, `@page` size auto, margin 3 mm. Printed (not on screen) in pure
+  black, bold, 14 px (headings 17 px, small lines 13 px), solid black rules (2026-11-15: thin
+  grey-edged 11–12.5 px letters came out faint on thermal paper through the print window).
 - **A4**: `@page` size A4, margin 14 mm; the sheet fills the page width. Bigger heading (shop
   name, branch, SALES STATEMENT, the date or From – To, printed at). Sales and Money received
   side by side (stacked when the screen is narrow). Items sold is a table Item · Qty · Amount
