@@ -105,7 +105,7 @@ export default function AdminExpensesPage() {
       {settings ? (
         <>
           <p className="muted" style={{ margin: "0 0 0.5rem" }}>
-            Expenses book · <span lang="ml">ചെലവ് പുസ്തകം</span>
+            Expenses book
           </p>
           {tabs.length > 1 ? (
             <AdminTabs label="Expenses" value={current} onChange={setTab} tabs={tabs} />

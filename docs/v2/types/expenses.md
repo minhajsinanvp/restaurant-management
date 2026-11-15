@@ -58,7 +58,7 @@ request), cancel any entry they can see, at any time.
 ExpenseType {                          # one list per shop
   id: UUID
   name: string                         # 1–40, unique per shop (case-insensitive)
-  name_ml: string                      # 0–40, Malayalam (or any second language) name
+  name_ml: string                      # 0–40, Malayalam (or any second language) name; kept + seeded, NOT shown on web since 2026-11-15 (waits for the Malayalam version module)
   is_salary: bool                      # exactly one per shop, seeded, not settable by the API
   is_active: bool
   sort_order: int                      # 0–9999, list order then name
@@ -528,7 +528,7 @@ Every right comes from `permissions` of `GET settings/`, never the role name.
 - **Admin › Expenses** `/admin/expenses` (nav: Reports group; gate `expenses.book` in
   `ADMIN_ROUTE_FEATURES`). Tabs **Book** (always) · **Report** (`manage`) · **Salary sheet**
   (`salary`); one tab = no tab bar.
-  - Book = approved preview layout: left card "New expense" (type chips Malayalam over English,
+  - Book = approved preview layout: left card "New expense" (type chips, English name only — Malayalam hidden 2026-11-15 until the Malayalam version module,
     `+ Add type` for `manage` opens add / hide types; Salary chip only with `salary`, then
     **Staff name** (active staff from `GET salary-sheet/`, with their balance) and **For month**
     (12 back … 1 ahead); amount; Cash / UPI; Paid to with `GET paid-to/?type=` suggestions; note;
@@ -553,7 +553,7 @@ Every right comes from `permissions` of `GET settings/`, never the role name.
 - **Voucher:** `voucher_print.status == "browser"` → the slip is drawn and `window.print()`
   runs (80 mm `@page`, only `.exp-print-root` prints, as the sales statement); `queued` → a note
   "Voucher sent to the bill printer."; `off` → nothing. Print on a row = `POST <id>/print/`, same
-  rule (prints COPY). The browser slip adds the Malayalam type under Type.
+  rule (prints COPY). The browser slip shows the English type only (2026-11-15; `type_ml` still sent, not drawn).
 - **Day close** (`DayReportView`, used by POS Day X / Z, Admin Day close): "- Expenses (cash)"
   under Pay-outs when `cash.expenses_cash` is present, and an **Expenses** block listing
   `expense_rows` (UPI rows marked UPI) with Cash (n), "UPI, not in drawer (n)" and the total.

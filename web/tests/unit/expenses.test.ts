@@ -237,7 +237,7 @@ describe("voucher slip", () => {
     expect(text).toContain("COPY");
     expect(text).toContain("CANCELLED: Entered twice");
     expect(text).toContain("Paid toRahim Chicken Centre");
-    expect(text).toContain("ചിക്കൻ");
+    expect(text).not.toContain("ചിക്കൻ"); // Malayalam hidden until the Malayalam version module
     expect(text).toContain("AMOUNT₹1,200.00");
     expect(text).toContain("Received: ________________");
     expect(m.container.querySelector(".exp-print-root")).not.toBeNull();
@@ -482,7 +482,7 @@ describe("ExpenseBook rights on screen", () => {
   it("cashier: no Salary chip, no Add type, no salary sheet call; own list; cancelled row struck with its reason", async () => {
     const calls = await render(CASHIER, true);
     const chips = [...m!.container.querySelectorAll(".exp-chip")].map((b) => b.textContent);
-    expect(chips).toEqual(["ചിക്കൻChicken", "ഗ്യാസ്Gas"]);
+    expect(chips).toEqual(["Chicken", "Gas"]);
     expect(m!.container.textContent).not.toContain("Salary");
     expect(m!.container.textContent).not.toContain("+ Add type");
     expect(calls.some((c) => c.includes("salary-sheet"))).toBe(false);
@@ -497,8 +497,8 @@ describe("ExpenseBook rights on screen", () => {
   it("owner: Salary chip and Add type; staff list loaded", async () => {
     const calls = await render(OWNER);
     const chips = [...m!.container.querySelectorAll(".exp-chip")].map((b) => b.textContent);
-    expect(chips).toContain("ശമ്പളംSalary");
-    expect(chips).toContain("+ Add typeനിങ്ങളുടേത്");
+    expect(chips).toContain("Salary");
+    expect(chips).toContain("+ Add type");
     expect(calls.some((c) => c.includes("salary-sheet"))).toBe(true);
     expect(calls.some((c) => c.includes("mine=1"))).toBe(false);
   });

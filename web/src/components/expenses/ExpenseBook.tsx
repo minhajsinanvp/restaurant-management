@@ -68,7 +68,7 @@ export function expenseErrorText(err: unknown, fallback: string): string {
 type Shown = { voucher: Voucher; printable: boolean; note: string | null };
 
 /**
- * The book itself (expenses.md § Web): New expense form (type chips with the Malayalam name,
+ * The book itself (expenses.md § Web): New expense form (type chips, English names only,
  * amount, Cash / UPI, Paid to with earlier names, note, staff for Salary, Save & print voucher),
  * today's list (cancelled rows struck through with "Cancelled: reason", Cancel with a reason,
  * Print), and the voucher slip, which follows the form and prints in the browser when the
@@ -367,14 +367,7 @@ export function ExpenseBook({
                     edited();
                   }}
                 >
-                  {t.name_ml ? (
-                    <>
-                      <span lang="ml">{t.name_ml}</span>
-                      <small className="exp-chip-en">{t.name}</small>
-                    </>
-                  ) : (
-                    <span className="exp-chip-en">{t.name}</span>
-                  )}
+                  <span className="exp-chip-en">{t.name}</span>
                 </button>
               ))}
               {perms.manage ? (
@@ -385,7 +378,6 @@ export function ExpenseBook({
                   onClick={() => setTypesOpen((v) => !v)}
                 >
                   <span className="exp-chip-en">+ Add type</span>
-                  <small lang="ml">നിങ്ങളുടേത്</small>
                 </button>
               ) : null}
             </div>
@@ -565,11 +557,6 @@ export function ExpenseBook({
                 <div key={r.id} className={`exp-item${cancelled ? " is-cancelled" : ""}`}>
                   <span className="exp-item-title">
                     {expenseTitle(r)}
-                    {r.type.name_ml ? (
-                      <span className="exp-ml" lang="ml">
-                        {r.type.name_ml}
-                      </span>
-                    ) : null}
                   </span>
                   <span className="exp-amt">{formatCurrency(r.amount, r.currency_code || currency)}</span>
                   <span className="exp-item-meta">
@@ -682,7 +669,7 @@ export function ExpenseBook({
   );
 }
 
-/** Owner / manager: add a shop type (name + Malayalam), hide or show one. */
+/** Owner / manager: add a shop type (English name only; Malayalam waits for its own module), hide or show one. */
 function TypeManager({
   client,
   types,
@@ -698,7 +685,6 @@ function TypeManager({
 }) {
   const id = useId();
   const [name, setName] = useState("");
-  const [nameMl, setNameMl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const list = types.filter((t) => !t.is_salary || salary);
@@ -711,9 +697,8 @@ function TypeManager({
     setBusy(true);
     setError(null);
     try {
-      await addExpenseType(client, name, nameMl);
+      await addExpenseType(client, name, "");
       setName("");
-      setNameMl("");
       onChanged();
     } catch (err) {
       setError(expenseErrorText(err, "Could not add the type"));
@@ -740,7 +725,7 @@ function TypeManager({
       <div className="exp-row">
         <div className="exp-grow">
           <label className="exp-label" htmlFor={`${id}-n`}>
-            New type (English)
+            New type
           </label>
           <input
             id={`${id}-n`}
@@ -749,19 +734,6 @@ function TypeManager({
             placeholder="e.g. Pepsi crates"
             value={name}
             onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <div className="exp-grow">
-          <label className="exp-label" htmlFor={`${id}-m`}>
-            Malayalam name (optional)
-          </label>
-          <input
-            id={`${id}-m`}
-            className="exp-input"
-            lang="ml"
-            maxLength={40}
-            value={nameMl}
-            onChange={(e) => setNameMl(e.target.value)}
           />
         </div>
       </div>
@@ -784,11 +756,6 @@ function TypeManager({
           <li key={t.id}>
             <span className={t.is_active ? undefined : "is-hidden"}>
               {t.name}
-              {t.name_ml ? (
-                <span lang="ml" style={{ marginLeft: 6, fontFamily: "var(--exp-ml)" }}>
-                  {t.name_ml}
-                </span>
-              ) : null}
             </span>
             <button type="button" className="exp-link" disabled={busy} onClick={() => void toggle(t)}>
               {t.is_active ? "Hide" : "Show"}

@@ -2229,3 +2229,6 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 ## 2026-11-15 — Print app 1.2.8: expense vouchers on the bill printer
 - [CODE_FACT] MeelMate Print 1.2.8 = 1.2.7 + `render.build_expense_voucher` in `BUILDERS`, `"expense_voucher"` in `Config.job_kinds()` (poll `kinds=` now ends `,expense_voucher`), fallback by `payload.doc`, tray label "Expense / Salary voucher V-…", preview `--kind expense_voucher`. No other change; the server gate (`EXPENSE_VOUCHER_AGENT_VERSION`) needs no edit. 3 fixtures (expense, salary copy, cancelled) in the 58/80 mm fit + ESC/POS frame tests; print-agent tests 379 OK.
 - [DECISION] The voucher's note prints only from the server's `rows` (it is already a row), so it is never printed twice; amount uses `_grand_total(label="AMOUNT")` like BILL AMOUNT.
+
+## 2026-11-15 — Malayalam off the Expenses screens
+- [DECISION] Asked: Malayalam not needed in the expense box now; plan a separate "Malayalam version" module (shop On / Off) later. Web no longer draws `name_ml` / `type_ml` (type chips, today's list, Add type box — Malayalam input removed, report bars, browser voucher slip, Admin / POS page titles). API, models and seeded Malayalam names unchanged so the future module only has to show them again.

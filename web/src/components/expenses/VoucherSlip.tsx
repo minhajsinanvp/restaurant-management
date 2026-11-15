@@ -44,11 +44,6 @@ export function VoucherSlip({ voucher, printable = false }: { voucher: Voucher; 
               <span>{r.label}</span>
               <span>{r.value}</span>
             </div>
-            {r.label === "Type" && voucher.type_ml ? (
-              <div className="ml" lang="ml">
-                {voucher.type_ml}
-              </div>
-            ) : null}
           </div>
         ))}
         <hr />

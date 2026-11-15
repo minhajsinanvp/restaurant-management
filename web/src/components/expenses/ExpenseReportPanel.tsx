@@ -52,7 +52,6 @@ export function MonthByType({ report, title }: { report: ExpenseReport; title: s
             <div className="exp-bar" key={b.key}>
               <span className="exp-bar-name">
                 {b.name}
-                {b.nameMl ? <small lang="ml">{b.nameMl}</small> : null}
               </span>
               <div className="track" aria-hidden="true">
                 <div className="fill" style={{ width: `${b.pct}%` }} />

@@ -87,7 +87,7 @@ export default function PosExpensesPage() {
       <PosTopBar subtitle={`Expenses${settings?.branch?.name ? ` · ${settings.branch.name}` : ""}`} />
       <main className="exp exp-pos-main">
         <h1>
-          Expenses <small lang="ml">ചെലവ്</small>
+          Expenses
         </h1>
         {error ? (
           <div className="error" role="alert" style={{ margin: "0.5rem 0" }}>
