@@ -83,7 +83,7 @@ def _jsonable(value: Any) -> Any:
 
 # --- copies per kind (superadmin, print-jobs.md § Copies) ---------------------
 
-COPY_KINDS = ("bill", "kot", "credit_note", "z_report")
+COPY_KINDS = ("bill", "kot", "credit_note", "z_report", "pre_bill")
 MAX_COPIES = 3
 # Job kind → the copies setting it follows (table-move slips go where KOTs go).
 _COPIES_KEY = {
@@ -107,8 +107,15 @@ def _stored_copies(tenant: Tenant) -> dict[str, int]:
     return out
 
 
+def pre_bill_copies(tenant: Tenant) -> int:
+    """How many identical PRE-BILL slips "Print bill" queues (print-jobs.md § Copies, 2026-11-15):
+    superadmin's ``pre_bill`` copies, else 1. Sent as separate jobs, never as ``copies``, so the
+    print app prints plain identical slips (``copies`` would add ORIGINAL / DUPLICATE lines)."""
+    return _stored_copies(tenant).get("pre_bill", 1)
+
+
 def print_copies(tenant: Tenant) -> dict[str, Any]:
-    """``{ copies: {bill, kot, credit_note, z_report}, custom }`` — 1 for anything never set;
+    """``{ copies: {bill, kot, credit_note, z_report, pre_bill}, custom }`` — 1 for anything never set;
     ``custom`` = superadmin saved them (else KOT copies come from the agent's config)."""
     stored = _stored_copies(tenant)
     return {"copies": {k: stored.get(k, 1) for k in COPY_KINDS}, "custom": bool(stored)}
@@ -116,7 +123,7 @@ def print_copies(tenant: Tenant) -> dict[str, Any]:
 
 def set_print_copies(tenant: Tenant, data: dict[str, Any]) -> tuple[dict, dict]:
     """Merge ``{kind: 1..3}`` into ``Tenant.print_copies``. Returns (before, after) resolved
-    copies. Saving any kind stores all four, so the server — not the agent config — decides."""
+    copies. Saving any kind stores all of them, so the server — not the agent config — decides."""
     if not isinstance(data, dict) or not data:
         raise PrintConfigError(f"Send copies for any of: {', '.join(COPY_KINDS)}.")
     unknown = sorted(set(data) - set(COPY_KINDS))
@@ -482,14 +489,20 @@ def enqueue_pre_bill_if_enabled(
     payload["invoice_id"] = str(invoice.id)
     if order is None:
         order = invoice.orders.order_by("-created_at").first()
-    return enqueue_print_job(
-        tenant=tenant,
-        kind=PrintJob.Kind.BILL,
-        payload=payload,
-        invoice=None,
-        order=order,
-        station=station,
-    )
+    jobs = [
+        # Superadmin's pre-bill copies (§ Copies): that many identical slips, one job each, so
+        # every print app version prints them alike. The first job is the one callers report.
+        enqueue_print_job(
+            tenant=tenant,
+            kind=PrintJob.Kind.BILL,
+            payload=payload,
+            invoice=None,
+            order=order,
+            station=station,
+        )
+        for _ in range(pre_bill_copies(tenant))
+    ]
+    return jobs[0]
 
 
 def _local_time(tenant: Tenant, dt: datetime | None, fmt: str) -> str:

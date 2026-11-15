@@ -129,7 +129,7 @@ export type PrintSettings = {
   branches: BranchPrintSettings[];
 };
 
-export type CopyKind = "bill" | "kot" | "credit_note" | "z_report";
+export type CopyKind = "bill" | "kot" | "credit_note" | "z_report" | "pre_bill";
 
 export type PrintCopies = Record<CopyKind, number>;
 
@@ -141,7 +141,15 @@ export const COPY_KINDS: readonly { key: CopyKind; label: string; hint: string }
   { key: "kot", label: "KOT", hint: "Also add-ons, cancellations and table moves." },
   { key: "credit_note", label: "Credit note", hint: "" },
   { key: "z_report", label: "Z report", hint: "Day close." },
+  {
+    key: "pre_bill",
+    label: "Print bill (pay later)",
+    hint: "Identical slips when staff tap Print bill before payment. Works with every print app version.",
+  },
 ];
+
+/** Kinds sent as the payload's `copies` (need print app 0.7.0+); pre-bill copies are separate jobs. */
+const AGENT_COPY_KINDS: readonly CopyKind[] = ["bill", "kot", "credit_note", "z_report"];
 
 export const MAX_COPIES = 3;
 
@@ -166,7 +174,7 @@ export function copiesAgentWarning(
   agents: (Pick<PrintAgent, "agent_id" | "agent_version" | "is_online"> & MaybePrintsNothing)[],
   copies: PrintCopies | null | undefined,
 ): string | null {
-  if (!copies || !COPY_KINDS.some((k) => (copies[k.key] ?? 1) > 1)) return null;
+  if (!copies || !AGENT_COPY_KINDS.some((k) => (copies[k] ?? 1) > 1)) return null;
   const old = agents.filter(
     (a) => a.is_online && printsSomething(a) && !versionAtLeast(a.agent_version, COPIES_AGENT_VERSION),
   );

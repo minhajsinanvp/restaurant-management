@@ -110,7 +110,8 @@ ORIGINAL. The payload adds `invoice_id` (the open bill, 2026-10-29) so the app's
 sets that bill's pre-bill marker (quick-bill.md § Printing when a bill is paid); queueing alone
 never marks it. As a second guard, a payload with `is_provisional: true` never holds the original
 (`_holds_original`), is never rewritten to DUPLICATE by an original claim or a retry, and
-never gets `copies` (one slip).
+never gets `copies`; superadmin's `pre_bill` copies queue that many identical jobs instead
+(§ Copies).
 
 ### KOT payload
 
@@ -352,7 +353,7 @@ Stable per-tenant secret. Ops: Superadmin → Printer (Confirm / Republish). See
 ## Copies (2026-10-18)
 
 ```
-Tenant.print_copies: { bill?, kot?, credit_note?, z_report? }   # 1–3 each; {} = never set
+Tenant.print_copies: { bill?, kot?, credit_note?, z_report?, pre_bill? }   # 1–3 each; {} = never set
 ```
 
 - Set by **superadmin only**: `GET|PATCH /api/v1/ops/tenants/<id>/print-copies/`
@@ -369,6 +370,12 @@ Tenant.print_copies: { bill?, kot?, credit_note?, z_report? }   # 1–3 each; {}
   credit-note reprint) never — reprints print once. Demoting an unprinted original to DUPLICATE
   (receipt original claim, retry of a claimed original) also drops `copies`.
 - Never set (`{}`) → no `copies` in any payload: KOT copies stay with the agent's `kot_layout`.
+- **`pre_bill`** (2026-11-15, asked for Mazak: "Print bill" before payment should give 2 slips,
+  exactly the same): "Print bill · pay later" queues that many **separate identical PRE-BILL jobs**
+  (`pre_bill_copies`), never a `copies` field — so no ORIGINAL / DUPLICATE lines and every print
+  app version prints them. The first job is the one callers return / report. Paid bills keep
+  `bill` copies. Superadmin › Printers › Copies shows it as "Print bill (pay later)"; no print-app
+  version warning for it.
 - Agent ≥ 0.7.0 prints them (print-agent.md § Copies: bill copies labelled ORIGINAL FOR
   RECIPIENT / DUPLICATE FOR SUPPLIER / EXTRA COPY). Older agents ignore `copies`; superadmin's
   Printers tab and Admin → Printer warn and name the running agents below 0.7.0

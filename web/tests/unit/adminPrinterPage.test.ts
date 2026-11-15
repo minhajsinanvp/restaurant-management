@@ -76,7 +76,7 @@ const SETTINGS = {
   print_job_timeout_seconds: 15,
   print_bill_on_close: true,
   print_kot_on_send: true,
-  print_copies: { copies: { bill: 2, kot: 1, credit_note: 1, z_report: 1 }, custom: true },
+  print_copies: { copies: { bill: 2, kot: 1, credit_note: 1, z_report: 1, pre_bill: 1 }, custom: true },
   branches: [
     {
       branch_id: "b1",

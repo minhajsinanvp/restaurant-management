@@ -77,7 +77,7 @@ function printerMap(over: Partial<PrinterMap> = {}): PrinterMap {
   };
 }
 
-const COPIES = { copies: { bill: 1, kot: 1, credit_note: 1, z_report: 1 }, custom: false };
+const COPIES = { copies: { bill: 1, kot: 1, credit_note: 1, z_report: 1, pre_bill: 1 }, custom: false };
 
 function json(status: number, body: unknown) {
   return Promise.resolve(
