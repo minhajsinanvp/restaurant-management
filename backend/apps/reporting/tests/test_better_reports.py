@@ -19,7 +19,7 @@ from apps.billing.services import (
     create_invoice,
     record_payment,
 )
-from apps.catalog.models import MenuItem
+from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.branch_services import create_branch, ensure_default_branch
 from apps.core.models import PlanFeature, User
 from apps.core.services import provision_trial_tenant
@@ -211,6 +211,53 @@ class AvgBillTests(BetterReportFixture):
         self.assertEqual(report["avg_bill"], D("0.00"))
         self.assertEqual(str(report["avg_bill"]), "0.00")
         self.assertEqual(str(report["compare"]["avg_bill"]), "0.00")
+
+
+class ByItemTests(BetterReportFixture):
+    """by_item (reporting.md, 2026-12-03): one row per dish with its category."""
+
+    def test_sizes_merged_categories_and_order(self):
+        mandi = self.item("Mandi", "300.00")
+        half = MenuItemVariant.objects.create(
+            tenant=self.tenant, item=mandi, name="Half", price=D("180.00")
+        )
+        tea = self.item("Tea", "15.00")
+        never = self.item("Never sold", "50.00")
+        gone = self.item("Gone dish", "40.00")
+        self.item("Gone unsold", "40.00", active=False)
+
+        inv = create_invoice(tenant=self.tenant, branch=self.main)
+        add_invoice_line(tenant=self.tenant, invoice=inv, menu_item=mandi, quantity=D("2"), tax_rate=D("0"))
+        add_invoice_line(
+            tenant=self.tenant, invoice=inv, menu_item=mandi, variant=half, quantity=D("1"), tax_rate=D("0")
+        )
+        add_invoice_line(tenant=self.tenant, invoice=inv, menu_item=tea, quantity=D("5"), tax_rate=D("0"))
+        add_invoice_line(tenant=self.tenant, invoice=inv, menu_item=gone, quantity=D("1"), tax_rate=D("0"))
+        inv.refresh_from_db()
+        record_payment(tenant=self.tenant, invoice=inv, method="cash", amount=inv.total)
+        close_invoice(tenant=self.tenant, invoice=inv)
+        Invoice.objects.filter(pk=inv.pk).update(closed_at=ist(DAY, 13))
+        MenuItem.objects.filter(pk=gone.pk).update(is_active=False)
+
+        rows = {r["name"]: r for r in build_day_report(tenant=self.tenant, day=DAY)["by_item"]}
+        self.assertEqual(rows["Tea"]["quantity"], D("5"))
+        self.assertEqual(rows["Mandi"]["quantity"], D("3"))  # Full 2 + Half 1, one row
+        self.assertEqual(rows["Mandi"]["revenue"], D("780.00"))
+        self.assertEqual(rows["Mandi"]["category_id"], str(self.category.id))
+        self.assertEqual(rows["Mandi"]["category_name"], self.category.name)
+        self.assertEqual(rows["Never sold"]["quantity"], 0)
+        self.assertTrue(rows["Never sold"]["is_active"])
+        self.assertFalse(rows["Gone dish"]["is_active"])  # sold, then taken off the menu
+        self.assertNotIn("Gone unsold", rows)
+        names = [r["name"] for r in build_day_report(tenant=self.tenant, day=DAY)["by_item"]]
+        self.assertLess(names.index("Tea"), names.index("Mandi"))  # most plates first
+
+    def test_branch_scope(self):
+        tea = self.item("Tea", "15.00")
+        self.bill((tea, "2"), branch=self.east, closed_at=ist(DAY, 9))
+        main = build_day_report(tenant=self.tenant, day=DAY, branch=self.main)
+        tea_row = next(r for r in main["by_item"] if r["name"] == "Tea")
+        self.assertEqual(tea_row["quantity"], 0)
 
 
 class SlowItemsTests(BetterReportFixture):

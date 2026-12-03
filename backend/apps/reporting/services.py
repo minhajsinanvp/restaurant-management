@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, DateTimeField, ExpressionWrapper, F, Sum
+from django.db.models import Count, DateTimeField, ExpressionWrapper, F, Q, Sum
 from django.db.models.functions import Coalesce, ExtractHour, TruncDate
 from django.utils import timezone
 
@@ -20,6 +20,7 @@ from apps.tables.models import Table
 
 MAX_RANGE_DAYS = 93  # inclusive
 SLOW_ITEMS_LIMIT = 10
+BY_ITEM_LIMIT = 500
 TWOPLACES = Decimal("0.01")
 ZERO_MONEY = Decimal("0.00")
 ZERO_QTY = Decimal("0.000")
@@ -145,23 +146,36 @@ def _slow_items(
         )
     }
     rows = []
-    for item_id, name in (
+    by_item = []
+    # Active items + items no longer on the menu that still sold in range (by_item only).
+    for item_id, name, active, cat_id, cat_name in (
         MenuItem.objects.for_tenant(tenant)
-        .filter(is_active=True)
+        .filter(Q(is_active=True) | Q(id__in=[k for k in sold if k is not None]))
         .order_by()
-        .values_list("id", "name")
+        .values_list("id", "name", "is_active", "category_id", "category__name")
     ):
         hit = sold.get(item_id)
-        rows.append(
+        row = {
+            "menu_item_id": str(item_id),
+            "name": name,
+            "quantity": hit["quantity"] if hit else ZERO_QTY,
+            "revenue": hit["revenue"] if hit else ZERO_MONEY,
+        }
+        if active:
+            rows.append(row)
+        by_item.append(
             {
-                "menu_item_id": str(item_id),
-                "name": name,
-                "quantity": hit["quantity"] if hit else ZERO_QTY,
-                "revenue": hit["revenue"] if hit else ZERO_MONEY,
+                **row,
+                "category_id": str(cat_id) if cat_id else None,
+                "category_name": cat_name or "",
+                "is_active": active,
             }
         )
     rows.sort(key=lambda r: (r["quantity"], r["name"].casefold(), r["name"], r["menu_item_id"]))
+    by_item.sort(key=lambda r: (-r["quantity"], -r["revenue"], r["name"].casefold(), r["menu_item_id"]))
     return {
+        # 2026-12-03: every dish, sizes merged, with its category (phone Reports, reporting.md).
+        "by_item": by_item[:BY_ITEM_LIMIT],
         "slow_items": rows[:limit],
         "unsold_items_count": sum(1 for r in rows if not r["quantity"]),
         "items_sold": {

@@ -25,7 +25,7 @@ The server still decides every right (Cap checks); the app only picks the layout
 | Bills | `GET /billing/invoices/?status=&from=&to=&q=&limit=30&offset=&totals=1` (billing.md § Bill history) | Filters All · Unpaid (`open`) · Paid (`closed`) · Void (`void`); same range chips; search box = `q`. Tap → Receipt screen (Reprint already there). |
 | Menu | `GET /catalog/items/`; `PATCH /catalog/items/<id>/ {is_available}` / `{base_price}`; `PATCH /catalog/variants/<id>/ {price}` (catalog.md, item-availability.md) | Category pills + search. Switch = Available / Not available. Tap the price → sheet to change it (each size when the item has sizes). Needs `Cap.CATALOG_WRITE` (owner / manager). |
 | Expenses | expenses.md (§ Expenses tab below) | Only while `expenses.book` is on. |
-| More | — | Switch shop, Add another shop, Take orders (Floor), Account, Sign out. |
+| More | — | Switch shop, Add another shop, Start billing, Account ("Account and attendance" only when the shop shows attendance), Sign out. |
 
 ## Module switches
 
@@ -56,6 +56,37 @@ sheet), `POST <id>/cancel/`, `POST|PATCH types/`.
 - + Add expense: type chips, amount, Cash / UPI, paid to with suggestions, note; the salary type
   (owner only, `permissions.salary`) asks staff + month (this / last month) instead of paid to.
 - Types (owner / manager): add, rename (tap the name), hide / show switch; nothing is deleted.
+
+## Reports tab, Billing button, Quick bill (2026-12-03)
+
+App `feature/owner-reports` 939a5c7 (1.8.15). Tab order: Today · Reports · Bills · Menu · Expenses · More.
+
+- **Reports** (needs `reports.sales`): date dropdown Today, Yesterday, This week (Mon start), Last week,
+  This month, Last month, Last 3 months (90 days), Custom (calendar, ≤ 93 days); "today" = business
+  day. Cards from `GET /reporting/day/`: Sales (bars per `by_day`; a month vs the same days last
+  month = a second day report, else `compare`), Busy hours (`by_hour`, Money / Bills switch, tap an
+  hour), Most selling (`by_item`, Plates / Money, category chips; older server → printed-name rows,
+  no chips), Slow dishes (`slow_items`, `unsold_items_count`), Sales vs expenses (`GET
+  /expenses/report/` `by_day`, only with `expenses.book`). A sold dish that is no longer on the menu
+  is tagged **Old menu** (`by_item.is_active` false, or its printed name is not on today's menu):
+  Mazak re-entered its menu in Dec 2026, so "Madhooth Chicken Quarter" and "madhooth chicken qrtr"
+  both sold.
+- **Billing** (header + More → Start billing) opens **Tables** (Floor) when `tables.floor` is on,
+  else **Quick bill**. No list: "pay later" is Quick bill's Print bill.
+- **Quick bill** (phone): `POST /orders/quick-sale/` (quick-bill.md) with one `client_uuid` /
+  `Idempotency-Key` per bill. Tiles (search, ★ Top from `/catalog/items/top/`, categories); one-size
+  dishes add in one tap with that size, 2+ sizes or a must-pick add-on group open the size picker.
+  **Eat here / Takeaway** = `is_parcel` (PARCEL on the KOT, packing charge). Print bill = `bill`,
+  Cash / UPI = `pay`. `expected_total` is sent only when the phone's sum is the bill total (not
+  registered / composition / GST inside prices, and no packing): a 409 `total_changed` shows the real
+  total and the next tap sends it. No card on the phone yet.
+- **Printer pill** (Today, Quick bill): `GET /print-jobs/agents/`, the web POS rule: Printer ready /
+  Printer offline + reason / Print app offline; none when the shop has no print app (403/404 or all
+  `prints_nothing`). Phones never print themselves.
+- **Back** returns where you came from: the Floor shows ‹ when it was opened (owner Billing); a
+  ticket goes back to Quick bill or the Floor; a paid bill skips its closed ticket.
+- Owner pop-ups pad for the nav bar and the keyboard (`useSheetBottomPad`): the app is edge-to-edge,
+  so Android no longer resizes for the keyboard.
 
 ## Saved shops (shop switcher)
 

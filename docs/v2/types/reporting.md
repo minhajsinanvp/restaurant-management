@@ -66,6 +66,16 @@ DayReport {
   by_hour: Array<{             # 24 rows, clock hour of closed_at (shop tz), business-day order 5..23, 0..4 (business-day.md)
     hour: int, bills: int, sales: Decimal    # empty hour: 0, "0.00"
   }>
+  # 2026-12-03 (phone Reports tab, owner-app.md § Reports) — additive, same branch scope
+  by_item: Array<{             # one row per MENU ITEM (sizes / variants merged), most plates first,
+    menu_item_id: UUID         #   then most money, then name; every ACTIVE item (0 sold included)
+    name: string               #   plus items no longer on the menu that sold in range
+    category_id: UUID | null   #   (is_active false); lines with no menu item are left out (they
+    category_name: string      #   are in item_sales by name). At most 500 rows. Same queries as
+    is_active: bool            #   slow_items (no extra query).
+    quantity: Decimal
+    revenue: Decimal
+  }>
   slow_items: Array<{          # up to 10 ACTIVE menu items with the fewest sold in range (0 included),
     menu_item_id: UUID         #   fewest first, then name. Items are shop-wide (MenuItem.is_active);
     name: string               #   sold counts follow the branch scope, like top_items. name = the
