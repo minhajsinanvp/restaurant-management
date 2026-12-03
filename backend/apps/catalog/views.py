@@ -291,7 +291,11 @@ def menu_items(request):
 
         items = list(selectors.list_menu_items(tenant, category_id=category_id or None))
         # normal_minutes / normal_source for every item in one query (service-speed.md § 2).
-        context = {"request": request, "normal_times": normal_times_for_items(tenant, items)}
+        context = {
+            "request": request,
+            "normal_times": normal_times_for_items(tenant, items),
+            "tenant": tenant,  # GST % per dish without a shop load per dish
+        }
         return Response(
             envelope(
                 data=MenuItemSerializer(items, many=True, context=context).data,

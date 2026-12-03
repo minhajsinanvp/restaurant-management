@@ -61,7 +61,12 @@ lookup and the token check:
   `ONLINE_WINDOW_SECONDS` (45 s) for online state and served stations.
 - No `agent_id` (legacy catch-all), printers switched off, or the cache unreachable →
   always the full poll. A job that becomes pending ends the shortcut for every app at once.
-- Stale-job expiry still runs on every full poll, heartbeat and staff read (unchanged).
+- Stale-job expiry runs on every full poll (claim), the pre-bill "on its way" check and print
+  on request. **2026-12-03 (call audit):** the two hot reads, the heartbeat and the staff list
+  (`GET /print-jobs/?order=…`, the POS "printed?" check every 1.5 s), sweep at most once every
+  `SWEEP_EVERY_SECONDS` (2 s) per shop: `expire_stale_print_jobs_now_and_then` takes the Redis
+  key `mm:pj:sweep:<tenant>` with `cache.add` and skips when it is taken; cache down → sweep.
+  A slip can turn "not printed" up to 2 s after its timeout (timeouts are ≥ 5 s).
 
 ### Timeout / no backlog dump
 
@@ -1145,6 +1150,13 @@ Setup {
   steps: [{ key, label, state: "done" | "todo" | "na", hint: string }]
 }
 ```
+2026-12-03 (call audit): the `log_upload` and `logo` facts search the shop's whole log /
+printed-bill history, and the POS printer pill reads agent rows every 15 s (3 s offline). They
+are kept in the cache for `SETUP_TICKS_TTL` (10 min) per shop + set of printers
+(`printer_health._setup_ticks`, key under a per-shop version `mm:pj:ticksv:<tenant>`), and
+`forget_setup_ticks` drops them when a log is saved (on commit) or a bill with a logo is acked
+printed. Cache down → searched every time, as before.
+
 Steps (key → done when … / na when …):
 - `connected` → app seen in the last 24 h.
 - `prints` → mode `set` or `nothing` (todo while `default` "not set up yet").

@@ -1312,6 +1312,11 @@ def _ack_print_job(
     )
     if newly_printed:
         mark_pre_bill_from_job(tenant=tenant, job=job)
+        logo = job.payload.get("logo") if isinstance(job.payload, dict) else None
+        if job.kind == PrintJob.Kind.BILL and isinstance(logo, dict) and logo.get("url"):
+            from apps.printjobs.printer_health import forget_setup_ticks
+
+            forget_setup_ticks(tenant.id)  # "Logo on bills" setup tick
         if job.paper_used_mm:
             feed_paper_counter(tenant=tenant, job=job, paper_used_mm=job.paper_used_mm)
     if newly_failed:
@@ -1472,7 +1477,7 @@ def upsert_agent_heartbeat(
 
     sensor_changed(tenant=tenant, agent=agent, before=before_sensor)
     # Expire backlog while agent is alive so offline gaps don't dump later.
-    expire_stale_print_jobs(tenant=tenant)
+    expire_stale_print_jobs_now_and_then(tenant=tenant)
     return agent
 
 
@@ -1535,6 +1540,23 @@ def timeout_reason(tenant: Tenant, *, now=None) -> str:
         error = agent_printer_error(down[0])
         return f"printer offline: {error}" if error else "printer offline"
     return ""
+
+
+#: Hot reads (POS "printed?" check every 1.5 s, heartbeat every 10 s) sweep at most this often
+#: per shop (print-jobs.md § Timeout). Shop timeouts are >= 5 s, so a slip turns "not printed"
+#: at most this much later. Money paths (claim, pre-bill check, print on request) always sweep.
+SWEEP_EVERY_SECONDS = 2
+
+
+def expire_stale_print_jobs_now_and_then(*, tenant: Tenant) -> int:
+    """``expire_stale_print_jobs`` unless this shop was swept in the last
+    ``SWEEP_EVERY_SECONDS`` (one Redis add). The cache down → sweep as before."""
+    try:
+        if not cache.add(f"mm:pj:sweep:{tenant.id}", 1, SWEEP_EVERY_SECONDS):
+            return 0
+    except Exception:  # the cache must never stop a timeout
+        pass
+    return expire_stale_print_jobs(tenant=tenant)
 
 
 def expire_stale_print_jobs(*, tenant: Tenant) -> int:

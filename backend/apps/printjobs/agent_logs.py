@@ -104,6 +104,9 @@ def save_agent_log(
             agent_version=(str(agent_version or "") or agent.agent_version or "")[:32],
             computer=str(meta.get("computer") or "")[:128],
         )
+        from apps.printjobs.printer_health import forget_setup_ticks
+
+        transaction.on_commit(lambda: forget_setup_ticks(tenant.id))  # "Log upload" tick
         if reason == PrintAgentLog.Reason.REQUESTED and agent.log_requested_at is not None:
             agent.log_requested_at = None
             agent.save(update_fields=["log_requested_at", "updated_at"])

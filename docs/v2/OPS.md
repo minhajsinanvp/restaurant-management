@@ -87,6 +87,7 @@ Then set up Caddy (§3), Sentry and the uptime monitor (§7), and the GitLab run
 | `MEDIA_DIR` | no | Host media dir, shared by api, worker, backup (read-only) and Caddy. Use `/srv/meelmate/media` |
 | `API_HOST_PORT` / `WEB_HOST_PORT` | no | `8000` / `3000`, bound to 127.0.0.1 |
 | `GUNICORN_WORKERS` / `GUNICORN_TIMEOUT` / `CELERY_CONCURRENCY` | no | Memory knobs |
+| `DJANGO_CONN_MAX_AGE` | no | Seconds each worker keeps its Postgres connection. Empty = 60 (settings default, 2026-12-03 call audit); `0` = a new connection per request, as before. A value in `local_settings.py` DATABASES wins when this is empty |
 | `NEXT_PUBLIC_API_BASE` / `NEXT_PUBLIC_TENANT_BASE_DOMAIN` | no | Web build args, baked in at build time. The web image no longer defaults the API base to 127.0.0.1; an empty value means same-origin `/api/v1` through Caddy |
 | `SENTRY_DSN` / `SENTRY_ENVIRONMENT` / `SENTRY_TRACES_SAMPLE_RATE` | no | Backend Sentry. Empty DSN turns it off. `SENTRY_RELEASE` (git SHA) is set by the deploy script. The web `NEXT_PUBLIC_BUILD_ID` (service-worker version and frontend release) is the `web/` tree hash `w…` (`WEB_BUILD_ID`), so an unchanged web app keeps its cached image |
 | `NEXT_PUBLIC_SENTRY_DSN` | no | Frontend Sentry, baked in at build time; empty = off. Its environment comes from `SENTRY_ENVIRONMENT` |

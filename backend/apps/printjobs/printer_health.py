@@ -8,12 +8,15 @@ Every agent row builder (staff list, ops list, printer map, heartbeat) gets its 
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import uuid
 from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
@@ -263,6 +266,69 @@ SETUP_LABELS = {
 }
 CONNECTED_WINDOW = timedelta(hours=24)
 
+# The "Log upload" and "Logo on bills" setup ticks search the shop's whole log / printed-bill
+# history. The printer list behind the POS printer pill asks every 15 s (3 s offline), so the
+# answer is kept in the cache for 10 minutes and dropped the moment a log arrives or a logo
+# bill prints (call audit 2026-12-03; print-jobs.md § Printer setup checklist).
+SETUP_TICKS_TTL = 600
+
+
+def _ticks_version_key(tenant_id) -> str:
+    return f"mm:pj:ticksv:{tenant_id}"
+
+
+def forget_setup_ticks(tenant_id) -> None:
+    """A log arrived or a logo bill printed: the next printer list searches again."""
+    try:
+        cache.delete(_ticks_version_key(tenant_id))
+    except Exception:  # the cache must never stop a print or a log upload
+        pass
+
+
+def _setup_ticks(
+    tenant: Tenant, agents: list[PrintAgent], *, logo_on: bool
+) -> tuple[set, set[str]]:
+    """(agent pks that ever sent a log, agent ids that ever printed a logo bill)."""
+    ids = sorted(str(a.id) for a in agents)
+    key = None
+    try:
+        version = cache.get(_ticks_version_key(tenant.id))
+        if version is None:
+            version = uuid.uuid4().hex
+            cache.set(_ticks_version_key(tenant.id), version, SETUP_TICKS_TTL)
+        sig = hashlib.sha1(("|".join(ids) + f"|{int(logo_on)}").encode()).hexdigest()[:16]
+        key = f"mm:pj:ticks:{tenant.id}:{version}:{sig}"
+        kept = cache.get(key)
+        if kept is not None:
+            return {uuid.UUID(x) for x in kept[0]}, set(kept[1])
+    except Exception:
+        key = None
+    logged = set(
+        PrintAgentLog.objects.for_tenant(tenant)
+        .filter(agent_id__in=[a.id for a in agents])
+        .values_list("agent_id", flat=True)
+        .distinct()
+    )
+    logo_printed: set[str] = set()
+    if logo_on:
+        logo_printed = set(
+            PrintJob.objects.for_tenant(tenant)
+            .filter(
+                kind=PrintJob.Kind.BILL,
+                status=PrintJob.Status.PRINTED,
+                claimed_by__in=[a.agent_id for a in agents],
+                payload__logo__url__isnull=False,
+            )
+            .values_list("claimed_by", flat=True)
+            .distinct()
+        )
+    if key is not None:
+        try:
+            cache.set(key, ([str(x) for x in logged], sorted(logo_printed)), SETUP_TICKS_TTL)
+        except Exception:
+            pass
+    return logged, logo_printed
+
 
 class AgentExtras:
     """Per-shop context for the extra agent fields; queries run once, lazily."""
@@ -294,27 +360,8 @@ class AgentExtras:
             .values_list("branch_id", flat=True)
         )
         self.agent_count = PrintAgent.objects.for_tenant(tenant).count()
-        ids = [a.id for a in self.agents]
-        self.logged = set(
-            PrintAgentLog.objects.for_tenant(tenant)
-            .filter(agent_id__in=ids)
-            .values_list("agent_id", flat=True)
-            .distinct()
-        )
         self.logo_on = bool(tenant.bill_logo_enabled and tenant.bill_logo)
-        self.logo_printed: set[str] = set()
-        if self.logo_on:
-            self.logo_printed = set(
-                PrintJob.objects.for_tenant(tenant)
-                .filter(
-                    kind=PrintJob.Kind.BILL,
-                    status=PrintJob.Status.PRINTED,
-                    claimed_by__in=[a.agent_id for a in self.agents],
-                    payload__logo__url__isnull=False,
-                )
-                .values_list("claimed_by", flat=True)
-                .distinct()
-            )
+        self.logged, self.logo_printed = _setup_ticks(tenant, self.agents, logo_on=self.logo_on)
         self.tz = _tenant_tz(tenant)
 
     # What the printer prints, without a query per printer (agent.stations prefetched or not).

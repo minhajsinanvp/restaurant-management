@@ -228,9 +228,20 @@ class MenuItemSerializer(serializers.ModelSerializer):
         return PromotionSerializer(promotion).data if promotion is not None else None
 
     def get_tax_rate(self, obj: MenuItem) -> str:
-        from apps.core.tax_services import resolve_tax_rate
+        from apps.core.tax_services import resolve_tax_rate, shop_tax_rate
 
-        return str(resolve_tax_rate(tenant=obj.tenant, menu_item=obj))
+        # A list passes ``tenant`` (no per-dish shop load) and the shop's own rate is looked
+        # up once per call, only when a dish has no active profile (call audit 2026-12-03).
+        tenant = self.context.get("tenant") if isinstance(self.context, dict) else None
+        if tenant is None:
+            return str(resolve_tax_rate(tenant=obj.tenant, menu_item=obj))
+        shop_rate = None
+        profile = getattr(obj, "tax_profile", None)
+        if profile is None or not profile.is_active:
+            shop_rate = self.context.get("_shop_tax_rate")
+            if shop_rate is None:
+                shop_rate = self.context["_shop_tax_rate"] = shop_tax_rate(tenant)
+        return str(resolve_tax_rate(tenant=tenant, menu_item=obj, shop_rate=shop_rate))
 
     def get_image_url(self, obj: MenuItem) -> str | None:
         if not obj.image:

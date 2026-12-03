@@ -113,7 +113,10 @@ API is unchanged.
 - `DELETE /api/v1/catalog/categories/<id>/` — soft-deactivate (`is_active=false`)
 - `POST /api/v1/catalog/categories/<id>/image/` — multipart field `image` (auth); replaces prior file
 - `DELETE /api/v1/catalog/categories/<id>/image/` — clear image (auth)
-- `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional
+- `GET  /api/v1/catalog/items/` — list; `?category=<uuid>` optional. A fixed number of queries for
+  any menu size (2026-12-03 call audit: was +2 per dish): `tax_profile` is joined, the serializer
+  gets `tenant` in its context and looks up the shop's own rate once, only when a dish has no
+  active profile. Same `tax_rate` values as before (`apps/core/tests/test_call_costs.py`).
 - `GET  /api/v1/catalog/items/top/?days=30` — most-sold active items (quick-bill.md § Short codes and top sellers)
 - `POST /api/v1/catalog/items/` — create (auth + tenant); optional `short_code`; optional
   `variants: [{ name, price }]` (1–20 sizes, list order = size order). With `variants`, `base_price`

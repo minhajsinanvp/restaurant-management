@@ -40,7 +40,7 @@ from apps.printjobs.services import (
     claim_agent_jobs,
     agent_prints_labels,
     clean_paper_mm,
-    expire_stale_print_jobs,
+    expire_stale_print_jobs_now_and_then,
     open_cash_drawer,
     poll_done,
     poll_nothing_waiting,
@@ -206,7 +206,7 @@ def print_job_list(request):
                 ),
                 status=status.HTTP_400_BAD_REQUEST,
             )
-    expire_stale_print_jobs(tenant=tenant)
+    expire_stale_print_jobs_now_and_then(tenant=tenant)
     qs = (
         PrintJob.objects.for_tenant(tenant)
         .select_related("station")

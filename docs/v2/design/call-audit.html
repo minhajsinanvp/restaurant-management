@@ -1,0 +1,210 @@
+<title>MeelMate Call Audit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one reading column; live numbers first, then why, then the fix rounds. */
+:root{
+  --bg:#FBF8F2; --panel:#FFFFFF; --ink:#1F1D1A; --muted:#6A635A; --line:#E6DFD2;
+  --chilli:#B23A2E; --chilli-soft:#F6E3DF; --cream:#F4EEE2;
+  --ok:#2E7D4F; --ok-soft:#E2F1E7; --warn:#A86A12; --warn-soft:#F8ECD6; --waste:#C9BFB0;
+  --display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
+  --body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#171513; --panel:#211E1B; --ink:#F1ECE3; --muted:#AAA196; --line:#38332D;
+  --chilli:#E06A5C; --chilli-soft:#3A221E; --cream:#2A2622;
+  --ok:#6CC08F; --ok-soft:#1D2E23; --warn:#E0A64E; --warn-soft:#33281A; --waste:#5A534B; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#171513; --panel:#211E1B; --ink:#F1ECE3; --muted:#AAA196; --line:#38332D;
+  --chilli:#E06A5C; --chilli-soft:#3A221E; --cream:#2A2622;
+  --ok:#6CC08F; --ok-soft:#1D2E23; --warn:#E0A64E; --warn-soft:#33281A; --waste:#5A534B; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55}
+.wrap{max-width:980px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:36px 64px;display:grid;gap:44px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(28px,4.6vw,42px)}
+h2{font-size:23px}
+h3{font-size:16px}
+p{margin:0}
+.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--chilli);font-weight:600}
+.muted{color:var(--muted)}
+.lead{font-size:17px;color:var(--muted);max-width:66ch}
+section{display:grid;gap:16px}
+.hero{display:grid;gap:14px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:2px}
+.stat .n{font-family:var(--display);font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .l{font-size:13px;color:var(--muted)}
+.stat.bad .n{color:var(--chilli)}
+.stat.good .n{color:var(--ok)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:12px;min-width:0}
+.bars{display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr) 64px;gap:12px;align-items:center;font-size:14px}
+.bar .name{min-width:0;overflow-wrap:anywhere}
+.bar .name small{display:block;color:var(--muted);font-size:12px}
+.track{height:14px;background:var(--cream);border-radius:4px;overflow:hidden}
+.fill{height:100%;background:var(--waste);border-radius:4px}
+.fill.real{background:var(--ok)}
+.fill.hot{background:var(--chilli)}
+.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+@media (max-width:600px){.bar{grid-template-columns:1fr 56px}.bar .track{grid-column:1/-1;grid-row:2}}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:700px){.compare{grid-template-columns:1fr}}
+.say{background:var(--cream);border-radius:12px;padding:14px 16px;display:grid;gap:6px}
+.say b{color:var(--chilli)}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:14px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.round{display:grid;gap:12px}
+.round-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.t-server{background:var(--ok-soft);color:var(--ok)}
+.t-web{background:var(--chilli-soft);color:var(--chilli)}
+.t-app{background:var(--warn-soft);color:var(--warn)}
+ul.clean{margin:0;padding-left:18px;display:grid;gap:6px}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted)}
+footer{font-size:12px;color:var(--muted)}
+</style>
+
+<div class="wrap">
+  <header class="hero">
+    <span class="eyebrow">Server call audit · live server, release 348cc8c · 3 Dec 2026</span>
+    <h1>For every real bill, the server answers about 480 "anything new?" calls.</h1>
+    <p class="lead">Read-only check of the web screens, print app, phone app and server, together with the live server's own request log for the last 24 hours. No code was changed.</p>
+    <div class="stats">
+      <div class="stat bad"><span class="n">58,129</span><span class="l">calls to the server in 24 h</span></div>
+      <div class="stat"><span class="n">~121</span><span class="l">real sales actions (bill, pay, settle, close)</span></div>
+      <div class="stat bad"><span class="n">65%</span><span class="l">are the print app asking "any bill to print?"</span></div>
+      <div class="stat good"><span class="n">~70%</span><span class="l">fewer calls after all fix rounds (estimate)</span></div>
+    </div>
+  </header>
+
+  <section aria-labelledby="live-h">
+    <div><span class="eyebrow">Live server, last 24 hours</span><h2 id="live-h">Where the 58,129 calls came from</h2></div>
+    <div class="panel">
+      <div class="legend"><span><span class="dot" style="background:var(--chilli)"></span>Asked again and again, almost always "nothing new"</span><span><span class="dot" style="background:var(--waste)"></span>Repeated checks</span><span><span class="dot" style="background:var(--ok)"></span>Real work</span></div>
+      <div class="bars">
+        <div class="bar"><span class="name">Print app: any job?<small>every 1 second, per printer</small></span><span class="track"><span class="fill hot" style="width:100%"></span></span><span class="num">37,859</span></div>
+        <div class="bar"><span class="name">Print app heartbeat<small>every 10 seconds</small></span><span class="track"><span class="fill hot" style="width:10.8%"></span></span><span class="num">4,098</span></div>
+        <div class="bar"><span class="name">Unpaid bills list<small>every 8 s on Counter</small></span><span class="track"><span class="fill hot" style="width:10.8%"></span></span><span class="num">4,080</span></div>
+        <div class="bar"><span class="name">Open orders (bill strip)<small>every 8 s on Counter</small></span><span class="track"><span class="fill hot" style="width:10.5%"></span></span><span class="num">3,977</span></div>
+        <div class="bar"><span class="name">Server health check<small>every 30 s, needed</small></span><span class="track"><span class="fill" style="width:7.6%"></span></span><span class="num">2,871</span></div>
+        <div class="bar"><span class="name">Printer status pill<small>every 15 s, 3 s when offline</small></span><span class="track"><span class="fill hot" style="width:6.6%"></span></span><span class="num">2,481</span></div>
+        <div class="bar"><span class="name">Order / promoted / menu / settings<small>on open and every 15–60 s</small></span><span class="track"><span class="fill" style="width:4.7%"></span></span><span class="num">~1,770</span></div>
+        <div class="bar"><span class="name">Printed slip confirmations<small>print app says "printed"</small></span><span class="track"><span class="fill real" style="width:.55%"></span></span><span class="num">208</span></div>
+        <div class="bar"><span class="name">Real sales actions<small>quick sale, pay, settle, close</small></span><span class="track"><span class="fill real" style="width:.32%"></span></span><span class="num">121</span></div>
+      </div>
+      <p class="note">Busy hours 12:30 pm – 12:30 am IST: 4,000–5,100 calls an hour (one or two every second). At night ~130 an hour. Source: request lines in the live API log, read through the audit login.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="why-h">
+    <div><span class="eyebrow">Why it happens</span><h2 id="why-h">Every screen keeps asking instead of being told</h2></div>
+    <div class="compare">
+      <div class="say"><p><b>Today:</b> a waiter walks to the kitchen every few seconds to ask "is it ready?" The cook says "no" 99 times out of 100. Each walk also costs the kitchen time: it opens a new database connection and checks the shop, branch and login every time.</p></div>
+      <div class="say"><p><b>Better:</b> the waiter asks less often when the shop is quiet, and the cook answers "same as before" in one word unless something changed. Same people, same kitchen (same Django + Next.js), far fewer trips.</p></div>
+    </div>
+    <div class="panel">
+      <h3>Four reasons, all found in the code</h3>
+      <ul class="clean">
+        <li><b>Fixed fast timers.</b> The print app asks every 1 s and the Counter every 8 s, all day, even when no one has billed for an hour. <span class="code">print-agent config.py:201 · unpaidBills.ts:18</span></li>
+        <li><b>The same data asked by several pieces.</b> Open orders, tables, totals and unpaid bills are 4 separate calls, every 8 s. Floor also reloads the whole menu every 8 s. <span class="code">liveFloor.ts:110 · floor/page.tsx:158</span></li>
+        <li><b>The server always rebuilds the full answer.</b> There's no "nothing changed" (304) reply anywhere, and each call opens a new database connection. <span class="code">no CONN_MAX_AGE in settings</span></li>
+        <li><b>Some calls do far more database work than needed.</b> The menu list runs 1–2 extra lookups per dish (150 dishes ≈ 300 lookups). The printer list scans all history every 15 s. A staff "printed?" check writes to the database every 1.5 s. <span class="code">catalog/serializers.py:230 · printer_health.py:298 · printjobs/views.py:209</span></li>
+      </ul>
+      <p class="note">With only 3 server workers on 1 CPU, three slow calls at once make every screen wait.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="per-h">
+    <div><span class="eyebrow">Per screen, sitting idle</span><h2 id="per-h">Calls each program makes while nobody touches it</h2></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Program / screen</th><th>Idle calls per hour</th><th>Per 12-hour shop day</th><th>What it keeps asking</th></tr></thead>
+        <tbody>
+          <tr><td>Print app (per printer)</td><td class="n">~3,960</td><td class="n">~47,500</td><td>Any job? every 1 s; heartbeat every 10 s. Two printers on one PC = double. No slowdown when the server is down.</td></tr>
+          <tr><td>POS Counter</td><td class="n">~2,100</td><td class="n">~25,000</td><td>Bill strip (3 calls), unpaid bills, printer pill, promoted dish. About 3,000/h while the printer pill is amber.</td></tr>
+          <tr><td>POS floor (web)</td><td class="n">~2,550</td><td class="n">~30,000</td><td>Tables, open orders, reservations, branches and the whole menu every 8 s.</td></tr>
+          <tr><td>Table ticket</td><td class="n">~2,340</td><td class="n">—</td><td>Order every 15 s plus the same bill strip as Counter.</td></tr>
+          <tr><td>Kitchen screen</td><td class="n">900</td><td class="n">~10,800</td><td>Full ticket list every 4 s.</td></tr>
+          <tr><td>Phone app floor</td><td class="n">~1,800</td><td class="n">~21,600</td><td>4 calls every 8 s while on screen. Stops when the phone sleeps (good).</td></tr>
+          <tr><td>Admin pages</td><td class="n">240</td><td class="n">small</td><td>Print app badge. Dashboard pulls 50 bills to show 8.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">The good parts: polls pause when the browser tab is hidden or the phone is in the background, never overlap, and money actions carry a one-time key, so nothing can be billed twice.</p>
+  </section>
+
+  <section aria-labelledby="fix-h">
+    <div><span class="eyebrow">Fix plan, same stack</span><h2 id="fix-h">Four rounds, easiest and safest first</h2></div>
+
+    <div class="panel round">
+      <div class="round-head"><h3>Round 1: server only</h3><span class="tag t-server">Helps every shop at once, no app install</span></div>
+      <p class="muted">The same number of calls, but each one costs far less database work.</p>
+      <ul class="clean">
+        <li>Keep database connections open between calls instead of opening a new one each time.</li>
+        <li>Menu list: look up tax once per shop, not once per dish (300 lookups → about 8).</li>
+        <li>Print app's "any job?" checks Redis <i>before</i> the login and shop lookups, so an empty check costs 0 database queries.</li>
+        <li>Heartbeat writes only what changed; the stale-job sweep and extras move out of it.</li>
+        <li>Staff "printed?" check stops writing to the database. Printer list stops scanning all history.</li>
+      </ul>
+    </div>
+
+    <div class="panel round">
+      <div class="round-head"><h3>Round 2: web screens</h3><span class="tag t-web">One deploy</span></div>
+      <ul class="clean">
+        <li>One "live" call for Counter / ticket (open orders + tables + totals + unpaid), instead of 4.</li>
+        <li>Floor stops reloading the menu, branches and reservations every 8 s.</li>
+        <li>Server answers "nothing changed" (304) using a per-shop change number kept in Redis, so a poll costs 1 Redis read.</li>
+        <li>Slow down when the screen is idle; back off when the server errors; give up a stuck call after 10 s.</li>
+        <li>Printer pill: 3 s for 2 minutes only, then back to 15 s. Kitchen screen 4 s → 8 s.</li>
+      </ul>
+    </div>
+
+    <div class="panel round">
+      <div class="round-head"><h3>Round 3: print app 1.3.1</h3><span class="tag t-app">Needs install at each shop</span></div>
+      <ul class="clean">
+        <li>Ask every 1 s only for 2 minutes after a job, then every 5 s. The first bill after a quiet spell can take up to 5 s to print.</li>
+        <li>One loop and one heartbeat per PC, not one per printer.</li>
+        <li>Heartbeat every 60 s, still sent at once when the printer or paper state changes.</li>
+        <li>Back off when the server or internet is down.</li>
+      </ul>
+      <p class="note">Best later option: the server holds the question open and answers the moment a bill arrives (instant printing, ~25× fewer calls). That needs the server to run lighter workers first, so it comes after rounds 1–3.</p>
+    </div>
+
+    <div class="panel round">
+      <div class="round-head"><h3>Round 4: phone app</h3><span class="tag t-app">New APK</span></div>
+      <ul class="clean">
+        <li>Floor: one snapshot call every 20 s with "nothing changed" replies, instead of 4 calls every 8 s.</li>
+        <li>Waiter rings folded into that snapshot; ticket every 30 s; owner Today tab stops loading twice.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="after-h">
+    <div><span class="eyebrow">Estimate for one shop like today's</span><h2 id="after-h">Before and after, per day</h2></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Call</th><th>Now</th><th>After rounds 1–3</th><th>How</th></tr></thead>
+        <tbody>
+          <tr><td>Print app: any job?</td><td class="n">37,859</td><td class="n">~9,500</td><td>5 s when quiet; each empty check costs 0 database queries</td></tr>
+          <tr><td>Print app heartbeat</td><td class="n">4,098</td><td class="n">~700</td><td>60 s, and on change</td></tr>
+          <tr><td>Unpaid + open orders</td><td class="n">8,057</td><td class="n">~2,000</td><td>One live call, slower when idle, most answered "nothing changed"</td></tr>
+          <tr><td>Printer pill</td><td class="n">2,481</td><td class="n">~1,200</td><td>Offline fast rate capped at 2 min</td></tr>
+          <tr><td>Everything else</td><td class="n">5,634</td><td class="n">~4,500</td><td>Health check stays; fewer repeat loads</td></tr>
+          <tr><td><b>Total</b></td><td class="n"><b>58,129</b></td><td class="n"><b>~17,900</b></td><td>About 70% fewer calls, and each call much cheaper</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">These are estimates from the code and today's log. The real number depends on how long screens stay open. Measure again on the live log after each round.</p>
+  </section>
+
+  <footer>Checked: live API request log (24 h to 3 Dec 2026, 06:30 IST), web app, print app 1.2.5–1.3.0, phone app branch feature/owner-tabs, backend at live release 348cc8c. Database query counts come from reading the code, not from measuring.</footer>
+</div>

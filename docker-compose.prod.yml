@@ -35,6 +35,8 @@ x-api-env: &api-env
   REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env.prod}
   AUTH_TOKEN_TTL_DAYS: ${AUTH_TOKEN_TTL_DAYS:-30}
   DJANGO_LOG_LEVEL: ${DJANGO_LOG_LEVEL:-INFO}
+  # Seconds a worker keeps its DB connection (empty = settings default 60; 0 = new one per request).
+  DJANGO_CONN_MAX_AGE: ${DJANGO_CONN_MAX_AGE:-}
   SKIP_PIP_INSTALL: "1"
   # Error reporting (off when SENTRY_DSN is empty). SENTRY_RELEASE = deployed git SHA
   # (exported by scripts/ci/deploy_staging.sh); also shown by /health/ready/.

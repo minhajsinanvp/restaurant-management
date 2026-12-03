@@ -273,6 +273,16 @@ CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL") or CELERY_BROKER_URL
 # Point a one-off process at another database (scripts/ops/restore_test.sh uses a scratch DB).
 if os.environ.get("DJANGO_DB_NAME"):
     DATABASES["default"]["NAME"] = os.environ["DJANGO_DB_NAME"]
+# Each worker keeps its database connection for a minute instead of opening a new one per
+# request (call audit 2026-12-03: ~58,000 connections a day, almost all for polls). Applied
+# after local_settings, which replaces DATABASES; a value set there wins. DJANGO_CONN_MAX_AGE=0
+# turns it off without a code change.
+_conn_max_age = os.environ.get("DJANGO_CONN_MAX_AGE", "").strip()
+if _conn_max_age:
+    DATABASES["default"]["CONN_MAX_AGE"] = int(_conn_max_age)
+else:
+    DATABASES["default"].setdefault("CONN_MAX_AGE", 60)
+DATABASES["default"].setdefault("CONN_HEALTH_CHECKS", True)
 SERVE_MEDIA = _env_bool("DJANGO_SERVE_MEDIA", (not PRODUCTION) if SERVE_MEDIA is None else bool(SERVE_MEDIA))
 SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip() or SENTRY_DSN
 SENTRY_ENVIRONMENT = (

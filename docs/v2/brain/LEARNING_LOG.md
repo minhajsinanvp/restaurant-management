@@ -2271,3 +2271,11 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 - [CODE_FACT] `set_print_station_items` mirrors `set_print_station_categories` (moves an item between sections, unlisted active items back to ""); `delete_kot_section` now clears items too (`items=True`). The map ships `items` (active, menu order) for the drawer's search; ~200 items on the 15 s poll is a few KB.
 - [CODE_FACT] Not supported: sending one item back to the plain KOT printer while its category sits in a section (the map save clears codes of Kitchen / Bills stations from items). Pick the category's other items one by one instead.
 - [CODE_FACT] Browser check (printlab DB copy): Bar → Edit → Single items → search "dosa" → Dosa (In Breakfast.) ticked → Save section → row "Bar · Beverages + Dosa"; order Dosa + Idli sambar → Bar [Dosa], Kitchen [Idli sambar], Supplier [both].
+
+
+## 2026-12-03 — Call audit + Round 1 deploy A (server only)
+- [CODE_FACT] Live API log, 24 h to 3 Dec: 58,129 requests, ~121 real sales actions (quick-sale 57, settle 26, payments 19, close 19). `GET /print-jobs/` 37,859 (print app poll every 1 s, `print-agent config.py DEFAULT_POLL_SECONDS`), heartbeat 4,098 (10 s), unpaid 4,080 + `/orders/` 3,977 (Counter 8 s), printer pill agents 2,481 (15 s). Report `docs/v2/design/call-audit.html`.
+- [CODE_FACT] Before (test_call_costs): menu list 51 queries for the seed menu, 101 after +24 dishes (+2 per dish: `obj.tenant` load + lazy `tax_profile` / default profile per item); staff "printed?" check ran the stale-job UPDATE every call; printer list 10.
+- [DECISION] User: keep the stack, optimise; Round 1 = server only in two deploys (A low risk, B heartbeat + poll auth). Sweep window 2 s (plan said 3 s; 2 s keeps "not printed" closer to the 5 s timeout).
+- [CODE_FACT] After: menu 10 queries for any size; "printed?" check 5 queries, no write inside the 2 s window; printer list 9 with setup ticks from the cache. `CONN_MAX_AGE` is applied after `local_settings` (which replaces DATABASES), setdefault 60 + `CONN_HEALTH_CHECKS`, env `DJANGO_CONN_MAX_AGE` (0 = off) passed in `docker-compose.prod.yml`.
+- [WORKAROUND] Money paths (`claim_agent_jobs`, `pre_bill_on_its_way`, `print_bill_on_request`) keep the unthrottled `expire_stale_print_jobs`; only heartbeat + staff list use `expire_stale_print_jobs_now_and_then`.

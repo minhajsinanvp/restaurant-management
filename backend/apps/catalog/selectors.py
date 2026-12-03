@@ -64,7 +64,8 @@ def list_menu_items(
 ):
     qs = (
         MenuItem.objects.for_tenant(tenant)
-        .select_related("category")
+        # tax_profile: the list's GST % and profile id without a query per dish.
+        .select_related("category", "tax_profile")
         .prefetch_related(
             _active_variants_prefetch(), _item_modifier_links_prefetch(), open_promotions_prefetch()
         )
