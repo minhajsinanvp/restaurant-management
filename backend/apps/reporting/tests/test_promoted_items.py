@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase
@@ -48,6 +49,21 @@ class PromotedReportTests(TestCase):
         cls.other = (
             MenuItem.objects.for_tenant(cls.tenant).filter(is_active=True).exclude(pk=cls.biryani.pk).first()
         )
+
+    def setUp(self):
+        """Every test runs at yesterday 2 pm shop time. A promotion ends by itself at the
+        shop's day end (05:00), so a run started "3 h ago" from a real clock reading 06:50
+        lasted only minutes and the counts came out 0 (failed between 5 and 8 am)."""
+        super().setUp()
+        real_now = timezone.now
+        start = real_now()
+        shift = (start.astimezone(IST) - timedelta(days=1)).replace(
+            hour=14, minute=0, second=0, microsecond=0
+        ) - start
+        # The clock keeps ticking (a frozen one makes a sale "now" equal the report's "now").
+        clock = mock.patch("django.utils.timezone.now", side_effect=lambda: real_now() + shift)
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def sell(self, waiter, qty="1", item=None, branch=None, at=None):
         order = create_order(tenant=self.tenant, table_label="T1", branch=branch or self.main, taken_by=waiter)

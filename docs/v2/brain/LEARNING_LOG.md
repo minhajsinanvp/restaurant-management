@@ -2279,3 +2279,8 @@ Asked: "table icon need improve … match the wording … better logo". The owne
 - [DECISION] User: keep the stack, optimise; Round 1 = server only in two deploys (A low risk, B heartbeat + poll auth). Sweep window 2 s (plan said 3 s; 2 s keeps "not printed" closer to the 5 s timeout).
 - [CODE_FACT] After: menu 10 queries for any size; "printed?" check 5 queries, no write inside the 2 s window; printer list 9 with setup ticks from the cache. `CONN_MAX_AGE` is applied after `local_settings` (which replaces DATABASES), setdefault 60 + `CONN_HEALTH_CHECKS`, env `DJANGO_CONN_MAX_AGE` (0 = off) passed in `docker-compose.prod.yml`.
 - [WORKAROUND] Money paths (`claim_agent_jobs`, `pre_bill_on_its_way`, `print_bill_on_request`) keep the unthrottled `expire_stale_print_jobs`; only heartbeat + staff list use `expire_stale_print_jobs_now_and_then`.
+
+## 2026-12-03 — Promoted items report test failed early in the morning
+
+- [CODE_FACT] `test_promoted_items` built its times from the real clock. A promotion ends by itself at the shop's day end (05:00), so at 06:50 a run started "2 h ago" (04:50) lasted 10 minutes and the 05:50 sale counted 0 (`test_stopped_run_counts_only_until_it_stopped`, failed ~05:00–08:00 IST; other tests in the file had the same risk). The report was right; the test was not.
+- [WORKAROUND] `PromotedReportTests.setUp` moves `django.utils.timezone.now` to yesterday 14:00 shop time and lets it keep ticking (a frozen clock makes a sale "now" equal the report's "now", and an open run counts only `created_at < now`, so every count was 0). Proof: the same file with the clock at 06:50 fails exactly as before; at 14:00 all 6 pass.
