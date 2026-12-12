@@ -69,6 +69,7 @@ describe("admin route map", () => {
     ["/admin/receive", "inventory.purchasing"],
     ["/admin/waste", "inventory.waste"],
     ["/admin/transfer", "inventory.transfers"],
+    ["/admin/production", "inventory.production"],
     ["/admin/shifts", "staff.shifts"],
     ["/admin/attendance", "hr.biometric"],
     ["/admin/payroll", "hr.payroll"],

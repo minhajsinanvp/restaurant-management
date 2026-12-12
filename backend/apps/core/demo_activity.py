@@ -247,7 +247,8 @@ class _Builder:
     def load_shop(self) -> None:
         from apps.catalog.models import MenuItem, MenuItemVariant
         from apps.core.tax_services import resolve_tax_rate, shop_tax_rate
-        from apps.inventory.models import RecipeComponent, StockItem, Supplier
+        from apps.inventory.models import StockItem, Supplier
+        from apps.production.models import ProductionRecipeLine
         from apps.tables.models import Table
 
         t = self.tenant
@@ -291,8 +292,11 @@ class _Builder:
         )
         stock_ids = {s.id for s in self.stock}
         self.recipes = defaultdict(list)
-        for rc in RecipeComponent.objects.for_tenant(t).filter(stock_item_id__in=stock_ids):
-            self.recipes[rc.menu_item_id].append((rc.stock_item_id, Decimal(rc.qty_per_sale)))
+        # Base Production recipe (normal amounts): what the demo kitchen used for its sales.
+        for rc in ProductionRecipeLine.objects.for_tenant(t).filter(
+            stock_item_id__in=stock_ids, variant__isnull=True
+        ):
+            self.recipes[rc.menu_item_id].append((rc.stock_item_id, Decimal(rc.qty_normal)))
         self.supplier = Supplier.objects.for_tenant(t).filter(is_active=True).order_by("created_at").first()
 
         from apps.billing.legal import SNAPSHOT_KEYS, tax_context
@@ -1091,7 +1095,9 @@ class _Builder:
         when, delta, kind, extra = ev
         qty = qty + delta
         if kind == "sale":
-            moves.append(self._stock_move(item, when, delta, qty, "sale_deduct", extra))
+            # Sales no longer take stock out (production-vs-sales.md): the demo books what the
+            # kitchen used as a count adjustment instead.
+            moves.append(self._stock_move(item, when, delta, qty, "adjust", f"kitchen use · {extra}"))
         elif kind == "waste":
             moves.append(self._stock_move(item, when, delta, qty, "waste", extra[1], waste_category=extra[0]))
         elif kind == "transfer_out":

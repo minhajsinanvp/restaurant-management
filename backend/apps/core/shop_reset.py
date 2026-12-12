@@ -126,6 +126,9 @@ KEPT: frozenset[str] = frozenset(
         "expenses.StaffSalary",
         # payroll setup (payroll.md)
         "payroll.PayRate",
+        # production setup (production-vs-sales.md): recipes and per-dish settings
+        "production.ProductionDish",
+        "production.ProductionRecipeLine",
     }
 )
 

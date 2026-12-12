@@ -22,10 +22,19 @@ from apps.catalog.services import add_variant, create_category, create_menu_item
 from apps.core.branch_services import create_branch, ensure_default_branch
 from apps.core.models import PlanFeature, User
 from apps.core.services import provision_trial_tenant
-from apps.inventory.services import create_stock_item, link_recipe_component
+from apps.inventory.services import create_stock_item
+from apps.production.models import ProductionRecipeLine
 from apps.reporting.item_profit import build_item_profit_report
 
 D = Decimal
+
+
+def _line(t, item, stock, qty, variant=None, low=None, high=None):
+    """One Production recipe line (range defaults to the normal amount)."""
+    return ProductionRecipeLine.objects.create(
+        tenant=t, menu_item=item, variant=variant, stock_item=stock,
+        qty_min=D(low or qty), qty_normal=D(qty), qty_max=D(high or qty),
+    )
 
 
 class ItemProfitReportTests(TestCase):
@@ -65,14 +74,14 @@ class ItemProfitReportTests(TestCase):
         cls.quarter = add_variant(
             tenant=t, item=cls.alfaham, name="Quarter", price=D("120"), recipe_share=D("0.25")
         )
-        link_recipe_component(tenant=t, menu_item=cls.alfaham, stock_item=chicken, qty_per_sale=D("1.000"))
+        _line(t, cls.alfaham, chicken, "1.000")
         cls.biryani = create_menu_item(tenant=t, category=cat, name="Biryani", base_price=D("220"))
-        link_recipe_component(tenant=t, menu_item=cls.biryani, stock_item=chicken, qty_per_sale=D("0.250"))
-        link_recipe_component(tenant=t, menu_item=cls.biryani, stock_item=rice, qty_per_sale=D("0.200"))
+        _line(t, cls.biryani, chicken, "0.250")
+        _line(t, cls.biryani, rice, "0.200")
         cls.curry = create_menu_item(tenant=t, category=cat, name="Curry", base_price=D("150"))
-        link_recipe_component(tenant=t, menu_item=cls.curry, stock_item=chicken, qty_per_sale=D("0.200"))
-        link_recipe_component(tenant=t, menu_item=cls.curry, stock_item=oil, qty_per_sale=D("0.020"))
-        link_recipe_component(tenant=t, menu_item=cls.curry, stock_item=masala, qty_per_sale=D("0.050"))
+        _line(t, cls.curry, chicken, "0.200")
+        _line(t, cls.curry, oil, "0.020")
+        _line(t, cls.curry, masala, "0.050")
         cls.tea = create_menu_item(tenant=t, category=cat, name="Tea", base_price=D("20"))
 
         cls._bill(cls.main, [(cls.alfaham, cls.full, "2"), (cls.alfaham, cls.quarter, "4")])
@@ -222,6 +231,31 @@ class ItemProfitReportTests(TestCase):
         quarter = next(r for r in report["items"] if r["variant_name"] == "Quarter")
         self.assertEqual((quarter["unit_cost"], quarter["cost"]), (D("90.00"), D("360.00")))
 
+    def test_usable_pct_raises_the_cost(self):
+        """Chicken ₹300 at 75 % usable = ₹400 a usable kg (production-vs-sales.md)."""
+        from apps.inventory.models import StockItem
+
+        StockItem.objects.filter(tenant=self.tenant, name="Chicken").update(usable_pct=D("75"))
+        report = build_item_profit_report(tenant=self.tenant)
+        full = next(r for r in report["items"] if r["variant_name"] == "Full")
+        self.assertEqual(full["unit_cost"], D("400.00"))
+
+    def test_own_size_recipe_and_other_cost(self):
+        from apps.inventory.models import StockItem
+        from apps.production.models import ProductionDish
+
+        chicken = StockItem.objects.get(tenant=self.tenant, name="Chicken")
+        _line(self.tenant, self.alfaham, chicken, "0.300", variant=self.quarter)  # own: not 0.25
+        ProductionDish.objects.create(
+            tenant=self.tenant, menu_item=self.alfaham, extra_cost_per_sale=D("8.00")
+        )
+        report = build_item_profit_report(tenant=self.tenant)
+        by_size = {r["variant_name"]: r for r in report["items"] if r["name"] == "Alfaham"}
+        # Quarter: own 0.3 kg × 300 = 90 + other 8 × share 0.25 = 2 → 92.
+        self.assertEqual(by_size["Quarter"]["unit_cost"], D("92.00"))
+        # Full: base 1 kg × 300 + 8 → 308.
+        self.assertEqual(by_size["Full"]["unit_cost"], D("308.00"))
+
     def test_empty_period(self):
         from datetime import date
 
@@ -233,9 +267,9 @@ class ItemProfitReportTests(TestCase):
         )
 
     def test_fixed_number_of_queries(self):
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             build_item_profit_report(tenant=self.tenant, branch=self.main)
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             build_item_profit_report(tenant=self.tenant)
         cat = self.tea.category
         items = [
@@ -243,7 +277,7 @@ class ItemProfitReportTests(TestCase):
             for n in range(12)
         ]
         self._bill(self.main, [(item, None, "1") for item in items])
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             report = build_item_profit_report(tenant=self.tenant)
         self.assertEqual(len(report["items"]), 17)
 

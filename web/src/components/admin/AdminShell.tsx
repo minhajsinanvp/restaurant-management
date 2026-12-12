@@ -68,6 +68,7 @@ const adminNavGroups: NavGroup[] = [
       { label: "Purchase orders", href: "/admin/purchase-orders", icon: "cart" },
       { label: "Transfers", href: "/admin/transfer", icon: "transfer" },
       { label: "Waste", href: "/admin/waste", icon: "trash" },
+      { label: "Production", href: "/admin/production", icon: "chef" },
     ],
   },
   {
@@ -147,6 +148,7 @@ const adminPageDescriptions: Record<string, string> = {
   "/admin/purchase-orders": "Prepare purchase orders and track what’s on the way.",
   "/admin/transfer": "Move stock between your restaurant locations.",
   "/admin/waste": "Record wastage and understand where stock is being lost.",
+  "/admin/production": "What each dish is made of, as a range per plate, and what one plate costs. Only you and your shop admin see this.",
   "/admin/staff": "Manage your team, access, and account security.",
   "/admin/shifts": "See who’s on duty, today’s completed shifts, and the attendance report for salary.",
   "/admin/attendance": "Who came in each day, hours worked, late and half days — plus fingerprint devices and setup.",

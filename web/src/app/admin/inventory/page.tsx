@@ -8,11 +8,9 @@ import { AdminDrawer } from "@/components/admin/AdminDrawer";
 import { AdminEmptyState } from "@/components/admin/AdminEmptyState";
 import { AdminListSkeleton } from "@/components/admin/AdminListSkeleton";
 import { AdminTabs } from "@/components/admin/AdminTabs";
-import { RecipesPanel } from "@/components/admin/RecipesPanel";
 import { api, ApiError } from "@/lib/admin/api";
-import { recipeDishCount } from "@/lib/admin/recipes";
 import { useRememberedRefresh } from "@/lib/admin/rememberedGets";
-import type { MenuItem, RecipeComponent, StockItem, StockMovement } from "@/lib/admin/types";
+import type { StockItem, StockMovement } from "@/lib/admin/types";
 import { useAdminSession } from "@/lib/admin/useAdminSession";
 import { formatDateTime } from "@/lib/datetime";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
@@ -23,12 +21,12 @@ const MOVE_KINDS = [
   { value: "receive", label: "Receive" },
   { value: "adjust", label: "Adjust" },
   { value: "waste", label: "Waste" },
-  { value: "sale_deduct", label: "Sale deduct" },
+  { value: "sale_deduct", label: "Sale deduct (old bills)" },
   { value: "transfer_out", label: "Transfer out" },
   { value: "transfer_in", label: "Transfer in" },
 ];
 
-type InventoryTab = "stock" | "adjust" | "history" | "recipes";
+type InventoryTab = "stock" | "adjust" | "history";
 
 export default function InventoryPage() {
   const router = useRouter();
@@ -37,8 +35,6 @@ export default function InventoryPage() {
   const [tab, setTab] = useState<InventoryTab>("stock");
   const [items, setItems] = useState<StockItem[]>([]);
   const [low, setLow] = useState<StockItem[]>([]);
-  const [menu, setMenu] = useState<MenuItem[]>([]);
-  const [recipes, setRecipes] = useState<RecipeComponent[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +46,7 @@ export default function InventoryPage() {
   const [qty, setQty] = useState("0");
   const [reorder, setReorder] = useState("0");
   const [cost, setCost] = useState("");
+  const [usable, setUsable] = useState("100");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
@@ -67,17 +64,13 @@ export default function InventoryPage() {
       if (histItem) moveQs.set("stock_item", histItem);
       if (histKind) moveQs.set("kind", histKind);
 
-      const [stock, lowStock, menuItems, comps, moves] = await Promise.all([
+      const [stock, lowStock, moves] = await Promise.all([
         api<StockItem[]>("/inventory/items/", { remember: true }),
         api<StockItem[]>("/inventory/low-stock/", { remember: true }),
-        api<MenuItem[]>("/catalog/items/", { remember: true }),
-        api<RecipeComponent[]>("/inventory/recipe-components/", { remember: true }),
         api<StockMovement[]>(`/inventory/movements/?${moveQs}`, { remember: true }),
       ]);
       setItems(stock);
       setLow(lowStock);
-      setMenu(menuItems);
-      setRecipes(comps);
       setMovements(moves);
       setAdjItem((prev) => prev || stock[0]?.id || "");
       setError(null);
@@ -109,6 +102,7 @@ export default function InventoryPage() {
     setQty("0");
     setReorder("0");
     setCost("");
+    setUsable("100");
     setFormOpen(false);
   }
 
@@ -119,6 +113,7 @@ export default function InventoryPage() {
     setQty("0");
     setReorder("0");
     setCost("");
+    setUsable("100");
     setFormOpen(true);
     setTab("stock");
   }
@@ -131,6 +126,7 @@ export default function InventoryPage() {
     setQty(item.qty_on_hand);
     setReorder(item.reorder_level);
     setCost(item.cost_per_unit ?? "");
+    setUsable(item.usable_pct ? String(Number(item.usable_pct)) : "100");
     setFormOpen(true);
   }
 
@@ -147,6 +143,7 @@ export default function InventoryPage() {
             unit,
             reorder_level: reorder || "0",
             cost_per_unit: cost.trim() === "" ? null : cost,
+            usable_pct: usable.trim() || "100",
           },
         });
       } else {
@@ -158,6 +155,7 @@ export default function InventoryPage() {
             qty_on_hand: qty || "0",
             reorder_level: reorder || "0",
             cost_per_unit: cost.trim() === "" ? null : cost,
+            usable_pct: usable.trim() || "100",
           },
         });
       }
@@ -289,7 +287,6 @@ export default function InventoryPage() {
           { id: "stock", label: "Stock", count: items.length },
           { id: "adjust", label: "Adjust" },
           { id: "history", label: "History", count: movements.length },
-          { id: "recipes", label: "Recipes", count: recipeDishCount(recipes) },
         ]}
       />
 
@@ -331,6 +328,7 @@ export default function InventoryPage() {
                           <th>SKU</th>
                           <th>On hand</th>
                           <th>Reorder</th>
+                          <th>Usable</th>
                           <th>Status</th>
                           <th className="admin-actions-heading">Actions</th>
                         </tr>
@@ -346,6 +344,7 @@ export default function InventoryPage() {
                             <td>
                               {s.reorder_level} {s.unit}
                             </td>
+                            <td>{s.usable_pct ? `${Number(s.usable_pct)}%` : "100%"}</td>
                             <td><span className="admin-status" data-status={s.is_low_stock ? "low" : "ok"}>{s.is_low_stock ? "Low stock" : "In stock"}</span></td>
                             <td>
                               <div style={{ display: "flex", gap: "0.35rem" }}>
@@ -546,17 +545,6 @@ export default function InventoryPage() {
         </div>
       ) : null}
 
-      {tab === "recipes" ? (
-        <RecipesPanel
-          loaded={loaded}
-          menu={menu}
-          stock={items}
-          components={recipes}
-          onChanged={load}
-          confirm={confirm}
-        />
-      ) : null}
-
       <AdminDrawer
         open={formOpen}
         title={editingId ? "Edit stock item" : "Add stock item"}
@@ -615,6 +603,21 @@ export default function InventoryPage() {
               inputMode="decimal"
               placeholder="e.g. 200.00"
             />
+          </div>
+          <div className="field">
+            <label htmlFor="susable">Usable after cleaning (%)</label>
+            <input
+              id="susable"
+              value={usable}
+              onChange={(e) => setUsable(e.target.value)}
+              inputMode="decimal"
+              placeholder="100"
+              aria-describedby="susable-hint"
+            />
+            <span id="susable-hint" className="muted" style={{ fontSize: "0.85rem" }}>
+              Part left to cook with after peeling or cleaning. Onion 85, chicken 75. Recipes and
+              costs use this.
+            </span>
           </div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <AdminAction

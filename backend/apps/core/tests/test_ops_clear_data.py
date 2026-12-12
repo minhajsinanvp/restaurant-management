@@ -13,7 +13,8 @@ from apps.core.demo_seed import clear_kerala_cafe, seed_kerala_cafe
 from apps.core.models import AuthToken, Branch, ShopDataClear, TaxProfile, Tenant, User
 from apps.core.services import ensure_platform_tenant, provision_trial_tenant
 from apps.core.shop_delete import delete_order
-from apps.inventory.models import RecipeComponent, StockItem
+from apps.inventory.models import StockItem
+from apps.production.models import ProductionRecipeLine
 from apps.orders.services import create_order
 from apps.tables.models import Table
 
@@ -66,7 +67,7 @@ class OpsClearDataTests(TestCase):
         return {
             m.__name__: self._active(m, tenant)
             for m in (Category, MenuItem, KitchenNote, Table, StockItem, User, Branch, TaxProfile)
-        } | {"recipes": RecipeComponent.objects.filter(tenant=tenant).count()}
+        } | {"recipes": ProductionRecipeLine.objects.filter(tenant=tenant).count()}
 
     # --- overview ----------------------------------------------------------------
 
@@ -99,7 +100,7 @@ class OpsClearDataTests(TestCase):
         item = MenuItem.objects.filter(tenant=self.shop, is_active=True).order_by("name").first()
         item.short_code = "7"
         item.save(update_fields=["short_code"])
-        recipes_before = RecipeComponent.objects.filter(tenant=self.shop).count()
+        recipes_before = ProductionRecipeLine.objects.filter(tenant=self.shop).count()
         self.assertGreater(recipes_before, 0)
         cashier = User.objects.get(tenant=self.shop, login_name="cashier")
         issue_token(cashier)
@@ -121,8 +122,8 @@ class OpsClearDataTests(TestCase):
         self.assertEqual(self._active(StockItem), 0)
         item.refresh_from_db()
         self.assertEqual(item.short_code, "")  # released, like Remove
-        # Recipe links of the hidden stock were set aside, not left gating sales.
-        self.assertEqual(RecipeComponent.objects.filter(tenant=self.shop).count(), 0)
+        # Production recipes stay (sales never read stock any more, production-vs-sales.md).
+        self.assertEqual(ProductionRecipeLine.objects.filter(tenant=self.shop).count(), recipes_before)
         # Owner stays; demo staff are off and signed out.
         owner = User.objects.get(tenant=self.shop, role=User.Role.OWNER)
         self.assertTrue(owner.is_active)
@@ -289,24 +290,16 @@ class ClearDemoKeepsRecipesTests(TestCase):
             HTTP_X_TENANT_SLUG=self.shop.slug,
         )
 
-    def _listed_recipes(self) -> int:
-        res = self.client.get("/api/v1/inventory/recipe-components/")
-        self.assertEqual(res.status_code, 200, res.content)
-        return len(res.data["data"])
-
-    def test_clear_demo_keeps_recipe_links_hidden_and_load_demo_shows_them_again(self):
-        links = RecipeComponent.objects.filter(tenant=self.shop).count()
+    def test_clear_demo_keeps_recipes_and_load_demo_keeps_them(self):
+        links = ProductionRecipeLine.objects.filter(tenant=self.shop).count()
         self.assertGreater(links, 0)
-        self.assertEqual(self._listed_recipes(), links)
         cashier = User.objects.get(tenant=self.shop, login_name="cashier")
         issue_token(cashier)
 
         cleared = clear_kerala_cafe(self.shop)
         self.assertNotIn("recipe_components", cleared)
-        self.assertEqual(RecipeComponent.objects.filter(tenant=self.shop).count(), links)
-        self.assertEqual(self._listed_recipes(), 0)  # links of removed items are not listed
+        self.assertEqual(ProductionRecipeLine.objects.filter(tenant=self.shop).count(), links)
         self.assertFalse(AuthToken.objects.filter(user=cashier).exists())  # demo staff signed out
 
         seed_kerala_cafe(self.shop)
-        self.assertEqual(RecipeComponent.objects.filter(tenant=self.shop).count(), links)
-        self.assertEqual(self._listed_recipes(), links)
+        self.assertEqual(ProductionRecipeLine.objects.filter(tenant=self.shop).count(), links)

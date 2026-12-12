@@ -1,9 +1,10 @@
 """Item profit report — docs/v2/types/reporting.md § Item profit.
 
 One row per (menu item, size) sold on closed bills in the period: revenue is the lines'
-taxable value (after item and bill discounts, before GST), cost is TODAY's recipe × size
-share × stock ``cost_per_unit``. Two queries whatever the number of items: the grouped bill
-lines (names and size shares joined in) and the recipe components of the items sold.
+taxable value (after item and bill discounts, before GST), cost is TODAY's Production recipe
+(normal amounts; a size's own recipe or the base × its share) × the stock's cost per usable unit,
+plus the dish's fixed other cost (production-vs-sales.md). Three queries whatever the number of
+items: the grouped bill lines and the Production dishes + recipe lines of the items sold.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from django.db.models.functions import Coalesce
 
 from apps.billing.models import Invoice, InvoiceLine
 from apps.core.models import Branch, Tenant
-from apps.inventory.selectors import recipe_cost_components
+from apps.production.costing import DishRecipe, load_recipes, size_cost
 from apps.reporting.services import _range_bounds, resolve_report_period
 
 ZERO = Decimal("0")
@@ -42,7 +43,7 @@ def _margin(profit: Decimal, revenue: Decimal) -> Decimal | None:
     return (profit / revenue * HUNDRED).quantize(ONEPLACE, rounding=ROUND_HALF_UP)
 
 
-def _row(line: dict, components: list) -> dict:
+def _row(line: dict, recipe: DishRecipe) -> dict:
     quantity = line["quantity"]
     revenue = _money(line["revenue"])
     row = {
@@ -59,15 +60,15 @@ def _row(line: dict, components: list) -> dict:
         "cost_status": STATUS_NO_RECIPE,
         "missing_costs": [],
     }
-    if not components:
-        return row
-    missing = sorted({name for _, name, cost in components if cost is None})
-    if missing:
-        row["cost_status"] = STATUS_MISSING_COST
-        row["missing_costs"] = missing
-        return row
     share = line["share"] if line["variant_id"] is not None else ONE
-    unit_cost = _money(sum((qty * cost * share for qty, _, cost in components), ZERO))
+    sc = size_cost(recipe, line["variant_id"], share)
+    if sc is None:
+        return row
+    if sc.missing:
+        row["cost_status"] = STATUS_MISSING_COST
+        row["missing_costs"] = sc.missing
+        return row
+    unit_cost = _money(sc.cost_normal)
     cost = _money(unit_cost * quantity)
     profit = revenue - cost
     row.update(
@@ -128,14 +129,11 @@ def build_item_profit_report(
             revenue=Coalesce(Sum("taxable_value"), ZERO),
         )
     )
-    recipes = (
-        recipe_cost_components(tenant, {line["menu_item_id"] for line in grouped})
-        if grouped
-        else {}
-    )
+    recipes = load_recipes(tenant, {line["menu_item_id"] for line in grouped})
 
     items = sorted(
-        (_row(line, recipes.get(line["menu_item_id"], [])) for line in grouped), key=_sort_key
+        (_row(line, recipes.get(line["menu_item_id"], DishRecipe())) for line in grouped),
+        key=_sort_key,
     )
     costed = [r for r in items if r["cost_status"] == STATUS_OK]
     costed_revenue = sum((r["revenue"] for r in costed), ZERO)

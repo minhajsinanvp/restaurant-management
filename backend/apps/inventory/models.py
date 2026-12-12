@@ -1,6 +1,8 @@
 """Inventory models — see docs/v2/types/inventory.md."""
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.db import models
 
 from apps.core.models import TenantAwareModel
@@ -23,6 +25,12 @@ class StockItem(TenantAwareModel):
         max_digits=12, decimal_places=2, null=True, blank=True
     )
     currency_code = models.CharField(max_length=3, default="INR")
+    # Part left to cook with after cleaning / peeling (onion 85, chicken 75); recipes are in
+    # usable units, so cost per usable unit = cost_per_unit ÷ (usable_pct / 100)
+    # (production-vs-sales.md § Stock item: usable %).
+    usable_pct = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("100"), db_default=Decimal("100")
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -31,6 +39,10 @@ class StockItem(TenantAwareModel):
             models.UniqueConstraint(
                 fields=["tenant", "branch", "sku"],
                 name="inventory_stockitem_tenant_branch_sku_uniq",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(usable_pct__gte=1) & models.Q(usable_pct__lte=100),
+                name="inventory_stockitem_usable_pct_range",
             ),
         ]
 
@@ -88,7 +100,9 @@ class StockMovement(TenantAwareModel):
 
 
 class RecipeComponent(TenantAwareModel):
-    """Stock consumed per 1× MenuItem sale; a size uses ``MenuItemVariant.recipe_share`` of it."""
+    """LEGACY (removed 2026-12-12, production-vs-sales.md § Old recipe removed): no screen, API
+    or sale reads or writes it; rows are kept only. Recipes now live in
+    ``apps.production.ProductionRecipeLine``."""
 
     menu_item = models.ForeignKey(
         "catalog.MenuItem",

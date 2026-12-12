@@ -63,6 +63,7 @@ BRANCHES = "tenant.branches"
 AUDIT = "reports.audit"
 EXPENSES = "expenses.book"
 PAYROLL = "hr.payroll"
+PRODUCTION = "inventory.production"
 
 
 def require_module(tenant, *keys: str) -> None:
@@ -294,8 +295,6 @@ ROUTE_MODULES: dict[str, Spec] = {
     "inventory-low-stock-summary": STOCK,
     "inventory-low-stock-notify": STOCK,
     "inventory-movements": STOCK,
-    "inventory-recipe": STOCK,
-    "inventory-recipe-detail": STOCK,
     # inventory.purchasing
     "inventory-suppliers": PURCHASING,
     "inventory-supplier-detail": PURCHASING,
@@ -364,6 +363,9 @@ ROUTE_MODULES: dict[str, Spec] = {
     "payroll-month-lock": PAYROLL,
     "payroll-month-unlock": PAYROLL,
     "payroll-payslip": PAYROLL,
+    # inventory.production (production-vs-sales.md)
+    "production-recipes": PRODUCTION,
+    "production-recipe-detail": PRODUCTION,
 }
 
 #: Endpoints deliberately left open, with the reason (plan-modules.md § Shared reads).

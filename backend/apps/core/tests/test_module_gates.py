@@ -197,6 +197,7 @@ REPRESENTATIVE = [
     ("reports.audit", "GET", "/api/v1/audit/logs/", None, {200}),
     ("expenses.book", "GET", "/api/v1/expenses/settings/", None, {200}),
     ("hr.payroll", "GET", "/api/v1/payroll/staff/", None, {200}),
+    ("inventory.production", "GET", "/api/v1/production/recipes/", None, {200}),
 ]
 
 
@@ -804,7 +805,7 @@ class EverythingShopDayTests(_DayFlow, TestCase):
             "/api/v1/orders/kds/", "/api/v1/print-jobs/agents/", "/api/v1/print-jobs/stations/",
             "/api/v1/cashdesk/sessions/current/", "/api/v1/cashdesk/z-reports/",
             "/api/v1/inventory/items/", "/api/v1/inventory/low-stock/summary/",
-            "/api/v1/inventory/recipe-components/", "/api/v1/inventory/suppliers/",
+            "/api/v1/production/recipes/", "/api/v1/inventory/suppliers/",
             "/api/v1/inventory/purchase-orders/", "/api/v1/inventory/receives/",
             "/api/v1/inventory/waste/", "/api/v1/inventory/transfers/",
             "/api/v1/shifts/me/", "/api/v1/shifts/", "/api/v1/shifts/report/?date=2026-10-01",

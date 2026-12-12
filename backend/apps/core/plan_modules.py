@@ -166,7 +166,7 @@ MODULES: tuple[ModuleDef, ...] = (
         area=AREA_STOCK,
         depends_on=("catalog.menu",),
         affects=(
-            "Admin › Stock (stock, adjust, history, recipes)",
+            "Admin › Stock (stock, adjust, history)",
             "Low-stock banner and tiles",
             "Reports › Profit per item",
             "Menu › recipe share",
@@ -192,6 +192,16 @@ MODULES: tuple[ModuleDef, ...] = (
         area=AREA_STOCK,
         depends_on=("inventory.stock", "tenant.branches"),
         affects=("Admin › Transfers",),
+    ),
+    # Production vs Sales (production-vs-sales.md, 2026-12-12): off for every shop until
+    # superadmin turns it on; only the Everything preset has it.
+    ModuleDef(
+        key="inventory.production",
+        label="Production vs Sales",
+        area=AREA_STOCK,
+        depends_on=("inventory.stock",),
+        affects=("Admin › Production (recipes, usable %, costs)",),
+        note="Recipes are kept, only hidden.",
     ),
     # --- Team ------------------------------------------------------------------------
     ModuleDef(

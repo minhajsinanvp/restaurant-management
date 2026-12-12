@@ -305,7 +305,7 @@ class ConcurrentNumberingTests(FiscalFixture, TransactionTestCase):
         self.assertEqual({(r.branch_id, r.series) for r in rows}.__len__(), 2)
         self.assertEqual(len({r.series for r in rows}), 2)
 
-    def test_same_bill_closed_twice_at_once_deducts_stock_once(self):
+    def test_same_bill_closed_twice_at_once_closes_once(self):
         inv = self.open_bill(qty="2")
         record_payment(tenant=self.tenant, invoice=inv, method="cash", amount=inv.total)
 
@@ -316,7 +316,7 @@ class ConcurrentNumberingTests(FiscalFixture, TransactionTestCase):
             self.assertIsInstance(r, Invoice, msg=repr(r))
         self.assertEqual(sorted(bool(r.already_closed) for r in results), [False, True])
         self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("10.000"))  # sales never move stock
 
     def test_parallel_payments_cannot_overpay(self):
         inv = self.open_bill(qty="1")

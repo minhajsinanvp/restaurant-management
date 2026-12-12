@@ -21,7 +21,6 @@ from apps.billing.line_discounts import (
 from apps.billing.models import Invoice, InvoiceLine, Payment
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Branch, Tenant, User
-from apps.inventory.services import assert_menu_qty_available, deduct_for_menu_sale
 
 TWOPLACES = Decimal("0.01")
 # India default: FY starts 1 April (configurable later on Tenant).
@@ -319,10 +318,8 @@ def add_invoice_line(
     if variant and variant.item_id != menu_item.id:
         raise ValueError("Variant does not belong to menu item")
 
-    if not skip_stock_check:
-        assert_menu_qty_available(
-            tenant=tenant, menu_item=menu_item, quantity=quantity, variant=variant
-        )
+    # ``skip_stock_check`` kept for callers: sales no longer check or move stock
+    # (old recipe removed, production-vs-sales.md § Old recipe removed).
 
     from apps.core.tax_services import resolve_tax_rate
 
@@ -641,15 +638,8 @@ def close_invoice(
             f"Cannot close — amount due {due} (record payments first)"
         )
 
-    if deduct_stock:
-        for line in invoice.lines.select_related("menu_item", "variant"):
-            deduct_for_menu_sale(
-                tenant=tenant,
-                menu_item=line.menu_item,
-                quantity=line.quantity,
-                request_id=request_id,
-                variant=line.variant,  # size share of the recipe (inventory.md)
-            )
+    # ``deduct_stock`` kept for callers: a sale no longer takes stock out (old recipe
+    # removed, production-vs-sales.md § Old recipe removed).
 
     from apps.billing.legal import freeze_at_close
 

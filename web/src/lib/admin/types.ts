@@ -126,23 +126,11 @@ export type StockItem = {
   qty_on_hand: string;
   reorder_level: string;
   cost_per_unit: string | null;
+  /** Part usable after cleaning, 1–100 (production-vs-sales.md); missing on an older API. */
+  usable_pct?: string;
   currency_code: string;
   is_active: boolean;
   is_low_stock: boolean;
-};
-
-export type RecipeComponent = {
-  id: string;
-  menu_item: string;
-  menu_item_name: string;
-  stock_item: string;
-  stock_item_name: string;
-  stock_item_sku: string;
-  /** inventory.md § Recipe per dish (2026-10-31); missing on an older API. */
-  stock_item_unit?: string;
-  stock_item_cost_per_unit?: string | null;
-  stock_item_is_active?: boolean;
-  qty_per_sale: string;
 };
 
 export type StockMovement = {

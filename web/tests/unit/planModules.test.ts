@@ -27,7 +27,7 @@ const sorted = (s: Iterable<string>) => [...s].sort();
 
 describe("normalizeCatalog", () => {
   it("reads the contract shape", () => {
-    expect(CAT.catalog).toHaveLength(22);
+    expect(CAT.catalog).toHaveLength(23);
     expect(CAT.default_preset).toBe("basic");
     expect(CAT.catalog.find((m) => m.key === "inventory.transfers")?.depends_on).toEqual([
       "inventory.stock",
@@ -88,7 +88,7 @@ describe("cascade (resolve_features / apply_toggle)", () => {
 
   it("turning a leaf off touches nothing else", () => {
     const next = applyToggle(CAT.catalog, ALL, "orders.kds", false);
-    expect(next.size).toBe(21);
+    expect(next.size).toBe(22);
     expect(next.has("tables.floor")).toBe(true);
   });
 
@@ -240,7 +240,7 @@ describe("popup text", () => {
     expect(areaGroups(CAT).map((g) => [g.area.label, g.modules.length])).toEqual([
       ["Core: basic shop", 7],
       ["Restaurant", 5],
-      ["Stock", 4],
+      ["Stock", 5],
       ["Team", 3],
       ["Business", 3],
     ]);

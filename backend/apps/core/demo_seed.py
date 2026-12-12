@@ -22,8 +22,9 @@ from apps.core.menu_item_seed_images import (
 )
 from apps.core.models import Tenant, User
 from apps.core.tax_services import seed_tax_profiles
-from apps.inventory.models import RecipeComponent, StockItem, Supplier
-from apps.inventory.services import create_stock_item, create_supplier, link_recipe_component
+from apps.inventory.models import StockItem, Supplier
+from apps.inventory.services import create_stock_item, create_supplier
+from apps.production.models import ProductionRecipeLine
 from apps.tables.models import Table
 from apps.tables.services import create_table
 
@@ -37,7 +38,8 @@ STOCK_MODULE = "inventory.stock"
 PURCHASING_MODULE = "inventory.purchasing"
 KDS_MODULE = "orders.kds"
 
-# menu slug → [(stock sku, qty_per_sale)] — sample recipes for client demos
+# menu slug → [(stock sku, qty_per_sale)] — sample Production recipes (base size, range =
+# the normal amount) for client demos (production-vs-sales.md)
 KERALA_RECIPE_LINKS: dict[str, list[tuple[str, str]]] = {
     "puttu-kadala": [("kerala-matta-rice", "0.150"), ("coconut", "0.500")],
     "palappam": [("kerala-matta-rice", "0.080"), ("coconut", "0.250")],
@@ -111,11 +113,13 @@ def _seed_recipes(tenant: Tenant, stock_by_sku: dict[str, StockItem]) -> int:
             stock = stock_by_sku.get(stock_sku)
             if stock is None:
                 continue
-            link_recipe_component(
+            q = Decimal(qty)
+            ProductionRecipeLine.objects.update_or_create(
                 tenant=tenant,
                 menu_item=menu_item,
+                variant=None,
                 stock_item=stock,
-                qty_per_sale=Decimal(qty),
+                defaults={"qty_min": q, "qty_normal": q, "qty_max": q},
             )
             linked += 1
     return linked
@@ -566,7 +570,7 @@ def seed_kerala_cafe(tenant: Tenant, *, all_modules: bool = False) -> dict:
         .count()
     )
     recipe_count = (
-        RecipeComponent.objects.for_tenant(tenant)
+        ProductionRecipeLine.objects.for_tenant(tenant)
         .filter(menu_item__slug__in=MENU_ITEM_SEED_IMAGES)
         .count()
     )

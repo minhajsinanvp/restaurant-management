@@ -21,7 +21,8 @@ const SORTS: { value: ProfitSort; label: string }[] = [
 
 /**
  * Profit per item and size for the report's dates (reporting.md § Item profit): sales before GST,
- * food cost from today's recipe × size share × stock cost, profit and margin. Items without a
+ * food cost from today's Production recipe (own size recipe or base × size share) × the stock's
+ * cost per usable unit + the dish's other cost, profit and margin. Items without a
  * recipe or with an ingredient missing its cost are flagged, with the fix one tap away.
  */
 export function ItemProfitPanel({ from, to, branch }: { from: string; to: string; branch: string }) {
@@ -98,8 +99,8 @@ export function ItemProfitPanel({ from, to, branch }: { from: string; to: string
         {uncosted.length > 0 ? (
           <p className="report-flag" role="status">
             {uncosted.length} item{uncosted.length === 1 ? "" : "s"} can&apos;t be costed yet.{" "}
-            <Link href="/admin/inventory">Add recipes and stock costs in Inventory</Link>; set size shares in{" "}
-            <Link href="/admin/menu">Menu → Variants</Link>.
+            <Link href="/admin/production">Add recipes in Production</Link>; set stock costs in{" "}
+            <Link href="/admin/inventory">Stock</Link>.
           </p>
         ) : null}
       </section>

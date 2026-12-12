@@ -3092,6 +3092,68 @@
   .recipe-row > select { grid-column: 1 / -1; }
 }
 
+/* Production › Recipes: range per ingredient, per size (production-vs-sales.md § 1. Setup) */
+.prod-search {
+  min-height: 40px;
+  padding: .45rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  min-width: 0;
+  width: min(100%, 16rem);
+}
+.prod-mode { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; border: 0; }
+.prod-mode legend { margin-bottom: .4rem; font-weight: 600; }
+.prod-mode-option {
+  display: flex;
+  gap: .55rem;
+  align-items: flex-start;
+  padding: .65rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+.prod-mode-option.is-on { border-color: #2f6b45; background: #eef5ef; }
+.prod-mode-option input { margin-top: .2rem; }
+.prod-size { margin-top: 1.1rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.prod-size-title { margin: .2rem 0 .35rem; font-size: 1rem; }
+.prod-size-choice { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: .2rem 0 .6rem; }
+.prod-size-choice label { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; cursor: pointer; }
+/* Ingredient on its own line, then lowest / normal / highest / unit / cost / remove. */
+.prod-rows-head,
+.prod-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 2.4rem 4.8rem 2.6rem;
+  gap: .4rem .45rem;
+  align-items: center;
+}
+.prod-row > select { grid-column: 1 / -1; }
+.prod-rows-head { margin: .3rem 0 .35rem; font-size: .76rem; color: #5f7466; }
+.prod-row { margin-bottom: .7rem; padding-bottom: .7rem; border-bottom: 1px dashed var(--line); }
+.prod-row :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: .5rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+}
+.prod-row-unit { font-size: .85rem; color: #5f7466; }
+.prod-row-cost { text-align: right; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.prod-rows-empty { margin: .2rem 0 .6rem; }
+.prod-extra { margin-top: 1.1rem; }
+@media (max-width: 420px) {
+  .prod-rows-head,
+  .prod-row { grid-template-columns: repeat(3, minmax(0, 1fr)) 2.6rem; }
+  .prod-rows-head > :is(:nth-child(4), :nth-child(5)),
+  .prod-row-unit,
+  .prod-row-cost { display: none; }
+}
+
 /* Admin › Staff: people with no login (staff.md § Staff with no login). */
 .admin-staff-pills { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
 .admin-staff-pill { display: inline-flex; align-items: center; padding: .3rem .55rem; border-radius: 5px; background: #e8edf6; color: #34507a; font-size: .71rem; font-weight: 600; white-space: nowrap; }

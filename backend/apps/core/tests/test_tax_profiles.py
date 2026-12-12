@@ -12,7 +12,6 @@ from apps.catalog.models import MenuItem
 from apps.core.models import TaxProfile
 from apps.core.services import provision_trial_tenant
 from apps.core.tax_services import resolve_tax_rate
-from apps.inventory.services import create_stock_item, link_recipe_component
 
 User = get_user_model()
 
@@ -46,19 +45,6 @@ class TaxProfileTests(TestCase):
         self.biryani.tax_profile = gst18
         self.biryani.save(update_fields=["tax_profile", "updated_at"])
 
-        chicken = create_stock_item(
-            tenant=self.tenant,
-            name="Chicken",
-            unit="kg",
-            qty_on_hand=Decimal("10.000"),
-            reorder_level=Decimal("1.000"),
-        )
-        link_recipe_component(
-            tenant=self.tenant,
-            menu_item=self.biryani,
-            stock_item=chicken,
-            qty_per_sale=Decimal("0.250"),
-        )
 
         inv = create_invoice(tenant=self.tenant)
         line = add_invoice_line(

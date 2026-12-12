@@ -1508,6 +1508,45 @@ def _recipe_delete(c: Ctx) -> Out:
     )
 
 
+def _prod_line(ln: dict) -> str:
+    """``{size, name, min, qty, max, unit}`` → ``"Full: Rice 0.19–0.23 kg"``."""
+    lo, mid, hi = qty(ln.get("min")), qty(ln.get("qty")), qty(ln.get("max"))
+    amount = mid if lo == mid == hi else f"{lo}–{hi} (normal {mid})"
+    size = f"{ln.get('size')}: " if ln.get("size") else ""
+    return f"{size}{ln.get('name') or 'an ingredient'} {amount} {ln.get('unit') or ''}".strip()
+
+
+def _prod_list(lines: list[dict]) -> str:
+    return ", ".join(_prod_line(ln) for ln in lines)
+
+
+@_reg("production.recipe.save", MENU, "Recipe changed")
+def _production_recipe_save(c: Ctx) -> Out:
+    p = c.p
+    dish = p.get("name") or "a dish"
+    before, after = _recipe_rows(p.get("before")), _recipe_rows(p.get("after"))
+    mode = {"pot": "Pot dish", "piece": "One by one"}.get(str(p.get("make_mode") or ""), "")
+    details = [
+        _detail("Before", _prod_list(before)),
+        _detail("Recipe now", _prod_list(after)),
+        _detail("Made as", mode),
+        _detail("Other cost per plate", str(p.get("extra_cost_per_sale") or "")),
+    ]
+    verb = "set" if not before else "changed"
+    return Out(text=f"{verb} the recipe of {dish}", note=_prod_list(after),
+               details=[d for d in details if d])
+
+
+@_reg("production.recipe.delete", MENU, "Recipe removed")
+def _production_recipe_delete(c: Ctx) -> Out:
+    lines = _recipe_rows(c.p.get("lines"))
+    return Out(
+        text=f"removed the recipe of {c.p.get('name') or 'a dish'}",
+        note=_prod_list(lines),
+        details=[d for d in (_detail("Ingredients", _prod_list(lines)),) if d],
+    )
+
+
 # --- staff -----------------------------------------------------------------------------------
 
 def _staff_name(c: Ctx) -> str:

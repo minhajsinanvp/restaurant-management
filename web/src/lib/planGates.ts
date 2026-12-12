@@ -33,6 +33,7 @@ export const ADMIN_ROUTE_FEATURES: Record<string, ModuleKey> = {
   "/admin/receive": "inventory.purchasing",
   "/admin/waste": "inventory.waste",
   "/admin/transfer": "inventory.transfers",
+  "/admin/production": "inventory.production",
   // Team
   "/admin/shifts": "staff.shifts",
   "/admin/attendance": "hr.biometric",
@@ -91,6 +92,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "reports.audit": "Audit log",
   "expenses.book": "Expenses",
   "hr.payroll": "Payroll",
+  "inventory.production": "Production vs Sales",
 };
 
 export function moduleLabel(key: ModuleKey): string {

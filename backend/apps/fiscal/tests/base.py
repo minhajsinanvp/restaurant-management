@@ -11,7 +11,7 @@ from apps.catalog.models import MenuItem
 from apps.core.approvals import issue_approval
 from apps.core.models import User
 from apps.core.services import provision_trial_tenant
-from apps.inventory.services import create_stock_item, link_recipe_component
+from apps.inventory.services import create_stock_item
 
 
 class FiscalFixture:
@@ -47,12 +47,6 @@ class FiscalFixture:
             unit="kg",
             qty_on_hand=Decimal("10.000"),
             reorder_level=Decimal("1.000"),
-        )
-        link_recipe_component(
-            tenant=self.tenant,
-            menu_item=self.biryani,
-            stock_item=self.chicken,
-            qty_per_sale=Decimal("0.250"),
         )
 
     def client_for(self, user) -> APIClient:

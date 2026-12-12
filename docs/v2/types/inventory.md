@@ -44,7 +44,14 @@ StockMovement {
 }
 ```
 
-## RecipeComponent
+## RecipeComponent (REMOVED 2026-12-12)
+
+> **Removed for every shop** (production-vs-sales.md § Old recipe removed): no screen, no API
+> (`/inventory/recipe-components/`, `/inventory/recipes/<id>/` are gone), sales no longer check or
+> take stock, credit notes put nothing back. Rows are kept in the table only. Recipes now live in
+> Production (`/production/recipes/`). `StockItem.usable_pct` (1–100, default 100) is new. The
+> text below is history.
+
 
 Links a **menu item** to stock used when one unit is sold. A size uses its share of it:
 `MenuItemVariant.recipe_share` (default 1; e.g. Quarter 0.25 — reporting.md § Item profit), so the

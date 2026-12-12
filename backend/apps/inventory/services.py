@@ -2,18 +2,16 @@
 from __future__ import annotations
 
 import logging
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from uuid import UUID
 
 from django.db import transaction
 from django.utils.text import slugify
 
-from apps.catalog.models import MenuItem
 from apps.core.models import Branch, Tenant
 from apps.inventory.models import (
     PurchaseOrder,
     PurchaseOrderLine,
-    RecipeComponent,
     StockItem,
     StockMovement,
     StockReceive,
@@ -436,6 +434,7 @@ def _ensure_dest_stock_item(
         reorder_level=source.reorder_level,
         cost_per_unit=source.cost_per_unit,
         currency_code=source.currency_code,
+        usable_pct=source.usable_pct,
         is_active=True,
     )
 
@@ -537,6 +536,7 @@ def create_stock_item(
     cost_per_unit: Decimal | None = None,
     currency_code: str | None = None,
     branch: Branch | None = None,
+    usable_pct: Decimal | None = None,
 ) -> StockItem:
     from apps.core.branch_services import ensure_default_branch
 
@@ -557,6 +557,7 @@ def create_stock_item(
         reorder_level=reorder_level,
         cost_per_unit=cost_per_unit,
         currency_code=currency_code or tenant.currency_code,
+        usable_pct=Decimal("100") if usable_pct is None else Decimal(str(usable_pct)),
     )
 
 
@@ -583,6 +584,11 @@ def update_stock_item(item: StockItem, **fields) -> StockItem:
             item.cost_per_unit = Decimal(str(cost))
             if item.cost_per_unit < 0:
                 raise ValueError("cost_per_unit must be ≥ 0")
+    if "usable_pct" in fields and fields["usable_pct"] is not None:
+        pct = Decimal(str(fields["usable_pct"]))
+        if not (1 <= pct <= 100):
+            raise ValueError("Usable % must be from 1 to 100")
+        item.usable_pct = pct
     if "is_active" in fields and fields["is_active"] is not None:
         item.is_active = bool(fields["is_active"])
     item.save()
@@ -675,294 +681,6 @@ def waste_estimated_cost(*, movement: StockMovement) -> Decimal:
     return (abs(movement.qty_delta) * unit).quantize(Decimal("0.01"))
 
 
-def link_recipe_component(
-    *,
-    tenant: Tenant,
-    menu_item: MenuItem,
-    stock_item: StockItem,
-    qty_per_sale: Decimal,
-) -> RecipeComponent:
-    if menu_item.tenant_id != tenant.id or stock_item.tenant_id != tenant.id:
-        raise ValueError("Tenant mismatch")
-    obj, _ = RecipeComponent.objects.update_or_create(
-        tenant=tenant,
-        menu_item=menu_item,
-        stock_item=stock_item,
-        defaults={"qty_per_sale": qty_per_sale},
-    )
-    return obj
-
-
-def _recipe_line(stock_item: StockItem, qty: Decimal) -> dict:
-    return {"name": stock_item.name, "qty": str(qty), "unit": stock_item.unit}
-
-
-def recipe_lines(tenant: Tenant, menu_item: MenuItem) -> list[dict]:
-    """``[{name, qty, unit}]`` of one dish's recipe, stock name order (audit payloads)."""
-    rows = (
-        RecipeComponent.objects.for_tenant(tenant)
-        .filter(menu_item=menu_item)
-        .select_related("stock_item")
-        .order_by("stock_item__name", "stock_item_id")
-    )
-    return [_recipe_line(c.stock_item, c.qty_per_sale) for c in rows]
-
-
-@transaction.atomic
-def save_recipe(
-    *,
-    tenant: Tenant,
-    menu_item: MenuItem,
-    components: list[tuple[StockItem, Decimal]],
-) -> dict:
-    """
-    Replace one dish's whole recipe (inventory.md § Recipe per dish): a listed stock item is
-    added or gets its new quantity, a linked one left out is unlinked. Returns ``{added,
-    removed, updated, lines}`` for the audit row; added / removed / updated are all empty when
-    nothing changed.
-    """
-    if menu_item.tenant_id != tenant.id:
-        raise ValueError("Tenant mismatch")
-    if not components:
-        raise ValueError("Add at least one ingredient")
-    seen: set = set()
-    for stock_item, _qty in components:
-        if stock_item.tenant_id != tenant.id:
-            raise ValueError("Tenant mismatch")
-        if stock_item.pk in seen:
-            raise ValueError(f"{stock_item.name} is in the recipe twice")
-        seen.add(stock_item.pk)
-
-    # Two saves of one dish run one after the other.
-    MenuItem.objects.select_for_update().filter(pk=menu_item.pk).first()
-    current = {
-        c.stock_item_id: c
-        for c in RecipeComponent.objects.for_tenant(tenant)
-        .filter(menu_item=menu_item)
-        .select_related("stock_item")
-    }
-    added: list[dict] = []
-    updated: list[dict] = []
-    for stock_item, qty in components:
-        old = current.pop(stock_item.pk, None)
-        if old is None:
-            if not stock_item.is_active:
-                raise ValueError(f"{stock_item.name} was removed from stock")
-            RecipeComponent.objects.create(
-                tenant=tenant, menu_item=menu_item, stock_item=stock_item, qty_per_sale=qty
-            )
-            added.append(_recipe_line(stock_item, qty))
-        elif old.qty_per_sale != qty:
-            updated.append({
-                "name": stock_item.name,
-                "before": str(old.qty_per_sale),
-                "after": str(qty),
-                "unit": stock_item.unit,
-            })
-            old.qty_per_sale = qty
-            old.save(update_fields=["qty_per_sale", "updated_at"])
-    removed = [_recipe_line(c.stock_item, c.qty_per_sale) for c in current.values()]
-    if current:
-        RecipeComponent.objects.filter(pk__in=[c.pk for c in current.values()]).delete()
-    return {
-        "added": added,
-        "removed": sorted(removed, key=lambda ln: ln["name"]),
-        "updated": updated,
-        "lines": recipe_lines(tenant, menu_item),
-    }
-
-
-@transaction.atomic
-def delete_recipe(*, tenant: Tenant, menu_item: MenuItem) -> list[dict]:
-    """Unlink every ingredient of one dish; returns the removed ``[{name, qty, unit}]``."""
-    if menu_item.tenant_id != tenant.id:
-        raise ValueError("Tenant mismatch")
-    lines = recipe_lines(tenant, menu_item)
-    RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item).delete()
-    return lines
-
-
-_ONE = Decimal("1")
-_QTY_PLACES = Decimal("0.001")  # StockItem.qty_on_hand / StockMovement.qty_delta scale
-
-
-def recipe_share(variant) -> Decimal:
-    """Part of the item's recipe one unit of ``variant`` uses (``MenuItemVariant.recipe_share``,
-    inventory.md § RecipeComponent); 1 for the base item (no size)."""
-    if variant is None:
-        return _ONE
-    return Decimal(variant.recipe_share)
-
-
-def recipe_qty(qty_per_sale: Decimal, share: Decimal, quantity: Decimal) -> Decimal:
-    """Stock used by ``quantity`` sold: ``qty_per_sale × share × quantity`` at the stock
-    scale (3 dp, half up — what Postgres would store anyway)."""
-    return (qty_per_sale * share * quantity).quantize(_QTY_PLACES, rounding=ROUND_HALF_UP)
-
-
-def recipe_requirements(
-    *, tenant: Tenant, menu_item: MenuItem, quantity: Decimal, variant=None
-) -> dict[UUID, Decimal]:
-    """stock_item_id → qty needed for this menu qty (``variant``: its recipe share)."""
-    need: dict[UUID, Decimal] = {}
-    share = recipe_share(variant)
-    components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
-    for comp in components:
-        need[comp.stock_item_id] = need.get(comp.stock_item_id, Decimal("0")) + recipe_qty(
-            comp.qty_per_sale, share, quantity
-        )
-    return need
-
-
-def reserved_stock_qty(
-    *,
-    tenant: Tenant,
-    stock_item_id: UUID,
-    exclude_order_line_ids: set[UUID] | None = None,
-) -> Decimal:
-    """
-    Qty held by tickets not yet stock-deducted.
-
-    Counts non-void lines on non-cancelled orders whose invoice is missing or still
-    open. Closed invoices already reduced qty_on_hand.
-    """
-    from apps.billing.models import Invoice
-    from apps.orders.models import Order, OrderLine
-
-    exclude_order_line_ids = exclude_order_line_ids or set()
-    reserved = Decimal("0")
-
-    lines = (
-        OrderLine.objects.for_tenant(tenant)
-        .exclude(status=OrderLine.Status.VOID)
-        .exclude(pk__in=exclude_order_line_ids)
-        # merged orders keep only void lines (table-moves.md); listed for clarity
-        .exclude(order__status__in=(Order.Status.CANCELLED, Order.Status.MERGED))
-        .select_related("order", "order__invoice", "variant")
-    )
-    for line in lines:
-        inv = line.order.invoice
-        if inv is not None and inv.status == Invoice.Status.CLOSED:
-            continue
-        comps = RecipeComponent.objects.for_tenant(tenant).filter(
-            menu_item_id=line.menu_item_id, stock_item_id=stock_item_id
-        )
-        for comp in comps:
-            reserved += recipe_qty(comp.qty_per_sale, recipe_share(line.variant), line.quantity)
-
-    # Quick-bill path: open invoice lines with no linked order
-    from apps.billing.models import InvoiceLine
-    from apps.orders.models import Order as OrderModel
-
-    ordered_invoice_ids = set(
-        OrderModel.objects.for_tenant(tenant)
-        .exclude(invoice_id=None)
-        .values_list("invoice_id", flat=True)
-    )
-    ilines = (
-        InvoiceLine.objects.for_tenant(tenant)
-        .filter(invoice__status=Invoice.Status.OPEN)
-        .exclude(invoice_id__in=ordered_invoice_ids)
-        .select_related("variant")
-    )
-    for iline in ilines:
-        comps = RecipeComponent.objects.for_tenant(tenant).filter(
-            menu_item_id=iline.menu_item_id, stock_item_id=stock_item_id
-        )
-        for comp in comps:
-            reserved += recipe_qty(comp.qty_per_sale, recipe_share(iline.variant), iline.quantity)
-
-    return reserved
-
-
-def available_stock_qty(*, tenant: Tenant, stock_item: StockItem) -> Decimal:
-    reserved = reserved_stock_qty(tenant=tenant, stock_item_id=stock_item.id)
-    return stock_item.qty_on_hand - reserved
-
-
-def assert_menu_qty_available(
-    *,
-    tenant: Tenant,
-    menu_item: MenuItem,
-    quantity: Decimal,
-    exclude_order_line_ids: set[UUID] | None = None,
-    variant=None,
-) -> None:
-    """
-    Block oversell: on_hand minus reserved must cover recipe needs (``variant``: the size's
-    recipe share). Items with no recipe, or any item while the Stock module is off, are not
-    stock-gated.
-    """
-    if menu_item.tenant_id != tenant.id:
-        raise ValueError("Menu item belongs to another tenant")
-    if not stock_tracking_on(tenant):
-        return
-    needs = recipe_requirements(
-        tenant=tenant, menu_item=menu_item, quantity=quantity, variant=variant
-    )
-    if not needs:
-        return
-
-    for stock_item_id, need in needs.items():
-        item = StockItem.objects.for_tenant(tenant).get(pk=stock_item_id)
-        reserved = reserved_stock_qty(
-            tenant=tenant,
-            stock_item_id=stock_item_id,
-            exclude_order_line_ids=exclude_order_line_ids,
-        )
-        available = item.qty_on_hand - reserved
-        if need > available:
-            raise ValueError(
-                f"Insufficient stock for {item.name} "
-                f"(need {need} {item.unit}, available {available} {item.unit})"
-            )
-
-
-def _check_variant(menu_item: MenuItem, variant) -> None:
-    if variant is not None and variant.item_id != menu_item.id:
-        raise ValueError("Variant does not belong to menu item")
-
-
-def _sale_label(menu_item: MenuItem, variant, quantity: Decimal) -> str:
-    size = f"/{variant.name}" if variant is not None else ""
-    return f"{menu_item.slug}{size}×{quantity}"
-
-
-@transaction.atomic
-def deduct_for_menu_sale(
-    *,
-    tenant: Tenant,
-    menu_item: MenuItem,
-    quantity: Decimal = Decimal("1"),
-    request_id: str = "",
-    variant=None,
-) -> list[StockMovement]:
-    """Called by Billing on invoice close. Deducts ``qty_per_sale × recipe_share × quantity``
-    per component from qty_on_hand (share 1 without a size; no-op while Stock is off)."""
-    if menu_item.tenant_id != tenant.id:
-        raise ValueError("Menu item belongs to another tenant")
-    _check_variant(menu_item, variant)
-    if not stock_tracking_on(tenant):
-        return []
-    share = recipe_share(variant)
-    movements: list[StockMovement] = []
-    components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
-    for comp in components.select_related("stock_item"):
-        delta = -recipe_qty(comp.qty_per_sale, share, quantity)
-        movements.append(
-            apply_stock_movement(
-                tenant=tenant,
-                stock_item=comp.stock_item,
-                kind=StockMovement.Kind.SALE_DEDUCT,
-                qty_delta=delta,
-                reason=f"sale:{_sale_label(menu_item, variant, quantity)}"[:255],
-                request_id=request_id,
-                allow_negative=True,  # Q4: money is taken; never block the close on stock
-            )
-        )
-    return movements
-
-
 def notify_low_stock_stub(
     *,
     tenant: Tenant,
@@ -1008,37 +726,3 @@ def notify_low_stock_stub(
         "subject": subject,
         "body_preview": preview,
     }
-
-
-@transaction.atomic
-def restock_for_menu_return(
-    *,
-    tenant: Tenant,
-    menu_item: MenuItem,
-    quantity: Decimal,
-    reason: str = "",
-    request_id: str = "",
-    variant=None,
-) -> list[StockMovement]:
-    """Reverse ``deduct_for_menu_sale`` for returned items (credit note with restock), with
-    the same size share. No-op while Stock is off, matching the sale side."""
-    if menu_item.tenant_id != tenant.id:
-        raise ValueError("Menu item belongs to another tenant")
-    _check_variant(menu_item, variant)
-    if not stock_tracking_on(tenant):
-        return []
-    share = recipe_share(variant)
-    movements: list[StockMovement] = []
-    components = RecipeComponent.objects.for_tenant(tenant).filter(menu_item=menu_item)
-    for comp in components.select_related("stock_item"):
-        movements.append(
-            apply_stock_movement(
-                tenant=tenant,
-                stock_item=comp.stock_item,
-                kind=StockMovement.Kind.ADJUST,
-                qty_delta=recipe_qty(comp.qty_per_sale, share, quantity),
-                reason=(reason or f"return:{_sale_label(menu_item, variant, quantity)}")[:255],
-                request_id=request_id,
-            )
-        )
-    return movements

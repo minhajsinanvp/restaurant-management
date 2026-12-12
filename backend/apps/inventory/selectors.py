@@ -12,7 +12,6 @@ from apps.core.models import Branch, Tenant
 from apps.inventory.models import (
     PurchaseOrder,
     PurchaseOrderLine,
-    RecipeComponent,
     StockItem,
     StockMovement,
     StockReceive,
@@ -90,32 +89,6 @@ def list_movements(
         return qs
     limit = max(1, min(int(limit or 100), 200))
     return qs[:limit]
-
-
-def list_recipe_components(tenant: Tenant, *, menu_item_id: UUID | str | None = None):
-    qs = RecipeComponent.objects.for_tenant(tenant).select_related(
-        "menu_item", "stock_item"
-    )
-    if menu_item_id:
-        qs = qs.filter(menu_item_id=menu_item_id)
-    return qs
-
-
-def recipe_cost_components(tenant: Tenant, menu_item_ids) -> dict:
-    """``{menu_item_id: [(qty_per_sale, stock name, cost_per_unit | None)]}`` for the given
-    items (stock name order) — one query; item profit costing (reporting.md § Item profit)."""
-    out: dict = {}
-    rows = (
-        RecipeComponent.objects.for_tenant(tenant)
-        .filter(menu_item_id__in=list(menu_item_ids))
-        .order_by("stock_item__name", "stock_item_id")
-        .values_list(
-            "menu_item_id", "qty_per_sale", "stock_item__name", "stock_item__cost_per_unit"
-        )
-    )
-    for menu_item_id, qty, name, cost in rows:
-        out.setdefault(menu_item_id, []).append((qty, name, cost))
-    return out
 
 
 def _day_bounds(tenant: Tenant, day: date):

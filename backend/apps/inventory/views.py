@@ -5,13 +5,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from apps.audit.services import audit_request
-from apps.catalog.models import MenuItem
 from apps.core.exceptions import envelope, error_envelope
 from apps.core.models import User
 from apps.inventory import selectors
 from apps.inventory.models import (
     PurchaseOrder,
-    RecipeComponent,
     StockItem,
     StockMovement,
     StockReceive,
@@ -21,9 +19,6 @@ from apps.inventory.models import (
 from apps.inventory.serializers import (
     PurchaseOrderCreateSerializer,
     PurchaseOrderSerializer,
-    RecipeComponentCreateSerializer,
-    RecipeComponentSerializer,
-    RecipeSaveSerializer,
     StockAdjustSerializer,
     StockItemCreateSerializer,
     StockItemSerializer,
@@ -48,13 +43,9 @@ from apps.inventory.services import (
     create_stock_transfer,
     create_supplier,
     deactivate_stock_item,
-    delete_recipe,
-    link_recipe_component,
     log_waste,
     mark_purchase_order_ordered,
     notify_low_stock_stub,
-    recipe_lines,
-    save_recipe,
     update_stock_item,
     update_supplier,
 )
@@ -147,6 +138,7 @@ def stock_items(request):
         cost_per_unit=data.get("cost_per_unit"),
         currency_code=data.get("currency_code"),
         branch=getattr(request, "branch", None),
+        usable_pct=data.get("usable_pct"),
     )
     return Response(
         envelope(data=StockItemSerializer(item).data, request_id=rid),
@@ -684,146 +676,6 @@ def stock_transfer_detail(request, transfer_id):
     return Response(
         envelope(data=StockTransferSerializer(transfer).data, request_id=rid)
     )
-
-
-@api_view(["GET", "POST"])
-@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
-def recipe_components(request):
-    tenant, err = _require_tenant(request)
-    if err:
-        return err
-    rid = getattr(request, "request_id", None)
-
-    if request.method == "GET":
-        menu_item = request.query_params.get("menu_item")
-        # Removed items keep their links for a restore, but are not listed (inventory.md).
-        qs = selectors.list_recipe_components(
-            tenant, menu_item_id=menu_item or None
-        ).filter(menu_item__is_active=True)
-        return Response(
-            envelope(data=RecipeComponentSerializer(qs, many=True).data, request_id=rid)
-        )
-
-    if not request.user or not request.user.is_authenticated:
-        return Response(
-            error_envelope(
-                code="auth_required",
-                message="Authentication required",
-                request_id=rid,
-            ),
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
-
-    ser = RecipeComponentCreateSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
-    data = ser.validated_data
-    try:
-        menu_item = MenuItem.objects.for_tenant(tenant).get(pk=data["menu_item_id"])
-        stock_item = StockItem.objects.for_tenant(tenant).get(pk=data["stock_item_id"])
-    except (MenuItem.DoesNotExist, StockItem.DoesNotExist):
-        return Response(
-            error_envelope(code="not_found", message="Menu or stock item not found", request_id=rid),
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
-    before = RecipeComponent.objects.for_tenant(tenant).filter(
-        menu_item=menu_item, stock_item=stock_item
-    ).first()
-    comp = link_recipe_component(
-        tenant=tenant,
-        menu_item=menu_item,
-        stock_item=stock_item,
-        qty_per_sale=data["qty_per_sale"],
-    )
-    change = {"added": [], "removed": [], "updated": []}
-    if before is None:
-        change["added"].append(
-            {"name": stock_item.name, "qty": str(comp.qty_per_sale), "unit": stock_item.unit}
-        )
-    elif before.qty_per_sale != comp.qty_per_sale:
-        change["updated"].append({
-            "name": stock_item.name,
-            "before": str(before.qty_per_sale),
-            "after": str(comp.qty_per_sale),
-            "unit": stock_item.unit,
-        })
-    _audit_recipe_save(request, menu_item, {**change, "lines": recipe_lines(tenant, menu_item)})
-    comp = selectors.list_recipe_components(tenant).get(pk=comp.pk)
-    return Response(
-        envelope(data=RecipeComponentSerializer(comp).data, request_id=rid),
-        status=status.HTTP_201_CREATED,
-    )
-
-
-def _audit_recipe_save(request, menu_item: MenuItem, change: dict) -> None:
-    """``inventory.recipe.save`` (audit.md); no row when nothing changed."""
-    if not (change["added"] or change["removed"] or change["updated"]):
-        return
-    audit_request(
-        request, action="inventory.recipe.save", object_type="MenuItem", object_id=menu_item.id,
-        payload={"name": menu_item.name, **change},
-    )
-
-
-@api_view(["PUT", "DELETE"])
-@permission_classes([tenant_permission(read=Cap.INVENTORY_READ, write=Cap.INVENTORY_WRITE)])
-def recipe_detail(request, menu_item_id):
-    """One dish's whole recipe — inventory.md § Recipe per dish."""
-    tenant, err = _require_tenant(request)
-    if err:
-        return err
-    rid = getattr(request, "request_id", None)
-    items = MenuItem.objects.for_tenant(tenant)
-    if request.method == "PUT":
-        items = items.filter(is_active=True)
-    menu_item = items.filter(pk=menu_item_id).first()
-    if menu_item is None:
-        return Response(
-            error_envelope(code="not_found", message="Menu item not found", request_id=rid),
-            status=status.HTTP_404_NOT_FOUND,
-        )
-
-    if request.method == "DELETE":
-        lines = delete_recipe(tenant=tenant, menu_item=menu_item)
-        if not lines:
-            return Response(
-                error_envelope(
-                    code="not_found", message="This dish has no recipe", request_id=rid
-                ),
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        audit_request(
-            request, action="inventory.recipe.delete", object_type="MenuItem",
-            object_id=menu_item.id, payload={"name": menu_item.name, "lines": lines},
-        )
-        return Response(envelope(data={"deleted": len(lines)}, request_id=rid))
-
-    ser = RecipeSaveSerializer(data=request.data)
-    ser.is_valid(raise_exception=True)
-    rows = ser.validated_data["components"]
-    wanted = {row["stock_item_id"] for row in rows}
-    stock = {s.pk: s for s in StockItem.objects.for_tenant(tenant).filter(pk__in=wanted)}
-    if len(stock) != len(wanted):
-        return Response(
-            error_envelope(code="not_found", message="Stock item not found", request_id=rid),
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    try:
-        change = save_recipe(
-            tenant=tenant,
-            menu_item=menu_item,
-            components=[(stock[row["stock_item_id"]], row["qty_per_sale"]) for row in rows],
-        )
-    except ValueError as exc:
-        return Response(
-            error_envelope(code="validation_error", message=str(exc), request_id=rid),
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-    _audit_recipe_save(request, menu_item, change)
-    qs = selectors.list_recipe_components(tenant, menu_item_id=menu_item.id).order_by(
-        "stock_item__name", "stock_item_id"
-    )
-    return Response(envelope(data=RecipeComponentSerializer(qs, many=True).data, request_id=rid))
 
 
 @api_view(["GET", "POST"])

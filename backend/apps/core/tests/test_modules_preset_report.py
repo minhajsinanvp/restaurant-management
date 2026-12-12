@@ -176,7 +176,8 @@ class BehaviourFlagTests(TestCase):
 
     def test_stock_flag_counts_recipe_items(self):
         from apps.catalog.models import Category, MenuItem
-        from apps.inventory.models import RecipeComponent, StockItem
+        from apps.inventory.models import StockItem
+        from apps.production.models import ProductionRecipeLine
 
         tenant = make_shop("f-stock", RESTAURANT | {"staff.shifts"})
         self.assertIn("no recipes yet", self.flags(tenant)["inventory.stock"]["message"])
@@ -186,8 +187,10 @@ class BehaviourFlagTests(TestCase):
         )
         milk = StockItem.objects.create(tenant=tenant, name="Milk", sku="milk")
         sugar = StockItem.objects.create(tenant=tenant, name="Sugar", sku="sugar")
-        RecipeComponent.objects.create(tenant=tenant, menu_item=item, stock_item=milk, qty_per_sale=1)
-        RecipeComponent.objects.create(tenant=tenant, menu_item=item, stock_item=sugar, qty_per_sale=1)
+        for stock in (milk, sugar):
+            ProductionRecipeLine.objects.create(
+                tenant=tenant, menu_item=item, stock_item=stock, qty_min=1, qty_normal=1, qty_max=1
+            )
         flag = self.flags(tenant)["inventory.stock"]
         self.assertEqual(flag["count"], 1)  # one menu item, two components
         self.assertIn("1 menu item has a recipe", flag["message"])
@@ -371,7 +374,7 @@ class ReportCommandTests(TestCase):
     def test_text_output_is_plain_labels(self):
         out = report()
         self.assertIn("c-a  |  c-a cafe", out)
-        self.assertIn("Proposed        Restaurant (11 of 22)", out)
+        self.assertIn("Proposed        Restaurant (11 of 23)", out)
         self.assertIn("Gains           Kitchen screen, Printers, Day close", out)
         self.assertIn("Recommended     keep as is (Counter shop)", out)
         self.assertIn("SUMMARY  2 shops", out)
@@ -464,8 +467,8 @@ class ApplyCommandTests(TestCase):
 
     def test_dry_run_is_default_and_writes_nothing(self):
         out = apply("--set", "a-shop=restaurant")
-        self.assertIn("Before   Basic + 1 extra (8 of 22)", out)
-        self.assertIn("After    Restaurant (11 of 22)", out)
+        self.assertIn("Before   Basic + 1 extra (8 of 23)", out)
+        self.assertIn("After    Restaurant (11 of 23)", out)
         self.assertIn("Turns on Kitchen screen, Printers, Day close", out)
         self.assertIn("Dry run: nothing saved. 1 of 1 shop would change.", out)
         self.assertEqual(self.keys(self.shop), BASIC | {"tables.floor"})

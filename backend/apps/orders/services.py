@@ -18,7 +18,6 @@ from apps.billing.line_discounts import (
 from apps.billing.services import add_invoice_line, create_invoice
 from apps.catalog.models import MenuItem, MenuItemVariant
 from apps.core.models import Branch, Tenant, User
-from apps.inventory.services import assert_menu_qty_available
 from apps.orders.models import KITCHEN_NOTE_MAX, Order, OrderLine
 from apps.tables.models import Table
 from apps.tables.services import occupy_table, release_order_tables_if_idle
@@ -258,10 +257,6 @@ def add_order_line(
         tenant=tenant, menu_item=menu_item, option_ids=modifier_option_ids
     )
 
-    assert_menu_qty_available(
-        tenant=tenant, menu_item=menu_item, quantity=quantity, variant=variant
-    )
-
     if variant:
         unit_price = variant.price
         name = f"{menu_item.name} ({variant.name})"
@@ -324,14 +319,6 @@ def send_to_kitchen(
     pending = list(pending_qs.select_related("menu_item", "variant"))
     if not pending:
         raise ValueError("No pending lines to send")
-    for line in pending:
-        assert_menu_qty_available(
-            tenant=tenant,
-            menu_item=line.menu_item,
-            quantity=line.quantity,
-            exclude_order_line_ids={line.id},
-            variant=line.variant,
-        )
     # ``order.kot`` add-on: lines of this order went to the kitchen before this send.
     add_on = audit and (
         order.lines.exclude(pk__in=[line.id for line in pending])
@@ -711,13 +698,6 @@ def set_line_quantity(
         if approved_by is None:
             raise ValueError("Manager approval required to reduce a fired line")
 
-    assert_menu_qty_available(
-        tenant=tenant,
-        menu_item=line.menu_item,
-        quantity=qty,
-        exclude_order_line_ids={line.id},
-        variant=line.variant,
-    )
     before_qty = line.quantity
     line.quantity = qty
     # Item adjustment follows qty (line-discounts.md): percent / nc scale with the line,

@@ -70,6 +70,10 @@ class Cap:
     # Payroll (payroll.md): pay setup, salary sheet, bonus / cut, pay, lock — owner only.
     PAYROLL_MANAGE = "payroll.manage"
 
+    # Production vs Sales (production-vs-sales.md): shop owner / shop admin only; the kitchen
+    # has no login and enters nothing.
+    PRODUCTION_MANAGE = "production.manage"
+
 
 ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.MEMBER: ALL_ROLES,
@@ -105,6 +109,7 @@ ROLE_MATRIX: dict[str, frozenset[str]] = {
     Cap.EXPENSES_MANAGE: MANAGERS,
     Cap.EXPENSES_SALARY: frozenset({R.OWNER}),
     Cap.PAYROLL_MANAGE: frozenset({R.OWNER}),
+    Cap.PRODUCTION_MANAGE: MANAGERS,
 }
 
 

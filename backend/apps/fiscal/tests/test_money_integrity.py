@@ -93,7 +93,7 @@ class ImmutabilityTests(FiscalFixture, TestCase):
         res = self.c.post(f"/api/v1/billing/invoices/{inv.id}/close/", {}, format="json")
         self.assertEqual(res.status_code, 200)  # replay of close is a no-op
         self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))  # deducted once
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("10.000"))  # sales never move stock
 
         void = self.open_bill()
         self.c.post(f"/api/v1/billing/invoices/{void.id}/discard/", {}, format="json")

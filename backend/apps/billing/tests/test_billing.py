@@ -17,7 +17,8 @@ from apps.billing.services import (
 from apps.catalog.models import MenuItem
 from apps.core.services import provision_trial_tenant
 from apps.inventory.models import StockItem, StockMovement
-from apps.inventory.services import create_stock_item, link_recipe_component
+from apps.inventory.services import create_stock_item
+from apps.production.models import ProductionRecipeLine
 
 User = get_user_model()
 
@@ -43,15 +44,18 @@ class BillingTests(TestCase):
             qty_on_hand=Decimal("10.000"),
             reorder_level=Decimal("1.000"),
         )
-        link_recipe_component(
+        # A Production recipe no longer moves stock on a sale (production-vs-sales.md).
+        ProductionRecipeLine.objects.create(
             tenant=self.tenant,
             menu_item=self.biryani,
             stock_item=self.chicken,
-            qty_per_sale=Decimal("0.250"),
+            qty_min=Decimal("0.250"),
+            qty_normal=Decimal("0.250"),
+            qty_max=Decimal("0.250"),
         )
         self.client = APIClient()
 
-    def test_create_line_pay_close_deducts_stock(self):
+    def test_create_line_pay_close_leaves_stock(self):
         inv = create_invoice(tenant=self.tenant)
         add_invoice_line(
             tenant=self.tenant,
@@ -77,12 +81,8 @@ class BillingTests(TestCase):
         inv.refresh_from_db()
         self.assertEqual(inv.status, Invoice.Status.CLOSED)
         self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
-        self.assertTrue(
-            StockMovement.objects.for_tenant(self.tenant)
-            .filter(kind=StockMovement.Kind.SALE_DEDUCT)
-            .exists()
-        )
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("10.000"))
+        self.assertFalse(StockMovement.objects.for_tenant(self.tenant).exists())
 
     def test_client_uuid_idempotent(self):
         import uuid

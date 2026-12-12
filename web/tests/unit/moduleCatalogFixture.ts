@@ -18,6 +18,7 @@ export const ROWS: [string, string, string, string[], boolean, string?][] = [
   ["stock", "inventory.purchasing", "Purchasing", ["inventory.stock"], false],
   ["stock", "inventory.waste", "Waste", ["inventory.stock"], false],
   ["stock", "inventory.transfers", "Transfers", ["inventory.stock", "tenant.branches"], false],
+  ["stock", "inventory.production", "Production vs Sales", ["inventory.stock"], false],
   ["team", "staff.shifts", "Shifts", ["core.staff"], false],
   ["team", "hr.biometric", "Attendance machine", ["core.staff"], false],
   ["team", "hr.payroll", "Payroll", ["core.staff"], false],

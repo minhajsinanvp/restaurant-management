@@ -8,12 +8,8 @@ from rest_framework.test import APIClient
 from apps.catalog.models import MenuItem
 from apps.core.services import provision_trial_tenant
 from apps.inventory.models import StockItem, StockMovement
-from apps.inventory.services import (
-    apply_stock_movement,
-    create_stock_item,
-    deduct_for_menu_sale,
-    link_recipe_component,
-)
+from apps.inventory.services import apply_stock_movement, create_stock_item
+from apps.production.models import ProductionRecipeLine
 
 
 class InventoryTests(TestCase):
@@ -128,96 +124,57 @@ class InventoryTests(TestCase):
         )
         self.assertEqual(anon.status_code, 401)
 
-    def test_deduct_for_menu_sale(self):
-        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
-        link_recipe_component(
-            tenant=self.tenant,
-            menu_item=biryani,
-            stock_item=self.chicken,
-            qty_per_sale=Decimal("0.250"),
-        )
-        deduct_for_menu_sale(
-            tenant=self.tenant, menu_item=biryani, quantity=Decimal("2")
-        )
-        self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, Decimal("9.500"))
+    def test_sales_never_block_or_move_stock(self):
+        """production-vs-sales.md § Old recipe removed: with Stock on and a recipe set, a second
+        plate past the stock is still sold and nothing leaves stock on the sale."""
+        from apps.orders.services import add_order_line, create_order
 
-    def test_sale_deduct_can_go_below_zero_but_waste_cannot(self):
-        """Q4: a paid bill always closes; the wrong count shows as minus stock."""
         biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
-        link_recipe_component(
-            tenant=self.tenant, menu_item=biryani, stock_item=self.chicken,
-            qty_per_sale=Decimal("0.250"),
-        )
         self.chicken.qty_on_hand = Decimal("0.250")
         self.chicken.save(update_fields=["qty_on_hand"])
-        deduct_for_menu_sale(tenant=self.tenant, menu_item=biryani, quantity=Decimal("3"))
+        ProductionRecipeLine.objects.update_or_create(
+            tenant=self.tenant, menu_item=biryani, variant=None, stock_item=self.chicken,
+            defaults={"qty_min": Decimal("0.250"), "qty_normal": Decimal("0.250"),
+                      "qty_max": Decimal("0.250")},
+        )
+        for label in ("T1", "T2"):
+            order = create_order(tenant=self.tenant, table_label=label)
+            add_order_line(
+                tenant=self.tenant, order=order, menu_item=biryani, quantity=Decimal("1")
+            )
         self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, Decimal("-0.500"))
+        self.assertEqual(self.chicken.qty_on_hand, Decimal("0.250"))
+        self.assertFalse(StockMovement.objects.for_tenant(self.tenant).exists())
+
+    def test_waste_cannot_go_below_zero(self):
+        self.chicken.qty_on_hand = Decimal("0.500")
+        self.chicken.save(update_fields=["qty_on_hand"])
         with self.assertRaises(ValueError):
             apply_stock_movement(
                 tenant=self.tenant, stock_item=self.chicken,
                 kind=StockMovement.Kind.WASTE, qty_delta=Decimal("-1"),
             )
 
-    def test_blocks_oversell_second_customer(self):
-        from apps.orders.services import add_order_line, create_order
-
-        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
-        # Only enough chicken for ONE plate
-        self.chicken.qty_on_hand = Decimal("0.250")
-        self.chicken.save(update_fields=["qty_on_hand"])
-        link_recipe_component(
-            tenant=self.tenant,
-            menu_item=biryani,
-            stock_item=self.chicken,
-            qty_per_sale=Decimal("0.250"),
+    def test_usable_pct_on_create_and_edit(self):
+        res = self.client.post(
+            "/api/v1/inventory/items/",
+            {"name": "Onion", "unit": "kg", "cost_per_unit": "40", "usable_pct": "85"},
+            format="json",
+            **self.read,
         )
-        o1 = create_order(tenant=self.tenant, table_label="T1")
-        add_order_line(
-            tenant=self.tenant, order=o1, menu_item=biryani, quantity=Decimal("1")
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(res.data["data"]["usable_pct"], "85.00")
+        item_id = res.data["data"]["id"]
+        bad = self.client.patch(
+            f"/api/v1/inventory/items/{item_id}/", {"usable_pct": "0"}, format="json", **self.read,
         )
-        o2 = create_order(tenant=self.tenant, table_label="T2")
-        with self.assertRaises(ValueError) as ctx:
-            add_order_line(
-                tenant=self.tenant, order=o2, menu_item=biryani, quantity=Decimal("1")
-            )
-        self.assertIn("Insufficient stock", str(ctx.exception))
-
-    def test_stock_module_off_ignores_recipes(self):
-        """plan-modules.md: with Stock off, recipes never block a sale or move stock."""
-        from apps.core.services import set_tenant_features
-        from apps.inventory.services import restock_for_menu_return
-        from apps.orders.services import add_order_line, create_order
-
-        biryani = MenuItem.objects.for_tenant(self.tenant).get(slug="chicken-biryani")
-        self.chicken.qty_on_hand = Decimal("0.250")
-        self.chicken.save(update_fields=["qty_on_hand"])
-        link_recipe_component(
-            tenant=self.tenant,
-            menu_item=biryani,
-            stock_item=self.chicken,
-            qty_per_sale=Decimal("0.250"),
+        self.assertEqual(bad.status_code, 400, bad.content)
+        ok = self.client.patch(
+            f"/api/v1/inventory/items/{item_id}/", {"usable_pct": "90"}, format="json", **self.read,
         )
-        set_tenant_features(self.tenant, {"billing.pos", "orders.kds"})
-
-        for label in ("T1", "T2"):  # second plate would oversell with Stock on
-            order = create_order(tenant=self.tenant, table_label=label)
-            add_order_line(
-                tenant=self.tenant, order=order, menu_item=biryani, quantity=Decimal("1")
-            )
-        self.assertEqual(
-            deduct_for_menu_sale(tenant=self.tenant, menu_item=biryani, quantity=Decimal("2")),
-            [],
-        )
-        self.assertEqual(
-            restock_for_menu_return(
-                tenant=self.tenant, menu_item=biryani, quantity=Decimal("1")
-            ),
-            [],
-        )
-        self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, Decimal("0.250"))
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertEqual(StockItem.objects.get(pk=item_id).usable_pct, Decimal("90"))
+        self.assertEqual(self.chicken.usable_pct, Decimal("100"))  # default
 
     def test_movements_api(self):
         apply_stock_movement(

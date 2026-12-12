@@ -410,17 +410,8 @@ def create_credit_note(
             line_total=values["line_total"],
             modifiers=list(line.modifiers or []),  # display only (modifiers.md)
         )
-        if restock and qty > 0:
-            from apps.inventory.services import restock_for_menu_return
-
-            restock_for_menu_return(
-                tenant=tenant,
-                menu_item=line.menu_item,
-                variant=line.variant,  # same size share as the sale deduction
-                quantity=qty,
-                reason=f"return:{note.number}:{line.menu_item.slug}×{qty.normalize()}",
-                request_id=request_id,
-            )
+        # ``restock`` kept for callers: sales no longer take stock out, so a return puts
+        # nothing back (production-vs-sales.md § Old recipe removed).
     note.replayed = False
     return note
 

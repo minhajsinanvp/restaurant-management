@@ -7,7 +7,6 @@ from rest_framework import serializers
 from apps.inventory.models import (
     PurchaseOrder,
     PurchaseOrderLine,
-    RecipeComponent,
     StockItem,
     StockMovement,
     StockReceive,
@@ -78,6 +77,7 @@ class StockItemSerializer(serializers.ModelSerializer):
             "qty_on_hand",
             "reorder_level",
             "cost_per_unit",
+            "usable_pct",
             "currency_code",
             "is_active",
             "is_low_stock",
@@ -101,6 +101,9 @@ class StockItemCreateSerializer(serializers.Serializer):
         max_digits=12, decimal_places=2, required=False, allow_null=True
     )
     currency_code = serializers.CharField(required=False, max_length=3)
+    usable_pct = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, min_value=1, max_value=100
+    )
 
 
 class StockItemUpdateSerializer(serializers.Serializer):
@@ -113,6 +116,9 @@ class StockItemUpdateSerializer(serializers.Serializer):
         max_digits=12, decimal_places=2, required=False, allow_null=True
     )
     is_active = serializers.BooleanField(required=False)
+    usable_pct = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, min_value=1, max_value=100
+    )
 
 
 class StockAdjustSerializer(serializers.Serializer):
@@ -191,68 +197,6 @@ class WasteLogCreateSerializer(serializers.Serializer):
     )
     category = serializers.ChoiceField(choices=StockMovement.WasteCategory.choices)
     notes = serializers.CharField(required=False, allow_blank=True, default="")
-
-
-class RecipeComponentSerializer(serializers.ModelSerializer):
-    menu_item_name = serializers.CharField(source="menu_item.name", read_only=True)
-    stock_item_name = serializers.CharField(source="stock_item.name", read_only=True)
-    stock_item_sku = serializers.CharField(source="stock_item.sku", read_only=True)
-    # The recipe form's cost and removed-stock note (inventory.md § Recipe per dish).
-    stock_item_unit = serializers.CharField(source="stock_item.unit", read_only=True)
-    stock_item_cost_per_unit = serializers.DecimalField(
-        source="stock_item.cost_per_unit", max_digits=12, decimal_places=2, read_only=True
-    )
-    stock_item_is_active = serializers.BooleanField(source="stock_item.is_active", read_only=True)
-
-    class Meta:
-        model = RecipeComponent
-        fields = (
-            "id",
-            "menu_item",
-            "menu_item_name",
-            "stock_item",
-            "stock_item_name",
-            "stock_item_sku",
-            "stock_item_unit",
-            "stock_item_cost_per_unit",
-            "stock_item_is_active",
-            "qty_per_sale",
-        )
-        read_only_fields = ("id",)
-
-
-RECIPE_QTY_MIN = Decimal("0.001")
-RECIPE_QTY_MAX = Decimal("99999")
-RECIPE_MAX_ROWS = 50
-
-
-def _recipe_qty_field():
-    return serializers.DecimalField(
-        max_digits=14, decimal_places=3, min_value=RECIPE_QTY_MIN, max_value=RECIPE_QTY_MAX
-    )
-
-
-class RecipeComponentCreateSerializer(serializers.Serializer):
-    menu_item_id = serializers.UUIDField()
-    stock_item_id = serializers.UUIDField()
-    qty_per_sale = _recipe_qty_field()
-
-
-class RecipeRowSerializer(serializers.Serializer):
-    stock_item_id = serializers.UUIDField()
-    qty_per_sale = _recipe_qty_field()
-
-
-class RecipeSaveSerializer(serializers.Serializer):
-    """PUT /inventory/recipes/<menu_item_id>/ — inventory.md § Recipe per dish."""
-
-    components = RecipeRowSerializer(many=True, allow_empty=False, max_length=RECIPE_MAX_ROWS)
-
-    def validate_components(self, rows):
-        ids = [row["stock_item_id"] for row in rows]
-        if len(ids) != len(set(ids)):
-            raise serializers.ValidationError("Each ingredient can be in the recipe only once.")
-        return rows
 
 
 class StockReceiveLineSerializer(serializers.ModelSerializer):

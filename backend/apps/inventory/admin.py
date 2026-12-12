@@ -3,7 +3,6 @@ from django.contrib import admin
 from apps.inventory.models import (
     PurchaseOrder,
     PurchaseOrderLine,
-    RecipeComponent,
     StockItem,
     StockMovement,
     StockReceive,
@@ -41,12 +40,6 @@ class StockItemAdmin(admin.ModelAdmin):
 class StockMovementAdmin(admin.ModelAdmin):
     list_display = ("created_at", "stock_item", "kind", "qty_delta", "qty_after", "tenant")
     list_filter = ("kind",)
-
-
-@admin.register(RecipeComponent)
-class RecipeComponentAdmin(admin.ModelAdmin):
-    list_display = ("menu_item", "stock_item", "qty_per_sale", "tenant")
-    search_fields = ("menu_item__name", "stock_item__sku")
 
 
 @admin.register(Supplier)

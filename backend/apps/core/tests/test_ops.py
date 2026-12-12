@@ -580,6 +580,7 @@ class PlanModulesUnitTests(TestCase):
                 "inventory.purchasing",
                 "inventory.waste",
                 "inventory.transfers",
+                "inventory.production",
                 "tenant.branches",
                 "hr.biometric",
                 "hr.payroll",
@@ -599,7 +600,7 @@ class PlanModulesUnitTests(TestCase):
     def test_everything_is_all_and_basic_is_core(self):
         self.assertEqual(set(PRESETS["everything"]), set(ALL_MODULE_KEYS))
         self.assertEqual(set(PRESETS["basic"]), set(CORE_KEYS))
-        self.assertEqual(len(ALL_MODULE_KEYS), 22)
+        self.assertEqual(len(ALL_MODULE_KEYS), 23)
 
     def test_reservations_pull_in_tables_and_billing(self):
         self.assertEqual(

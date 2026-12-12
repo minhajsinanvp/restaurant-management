@@ -100,10 +100,10 @@ def proposed_preset(current: Iterable[str], prefer: Iterable[str] = ()) -> dict:
 
 
 def _recipe_items(t: Tenant) -> int:
-    from apps.inventory.models import RecipeComponent
+    from apps.production.models import ProductionRecipeLine
 
     return (
-        RecipeComponent.objects.for_tenant(t)
+        ProductionRecipeLine.objects.for_tenant(t)
         .filter(menu_item__is_active=True)
         .values("menu_item_id")
         .distinct()
@@ -115,10 +115,11 @@ def _flag_stock(t: Tenant) -> tuple[int, str]:
     n = _recipe_items(t)
     if n:
         return n, (
-            f"bills start reducing stock; {n} menu "
-            f"{_plural(n, 'item has a recipe', 'items have recipes')}. Count stock first."
+            f"stock levels and profit per item show; {n} menu "
+            f"{_plural(n, 'item has a recipe', 'items have recipes')}. Bills do not move stock. "
+            "Count stock first."
         )
-    return 0, "bills start reducing stock once recipes are added (no recipes yet)."
+    return 0, "stock levels show; bills do not move stock (no recipes yet)."
 
 
 def _flag_biometric(t: Tenant) -> tuple[int, str]:

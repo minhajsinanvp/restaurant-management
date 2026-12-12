@@ -98,7 +98,8 @@ class CreditNoteServiceTests(FiscalFixture, TestCase):
         with self.assertRaises(InvoiceNotClosed):
             self._note(mode="full", invoice=open_inv)
 
-    def test_restock_returns_ingredients(self):
+    def test_restock_puts_nothing_back(self):
+        """Sales no longer take stock out (production-vs-sales.md), so a return adds none."""
         self.chicken.refresh_from_db()
         before = self.chicken.qty_on_hand
         self._note(
@@ -106,7 +107,7 @@ class CreditNoteServiceTests(FiscalFixture, TestCase):
             lines=[{"invoice_line_id": self.line.id, "quantity": "1"}],
         )
         self.chicken.refresh_from_db()
-        self.assertEqual(self.chicken.qty_on_hand, before + Decimal("0.250"))
+        self.assertEqual(self.chicken.qty_on_hand, before)
 
 
 class CreditNoteApiTests(FiscalFixture, TestCase):
