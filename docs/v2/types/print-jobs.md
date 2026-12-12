@@ -68,6 +68,40 @@ lookup and the token check:
   key `mm:pj:sweep:<tenant>` with `cache.add` and skips when it is taken; cache down → sweep.
   A slip can turn "not printed" up to 2 s after its timeout (timeouts are ≥ 5 s).
 
+#### Idle answer before the shop lookup (2026-12-12, call audit round 1, deploy B)
+
+The shortcut above still paid the middleware's shop + branch lookup and the token lookup
+(3 queries, once a second per print app). `PrintAgentIdlePollMiddleware`
+(`apps/printjobs/middleware.py`, just before `TenantMiddleware`) now answers it with
+**no database query**:
+
+- Only `GET /api/v1/print-jobs/` with `Authorization: PrintAgent <token>`, an `agent_id`,
+  no `status` or `status=pending`, and no `order`.
+- **Known token** `mm:pj:agauth:<slug>` = `{t: tenant_id, h: sha256(token)}`, kept 10 min and
+  written by every full agent poll that passed the normal token + shop-status checks. The slug
+  is the Host subdomain, else `X-Tenant-Slug` (same rule as `TenantMiddleware`). The raw token
+  is never stored.
+- Token hash matches (constant-time) **and** `poll_nothing_waiting` (idle stamp + this app's
+  full poll in the last 15 s) → `200 {ok, data: [], meta.request_id}`. Anything else (wrong or
+  unknown token, job waiting, cache down, any error) → the normal path, which answers as before
+  (401 / 403 / jobs).
+- **Any save of the shop** (`Tenant` post_save / post_delete: new token, suspend, plan or module
+  change) deletes `mm:pj:agauth:<slug>`, so the next poll is a full one.
+- It only ever answers "nothing": it never returns a job or shop data.
+
+Every agent endpoint (poll, ack, heartbeat, log): when the request's shop (from Host /
+`X-Tenant-Slug`) already holds the token, `PrintAgentTokenAuthentication` uses it
+(`hmac.compare_digest`) instead of looking the shop up again by token (−1 query). Other tokens
+→ the token lookup as before (401 / mismatch).
+
+#### Lighter heartbeat (2026-12-12, deploy B)
+
+Same reply, fewer queries (19 → ~8 for one printer): the printer row is read once and saved
+with only the changed fields plus `last_seen` / `updated_at` (no `update_or_create` savepoint,
+the "managed shop" check only when a new printer registers), its stations are loaded once and
+shared by the reply, `prints` and `setup` (`AgentExtras.prints_labels` = `agent_prints_labels`).
+A test compares the reply field by field with the old builder.
+
 ### Timeout / no backlog dump
 
 ```

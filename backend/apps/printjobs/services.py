@@ -1,6 +1,8 @@
 """Enqueue / route / claim / ack print jobs — see docs/v2/types/print-jobs.md."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import uuid
 from datetime import date, datetime, timedelta
@@ -1457,20 +1459,32 @@ def upsert_agent_heartbeat(
         defaults["declared_stations"] = _clean_codes(stations)
     if branch_code is not None:
         defaults["branch_code"] = slugify(branch_code)[:64]
+    # One read of the row, then an UPDATE of only what changed (+ last_seen / updated_at):
+    # call audit 2026-12-12 (print-jobs.md § Lighter heartbeat). Fields Superadmin sets
+    # between beats (ticks, buzzer, roll) are never written back from a stale copy.
+    agent = PrintAgent.objects.filter(tenant=tenant, agent_id=agent_id).first()
+    created = False
+    if agent is None:
+        try:
+            with transaction.atomic():
+                agent = PrintAgent.objects.create(
+                    tenant=tenant,
+                    agent_id=agent_id,
+                    **defaults,
+                    # A new print app in a managed shop prints nothing until superadmin ticks.
+                    prints_nothing=shop_routing_managed(tenant),
+                )
+            created = True
+        except IntegrityError:  # the same app's other request registered it first
+            agent = PrintAgent.objects.get(tenant=tenant, agent_id=agent_id)
     # § Paper low: the sensor before this heartbeat (out → ok/near_end = auto new roll).
-    before_meta = (
-        PrintAgent.objects.filter(tenant=tenant, agent_id=agent_id)
-        .values_list("meta", flat=True)
-        .first()
-    )
+    before_meta = None if created else agent.meta
     before_sensor = before_meta.get("paper_sensor") if isinstance(before_meta, dict) else None
-    agent, created = PrintAgent.objects.update_or_create(
-        tenant=tenant,
-        agent_id=agent_id,
-        defaults=defaults,
-        # A new print app in a managed shop prints nothing until superadmin ticks something.
-        create_defaults={**defaults, "prints_nothing": shop_routing_managed(tenant)},
-    )
+    if not created:
+        changed = [name for name, value in defaults.items() if getattr(agent, name) != value]
+        for name in changed:
+            setattr(agent, name, defaults[name])
+        agent.save(update_fields=sorted({*changed, "last_seen", "updated_at"}))
     if created:
         printers_module_on_for_new_agent(tenant=tenant, agent_id=agent_id)
     from apps.printjobs.printer_health import sensor_changed
@@ -1673,21 +1687,28 @@ def effective_stations(agent: PrintAgent) -> list[PrintStation]:
 PRINTS_EVERYTHING_LABEL = "Everything (not set up yet)"
 
 
-def agent_prints_labels(agent: PrintAgent) -> list[str]:
+def agent_prints_labels(
+    agent: PrintAgent,
+    *,
+    stations: list[PrintStation] | None = None,
+    drawer_branches: set | None = None,
+) -> list[str]:
     """What a printer prints, in the words Superadmin and Admin → Printer show (web
     ``agentPrintsLabels``): ``["Bills", "Cash drawer", "KOT", "KOT: Bar"]``; ``[]`` = nothing;
     ``["Everything (not set up yet)"]`` for a catch-all printer. Sent with every heartbeat so
     the print app shows it read-only (print-agent.md § Several printers)."""
     if agent.prints_nothing:
         return []
-    stations = effective_stations(agent)
+    # ``stations`` / ``drawer_branches`` already loaded by the caller (heartbeat) → no query.
+    stations = effective_stations(agent) if stations is None else stations
     if not stations:
         return [PRINTS_EVERYTHING_LABEL]
-    drawer_branches = set(
-        BranchPrintSettings.objects.filter(
-            tenant_id=agent.tenant_id, cash_drawer_enabled=True
-        ).values_list("branch_id", flat=True)
-    )
+    if drawer_branches is None:
+        drawer_branches = set(
+            BranchPrintSettings.objects.filter(
+                tenant_id=agent.tenant_id, cash_drawer_enabled=True
+            ).values_list("branch_id", flat=True)
+        )
     bills = drawer = kot = supplier = False
     sections: list[str] = []
     for station in stations:
@@ -1855,6 +1876,63 @@ def poll_nothing_waiting(*, tenant_id, agent_id: str) -> bool:
         return False
     stamp = got.get(stamp_key)
     return stamp is not None and got.get(idle_key) == stamp and agent_key in got
+
+
+AGENT_AUTH_TTL = 600  # 10 min; every full agent poll (≥ every 15 s) writes it again
+
+
+def _agent_auth_key(slug: str) -> str:
+    return f"mm:pj:agauth:{slug}"
+
+
+def agent_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def remember_agent_auth(*, tenant: Tenant, token: str) -> None:
+    """After a full agent poll passed the token + shop-status checks: remember a hash of the
+    token for the shop's slug, so its idle polls skip the shop lookup (print-jobs.md § Idle
+    answer before the shop lookup). Never the raw token."""
+    if not token:
+        return
+    try:
+        cache.set(
+            _agent_auth_key(tenant.slug),
+            {"t": str(tenant.id), "h": agent_token_hash(token)},
+            AGENT_AUTH_TTL,
+        )
+    except Exception:  # the cache must never stop a poll
+        return
+
+
+def forget_agent_auth(slug: str) -> None:
+    """The shop changed (token, status, plan…): its next poll runs the full checks."""
+    if not slug:
+        return
+    try:
+        cache.delete(_agent_auth_key(slug))
+    except Exception:
+        logger.warning("print agent auth not cleared for shop %s", slug, exc_info=True)
+
+
+def idle_poll_tenant_id(*, slug: str, token: str, agent_id: str) -> str | None:
+    """The shop id when this poll may be answered ``[]`` with no database: the token is the
+    one a full poll last accepted for ``slug`` and the shop is idle for this app. None → run
+    the normal path. Any cache trouble → None."""
+    if not (slug and token and agent_id):
+        return None
+    try:
+        known = cache.get(_agent_auth_key(slug))
+    except Exception:
+        return None
+    if not isinstance(known, dict) or not known.get("t") or not known.get("h"):
+        return None
+    if not hmac.compare_digest(str(known["h"]), agent_token_hash(token)):
+        return None
+    tenant_id = str(known["t"])
+    if not poll_nothing_waiting(tenant_id=tenant_id, agent_id=agent_id):
+        return None
+    return tenant_id
 
 
 def poll_done(*, tenant: Tenant, agent_id: str, stamp: str | None, claimed: int) -> None:
