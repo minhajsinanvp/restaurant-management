@@ -81,14 +81,6 @@ function RowsEditor({ label, rows, stock, info, currency, busy, onChange }: Rows
 
   return (
     <div className="prod-rows">
-      <div className="prod-rows-head" aria-hidden="true">
-        <span>Lowest</span>
-        <span>Normal</span>
-        <span>Highest</span>
-        <span>Unit</span>
-        <span className="prod-row-cost">Cost</span>
-        <span />
-      </div>
       {rows.length === 0 ? <p className="muted prod-rows-empty">No ingredients yet.</p> : null}
       {rows.map((row, idx) => {
         const n = idx + 1;
@@ -115,6 +107,13 @@ function RowsEditor({ label, rows, stock, info, currency, busy, onChange }: Rows
               ))}
               {s && !s.isActive ? <option value={row.stockItemId}>{s.name} (removed)</option> : null}
             </select>
+            {/* Labels sit right above their own boxes, in every row. */}
+            <span className="prod-row-label" aria-hidden="true">Lowest</span>
+            <span className="prod-row-label" aria-hidden="true">Normal</span>
+            <span className="prod-row-label" aria-hidden="true">Highest</span>
+            <span className="prod-row-label prod-row-label--unit" aria-hidden="true">Unit</span>
+            <span className="prod-row-label prod-row-label--cost" aria-hidden="true">Cost</span>
+            <span aria-hidden="true" />
             <input
               aria-label={`${label}: lowest amount, row ${n}`}
               value={row.low}

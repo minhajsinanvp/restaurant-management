@@ -3121,8 +3121,8 @@
 .prod-size-title { margin: .2rem 0 .35rem; font-size: 1rem; }
 .prod-size-choice { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: .2rem 0 .6rem; }
 .prod-size-choice label { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; cursor: pointer; }
-/* Ingredient on its own line, then lowest / normal / highest / unit / cost / remove. */
-.prod-rows-head,
+/* Ingredient on its own line, then the labels, then lowest / normal / highest / unit / cost /
+   remove right under their label. */
 .prod-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) 2.4rem 4.8rem 2.6rem;
@@ -3130,7 +3130,8 @@
   align-items: center;
 }
 .prod-row > select { grid-column: 1 / -1; }
-.prod-rows-head { margin: .3rem 0 .35rem; font-size: .76rem; color: #5f7466; }
+.prod-row-label { margin-bottom: -.25rem; font-size: .74rem; color: #5f7466; align-self: end; }
+.prod-row-label--cost { text-align: right; }
 .prod-row { margin-bottom: .7rem; padding-bottom: .7rem; border-bottom: 1px dashed var(--line); }
 .prod-row :is(input, select) {
   width: 100%;
@@ -3147,9 +3148,9 @@
 .prod-rows-empty { margin: .2rem 0 .6rem; }
 .prod-extra { margin-top: 1.1rem; }
 @media (max-width: 420px) {
-  .prod-rows-head,
   .prod-row { grid-template-columns: repeat(3, minmax(0, 1fr)) 2.6rem; }
-  .prod-rows-head > :is(:nth-child(4), :nth-child(5)),
+  .prod-row-label--unit,
+  .prod-row-label--cost,
   .prod-row-unit,
   .prod-row-cost { display: none; }
 }
