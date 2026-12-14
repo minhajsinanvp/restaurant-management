@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 
+from django.db.models import prefetch_related_objects
 from django.utils.text import slugify
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
@@ -38,8 +39,8 @@ from apps.printjobs.services import (
     ack_print_job,
     branch_settings_rows,
     claim_agent_jobs,
-    agent_prints_labels,
     clean_paper_mm,
+    effective_stations,
     expire_stale_print_jobs_now_and_then,
     open_cash_drawer,
     poll_done,
@@ -48,6 +49,7 @@ from apps.printjobs.services import (
     print_copies,
     print_job_timeout_seconds,
     printers_on,
+    remember_agent_auth,
     retry_print_jobs,
     touch_agent_poll,
     upsert_agent_heartbeat,
@@ -175,6 +177,9 @@ def print_job_list(request):
                 return Response(envelope(data=[], request_id=rid))
         jobs = claim_agent_jobs(tenant=tenant, agent=agent, kinds=kinds, limit=limit)
         poll_done(tenant=tenant, agent_id=poll_id, stamp=stamp, claimed=len(jobs))
+        if poll_id:
+            # Token + shop status passed above: later idle polls skip the shop lookup.
+            remember_agent_auth(tenant=tenant, token=str(request.auth or ""))
         return Response(
             envelope(
                 data=PrintJobSerializer(jobs, many=True, context={"request": request}).data,
@@ -305,15 +310,19 @@ def print_agent_heartbeat(request):
     # 0.6.0 Mac app shows "Connected to <shop>" after setup (heartbeat only, not agents list).
     # 0.8.0 app prints on the superadmin paper (58 | 80; null = its config) — § Paper width.
     # 0.10.0 app shows what each printer prints, read-only (Superadmin sets it).
+    # The printer's stations, loaded once for the reply, `prints` and `setup` (§ Lighter
+    # heartbeat): was ~8 station queries a beat.
+    prefetch_related_objects([agent], "stations")
+    stations = effective_stations(agent)
     body = {
-        **PrintAgentSerializer(agent).data,
+        **PrintAgentSerializer(agent, context={"_effective": {agent.pk: stations}}).data,
         "shop": {"name": tenant.name, "slug": tenant.slug},
         "paper_mm": clean_paper_mm(agent.paper_mm),
-        "prints": agent_prints_labels(agent),
         # 1.2.6 app uploads its log (POST agent/log/) while this is true — § Print app log.
         "send_log": agent.log_requested_at is not None,
         # 1.2.6 paper low + 1.2.7 switches and setup checklist (print-jobs.md).
-        **heartbeat_extras(tenant, agent),
+        # `prints` (0.10.0 app, read-only): what this printer prints, Superadmin's words.
+        **heartbeat_extras(tenant, agent, stations=stations),
     }
     return Response(envelope(data=body, request_id=rid))
 

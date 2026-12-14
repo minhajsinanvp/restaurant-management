@@ -46,7 +46,7 @@ class PollShortcutTests(TestCase):
             res = self.client.get(f"/api/v1/print-jobs/?{query}", **self.agent_auth)
         self.assertEqual(res.status_code, 200, res.content)
         self.sql = [q["sql"] for q in ctx.captured_queries]
-        return res.data["data"], len(ctx.captured_queries)
+        return res.json()["data"], len(ctx.captured_queries)  # quick answer: plain JSON
 
     def job(self, kind=PrintJob.Kind.BILL):
         return enqueue_print_job(tenant=self.tenant, kind=kind, payload={"lines": []})

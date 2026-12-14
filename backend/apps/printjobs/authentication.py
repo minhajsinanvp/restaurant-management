@@ -1,6 +1,8 @@
 """PrintAgent shop-token auth — see docs/v2/types/print-jobs.md."""
 from __future__ import annotations
 
+import hmac
+
 from django.utils.translation import gettext_lazy as _
 from rest_framework import authentication, exceptions
 
@@ -57,6 +59,13 @@ class PrintAgentTokenAuthentication(authentication.BaseAuthentication):
                 _("Invalid PrintAgent token encoding.")
             ) from exc
 
+        header_tenant = getattr(request, "tenant", None)
+        # The shop from Host / X-Tenant-Slug is already loaded (with its token): when it holds
+        # this token, skip the second lookup (call audit 2026-12-12, print-jobs.md § Idle answer).
+        own = getattr(header_tenant, "print_agent_token", None) if header_tenant else None
+        if own and hmac.compare_digest(own.encode(), key.encode()):
+            return (PrintAgentPrincipal(header_tenant), key)
+
         try:
             tenant = Tenant.objects.get(print_agent_token=key)
         except Tenant.DoesNotExist as exc:
@@ -64,7 +73,6 @@ class PrintAgentTokenAuthentication(authentication.BaseAuthentication):
                 _("Invalid print agent token.")
             ) from exc
 
-        header_tenant = getattr(request, "tenant", None)
         if header_tenant is not None and header_tenant.id != tenant.id:
             raise exceptions.AuthenticationFailed(
                 _("Print agent token does not match X-Tenant-Slug.")

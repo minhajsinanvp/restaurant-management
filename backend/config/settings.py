@@ -143,6 +143,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "apps.core.middleware.CorrelationIdMiddleware",
+    # Idle print-app poll → [] before the shop lookup (print-jobs.md § Idle answer).
+    "apps.printjobs.middleware.PrintAgentIdlePollMiddleware",
     "apps.core.middleware.TenantMiddleware",
 ]
 

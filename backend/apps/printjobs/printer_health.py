@@ -629,9 +629,23 @@ def agent_rows(tenant: Tenant, agents: Iterable[PrintAgent]) -> list[dict[str, A
     return [{**row, **extras.row(agent)} for agent, row in zip(agents, data)]
 
 
-def heartbeat_extras(tenant: Tenant, agent: PrintAgent) -> dict[str, Any]:
+def heartbeat_extras(
+    tenant: Tenant, agent: PrintAgent, *, stations: list | None = None
+) -> dict[str, Any]:
+    """The heartbeat's extra fields. With ``stations`` (the printer's effective stations,
+    already loaded) it also gives ``prints``, sharing this one shop load (print-jobs.md
+    § Lighter heartbeat)."""
     extras = AgentExtras(tenant, [agent])
+    more: dict[str, Any] = {}
+    if stations is not None:
+        from apps.printjobs.services import agent_prints_labels
+
+        extras._load()
+        more["prints"] = agent_prints_labels(
+            agent, stations=stations, drawer_branches=extras.drawer_branches
+        )
     return {
+        **more,
         "paper": paper_state(agent),
         "backup_route": backup_route_out(agent),
         "kot_buzzer": agent.kot_buzzer,
