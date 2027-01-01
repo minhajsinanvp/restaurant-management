@@ -481,6 +481,7 @@ describe("Supplier slip choices (§ Supplier printer → Shop choices)", () => {
       addon: "full_order",
       cancel: "full_order",
     });
+    expect(supplierChoices({ supplier_cancel: "none" }).cancel).toBe("none");
   });
 
   it("sends them with the map only when given", () => {

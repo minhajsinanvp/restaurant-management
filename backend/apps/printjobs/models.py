@@ -75,7 +75,11 @@ class BranchPrintSettings(TenantAwareModel):
     # Supplier printer slips (print-jobs.md § Supplier printer → Shop choices): one choice per
     # shop, saved on every branch by the printer map.
     SUPPLIER_ADDON_CHOICES = (("new_items", "New items only"), ("full_order", "Full order again"))
-    SUPPLIER_CANCEL_CHOICES = (("small", "Small cancel slip"), ("full_order", "Full order, item crossed"))
+    SUPPLIER_CANCEL_CHOICES = (
+        ("small", "Small cancel slip"),
+        ("full_order", "Full order, item crossed"),
+        ("none", "No slip"),
+    )
     supplier_addon = models.CharField(max_length=16, choices=SUPPLIER_ADDON_CHOICES, default="new_items")
     supplier_cancel = models.CharField(max_length=16, choices=SUPPLIER_CANCEL_CHOICES, default="small")
 

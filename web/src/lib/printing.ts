@@ -127,7 +127,19 @@ export type PrintSettings = {
   /** Read-only for the shop; superadmin sets it (print-jobs.md § Copies). */
   print_copies?: PrintCopiesState;
   branches: BranchPrintSettings[];
+  /** Kitchens without a printer (§ Section without a printer); missing on an older server. */
+  kot_gaps?: KotGap[];
 };
+
+/** `prints_on` = the main kitchen that takes the slips, "" when nothing prints them. */
+export type KotGap = { section: string; prints_on: string };
+
+/** Admin → Printer warning for a kitchen without a printer. */
+export function kotGapText(gap: KotGap): string {
+  return gap.prints_on
+    ? `${gap.section} has no printer, so its dishes print on ${gap.prints_on}.`
+    : `${gap.section} has no printer: its dishes print no kitchen slip. Ask MeelMate support to set one, unless that kitchen only uses the kitchen screen.`;
+}
 
 export type CopyKind = "bill" | "kot" | "credit_note" | "z_report" | "pre_bill";
 
@@ -685,15 +697,15 @@ export function matchMenuItems<T extends Pick<PrinterMapItem, "name">>(
 
 /** Supplier slip on an add-on: only the new items, or the full order again (one choice per shop). */
 export type SupplierAddonChoice = "new_items" | "full_order";
-/** Supplier slip on a cancel: a small cancel slip, or the full order with the item crossed. */
-export type SupplierCancelChoice = "small" | "full_order";
+/** Supplier slip on a cancel: a small cancel slip, the full order with the item crossed, or none. */
+export type SupplierCancelChoice = "small" | "full_order" | "none";
 export type SupplierChoices = { addon: SupplierAddonChoice; cancel: SupplierCancelChoice };
 
 /** The shop's supplier slip choices as the server sent them (an older server sends none). */
 export function supplierChoices(map: Pick<PrinterMap, "supplier_addon" | "supplier_cancel">): SupplierChoices {
   return {
     addon: map.supplier_addon === "full_order" ? "full_order" : "new_items",
-    cancel: map.supplier_cancel === "full_order" ? "full_order" : "small",
+    cancel: map.supplier_cancel === "full_order" || map.supplier_cancel === "none" ? map.supplier_cancel : "small",
   };
 }
 

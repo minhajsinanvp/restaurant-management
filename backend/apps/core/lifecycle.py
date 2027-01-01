@@ -51,6 +51,7 @@ READ_ONLY_ALLOWED_WRITES: frozenset[str] = frozenset(
         "print-agent-new-roll",
         "print-agent-self-new-roll",
         "print-jobs-retry",
+        "print-jobs-reprint",
         "print-jobs-retry-bulk",
         "print-drawer-open",
     }

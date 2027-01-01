@@ -14,6 +14,7 @@ from apps.core.billing_permissions import bill_permission_denied_response, user_
 from apps.core.exceptions import envelope, error_envelope
 from apps.orders import selectors
 from apps.orders.serializers import (
+    CancelItemsSerializer,
     BillOrderSerializer,
     CheckoutSerializer,
     KdsOrderSerializer,
@@ -1171,6 +1172,39 @@ def quick_remove(request, order_id):
             request_id=rid,
         )
     )
+
+
+@api_view(["POST"])
+@permission_classes([tenant_permission(write=Cap.ORDERS_WRITE)])
+@idempotent
+def cancel_items(request, order_id):
+    """Cancel several sent, unbilled dishes together (void-line.md): one reason, one manager
+    approval ``void_line`` bound to the order + value, one CANCEL slip per kitchen.
+    409 ``order_changed`` when a dish is not as the cashier saw it."""
+    from apps.orders import cancel_items as ci
+
+    rid = getattr(request, "request_id", None)
+    tenant, order, err = _move_order_or_error(request, order_id, rid)
+    if err:
+        return err
+    data, err = _move_input(request, CancelItemsSerializer, rid)
+    if err:
+        return err
+    try:
+        with transaction.atomic():
+            order = ci.cancel_items(request, tenant=tenant, order=order, data=data)
+    except ci.OrderChanged as exc:
+        return Response(
+            error_envelope(code=exc.code, message=str(exc), details=exc.details, request_id=rid),
+            status=status.HTTP_409_CONFLICT,
+        )
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="order_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    order = selectors.get_order(tenant, order.id)
+    return Response(envelope(data=OrderSerializer(order).data, request_id=rid))
 
 
 @api_view(["POST"])

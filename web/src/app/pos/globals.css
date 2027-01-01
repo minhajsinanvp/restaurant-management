@@ -5846,6 +5846,35 @@ a.qr-more__item {
   background: var(--ink-soft);
 }
 
+/* Sent dishes marked to cancel (void-line.md § Cancel several dishes together). */
+.tb-line.is-cut {
+  background: #fdf1ea;
+}
+
+.tb-cut {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.tb-cut > p {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--chili-deep);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.btn.tb-cut__send {
+  flex: 1 1 auto;
+  min-height: 3.25rem;
+  border: 0;
+  background: var(--chili-deep);
+  color: #fff;
+  font-weight: 700;
+}
+
 .tb-sheet {
   max-width: 30rem;
 }
@@ -6204,4 +6233,112 @@ a.qr-more__item {
 .pc-edit:focus-visible {
   outline: 2px solid var(--mint);
   outline-offset: 2px;
+}
+
+/* Kitchen slip that did not print (print-jobs.md § Failed slip alert): over every POS screen,
+   under the sheets (z-index 40) so a PIN pad or pay sheet still works. */
+.slip-alert {
+  position: fixed;
+  top: calc(4.5rem + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 38;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: max-content;
+  max-width: min(46rem, calc(100vw - 1.5rem));
+  padding: 0.85rem 1rem;
+  border: 2px solid #ffd9cc;
+  border-radius: 10px;
+  background: #a3200d;
+  color: #fff;
+  text-align: left;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  transform: translateX(-50%);
+}
+
+.slip-alert__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slip-alert__text > strong {
+  font-size: 1.1rem;
+}
+
+.slip-alert ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slip-alert small {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.slip-alert__error {
+  margin-top: 0.3rem;
+  font-weight: 700;
+}
+
+.slip-alert__actions {
+  display: grid;
+  flex-shrink: 0;
+  gap: 0.5rem;
+}
+
+.slip-alert__actions .btn {
+  min-height: var(--tap);
+  justify-content: center;
+  white-space: nowrap;
+}
+
+/* Ticket → More → Kitchen slips. */
+.slip-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slip-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgba(18, 20, 15, 0.14);
+}
+
+.slip-list > li > div {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slip-list .btn {
+  flex-shrink: 0;
+  min-height: var(--tap);
+}
+
+.slip-list small.is-failed,
+.slip-list__error {
+  color: #a2321a;
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .slip-alert {
+    flex-direction: column;
+    align-items: stretch;
+    width: calc(100vw - 1.5rem);
+  }
+
+  .slip-alert__actions {
+    grid-template-columns: 1fr 1fr;
+  }
 }

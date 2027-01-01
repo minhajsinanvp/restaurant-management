@@ -161,6 +161,8 @@ export function TicketLineActions({
   canDiscount = false,
   canEditNote = false,
   busy,
+  cut = null,
+  onCut,
   onQty,
   onVoid,
   onDiscount,
@@ -172,11 +174,16 @@ export function TicketLineActions({
   canDiscount?: boolean;
   canEditNote?: boolean;
   busy: boolean;
+  /** A sent row: plates marked to cancel so far (− marks one more, + puts one back). null = not sent. */
+  cut?: number | null;
+  onCut?: (count: number) => void;
   onQty: (next: number) => void;
   onVoid: () => void;
   onDiscount?: () => void;
   onEditNote?: () => void;
 }) {
+  const marking = cut !== null && !!onCut;
+  const cutNow = cut ?? 0;
   const qtyNum = Math.max(1, Math.round(Number(line.quantity)) || 1);
   const fullName = nameWithModifiers(line.name_snapshot, line.modifiers);
   const kitchenNote = lineKitchenNote(line);
@@ -188,21 +195,21 @@ export function TicketLineActions({
           <button
             type="button"
             className="qty-step"
-            disabled={busy || qtyNum <= 1}
+            disabled={busy || (marking ? cutNow >= qtyNum : qtyNum <= 1)}
             aria-label={`Decrease ${fullName} quantity`}
-            onClick={() => onQty(qtyNum - 1)}
+            onClick={() => (marking ? onCut?.(cutNow + 1) : onQty(qtyNum - 1))}
           >
             −
           </button>
           <span className="qty-value" aria-live="polite">
-            {qtyNum}
+            {qtyNum - cutNow}
           </span>
           <button
             type="button"
             className="qty-step"
-            disabled={busy || qtyNum >= 99}
-            aria-label={`Increase ${fullName} quantity`}
-            onClick={() => onQty(qtyNum + 1)}
+            disabled={busy || (cutNow === 0 && qtyNum >= 99)}
+            aria-label={cutNow > 0 ? `Put back one ${fullName}` : `Increase ${fullName} quantity`}
+            onClick={() => (cutNow > 0 ? onCut?.(cutNow - 1) : onQty(qtyNum + 1))}
           >
             +
           </button>
@@ -270,7 +277,7 @@ export function TicketLineActions({
           disabled={busy}
           title="Void line"
           aria-label={`Void ${fullName}`}
-          onClick={onVoid}
+          onClick={() => (marking ? onCut?.(Number(line.quantity)) : onVoid())}
         >
           <svg
             width="18"

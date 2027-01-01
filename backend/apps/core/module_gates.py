@@ -199,6 +199,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "orders-quick-add": POS,
     "orders-quick-remove": POS,
     "orders-quick-edit": POS,
+    "orders-cancel-items": POS,
     "orders-checkout": POS,
     "orders-bill-preview": POS,
     "orders-line-void": POS,
@@ -279,6 +280,7 @@ ROUTE_MODULES: dict[str, Spec] = {
     "print-drawer-open": PRINTERS,
     "print-jobs-retry-bulk": PRINTERS,
     "print-jobs-retry": PRINTERS,
+    "print-jobs-reprint": PRINTERS,
     # billing.day_close
     "cashdesk-current": DAY_CLOSE,
     "cashdesk-open": DAY_CLOSE,

@@ -1,6 +1,7 @@
 """Orders write logic — see docs/v2/types/orders.md."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
@@ -728,7 +729,28 @@ def set_line_quantity(
                 "approved_by": str(approved_by.id),
             },
         )
+    _print_quantity_change(
+        tenant=tenant, line=line, before_qty=before_qty, reason=reason or "Quantity reduced"
+    )
     return line
+
+
+def _print_quantity_change(*, tenant: Tenant, line: OrderLine, before_qty: Decimal, reason: str) -> None:
+    """Kitchen slip for − / + on a line the kitchen already has (print-jobs.md § Quantity
+    change): ADD-ON with only the extra plates, CANCEL with only the plates taken off.
+    A pending line prints nothing here: its KOT prints with the full quantity on send."""
+    from apps.printjobs.services import enqueue_cancel_kot_if_fired, enqueue_kot_if_enabled
+
+    if line.status in (OrderLine.Status.PENDING, OrderLine.Status.VOID):
+        return
+    slip = copy.copy(line)  # never saved
+    if line.quantity > before_qty:
+        slip.quantity = line.quantity - before_qty
+        slip.kept_quantity = before_qty  # a full-order supplier slip lists these too
+        enqueue_kot_if_enabled(tenant=tenant, order=line.order, lines=[slip], kot_type="addon")
+    else:
+        slip.quantity = before_qty - line.quantity
+        enqueue_cancel_kot_if_fired(tenant=tenant, order=line.order, lines=[slip], reason=reason)
 
 
 # --- item adjustments (line-discounts.md) ---------------------------------------------

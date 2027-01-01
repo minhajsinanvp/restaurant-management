@@ -606,6 +606,43 @@ class QuickRemoveSerializer(serializers.Serializer):
         return value
 
 
+# --- cancel several sent dishes together (void-line.md) ------------------------------------
+
+
+class CancelItemsLineSerializer(serializers.Serializer):
+    """``quantity`` plates to cancel ``of`` the quantity on the cashier's screen."""
+
+    line_id = serializers.UUIDField()
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+    of = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+
+
+class CancelItemsSerializer(serializers.Serializer):
+    lines = CancelItemsLineSerializer(
+        many=True,
+        min_length=1,
+        max_length=QUICK_SALE_MAX_LINES,
+        error_messages={"min_length": "Pick at least one item to cancel."},
+    )
+    reason = serializers.CharField(
+        max_length=255,
+        error_messages={"required": "Say why the items are cancelled.",
+                        "blank": "Say why the items are cancelled."},
+    )
+
+    def validate_lines(self, value):
+        ids = [row["line_id"] for row in value]
+        if len(set(ids)) != len(ids):
+            raise serializers.ValidationError("Each item can be picked only once.")
+        return value
+
+    def validate_reason(self, value):
+        value = value.strip()
+        if len(value) < 3:
+            raise serializers.ValidationError(REMOVE_REASON_SHORT)
+        return value
+
+
 # --- edit items on a printed bill (quick-bill.md § Edit items on a printed bill) ---------
 
 

@@ -19,6 +19,7 @@ import {
   agentPrinterStatusText,
   agentPrintsText,
   copiesAgentWarning,
+  kotGapText,
   copiesSummary,
   modifierAgentWarning,
   type PrintAgent,
@@ -119,8 +120,9 @@ export default function PrinterPage() {
       [
         modifierAgentWarning(agents || [], modifierGroupCount),
         copiesAgentWarning(agents || [], shopCopies),
+        ...(settings?.kot_gaps ?? []).map(kotGapText),
       ].filter((w): w is string => !!w),
-    [agents, modifierGroupCount, shopCopies],
+    [agents, modifierGroupCount, shopCopies, settings],
   );
 
   async function run(action: () => Promise<unknown>, fallback: string) {

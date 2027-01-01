@@ -520,7 +520,7 @@ PrintStation.supplier_takeaway: bool = true     # orders with no table: takeaway
 - **Shop choices** (slice 3, one per shop, kept on every branch's `BranchPrintSettings`):
   ```
   BranchPrintSettings.supplier_addon: "new_items" | "full_order" = "new_items"
-  BranchPrintSettings.supplier_cancel: "small" | "full_order" = "small"
+  BranchPrintSettings.supplier_cancel: "small" | "full_order" | "none" = "small"
   ```
   - Map GET top level `supplier_addon`, `supplier_cancel` (the default branch's row; defaults
     without one). PUT top level, optional (missing = unchanged); another value → 400 (`details`
@@ -534,6 +534,8 @@ PrintStation.supplier_takeaway: bool = true     # orders with no table: takeaway
     cancel's lines crossed (row `cancelled: true`: `X Lime soda  -1` + `** CANCELLED **`, every
     agent ≥ 0.3.0), in send order; `kot_type: "new"`, same header, `reason` kept. Nothing left
     (whole order cancelled) → the small cancel slip.
+  - `none` cancel (2027-01-01): cancels print in the kitchens only. Dishes no kitchen
+    printer printed still go on a small supplier slip, so a cancel always reaches someone.
   - Print app (next build after 1.2.5): Total Qty leaves crossed rows out; older apps count them.
   - Web: Superadmin → Printers, under the cards while any printer has Supplier: **Supplier slips**
     "When items are added: New items only | Full order again (new items marked NEW)" and "When an
@@ -628,7 +630,7 @@ PrinterMap {
   sections: [{ id, branch_id, code, name, category_ids: UUID[], item_ids: UUID[] }]   # sort_order, name
   items: [{ id, name, category_id, print_station }]   # active menu items; print_station = section code or "" (slice 4)
   tables: [{ id, branch_id, name }]    # § Supplier printer → Tables: active tables to pick from
-  supplier_addon: "new_items" | "full_order", supplier_cancel: "small" | "full_order"  # § Supplier printer → Shop choices
+  supplier_addon: "new_items" | "full_order", supplier_cancel: "small" | "full_order" | "none"  # § Supplier printer → Shop choices
   printers: [PrinterMapRow]             # online first, then newest last_seen
 }
 PrinterMapRow {
@@ -670,7 +672,7 @@ PrinterMapRow {
   print_job_timeout_seconds?: int        # clamped 5–600
   receipt_paper_mm?: 58 | 80             # § Paper width: missing = unchanged
   supplier_addon?: "new_items" | "full_order"   # § Supplier printer → Shop choices
-  supplier_cancel?: "small" | "full_order"
+  supplier_cancel?: "small" | "full_order" | "none"
 }
 # or settings only (no `printers`): { receipt_paper_mm?, print_job_timeout_seconds? } — § Paper width
 ```
@@ -930,6 +932,40 @@ cafe agent before relying on them. Station routing needs agent 0.4.0 on station 
 
 See `docs/v2/types/print-agent.md` + `print-agent/core/` (shared agent) and `print-agent/macos/` (Mac app).
 
+
+## Kitchen never misses a dish (2027-01-01)
+
+### Quantity change
+
+`POST /orders/lines/<id>/quantity/` on a line already sent prints a slip with only the difference:
+`+` → **ADD-ON** (extra plates), `−` → **CANCEL** (plates taken off, with the reason). Same routing
+and supplier copies as any KOT; a `full_order` supplier slip lists the plates sent before, then the
+new ones as `(NEW)`. A line not sent yet prints nothing (its KOT has the full quantity). Every tap
+is one slip.
+
+### Section without a printer
+
+Managed branches: a dish whose KOT section has no printer goes to the main kitchen's printer, on the
+same slip as that kitchen's other dishes. The main kitchen without a printer stays without a slip
+(that kitchen may use only the kitchen screen). `GET /print-jobs/settings/` → `kot_gaps:
+[{ section, prints_on }]` (`prints_on` "" = no slip at all); Admin → Printer warns with it.
+
+### Failed slip alert
+
+`GET /print-jobs/agents/` (the pill's 15 s poll) also runs the timeout sweep and answers
+`meta.failed_slips`: `PrintJob[]`, kinds `kot` / `kot_move`, `failed`, queued in the last hour, newest
+first, ≤ 10, only the branch of the request (`X-Branch-Id`); [] when no print app that prints was
+heard from in 7 days (kitchen screen only). Every POS screen shows a red band with a beep every 10 s until **Print again** (bulk
+retry) or **Told the kitchen** (put away on this device until the slip fails again).
+
+### Reprint
+
+`POST /print-jobs/<id>/reprint/` `{ client_uuid? }` → 201 a new job, the same lines. Only a `printed`
+`kot` / `kot_move`, else 400 `print_error`. Same permission as retry; audited
+`print.kitchen_slip.reprint`. The copy prints once whatever the shop's KOT copies
+and uses no KOT number (`reprint_of`). It has `is_reprint: true`, `station_name` "Kitchen - REPRINT" and
+reason "REPRINT - do not cook twice", so print apps ≥ 0.4.0 show it with no update. A retry of a slip
+an app took and never answered for is marked the same way. POS: ticket → More → **Kitchen slips**.
 
 ## Printed is final (slice 1, CAT 8, 2026-11-07)
 `POST /print-jobs/<id>/ack/`: once a job is `printed`, a later `printing` / `failed` / `cancelled` ack is ignored (200, job unchanged). A repeated `printed` is fine. So a late or out-of-order ack can't turn a printed slip back to "not printed" (which led to Retry and a double KOT). Still open: only the claiming app may ack (needs a check of every client that acks first).

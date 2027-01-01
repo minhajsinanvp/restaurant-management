@@ -45,6 +45,7 @@ export function TicketReceipt({
   emptyText,
   expandedId,
   onExpand,
+  cuts,
   renderActions,
   selectMode = false,
   isSelectable,
@@ -66,6 +67,8 @@ export function TicketReceipt({
   emptyText: string;
   expandedId: string | null;
   onExpand: (lineId: string | null) => void;
+  /** Plates marked to cancel per row: "Cancel 2 of 3", and the row keeps its controls open. */
+  cuts?: Readonly<Record<string, number>>;
   /** The opened row's controls; null = the row has none (billed, closed). */
   renderActions: (line: Line) => ReactNode;
   selectMode?: boolean;
@@ -118,14 +121,15 @@ export function TicketReceipt({
                 const sub = [status, line.seat ? `Seat ${line.seat}` : "", onBill && !printedRow ? "On bill" : ""]
                   .filter(Boolean)
                   .join(" · ");
-                const open = expandedId === line.id;
+                const cut = voided || onBill ? 0 : cuts?.[line.id] ?? 0;
+                const open = expandedId === line.id || cut > 0;
                 const actions = open ? renderActions(line) : null;
                 const selectable = selectMode && (isSelectable?.(line) ?? false);
                 const qty = Number(line.quantity);
                 return (
                   <li
                     key={line.id}
-                    className={`qr-line tb-line${voided ? " is-void" : ""}${line.status === "pending" && showStatus ? " is-new" : ""}${open ? " is-open" : ""}`}
+                    className={`qr-line tb-line${voided ? " is-void" : ""}${line.status === "pending" && showStatus ? " is-new" : ""}${open ? " is-open" : ""}${cut ? " is-cut" : ""}`}
                   >
                     {selectable ? (
                       <label className="tb-line__check">
@@ -156,6 +160,7 @@ export function TicketReceipt({
                           </span>
                         ) : null}
                         {sub ? <span className="qr-line__sub tb-line__status">{sub}</span> : null}
+                        {cut ? <span className="qr-line__off">Cancel {cut} of {qty}</span> : null}
                       </span>
                       <span className="qr-line__qty">×{Number.isInteger(qty) ? qty : qty.toFixed(3).replace(/0+$/, "")}</span>
                       <SlipRate value={line.unit_price} />

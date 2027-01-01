@@ -2055,6 +2055,14 @@ def _agent_reprint_last(c: Ctx) -> Out:
     return Out(text=f"printed the last slip again on {c.p.get('agent_id') or 'the printer'}")
 
 
+@_reg("print.kitchen_slip.reprint", SETTINGS, "Kitchen slip printed again")
+def _kitchen_slip_reprint(c: Ctx) -> Out:
+    order, station = c.p.get("order_number"), c.p.get("station")
+    return Out(text=" ".join(x for x in (
+        "printed a kitchen slip again", f"for {order}" if order else "", f"({station})" if station else "",
+    ) if x))
+
+
 @_reg("print.job.backup", SETTINGS, "Sent to backup printer")
 def _job_backup(c: Ctx) -> Out:
     p = c.p
@@ -2084,7 +2092,11 @@ def _copies(c: Ctx) -> Out:
 
 
 _SUPPLIER_ADDON = {"new_items": "New items only", "full_order": "Full order again"}
-_SUPPLIER_CANCEL = {"small": "Small cancel slip", "full_order": "Full order, item crossed"}
+_SUPPLIER_CANCEL = {
+    "small": "Small cancel slip",
+    "full_order": "Full order, item crossed",
+    "none": "No slip",
+}
 
 
 @_reg("print.map.update", SETTINGS, "Printer setup")

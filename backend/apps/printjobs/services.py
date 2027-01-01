@@ -150,6 +150,7 @@ def with_copies(tenant: Tenant, kind: str, payload: dict[str, Any]) -> dict[str,
         not key
         or key not in stored
         or (payload or {}).get("is_duplicate")
+        or (payload or {}).get("reprint_of")
         or (kind == PrintJob.Kind.BILL and _is_pre_bill_payload(payload))
     ):
         return payload
@@ -390,10 +391,15 @@ def _printable_groups(tenant: Tenant, order: Order, groups: list) -> list:
 class _KotRouter:
     """item.print_station → category.print_station → default kitchen → None (per branch).
     Supplier stations are never a target: they get a copy of every line instead
-    (``enqueue_kot_jobs``, print-jobs.md § Supplier printer)."""
+    (``enqueue_kot_jobs``, print-jobs.md § Supplier printer).
 
-    def __init__(self, stations: list[PrintStation]):
+    ``printing`` = ids of the stations that have a printer (managed routing; None = don't
+    check): a dish whose own section has none goes to the main kitchen when that one has a
+    printer, so it is never dropped without a slip (§ Section without a printer)."""
+
+    def __init__(self, stations: list[PrintStation], printing: set | None = None):
         stations = [s for s in stations if not s.is_supplier]
+        self.printing = printing
         self.by_code = {s.code: s for s in stations}
         self.default_kitchen = next((s for s in stations if s.is_default_kitchen), None)
         self.active = bool(stations)
@@ -409,7 +415,64 @@ class _KotRouter:
                 category = getattr(item, "category", None)
                 code = (getattr(category, "print_station", "") or "").strip()
         found = self.by_code.get(code) if code else None
-        return found or self.default_kitchen
+        main = self.default_kitchen
+        if (
+            found is not None
+            and self.printing is not None
+            and found.id not in self.printing
+            and main is not None
+            and main.id in self.printing
+        ):
+            return main
+        return found or main
+
+
+def _kot_router(tenant: Tenant, branch_id) -> _KotRouter:
+    stations = branch_stations(tenant, branch_id)
+    printing = None
+    if stations and branch_routing_managed(tenant, branch_id):
+        printing = set(
+            PrintStation.objects.for_tenant(tenant)
+            .filter(branch_id=branch_id, agents__prints_nothing=False)
+            .values_list("id", flat=True)
+        )
+    return _KotRouter(stations, printing)
+
+
+def kot_gaps(tenant: Tenant) -> list[dict[str, Any]]:
+    """Kitchens no printer is set for, in managed branches with KOT printing on (§ Section
+    without a printer): ``{"section", "prints_on"}``. ``prints_on`` = the main kitchen's name
+    when its printer takes the section's slips, "" when nothing prints them. ``section`` is
+    "Main kitchen" when that one has no printer. Sections without a dish are left out."""
+    if not printers_on(tenant) or not getattr(tenant, "print_kot_on_send", True):
+        return []
+    branch_ids = list(
+        BranchPrintSettings.objects.for_tenant(tenant)
+        .filter(routing_managed=True, branch__is_active=True)
+        .order_by("branch__created_at")
+        .values_list("branch_id", flat=True)
+    )
+    if not branch_ids:
+        return []
+    from apps.catalog.models import Category, MenuItem
+
+    used = set(Category.objects.for_tenant(tenant).values_list("print_station", flat=True)) | set(
+        MenuItem.objects.for_tenant(tenant).values_list("print_station", flat=True)
+    )
+    out: list[dict[str, Any]] = []
+    for branch_id in branch_ids:
+        router = _kot_router(tenant, branch_id)
+        printing = router.printing or set()
+        main = router.default_kitchen
+        main_prints = main is not None and main.id in printing
+        if not main_prints:
+            out.append({"section": "Main kitchen", "prints_on": ""})
+        for station in sorted(router.by_code.values(), key=lambda s: (s.sort_order, s.name)):
+            if station.is_receipt or station.is_default_kitchen or station.id in printing:
+                continue
+            if station.code in used:
+                out.append({"section": station.name, "prints_on": main.name if main_prints else ""})
+    return out
 
 
 def _with_menu(lines: Iterable[OrderLine]) -> dict:
@@ -424,7 +487,7 @@ def route_kot_lines(
     tenant: Tenant, order: Order, lines: list[OrderLine]
 ) -> list[tuple[PrintStation | None, list[OrderLine]]]:
     """Group ``lines`` (order kept) by station. No stations → one unrouted group."""
-    router = _KotRouter(branch_stations(tenant, _branch_id(tenant, order=order)))
+    router = _kot_router(tenant, _branch_id(tenant, order=order))
     if not router.active:
         return [(None, list(lines))]
     fresh = _with_menu(lines)
@@ -568,6 +631,10 @@ def _kot_line(line: OrderLine, *, cancelled: bool) -> dict:
     return {**_move_line(line), "cancelled": cancelled}
 
 
+#: ``supplier_cancel``: cancels print in the kitchens only.
+SUPPLIER_CANCEL_NONE = "none"
+
+
 def supplier_choices(tenant: Tenant, branch_id) -> tuple[str, str]:
     """``(supplier_addon, supplier_cancel)`` of the branch (§ Supplier printer → Shop choices)."""
     row = (
@@ -597,7 +664,14 @@ def _full_order_rows(order: Order, lines: list[OrderLine], *, cancelled: bool) -
         rows = [(line, False) for line in kept] + [(line, True) for line in lines]
         rows.sort(key=lambda r: (r[0].created_at, str(r[0].id), r[1]))
         return [_kot_line(line, cancelled=crossed) for line, crossed in rows]
-    out = [_kot_line(line, cancelled=False) for line in fired.exclude(id__in=ids)]
+    kept = {line.id: line.kept_quantity for line in lines if getattr(line, "kept_quantity", None)}
+    out = []
+    for line in fired:
+        if line.id in kept:  # "+" on a sent dish: the plates sent before, then (NEW)
+            line.quantity = kept[line.id]
+        elif line.id in ids:
+            continue
+        out.append(_kot_line(line, cancelled=False))
     for line in lines:
         row = _kot_line(line, cancelled=False)
         row["name"] = f"{row['name']}{SUPPLIER_NEW_MARK}"
@@ -617,6 +691,11 @@ def token_payload(order: Order | None) -> dict:
     if order is None or not order.shows_token:
         return {"token_number": None, "token_label": "", **contact}
     return {"token_number": int(order.token_number), "token_label": order.token_label, **contact}
+
+
+def _next_kot_seq(station_prior) -> int:
+    """Reprinted copies do not use up a number: the kitchen never looks for a missing KOT."""
+    return station_prior.exclude(payload__has_key="reprint_of").count() + 1
 
 
 def enqueue_kot_jobs(
@@ -653,7 +732,7 @@ def enqueue_kot_jobs(
         ids = [line.id for line in lines]
         other_fired = list(order.lines.exclude(id__in=ids).filter(status__in=_FIRED))
         if other_fired:
-            router = _KotRouter(branch_stations(tenant, _branch_id(tenant, order=order)))
+            router = _kot_router(tenant, _branch_id(tenant, order=order))
             fresh = _with_menu(other_fired)
             fired_keys = set()
             for line in other_fired:
@@ -689,7 +768,7 @@ def enqueue_kot_jobs(
             **base,
             "kot_type": this_type,
             "is_addon": this_type == KOT_ADDON,
-            "kot_seq": station_prior.count() + 1,
+            "kot_seq": _next_kot_seq(station_prior),
             "station_code": station.code if station else "",
             "station_name": station.name if station else "",
             "lines": [_kot_line(line, cancelled=cancelled) for line in group],
@@ -708,6 +787,12 @@ def enqueue_kot_jobs(
     addon_choice, cancel_choice = (
         supplier_choices(tenant, suppliers[0].branch_id) if suppliers else ("", "")
     )
+    if cancelled and cancel_choice == SUPPLIER_CANCEL_NONE:
+        # Only what no kitchen printed, so a cancel always reaches someone.
+        told = {line.id for _station, group in groups for line in group}
+        lines = [line for line in lines if line.id not in told]
+        if not lines:
+            suppliers = []
     for station in suppliers:
         station_prior = prior.filter(station=station)
         this_type = kot_type
@@ -728,7 +813,7 @@ def enqueue_kot_jobs(
                 # "new": no ADD-ON / CANCEL banner; the crossed rows say what came off.
                 "kot_type": KOT_NEW,
                 "is_addon": False,
-                "kot_seq": station_prior.count() + 1,
+                "kot_seq": _next_kot_seq(station_prior),
                 "station_code": station.code,
                 "station_name": SUPPLIER_FULL_NAME,
                 "supplier": True,
@@ -740,7 +825,7 @@ def enqueue_kot_jobs(
                 **base,
                 "kot_type": this_type,
                 "is_addon": this_type == KOT_ADDON,
-                "kot_seq": station_prior.count() + 1,
+                "kot_seq": _next_kot_seq(station_prior),
                 "station_code": station.code,
                 "station_name": SUPPLIER_ADDON_NAME if this_type == KOT_ADDON else SUPPLIER_NAME,
                 "supplier": True,
@@ -1979,6 +2064,9 @@ def retry_print_jobs(*, tenant: Tenant, job_ids: list[UUID] | None = None) -> li
             and not _is_pre_bill_payload(job.payload)  # a pre-bill reprints as a pre-bill
         ):
             job.payload = _as_duplicate(job.payload)
+        elif job.kind in KITCHEN_SLIPS and job.claimed_at is not None:
+            # An app took this slip and never answered, so it may have printed.
+            job.payload = _as_reprint(job.payload)
         job.status = PrintJob.Status.PENDING
         job.error_message = ""
         job.device_label = ""
@@ -2001,6 +2089,84 @@ def retry_print_jobs(*, tenant: Tenant, job_ids: list[UUID] | None = None) -> li
         )
         updated.append(job)
     return updated
+
+
+#: Slips the kitchen works from.
+KITCHEN_SLIPS = (PrintJob.Kind.KOT, PrintJob.Kind.KOT_MOVE)
+REPRINT_MARK = "REPRINT"
+REPRINT_REASON = "REPRINT - do not cook twice"
+
+
+def _as_reprint(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """Kitchen slip that may already be in the kitchen: REPRINT after the section name (big,
+    at the top) and in the reason line at the bottom. Both are fields every print app already
+    prints, so no new print app is needed."""
+    out = dict(payload or {})
+    if out.get("is_reprint"):
+        return out
+    out["is_reprint"] = True
+    out["station_name"] = f"{out.get('station_name') or 'Kitchen'} - {REPRINT_MARK}"
+    reason = str(out.get("reason") or "").strip()
+    out["reason"] = f"{reason} ({REPRINT_REASON})" if reason else REPRINT_REASON
+    return out
+
+
+def reprint_kitchen_slip(
+    *, tenant: Tenant, job: PrintJob, client_uuid: UUID | None = None
+) -> PrintJob:
+    """One more copy of a kitchen slip that says "Printed" (print-jobs.md § Reprint): over
+    Wi-Fi that only means the printer took the data, the paper may have been out. The first
+    slip stays as it was."""
+    if job.tenant_id != tenant.id:
+        raise ValueError("Print job tenant mismatch")
+    if job.kind not in KITCHEN_SLIPS:
+        raise ValueError("Only kitchen slips can be reprinted here")
+    if job.status != PrintJob.Status.PRINTED:
+        raise ValueError("This slip has not printed yet")
+    if not printers_on(tenant):
+        raise ValueError("Printers are switched off")
+    return enqueue_print_job(
+        tenant=tenant,
+        kind=job.kind,
+        # ``reprint_of``: one copy whatever the shop's KOT copies, and no KOT number used up.
+        payload={
+            **_as_reprint({k: v for k, v in (job.payload or {}).items() if k != "copies"}),
+            "reprint_of": str(job.id),
+        },
+        order=job.order,
+        station=job.station,
+        client_uuid=client_uuid,
+    )
+
+
+#: A failed kitchen slip shouts on the POS for this long (§ Failed slip alert).
+FAILED_SLIP_ALERT_MINUTES = 60
+
+
+#: A print app silent for longer than this is a retired one: nobody waits for its slips.
+PRINT_APP_IN_USE_DAYS = 7
+
+
+def failed_kitchen_slips(tenant: Tenant, *, branch_id=None, limit: int = 10) -> list[PrintJob]:
+    """Kitchen slips that did not print in the last hour, newest first; with ``branch_id`` only
+    that branch's. [] in a shop that prints nothing (no print app, or none heard from for a
+    week): it works from the kitchen screen, and every send would raise the alert."""
+    if not printers_on(tenant):
+        return []
+    cutoff = timezone.now() - timedelta(days=PRINT_APP_IN_USE_DAYS)
+    if not (
+        PrintAgent.objects.for_tenant(tenant)
+        .filter(Q(last_seen__gte=cutoff) | Q(last_poll_at__gte=cutoff), prints_nothing=False)
+        .exists()
+    ):
+        return []
+    since = timezone.now() - timedelta(minutes=FAILED_SLIP_ALERT_MINUTES)
+    jobs = PrintJob.objects.for_tenant(tenant).filter(
+        status=PrintJob.Status.FAILED, kind__in=KITCHEN_SLIPS, queued_at__gte=since
+    )
+    if branch_id:
+        jobs = jobs.filter(Q(order__branch_id=branch_id) | Q(order__branch__isnull=True))
+    return list(jobs.select_related("station").order_by("-queued_at")[:limit])
 
 
 # --- admin: stations / agents / settings -------------------------------------

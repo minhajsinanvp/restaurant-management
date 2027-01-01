@@ -16,6 +16,7 @@ import { BuyerDetailsButton } from "@/components/pos/BuyerDetailsSheet";
 import { ParcelContactLine, ParcelContactSheet } from "@/components/pos/ParcelContact";
 import { CashGiven } from "@/components/pos/CashGiven";
 import { KitchenNoteSheet, type KitchenNoteSaved } from "@/components/pos/KitchenNoteSheet";
+import { KitchenSlipsSheet } from "@/components/pos/KitchenSlipsSheet";
 import { KotPrintStatus } from "@/components/pos/KotPrintStatus";
 import { LineDiscountSheet } from "@/components/pos/LineDiscountSheet";
 import { MergedTicketView } from "@/components/pos/MergedTicketView";
@@ -27,6 +28,7 @@ import { ShortcutHelp } from "@/components/pos/ShortcutHelp";
 import { TableMoveSheet, type TableMoveOutcome } from "@/components/pos/TableMoveSheet";
 import { TicketLineActions } from "@/components/pos/TicketLineRow";
 import { TicketReceipt } from "@/components/pos/TicketReceipt";
+import { cancelItemsBody, cutRows, cutText, cutValue, isSentLine, setCut, type Cuts } from "@/lib/pos/cancelItems";
 import { TokenBadge } from "@/components/pos/TokenBadge";
 import { UnpaidBillsMenu } from "@/components/pos/UnpaidBills";
 import { nameWithModifiers } from "@/lib/lineModifiers";
@@ -87,6 +89,7 @@ import {
   type InvoiceResolved,
 } from "@/lib/pos/offline/invoiceResolved";
 import { mutateOrQueue } from "@/lib/pos/offline/mutate";
+import { offlineBillTotals } from "@/lib/pos/offlineBill";
 import { listOutboxJobs, newClientUuid } from "@/lib/pos/offline/outbox";
 import {
   invoiceLockedMessage,
@@ -99,7 +102,7 @@ import {
   pendingSyncMessage,
   TABLE_MOVES_OFFLINE_MESSAGE,
 } from "@/lib/pos/tableMoves";
-import { usePosShopShape } from "@/lib/pos/printGate";
+import { usePosPrintGate, usePosShopShape } from "@/lib/pos/printGate";
 import { PROMOTED, usePromotedItems } from "@/lib/pos/promoted";
 import { stepKeep, type RemovableLine } from "@/lib/pos/removeItems";
 import { openingCategory, TOP_SELLERS, useTopSellers } from "@/lib/pos/topSellers";
@@ -172,6 +175,9 @@ export default function TicketPage() {
   const [note, setNote] = useState<string | null>(null);
   /** Bumped after each online send-kitchen → KotPrintStatus watches the new KOTs. */
   const [kotSends, setKotSends] = useState(0);
+  /** More → Kitchen slips (reprint a lost one). */
+  const [slipsOpen, setSlipsOpen] = useState(false);
+  const kotGate = usePosPrintGate("kot");
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [upiRef, setUpiRef] = useState("");
   const [payAmount, setPayAmount] = useState("");
@@ -197,9 +203,9 @@ export default function TicketPage() {
   /** Pending line whose kitchen-note sheet is open (queued offline like qty changes). */
   const [noteLineId, setNoteLineId] = useState<string | null>(null);
   /** Lowering qty on a line already sent to the kitchen = partial void (reason + PIN). */
-  const [qtyCut, setQtyCut] = useState<
-    { id: string; name: string; from: number; to: number } | null
-  >(null);
+  /** Plates of sent dishes marked to cancel (− / bin); they go to the kitchen together. */
+  const [cuts, setCuts] = useState<Cuts>({});
+  const [cutSheetOpen, setCutSheetOpen] = useState(false);
   /** A draft bill is being discarded on the way out (taps wait), and its held tap's replay. */
   const leaving = useRef(false);
   const leaveReplay = useRef(false);
@@ -540,6 +546,8 @@ export default function TicketPage() {
     endEdit();
     setEditLines([]);
     setEditUpdated(null);
+    setCuts({});
+    setCutSheetOpen(false);
   }, [orderId, endEdit]);
 
   // A note is a pop-up: it fades after a few seconds (errors stay until closed).
@@ -548,12 +556,17 @@ export default function TicketPage() {
     const t = window.setTimeout(() => setNote(null), 6000);
     return () => window.clearTimeout(t);
   }, [note]);
-  const canSendKitchen = !noKitchen && !!order && !closed && pendingCount > 0;
+  /** Marked plates wait for Send cancel: no sending, billing or paying with the old count. */
+  const cutting = useMemo(() => cutRows(order?.lines ?? [], cuts), [order, cuts]);
+  const cutCount = cutting.reduce((n, r) => n + r.count, 0);
+  const cutCounts = Object.fromEntries(cutting.map((r) => [r.line.id, r.count]));
+  const canSendKitchen = cutCount === 0 && !noKitchen && !!order && !closed && pendingCount > 0;
   const canAdd = !!order && !closed;
   // New bill only when no open invoice (finish pay first)
   const roleCanBill =
     session.user?.role !== "waiter" || waitersCanBill;
   const canBillSelection =
+    cutCount === 0 &&
     !noTables &&
     !!order &&
     !cancelled &&
@@ -716,17 +729,6 @@ export default function TicketPage() {
     if (!order) return;
     const qty = Math.max(1, Math.min(99, Math.floor(nextQty)));
     const line = order.lines.find((l) => l.id === lineId);
-    if (line && line.status !== "pending" && qty < Number(line.quantity)) {
-      // Fired line: server needs a reason + manager PIN (void_line) — ask first.
-      // Never queue it offline: the approval can't be replayed, the sync would be refused.
-      if (!isOnline()) {
-        setError(OFFLINE_FIRED_CUT_MESSAGE);
-        return;
-      }
-      setError(null);
-      setQtyCut({ id: lineId, name: line.name_snapshot, from: Number(line.quantity), to: qty });
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
@@ -752,6 +754,8 @@ export default function TicketPage() {
       }
       setOrder(result.data);
       setNote(null);
+      // Already sent: the kitchen gets an ADD-ON slip for the extra plates; watch it print.
+      if (line && line.status !== "pending") setKotSends((n) => n + 1);
     } catch (err) {
       markUnavailableFrom(err);
       setError(err instanceof ApiError ? err.message : "Qty update failed");
@@ -760,38 +764,64 @@ export default function TicketPage() {
     }
   }
 
-  async function confirmQtyCut(reason: string) {
-    if (!qtyCut) return;
-    const target = qtyCut;
+  /** − / + / bin on a sent row: mark plates to cancel; nothing leaves until Send cancel. */
+  function markCut(line: Order["lines"][number], count: number) {
+    // Never queued: the manager approval can't be replayed, the sync would be refused.
+    if (!isOnline()) {
+      setError(OFFLINE_FIRED_CUT_MESSAGE);
+      return;
+    }
+    setError(null);
+    setCuts((prev) => setCut(prev, line, count));
+  }
+
+  async function confirmCuts(reason: string) {
+    if (cutting.length === 0) return;
+    const rows = cutting;
+    if (!isOnline()) {
+      setCutSheetOpen(false);
+      setError(OFFLINE_FIRED_CUT_MESSAGE);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      // Online only: a queued replay could not carry the manager approval.
       const o = await withManagerApproval(
         "void_line",
         (headers) =>
-          api<Order>(`/orders/lines/${target.id}/quantity/`, {
+          api<Order>(`/orders/${orderId}/cancel-items/`, {
             method: "POST",
-            body: { quantity: String(target.to), reason },
+            body: cancelItemsBody(rows, reason),
             headers,
           }),
         {
-          objectType: "OrderLine",
-          objectId: target.id,
-          description: `Reduce ${target.name} ${target.from} → ${target.to} · ${reason}`,
+          objectType: "Order",
+          objectId: orderId,
+          amount: cutValue(rows),
+          description: `Cancel ${cutText(rows)} · ${reason}`,
         },
       );
       setOrder(o);
-      setQtyCut(null);
-      setNote(`Reduced ${target.name} to ${target.to}`);
+      setCuts({});
+      setCutSheetOpen(false);
+      setExpandedLineId(null);
+      setSelectedIds(new Set());
+      setNote(`Cancelled ${cutText(rows)}`);
+      setKotSends((n) => n + 1); // one CANCEL slip per kitchen
     } catch (err) {
       if (isApprovalCancelled(err)) return;
-      if (isNetworkError(err)) {
-        setQtyCut(null);
-        setError(OFFLINE_FIRED_CUT_MESSAGE);
-        return;
+      // No clear answer: it may have gone through. Drop the marks, show the order as it is now.
+      const unsure = isNetworkError(err) || (err instanceof ApiError && err.status >= 500);
+      if (unsure || (err instanceof ApiError && err.status === 409)) {
+        setCutSheetOpen(false);
+        setCuts({});
+        await load(); // clears the error line, so the message comes after it
+        if (unsure) {
+          setError("The connection broke while cancelling, so it may already be cancelled. Check the items before you cancel again.");
+          return;
+        }
       }
-      setError(err instanceof ApiError ? err.message : "Qty update failed");
+      setError(err instanceof ApiError ? err.message : "Cancel failed");
     } finally {
       setBusy(false);
     }
@@ -842,7 +872,7 @@ export default function TicketPage() {
 
   /** Edit items on the open bill, with the first new rows (a menu tap) when there are some. */
   async function startTicketEdit(first: QuickCartLine[] = []) {
-    if (!order || !invoice || busy) return;
+    if (!order || !invoice || busy || cutsFirst()) return;
     if (!isOnline()) {
       setError(EDIT_OFFLINE_MESSAGE);
       return;
@@ -1216,32 +1246,28 @@ export default function TicketPage() {
     if ("queued" in result && result.queued) {
       const lines = pickLines();
       if (lines.length === 0) throw new Error("No billable lines");
-      const subtotal = lines.reduce(
-        (s, l) => s + Number(l.quantity) * Number(l.unit_price),
-        0,
-      );
-      // Parcel packing on these lines, taxed with the food (packing-charge.md).
       const packingApplied = isParcelOrder(order) && packingOn;
-      const packing = previewTicketPacking(lines, menu, { parcel: packingApplied, enabled: packingOn });
-      const taxable = subtotal + Number(packing);
-      // Offline ESTIMATE only (default 5%, rupee-rounded like the server); the real GST
-      // bill replaces it as soon as the queued order.bill syncs.
-      const tax = Math.round(taxable * 0.05 * 100) / 100;
-      const exact = Math.round((taxable + tax) * 100) / 100;
-      const total = Math.round(exact);
+      // Offline ESTIMATE with the shop's own tax settings and each dish's GST rate, like the
+      // server; the real bill replaces it as soon as the queued order.bill syncs.
+      const totals = offlineBillTotals(
+        lines,
+        menu,
+        {
+          // Settings never loaded on this device: the menu price as it stands, nothing added.
+          ...(editSettings ?? { currency_code: currency, prices_include_tax: true }),
+          tax_enabled: posFeatures.features ? posFeatures.has("settings.tax") : undefined,
+        },
+        { parcel: packingApplied },
+      );
       const provisional: Invoice = {
         id: client_uuid,
         number: "OFFLINE",
         status: "open",
-        subtotal: subtotal.toFixed(2),
-        taxable_value: taxable.toFixed(2),
+        ...totals,
         packing_applied: packingApplied,
-        packing_charge_amount: packing,
-        tax_amount: tax.toFixed(2),
-        total: total.toFixed(2),
-        round_off: (total - exact).toFixed(2),
+        prices_include_tax: editSettings?.prices_include_tax ?? true,
         amount_paid: "0.00",
-        amount_due: total.toFixed(2),
+        amount_due: totals.total,
         payments: [],
       };
       setOrder({
@@ -1977,14 +2003,23 @@ export default function TicketPage() {
       ? "Send kitchen"
       : `Fire new (${pendingCount})`;
 
+  /** A key pressed with plates marked to cancel: say what to do first. */
+  function cutsFirst(): boolean {
+    if (cutCount === 0) return false;
+    setNote("Send the cancel to the kitchen first, or tap Undo.");
+    return true;
+  }
+
   /** F4: Bill selected while ticking items (More → Bill some items), else Print bill. */
   function billShortcut() {
+    if (cutsFirst()) return;
     if (selectMode && canBillSelection) void openBillSelected();
     else if (paidBill) void reprintNow();
     else void printNow();
   }
 
   function sendShortcut() {
+    if (cutsFirst()) return;
     if (canSendKitchen) void sendKitchen();
     else if (noKitchen) setNote("This shop has no kitchen screen or KOT printer — take the payment with F8 / F9.");
     else setNote(pendingCount === 0 ? "Nothing new to send to the kitchen." : "This ticket can't be sent now.");
@@ -2003,10 +2038,10 @@ export default function TicketPage() {
       [POS_KEYS.helpAlt]: () => setHelpOpen(true),
       [POS_KEYS.sendKot]: () => !busy && !editing && sendShortcut(),
       [QUICK_KEYS.printBill]: () => !busy && billShortcut(),
-      [QUICK_KEYS.cash]: () => !busy && void payNow("cash"),
-      [QUICK_KEYS.upi]: () => !busy && void payNow("upi"),
-      [QUICK_KEYS.discount]: () => !busy && !editing && void openTool("discount"),
-      [QUICK_KEYS.split]: () => !busy && !editing && void openTool("split"),
+      [QUICK_KEYS.cash]: () => !busy && !cutsFirst() && void payNow("cash"),
+      [QUICK_KEYS.upi]: () => !busy && !cutsFirst() && void payNow("upi"),
+      [QUICK_KEYS.discount]: () => !busy && !editing && !cutsFirst() && void openTool("discount"),
+      [QUICK_KEYS.split]: () => !busy && !editing && !cutsFirst() && void openTool("split"),
       // Only then: Esc keeps its usual meaning everywhere else on the ticket.
       ...(editing
         ? { [QUICK_KEYS.keepUnpaid]: () => !busy && cancelTicketEdit() }
@@ -2030,13 +2065,15 @@ export default function TicketPage() {
   const editReady = !!editing && edit.changed && !edit.empty;
   const canTapPay = editing
     ? editReady
-    : roleCanBill && !closed && ((invoiceOpen && !!invoice) || canBillAll);
+    : cutCount === 0 && roleCanBill && !closed && ((invoiceOpen && !!invoice) || canBillAll);
 
   /** One contextual primary action for the phone/portrait dock. */
   const dockAction: { label: string; run: () => void; disabled: boolean } | null = !order
     ? null
     : editing
       ? { label: payText ? `Cash ${payText}` : "Cash", run: () => void payNow("cash"), disabled: busy || !editReady }
+      : cutCount > 0
+      ? { label: `Send cancel · ${cutCount}`, run: () => setCutSheetOpen(true), disabled: busy }
       : canSendKitchen
       ? { label: sendLabel, run: () => void sendKitchen(), disabled: busy }
       : canCloseBill
@@ -2201,6 +2238,15 @@ export default function TicketPage() {
       : []),
     ...(canMove
       ? [{ label: "Move / merge", hint: "Another table, or join tables", onSelect: () => void openMoveSheet() }]
+      : []),
+    ...(kotGate === "on" && (order?.lines ?? []).some((l) => l.status !== "pending")
+      ? [
+          {
+            label: "Kitchen slips",
+            hint: "See what printed, or reprint a lost slip",
+            onSelect: () => setSlipsOpen(true),
+          },
+        ]
       : []),
     ...(canCancel ? [{ label: "Cancel ticket", hint: "Voids every item (needs a reason)", onSelect: cancelTicket }] : []),
   ];
@@ -2494,7 +2540,7 @@ export default function TicketPage() {
                     />
                   ) : null}
                   {canMove ? (
-                    <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void openMoveSheet()}>
+                    <button type="button" className="btn btn-ghost" disabled={busy || cutCount > 0} onClick={() => void openMoveSheet()}>
                       Move
                     </button>
                   ) : null}
@@ -2533,6 +2579,7 @@ export default function TicketPage() {
                   emptyText={order ? "No items yet — tap a dish to add it." : "Loading…"}
                   expandedId={expandedLineId}
                   onExpand={setExpandedLineId}
+                  cuts={cutCounts}
                   renderActions={(line) => {
                     const onBill = lineHasInvoice(line);
                     const voided = line.status === "void";
@@ -2548,6 +2595,8 @@ export default function TicketPage() {
                         canDiscount={canDiscount}
                         canEditNote={canEditNote}
                         busy={busy}
+                        cut={isSentLine(line) ? cutCounts[line.id] ?? 0 : null}
+                        onCut={(count) => markCut(line, count)}
                         onQty={(next) => void changeLineQty(line.id, next)}
                         onVoid={() => openVoidSheet(line.id, nameWithModifiers(line.name_snapshot, line.modifiers))}
                         onDiscount={() => openDiscountSheet(line.id)}
@@ -2597,6 +2646,20 @@ export default function TicketPage() {
                     }}
                   >
                     Cancel
+                  </button>
+                </div>
+              ) : null}
+
+              {cutCount > 0 && !editing ? (
+                <div className="tb-cut" role="group" aria-label="Cancel sent items">
+                  <p role="status">
+                    <strong>Not cancelled yet:</strong> {cutText(cutting)}
+                  </p>
+                  <button type="button" className="btn tb-cut__send" disabled={busy} onClick={() => setCutSheetOpen(true)}>
+                    {noKitchen ? "Cancel items" : "Send cancel to kitchen"} · {cutCount}
+                  </button>
+                  <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setCuts({})}>
+                    Undo
                   </button>
                 </div>
               ) : null}
@@ -2813,7 +2876,7 @@ export default function TicketPage() {
                     New bill <span className="kbd-hint" aria-hidden="true">Esc</span>
                   </button>
                 ) : null}
-                {editing ? null : <MoreMenu disabled={busy || !order || moreItems.length === 0} items={moreItems} />}
+                {editing ? null : <MoreMenu disabled={busy || cutCount > 0 || !order || moreItems.length === 0} items={moreItems} />}
               </div>
             </div>
           </section>
@@ -2887,19 +2950,18 @@ export default function TicketPage() {
           {voidTarget.name} — remove from ticket (needs a reason).
         </ReasonSheet>
       ) : null}
-      {qtyCut ? (
+      {cutSheetOpen && cutting.length > 0 ? (
         <ReasonSheet
-          title={`Reduce ${qtyCut.name} to ${qtyCut.to}?`}
+          title={`Cancel ${cutCount} item${cutCount === 1 ? "" : "s"}?`}
           reasons={VOID_REASONS}
-          confirmLabel="Reduce"
+          confirmLabel={noKitchen ? "Cancel items" : "Send cancel"}
           danger
           busy={busy}
           error={error}
-          onConfirm={(reason) => void confirmQtyCut(reason)}
-          onCancel={() => setQtyCut(null)}
+          onConfirm={(reason) => void confirmCuts(reason)}
+          onCancel={() => setCutSheetOpen(false)}
         >
-          Already sent to the kitchen — {qtyCut.from - qtyCut.to} will be voided. A manager
-          PIN may be needed.
+          {cutText(cutting)}. {noKitchen ? "" : "The kitchen gets one cancel slip. "}A manager PIN may be needed.
         </ReasonSheet>
       ) : null}
       {cancelSheetOpen && order ? (
@@ -2954,6 +3016,14 @@ export default function TicketPage() {
           money={money}
           onClose={() => setMoveOpen(false)}
           onDone={onTableMoveDone}
+        />
+      ) : null}
+      {slipsOpen && order ? (
+        <KitchenSlipsSheet
+          orderId={order.id}
+          title={isTakeaway ? seatLabel : `Table ${seatLabel}`}
+          onPrinted={() => setKotSends((n) => n + 1)}
+          onClose={() => setSlipsOpen(false)}
         />
       ) : null}
       {panelTool === "split" && invoiceOpen && invoice ? (

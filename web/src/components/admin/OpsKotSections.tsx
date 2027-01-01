@@ -57,7 +57,7 @@ export function OpsKotSections({ shopId, map, onChanged }: Props) {
   /** Saved printers that print a section (from the server, not unsaved ticks). */
   function printedBy(section: KotSection): string {
     const names = map.printers.filter((p) => p.section_ids.includes(section.id)).map((p) => p.agent_id);
-    return names.length ? `Printed by ${names.join(", ")}` : "No printer ticked yet";
+    return names.length ? `Printed by ${names.join(", ")}` : "No printer ticked yet: prints on the main KOT printer";
   }
 
   /** The other section of the same branch a category is in now (ticking moves it). */

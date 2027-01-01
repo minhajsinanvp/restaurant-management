@@ -53,7 +53,9 @@ ReadyTicket {
 ProvisionalInvoice {
   id: UUID                    # = bill client_uuid (local only until flush)
   number: "OFFLINE"
-  totals: estimated from order lines (tax ~5% until server)
+  totals: estimated from order lines with the shop's own tax settings (GST in the prices, tax off,
+          composition) and each dish's GST rate from the cached menu, same maths as Quick bill
+          (lib/pos/offlineBill.ts, 2027-01-01; was a flat 5% on top)
 }
 ```
 

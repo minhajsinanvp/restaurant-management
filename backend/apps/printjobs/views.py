@@ -50,6 +50,9 @@ from apps.printjobs.services import (
     print_job_timeout_seconds,
     printers_on,
     remember_agent_auth,
+    failed_kitchen_slips,
+    kot_gaps,
+    reprint_kitchen_slip,
     retry_print_jobs,
     touch_agent_poll,
     upsert_agent_heartbeat,
@@ -402,7 +405,20 @@ def print_agent_list(request):
         .order_by("-last_seen", "agent_id")
     )
     # += paper, capabilities, printer_warning, self_check, setup (print-jobs.md 1.2.6 / 1.2.7).
-    return Response(envelope(data=agent_rows(tenant, qs), request_id=rid))
+    # The POS pill polls this every 15 s: failed kitchen slips ride along in ``meta`` so the
+    # alert costs no extra call (§ Failed slip alert).
+    expire_stale_print_jobs_now_and_then(tenant=tenant)
+    failed = PrintJobSerializer(
+        failed_kitchen_slips(tenant, branch_id=getattr(getattr(request, "branch", None), "id", None)),
+        many=True, context={"request": request}
+    ).data
+    return Response(
+        envelope(
+            data=agent_rows(tenant, qs),
+            request_id=rid,
+            meta={"failed_slips": failed},
+        )
+    )
 
 
 @api_view(["PATCH", "DELETE"])
@@ -593,6 +609,61 @@ def print_job_retry(request, job_id):
 @api_view(["POST"])
 @authentication_classes(_STAFF_ONLY)
 @permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.PRINT_JOBS)])
+def print_job_reprint(request, job_id):
+    """Shop staff: one more copy of a printed kitchen slip, marked REPRINT. Audited."""
+    tenant, err = _require_tenant(request)
+    if err:
+        return err
+    rid = getattr(request, "request_id", None)
+    auth_err = _require_staff_user(request, rid)
+    if auth_err:
+        return auth_err
+    job = PrintJob.objects.for_tenant(tenant).select_related("station", "order").filter(pk=job_id).first()
+    if job is None:
+        return Response(
+            error_envelope(code="not_found", message="Print job not found", request_id=rid),
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    try:
+        client_uuid = uuid.UUID(str(request.data["client_uuid"])) if request.data.get("client_uuid") else None
+    except (ValueError, AttributeError):
+        return Response(
+            error_envelope(
+                code="validation_error", message="client_uuid must be a valid UUID", request_id=rid
+            ),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        copy_job = reprint_kitchen_slip(tenant=tenant, job=job, client_uuid=client_uuid)
+    except ValueError as exc:
+        return Response(
+            error_envelope(code="print_error", message=str(exc), request_id=rid),
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    from apps.audit.services import record_audit
+
+    record_audit(
+        action="print.kitchen_slip.reprint",
+        tenant=tenant,
+        actor=request.user,
+        object_type="PrintJob",
+        object_id=str(copy_job.id),
+        request_id=rid or "",
+        payload={
+            "reprint_of": str(job.id),
+            "order_number": (job.payload or {}).get("order_number", ""),
+            "station": job.station.name if job.station else "",
+        },
+    )
+    return Response(
+        envelope(data=PrintJobSerializer(copy_job).data, request_id=rid),
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
+@authentication_classes(_STAFF_ONLY)
+@permission_classes([tenant_permission(read=Cap.PRINT_JOBS, write=Cap.PRINT_JOBS)])
 def print_job_retry_bulk(request):
     """Shop staff: retry selected failed jobs, or all failed if ids omitted."""
     tenant, err = _require_tenant(request)
@@ -651,6 +722,7 @@ def print_settings(request):
                 # Read-only here: superadmin sets copies (print-jobs.md § Copies).
                 "print_copies": print_copies(tenant),
                 "branches": branch_settings_rows(tenant),
+                "kot_gaps": kot_gaps(tenant),
             },
             request_id=rid,
         )

@@ -19,4 +19,5 @@ urlpatterns = [
     path("retry/", views.print_job_retry_bulk, name="print-jobs-retry-bulk"),
     path("<uuid:job_id>/ack/", views.print_job_ack, name="print-jobs-ack"),
     path("<uuid:job_id>/retry/", views.print_job_retry, name="print-jobs-retry"),
+    path("<uuid:job_id>/reprint/", views.print_job_reprint, name="print-jobs-reprint"),
 ]

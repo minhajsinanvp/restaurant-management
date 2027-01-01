@@ -603,11 +603,14 @@ export function OpsShopPrinters({ shop, busy, onTurnOnPrinters }: Props) {
                   >
                     <option value="small">Small cancel slip</option>
                     <option value="full_order">Full order, cancelled item crossed</option>
+                    <option value="none">No slip</option>
                   </select>
                   <span id="ops-supplier-cancel-hint" className="muted printer-map-tick-hint">
                     {supplierDraft.cancel === "full_order"
                       ? "SUPPLIER - FULL ORDER: what is left on the table, the cancelled item crossed out."
-                      : "CANCEL KOT with only the cancelled item, like the kitchen gets."}
+                      : supplierDraft.cancel === "none"
+                        ? "Only the kitchens get the cancel slip. Tell the supplier what was cancelled."
+                        : "CANCEL KOT with only the cancelled item, like the kitchen gets."}
                   </span>
                 </div>
               </fieldset>

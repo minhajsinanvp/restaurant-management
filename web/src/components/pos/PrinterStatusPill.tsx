@@ -2,11 +2,13 @@
 
 import { useCallback, useState } from "react";
 
-import { api, ApiError } from "@/lib/pos/api";
+import { FailedSlipAlert } from "@/components/pos/FailedSlipAlert";
+import { api, apiWithMeta, ApiError } from "@/lib/pos/api";
+import { failedSlips } from "@/lib/pos/kitchenSlips";
 import { usePosPrintGate } from "@/lib/pos/printGate";
 import { posPaperAlert } from "@/lib/printPaper";
 import { posPrinterNotice } from "@/lib/printSetup";
-import { printerPillPollMs, printerPillState, type PrintAgent } from "@/lib/printing";
+import { printerPillPollMs, printerPillState, type PrintAgent, type PrintJobRow } from "@/lib/printing";
 import { useConfirmDialog } from "@/lib/ui/useConfirmDialog";
 import { useOnline } from "@/lib/ui/useOnline";
 import { usePolling } from "@/lib/ui/usePolling";
@@ -23,22 +25,31 @@ import { usePolling } from "@/lib/ui/usePolling";
  * Paper low (§ Paper low + printer check): while the printers are up, a bill printer low on
  * paper turns the pill amber "Paper low · about 4 bills left" (red "Paper out"); the detail
  * has **New roll fitted**. It stays in the top bar, so the bill panel never moves.
+ *
+ * The same poll brings kitchen slips that did not print: FailedSlipAlert shows them on every
+ * POS screen (§ Failed slip alert).
  */
 export function PrinterStatusPill() {
   const gate = usePosPrintGate("printer");
   const online = useOnline();
   const { confirm, dialog } = useConfirmDialog();
   const [agents, setAgents] = useState<PrintAgent[] | null>(null);
+  const [failed, setFailed] = useState<PrintJobRow[]>([]);
   const [rollBusy, setRollBusy] = useState(false);
   const [rollError, setRollError] = useState<string | null>(null);
   const enabled = gate === "on" && online;
 
   const load = useCallback(async () => {
     try {
-      setAgents(await api<PrintAgent[]>("/print-jobs/agents/"));
+      const res = await apiWithMeta<PrintAgent[]>("/print-jobs/agents/");
+      setAgents(res.data);
+      setFailed(failedSlips(res.meta));
     } catch (err) {
       // Not allowed for this role → hide. Network / 5xx → keep the last answer (best-effort).
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) setAgents(null);
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setAgents(null);
+        setFailed([]);
+      }
     }
   }, []);
 
@@ -74,7 +85,8 @@ export function PrinterStatusPill() {
     }
   }
 
-  if (state.tone === "hidden") return null;
+  const alert = enabled ? <FailedSlipAlert failed={failed} onRetried={() => void load()} /> : null;
+  if (state.tone === "hidden") return alert;
 
   // A printer that is down matters most; then paper out, the printer's own warning ("Cover
   // open"), paper low, a failed morning check. The others go in the detail.
@@ -104,6 +116,7 @@ export function PrinterStatusPill() {
   return (
     <>
       {dialog}
+      {alert}
       <details className={`printer-pill is-${tone}`}>
         <summary title={title}>
           <span className="printer-pill__dot" aria-hidden="true" />
